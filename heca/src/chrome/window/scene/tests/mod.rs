@@ -114,6 +114,88 @@ fn the_bottom_bar_shows_the_status_segments_and_follows_them() {
     );
 }
 
+/// **A bar never exceeds its box, and the chips in it do not overlap.**
+///
+/// Laid out at several widths, every box a bar holds — its parts, its chips, the strip of dots — is
+/// inside the bar, and no two chips on the same bar overlap each other.
+#[test]
+fn a_bar_never_exceeds_its_box_and_its_chips_do_not_overlap() {
+    use heca_grid_ui::{Component, LayoutEngine};
+    let theme = GuiTheme::default();
+    let chrome = SharedChromeState::new(280.0, 260.0);
+    chrome.bars.set_status(vec![
+        "12 panes".into(),
+        "heca-pro-dev".into(),
+        "NORMAL".into(),
+    ]);
+    chrome
+        .bars
+        .set_workspace_name(Some("A workspace with a long name".into()));
+    crate::chrome::register_bar_defaults();
+    let mut host = BarHost::new();
+    host.mount_pending(&[]);
+    let emit = ChromeIntentEmitter::of(
+        crate::app::interaction::InteractionSource::Keyboard,
+        |_, _| {},
+    );
+    let catalog = crate::actions::ActionCatalog::with_builtins();
+    let ctx = crate::providers::ChromeCtx::for_build(&chrome, &theme, &emit, &catalog);
+    for bar in BarId::ALL {
+        for width in [1280.0_f32, 800.0, 640.0] {
+            let shell = BarShell {
+                bar,
+                host: &host,
+                ctx: &ctx,
+                width,
+                height: 32.0,
+                fill: theme.colors.background,
+            }
+            .build();
+            let mut root = Flex::column().width(width).height(32.0).child(shell);
+            LayoutEngine::new().theme(&theme).compute(
+                &mut root,
+                heca_core::layout::Size::new(f64::from(width), 32.0),
+            );
+            // Every node's box, in the bar's own coordinates.
+            fn boxes(
+                c: &dyn Component,
+                out: &mut Vec<(Option<String>, heca_core::layout::Rectangle)>,
+            ) {
+                out.push((c.base().key.clone(), c.base().bounds));
+                for k in &c.base().children {
+                    boxes(k.as_ref(), out);
+                }
+            }
+            let mut all = Vec::new();
+            boxes(&root, &mut all);
+            let bar_box = root.base().bounds;
+            for (key, rect) in &all {
+                assert!(
+                    rect.loc.x >= bar_box.loc.x - 0.5
+                        && rect.loc.x + rect.size.w <= bar_box.loc.x + bar_box.size.w + 0.5
+                        && rect.loc.y >= bar_box.loc.y - 0.5
+                        && rect.loc.y + rect.size.h <= bar_box.loc.y + bar_box.size.h + 0.5,
+                    "{bar} at {width}: {key:?} at {rect:?} is outside the bar {bar_box:?}"
+                );
+            }
+            // The chips (the keyed items) sit side by side.
+            let mut chips: Vec<_> = all.iter().filter(|(key, _)| key.is_some()).collect();
+            chips.sort_by(|a, b| a.1.loc.x.total_cmp(&b.1.loc.x));
+            for pair in chips.windows(2) {
+                let (left, right) = (&pair[0], &pair[1]);
+                assert!(
+                    left.1.loc.x + left.1.size.w <= right.1.loc.x + 0.5,
+                    "{bar} at {width}: {:?} {:?} overlaps {:?} {:?}",
+                    left.0,
+                    left.1,
+                    right.0,
+                    right.1
+                );
+            }
+        }
+    }
+}
+
 /// **The bar has its own air, and an item sets none: one theme step above and below a chip, two at
 /// the sides.** Measured on what is painted, at the font the bar is laid out with.
 #[test]
