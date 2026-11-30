@@ -1,7 +1,7 @@
 {
   "id": "2809a7a4-6d53-4a58-b776-bac164bb5d03",
   "number": 6,
-  "shortId": "",
+  "shortId": "PERUP",
   "priority": 0,
   "name": "🛠️ App / Chrome Features",
   "description": "Feature applicative e di chrome: audit di parità con Niri, split di `render.rs`, zoom/font-size controls, pane numbering, workspace drag-to-reorder, sidebar wiring + collapsed rail, damage-region optimization, fix vibrancy warning macOS, leftovers sidebar/chrome e context menu.\n\nApproved 2026-11-05: P107(F006), Developer Tools: UI Inspector and RPC inspection, adds a user-placed read-only Inspector dock and matching JSON inspection over the existing RPC connection. One ActionRegistry action opens/closes it through a configurable shortcut, palette and RPC. It reuses F003 identity/widget/action metadata rather than adding registries; T082 action discovery and T506 namespace reads retain their ownership. This dedicated planned work is separate from P094/T450 and from P093 startup diagnostics. The exact action name/default shortcut remain to be agreed before implementation.",
