@@ -14,7 +14,7 @@ in them — and a **window** that attaches to it, the way tmux does.
   second window to join, so the key says so instead.
 - `heca --new [path] [--name <name>]` — create a session. The folder defaults to the caller's
   current folder; relative paths resolve there, and missing folders are created. An omitted name
-  uses `[settings] session_name_format` (default `heca #{number}`). Names are unique.
+  uses `[settings] session_name_format` (default `#{number}`). Names are unique.
 - **Close the window** (e.g. `Meta+Q`) — the window detaches; the server and everything running in
   it keep going.
 - `heca` again — **reattach**: the same panes come back, still running, with their scrollback.
@@ -30,9 +30,31 @@ heca rpc kill_server      # the same thing, from a script
 ```
 
 Both run the `kill_server` action, the one way to stop the server. It is also in the command
-palette ("Kill Server") and can be bound to a key in `[keys]`; no key is bound by default. An
-action policy can forbid it for the user; a request another service hands in can never run it.
-(`heca rpc kill-server`, the old spelling, is gone.)
+palette ("Kill Server") and on `prefix+Ctrl+s Shift+k`. An action policy can forbid it for the
+user; a request another service hands in can never run it. (`heca rpc kill-server`, the old
+spelling, is gone.)
+
+**Every server running for you.** A heca given a data folder of its own (`HECA_DATA_DIR` — a test
+run, a program built on heca) runs a server of its own, with its socket in that folder. Each server
+writes an entry beside the default socket while it runs, so they can all be listed and reached:
+
+```bash
+heca --servers            # pid, name (default, or its data folder) and sessions of each
+heca --servers --json
+heca --kill-server 4321   # stop the server with that pid or name, as --servers shows them
+heca rpc list_servers     # the same list, as JSON
+```
+
+In a window, `list_servers` (`prefix+Ctrl+s s`, or `&` in the palette) lists them, and the server
+the window is connected to carries a check. Choosing a row opens a window on its server; its ⋯
+also stops it (`open_server_window`, `stop_server`, naming the server: `default`, or its data
+folder). A server started by an earlier heca wrote no entry: only the user's own default one is
+still found then, without a pid.
+
+Every window names its server in its title — `@default - #1 (~)`, `@heca-test-595 - #3 (~/x)`,
+and a later window on the same session `… w-2` (`{server}` in `window_title`) — and the session list
+(`#`) says whose sessions it shows while nothing is typed (`sessions_of_server`, "Sessions —
+default"). Both are `[settings.session_text]` words.
 
 Press `prefix+#` to open the session palette directly (default prefix: `Ctrl+b`). The key runs
 `list_sessions` — the same action as the palette's "Sessions" row and `heca rpc list_sessions`; in a
@@ -99,6 +121,9 @@ same way wherever it comes from. `heca --describe-action <action>` prints the sa
 | `close_window` | — | Closes this window (`Cmd+W` / `Super+w`); its session keeps running, and heca ends with its last window. |
 | `last_session` | — | Back to the session this window showed before (`prefix+Ctrl+s Tab`); again, and it comes back. |
 | `kill_server` | — | Stops the server and every session. |
+| `list_servers` | — | Every heca server running for you, with its sessions: the `&` list in a window (`prefix+Ctrl+s s`), JSON over RPC. |
+| `stop_server` | `server` | Stops the running server with that name (`default`, or its data folder). This window's own goes the way `kill_server` does. |
+| `open_server_window` | `server` | Opens a window on the running server with that name. |
 
 `session` defaults to the window's own session (for unattached RPC, the last session used). For
 example:
@@ -140,8 +165,16 @@ with your normal shell; a harness is never started as a new conversation in plac
 told. A harness that never had a conversation (nothing typed in Codex or OpenCode yet) simply starts
 again as it was. A program heca brought back (an agent, or `nvim` typed in a shell) runs as the pane's
 own program, so when it ends the pane gets your shell in its folder — as quitting it did before the
-restart — unless the pane's close policy closes it. A missing folder
-gives a shell in your home folder. See
+restart — unless the pane's close policy closes it. A missing folder (a worktree deleted since)
+gives a shell in the nearest folder above it that still exists — your home folder when only the
+root is left — and the notice says where it started.
+
+**One conversation, one pane.** A harness conversation already open in another heca pane, in any
+session, is not resumed a second time: the second pane gets your shell. Nor is one that runs
+somewhere the program itself reports — Claude Code refuses `--resume` of a conversation running in
+its background, so heca asks it first (`claude agents --json`) and tells you to open it with
+`claude attach <id>` instead. Every "was not resumed" notice names the pane, its session and the
+command the pane was running. See
 [Server and client](server-client-architecture.md#sessions-across-a-restart).
 Session dialog text is configurable under `[settings.session_text]`.
 

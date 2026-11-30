@@ -155,7 +155,8 @@ impl GpuState {
             (a, None) => a,
             (None, b) => b,
         };
-        self.force_full |= self.ui_images.begin_frame();
+        self.force_full |= self.ui_images.ready_since_last_frame();
+        self.ui_images.begin_frame();
         let damage: Option<[f32; 4]> = if std::mem::take(&mut self.force_full) {
             None // whole frame
         } else {

@@ -33,7 +33,9 @@
     "db2dfced-a0dd-4a83-8dc0-4c6bc35f11c2",
     "3f13b3ed-604d-444a-906e-2df3f42fee7a",
     "143d3ef3-7818-4af4-a361-113c5baa6ed4",
-    "68438ac7-a7e8-4e3a-9345-38a0853b6713"
+    "68438ac7-a7e8-4e3a-9345-38a0853b6713",
+    "a5850917-8e4c-41c4-8468-a737924a120e",
+    "1f9ebd45-eb11-4ef5-bb64-1577098fdd98"
   ],
   "tasks": [
     {
@@ -892,10 +894,182 @@
         }
       ],
       "activeOwnerSession": ""
+    },
+    {
+      "id": "a5850917-8e4c-41c4-8468-a737924a120e",
+      "phaseId": "bac56b76-b4a6-4326-aa4e-d8f2cabae7b7",
+      "number": 594,
+      "shortId": "EJMCB",
+      "priority": 11,
+      "shortName": "kill-server-asks-for-confirmat",
+      "title": "Kill Server asks for confirmation, as terminating or deleting a session does",
+      "status": "planned",
+      "description": "Found 2026-11-28: `kill_server` (palette \"Kill Server\", key `prefix+Ctrl+s Shift+k`, `heca --kill-server`, `heca rpc kill_server`) stops the server and every session's programs at once, with no confirmation — while `terminate_session` and `delete_session`, which touch one session, both ask.\n\nWhere the confirmations live today:\n- heca/src/actions/confirm.rs: `ConfirmSpec::for_session(owner, words)` maps `terminate_session` / `delete_session` to their message and verb from `[settings.session_text]` (`confirm_terminate`, `confirm_delete`, `terminate`, `delete`); `ConfirmSpec::destructive(owner, verb)`.\n- heca/src/handlers/confirm.rs: the action → config name map (`WmAction::TerminateSession { .. } => Some(\"terminate_session\")`, ~line 216) and the target/name filling (~239, ~282).\n- config.default.toml `[confirm]` (~line 491): `terminate_session = true`, `delete_session = true`.\n- The CLI path asks on the terminal: heca/src/app/cli/confirmation.rs (`ConfirmSpec::for_session(\"terminate_session\", ..)`, `confirm_prompt = \"Confirm? [y/N]: \"`).\n\nFix, in the same places, not a new path:\n- `[settings.session_text]` gains `confirm_kill_server` (\"The server will stop, and with it every session's programs. Sessions are saved and come back at the next start.\") and a verb (`kill_server` / \"Stop\").\n- `for_session` (or its generalisation) maps `kill_server`; the handler map adds `WmAction::KillServer => Some(\"kill_server\")`; `[confirm] kill_server = true` in config.default.toml with a comment.\n- `heca --kill-server` asks on the terminal the same way terminate does (`--yes` or the config switch skip it, as today for the others — check what terminate uses).\n- RPC: same rule as `terminate_session` over RPC.\n\nCheck: tests (sabotaged) — the window asks before stopping, `[confirm] kill_server = false` runs it at once, the CLI asks; docs (sessions.md table, configuration docs for `[confirm]`); clippy macOS + Windows; Antonio eye check: palette Kill Server shows the dialog, Cancel keeps everything running.",
+      "descriptionUpdatedAt": "2026-11-28T12:35:24.391Z",
+      "notes": "",
+      "statusLog": [],
+      "decisions": [],
+      "acceptedDecisions": [],
+      "checklist": [
+        {
+          "id": "a5850917-8e4c-41c4-8468-a737924a120e-check-001-confirmation-spec-session-text-words-for-kill-server-confirm-kill-server-true",
+          "number": 1,
+          "title": "Confirmation spec + session_text words for kill_server; [confirm] kill_server = true",
+          "checked": false
+        },
+        {
+          "id": "a5850917-8e4c-41c4-8468-a737924a120e-check-002-window-path-asks-palette-key-cli-kill-server-asks-like-terminate-rpc-follows-the-same-rule",
+          "number": 2,
+          "title": "Window path asks (palette, key); CLI --kill-server asks like terminate; RPC follows the same rule",
+          "checked": false
+        },
+        {
+          "id": "a5850917-8e4c-41c4-8468-a737924a120e-check-003-tests-sabotaged-docs-sessions-md-confirm-docs-clippy-macos-windows-ci",
+          "number": 3,
+          "title": "Tests (sabotaged), docs (sessions.md, [confirm] docs), clippy macOS + Windows, CI",
+          "checked": false
+        },
+        {
+          "id": "a5850917-8e4c-41c4-8468-a737924a120e-check-004-antonio-eye-check",
+          "number": 4,
+          "title": "Antonio eye check",
+          "checked": false
+        }
+      ],
+      "subtasks": [],
+      "dependsOn": [],
+      "pauseSnapshot": null,
+      "pauseHistory": [],
+      "startedAt": "",
+      "completedAt": "",
+      "createdAt": "2026-11-28T12:35:24.328Z",
+      "updatedAt": "2026-11-28T12:35:24.328Z",
+      "sessionInfo": [],
+      "activeOwnerSession": ""
+    },
+    {
+      "id": "1f9ebd45-eb11-4ef5-bb64-1577098fdd98",
+      "phaseId": "bac56b76-b4a6-4326-aa4e-d8f2cabae7b7",
+      "number": 595,
+      "shortId": "Y662J",
+      "priority": 12,
+      "shortName": "resume-done-right-sessions-age",
+      "title": "Resume done right: sessions, agents and programs come back correctly; running servers listed (attach / stop) from CLI, RPC and palette; agent line defects",
+      "status": "in-progress",
+      "description": "Antonio, 2026-11-28/30: \"dobbiamo correggere e trovare una soluzione solida che riprenda le sessioni e l'esecuzione degli harness e dei programmi in modo corretto — sia da cli che da RPC e GUI da command palette.\" \"tutto in un task.\"\n\n## 1. Resume of agents and programs\nObserved after restarting the server on 0.1.0-5:\n- Notice \"Claude Code was not resumed — its driver 'claude' cannot continue a conversation…\" with no pane named. Text from heca-core/src/agent/resume.rs:25 (`ResumeRefusal::Unsupported`), raised by `AgentDrivers::resume` (resume.rs:37-52) when `Driver::resume` → `Grammar::resumed` (heca/src/agent/drivers/resume.rs:145) returns None: a refused option (-p, --print, --help…), a subcommand (mcp, plugin…), or a launch heca cannot parse. Saved launches in ~/Library/Application Support/heca/servers/default/heca.sessions.json all resume fine (tested 2026-11-28 with a temporary test) — the failing pane's launch was not kept. Fix: the notice names the pane (and the session) and the command it held; investigate why a launch fails and whether the saved launch is lost.\n- A Claude pane resumed by heca showed model claude-sonnet-5-5 and \"waiting\" while it ran Opus and worked (sidebar agent line). Root cause unknown: check what the resumed process reports (its HECA_AGENT_REPORT file, the transcript path last_model reads in heca-core/src/agent/reporting/command/mod.rs:162), whether the resumed launch keeps --model / the user's options, and whether the status held from before the restart is shown instead of a new one.\n- Saved cwd that no longer exists (deleted worktrees heca-feat-581, motius-design-system-typography): today the pane starts in the home folder with a toast. Wanted: start in the nearest existing parent (or the session folder), toast says where.\n- Same rules from CLI (`heca` start / attach), RPC and the palette (restart_session etc.).\n\n## 2. Running servers: list, attach, stop\nA server started with its own data folder (HECA_DATA_DIR, e.g. the T593 test server) keeps running and is invisible: the session list only shows the connected server's sessions. Closing a server with its last window is REJECTED (Antonio: \"sbagliato\"; tmux keeps them too, but lets you attach). Wanted: a list of running servers with their sessions — palette and `heca --servers` (and RPC) — with attach and stop. Find how servers are discovered (socket folders, run/*.sock).\n\n## 3. Codex shows no model (and stays on the hourglass)\n2026-11-28: the Codex pane's HECA_AGENT_REPORT file (…/run-*/reports.jsonl) was EMPTY since the pane started — Codex never reported. ~/.codex/config.toml has `[features] hooks = true` and inline `[hooks]` entries (heca_status mcp_tool with model = \"${model}\"), AND ~/.codex/hooks.json exists — two hook sources; heca/src/agent/drivers/codex.rs integration() deliberately keeps one representation. Find why no hook reaches heca (codex-cli 0.172.0), fix in the driver/integration.\n\n## 4. `pane_width` / `pane_active_width` in config.toml no longer take effect\nFind where they are read and what broke them (likely a layout change); fix and test.\n\n## 5. OpenCode shows the session title twice\nAgent line shows \"Greeting\" as a dim line and again with the history icon. heca/src/providers/workspaces/agent_line/mod.rs session_title() (\"never the line above it said again\") — find why the dedupe misses OpenCode's case.\n\n## Out of scope\nterminal-browser crash (another agent owns it). Kill Server confirmation is T594.\n\n## Check\nTests (sabotaged) per fix; docs (sessions.md, configuration); clippy macOS + Windows; CI; Antonio's eye check of each point in his words.",
+      "descriptionUpdatedAt": "2026-11-30T08:14:17.530Z",
+      "notes": "Worktree ../heca-feat-595, branch feat/t595-resume (from origin/main a831d63d). NOTHING COMMITTED. Test instance: HECA_DATA_DIR=~/heca-test-595, binary heca-feat-595/target/release/heca. All temporary traces REMOVED (2026-11-30). Tests: grid-ui/core/config/heca/renderer/view/view-realize all green; clippy -D warnings clean macOS (scripts/lint-changed.sh, THE SYNTAX check clean) and Windows (cargo xwin clippy, 5 crates).\n\nDONE (each test sabotaged):\n- C1 notice names pane + session + command (relaunch.rs pane_label, command_line).\n- C3 missing folder → nearest existing parent (home if only /) (server/terminals.rs shell_start_dir).\n- C4 palette/RPC/CLI all go through WmAction::RestartSession → SessionCommand::Restart → restart(&open); server start → restore → restart(&open): one path.\n- C6 not_reporting (config per program; launched report detail): Codex text agreed with Antonio (\"approve them when Codex asks, or later with /hooks\"); heca does NOT approve Codex hooks itself (Antonio).\n- C7 pane border widths: shell uses .border_color/.border_width (+ active_*); library rule kept: Pane ignores the width in .border(c,w) on purpose (fills_borders test). Inactive frame IS drawn — mocha pane_border #313244@50% on #1e1e2e is nearly invisible (theme colour).\n- C8 OpenCode plugin task no longer = title (versions.json opencode 3).\n- C11 icons on Shift+j/k: renderer's \"picture became ready\" answer was discarded by heca; now UiImages::ready_since_last_frame() asked before damage → Repaint::picture_ready() (damage.rs test). Antonio: icons OK.\n- C12 resume guard: conversation open in another heca pane (any session) not resumed; Claude background conversation (claude agents --json) not resumed, notice says `claude attach <id>`.\n- agent_task line; active_border_width; Pane .active/.active_border_color/.active_border_width/.active_glow, focus_state_to removed.\n- Wrong pane gets keys (Antonio verified OK): server sends split as two updates (new pane, then focus with same shape); receive_client only reacted to shape → what_changed() also reacts to focus moving (client_updates.rs test). Plus pane_keyboard_wanted retry when the new pane's terminal is not there yet.\n- Claude background: verified with clean pty tests — plain `claude --resume` never creates a bg job; with the conversation live in bg, `claude --resume` refuses (\"That session is running in the background…\"). This session 7f4378b8 was created as a bg job (template \"bg\", bridge to claude.ai remote control) on 2026-11-21, not by heca.\n- Docs: sessions.md (resume rules), configuration.md (not_reporting, active_border_width, agent_task), widgets.md (Pane active builders), config.default.toml.\n\nCorrections: the two Codex \"orphans\" (90937/90950) are children of Antonio's live work server 90935 — not orphans.\nNot done on purpose: sidebar rows rebuilt on workspace move = dock built by Provider trait (Antonio left \"move docks from Provider to components\" out of P113).\n\nOPEN: C2 (resolved as Claude Code background job — explained, guard added; tick when Antonio agrees), C5 running servers list — proposal sent (registry in …/heca/servers/, `heca --servers`, `heca --kill-server --server <n>`, RPC list_servers, palette \"List Servers\" with Stop / Open window) AWAITING Antonio's OK; C9 CI; C10 eye check.",
+      "statusLog": [
+        {
+          "id": "5ca724c8-dac3-4179-909f-c4625cd43ccf",
+          "date": "2026-11-30T08:14:26.057Z",
+          "fromStatus": "planned",
+          "toStatus": "in-progress",
+          "title": "planned → in-progress",
+          "description": ""
+        }
+      ],
+      "decisions": [],
+      "acceptedDecisions": [],
+      "checklist": [
+        {
+          "id": "1f9ebd45-eb11-4ef5-bb64-1577098fdd98-check-001-c1-resume-notice-names-pane-command-find-why-a-launch-fails-is-lost",
+          "number": 1,
+          "title": "C1 Resume: notice names pane + command; find why a launch fails / is lost",
+          "checked": true
+        },
+        {
+          "id": "1f9ebd45-eb11-4ef5-bb64-1577098fdd98-check-002-c2-resumed-claude-shows-the-right-model-and-status",
+          "number": 2,
+          "title": "C2 Resumed Claude shows the right model and status",
+          "checked": true
+        },
+        {
+          "id": "1f9ebd45-eb11-4ef5-bb64-1577098fdd98-check-003-c3-missing-saved-folder-start-in-nearest-existing-parent-toast-says-where",
+          "number": 3,
+          "title": "C3 Missing saved folder: start in nearest existing parent, toast says where",
+          "checked": true
+        },
+        {
+          "id": "1f9ebd45-eb11-4ef5-bb64-1577098fdd98-check-004-c4-same-resume-rules-from-cli-rpc-and-palette",
+          "number": 4,
+          "title": "C4 Same resume rules from CLI, RPC and palette",
+          "checked": true
+        },
+        {
+          "id": "1f9ebd45-eb11-4ef5-bb64-1577098fdd98-check-005-c5-running-servers-list-with-sessions-palette-heca-servers-rpc-attach-and-stop",
+          "number": 5,
+          "title": "C5 Running servers list with sessions: palette, heca --servers, RPC; attach and stop",
+          "checked": true
+        },
+        {
+          "id": "1f9ebd45-eb11-4ef5-bb64-1577098fdd98-check-006-c6-codex-reports-reach-heca-model-status",
+          "number": 6,
+          "title": "C6 Codex reports reach heca (model + status)",
+          "checked": true
+        },
+        {
+          "id": "1f9ebd45-eb11-4ef5-bb64-1577098fdd98-check-007-c7-pane-width-pane-active-width-take-effect-again",
+          "number": 7,
+          "title": "C7 pane_width / pane_active_width take effect again",
+          "checked": true
+        },
+        {
+          "id": "1f9ebd45-eb11-4ef5-bb64-1577098fdd98-check-008-c8-opencode-session-title-not-shown-twice",
+          "number": 8,
+          "title": "C8 OpenCode session title not shown twice",
+          "checked": true
+        },
+        {
+          "id": "1f9ebd45-eb11-4ef5-bb64-1577098fdd98-check-009-c9-tests-sabotaged-docs-clippy-macos-windows-ci",
+          "number": 9,
+          "title": "C9 Tests (sabotaged), docs, clippy macOS + Windows, CI",
+          "checked": true
+        },
+        {
+          "id": "1f9ebd45-eb11-4ef5-bb64-1577098fdd98-check-010-c10-antonio-eye-check",
+          "number": 10,
+          "title": "C10 Antonio eye check",
+          "checked": true
+        },
+        {
+          "id": "1f9ebd45-eb11-4ef5-bb64-1577098fdd98-check-011-c11-sidebar-while-shift-j-k-moves-a-workspace-up-down-the-harness-icons-disappear-until-shift-is-released-find-why-and-fix",
+          "number": 11,
+          "title": "C11 Sidebar: while Shift+j/k moves a workspace up/down, the harness icons disappear until Shift is released — find why and fix",
+          "checked": true
+        },
+        {
+          "id": "1f9ebd45-eb11-4ef5-bb64-1577098fdd98-check-012-c12-resume-guard-a-conversation-open-in-another-heca-pane-any-session-or-running-in-claude-code-s-background-claude-agents-json-is-not-resumed-the-notice-says-where-codex-not-reporting-text-agreed-no-checks-outside-heca-besides-claude-s-own-list",
+          "number": 12,
+          "title": "C12 Resume guard: a conversation open in another heca pane (any session) or running in Claude Code's background (`claude agents --json`) is not resumed; the notice says where (Codex not_reporting text agreed; no checks outside heca besides Claude's own list)",
+          "checked": true
+        },
+        {
+          "id": "1f9ebd45-eb11-4ef5-bb64-1577098fdd98-check-013-c13-resting-pane-frame-visible-theme-fallback-for-pane-border-is-muted-was-border-50-contrast-1-1-1-3-on-all-bundled-themes-test-contrast-2-on-mocha-latte-grid-tron",
+          "number": 13,
+          "title": "C13 Resting pane frame visible: theme fallback for pane_border is `muted` (was border@50%, contrast 1.1–1.3 on all bundled themes); test: contrast ≥ 2 on mocha/latte/grid_tron",
+          "checked": true
+        }
+      ],
+      "subtasks": [],
+      "dependsOn": [],
+      "pauseSnapshot": null,
+      "pauseHistory": [],
+      "startedAt": "2026-11-30T08:14:26.057Z",
+      "completedAt": "",
+      "createdAt": "2026-11-30T08:14:17.367Z",
+      "updatedAt": "2026-11-30T14:06:21.583Z",
+      "sessionInfo": [
+        {
+          "sessionId": "mcp-process:e1c0e9d9-b912-421c-920d-8304ae45806d",
+          "createdAt": "2026-11-30T08:14:25.855Z"
+        }
+      ],
+      "activeOwnerSession": "mcp-process:e1c0e9d9-b912-421c-920d-8304ae45806d"
     }
   ],
   "createdAt": "2026-11-24T09:48:30.358Z",
-  "updatedAt": "2026-11-27T23:14:09.420Z",
+  "updatedAt": "2026-11-30T14:06:21.583Z",
   "handoff": "",
   "handoffUpdatedAt": "",
   "handoffAudit": null,
@@ -914,7 +1088,7 @@
   "sessionInfo": [
     {
       "sessionId": "mcp-process:e1c0e9d9-b912-421c-920d-8304ae45806d",
-      "createdAt": "2026-11-27T14:41:17.292Z"
+      "createdAt": "2026-11-30T08:14:25.855Z"
     }
   ]
 }

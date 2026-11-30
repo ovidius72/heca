@@ -17,6 +17,7 @@ pub mod client;
 mod connect;
 mod listener;
 pub(crate) mod local;
+pub(crate) mod registry;
 mod runtime;
 pub(crate) use connect::{Start, connect};
 use local::UnixStream;

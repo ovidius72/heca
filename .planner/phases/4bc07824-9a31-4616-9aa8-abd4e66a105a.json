@@ -474,11 +474,20 @@
       "priority": 6,
       "shortName": "step-5-one-trait-every-pane-co",
       "title": "Managed pane content: open creation, lifecycle and session restore",
-      "status": "planned",
+      "status": "in-progress",
       "description": "APPROVED SCOPE AFTER FOUNDATION CONSOLIDATION — 2026-10-25\nConsume P067/T398's reviewed public constructors/open factory contract after T450 moves the optional terminal header out of PaneShell. This task owns managed pane content creation, placement, lifecycle and session restoration. It does NOT own Terminal::new(\"shell\"), a new UI trait, the global widget registry, or a second backend starter.\n\nPUBLIC COMPOSITION TO CONSUME\nPane::new().child(Terminal::new(\"shell\"))\nPane::new().child(Grid::new().template_row(\"auto 1fr\").child(header).child(body))\nPane::new().child(Other::new())\nNative components use Component/Parent/IntoChildren; heterogeneous children may chain .child(a).child(b). No author-side Box/casts/conversions, host-private context or per-placement registration. Plugin identity handles are acceptable and sandbox composition is a typed description realized by the host, not a native trait object. Browser/Editor/future components are examples, never a closed content-kind enum.\n\nCURRENT STATE\nchrome/panes/workspace/model.rs:54 has PaneEntry.content: Terminal plus a separate header input; gather.rs:66 unconditionally calls terminal::view_of. PaneShell itself already accepts a generic internal component subtree but still owns optional header composition until T450. T449's standalone Terminal/input/scene and backend lifetime are delivered; T398 makes that public API usable; reuse them.\n\nWORK\n1. Replace the Terminal-only managed entry and unconditional gather factory with an open content construction/instance seam using T398's host registry. Do not implement a second widget registry, native constructor or exhaustive Terminal/Browser/Editor match.\n2. Keep pane placement/focus and server ownership distinct from each component's input/render/resource identity. Pane accepts ordinary one-or-many children or a nested content tree. T450 owns terminal-header composition; the frame has no special header slot/count heuristic.\n3. Route managed creation through the existing action registry, with consistent key/palette/RPC/native-extension access, declared args and config/defaults. Review exact action/factory/wire behavior before implementation. Serialization identifiers are host/runtime details, not author placement ceremony.\n4. Inspect existing server/session/snapshot authority before adding data. Reuse the standalone component resource semantics from T398; define managed instance ownership, creation/removal, supported persistence and an open identifier/data representation. Unavailable providers or invalid restoration fail observably; never silently substitute Terminal. Add only genuinely missing managed lifecycle/restoration seams, never require arbitrary UI to implement the PTY PaneBackend contract.\n5. Preserve main's keyboard cleanup: panes use GridKey and the standalone Terminal encoder; delete winit_key_to_backend_event / winit_key_to_terminal_input only when the common path replaces their actual remaining uses.\n\nVERIFICATION\nFocused tests exercise native public constructors plus a second minimal content fixture in tiled/floating managed panes: nested/multiple children, no header, focus/input, resize, create/remove and supported restore. Native embedding and described paths share the settled API; actual WASM loading remains P022. T454 owns the full reusable second-content acceptance, not a full Browser/IDE implementation here. Antonio drives runtime/visual acceptance.\n\nBOUNDARIES\nT398: public constructor/native binding, widget registry, typed SDK and common API. T450: terminal-owned optional header. T453/T455: float/input parity audits; T454: second-content proof. T360 remains with its reviewer; F012 retains library/server integration. Real multi-document tabs are P106(F011)/T550 and depend on this task, not on closing all P094.",
       "descriptionUpdatedAt": "2026-10-25T13:57:22.333Z",
-      "notes": "",
-      "statusLog": [],
+      "notes": "Worktree /Users/antonio/projects/heca-094-452, branch heca-094-452. Local commits 4e71018f managed panes, 2fd9b6ed terminal.view, and e9e08609 unavailable terminal Paste plus dock focus after modal close. Antonio approved the menu/focus follow-up. open_pane uses the same action registry for keys, palette, extension/plugin Intents and RPC. Placement accepts stable workspace, column and pane IDs and a zero-based insertion index. Prefix+Enter preserves split_horizontal and delegates to terminal.view with the existing pane-owned PTY. The uncommitted follow-up keeps pane identity/layout and takes registered factory defaults when resume_programs=false; true restores the saved typed arguments. A registered custom readout proves both branches, attached projection and close cleanup. Tiled/floating panes mount the same nested headerless fixture, deliver clicks and retain it through resize. Pane keys use the same GridKey-to-backend encoder as placed terminals. Pane menus and headers now use the same floating action policy, including catalogued plugin/extension and described content actions. MenuItem::on_intent exposes the real action to the shared filter. Component-native context menus stay separate. The isolated Heca T452 Dock QA window was verified in native mode: Ctrl+A then Enter, normal terminal text and editing keys, dock focus after Close, distinct plain and Shift right-click menus, float/unfloat of a registered label, and the filtered floating terminal menu. The native floating menu showed Float/unfloat, Rename and Close. Selecting Unfloat worked and New column, New pane, Zoom/unzoom and Rename workspace reappeared in the tiled menu. THE SYNTAX, Clippy and 3,327 tests passed. Graphify refreshed. Checklist 7/7; maintainer acceptance and commit of recovery, keyboard and floating-menu changes remain pending. Full float chrome and picker parity stays with T453 and reusable second component in pane plus dock stays with T454. No push.",
+      "statusLog": [
+        {
+          "id": "ba462168-ef62-4557-b958-01644959831d",
+          "date": "2026-11-29T19:31:51.612Z",
+          "fromStatus": "planned",
+          "toStatus": "in-progress",
+          "title": "planned → in-progress",
+          "description": ""
+        }
+      ],
       "decisions": [],
       "acceptedDecisions": [],
       "checklist": [
@@ -486,43 +495,43 @@
           "id": "7f282428-8598-49de-b593-25e76bef37f8-check-001-the-pane-types-through-gridkey-the-same-encoder-as-a-placed-terminal-app-terminal-host-typing-rs-delete-winit-key-to-backend-event-and-winit-key-to-terminal-input",
           "number": 1,
           "title": "The pane types through GridKey → the same encoder as a placed terminal (app/terminal_host/typing.rs); delete winit_key_to_backend_event and winit_key_to_terminal_input",
-          "checked": false
+          "checked": true
         },
         {
           "id": "7f282428-8598-49de-b593-25e76bef37f8-check-002-consume-t398-constructors-factories-and-t450-content-composition-do-not-build-another-constructor-widget-trait-registry-or-process-starter",
           "number": 2,
           "title": "Consume T398 constructors/factories and T450 content composition; do not build another constructor, widget trait, registry or process starter.",
-          "checked": false
+          "checked": true
         },
         {
           "id": "7f282428-8598-49de-b593-25e76bef37f8-check-003-replace-terminal-only-paneentry-gather-construction-with-the-open-managed-content-instance-seam",
           "number": 3,
           "title": "Replace Terminal-only PaneEntry/gather construction with the open managed-content instance seam.",
-          "checked": false
+          "checked": true
         },
         {
           "id": "7f282428-8598-49de-b593-25e76bef37f8-check-004-connect-managed-creation-through-registered-actions-declared-arguments-defaults-and-consistent-native-key-palette-rpc-access",
           "number": 4,
           "title": "Connect managed creation through registered actions, declared arguments/defaults and consistent native/key/palette/RPC access.",
-          "checked": false
+          "checked": true
         },
         {
           "id": "7f282428-8598-49de-b593-25e76bef37f8-check-005-implement-the-reviewed-server-session-managed-lifecycle-restore-with-defined-unavailable-provider-invalid-data-errors-and-no-silent-terminal-fallback",
           "number": 5,
           "title": "Implement the reviewed server/session managed lifecycle/restore with defined unavailable-provider/invalid-data errors and no silent terminal fallback.",
-          "checked": false
+          "checked": true
         },
         {
           "id": "7f282428-8598-49de-b593-25e76bef37f8-check-006-verify-multiple-nested-headerless-content-focus-input-resize-removal-and-supported-restore-in-tiled-floating-panes-t454-owns-the-full-second-content-acceptance",
           "number": 6,
           "title": "Verify multiple/nested/headerless content, focus/input, resize, removal and supported restore in tiled/floating panes; T454 owns the full second-content acceptance.",
-          "checked": false
+          "checked": true
         },
         {
           "id": "7f282428-8598-49de-b593-25e76bef37f8-check-007-moved-from-p105-t527-c11-antonio-2026-11-15-session-restore-with-resume-disabled-keep-the-pane-layout-and-create-each-registered-content-s-fresh-default-through-the-open-factory-shell-for-terminal-programs-configured-browser-home-empty-editor-a-custom-content-fixture-proves-there-is-no-closed-type-list-t527-s-session-json-calls-this-t527-does-not-implement-it",
           "number": 7,
           "title": "(moved from P105/T527 C11, Antonio 2026-11-15) Session restore with resume disabled: keep the pane/layout and create each registered content's fresh default through the open factory — shell for terminal programs, configured browser home, empty editor; a custom content fixture proves there is no closed type list. T527's session JSON calls this; T527 does not implement it.",
-          "checked": false
+          "checked": true
         }
       ],
       "subtasks": [],
@@ -532,12 +541,17 @@
       ],
       "pauseSnapshot": null,
       "pauseHistory": [],
-      "startedAt": "",
+      "startedAt": "2026-11-29T19:31:51.612Z",
       "completedAt": "",
       "createdAt": "2026-08-18T14:17:52.280Z",
-      "updatedAt": "2026-11-15T08:47:58.425Z",
-      "sessionInfo": [],
-      "activeOwnerSession": ""
+      "updatedAt": "2026-11-30T14:03:29.085Z",
+      "sessionInfo": [
+        {
+          "sessionId": "mcp-process:a33d593e-a061-44d8-a992-fc4798ed5fe2",
+          "createdAt": "2026-11-29T19:31:51.464Z"
+        }
+      ],
+      "activeOwnerSession": "mcp-process:a33d593e-a061-44d8-a992-fc4798ed5fe2"
     },
     {
       "id": "89939913-c7bb-4e78-9ae7-f2092fbcda30",
@@ -880,7 +894,7 @@
     }
   ],
   "createdAt": "2026-08-18T14:16:10.152Z",
-  "updatedAt": "2026-11-24T09:35:47.026Z",
+  "updatedAt": "2026-11-30T14:03:29.085Z",
   "handoff": "# T450 implementation verified; native header and rename review pending\n\nCreated at: 2026-08-28\nUpdated at: 2026-11-04T16:35:31.274Z\nReason: Preserve verified T450 implementation while awaiting Antonio's native review and window-opening approval; the task remains in-progress with no Git publication authorized.\nP094(F011)/T450 is in-progress, implementation ready for Antonio's native review,5/7 checked. Resume with C6/C7, not another task. Canonical planner ONLY /Users/antonio/projects/heca/.planner. Source /Users/antonio/projects/heca-feat-450, branch feat/t450-terminal-header, base9eb233c3 including merged T545/PR305. No commit/push/PR permission.\n\n## Current and partial state\nT517/T398 public foundation is merged; do not rebuild it. T448/T449/T451/T456 stay done. T450 now has generic PaneShell<C>/IntoChildren without a header field, terminal-owned Grid composition in chrome/panes/terminal/content.rs, and header data without pane_outer_frames/host width. Retain the existing Tag/Label left ellipsis/full tooltips and Keyed text/shape updates. Width was already ignored by the old header key; its dead parameter is removed rather than reintroducing buckets. Nested keyboard_to delegation is fixed in grid-ui/focus/handed with missing/hidden/disabled/self-area tests; no event forwarding.\nAntonio approved task decision d3901720-0607-4fa3-a439-d8747a3eae67: optional terminal title bar and its Rename menu, existing dialog, no new shortcut. Native Terminal::new(\"logs\").title(\"Logs\").header(true) returns ordinary Grid; keep a clone for rename/run/search. The described Terminal.header(true) uses the same host composition. Named custom labels are server metadata, owner-normalized across numeric client/server ids and sent to peers/new attachments. Precedence is user label > declaration.title > identity. Pane-owned terminal rename aliases the existing pane name/prefix+>, never a competing second name. Live Terminate/Restart captures this metadata; disk recovery remains T527.\nChanged owners: pane/shell, terminal/content.rs and title.rs, header inputs/key, workspace/column composition, grid-ui children/focus, shared rename/catalog/action routes, backend_store/titles.rs, server handlers/change/frame metadata, client/titles.rs, typed Terminal SDK/factory, docs/widgets.md and extend_heca.\nCurrent exact tree passed cargo test --workspace --quiet:2862 passed/92 suites/116 ignored; workspace all-target/all-feature Clippy -D warnings; RUSTDOCFLAGS=\"-D warnings\" cargo doc --workspace --no-deps; cargo build -p heca --example extend_heca; git diff --check. Only unchanged block0.1.6 future-warning and existing socket-probe diagnostics. Native UI and actual WASM are NOT claimed. Built example /Users/antonio/projects/heca/target/debug/examples/extend_heca.\n\n## Preservation constraints\nChat Italian, code/docs English. No commit or push without explicit permission, including planner/main; the earlier automatic-publication wording does not grant it. Keep other agents' dirty main/worktrees intact. Task implementation stays in its own heca-feat-<task> worktree; after approved PR/merge remove its folder/worktree/branch before the next task. Verified DONE precedes the code PR, but native acceptance must happen first.\nUse existing Component/Parent/IntoChildren, Grid/Flex/Surface, registry/catalog and capture/target/bubble. No Box/cast authoring, closed content enum, pane-only trait, extra terminal ScrollRegion, duplicated backend starter, hand-computed fitting or caller input forwarding. Preserve T449 process/resource identity, padding, input/search/link/scrollback and scene ordering, config-driven header actions/segments and live tooltips. Genuine WM drag/edge geometry stays WM-owned.\nT360/F012/P022 keep their owners; I009 is IDEA ONLY. P105/T527 owns JSON/harness resume; T452 consumes the shared managed lifecycle contract. T550 tabs are P106 with only their recorded prerequisites. Old heca-rendering worktree/checkpoint/stash directions are historical, not current execution authority; do not replay T286 or restore backup WIP blindly.\n\n## Supporting documents\nExisting .planner/docs/p094-pane-hosts-any-app.md is the phase contract; .planner/docs/p067-widget-model-and-registry.md is shared foundation background. Canonical task description/accepted decision/notes/checklist carry current T450 execution. Public API: docs/widgets.md, linked Provider/region guides. No new manual checkpoint document was created.\n\n## Blockers and risks\nC6/C7 need Antonio's real run: unchanged pane bar, correct owning-pane buttons/live tips, slow narrowing/left ellipsis/full tooltip, hidden header without a gap; pane prefix+> rename unchanged; dock Scratch shell title, right-click Rename, submit and Cancel/Escape without terminal reset. Automated UI host failed to start; do not claim screenshot/runtime acceptance.\nNo T450 window/server has been launched. An async question asks whether to open ONE isolated review window; await the answer and never use another agent's running app. Freeze/copy the built binary before starting it; a shared cargo target can be rebuilt by someone else.\nT455 still owns hint/pane geometry and actual tree input acceptance; T453 owns floating/Search parity and removal only after real readers migrate. Historical 07d28af9 click/header/divider/overlaid-float cursor symptoms are an acceptance matrix, not proven current bugs or fixes. Verify paired press/release, context targeting, zoom/occlusion, focus-follows-mouse, float/unfloat/frame/blur/letter/return slot when those tasks run.\n\n## How to resume\n1. Read P094(F011)/T450 full and this handoff; verify exact worktree/diff and the native-window approval answer. Do not restart T398 or select T527. Current MCP owner is mcp-process:80c7a347-1c2b-4500-ac1a-2fc174887129; recover only through official session lifecycle if needed.\n2. If Antonio approves, prepare the isolated extend_heca --standalone review using his real config/shell expectations and private runtime/data, with the Notes/Scratch shell dock. Do not touch other servers. Record binary/path/PID/config and actual operator results in the task.\n3. Fix any reproduced issue in its owning component/library, then rerun relevant tests/Clippy. Mark C6/C7 and task DONE only after native acceptance. Await explicit commit/push/PR permission, verify merge and safely clean the worktree.\n4. Continue the recorded P094 priority/dependency order: T455, T452, T453, T454, T457. T454's smallest second content and T457's pending sidebar/picker interaction need their own agreed choices. P105 can consume T452 later without a second registry or full Browser/IDE implementation.",
   "handoffUpdatedAt": "2026-11-04T16:35:31.274Z",
   "handoffAudit": {
@@ -1137,6 +1151,10 @@
     }
   ],
   "sessionInfo": [
+    {
+      "sessionId": "mcp-process:a33d593e-a061-44d8-a992-fc4798ed5fe2",
+      "createdAt": "2026-11-29T19:31:51.464Z"
+    },
     {
       "sessionId": "mcp-process:6d6865ac-0560-4033-aab5-eb8c8c7ce438",
       "createdAt": "2026-11-16T15:46:12.393Z"

@@ -1986,13 +1986,21 @@ See `niri-compatibility-review.md` for full details. Key issues:
 
 ### One task, one worktree
 
-Each task is done in its **own git worktree**, in its own folder, branched from `main` — never in the main checkout and never reusing another task's worktree. The lifecycle is fixed:
+Each task is done in its **own git worktree**, in its own folder, branched from `main` — never in the main checkout and never reusing another task's worktree. The folder and the branch carry the **same name**: `heca-<phase>-<task>` — the phase's three digits and the task number, e.g. `heca-045-575` for `P045(F006)/T575`.
 
-1. **New task** → create a worktree from `main` in a folder named **`heca-feat-<num>`** (`<num>` = the task number, e.g. `heca-feat-546` for T546), on a branch for that task:
-   `git worktree add -b feat/t<num>-<slug> ../heca-feat-<num> origin/main`.
-2. **Work only in that worktree.** The canonical planner stays `/Users/antonio/projects/heca/.planner` (main checkout).
-3. **When the task is done** → open the PR, get it **merged**, then **remove the worktree and its folder**: `git worktree remove ../heca-feat-<num>` and delete the merged branch.
-4. Never leave a finished task's worktree or merged branch lying around — a stale worktree is how state and `.planner` edits get confused across tasks.
+1. **New task** → from `main`, run in the main checkout:
+   `git worktree add -b heca-045-575 ../heca-045-575 main`.
+2. **Work only in that worktree.** The **planner is the one in the main checkout**,
+   `/Users/antonio/projects/heca/.planner`: every planner call reads and writes that one, never a copy
+   inside the worktree. A worktree carries its own checkout of `.planner/` — it is never the
+   authority, and it is never edited.
+3. **When the work is done, stop.** Do **not** commit, do **not** push, do **not** open a PR. Report
+   what changed and wait for Antonio's review and check.
+4. **Only after his OK** → commit, push, open the PR.
+5. **After the PR is merged** → remove the worktree and its folder
+   (`git worktree remove ../heca-045-575`) and delete the merged branch.
+6. Never leave a finished task's worktree or merged branch lying around — a stale worktree is how
+   state and `.planner` edits get confused across tasks.
 
 ## Agent Rules
 

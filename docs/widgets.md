@@ -2421,7 +2421,13 @@ width/radius/colour via `bracket_frame_with`.
 - **Construct**: `Pane::new()` (column) / `Pane::row()`.
 - **Frame**: `.border_style(FrameStyle)` (or `.bordered()` / `.bracketed()` / `.frameless()`),
   `.border_width(w)`, `.border_color(c)`, `.radius(r)`. Each unset one follows the theme, so the
-  global controls still drive every pane that does not set its own.
+  global controls still drive every pane that does not set its own. The width in
+  `.border(color, width)` is not used on a pane — `.border_width(w)` is the builder that sets it.
+- **Active**: `.active(value)` says whether this is the pane the keyboard is in — a `bool`, a
+  `Signal<bool>` or a function reading signals, followed in place, nothing rebuilt. While active
+  the frame takes `.active_border_color(c)` and `.active_border_width(w)` (each unset keeps the
+  resting one) and `.active_glow(radius, intensity)` in that colour; what the pane holds is tinted
+  with the frame colour, and the keyboard lands on the pane when nothing inside holds it.
 - **Blur**: `.blur(radius)` blurs what is drawn behind the pane by `radius` logical px, in scene
   order — it blurs what lies under it and nothing of what comes after, its own content included. A
   floating pane that should show what is under it says this instead of filling itself.
@@ -2436,6 +2442,12 @@ width/radius/colour via `bracket_frame_with`.
 ```rust
 // A sidebar-style shell: its own bracket width, corners and colour.
 Pane::new().bracketed().border_width(2.0).radius(7.0).border_color(theme.danger)
+
+// A frame that lights up while its pane has the keyboard.
+Pane::new()
+    .border_color(idle).border_width(1.0)
+    .active_border_color(lit).active_border_width(2.0).active_glow(12.0, 0.6)
+    .active(move || focused.get() == Some(id))
 
 Pane::new().width(Length::Px(320.0)).gap(2.0).background(theme.surface)
     .child(Item::new("DASHBOARD").marker(ActiveMarker::Bar).active(true))

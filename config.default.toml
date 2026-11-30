@@ -68,7 +68,7 @@ search_history = true
 search_history_size = 50
 search_usage_size = 500
 # Unnamed sessions receive a distinct display name. A user name replaces it.
-session_name_format = "heca #{number}"
+session_name_format = "#{number}"
 # Keep every session — its name, folder, workspaces, panes and what ran in them — in a
 # file that belongs to the server (under its folder in your data directory, e.g.
 # ~/.local/share/heca/servers/default/heca.sessions.json), and rebuild the sessions when the
@@ -279,12 +279,16 @@ create_folder = "Create folder: {path}"
 counts = "{windows} windows / {agents} agents"
 # Window title. {app} is the program's fixed name (heca, Heca Pro), {session} the session's name,
 # {folder} the session folder shown home-relative (or the session name when it has no folder). The
-# first window on a session carries no number; each later window on the same session is numbered, so
-# two windows read "heca - work (~/projects/heca)" and "heca - work (~/projects/heca) - #2". The
-# title follows a rename. Before it attaches to a session a window is titled with the program's name
-# alone.
-window_title = "{app} - {session} ({folder})"
-window_title_numbered = "{app} - {session} ({folder}) - #{number}"
+# first window on a session carries no number; each later window on the same session is numbered
+# ({number}), so two windows read "@default - #1 (~/projects/heca)" and "… w-2". The title follows a
+# rename. Before it attaches to a session a window is titled with the program's name alone.
+# {server} is the server the window is on: "default", or — for a server of its own, started with
+# HECA_DATA_DIR (a test run, a program built on heca) — its data folder's last part.
+window_title = "@{server} - {session} ({folder})"
+window_title_numbered = "@{server} - {session} ({folder}) w-{number}"
+# What the session list (#) says while nothing is typed: whose sessions they are. {server} is
+# "default", or the server's data folder.
+sessions_of_server = "Sessions — {server}"
 # The follow picker's row that stops mirroring another window.
 stop_following = "Stop following"
 # When the session a window shows is terminated or deleted, the window moves on to the most recent
@@ -374,6 +378,7 @@ enabled = false
 feedback_events = ["PermissionRequest", "Notification:permission_prompt", "Notification:idle_prompt", "Stop", "StopFailure"]
 name = "Claude Code"
 executables = ["claude"]
+not_reporting = "Claude Code has not reported to heca yet. If this stays once you type, its heca hooks are not installed: run `heca install integration claude`."
 [settings.agents.programs.claude.reports]
 SessionStart = "waiting_input"
 UserPromptSubmit = "working"
@@ -397,6 +402,9 @@ enabled = false
 feedback_events = ["PermissionRequest", "Stop"]
 name = "Codex"
 executables = ["codex"]
+# What the agent's line says until Codex first reports. Codex runs a hook only once you have
+# approved it — it asks when it starts, and again whenever a hook changes.
+not_reporting = "Codex has not reported to heca yet. If this stays once you type, heca's hooks were not approved when Codex started: approve them when Codex asks, or later with /hooks."
 [settings.agents.programs.codex.reports]
 SessionStart = "waiting_input"
 UserPromptSubmit = "working"
@@ -678,8 +686,11 @@ hint_font_size = 12.0
 #   ~/.config/heca/themes/my-theme.toml:  inherit = "mocha"  and  pane_border = "#40e0ff"
 # border_width  = 1.0
 # border_radius = 12.0
-# Affordance outlines (keyboard focus ring + selected-item highlight) keep their
-# OWN width so they stay visible even with borders off (default 1.5).
+# focus_border_width: the width of the outline drawn around the CONTROL the keyboard
+# is on — the selected row of a list, the focused button or field of a dialog, the
+# card picked in the exposé. Not the pane frames (those are [appearance.pane]
+# border_width / active_border_width). Kept apart from border_width so that outline
+# still shows when borders are off (default 1.5).
 # focus_border_width = 1.5
 
 # Height of the two bars, px (clamped 16..=96). Only used while the bar is shown
@@ -743,9 +754,10 @@ search_current_match_alpha = 150
 # global [appearance] default → theme.
 # border_style : frame decoration. none | bordered | bracketed. Default "bordered".
 # border_width : frame width, px (0 = no border). Clamped [0, 10].
+# active_border_width: frame width of the pane with the keyboard, px. Unset: border_width.
 # border_radius: corner radius, px. Clamped [0, 20] (keeps the content clip gentle).
-# The frame colours are the theme's: `pane_border` for a pane (unset: `border` at half
-# strength), `pane_active_border` for the pane with the keyboard (unset: `accent`),
+# The frame colours are the theme's: `pane_border` for a pane (unset: the theme's `muted`
+# grey), `pane_active_border` for the pane with the keyboard (unset: `accent`),
 # `float_pane_border` for a floating pane.
 # gap     : gap between tiled panes, px (default 8.0). NOTE: when the pane border
 #           is visible (border_style != "none" and border_width > 0) the gap is
@@ -756,6 +768,7 @@ search_current_match_alpha = 150
 # padding : content inset from the frame, px (default 4.0). Clamped [0, 20].
 # border_style          = "bordered"
 # border_width          = 2.0
+# active_border_width   = 2.0
 # border_radius         = 20.0
 # gap                   = 8.0
 # padding               = 4.0
@@ -809,7 +822,8 @@ search_current_match_alpha = 150
 #                   each view, by name, in order: "title" (the status dot, the program's
 #                   icon and the pane's name), "cwd" (working directory), "git" (branch and
 #                   change counts, only inside a repository), "agent" (a reporting program's
-#                   model, status and task), "agent_session" (its session title), or a line
+#                   model and status), "agent_task" (what it says it is working on),
+#                   "agent_session" (its session title), or a line
 #                   added by a program built on heca, e.g. "demo.status" (shown by default
 #                   while a list is the default; once you write your own, only what you list
 #                   shows). In a view without "title" the status dot goes on the first line.
@@ -829,8 +843,8 @@ search_current_match_alpha = 150
 pane_view          = "extended"
 pane_compact_view  = ["title", "cwd"]
 pane_normal_view   = ["title", "cwd", "git"]
-pane_extended_view = ["title", "cwd", "git", "agent", "agent_session"]
-# pane_current_view  = ["title", "cwd", "git", "agent", "agent_session"]
+pane_extended_view = ["title", "cwd", "git", "agent", "agent_task", "agent_session"]
+# pane_current_view  = ["title", "cwd", "git", "agent", "agent_task", "agent_session"]
 agent_session_line = "reported"
 # workspace_numbers: show each workspace's number before its name — 1 to 9, then 0 for the
 #                   tenth, as on the keyboard (a key bound to `focus_workspace` takes

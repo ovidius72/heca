@@ -23,6 +23,11 @@ impl ServerLoop {
             SessionCommand::List => Ok(SessionReply::List(
                 self.sessions.iter().map(SessionRuntime::info).collect(),
             )),
+            SessionCommand::ListServers => Ok(SessionReply::Servers(
+                crate::server::socket::registry::listing(Some(
+                    self.sessions.iter().map(|s| s.info().name).collect(),
+                )),
+            )),
             SessionCommand::Create {
                 folder,
                 name,
@@ -67,8 +72,9 @@ impl ServerLoop {
             }
             SessionCommand::Restart { name } => {
                 let i = self.named(&name)?;
+                let open = self.open_conversations();
                 let (result, drafts) =
-                    crate::notification::collect_notifications(|| self.sessions[i].restart());
+                    crate::notification::collect_notifications(|| self.sessions[i].restart(&open));
                 for draft in drafts {
                     self.sessions[i].raise_lasting(draft);
                 }

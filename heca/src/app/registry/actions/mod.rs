@@ -13,6 +13,8 @@ pub fn build_registry() -> ActionRegistry {
     registry.register(WmActionKind::DetachSession, handle_detach_session);
     registry.register(WmActionKind::NewWindow, handle_new_window);
     registry.register(WmActionKind::CloseWindow, handle_close_window);
+    registry.register(WmActionKind::StopServer, handle_stop_server);
+    registry.register(WmActionKind::OpenServerWindow, handle_open_server_window);
     registry.register(WmActionKind::LastSession, handle_last_session);
     registry.register(WmActionKind::ReconnectSession, handle_reconnect_session);
     registry.register(WmActionKind::Follow, handle_follow);

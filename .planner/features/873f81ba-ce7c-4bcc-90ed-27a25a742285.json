@@ -37,6 +37,10 @@
   "updatedAt": "2026-11-12T18:39:06.342Z",
   "sessionInfo": [
     {
+      "sessionId": "mcp-process:a33d593e-a061-44d8-a992-fc4798ed5fe2",
+      "createdAt": "2026-11-29T19:31:51.464Z"
+    },
+    {
       "sessionId": "mcp-process:e1c0e9d9-b912-421c-920d-8304ae45806d",
       "createdAt": "2026-11-24T13:38:06.877Z"
     },

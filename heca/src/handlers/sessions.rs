@@ -22,6 +22,58 @@ pub(crate) fn handle_new_window(
     Ok(())
 }
 
+/// The running server called `name` (`default`, or its data folder), or why there is none.
+fn running_server(name: &str) -> Result<crate::server::socket::registry::RunningServer, String> {
+    crate::server::socket::registry::running()
+        .into_iter()
+        .find(|server| server.label() == name)
+        .ok_or_else(|| format!("no running heca server is called {name}"))
+}
+
+/// **`stop_server`** — stop the running server with this name. This window's own server goes
+/// the way `kill_server` sends it, so it is judged and confirmed the same; another one is stopped by
+/// heca pointed at it (`heca --kill-server`), and the server list is asked again.
+pub(crate) fn handle_stop_server(
+    state: &mut AppState,
+    action: &WmAction,
+) -> crate::actions::ActionResult {
+    let WmAction::StopServer { server } = action else {
+        return Ok(());
+    };
+    let server = running_server(server)?;
+    if server.is_own() {
+        state.run_on_server(&WmAction::KillServer, "kill_server");
+        return Ok(());
+    }
+    server
+        .heca()
+        .and_then(|mut heca| heca.arg("--kill-server").output())
+        .map_err(|error| format!("could not stop the server: {error}"))?;
+    state.run_on_server(&WmAction::ListServers, "list_servers");
+    Ok(())
+}
+
+/// **`open_server_window`** — a window on the running server with this name: another window
+/// of this program when it is this window's server (`new_window`), heca pointed at it otherwise.
+pub(crate) fn handle_open_server_window(
+    state: &mut AppState,
+    action: &WmAction,
+) -> crate::actions::ActionResult {
+    let WmAction::OpenServerWindow { server } = action else {
+        return Ok(());
+    };
+    let server = running_server(server)?;
+    if server.is_own() {
+        state.event_proxy.new_window(None);
+        return Ok(());
+    }
+    server
+        .heca()
+        .and_then(|mut heca| heca.spawn())
+        .map(drop)
+        .map_err(|error| format!("could not open a window on the server: {error}"))
+}
+
 /// **`close_window`** — this window goes; its session and its programs keep running. heca ends
 /// with its last window (macOS: Cmd+W closes a window, Cmd+Q the app).
 pub(crate) fn handle_close_window(

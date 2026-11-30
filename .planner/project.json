@@ -7,6 +7,18 @@
     "updatedAt": "2026-11-04T09:37:22.968Z",
     "sessionInfo": [
       {
+        "sessionId": "mcp-process:3a2a2abd-f8e5-454a-99c3-dc0dd070997b",
+        "createdAt": "2026-11-30T13:05:02.198Z"
+      },
+      {
+        "sessionId": "mcp-process:b4ceef78-c3e7-45c0-9802-66e4a338e1ea",
+        "createdAt": "2026-11-28T18:32:45.943Z"
+      },
+      {
+        "sessionId": "mcp-process:a33d593e-a061-44d8-a992-fc4798ed5fe2",
+        "createdAt": "2026-11-28T17:20:34.280Z"
+      },
+      {
         "sessionId": "mcp-process:e1c0e9d9-b912-421c-920d-8304ae45806d",
         "createdAt": "2026-11-23T12:50:09.671Z"
       },
@@ -57,18 +69,6 @@
       {
         "sessionId": "mcp-process:5cf7d98d-410b-49e3-8ed3-2751f0e6868f",
         "createdAt": "2026-10-27T08:30:33.942Z"
-      },
-      {
-        "sessionId": "mcp-process:933bcd17-753c-45f3-8104-a3baeb49b3c4",
-        "createdAt": "2026-10-26T19:28:50.307Z"
-      },
-      {
-        "sessionId": "mcp-process:2ea300d4-a6e1-4f1c-82e5-b4f035927213",
-        "createdAt": "2026-10-26T15:00:50.584Z"
-      },
-      {
-        "sessionId": "mcp-process:1b00a644-d656-4db7-97f5-2e44c79ba158",
-        "createdAt": "2026-10-26T14:44:45.758Z"
       }
     ]
   },
