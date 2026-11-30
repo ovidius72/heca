@@ -3,6 +3,42 @@ use heca_view::{DropdownItem, Intent, PropValue};
 use crate::app::interaction::{InteractionIntent, InteractionSource};
 use crate::chrome::ChromeIntentEmitter;
 
+#[test]
+fn a_floating_pane_menu_filters_catalogued_actions_from_every_contributor() {
+    use super::super::{pane_menu::pane_action_items, present::floating_pane_menu};
+    use heca_grid_ui::widgets::{Menu, MenuItem};
+
+    let catalog = crate::actions::ActionCatalog::with_builtins();
+    let emit = ChromeIntentEmitter::of(InteractionSource::MouseContent, |_, _| {});
+    let mut items = pane_action_items(true);
+    items.push(DropdownItem::with_intent(
+        "demo.column_action",
+        "Plugin zoom",
+        Intent::new("zoom_column"),
+    ));
+    let contributions =
+        crate::chrome::surfaces::context_menu::menu_from_items("", "", "", items, &catalog, &emit);
+    let assembled = Menu::new("Pane", "")
+        .child(MenuItem::new().label("Refresh content").on_click(|| {}))
+        .child(
+            MenuItem::new()
+                .label("Content split")
+                .on_intent(Intent::new("split_horizontal"), |_| {}),
+        )
+        .extend(contributions.into_items());
+    assert_eq!(
+        floating_pane_menu(assembled, &catalog).item_labels(),
+        [
+            "Refresh content",
+            "Float / unfloat",
+            "Rename",
+            "Use process name",
+            "Close pane",
+        ]
+        .map(|label| Some(label.to_owned())),
+    );
+}
+
 /// **A contributed row runs its own action, exactly as a row the declarer wrote does.**
 /// ⚠️ Ran red against its own bug.
 ///

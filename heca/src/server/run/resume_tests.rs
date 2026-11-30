@@ -494,10 +494,17 @@ fn a_harness_that_never_had_a_conversation_starts_again_as_it_was() {
 }
 
 #[test]
-fn managed_widget_factory_arguments_survive_restart_and_are_removed_on_close() {
-    #[derive(Default, serde::Serialize, serde::Deserialize)]
+fn managed_widget_factory_arguments_follow_resume_programs() {
+    #[derive(serde::Serialize, serde::Deserialize)]
     struct ReadoutInputs {
         text: String,
+    }
+    impl Default for ReadoutInputs {
+        fn default() -> Self {
+            Self {
+                text: "Fresh readout".into(),
+            }
+        }
     }
     crate::register_widget(
         crate::WidgetDefinition::new("test.readout", |node, cx| {
@@ -562,6 +569,22 @@ fn managed_widget_factory_arguments_survive_restart_and_are_removed_on_close() {
     )
     .unwrap();
     assert_eq!(realized.text_summary().as_deref(), Some("Managed label"));
+
+    let mut server = restart(server, root.path(), "[settings]\nresume_programs = false");
+    let fresh = session(&mut server, "Widgets").saved();
+    assert_eq!(fresh.content, restored.content);
+    assert_eq!(
+        fresh.widgets[&pane].factory,
+        restored.widgets[&pane].factory
+    );
+    assert!(fresh.widgets[&pane].args.is_empty());
+    let realized = crate::entry::widgets::realize_managed(
+        &fresh.widgets[&pane],
+        &heca_grid_ui::Theme::default(),
+        &emit,
+    )
+    .unwrap();
+    assert_eq!(realized.text_summary().as_deref(), Some("Fresh readout"));
 
     assert_eq!(
         server.rpc(&format!("close_pane_by_id pane_id={}", pane.0)),

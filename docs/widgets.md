@@ -8054,6 +8054,10 @@ so a menu entry gets exactly the policy and destructive-confirm a keypress or an
 entry's **icon comes from the action** (`ActionCatalog::icon`), which is why the sidebar's "Close
 pane" and the command palette's `close` cannot drift apart.
 
+On a floating pane, the pane menu and header hide catalogued actions that the floating policy
+blocks. This also applies to contributed actions. Native rows can declare their action with
+`MenuItem::on_intent`. The component's own context menu is separate.
+
 #### Behaviour and nav
 
 - **Nav (host-driven, configurable)**: **no hardcoded nav keys** — as a vertical list the menu

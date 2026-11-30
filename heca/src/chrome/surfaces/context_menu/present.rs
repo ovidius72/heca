@@ -4,9 +4,13 @@
 use heca_grid_ui::Point;
 use heca_grid_ui::widgets::{ContextMenu, Menu, MenuAnchor};
 
-use super::{menu_from_items, plugin_providers_for, target_from_subject};
+use super::{
+    ContextPath, ContextTarget, menu_from_items, plugin_providers_for, target_from_subject,
+};
+use crate::actions::ActionCatalog;
 use crate::app::interaction::InteractionSource;
 use crate::app_state::AppState;
+use crate::chrome::panes::{pane::pane_is_floating, pane_items::allowed_when_floating};
 use crate::chrome::{ChromeIntentEmitter, LayerKind, OverlayId};
 use crate::providers::ChromeCtx;
 
@@ -118,9 +122,20 @@ fn merge_contributions(
     // by name through the central gate — the same policy and destructive-confirm a keypress gets —
     // exactly as a row the declarer wrote does.
     let contributed = menu_from_items("", "", "", items, &state.action_catalog, emit);
-    let mut menu = menu;
-    for row in contributed.into_items() {
-        menu = menu.child(row);
+    let menu = menu.extend(contributed.into_items());
+    if path == ContextPath::PANE
+        && let ContextTarget::Pane { pane_id, .. } = target
+        && pane_is_floating(state, pane_id)
+    {
+        return floating_pane_menu(menu, &state.action_catalog);
     }
     menu
+}
+
+pub(super) fn floating_pane_menu(menu: Menu, catalog: &ActionCatalog) -> Menu {
+    menu.retain(|row| {
+        row.intent().is_none_or(|intent| {
+            catalog.find(&intent.action).is_none() || allowed_when_floating(intent, catalog)
+        })
+    })
 }

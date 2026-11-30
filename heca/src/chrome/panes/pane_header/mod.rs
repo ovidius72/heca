@@ -86,11 +86,7 @@ pub(crate) fn pane_header_inputs(
             .unwrap_or_else(|| (String::new(), None, None));
         // Floating panes aren't in any column (`find_pane_location` returns None); detect them
         // directly so the bar hides tiled-only buttons + flags float active.
-        let floating = state
-            .layout()
-            .active_workspace()
-            .map(|ws| ws.floating_panes.iter().any(|f| f.pane.id == pane_id))
-            .unwrap_or(false);
+        let floating = crate::chrome::panes::pane::pane_is_floating(state, pane_id);
         let zoomed = !floating
             && state
                 .layout()

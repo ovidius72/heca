@@ -21,17 +21,17 @@ pub(crate) struct PaneIds {
     pub(crate) col_idx: usize,
 }
 
-/// **Whether a button stays when its pane is floating**, decided by its action's own policy in the
-/// catalog rather than a list kept here: tiled-only acts (split, zoom, move) hide, pane-local ones
-/// stay. One rule for heca's buttons and for the ones another crate adds, since both name an
-/// action.
+/// Whether the catalogued action can be offered in the header or menu of a floating pane.
 pub(crate) fn allowed_when_floating(action: &Intent, catalog: &ActionCatalog) -> bool {
-    catalog.find(&action.action).is_some_and(|m| {
-        matches!(
-            m.policy,
-            crate::app::interaction::ActionPolicy::FocusedPaneLocal
-                | crate::app::interaction::ActionPolicy::KeyboardTerminal
-                | crate::app::interaction::ActionPolicy::Global
+    use crate::app::interaction::{Domain, InteractionSource, policy_allows_facts};
+
+    catalog.policy(&action.action).is_some_and(|policy| {
+        policy_allows_facts(
+            Domain::Floating,
+            InteractionSource::MouseContent,
+            policy,
+            None,
+            None,
         )
     })
 }

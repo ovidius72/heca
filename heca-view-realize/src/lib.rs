@@ -118,7 +118,7 @@ pub fn menu_from_items<F: Fn() + 'static>(
             .label(it.label.clone())
             .danger(it.danger)
             .enabled(it.enabled)
-            .on_click(run);
+            .on_intent(it.intent, move |_| run());
         if let Some(glyph) = icon_for(&it.id) {
             row = row.icon(glyph);
         }

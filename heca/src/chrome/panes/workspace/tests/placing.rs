@@ -191,10 +191,10 @@ fn an_unchanged_workspace_builds_no_terminal_node() {
 /// The managed workspace mounts, retains and delivers input to an ordinary component.
 #[test]
 fn ordinary_children_are_retained_in_tiled_and_floating_panes() {
-    use heca_grid_ui::EventExt;
     use heca_grid_ui::component::dispatch;
     use heca_grid_ui::event::{Event, PointerButton};
-    use heca_grid_ui::widgets::Button;
+    use heca_grid_ui::widgets::{Button, Label};
+    use heca_grid_ui::{EventExt, Parent};
 
     let mut model = two_columns_and_a_float();
     let mounted = Rc::new(Cell::new(0));
@@ -211,9 +211,14 @@ fn ordinary_children_are_retained_in_tiled_and_floating_panes() {
                 mounted.set(mounted.get() + 1);
                 let clicked = clicked.clone();
                 heca_grid_ui::WidgetModel::new(
-                    Button::new(key)
-                        .key(key)
-                        .on_click(move |_| clicked.borrow_mut().push(id)),
+                    Flex::column()
+                        .key("fixture")
+                        .child(
+                            Button::new(key)
+                                .key(key)
+                                .on_click(move |_| clicked.borrow_mut().push(id)),
+                        )
+                        .child(Label::new("Details").key("details")),
                 )
             }),
         );
@@ -230,7 +235,12 @@ fn ordinary_children_are_retained_in_tiled_and_floating_panes() {
     let floating = named(ws, "pane:30");
     let button_point = |pane: &dyn Component, key| {
         let body = heca_grid_ui::area(pane, "content").expect("pane body");
-        let (x, y, w, h) = bounds(named(body, key));
+        let fixture = named(body, "fixture");
+        assert_eq!(
+            named(fixture, "details").text_summary().as_deref(),
+            Some("Details")
+        );
+        let (x, y, w, h) = bounds(named(fixture, key));
         assert!(w > 0.0 && h > 0.0);
         Point::new(x + w * 0.25, y + h * 0.5)
     };
@@ -249,4 +259,20 @@ fn ordinary_children_are_retained_in_tiled_and_floating_panes() {
         );
     }
     assert_eq!(*clicked.borrow(), [PaneId(10), PaneId(30)]);
+
+    model.columns[0].w = 260.0;
+    model.columns[0].panes[0].w = 260.0;
+    model.floats[0].w = 210.0;
+    let ws = window
+        .base_mut()
+        .children
+        .iter_mut()
+        .find(|child| child.base().key.as_deref() == Some(WORKSPACE_KEY))
+        .expect("workspace");
+    assert!(ws.set_props(&model));
+    LayoutEngine::new().compute(&mut window, heca_grid_ui::Size::new(800.0, 600.0));
+    let ws = named(&window, WORKSPACE_KEY);
+    assert_eq!(bounds(named(named(ws, "col:1"), "pane:10")).2, 260.0);
+    assert_eq!(bounds(named(ws, "pane:30")).2, 210.0);
+    assert_eq!(mounted.get(), 2, "resizing preserves the mounted content");
 }

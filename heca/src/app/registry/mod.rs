@@ -33,7 +33,7 @@ pub use modes::build_modes;
 pub(crate) use names::surface_action_id;
 pub use surfaces::{build_component_keymaps, register_component_keybinding};
 pub use widgets::build_widget_keymap;
-pub(crate) use widgets::combo_to_grid;
+pub(crate) use widgets::{combo_modifiers, combo_to_grid};
 
 use crate::app::conflicts::Conflicts;
 use crate::keymap::BindingIndex;
