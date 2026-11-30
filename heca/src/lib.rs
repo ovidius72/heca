@@ -39,6 +39,11 @@ pub use chrome::{
     BuildCx, ChromeEvent, ChromeIntentEmitter, ContainerContribution, ContextMenuContribution,
     Contribution, PlaceDock, RegionId, RegionSet, fires, picks, regions,
 };
+// A bar item: `bars(..).start/center/end(..)`, the `BarItem` it takes, and the words that place one.
+pub use chrome::{
+    BarHandle, BarId, BarItem, BarPlacement, BarSide, IntoBarItems, PlaceBarItem, PlacedBarItem,
+    bars,
+};
 pub use chrome::{IntoPaletteItems, PaletteItem, PaletteList, PaletteRow, PaletteRows};
 pub use components::FolderLine;
 pub use entry::{
@@ -375,6 +380,8 @@ impl HecaApp {
                 &crate::providers::ChromeCtx::new(&state.chrome_state),
                 &self.app_config.config.docks,
             );
+            // Where bar items go follows `[[bar_items]]` the same way.
+            state.bars.reload(&self.app_config.config.bar_items);
             state
                 .text_renderer
                 .set_font_family(self.app_config.config.font.family.ui_normal());

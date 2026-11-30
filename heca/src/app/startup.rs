@@ -367,6 +367,13 @@ pub(crate) async fn init_state(
         &app_config.config.docks,
     );
 
+    // The same for the bars: heca's own items go in through the door a plugin uses, then the user's
+    // `[[bar_items]]` decides where each starts. A `bars(..)` call after this is applied on the next
+    // frame.
+    crate::chrome::register_bar_defaults();
+    let mut bars = crate::chrome::BarHost::new();
+    bars.mount_pending(&app_config.config.bar_items);
+
     // Loaded from disk when `[settings] search_history` allows it; a missing, corrupt or
     // unknown-version file is simply an empty store, so a first run and a broken file behave
     // identically and neither can stop the launch. The baseline that comes with it is what lets a
@@ -457,6 +464,7 @@ pub(crate) async fn init_state(
         // Region visibility/width now lives in chrome_state (was SidebarState).
         chrome_state,
         chrome_host,
+        bars,
         mouse: app_state::MouseState::new(),
         modifiers: winit::keyboard::ModifiersState::default(),
         selection: app_state::SelectionState::new(),

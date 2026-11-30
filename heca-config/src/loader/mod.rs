@@ -156,6 +156,11 @@ pub struct Config {
     /// Applied as the window starts and again on every reload, to the docks whose entry changed.
     #[serde(default)]
     pub docks: Vec<crate::docks::DockEntry>,
+    /// `[[bar_items]]` — **where each bar item goes, which part it sits in, and how much of it it
+    /// takes**: one entry per item (`id`), with `location`, `side`, `order` and `flex`. See
+    /// [`crate::bars`]. Applied as the window starts and again on every reload.
+    #[serde(default)]
+    pub bar_items: Vec<crate::bars::BarItemEntry>,
     /// `[extensions.<name>]` — one table per extension, whose shape only that extension knows. heca
     /// keeps them as written and layers them like every other table; the extension reads its own
     /// with [`Config::extension`].

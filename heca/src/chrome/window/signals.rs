@@ -18,15 +18,14 @@
 use crate::chrome::*;
 
 /// Handles to the retained chrome tree's **value** signals — the state that changes
-/// without a structural change (pane/column selection + status text). Collected
-/// during [`build_chrome_root`] and pushed each frame by [`sync_chrome_signals`], so
-/// these values are **not** in [`chrome_signature`] and focus changes no longer
-/// rebuild the tree. Rebuilt with the tree on structural change.
+/// without a structural change. Collected during [`build_chrome_root`], so these values are
+/// **not** in [`chrome_signature`] and a change no longer rebuilds the tree. Rebuilt with the tree
+/// on structural change.
+///
+/// Nothing is collected here today: the bars' values live in the chrome store
+/// (`BarState`) and each item binds them itself.
 #[derive(Default)]
-pub(crate) struct ChromeSignals {
-    /// The status-bar label's text signal.
-    pub(crate) status: Option<Signal<String>>,
-}
+pub(crate) struct ChromeSignals {}
 
 pub(crate) fn sync_pane_runtime_state(
     session: &heca_core::layout::Session,
@@ -53,6 +52,8 @@ pub(crate) fn sync_chrome_state(state: &mut crate::app_state::AppState) -> bool 
         .chrome_state
         .workspaces
         .set_active_pane(state.focused_pane);
+    // What the bars show: the status line, the workspace's name, this window's title, the dots.
+    super::bar_state::sync_bar_state(state);
     // The workspace this window shows, by its lasting key: the session's key and the workspace's id.
     let shown = state.client.session.key.zip(
         state
@@ -130,9 +131,9 @@ pub(crate) fn sync_chrome_state(state: &mut crate::app_state::AppState) -> bool 
 /// signal churn. Called each frame before paint; this is what lets focus changes
 /// update the highlight + status **without** rebuilding the tree.
 pub(crate) fn sync_chrome_signals(state: &crate::app_state::AppState) {
-    let Some(retained) = state.chrome_tree.as_ref() else {
+    if state.chrome_tree.is_none() {
         return;
-    };
+    }
     // Rows, columns and workspace frames follow focus themselves, from the store's signals
     // (`providers/workspaces`): nothing about selection is written here any more.
     // **Each keyboard-navigable dock's cursor lights its row, by key.** A row declares only its
@@ -162,12 +163,6 @@ pub(crate) fn sync_chrome_signals(state: &crate::app_state::AppState) {
     // by the one rule that does not need a list of modes: **whoever offers a letter owns it until
     // they withdraw it.** A plugin's own picker is safe for the same reason heca's is.
     crate::chrome::hint::sync_offered_letters(state);
-    if let Some(status) = &retained.signals.status {
-        let next = chrome_status(state);
-        if status.get_untracked() != next {
-            status.set(next);
-        }
-    }
 }
 
 #[cfg(test)]

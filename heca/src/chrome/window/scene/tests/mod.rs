@@ -5,6 +5,30 @@ mod docks;
 mod regions;
 mod routes;
 
+/// **A bar as the window builds it** — heca's own items, added through the door a plugin uses,
+/// built with the one context a dock is built with, laid in a root the size of the bar.
+pub(super) fn built_bar(bar: BarId, chrome: &SharedChromeState, theme: &GuiTheme) -> Flex {
+    crate::chrome::register_bar_defaults();
+    let mut host = BarHost::new();
+    host.mount_pending(&[]);
+    let emit = ChromeIntentEmitter::of(
+        crate::app::interaction::InteractionSource::Keyboard,
+        |_, _| {},
+    );
+    let catalog = crate::actions::ActionCatalog::with_builtins();
+    let ctx = crate::providers::ChromeCtx::for_build(chrome, theme, &emit, &catalog);
+    let shell = BarShell {
+        bar,
+        host: &host,
+        ctx: &ctx,
+        width: 800.0,
+        height: 32.0,
+        fill: theme.colors.background,
+    }
+    .build();
+    Flex::column().width(800.0).height(32.0).child(shell)
+}
+
 /// **The two sidebar toggles keep their letters when you toggle a sidebar**.
 ///
 /// Both buttons flip their glyph with the sidebar's state — left shows `ArrowLineLeft` while
@@ -22,43 +46,18 @@ mod routes;
 fn the_sidebar_toggles_keep_their_identity_when_a_sidebar_is_toggled() {
     use heca_grid_ui::nav::identity_of;
 
-    let shortcuts = ActionShortcuts::default();
-    let catalog = crate::actions::ActionCatalog::with_builtins();
-    // The bar as it is built: the two toggles side by side, in document order.
-    let bar = |left_open: bool, right_open: bool| {
-        let left_glyph = if left_open {
-            Glyph::ArrowLineLeft
-        } else {
-            Glyph::ArrowLineRight
-        };
-        let right_glyph = if right_open {
-            Glyph::ArrowLineRight
-        } else {
-            Glyph::ArrowLineLeft
-        };
-        Flex::row()
-            .child(sidebar_toggle_button(
-                left_glyph,
-                "sidebar_left",
-                &shortcuts,
-                &catalog,
-            ))
-            .child(sidebar_toggle_button(
-                right_glyph,
-                "sidebar_right",
-                &shortcuts,
-                &catalog,
-            ))
-    };
-
+    let theme = GuiTheme::default();
     // **Ask the collector where the targets are** rather than assuming a depth: the picker
     // identifies the node that declared the hint, and that is the node whose key has to be
     // stable. Assuming the button's own path is what made an earlier version of this test pass
     // while the app still swapped the letters.
     let ids = |left_open: bool, right_open: bool| {
-        let mut tree = bar(left_open, right_open);
+        let chrome = SharedChromeState::new(280.0, 260.0);
+        chrome.set_visible(RegionId::LeftSidebar, left_open);
+        chrome.set_visible(RegionId::RightSidebar, right_open);
+        let mut tree = built_bar(BarId::Top, &chrome, &theme);
         heca_grid_ui::LayoutEngine::new()
-            .compute(&mut tree, heca_core::layout::Size::new(400.0, 40.0));
+            .compute(&mut tree, heca_core::layout::Size::new(800.0, 32.0));
         let paths: Vec<Vec<usize>> = heca_grid_ui::collect_hints(&tree)
             .into_iter()
             .map(|(path, _bounds)| path)
@@ -81,77 +80,241 @@ fn the_sidebar_toggles_keep_their_identity_when_a_sidebar_is_toggled() {
     assert_eq!(ids(false, false), (l_open, r_open));
 }
 
+/// **The bottom bar says what the status line says**, one part per segment, and follows it when it
+/// changes — with nothing rebuilt.
 #[test]
-fn chrome_scene_emits_status_text() {
+fn the_bottom_bar_shows_the_status_segments_and_follows_them() {
     use heca_grid_ui::DrawCommand;
     let theme = GuiTheme::default();
-    // No sidebar (collapsed) — just the status bar should produce text.
-    let scene = super::chrome_scene(
-        &super::ChromeFrame {
-            w: 800.0,
-            h: 600.0,
-            tab_bar_height: 32.0,
-            status_bar_height: 24.0,
-            status: "2 panes | foo | NORMAL",
-            title: "~/projects/heca",
-            follow_target: None,
-            side_bg: theme.colors.background,
-        },
-        &theme,
-        None,
-        None,
-    );
-    assert!(!scene.is_empty(), "scene should not be empty");
+    let chrome = SharedChromeState::new(280.0, 260.0);
+    chrome
+        .bars
+        .set_status(vec!["2 panes".into(), "foo".into(), "NORMAL".into()]);
+    let mut bar = built_bar(BarId::Bottom, &chrome, &theme);
+    let texts = |bar: &mut Flex| {
+        crate::chrome::paint_chrome_root(bar, 800.0, 32.0, &theme)
+            .iter()
+            .filter_map(|cmd| match cmd {
+                DrawCommand::Text(t) => Some(t.text.clone()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let shown = texts(&mut bar);
+    for part in ["2 panes", "foo", "NORMAL"] {
+        assert!(shown.iter().any(|t| t == part), "{part} in {shown:?}");
+    }
+    chrome
+        .bars
+        .set_status(vec!["3 panes".into(), "bar".into(), "RESIZE".into()]);
+    let shown = texts(&mut bar);
     assert!(
-        scene.iter().any(|cmd| matches!(cmd, DrawCommand::Text(..))),
-        "scene should contain at least one Text draw command",
+        shown.iter().any(|t| t == "RESIZE") && !shown.iter().any(|t| t == "NORMAL"),
+        "the same tree, the new words: {shown:?}"
     );
 }
 
+/// **A bar never exceeds its box, and the chips in it do not overlap.**
+///
+/// Laid out at several widths, every box a bar holds — its parts, its chips, the strip of dots — is
+/// inside the bar, and no two chips on the same bar overlap each other.
+#[test]
+fn a_bar_never_exceeds_its_box_and_its_chips_do_not_overlap() {
+    use heca_grid_ui::{Component, LayoutEngine};
+    let theme = GuiTheme::default();
+    let chrome = SharedChromeState::new(280.0, 260.0);
+    chrome.bars.set_status(vec![
+        "12 panes".into(),
+        "heca-pro-dev".into(),
+        "NORMAL".into(),
+    ]);
+    chrome
+        .bars
+        .set_workspace_name(Some("A workspace with a long name".into()));
+    crate::chrome::register_bar_defaults();
+    let mut host = BarHost::new();
+    host.mount_pending(&[]);
+    let emit = ChromeIntentEmitter::of(
+        crate::app::interaction::InteractionSource::Keyboard,
+        |_, _| {},
+    );
+    let catalog = crate::actions::ActionCatalog::with_builtins();
+    let ctx = crate::providers::ChromeCtx::for_build(&chrome, &theme, &emit, &catalog);
+    for bar in BarId::ALL {
+        for width in [1280.0_f32, 800.0, 640.0] {
+            let shell = BarShell {
+                bar,
+                host: &host,
+                ctx: &ctx,
+                width,
+                height: 32.0,
+                fill: theme.colors.background,
+            }
+            .build();
+            let mut root = Flex::column().width(width).height(32.0).child(shell);
+            LayoutEngine::new().theme(&theme).compute(
+                &mut root,
+                heca_core::layout::Size::new(f64::from(width), 32.0),
+            );
+            // Every node's box, in the bar's own coordinates.
+            fn boxes(
+                c: &dyn Component,
+                out: &mut Vec<(Option<String>, heca_core::layout::Rectangle)>,
+            ) {
+                out.push((c.base().key.clone(), c.base().bounds));
+                for k in &c.base().children {
+                    boxes(k.as_ref(), out);
+                }
+            }
+            let mut all = Vec::new();
+            boxes(&root, &mut all);
+            let bar_box = root.base().bounds;
+            for (key, rect) in &all {
+                assert!(
+                    rect.loc.x >= bar_box.loc.x - 0.5
+                        && rect.loc.x + rect.size.w <= bar_box.loc.x + bar_box.size.w + 0.5
+                        && rect.loc.y >= bar_box.loc.y - 0.5
+                        && rect.loc.y + rect.size.h <= bar_box.loc.y + bar_box.size.h + 0.5,
+                    "{bar} at {width}: {key:?} at {rect:?} is outside the bar {bar_box:?}"
+                );
+            }
+            // The chips (the keyed items) sit side by side.
+            let mut chips: Vec<_> = all.iter().filter(|(key, _)| key.is_some()).collect();
+            chips.sort_by(|a, b| a.1.loc.x.total_cmp(&b.1.loc.x));
+            for pair in chips.windows(2) {
+                let (left, right) = (&pair[0], &pair[1]);
+                assert!(
+                    left.1.loc.x + left.1.size.w <= right.1.loc.x + 0.5,
+                    "{bar} at {width}: {:?} {:?} overlaps {:?} {:?}",
+                    left.0,
+                    left.1,
+                    right.0,
+                    right.1
+                );
+            }
+        }
+    }
+}
+
+/// **The bar has its own air, and an item sets none: one theme step above and below a chip, two at
+/// the sides.** Measured on what is painted, at the font the bar is laid out with.
+#[test]
+fn a_chip_sits_a_step_from_the_top_and_bottom_of_its_bar_and_two_from_the_sides() {
+    use heca_grid_ui::DrawCommand;
+    use heca_grid_ui::style::{Space, Spacing};
+    let theme = GuiTheme::default();
+    let chrome = SharedChromeState::new(280.0, 260.0);
+    let mut bar = built_bar(BarId::Bottom, &chrome, &theme);
+    let scene = crate::chrome::paint_chrome_root(&mut bar, 800.0, 32.0, &theme);
+    // The leftmost bordered box is the status chip.
+    let chip = scene
+        .iter()
+        .filter_map(|cmd| match cmd {
+            DrawCommand::Rect(r) if r.border.is_some() => Some(r.rect),
+            _ => None,
+        })
+        .min_by(|a, b| a.loc.x.total_cmp(&b.loc.x))
+        .expect("the status chip");
+    let step = |step| f64::from(Space::Step(step).resolve(theme.font_size));
+    let (vertical, sides) = (step(Spacing::Xs), step(Spacing::Sm));
+    assert!(
+        (chip.loc.y - vertical).abs() <= 1.0,
+        "above: {} against a step of {vertical}",
+        chip.loc.y
+    );
+    assert!(
+        (32.0 - (chip.loc.y + chip.size.h) - vertical).abs() <= 1.0,
+        "below: {} against a step of {vertical}",
+        32.0 - (chip.loc.y + chip.size.h)
+    );
+    assert!(
+        (chip.loc.x - sides).abs() <= 1.0,
+        "at the left: {} against two steps of {sides}",
+        chip.loc.x
+    );
+}
+
+/// **The frame round the columns on screen stays where it is; the dots move through it.**
+///
+/// Whatever stretch is in view and however many columns there are, the frame is in the middle of the
+/// bar — the same place with the window at the start of the strip as at the end of it.
+#[test]
+fn the_frame_round_the_columns_in_view_does_not_move_when_the_dots_do() {
+    use heca_grid_ui::{DotStripState, DrawCommand};
+    let theme = GuiTheme::default();
+    let centre_of_frame = |columns: usize, window: (f32, f32)| {
+        let chrome = SharedChromeState::new(280.0, 260.0);
+        chrome.bars.set_dots(DotStripState {
+            lit: vec![false; columns],
+            window,
+        });
+        let mut bar = built_bar(BarId::Bottom, &chrome, &theme);
+        let scene = crate::chrome::paint_chrome_root(&mut bar, 800.0, 32.0, &theme);
+        // The bordered boxes are the chips at either end and the frame; the frame is the one the
+        // middle of the bar goes through.
+        scene
+            .iter()
+            .filter_map(|cmd| match cmd {
+                DrawCommand::Rect(r) if r.border.is_some() => {
+                    Some(r.rect.loc.x + r.rect.size.w / 2.0)
+                }
+                _ => None,
+            })
+            .min_by(|a, b| (a - 400.0).abs().total_cmp(&(b - 400.0).abs()))
+            .expect("a frame")
+    };
+    let still = centre_of_frame(6, (0.0, 2.0));
+    // The layout rounds to whole pixels, so one is the most a frame may differ by.
+    assert!((still - 400.0).abs() <= 1.0, "centred: {still}");
+    for (columns, window) in [
+        (6, (3.5, 5.5)),
+        (6, (1.2, 3.9)),
+        (4, (0.0, 4.0)),
+        (9, (6.0, 8.5)),
+    ] {
+        let moved = centre_of_frame(columns, window);
+        assert!(
+            (moved - still).abs() <= 1.0,
+            "{columns} columns, window {window:?}: the frame is at {moved}, not {still}"
+        );
+    }
+}
+
 /// **The bar's words and the sidebar toggles take their colours from the theme they are painted
-/// with**, by meaning: the status text in the text colour, a toggle's arrow in the quiet `muted`
-/// tone. Nothing is copied in when the chrome is built.
+/// with**, by meaning: the pane's name in the text colour, the mode in the accent, a toggle's arrow
+/// in the quiet `muted` tone. Nothing is copied in when the chrome is built.
 #[test]
 fn the_status_text_and_the_toggles_take_the_painting_themes_colours() {
     use heca_grid_ui::DrawCommand;
     let mut theme = GuiTheme::default();
     theme.colors.foreground = heca_grid_ui::Color::rgb(0x12, 0x34, 0x56);
     theme.colors.muted = heca_grid_ui::Color::rgb(0x65, 0x43, 0x21);
-    let status = "2 panes | foo | NORMAL";
-    let scene = super::chrome_scene(
-        &super::ChromeFrame {
-            w: 800.0,
-            h: 600.0,
-            tab_bar_height: 32.0,
-            status_bar_height: 24.0,
-            status,
-            title: "~/projects/heca",
-            follow_target: None,
-            side_bg: theme.colors.background,
-        },
-        &theme,
-        None,
-        None,
-    );
-    let status_colour = scene.iter().find_map(|cmd| match cmd {
-        DrawCommand::Text(t) if t.text == status => Some(t.color),
-        _ => None,
-    });
+    theme.colors.accent = heca_grid_ui::Color::rgb(0xab, 0xcd, 0xef);
+    let chrome = SharedChromeState::new(280.0, 260.0);
+    chrome
+        .bars
+        .set_status(vec!["2 panes".into(), "foo".into(), "NORMAL".into()]);
+    let mut bottom = built_bar(BarId::Bottom, &chrome, &theme);
+    let scene = crate::chrome::paint_chrome_root(&mut bottom, 800.0, 32.0, &theme);
+    let colour_of = |word: &str| {
+        scene.iter().find_map(|cmd| match cmd {
+            DrawCommand::Text(t) if t.text == word => Some(t.color),
+            _ => None,
+        })
+    };
     assert_eq!(
-        status_colour,
+        colour_of("foo"),
         Some(theme.colors.foreground),
-        "the status text"
+        "the focused pane's name, in the text colour"
+    );
+    assert_eq!(
+        colour_of("NORMAL"),
+        Some(theme.colors.accent),
+        "the mode, in the accent"
     );
 
-    let catalog = crate::actions::ActionCatalog::with_builtins();
-    let shortcuts = crate::chrome::ActionShortcuts::default();
-    let mut toggle = Flex::row().child(sidebar_toggle_button(
-        Glyph::ArrowLineLeft,
-        "sidebar_left",
-        &shortcuts,
-        &catalog,
-    ));
-    let scene = crate::chrome::paint_chrome_root(&mut toggle, 100.0, 50.0, &theme);
+    let mut top = built_bar(BarId::Top, &chrome, &theme);
+    let scene = crate::chrome::paint_chrome_root(&mut top, 800.0, 32.0, &theme);
     assert!(
         scene
             .iter()

@@ -3,7 +3,7 @@
 //! ```toml
 //! [[docks]]
 //! name = "workspaces"          # the kind of dock
-//! location = "sidebar.left"    # sidebar.left | sidebar.right | bar.top | bar.bottom | none
+//! location = "sidebar.left"    # sidebar.left | sidebar.right | none
 //! order = 1                    # lower first; ties keep the order the docks were added in
 //! flex = 2                     # twice the height (or width) of a dock at 1
 //!
@@ -16,6 +16,10 @@
 //! An entry for an id no dock has **adds one** of that kind, when the kind can make another
 //! (`Provider::spawn`); otherwise it does nothing. `location`, `order` and `flex` are each
 //! optional: what is not said is what the code that adds the dock says.
+//!
+//! **A dock does not go in a bar.** The top and bottom bars hold **bar items**
+//! ([`[[bar_items]]`](crate::bars)), which are a different kind with a different door
+//! (`bars("top")`). `location = "bar.top"` / `"bar.bottom"` is reported at load and does nothing.
 
 use serde::{Deserialize, Serialize};
 

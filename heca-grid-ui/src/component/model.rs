@@ -26,6 +26,37 @@ impl WidgetModel {
     }
 }
 
+/// **A widget already built still takes its place** — `.flex(..)` and `.order(..)`, spelled as on
+/// any widget (see [`LayoutExt`](crate::builders::LayoutExt)).
+///
+/// Whoever decides where a built widget sits is not always whoever built it: a bar's item is built
+/// by its author, and the user's config, an RPC call or the code that added it says how many parts
+/// it takes and where it goes. They write the same line the author would have, on the model:
+///
+/// ```ignore
+/// let item = item.build(cx).flex(2.0).order(-1);
+/// ```
+///
+/// Both go through the widget's [`authored_style_mut`](Component::authored_style_mut), the style
+/// every builder addresses, so a widget that keeps its visible panel apart from its runtime root
+/// (a `Dialog`) is placed by the panel, exactly as `.flex(..)` on it would.
+impl WidgetModel {
+    /// CSS `flex: <parts>` — see [`LayoutExt::flex`](crate::builders::LayoutExt::flex).
+    pub fn flex(mut self, parts: f32) -> Self {
+        self.inner.set_flex(parts);
+        self
+    }
+
+    /// CSS `order` — see [`LayoutExt::order`](crate::builders::LayoutExt::order).
+    pub fn order(mut self, order: impl Into<crate::order::Order>) -> Self {
+        self.inner
+            .authored_style_mut()
+            .layout
+            .set_order(order.into());
+        self
+    }
+}
+
 impl<C: Component + 'static> From<C> for WidgetModel {
     fn from(component: C) -> Self {
         Self::new(component)
@@ -54,5 +85,41 @@ impl AsRef<dyn Component> for WidgetModel {
 impl AsMut<dyn Component> for WidgetModel {
     fn as_mut(&mut self) -> &mut (dyn Component + 'static) {
         self.inner.as_mut()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::order::Order;
+    use crate::widgets::{Dialog, Flex};
+
+    /// A built widget is placed with the same words as an unbuilt one, and lands in the same slot.
+    #[test]
+    fn a_built_widget_takes_flex_and_order_like_an_unbuilt_one() {
+        let built = WidgetModel::new(Flex::row()).flex(2.0).order(-1);
+        let direct = crate::builders::LayoutExt::order(
+            crate::builders::LayoutExt::flex(Flex::row(), 2.0),
+            -1,
+        );
+        assert_eq!(built.authored_style().layout.flex, Some(2.0));
+        assert_eq!(built.authored_style().layout.order, Some(Order::from(-1)));
+        assert_eq!(
+            built.authored_style().layout.flex,
+            direct.authored_style().layout.flex
+        );
+        assert_eq!(
+            built.authored_style().layout.order,
+            direct.authored_style().layout.order
+        );
+    }
+
+    /// A widget that keeps its visible panel apart from its runtime root is placed by the panel,
+    /// the style every builder addresses — not by the root, which would be ignored.
+    #[test]
+    fn a_widget_with_its_own_panel_style_is_placed_by_the_panel() {
+        let placed = WidgetModel::new(Dialog::new("t")).flex(3.0);
+        assert_eq!(placed.authored_style().layout.flex, Some(3.0));
+        assert_eq!(placed.base().style.layout.flex, None);
     }
 }

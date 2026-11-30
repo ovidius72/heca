@@ -372,6 +372,9 @@ struct RenderInputs<'a> {
     catalog: &'a crate::actions::ActionCatalog,
     /// The window's move key — what is held to pick up a pane, and a dock.
     move_key: heca_config::theme::ModifierKey,
+    /// The keys the user's config gives each action, for a tooltip to show. `None` until the host
+    /// says (a test builds without it, and its tooltips carry the label alone).
+    shortcuts: Option<&'a crate::chrome::ActionShortcuts>,
 }
 
 /// The provider/plugin-facing facade: the read/observe host API, plus the frame's read-only
@@ -414,8 +417,24 @@ impl<'a> ChromeCtx<'a> {
                 emit,
                 catalog,
                 move_key: heca_config::theme::ModifierKey::Super,
+                shortcuts: None,
             }),
         }
+    }
+
+    /// **The keys this window's config gives each action** — what a button's tooltip shows beside
+    /// its label. Said once by the host, so a component never captures them and a reload shows the
+    /// new ones.
+    pub(crate) fn with_shortcuts(mut self, shortcuts: &'a crate::chrome::ActionShortcuts) -> Self {
+        if let Some(render) = self.render.as_mut() {
+            render.shortcuts = Some(shortcuts);
+        }
+        self
+    }
+
+    /// The window's action keys, or `None` outside a render pass or before the host gave them.
+    pub(crate) fn action_shortcuts(&self) -> Option<&crate::chrome::ActionShortcuts> {
+        self.render.as_ref().and_then(|r| r.shortcuts)
     }
 
     /// **The window's move key** for this pass — `settings.interactive_move_modifier`, what is

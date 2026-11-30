@@ -5,6 +5,7 @@
 //! `_action` parameter. [`crate::app::registry`] pairs each action with its handler; every
 //! handler is re-exported here, so nothing outside this folder names a file inside it.
 
+mod bars;
 mod confirm;
 mod docks;
 mod links;
@@ -21,6 +22,7 @@ mod take;
 mod terminal;
 mod workspace;
 
+pub use bars::*;
 pub(crate) use confirm::*;
 pub use docks::*;
 pub use links::*;

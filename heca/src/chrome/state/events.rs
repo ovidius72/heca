@@ -198,6 +198,14 @@ pub enum ChromeEvent {
     WorkspaceFocused {
         workspace: Option<crate::entry::service::WorkspaceKey>,
     },
+    /// **The workspace this window shows has a different name** — it was renamed, its name was
+    /// reset, or the window switched to a workspace whose name differs. `name` is
+    /// [`Workspace::label`](heca_core::layout::Workspace::label)'s answer, the same one the sidebar
+    /// prints, so a bar item and a sidebar row can never disagree about what a workspace is called.
+    /// `cx.state().active_workspace_name()` is the same value to bind to.
+    WorkspaceNameChanged {
+        name: Option<String>,
+    },
     /// **`session.changed`** — a session was created, renamed, terminated, restarted or deleted: the
     /// same event an extension's service hears on the server, heard in a window. `session` is the
     /// session it happened to (as it was just before, for a deleted one);
@@ -309,6 +317,7 @@ impl ChromeEvent {
             ChromeEvent::PaneExited { .. } => "pane.exited",
             ChromeEvent::WorkspaceCollapsedChanged { .. } => "workspace.collapsed.changed",
             ChromeEvent::WorkspaceFocused { .. } => "workspace.focused",
+            ChromeEvent::WorkspaceNameChanged { .. } => "workspace.name.changed",
             ChromeEvent::SessionChanged { .. } => "session.changed",
             ChromeEvent::ContainerScrollChanged { .. } => "container.scroll.changed",
             ChromeEvent::RegionVisibilityChanged { .. } => "chrome.region.visibility.changed",

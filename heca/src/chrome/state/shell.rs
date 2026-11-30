@@ -34,6 +34,11 @@ pub struct SharedChromeState {
     pub workspaces: WorkspacesContainerState,
     /// Every pane's live facts, read by any component.
     pub panes: PaneRuntimeStore,
+    /// **What the top and bottom bars show**, as values a bar item follows: the status line, the
+    /// shown workspace's name, this window's title and the pane dots. Held here rather than on
+    /// `AppState` for the same reason every other mirrored value is — a bar item is built with
+    /// [`ChromeCtx`](crate::providers::ChromeCtx), which can see the store and never `AppState`.
+    pub bars: BarState,
     /// Scroll offsets for containers' **own** nested scroll areas, keyed by the **mount id**.
     ///
     /// Per mount, not per container kind: the same container can be seated twice — two of them in
@@ -283,6 +288,7 @@ impl SharedChromeState {
             right: RegionState::new(right_width),
             visible: RegionMap::from_fn(|_| signal(true)),
             workspaces: WorkspacesContainerState::new(events.clone()),
+            bars: BarState::new(events.clone()),
             panes: PaneRuntimeStore::new(events),
             container_scroll: std::rc::Rc::new(std::cell::RefCell::new(HashMap::new())),
             announced_container: signal(None),

@@ -21,6 +21,14 @@ pub trait Component {
         &mut self.base_mut().style
     }
 
+    /// **Say how many parts of its parent this node takes** — `.flex(n)` for a node that is already
+    /// built and, it may be, already in a tree (`&mut dyn Component`, which a builder cannot take).
+    /// The one place a share is written: [`LayoutExt::flex`](crate::builders::LayoutExt::flex) and
+    /// [`WidgetModel::flex`](crate::WidgetModel::flex) call it too.
+    fn set_flex(&mut self, parts: f32) {
+        self.authored_style_mut().layout.set_flex(parts);
+    }
+
     /// **Hand this widget new props**: the facts its owner holds, for it to show without being
     /// rebuilt. `true` when it took them; `false` when it declares no
     /// [`on_props`](crate::builders::IdentityExt::on_props) or declares one for another type.

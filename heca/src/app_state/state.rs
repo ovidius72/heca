@@ -239,6 +239,10 @@ pub struct AppState {
     /// Host runtime for pluggable chrome regions (contract §3.1.1): owns container
     /// placement/ordering per region and host-level moves.
     pub chrome_host: crate::chrome::ChromeHost,
+    /// The items the top and bottom bars hold, and where each one sits. Docks and bar items are
+    /// different kinds, so they have different hosts: [`chrome_host`](Self::chrome_host) stays
+    /// docks-only.
+    pub bars: crate::chrome::BarHost,
     pub mouse: MouseState,
     pub modifiers: ModifiersState,
     /// Host-owned shared selection state, reusable across pane/backend types.

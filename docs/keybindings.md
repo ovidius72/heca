@@ -658,6 +658,20 @@ runtime, e.g. `plugin.docker.restart` or `chrome.container.move_to_region`:
 
 These resolve at press time, so binding one before its plugin loads is fine.
 
+The bars' items are moved by name with three more actions, all with arguments (so they have no
+default key): `bar.add` shows an item in a part of a bar, `bar.move` moves it, `bar.remove` takes it
+out until the next start.
+
+```toml
+[[keys.bind]]
+keys   = "prefix+Ctrl+b"
+action = "bar.move"
+args   = { id = "status", bar = "bottom", side = "end", order = "1" }
+```
+
+`id` is the item's name; `bar` is `top` or `bottom` (or `bar.top` / `bar.bottom`); `side` is `start`,
+`center` or `end`; `order` and `flex` are optional. From a script: `heca rpc bar.remove id=version`.
+
 ---
 
 ## Changed actions — update an old binding

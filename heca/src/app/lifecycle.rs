@@ -131,6 +131,10 @@ pub(crate) fn handle_about_to_wait(event_loop: &ActiveEventLoop, state: &mut App
     {
         state.mark_full_redraw();
     }
+    // The same for the bars: an item added, moved or taken out with `bars(..)` while the app runs.
+    if state.bars.apply_pending() {
+        state.mark_full_redraw();
+    }
     let prefix_timeout = state.prefix.timeout;
     let should_timeout = matches!(
         state.input_mode,
