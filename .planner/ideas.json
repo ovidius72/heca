@@ -1,5 +1,5 @@
 {
-  "nextIdeaNumber": 34,
+  "nextIdeaNumber": 36,
   "ideas": [
     {
       "id": "cdc1a35d-f07a-4b94-855f-ab7bd49cc792",
@@ -227,16 +227,6 @@
       "updatedAt": "2026-11-21T13:45:45.058Z"
     },
     {
-      "id": "0fb9008e-8816-41a0-a248-f822e4d63bcb",
-      "number": 30,
-      "shortId": "AYJ4S",
-      "title": "aggiunger nome worspace in top bar",
-      "description": "",
-      "promotion": null,
-      "createdAt": "2026-11-21T16:10:05.197Z",
-      "updatedAt": "2026-11-21T16:10:05.197Z"
-    },
-    {
       "id": "c201a274-4d61-4f7d-b627-55bd246f263d",
       "number": 31,
       "shortId": "JGH75",
@@ -265,6 +255,26 @@
       "promotion": null,
       "createdAt": "2026-11-24T09:19:29.917Z",
       "updatedAt": "2026-11-24T09:19:29.917Z"
+    },
+    {
+      "id": "b1408fcd-c789-479f-af86-ddad434a544a",
+      "number": 34,
+      "shortId": "XN3SS",
+      "title": "terminal-browser",
+      "description": "consider terminal-browser https://github.com/zenbu-labs/terminal-browser as a candidate to he hosted in the pane.",
+      "promotion": null,
+      "createdAt": "2026-11-28T17:39:34.730Z",
+      "updatedAt": "2026-11-28T17:39:34.730Z"
+    },
+    {
+      "id": "d9a5e87b-87ed-45d8-aef3-4084e51cf7ee",
+      "number": 35,
+      "shortId": "72LNF",
+      "title": "Dim/Darken unfocued panes",
+      "description": "add option to make unfocused panes dimmed .",
+      "promotion": null,
+      "createdAt": "2026-11-28T17:41:07.234Z",
+      "updatedAt": "2026-11-28T17:41:07.234Z"
     }
   ]
 }
