@@ -56,18 +56,23 @@ pub(crate) fn gather(
         .cloned()
         .collect();
 
-    // What each pane runs: the terminal the app keeps for it. Read last, so the models above are
-    // taken before anything is made.
+    // Project the server's descriptions after gathering layout. Existing terminals still use their
+    // established server process and kept visual handle.
+    let widgets = state.client.widgets.clone();
     let panes = models
         .iter()
         .map(|m| {
-            (
-                m.pane_id,
-                PaneEntry {
-                    content: crate::chrome::panes::terminal::view_of(state, m.pane_id),
-                    header: headers.as_mut().and_then(|h| h.remove(&m.pane_id)),
-                },
-            )
+            let pane = m.pane_id;
+            let entry = if widgets.contains_key(&pane) {
+                let widgets = widgets.clone();
+                PaneEntry::new(move |seams| (seams.registered)(&widgets[&pane]))
+            } else {
+                PaneEntry::terminal(
+                    crate::chrome::panes::terminal::view_of(state, pane),
+                    headers.as_mut().and_then(|h| h.remove(&pane)),
+                )
+            };
+            (pane, entry)
         })
         .collect();
     let working_width = state
@@ -112,4 +117,23 @@ fn pick_marks(state: &AppState) -> Vec<PickMark> {
             ColumnPickTarget::Existing { .. } => None,
         })
         .collect()
+}
+
+impl PaneEntry {
+    pub(super) fn terminal(
+        terminal: crate::chrome::panes::terminal::TerminalRef,
+        header: Option<PaneHeaderInput>,
+    ) -> Self {
+        use crate::chrome::panes::terminal::content;
+        let entry = Self::new(move |seams| {
+            heca_grid_ui::WidgetModel::new(content::compose(
+                seams.header_env.clone().map(crate::chrome::PaneHeader::new),
+                terminal.node(),
+            ))
+        });
+        match header {
+            Some(header) => entry.on_refresh(move |pane| content::give_facts(pane, &header)),
+            None => entry,
+        }
+    }
 }

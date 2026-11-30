@@ -68,6 +68,10 @@ pub(crate) enum Change {
 pub(crate) enum Refusal {
     /// The terminal targeted by the request has already been removed.
     TerminalUnavailable,
+    /// The pane factory is unavailable or its supplied arguments were rejected.
+    InvalidPaneFactory,
+    /// The placement refers to a missing or incompatible layout position.
+    InvalidPanePlacement,
     /// The pane is already the only one in its column, so taking it out would change nothing.
     OnlyPaneInColumn,
 }

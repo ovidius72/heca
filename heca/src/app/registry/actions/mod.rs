@@ -36,6 +36,10 @@ pub fn build_registry() -> ActionRegistry {
 
     // ── Layout ──
     registry.register(WmActionKind::OpenContextMenu, handle_open_context_menu);
+    registry.register(
+        WmActionKind::OpenContentContextMenu,
+        handle_open_content_context_menu,
+    );
     registry.register(WmActionKind::ScrollViewLeft, handle_scroll_view_left);
     registry.register(WmActionKind::ScrollViewRight, handle_scroll_view_right);
 

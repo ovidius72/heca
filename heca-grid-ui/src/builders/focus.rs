@@ -29,7 +29,7 @@ pub trait FocusExt: Component + Sized {
     /// **While this widget holds the keyboard, the keyboard acts on another item** — the widget
     /// `item` names now, as the DOM's `aria-activedescendant`. A search field that keeps the focus
     /// while the arrows move a selection through a list beside it hands it the list's selected row,
-    /// and the keyboard's menu action (heca's `prefix+>`) opens that row's menu. No `key` is needed:
+    /// and the keyboard's menu action (heca's `prefix+F10`) opens that row's menu. No `key` is needed:
     /// the list names its row by the row's own identity.
     ///
     /// ```ignore

@@ -19,6 +19,7 @@ mod names;
 #[cfg(test)]
 mod names_tests;
 mod pane;
+mod pane_placement;
 #[cfg(test)]
 mod react_tests;
 mod remove;
@@ -90,6 +91,7 @@ pub(crate) fn handler_for(kind: WmActionKind) -> Option<ServerHandler> {
         K::SplitHorizontal => add::split_horizontal,
         K::SplitVertical => add::split_vertical,
         K::CreateWorkspace => add::create_workspace,
+        K::OpenPane => add::open_pane,
         K::SpawnCommand => terminal::spawn_command,
         K::TerminalRun => terminal::terminal_run,
         K::TerminalKill => terminal::terminal_kill,

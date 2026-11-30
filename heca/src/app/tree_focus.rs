@@ -42,30 +42,30 @@ pub(crate) fn release_dock(state: &mut AppState, mount: &str) {
     give_focused_pane_the_keyboard(state);
 }
 
-/// **The focused pane's terminal takes the window's keyboard** — when the focused pane changes, and
-/// when a dock gives the keyboard back — so the window's focus is the one record of where the
-/// keyboard is, panes included. A dock or an overlay holding the keyboard keeps it: picking a pane
-/// from the sidebar does not take the keyboard out of the sidebar.
-///
-/// A pane just made has no terminal yet — the server has not sent its process. Then the keyboard is
-/// kept for it: no terminal asked earlier may take it, and it is asked for again each frame
-/// ([`settle_window_focus`]) until the pane's terminal is there.
+/// Give the active pane's mounted component the keyboard, unless a dock or overlay owns it.
+/// If the pane is not mounted yet, reserve the pane keyboard until the tree has caught up.
 pub(crate) fn give_focused_pane_the_keyboard(state: &mut AppState) {
+    use crate::chrome::panes::workspace::{pane_node, workspace_node};
+
     state.pane_keyboard_wanted = None;
-    if crate::app::tree_keys::window_holds_keyboard(state) {
+    if state.layers.top_modal_id(&state.window_root).is_some()
+        || (heca_grid_ui::keyboard_holder(&state.window_root).is_some()
+            && !workspace_node(state).is_some_and(heca_grid_ui::contains_keyboard))
+    {
         return;
     }
-    let terminal = state
-        .focused_pane
-        .and_then(|pane| state.client.backends.identity_of(pane))
-        .and_then(|id| state.terminals.get(&id));
-    match terminal {
-        Some(terminal) => terminal.take_keyboard(&mut state.window_root),
-        None => {
-            crate::chrome::panes::terminal::Terminal::keyboard_wanted_elsewhere();
-            state.pane_keyboard_wanted = state.focused_pane;
-        }
+    let Some(pane_id) = state.focused_pane else {
+        return;
+    };
+    let Some(pane) = pane_node(state, pane_id) else {
+        state.pane_keyboard_wanted = Some(pane_id);
+        return;
+    };
+    if heca_grid_ui::contains_keyboard(pane) {
+        return;
     }
+    let focus = pane.base().focus_id();
+    heca_grid_ui::focus_component_by_id(&mut state.window_root, focus);
 }
 
 /// Make the window tree's keyboard single, land any dock request the tree was not ready for, and

@@ -330,6 +330,7 @@ mod tests {
         let list: Vec<crate::actions::ActionInfo> = serde_json::from_str(&json).unwrap();
         assert_eq!(list.len(), catalog.all().count());
         assert!(list.iter().any(|a| a.name == "close"));
+        assert!(list.iter().any(|a| a.name == "open_pane"));
 
         // describe-action <name> → one action, with its confirm toggle key surfaced.
         let json = introspect(&catalog, "describe-action close")

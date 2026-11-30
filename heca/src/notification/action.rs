@@ -77,6 +77,7 @@ pub fn register_notify_action(
                     values: Vec::new(),
                 },
             ],
+            show_in_palette: true,
             confirm: None,
         },
         Some(std::rc::Rc::new(|state, intent| {

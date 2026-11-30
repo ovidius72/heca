@@ -149,6 +149,7 @@ pub(super) fn client(link: impl ClientLink + 'static) -> ClientState {
         left: None,
         previous_session: None,
         backends: BackendStore::new(),
+        widgets: Default::default(),
         programs: Rc::new(ProgramsConfig::default()),
         link: Box::new(link),
         local: None,
@@ -196,6 +197,7 @@ fn selection_sends_the_rpc_answer_before_attach_and_discards_old_terminal_reques
         client_id: 1,
         window_ordinal: 2,
         content: Session::new(SessionId(2), Default::default()).content(),
+        widgets: Default::default(),
     });
     incoming
         .lock()
@@ -260,6 +262,7 @@ fn reconnecting_with_the_same_session_id_does_not_keep_old_feedback_acknowledgem
                 client_id: 9,
                 window_ordinal: 4,
                 content: Session::new(SessionId(1), Default::default()).content(),
+                widgets: Default::default(),
             },
             ServerMsg::Feedback {
                 session_id: SessionId(1),
@@ -306,6 +309,7 @@ fn failed_reconnect_keeps_the_intended_session_without_fallback() {
             client_id: 9,
             window_ordinal: 1,
             content: Session::new(SessionId(2), Default::default()).content(),
+            widgets: Default::default(),
         },
     ] {
         let mut client = client(RecordingLink {
@@ -341,6 +345,7 @@ fn session_projection_is_not_presented_between_attach_and_the_last_snapshot() {
         client_id: 1,
         window_ordinal: 2,
         content: Session::new(SessionId(2), Default::default()).content(),
+        widgets: Default::default(),
     });
     assert!(client.poll().unwrap().session_attached);
     assert!(
@@ -820,6 +825,7 @@ fn a_window_moved_off_a_closed_session_knows_which_one_and_is_not_asked() {
             client_id: 1,
             window_ordinal: 1,
             content: Session::new(SessionId(2), Default::default()).content(),
+            widgets: Default::default(),
         });
     }
     let update = client.poll().unwrap();
@@ -832,6 +838,7 @@ fn a_window_moved_off_a_closed_session_knows_which_one_and_is_not_asked() {
         client_id: 1,
         window_ordinal: 1,
         content: Session::new(SessionId(3), Default::default()).content(),
+        widgets: Default::default(),
     });
     assert_eq!(
         client.poll().unwrap().left_session,
@@ -915,6 +922,7 @@ fn the_last_session_is_the_one_shown_before_under_its_current_name() {
         client_id: 1,
         window_ordinal: 1,
         content: Session::new(SessionId(2), Default::default()).content(),
+        widgets: Default::default(),
     });
     client.poll().unwrap();
     client.sessions = vec![info(1, "A renamed"), info(2, "B")];

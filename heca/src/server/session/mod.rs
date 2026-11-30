@@ -360,6 +360,7 @@ impl SessionRuntime {
                             client_id: self.clients[i].id,
                             window_ordinal: self.clients[i].window_ordinal.get(),
                             content,
+                            widgets: self.state.widgets.clone(),
                         })
                         .is_err()
                     {

@@ -135,6 +135,13 @@ impl SessionRuntime {
                 self.state.backends.set_custom_title(id, title);
             }
         }
+        // Keep the pane and factory identity. Omitting the launch inputs gives each
+        // registered component its normal constructor defaults.
+        if !self.resume_programs {
+            for widget in self.state.widgets.values_mut() {
+                widget.args.clear();
+            }
+        }
         self.identity.status = SessionStatus::Active;
         let info = self.info();
         for client in &self.clients {
@@ -144,6 +151,7 @@ impl SessionRuntime {
                 client_id: client.id,
                 window_ordinal: client.window_ordinal.get(),
                 content: self.session.content(),
+                widgets: self.state.widgets.clone(),
             });
             let _ = client.link.send(ServerMsg::Feedback {
                 session_id: self.session.id,

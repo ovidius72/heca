@@ -81,4 +81,32 @@ mod tests {
             assert_eq!(keyboard_holder(&root), None);
         }
     }
+
+    #[test]
+    fn unmounting_a_dialog_returns_its_buttons_keyboard_to_the_dock() {
+        use crate::builders::IdentityExt;
+        use crate::{Button, Dialog, FocusScope};
+
+        let mut root = Flex::column()
+            .child(Input::new().focus_fallback(true))
+            .child(
+                FocusScope::new(Button::new("Dock row"))
+                    .scope_key("dock")
+                    .keeps_keyboard(true),
+            );
+        assert!(crate::focus_scope(&mut root, "dock"));
+        let opener = keyboard_holder(&root).unwrap();
+
+        root.base_mut().children.push(WidgetModel::new(
+            Dialog::new("Confirm")
+                .action(Button::new("Close"))
+                .default_open(true),
+        ));
+        root.tick(0.0);
+        settle_focus(&mut root);
+        assert_ne!(keyboard_holder(&root), Some(opener));
+
+        crate::unmount_child(&mut root, 2).unwrap();
+        assert_eq!(crate::page_scope(&root).as_deref(), Some("dock"));
+    }
 }

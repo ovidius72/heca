@@ -23,49 +23,34 @@ pub fn handle_command_palette(
     Ok(())
 }
 
-/// Open the context menu for the active context (keyboard / RPC entry, `prefix+>`).
-///
-/// A focused container's cursor row wins; otherwise the focused content pane. **Resolved here, at
-/// dispatch time** — it used to be resolved before the `Prefix` transition and
-/// stashed in `pending_context`, because the mode the handler ran in could no longer say a
-/// container had been driving. Chrome focus is not a mode and the transition does not touch it, so
-/// there is nothing left to carry across and the stash is gone.
+/// Open the Heca menu of the active pane, regardless of the window's keyboard owner.
 pub fn handle_open_context_menu(
     state: &mut AppState,
     _action: &WmAction,
 ) -> crate::actions::ActionResult {
-    // **The focused widget's own menu first**. Generalised, not duplicated: this
-    // action stopped meaning "the focused pane's menu" and started meaning "the focused widget's,
-    // bubbling outwards" — so `prefix+>` (and any key a user binds to it) reaches a pane row, a
-    // column, a workspace or a plugin's row through one catalogued action, and the host knows what
-    // none of them are. Deliberately NOT a `[keys.widgets]` intent: `Escape` meaning both the WM's
-    // `close_overlay` and the widget's `dismiss` is the split that swallowed `q`.
-    if crate::chrome::open_declared_menu_for_focus(state) {
-        return Ok(());
+    if let Some(pane) = state
+        .focused_pane
+        .and_then(|id| crate::chrome::panes::workspace::pane_node(state, id))
+    {
+        heca_grid_ui::menu::open_container_menu(
+            pane,
+            heca_grid_ui::widgets::MenuAnchor::Center(pane.base().bounds),
+        );
     }
-    // **A surface in front answers for itself.** With the palette (or any layer) up, the keyboard
-    // is there: a row without actions offers nothing, and the pane behind it is not what was meant.
-    if matches!(
-        crate::app::input::focused_surface(state),
-        crate::app::input::FocusedSurface::Layer { .. }
-    ) {
-        return Ok(());
-    }
-    // No mounted widget declared one: retain the registered active-pane context lookup.
-    // Both routes use the library's keyboard anchor, never host-computed coordinates.
-    let Some((path, target)) = crate::chrome::resolve_active_context(state) else {
-        return Ok(());
-    };
-    let Some(anchor) = heca_grid_ui::menu::keyboard_anchor(&state.window_root, None) else {
-        return Ok(());
-    };
-    crate::chrome::open_context_menu_for(
+    Ok(())
+}
+
+/// Ask the focused content for its own menu via the normal widget route.
+pub fn handle_open_content_context_menu(
+    state: &mut AppState,
+    _action: &WmAction,
+) -> crate::actions::ActionResult {
+    if !crate::chrome::deliver(
         state,
-        &path.0,
-        target,
-        anchor,
-        crate::app::interaction::InteractionSource::Keyboard,
-    );
+        &heca_grid_ui::Event::Widget(heca_grid_ui::WidgetIntent::OpenContextMenu),
+    ) {
+        crate::chrome::open_declared_menu_for_focus(state);
+    }
     Ok(())
 }
 

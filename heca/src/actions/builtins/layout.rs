@@ -59,8 +59,16 @@ pub(super) const ACTIONS: &[ActionDescriptor] = &[
     ActionDescriptor {
         name: "open_context_menu",
         side: Side::Client,
-        label: "Open Context Menu",
-        description: "Open the focused pane's context menu at the cursor.",
+        label: "Open Pane Menu",
+        description: "Open Heca actions for the active pane.",
+        icon: Some(Glyph::DotsThreeVertical),
+        args: &[],
+    },
+    ActionDescriptor {
+        name: "open_content_context_menu",
+        side: Side::Client,
+        label: "Open Content Context Menu",
+        description: "Open the context menu of the component that has keyboard focus.",
         icon: Some(Glyph::DotsThreeVertical),
         args: &[],
     },

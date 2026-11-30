@@ -25,6 +25,23 @@ pub fn focus_widget_by_id(root: &mut dyn Component, id: u64) -> bool {
     true
 }
 
+/// Give a component the keyboard, honoring its declared keyboard destination.
+pub fn focus_component_by_id(root: &mut dyn Component, id: u64) -> bool {
+    settle(root);
+    let Some(mut path) = path_of(root, id) else {
+        return false;
+    };
+    if holder_path(root).is_some_and(|holder| holder.starts_with(&path)) {
+        return true;
+    }
+    if let Some(part) = super::handed_to(at(root, &path)) {
+        path.extend(part);
+    }
+    at(root, &path).base().focus(false);
+    settle(root);
+    true
+}
+
 /// The path to the shown widget whose focus identity is `id`.
 fn path_of(node: &dyn Component, id: u64) -> Option<Vec<usize>> {
     if node.base().focus_door.id.get() == id {

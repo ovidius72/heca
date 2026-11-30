@@ -67,6 +67,10 @@ impl Terminal {
         TerminalRef(self.shared.clone())
     }
 
+    pub(crate) fn set_mouse_grabbed(&self, grabbed: bool) {
+        self.shared.mouse_grabbed.set(grabbed);
+    }
+
     /// An unbound visual handle; the server or declaration store supplies its process.
     pub(crate) fn unbound() -> Self {
         Self::of(Rc::new(Shared {
@@ -81,6 +85,7 @@ impl Terminal {
             reported: Cell::new(None),
             controls: RefCell::default(),
             declared: RefCell::new(None),
+            mouse_grabbed: Cell::new(false),
             title: heca_grid_ui::reactive::signal(String::new()),
             custom_title: RefCell::new(None),
             rename: RefCell::new(super::title::RenamePresentation::default()),
@@ -128,7 +133,6 @@ impl Terminal {
         shared.controls.borrow_mut().add(&controls);
         let me = shared.clone();
         let menu = super::title::menu(shared.clone());
-        let named = shared.declared.borrow().is_some();
         // **The wheel is the terminal's own.** It works out where in the grid it turned and says so
         // to whoever owns the process; whatever is beneath it is not offered the turn.
         let terminal = Self {
@@ -186,14 +190,22 @@ impl Terminal {
                 })
             }
         })
+        .on_right_click({
+            let me = me.clone();
+            move |cx| {
+                if me.mouse_grabbed.get()
+                    && cx
+                        .pointer()
+                        .is_some_and(|p| p.target_bounds == Some(me.bounds.get()))
+                {
+                    cx.prevent_default();
+                }
+            }
+        })
         // **Clicking a link with the window's key held opens it.** The framework tells a click from
         // the start of a drag by how far the pointer travelled, so the same key serves both.
         .on(EventKind::Click, move |cx| me.open_link(cx));
-        if named {
-            terminal.context_menu(menu)
-        } else {
-            terminal
-        }
+        terminal.context_menu(menu)
     }
 }
 
@@ -241,14 +253,9 @@ impl Component for Terminal {
     /// it, in the same walk, so they are on top.
     fn paint(&self, cx: &mut PaintCx) {
         self.shared.bounds.set(self.base.bounds);
-        // Which node is on screen, so the window can be asked whether it holds the keyboard, or
-        // be told to give it the keyboard. Nothing about the keyboard is kept here: the window's
-        // own focus is the one record of it.
+        // Which node is drawn, for identifying the terminal in the window tree.
         self.shared.node.set(self.base.focus_id());
-        // Asked for the keyboard before it was on screen: take it now, like an `autofocus`.
-        if handle::take_waiting_keyboard(&self.shared) {
-            self.base.focus(false);
-        }
+
         if let Some(id) = self.shared.id.get() {
             cx.surface(self.base.bounds, id.0);
         }

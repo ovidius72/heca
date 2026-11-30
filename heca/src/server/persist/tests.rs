@@ -20,6 +20,7 @@ fn saved(id: u64, name: &str) -> SavedSession {
         label: None,
         status: SessionStatus::Active,
         content: session.content(),
+        widgets: Default::default(),
         focus: None,
         view: None,
         terminals: Vec::new(),

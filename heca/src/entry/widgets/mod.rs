@@ -7,6 +7,9 @@ use heca_view_realize::{
 use serde::{Deserialize, Serialize};
 use std::cell::{Cell, RefCell};
 
+mod managed;
+pub(crate) use managed::{ManagedWidget, ManagedWidgets};
+
 thread_local! {
     static REGISTRY: RefCell<Option<WidgetRegistry>> = const { RefCell::new(None) };
     static STARTED: Cell<bool> = const { Cell::new(false) };
@@ -97,6 +100,21 @@ pub fn register_widget(definition: WidgetDefinition) -> Result<(), RealizeError>
 
 pub(crate) fn freeze() {
     STARTED.set(true);
+}
+
+/// Validate a registered description without building a component or acquiring its resources.
+pub(crate) fn validate_managed(widget: &ManagedWidget) -> Result<(), RealizeError> {
+    let registry = with_registry(|registry| Ok(registry.clone()))?;
+    registry.validate_factory(&widget.factory, &widget.args, &Theme::default())
+}
+
+pub(crate) fn realize_managed(
+    widget: &ManagedWidget,
+    theme: &Theme,
+    emit: &IntentEmitter,
+) -> Result<heca_grid_ui::WidgetModel, RealizeError> {
+    let registry = with_registry(|registry| Ok(registry.clone()))?;
+    registry.realize_factory(&widget.factory, &widget.args, theme, emit)
 }
 
 pub(crate) fn realize(

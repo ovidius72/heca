@@ -157,6 +157,7 @@ impl SessionRuntime {
                         .link
                         .send(ServerMsg::Content {
                             content: content.clone(),
+                            widgets: self.state.widgets.clone(),
                         })
                         .is_err()
                 {

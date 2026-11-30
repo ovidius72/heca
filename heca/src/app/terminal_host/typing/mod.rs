@@ -65,12 +65,8 @@ fn type_into(state: &mut AppState, terminal: TerminalId, send: impl FnOnce(&mut 
 }
 
 /// [`type_into`] on the terminal itself: the view snaps to the bottom and the process hears `send`.
-/// Says whether the view moved — the only thing typing changes on screen by itself. A key sent to
-/// the focused terminal goes through here too, so typed text and a pressed key follow one rule.
-pub(crate) fn typed(
-    backend: &mut dyn PaneBackend,
-    send: impl FnOnce(&mut dyn PaneBackend),
-) -> bool {
+/// Says whether the view moved — the only thing typing changes on screen by itself.
+fn typed(backend: &mut dyn PaneBackend, send: impl FnOnce(&mut dyn PaneBackend)) -> bool {
     let was_back_in_history = !backend.at_bottom();
     backend.scroll_to_bottom();
     send(backend);
@@ -91,7 +87,7 @@ pub(super) fn on_paste(state: &mut AppState, terminal: TerminalId, text: &str) {
 
 /// A key that is not text reaches the process. A lone modifier is not typing: it never reaches
 /// here, because the tree only delivers a key.
-pub(super) fn on_key(
+pub(in crate::app) fn on_key(
     state: &mut AppState,
     terminal: TerminalId,
     key: GridKey,

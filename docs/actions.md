@@ -230,6 +230,11 @@ unregister_dynamic(registry, catalog, &handle.0);
 exhaustive match; a name-keyed action has no variant, so nothing else would force the question — and a
 default would mean "the author forgot" silently resolves to the most permissive setting in the system.
 
+Actions appear in the Command Palette by default. On an action declaration from a provider
+or extension, use `ActionMeta::new("demo.refresh_cache").show_in_palette(false)` to omit it
+from the palette's action list and search. The id still works in intents, keybindings and RPC,
+and remains discoverable via `list-actions` and `describe-action`.
+
 Once registered, the id behaves like any other action. Bind it:
 
 ```toml
@@ -315,6 +320,23 @@ This policy layer is why `prefix+Shift+r` (reload config) hot-applies appearance
 
 For the full policy table (all six policy categories) and how to classify a new action, see [`AGENTS.md`](../AGENTS.md) → "Interaction Policy".
 
+## Open a managed pane
+
+`open_pane` uses the widget factory named by `factory`. Supply `args` as a typed property map
+in an `Intent`, or a JSON object in an RPC line or keybinding. Omit it to use the factory's
+defaults. Set `float=true` to use the default floating placement. The optional `placement`
+map selects a workspace, column and insertion index, or positions the new column beside an
+existing tiled pane.
+
+Call this server-side action from keybindings, RPC, plugins or extensions. It is hidden from the
+Command Palette's action list. Register a named action for a specific kind of content to offer it
+in the palette. The widget factory validates its input before the pane is created.
+See [Opening a managed pane](widgets.md#opening-a-managed-pane) for examples.
+
+Use `factory=terminal.view` for a shell owned by the pane. Its optional text input `cwd` follows
+the usual terminal path rules and defaults to the asking pane's working directory.
+`split_horizontal` (normally `prefix+Enter`) opens this same factory at the default placement.
+
 ## Planned `spawn_pane` action contract
 
 > ⚠️ **`spawn_pane` DOES NOT EXIST.** Nothing below this line is implemented — not the action, not
@@ -322,7 +344,7 @@ For the full policy table (all six policy categories) and how to classify a new 
 > `browser` or `nvim_gui` pane kinds. A binding to an unknown action is not an error: it simply
 > never fires, so copying one of these produces a key that silently does nothing.
 >
-> What exists today is **`spawn_command`** (`command`, `kind`, `float`, `close_pane`,
+> For registered widget content, use [`open_pane`](#open-a-managed-pane). For shell commands, use **`spawn_command`** (`command`, `kind`, `float`, `close_pane`,
 > `keep_on_error`, `keep_on_success`, `cwd`) and **`[[keys.command]]`** — see
 > [Keybindings that carry arguments](keybindings.md#2-a-key-that-carries-arguments--keysbind). This section is
 > kept as the agreed design for the sized, multi-kind spawn.

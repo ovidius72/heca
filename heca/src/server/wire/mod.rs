@@ -161,6 +161,8 @@ pub(crate) enum ServerMsg {
         client_id: u64,
         window_ordinal: u64,
         content: SessionContent,
+        #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+        widgets: crate::entry::widgets::ManagedWidgets,
     },
     /// The attach's terminal snapshots have all been sent, including an empty/stopped session.
     ProjectionReady {
@@ -200,6 +202,8 @@ pub(crate) enum ServerMsg {
     Terminal(std::sync::Arc<terminal::TerminalFrame>),
     Content {
         content: SessionContent,
+        #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+        widgets: crate::entry::widgets::ManagedWidgets,
     },
     /// The notifications on show, as plain serializable data — the window builds its own toasts
     /// from them. Sent on attach and whenever the visible set changes; a newer one replaces a

@@ -6,7 +6,7 @@
 use crate::actions::ActionRegistry;
 use crate::app::interaction::InteractionSource;
 use crate::app::interaction::dispatch_action_ref;
-use crate::app::keyboard::{winit_key_to_backend_event, winit_key_to_terminal_input};
+use crate::app::keyboard::terminal_key;
 use crate::app_state::{AppState, InputMode};
 use crate::keymap::{KeyCombo, KeymapRegistry, Keymaps};
 use winit::keyboard::{Key, PhysicalKey};
@@ -32,7 +32,6 @@ pub(crate) struct KeyInputContext<'a> {
     pub key_text: &'a str,
     pub event_combo: &'a KeyCombo,
     pub is_prefix: bool,
-    pub is_ctrl: bool,
     pub is_shift: bool,
     /// Whether the window tree has already been offered this key — a layer in front is offered it
     /// before the key rules run, so they must not offer it again.
@@ -155,32 +154,10 @@ pub(crate) fn handle_keyboard_input(
                 return KeyWent::Elsewhere;
             }
 
-            // The one answer to "which terminal are the keys for", the one paste and search read too.
-            let modifiers = state.modifiers;
-            let mut view_moved = false;
-            if let Some(backend) = state.keyboard_backend_mut() {
-                let send = |backend: &mut dyn heca_core::backend::PaneBackend| {
-                    let handled = winit_key_to_backend_event(ctx.logical_key, modifiers)
-                        .is_some_and(|event| backend.process_key_event(&event));
-                    let input_bytes =
-                        winit_key_to_terminal_input(ctx.logical_key, ctx.key_text, ctx.is_ctrl);
-                    if !handled && !input_bytes.is_empty() {
-                        backend.process_input(&input_bytes);
-                    }
-                };
-                // Snap to live bottom when user sends keyboard input (Q5) — the same rule typed
-                // text follows. Skip modifier-only keys (Shift, Ctrl, Alt alone) so that e.g.
-                // Shift+click mouse selection works after scrolling with direct bindings.
-                let is_modifier_only = ctx.key_text.is_empty()
-                    && crate::app::keyboard::is_modifier_key(ctx.logical_key);
-                if is_modifier_only {
-                    send(backend);
-                } else {
-                    view_moved = crate::app::terminal_host::typed(backend, send);
-                }
-            }
-            if view_moved {
-                state.needs_redraw = true;
+            if let Some(id) = state.keyboard_terminal()
+                && let Some((key, modifiers)) = terminal_key(ctx.logical_key, ctx.event_combo)
+            {
+                crate::app::terminal_host::on_key(state, id, key, modifiers);
             }
             return KeyWent::ToTerminal;
         }

@@ -8,6 +8,25 @@ impl ClientState {
         self.failed || self.projection_deadline.is_none()
     }
 
+    /// A pane-opening action was sent by this window, but the server has yet to answer.
+    pub(crate) fn awaiting_pane_open(&self) -> bool {
+        self.pending.values().any(|pending| {
+            matches!(
+                pending.action,
+                WmAction::SplitHorizontal
+                    | WmAction::SplitVertical
+                    | WmAction::OpenPane { .. }
+                    | WmAction::AddPaneToColumn { .. }
+                    | WmAction::AddColumnToWorkspace { .. }
+                    | WmAction::CreateWorkspace
+                    | WmAction::SpawnCommand {
+                        kind: crate::input::SpawnKind::Terminal,
+                        ..
+                    }
+            )
+        })
+    }
+
     pub(crate) fn switch_session(&mut self, name: String) -> io::Result<()> {
         if self.failed {
             return Err(io::Error::new(
@@ -77,6 +96,7 @@ impl ClientState {
         self.requests = requests;
         self.pending.clear();
         self.backends.clear();
+        self.widgets = Default::default();
         self.data = Default::default();
         self.images = Default::default();
         self.reads = Default::default();

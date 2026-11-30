@@ -15,6 +15,7 @@ impl SessionRuntime {
             label: self.identity.label.clone(),
             status: self.identity.status,
             content: self.session.content(),
+            widgets: self.state.widgets.clone(),
             focus: self.last_focus,
             view: self.last_view.clone(),
             terminals: self.recorded_terminals(),
@@ -43,6 +44,7 @@ impl SessionRuntime {
             agents: 0,
         };
         self.saved_terminals = saved.terminals;
+        self.state.widgets = saved.widgets;
         // The services are installed after a session is restored (`install_services`), which hands
         // these over.
         self.restored_state = saved.saved_state;

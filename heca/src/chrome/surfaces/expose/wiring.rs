@@ -239,6 +239,7 @@ pub(crate) fn register_cursor_action(
                 description: "The pane the cursor moves to.".into(),
                 values: Vec::new(),
             }],
+            show_in_palette: false,
             confirm: None,
         },
         Some(std::rc::Rc::new(|state, intent| {

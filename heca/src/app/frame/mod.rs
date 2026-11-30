@@ -92,6 +92,7 @@ pub(super) fn begin(state: &mut AppState) -> Option<FrameValues> {
     // are still there, builds the ones that arrived and places each itself.
     crate::app::places::sync(state);
     crate::chrome::seat_workspace(state);
+    crate::app::tree_focus::give_focused_pane_the_keyboard(state);
     // A terminal is kept only while something owns it: a pane that is shown, or a named terminal.
     crate::chrome::panes::terminal::retain_owned(state);
     // The terminals extensions declared since the last frame are started now, so the scenes

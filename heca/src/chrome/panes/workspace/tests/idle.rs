@@ -53,7 +53,7 @@ impl Window {
         for (pane, id) in [(10, 1), (11, 2), (20, 3)] {
             let (terminal, _said) = crate::chrome::panes::terminal::testing::bound(id);
             if let Some(entry) = model.panes.get_mut(&PaneId(pane)) {
-                entry.content = terminal.reference();
+                *entry = PaneEntry::terminal(terminal.reference(), None);
             }
             terminals.push(terminal);
         }
@@ -131,15 +131,15 @@ fn moving_focus_between_panes_does_not_keep_asking_for_frames() {
         QUIET,
         "settled before any focus moves"
     );
-    // The terminals that hold each pane, in the order the model was made.
-    let terminal_of = |pane: u64| match pane {
-        10 => 0,
-        11 => 1,
-        _ => 2,
-    };
     for pane in [11, 20, 10, 20] {
         model = focused_on(&window, model, pane);
-        window.terminals[terminal_of(pane)].take_keyboard(&mut window.root);
+        window.frame(&model);
+        let key = crate::chrome::pane_key(PaneId(pane));
+        let id = heca_grid_ui::node_with_key(&window.root, &key)
+            .unwrap()
+            .base()
+            .focus_id();
+        assert!(heca_grid_ui::focus_component_by_id(&mut window.root, id));
         for _ in 0..4 {
             window.frame(&model);
         }

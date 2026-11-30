@@ -66,6 +66,7 @@ pub(crate) struct ServerCx<'a> {
     pub(crate) layout: ServerLayout<'a>,
     /// The terminal processes, and what starting one takes.
     pub(crate) terminals: Terminals<'a>,
+    pub(crate) widgets: &'a mut crate::entry::widgets::ManagedWidgets,
     /// Who asked.
     pub(crate) asker: Asker,
 }

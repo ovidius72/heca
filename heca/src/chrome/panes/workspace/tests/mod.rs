@@ -18,6 +18,7 @@ fn seams() -> WorkspaceSeams {
         },
         pane: recording_callbacks().0,
         header_env: None,
+        registered: Rc::new(|_| panic!("no registered factory in this fixture")),
         resize_column: Rc::new(|_, _| {}),
         resize_pane: Rc::new(|_, _, _| {}),
     }
@@ -48,10 +49,7 @@ fn model(columns: Vec<ColumnShellModel>, floats: Vec<PaneShellModel>) -> Workspa
         .map(|p| {
             (
                 p.pane_id,
-                PaneEntry {
-                    content: Terminal::unbound().reference(),
-                    header: None,
-                },
+                PaneEntry::terminal(Terminal::unbound().reference(), None),
             )
         })
         .collect();

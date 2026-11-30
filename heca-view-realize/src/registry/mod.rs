@@ -380,6 +380,17 @@ impl WidgetRegistry {
         forms: &mut FormBindings,
     ) -> Result<heca_grid_ui::WidgetModel, RealizeError> {
         let node = self.prepare(node.as_ref(), theme)?;
+        self.realize_prepared(owner, &node, theme, emit, forms)
+    }
+
+    fn realize_prepared(
+        &self,
+        owner: Option<&str>,
+        node: &ViewNode,
+        theme: &Theme,
+        emit: &IntentEmitter,
+        forms: &mut FormBindings,
+    ) -> Result<heca_grid_ui::WidgetModel, RealizeError> {
         let mut cx = RealizeCx {
             registry: self,
             owner,
@@ -388,7 +399,7 @@ impl WidgetRegistry {
             forms,
             path: Vec::new(),
         };
-        cx.build(&node)
+        cx.build(node)
     }
 }
 
