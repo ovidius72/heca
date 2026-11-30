@@ -235,6 +235,19 @@ impl Layout {
         self.size = size;
         self.size_explicit = true;
     }
+
+    /// **Say how many parts of its parent this child takes** — the one place
+    /// [`flex`](Self::flex) is written, for [`LayoutExt::flex`](crate::builders::LayoutExt::flex)
+    /// on a widget and [`WidgetModel::flex`](crate::WidgetModel::flex) on one already built.
+    pub fn set_flex(&mut self, parts: f32) {
+        self.flex = Some(parts);
+    }
+
+    /// **Say where this child is laid out among its siblings** — the one place
+    /// [`order`](Self::order) is written, shared by the widget builder and the built-widget one.
+    pub fn set_order(&mut self, order: crate::order::Order) {
+        self.order = Some(order);
+    }
 }
 
 impl Default for Layout {

@@ -502,7 +502,7 @@ delete_session = true    # remove the session, never project files
 # of dock (name), or per dock (name + id), which wins over the entry for its kind:
 #   name     = the kind of dock, e.g. "workspaces"
 #   id       = one dock of that kind (optional; unset = every dock of the kind)
-#   location = "sidebar.left" | "sidebar.right" | "bar.top" | "bar.bottom" | "none"
+#   location = "sidebar.left" | "sidebar.right" | "none"
 #   order    = lower first; ties keep the order the docks were added in (optional)
 #   flex     = how much of the region it takes: 2 is twice a dock at 1 (optional)
 # "none" leaves the dock out of the window; its keyboard actions still work. An
@@ -510,11 +510,62 @@ delete_session = true    # remove the session, never project files
 # workspaces dock does); otherwise it does nothing. What an entry does not say
 # is what the program that adds the dock says. A reload (prefix+Shift+r) applies
 # the entries that changed. This list replaces the default one when you write
-# your own.
+# your own. A dock does not go in a bar — the bars hold bar items, below.
 # ─────────────────────────────────────────────────────────────────────────────
 [[docks]]
 name = "workspaces"          # the workspaces and their panes
 location = "sidebar.left"
+
+# ─────────────────────────────────────────────────────────────────────────────
+# [[bar_items]] — what the top and bottom bars hold, which part of the bar each
+# item sits in, and how much of that part it takes. The bars hold BAR ITEMS, not
+# docks — a dock belongs in a sidebar. One entry per item, by its own id:
+#   id       = the item's name, e.g. "status"
+#   location = "bar.top" | "bar.bottom" | "none"   (optional; unset = the code's)
+#   side     = "start" | "center" | "end"          (optional; unset = the code's)
+#   order    = lower first; ties keep the order the items were added in (optional)
+#   flex     = how much of its part's remaining width it takes: 2 is twice an
+#              item at 1, 0 is as wide as its content (optional)
+# "none" hides the item without taking it out. What an entry does not say is what
+# the program that adds the item says. A reload (prefix+Shift+r) applies the
+# entries that changed. This list replaces the default one when you write your own.
+# ─────────────────────────────────────────────────────────────────────────────
+[[bar_items]]
+id = "sidebar_left"          # the left sidebar's show/hide button
+location = "bar.top"
+side = "start"
+
+[[bar_items]]
+id = "window_title"          # this window's title, and who it follows
+location = "bar.top"
+side = "start"
+order = 1
+
+[[bar_items]]
+id = "workspace_name"        # the workspace this window shows
+location = "bar.top"
+side = "center"
+
+[[bar_items]]
+id = "sidebar_right"         # the right sidebar's show/hide button
+location = "bar.top"
+side = "end"
+
+[[bar_items]]
+id = "status"                # panes, the focused pane, and the current mode
+location = "bar.bottom"
+side = "start"
+flex = 1.0
+
+[[bar_items]]
+id = "pane_dots"             # one dot per pane of the shown workspace, in layout order
+location = "bar.bottom"
+side = "center"
+
+[[bar_items]]
+id = "version"               # heca's version
+location = "bar.bottom"
+side = "end"
 
 # ─────────────────────────────────────────────────────────────────────────────
 [font]

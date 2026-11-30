@@ -354,7 +354,7 @@ pub trait LayoutExt: Component + Sized {
     /// Declarative form: the `flex` property, `{"flex": 3}`. Stored in
     /// [`Layout::flex`](crate::style::Layout::flex), applied during layout against the real parent.
     fn flex(mut self, parts: f32) -> Self {
-        self.authored_style_mut().layout.flex = Some(parts);
+        self.set_flex(parts);
         self
     }
 
@@ -380,7 +380,7 @@ pub trait LayoutExt: Component + Sized {
     ///
     /// Declarative form: the `order` property — `{"order": 3}` or `{"order": [0, 5]}`.
     fn order(mut self, order: impl Into<crate::order::Order>) -> Self {
-        self.authored_style_mut().layout.order = Some(order.into());
+        self.authored_style_mut().layout.set_order(order.into());
         self
     }
 

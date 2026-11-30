@@ -1,4 +1,5 @@
 pub mod appearance;
+pub mod bars;
 pub mod color;
 pub mod confirm;
 pub mod docks;

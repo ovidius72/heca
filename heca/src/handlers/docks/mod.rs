@@ -348,7 +348,7 @@ pub fn handle_resize_container(
     for ((id, _), share) in open.iter().zip(shares) {
         state.chrome_host.set_share(id, share);
         if let Some(seat) = heca_grid_ui::node_with_key_mut(&mut state.window_root, id) {
-            seat.base_mut().style.layout.flex = Some(share);
+            seat.set_flex(share);
         }
     }
     Ok(())

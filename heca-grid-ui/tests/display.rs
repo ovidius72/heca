@@ -89,6 +89,70 @@ fn status_dot_color_and_glow_track_status() {
     assert!(!offline_glow, "offline dot does not glow");
 }
 
+/// The current one is the theme's accent, with a glow — and it follows the theme.
+#[test]
+fn an_active_status_dot_is_the_themes_accent_and_glows() {
+    let mut theme = Theme::default();
+    let probe = |theme: &Theme| {
+        let mut dot = StatusDot::active();
+        LayoutEngine::new().compute(&mut dot, Size::new(50.0, 50.0));
+        common::paint(&dot, theme)
+            .iter()
+            .find_map(|c| match c {
+                DrawCommand::Rect(r) => Some((r.fill, r.glow.is_some())),
+                _ => None,
+            })
+            .unwrap()
+    };
+    assert_eq!(probe(&theme), (theme.colors.accent, true));
+    theme.colors.accent = heca_grid_ui::Color::rgb(0x12, 0x34, 0x56);
+    assert_eq!(
+        probe(&theme).0,
+        theme.colors.accent,
+        "the same dot, the new theme"
+    );
+}
+
+/// An outlined surface is a frame in the theme's border — colour, width and radius — with nothing
+/// behind it, and it follows the theme with no rebuild. A surface not asked for one paints nothing.
+#[test]
+fn an_outlined_surface_is_a_frame_in_the_themes_border() {
+    let mut theme = Theme::default();
+    let probe = |theme: &Theme, outlined: bool| {
+        let mut surface = Surface::row()
+            .outlined(outlined)
+            .width(Length::Px(40.0))
+            .height(Length::Px(20.0));
+        LayoutEngine::new().compute(&mut surface, Size::new(100.0, 100.0));
+        common::paint(&surface, theme)
+            .iter()
+            .filter_map(|c| match c {
+                DrawCommand::Rect(r) => Some((r.fill, r.border, r.radius)),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let drawn = probe(&theme, true);
+    assert_eq!(drawn.len(), 1, "one frame: {drawn:?}");
+    let (fill, border, radius) = drawn[0];
+    assert_eq!(fill, heca_grid_ui::Color::TRANSPARENT, "nothing behind it");
+    let border = border.expect("a border");
+    assert_eq!(border.color, theme.colors.border);
+    assert_eq!(border.width, theme.colors.border_width);
+    assert_eq!(radius, theme.colors.border_radius);
+
+    theme.colors.border = heca_grid_ui::Color::rgb(0xaa, 0x00, 0x55);
+    assert_eq!(
+        probe(&theme, true)[0].1.expect("a border").color,
+        theme.colors.border,
+        "the same surface, the new theme"
+    );
+    assert!(
+        probe(&theme, false).is_empty(),
+        "unasked, it paints nothing"
+    );
+}
+
 #[test]
 fn horizontal_separator_spans_container_width() {
     let mut col = Flex::column()

@@ -16,29 +16,6 @@ use crate::chrome::*;
 use heca_grid_ui::builders::DragExt;
 use heca_grid_ui::widgets::DockFrame;
 
-/// Make a node take the box its parent gives it instead of the size of its own content.
-///
-/// A wrapper that hugs its child measures the child's *content*, and a flex item's automatic minimum
-/// size then stops it shrinking back — so a dock 1214px tall keeps all 1214px inside the 296px slot
-/// its share won and overflows the frame. The fix is CSS's `flex: 1 1 0`: a zero base size plus
-/// permission to shrink, so the parent's box is what there is to divide.
-///
-/// It is `.flex(1.0)` on the node — the library's one builder for "n parts of my parent" — so the
-/// engine applies CSS `flex: 1 1 0` in a flex parent and nothing in a grid.
-pub(super) fn pass_box_down(node: &mut dyn Component) {
-    node.base_mut().style.layout.flex = Some(1.0);
-}
-
-/// Put a container's part on the **outermost** node the host built around it.
-///
-/// The container said its part on its own body (`.flex(n)`), but the host wraps that body — focus
-/// ring, dock letter — and a part set only on the inner body would leave the wrapper content-sized
-/// and divide nothing. So the same number is repeated on the wrapper. `0.0` is content-sized.
-pub(super) fn with_flex(mut body: WidgetModel, parts: f32) -> WidgetModel {
-    body.base_mut().style.layout.flex = Some(parts);
-    body
-}
-
 /// Wrap a container body in the two things the **host** owns about it: the region it names itself
 /// as (so the keyboard can be given to it, and a press inside it resolves back to it), and its
 /// letter while a dock pick is open.
@@ -53,7 +30,6 @@ pub(super) fn with_flex(mut body: WidgetModel, parts: f32) -> WidgetModel {
 fn focus_and_pick(
     mut body: WidgetModel,
     container: &str,
-    share: f32,
     has_cursor: bool,
     movable: bool,
     headed: bool,
@@ -62,24 +38,12 @@ fn focus_and_pick(
     let move_key = ctx
         .move_key()
         .unwrap_or(heca_config::theme::ModifierKey::Super);
-    // The share lands on the outermost node, so every level below it has to pass the box down or the
-    // dock keeps its content height inside the slot its share won — measured 1214px inside 296px, the
-    // same failure as one level up.
-    //
-    // Only when there *is* a share to pass: a container that asked for `0.0` is saying "size me to my
-    // content", and a zero base size inside a content-sized parent would collapse it to nothing.
-    if share > 0.0 {
-        pass_box_down(body.as_mut());
-    }
-    let mut picked = KeyHint::new(body)
+    let picked = KeyHint::new(body)
         // Top-centre over a tall dock.
         .placement(HintPlacement::TopCenter)
         // The `warning` tone, so a dock letter reads distinctly from a pane pick (accent) and a
         // column pick (success) — a meaning, resolved against the theme when the letter is drawn.
         .hint_tone(heca_grid_ui::Tone::Warning);
-    if share > 0.0 {
-        pass_box_down(&mut picked);
-    }
     // Stamp the placement id on the outermost wrapper, so a press anywhere inside — including on a
     // widget that consumes it — resolves back to this container (`nav::scope_at`).
     // It goes here because this is the one place the host already wraps every
@@ -233,18 +197,10 @@ pub(in crate::chrome) fn build_region_content(
             (
                 dock.order,
                 dock.id.clone(),
-                with_flex(
-                    focus_and_pick(
-                        body,
-                        &dock.id,
-                        parts,
-                        dock.navigable,
-                        dock.movable,
-                        headed,
-                        ctx,
-                    ),
-                    parts,
-                ),
+                // The part goes on the OUTERMOST node, so it is said after the wrappers: a part set
+                // only on the body would leave the wrapper content-sized and divide nothing.
+                focus_and_pick(body, &dock.id, dock.navigable, dock.movable, headed, ctx)
+                    .flex(parts),
             )
         })
         .collect::<Vec<_>>();
@@ -316,15 +272,13 @@ fn with_header(body: WidgetModel, id: &str, title: &str, folded: bool, parts: f3
         .child(Label::new(DockFrame::GRIP).drag_handle())
         .child(Label::new(title).grow(1.0))
         .child(Icon::new(caret));
-    // Pass the share down through the column, so the body fills what the dock was given.
-    if parts > 0.0 {
-        pass_box_down(body.as_mut());
-    }
-    let mut column = WidgetModel::new(Flex::column().child(header).child(body));
-    if parts > 0.0 {
-        pass_box_down(column.as_mut());
-    }
-    column
+    // With a share, the body fills what is left under the header and the column fills the dock's
+    // slot; with none ("size me to my content") neither grows — a zero base size inside a
+    // content-sized parent would collapse it to nothing.
+    let fills = |model: WidgetModel| if parts > 0.0 { model.flex(1.0) } else { model };
+    fills(WidgetModel::new(
+        Flex::column().child(header).child(fills(body)),
+    ))
 }
 
 /// **The space between two docks**: the rule that tells them apart, with the region's gap above and

@@ -188,8 +188,10 @@ pub(crate) fn chrome_gui_theme(state: &crate::app_state::AppState) -> GuiTheme {
     theme
 }
 
-/// The status-bar text projection (`N panes | focus | MODE…`).
-pub(crate) fn chrome_status(state: &crate::app_state::AppState) -> String {
+/// **What the status line says, one entry per part** — the panes, the focused pane, and the mode
+/// with its prompt. The one rule for what the line holds; the line shows each part as a segment and
+/// `chrome_status` joins them for anything that wants a sentence.
+pub(crate) fn chrome_status_segments(state: &crate::app_state::AppState) -> Vec<String> {
     let pane_count = state
         .layout()
         .active_workspace()
@@ -219,7 +221,16 @@ pub(crate) fn chrome_status(state: &crate::app_state::AppState) -> String {
         Some(note) => format!(" — {note}"),
         None => rename_hint,
     };
-    format!("{pane_count} panes | {focus_title} | {mode_str}{tail}")
+    vec![
+        format!("{pane_count} panes"),
+        focus_title.to_string(),
+        format!("{mode_str}{tail}"),
+    ]
+}
+
+/// The status line as one sentence (`N panes | focus | MODE…`).
+pub(crate) fn chrome_status(state: &crate::app_state::AppState) -> String {
+    chrome_status_segments(state).join(" | ")
 }
 
 #[cfg(test)]

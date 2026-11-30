@@ -4,6 +4,7 @@
 //! This file only lists the parts and what they export. The `use` lines at the bottom are shared by
 //! the child modules, which take them with `use super::*`.
 
+pub(crate) mod bars;
 pub(crate) mod docks;
 pub(crate) mod hint;
 pub(crate) mod input;
@@ -11,6 +12,10 @@ pub(crate) mod panes;
 mod state;
 pub(crate) mod surfaces;
 pub(crate) mod window;
+
+// ── bars ──
+pub use bars::{BarEdit, BarHost, BarId, BarItem, BarPlacement, BarSide, bars};
+pub use state::PaneDotGroup;
 
 // ── docks ──
 pub use docks::contribution::{
@@ -90,7 +95,9 @@ pub use window::division::ChromeConfig;
 pub(crate) use window::retained::{RetainedChrome, chrome_signature};
 pub(crate) use window::scene::{build_chrome_root, paint_chrome_root};
 pub(crate) use window::signals::{ChromeSignals, sync_chrome_signals, sync_chrome_state};
-pub(crate) use window::theme::{SidebarLook, chrome_colors, chrome_gui_theme, chrome_status};
+pub(crate) use window::theme::{
+    SidebarLook, chrome_colors, chrome_gui_theme, chrome_status, chrome_status_segments,
+};
 pub(crate) use window::window_root::{
     CHROME_KEY, new_window_root, place_surface, remove_surface, seat_chrome, surface_node,
     surface_node_mut, surface_slot,

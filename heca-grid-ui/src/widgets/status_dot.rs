@@ -43,6 +43,9 @@ pub enum DotStatus {
     Error,
     /// Inactive (muted, no glow).
     Offline,
+    /// The one that is current — the theme's accent colour, with its glow. Where `Online` says
+    /// "healthy", this says "this is the one": the pane that has the keyboard among a row of dots.
+    Active,
 }
 
 /// A small glowing status dot.
@@ -116,6 +119,9 @@ impl StatusDot {
     pub fn offline() -> Self {
         Self::new(DotStatus::Offline)
     }
+    pub fn active() -> Self {
+        Self::new(DotStatus::Active)
+    }
 }
 
 impl Component for StatusDot {
@@ -137,6 +143,7 @@ impl Component for StatusDot {
             DotStatus::Warning => t.colors.warning,
             DotStatus::Error => t.colors.danger,
             DotStatus::Offline => t.colors.muted,
+            DotStatus::Active => t.colors.accent,
         };
         let glow = (status != DotStatus::Offline).then_some(Glow {
             color,

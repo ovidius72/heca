@@ -11,6 +11,7 @@ value_set! {
         Warning => "warning",
         Error => "error",
         Offline => "offline",
+        Active => "active",
     }
     /// Generic pane frame decoration, independent of the pane's content.
     pub enum ViewFrameStyle {

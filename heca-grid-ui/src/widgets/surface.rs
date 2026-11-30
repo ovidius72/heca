@@ -10,8 +10,10 @@
 //! from the one place that paints them ([`paint_panel_chrome`]).
 
 use crate::builders::{LayoutExt, Parent, StyleExt};
+use crate::color::Color;
 use crate::component::{Base, Component, PaintCx, paint_child};
 use crate::reactive::SignalGet;
+use crate::scene::Border;
 use crate::style::Direction;
 use crate::widgets::{PanelChrome, PanelElevation, paint_panel_chrome};
 
@@ -20,6 +22,8 @@ pub struct Surface {
     base: Base,
     /// The panel look, when asked for — see [`elevation`](Self::elevation).
     elevation: Option<PanelElevation>,
+    /// Drawn as an outline in the theme's border — see [`outlined`](Self::outlined).
+    outlined: bool,
 }
 
 #[heca_grid_ui_macros::props]
@@ -31,6 +35,7 @@ impl Surface {
         Self {
             base,
             elevation: None,
+            outlined: false,
         }
     }
 
@@ -49,6 +54,23 @@ impl Surface {
     #[heca_grid_ui_macros::prop]
     pub fn elevation(mut self, elevation: PanelElevation) -> Self {
         self.elevation = Some(elevation);
+        self
+    }
+
+    /// **Draw it as an outline** — a frame round its content with nothing behind it: the theme's
+    /// border colour, border width and corner radius, read when it is drawn, so a theme reload
+    /// repaints it with no rebuild. Where `.border(Color, width)` is a colour and a number chosen
+    /// at the call site, this follows the theme.
+    ///
+    /// Without a fill, it frames what is inside without hiding what is behind. A `.background(..)`
+    /// set on the surface is still painted; so is a `.glow(..)`.
+    ///
+    /// ```ignore
+    /// Surface::row().outlined(true).padding(Spacing::Xs).child(dots)
+    /// ```
+    #[heca_grid_ui_macros::prop]
+    pub fn outlined(mut self, outlined: bool) -> Self {
+        self.outlined = outlined;
         self
     }
 
@@ -91,6 +113,19 @@ impl Component for Surface {
                     elevation,
                 };
                 paint_panel_chrome(cx, self.base.bounds, chrome);
+            }
+            None if self.outlined => {
+                let theme = &cx.theme().colors;
+                let visual = &self.base.style.visual;
+                let (color, width, radius) =
+                    (theme.border, theme.border_width, theme.border_radius);
+                cx.rect(
+                    self.base.bounds,
+                    visual.fill_in(cx.theme()).unwrap_or(Color::TRANSPARENT),
+                    Some(Border { color, width }),
+                    radius,
+                    visual.glow,
+                );
             }
             None => cx.paint_base(&self.base),
         }

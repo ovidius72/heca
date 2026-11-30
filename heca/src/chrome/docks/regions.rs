@@ -51,11 +51,12 @@
 //! it with nothing failing. The ends are stable, and a container that needs a particular place says
 //! so with `.order`.
 //!
-//! **Names.** `"sidebar.left"`, `"sidebar.right"`, `"bar.top"`, `"bar.bottom"` — dotted, the
-//! spelling a context menu path already uses, so a plugin learns one way to say *where*. The older
-//! `"left-sidebar"` / `"left"` still read, through the same one parser RPC and config use. A name
-//! nobody knows is **said out loud** and the call does nothing: a plugin's typo must not take the
-//! app down, and must not vanish either.
+//! **Names.** `"sidebar.left"`, `"sidebar.right"` — dotted, the spelling a context menu path
+//! already uses, so a plugin learns one way to say *where*. The older `"left-sidebar"` / `"left"`
+//! still read, through the same one parser RPC and config use. **The bars are not regions**: they
+//! hold *bar items* ([`bars`](fn@crate::chrome::bars)), a different kind with a different door, so
+//! `regions("bar.top")` is reported and does nothing. A name nobody knows is **said out loud** and
+//! the call does nothing: a plugin's typo must not take the app down, and must not vanish either.
 //!
 //! **Any time.** Calls are queued and the host applies them — as it starts
 //! ([`ChromeHost::mount_pending`](crate::chrome::ChromeHost::mount_pending)) and then on every
@@ -82,11 +83,23 @@ use crate::providers::Provider;
 /// **The region called `name`** — see the module docs.
 ///
 /// Never fails: an unknown name gives a handle whose every call reports the name and the ones that
-/// exist, and does nothing else.
+/// exist, and does nothing else. A **bar** is not a dock region — the bars hold bar items — so a
+/// dock added to `"bar.top"` / `"bar.bottom"` is reported and does nothing.
 pub fn regions(name: &str) -> RegionHandle {
-    RegionHandle {
-        region: name.parse().ok(),
-        name: name.to_string(),
+    match name.parse::<RegionId>() {
+        Ok(RegionId::TopBar | RegionId::BottomBar) => RegionHandle {
+            region: None,
+            name: name.to_string(),
+            why: Some(format!(
+                "[heca] '{name}' holds bar items, not docks — a dock goes in a sidebar. Add one \
+                 with bars(\"{name}\").start/center/end(..), or place it with [[bar_items]]"
+            )),
+        },
+        other => RegionHandle {
+            region: other.ok(),
+            name: name.to_string(),
+            why: None,
+        },
     }
 }
 
@@ -94,6 +107,8 @@ pub fn regions(name: &str) -> RegionHandle {
 pub struct RegionHandle {
     region: Option<RegionId>,
     name: String,
+    /// Why this handle does nothing, when it knows a better reason than "no such region".
+    why: Option<String>,
 }
 
 impl RegionHandle {
@@ -153,11 +168,14 @@ impl RegionHandle {
 
     fn queue(self, ops: Vec<RegionOp>) -> Self {
         let Some(region) = self.region else {
-            crate::chrome::input::identity::warn_author(format!(
-                "[heca] there is no region called '{}' — the regions are 'sidebar.left', \
-                 'sidebar.right', 'bar.top' and 'bar.bottom'. Nothing was changed.",
-                self.name,
-            ));
+            let message = self.why.clone().unwrap_or_else(|| {
+                format!(
+                    "[heca] there is no region called '{}' — the regions are 'sidebar.left' and \
+                     'sidebar.right'. Nothing was changed.",
+                    self.name,
+                )
+            });
+            crate::chrome::input::identity::warn_author(message);
             return self;
         };
         QUEUE.with(|q| {

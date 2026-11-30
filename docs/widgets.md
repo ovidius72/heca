@@ -2268,6 +2268,16 @@ Surface::column()
 Surface::new().elevation(ViewElevation::Panel).child(Label::new("3/12"))
 // JSON: { "kind": "Surface", "props": { "elevation": "panel" }, "children": [ … ] }
 ```
+- **An outline — `.outlined(true)`**: a frame round the content with nothing behind it, in the
+  theme's own border colour, border width and corner radius, read when it is drawn — so a theme
+  reload repaints it with no rebuild. Where `.border(Color, width)` is a colour and a number chosen
+  at the call site, this follows the theme. A `.background(..)` or `.glow(..)` set on the surface is
+  still painted. A description writes `"outlined": true`.
+
+```rust
+// A run of dots, framed while it is on screen.
+Surface::row().outlined(on_screen).padding(Spacing::Xs).gap(Spacing::Xs).child(dots)
+```
 - **Arrangement** (`LayoutExt`, `Parent`): the same `.padding*` / `.pad_*(Spacing)` / `.gap*` /
   `.width` / `.height` / `.grow` / `.child(..)` as [`Flex`](#flex--container).
 - **Traits**: `LayoutExt`, `StyleExt`, `Parent`.
@@ -3122,6 +3132,9 @@ one more dock arrives. Each dock carries its own part, and a new one brings its 
 else wrote, on the dock as you add it: `regions("sidebar.left").append(|| Docker::new("d").flex(3.0).order(-1))`.
 `.flex` and `.order` are there on every dock type, built once. What the adder says wins over what
 the dock's body says.
+
+A widget that is already built (a `WidgetModel`) takes `.flex(..)` and `.order(..)` too — the host
+uses them to put the part on the outermost wrapper, and a bar's item is placed the same way.
 
 The host reads it and repeats
 it on the focus and letter wrappers it puts around the body, so the part lands on the outermost node
@@ -4955,7 +4968,7 @@ zoom.
 Tiny glowing status dot in a semantic color (display-only).
 
 - **Construct**: `StatusDot::new(DotStatus)` or `StatusDot::{online,warning,error,offline}()`.
-- **`DotStatus`**: `Online` (success), `Warning`, `Error` (danger), `Offline` (muted, no glow).
+- **`DotStatus`**: `Online` (success), `Warning`, `Error` (danger), `Offline` (muted, no glow), `Active` (the theme's accent, with its glow — "this is the current one", e.g. the pane that has the keyboard among a row of dots). `StatusDot::active()` is the shortcut; a description writes `"status": "active"`.
 - **Builders**: `.status(Signal<DotStatus>)` — drive it from state the host already keeps.
 - **Change it**: `dot.set(DotStatus::Warning)` — the pip changes in place, nothing rebuilt.
 - **Signals**: `.status_signal()` — the same value `set` writes, for a host that binds rather than calls.

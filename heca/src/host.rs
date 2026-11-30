@@ -150,6 +150,47 @@ impl<'a> StateView<'a> {
         self.state.sessions()
     }
 
+    /// **The label of the workspace this window shows**, as a value to follow —
+    /// [`Workspace::label`](heca_core::layout::Workspace::label)'s answer, so it prints what the
+    /// sidebar prints and nothing has to re-spell it. `None` before the window knows its session.
+    ///
+    /// ```ignore
+    /// let name = cx.state().active_workspace_name();
+    /// Label::new("").text(move || name.get().unwrap_or_default())
+    /// ```
+    ///
+    /// `workspace.name.changed` is raised when it changes.
+    pub fn active_workspace_name(&self) -> heca_grid_ui::reactive::Signal<Option<String>> {
+        self.state.bars.workspace_name()
+    }
+
+    /// **What the status line says** — panes, the focused pane, the mode and its prompt, already
+    /// split into the segments the line shows by the one rule that knows how (`chrome_status`).
+    /// Mirrored once a frame, so an item bound to it follows a focus or a mode change with nothing
+    /// rebuilt.
+    pub fn status_segments(&self) -> heca_grid_ui::reactive::Signal<Vec<String>> {
+        self.state.bars.status()
+    }
+
+    /// **The tiled panes of the workspace this window shows**, one run per column, in layout order:
+    /// bind a list to it (`Flex::row().child(dots.map(dot))`) and it follows panes being added,
+    /// closed, focused and scrolled.
+    pub fn pane_dots(&self) -> heca_grid_ui::reactive::Signal<Vec<crate::chrome::PaneDotGroup>> {
+        self.state.bars.dots()
+    }
+
+    /// **This window's own title** (the session folder, numbered from the second window on), as a
+    /// value to follow.
+    pub fn window_title(&self) -> heca_grid_ui::reactive::Signal<String> {
+        self.state.bars.window_title()
+    }
+
+    /// **The title of the window this one follows**, while it is following one — `None` while
+    /// independent.
+    pub fn window_follow(&self) -> heca_grid_ui::reactive::Signal<Option<String>> {
+        self.state.bars.window_follow()
+    }
+
     /// A snapshot of a pane's runtime (program, status, cwd, git, kind, exit code).
     /// `None` if the pane has no mirrored runtime.
     pub fn pane_runtime(&self, pane: PaneId) -> Option<PaneRuntime> {
@@ -224,6 +265,11 @@ impl<'a> StateView<'a> {
     /// signals, for a component that renders panes. Read-only, like the rest of the view.
     pub fn panes(&self) -> &crate::chrome::PaneRuntimeStore {
         &self.state.panes
+    }
+
+    /// Is `region` shown (not hidden)?
+    pub fn region_visible(&self, region: crate::chrome::RegionId) -> bool {
+        self.state.is_visible(region)
     }
 
     /// Is the left sidebar region visible (not hidden)?
