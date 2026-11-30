@@ -134,7 +134,7 @@ fn terminal_title_is_shared_replayed_on_attach_and_retained_on_restart() {
         runtime.recorded_terminals()[0].display_title.as_deref(),
         Some("Build logs")
     );
-    runtime.restart().unwrap();
+    runtime.restart(&Default::default()).unwrap();
     let new_id = runtime.state.backends.find_owner(&owner).unwrap();
     assert_eq!(
         runtime.state.backends.custom_title(new_id),
@@ -253,7 +253,7 @@ fn attach_finishes_the_projection_after_terminal_snapshots() {
 
     runtime.terminate();
     while client.poll().unwrap().is_some() {}
-    runtime.restart().unwrap();
+    runtime.restart(&Default::default()).unwrap();
     runtime.pump(Instant::now());
     let mut messages = Vec::new();
     while let Some(message) = client.poll().unwrap() {

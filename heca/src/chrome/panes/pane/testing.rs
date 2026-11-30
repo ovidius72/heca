@@ -15,10 +15,11 @@ pub(crate) fn model(pane_id: u64) -> PaneShellModel {
         y: 50.0,
         w: 400.0,
         h: 300.0,
-        active: false,
         frame: heca_config::appearance::BorderStyle::Bordered,
-        border_color: heca_grid_ui::Color::rgb(25, 229, 204),
+        border_color: heca_config::theme::Theme::default().effective_pane_border(),
+        active_border_color: heca_config::theme::Theme::default().effective_pane_active_border(),
         border_width: 1.5,
+        active_border_width: 1.5,
         border_radius: 4.0,
         content_inset: 6.0,
         active_glow: (10.0, 0.55),
@@ -48,6 +49,7 @@ pub(crate) fn recording_callbacks() -> (PaneCallbacks, std::rc::Rc<std::cell::Re
     (
         PaneCallbacks {
             pick: std::rc::Rc::new(move |id| sink.borrow_mut().push(id)),
+            active_pane: heca_grid_ui::reactive::signal(None),
         },
         picked,
     )

@@ -97,7 +97,11 @@ pub(crate) fn render_frame(state: &mut AppState) {
         let _s = step("frame.sync_terminal_layers");
         frame::sync_terminal_layers(state, &v, &terminals)
     };
-    // What this frame repaints: the whole window, or only what changed since the last.
+    // What this frame repaints: the whole window, or only what changed since the last — and a
+    // picture rasterised since the last frame changed nothing in the scene, so it is asked for.
+    if state.ui_images.ready_since_last_frame() {
+        state.repaint.picture_ready();
+    }
     let damage = state.repaint.take(&scene);
     crate::app::frame_reasons::report(&match damage {
         None => format!("repaint whole ({})", state.repaint.why_whole()),

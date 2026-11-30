@@ -82,6 +82,12 @@ impl AgentDriver for ConfiguredDriver {
                 },
             )
     }
+    fn not_reporting(&self) -> Option<String> {
+        self.config
+            .as_ref()
+            .and_then(|config| config.not_reporting.clone())
+            .or_else(|| self.inner.not_reporting())
+    }
     fn prepare(&self, context: &AgentLaunchContext) -> Result<AgentSetup, AgentError> {
         self.inner.prepare(context)
     }
@@ -96,6 +102,9 @@ impl AgentDriver for ConfiguredDriver {
     }
     fn session_of(&self, launch: &ProcessLaunch) -> Option<String> {
         self.inner.session_of(launch)
+    }
+    fn open_elsewhere(&self, original: &ProcessLaunch, session_id: &str) -> Option<String> {
+        self.inner.open_elsewhere(original, session_id)
     }
     fn read_status(&self, input: AgentInput<'_>) -> Result<Option<AgentState>, AgentError> {
         let Some(mut report) = self.inner.read_status(input)? else {

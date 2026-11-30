@@ -33,10 +33,6 @@ pub(super) fn build(cx: &LineCx) -> Visibility {
     }));
     // The status is its glyph alone; its words are the glyph's tooltip.
     let status_text = create_memo(move |_| status.get().map(|s| s.label).unwrap_or_default());
-    let task_text = create_memo(move |_| agent.get().and_then(|a| a.task).unwrap_or_default());
-    let task = Visibility::new()
-        .visible(move || !task_text.get().is_empty())
-        .child(text(FontWeight::Regular).muted(true).text(task_text));
     let tooltip = create_memo(move |_| agent.get().and_then(|a| a.detail).unwrap_or_default());
 
     // Image owns decoding, load errors and fitting. The row only supplies driver metadata — and
@@ -85,7 +81,6 @@ pub(super) fn build(cx: &LineCx) -> Visibility {
                                 .area("status"),
                         ),
                 )
-                .child(task)
                 .tooltip(tooltip),
         )
 }
@@ -116,6 +111,21 @@ fn status_view(
             .and_then(|p| p.tone.as_deref())
             .and_then(Tone::from_prop_name),
     }
+}
+
+/// **What the agent says it is working on** — `agent_task` in a sidebar view's list
+/// (`[appearance.sidebar] pane_<view>_view`): dimmed, aligned with the pane's other lines, hidden
+/// while the agent names nothing.
+pub(super) fn task_line(cx: &LineCx) -> Visibility {
+    let facts = cx.facts.clone();
+    let task = create_memo(move |_| facts().agent.and_then(|a| a.task).unwrap_or_default());
+    Visibility::new()
+        .visible(move || !task.get().is_empty())
+        .child(
+            Flex::row()
+                .padding_x(META_INDENT)
+                .child(text(FontWeight::Regular).muted(true).text(task)),
+        )
 }
 
 /// **The line under an agent with its session title** — `agent_session` in a sidebar view's list

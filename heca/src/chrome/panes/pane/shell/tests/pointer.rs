@@ -133,29 +133,22 @@ fn a_pane_declares_a_menu_rather_than_opening_one() {
     );
 }
 
-/// **Focusing a pane must not rebuild it.** ⚠️ Ran red against its own bug.
-///
-/// A right-click is made from a press and a release on the *same* widget. Whether a pane is
-/// active used to be part of its identity, so focusing it — which is what the press itself
-/// asks for — threw the tree away and built a new one. The release then landed on a different
-/// widget, no click was ever completed, and the first right-click on an unfocused pane focused
-/// it and opened nothing. Only a second one, with nothing left to rebuild, showed the menu.
-///
-/// The same trap caught the pane's rect and its header's words before this. Anything that
-/// changes while a gesture is in flight belongs on the tree, not in the key.
+/// **Focusing a pane must not rebuild it.** A right-click is a press and a release on the *same*
+/// widget; when being active was part of a pane's identity, focusing it — what the press asks
+/// for — threw the tree away, and the first right-click on an unfocused pane opened nothing. The
+/// pane now follows which pane is active by itself, so the model it is built from has no word for
+/// it: the same pane, focused or not, is built once.
 #[test]
 fn focusing_a_pane_does_not_change_its_identity() {
-    let mut inactive = model(3);
-    inactive.active = false;
-    let mut active = model(3);
-    active.active = true;
-    active.border_color = heca_grid_ui::Color::rgb(255, 0, 0);
-
+    use heca_grid_ui::reactive::SignalUpdate as _;
+    let (cb, _) = recording_callbacks();
+    let m = model(3);
+    let before = m.key();
+    cb.active_pane.set(Some(m.pane_id));
     assert_eq!(
-        inactive.key(),
-        active.key(),
-        "the same pane, focused or not, is the same pane — so focusing it keeps its tree and \
-         the press already recorded on it",
+        before,
+        m.key(),
+        "focus is not part of what the pane is built from"
     );
 }
 

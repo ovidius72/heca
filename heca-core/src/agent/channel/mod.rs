@@ -108,6 +108,7 @@ impl ReportReader {
             super::AgentStatus::new(status),
         );
         state.event = Some(LAUNCHED_EVENT.to_owned());
+        state.detail = self.driver.not_reporting();
         // A resumed program is already in a conversation: keep it from launch, so it survives
         // however soon the program is closed — even before it reports anything itself.
         state.session_id = self

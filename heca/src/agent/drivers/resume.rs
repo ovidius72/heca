@@ -44,6 +44,9 @@ pub(super) struct Grammar {
     pub resume: &'static str,
     /// Whether the first plain word is a place and not a prompt, so it stays.
     pub keeps_first_word: bool,
+    /// Where a conversation is open already, asked of the program itself before resuming it
+    /// ([`AgentDriver::open_elsewhere`](heca_core::agent::AgentDriver::open_elsewhere)).
+    pub open_elsewhere: Option<fn(&ProcessLaunch, &str) -> Option<String>>,
 }
 
 /// One word, or one option with the words that belong to it, as they were written.

@@ -144,3 +144,34 @@ fn an_earlier_request_for_the_keyboard_does_not_win_over_a_later_one() {
         "drawn again, the terminal asked first does not take the keyboard"
     );
 }
+
+/// **A terminal asked for the keyboard while off screen does not take it** once the keyboard is
+/// wanted by a pane whose terminal is not made yet. Focusing a new pane happens before the server
+/// sends its process; the terminal asked before it used to take the keyboard when next drawn, so the
+/// focused pane was lit and the keys went into the pane before it.
+#[test]
+fn an_earlier_request_does_not_win_over_a_pane_whose_terminal_is_not_made_yet() {
+    let earlier = Terminal::unbound();
+    earlier.bind(recording().0);
+    earlier.show(&scrolled(0));
+    let mut root = laid_out_in(
+        heca_grid_ui::WidgetModel::new(heca_grid_ui::widgets::Flex::row()),
+        300.0,
+        200.0,
+    );
+    earlier.take_keyboard(root.as_mut());
+    Terminal::keyboard_wanted_elsewhere();
+
+    let mut drawn = laid_out_in(
+        heca_grid_ui::WidgetModel::new(earlier.clone()),
+        300.0,
+        200.0,
+    );
+    let _ = painted(drawn.as_ref());
+    heca_grid_ui::settle_focus(drawn.as_mut());
+    assert_eq!(
+        heca_grid_ui::keyboard_holder(drawn.as_ref()),
+        None,
+        "the keyboard waits for the new pane's terminal"
+    );
+}

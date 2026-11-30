@@ -257,6 +257,13 @@ impl Terminal {
 
     /// **Take the window's keyboard** in `root`: at once when it is on screen, else the first time
     /// it is drawn.
+    /// **The keyboard is wanted by a terminal that is not made yet** — a pane just created, whose
+    /// process the server has not sent. No terminal asked earlier may take it when it is next
+    /// drawn: that is how the keys of a new pane went to the one before it.
+    pub(crate) fn keyboard_wanted_elsewhere() {
+        WAITING_FOR_KEYBOARD.set(std::rc::Weak::new());
+    }
+
     pub(crate) fn take_keyboard(&self, root: &mut dyn heca_grid_ui::Component) {
         let taken = self
             .node()

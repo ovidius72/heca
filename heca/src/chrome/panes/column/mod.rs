@@ -76,9 +76,7 @@ mod tests {
     }
 
     fn pane_cb() -> crate::chrome::panes::pane::PaneCallbacks {
-        crate::chrome::panes::pane::PaneCallbacks {
-            pick: std::rc::Rc::new(|_| {}),
-        }
+        crate::chrome::panes::pane::testing::recording_callbacks().0
     }
 
     fn built(m: &ColumnShellModel) -> heca_grid_ui::widgets::Flex {

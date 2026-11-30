@@ -33,6 +33,8 @@ pub(crate) struct RuntimeListener {
     stop: Arc<AtomicBool>,
     path: PathBuf,
     worker: Option<JoinHandle<()>>,
+    /// This server's entry in the list of running servers, for as long as it listens.
+    _listed: Option<super::registry::Registration>,
 }
 
 impl RuntimeListener {
@@ -83,6 +85,7 @@ impl RuntimeListener {
             stop,
             path: path.to_owned(),
             worker: Some(worker),
+            _listed: super::registry::register(path),
         })
     }
 }

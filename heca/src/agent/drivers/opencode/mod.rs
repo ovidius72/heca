@@ -62,6 +62,7 @@ static GRAMMAR: Grammar = Grammar {
     ],
     resume: "--session",
     keeps_first_word: true,
+    open_elsewhere: None,
 };
 
 pub(super) fn configured(config: &AgentsConfig) -> Option<Driver> {

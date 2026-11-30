@@ -28,10 +28,11 @@ export default Plugin.define({
         // Each terminal follows its own active session. Other clients may share the same server.
         if (!("sessionID" in details.data) || details.data.sessionID !== route.sessionID) return;
         const session = context.data.session.get(route.sessionID);
-        const task = session?.title ?? null;
         try {
+          // OpenCode names the session, not the work in progress: its title is the session line,
+          // never the task as well.
           appendFileSync(endpoint, JSON.stringify({
-            ...report, task,
+            ...report,
             model: session?.model?.id ?? null,
             session_id: route.sessionID,
             session_title: session?.title ?? null,

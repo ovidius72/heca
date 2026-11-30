@@ -46,18 +46,25 @@ pub(crate) fn release_dock(state: &mut AppState, mount: &str) {
 /// when a dock gives the keyboard back — so the window's focus is the one record of where the
 /// keyboard is, panes included. A dock or an overlay holding the keyboard keeps it: picking a pane
 /// from the sidebar does not take the keyboard out of the sidebar.
+///
+/// A pane just made has no terminal yet — the server has not sent its process. Then the keyboard is
+/// kept for it: no terminal asked earlier may take it, and it is asked for again each frame
+/// ([`settle_window_focus`]) until the pane's terminal is there.
 pub(crate) fn give_focused_pane_the_keyboard(state: &mut AppState) {
+    state.pane_keyboard_wanted = None;
     if crate::app::tree_keys::window_holds_keyboard(state) {
         return;
     }
-    let Some(id) = state
+    let terminal = state
         .focused_pane
         .and_then(|pane| state.client.backends.identity_of(pane))
-    else {
-        return;
-    };
-    if let Some(terminal) = state.terminals.get(&id) {
-        terminal.take_keyboard(&mut state.window_root);
+        .and_then(|id| state.terminals.get(&id));
+    match terminal {
+        Some(terminal) => terminal.take_keyboard(&mut state.window_root),
+        None => {
+            crate::chrome::panes::terminal::Terminal::keyboard_wanted_elsewhere();
+            state.pane_keyboard_wanted = state.focused_pane;
+        }
     }
 }
 
@@ -66,6 +73,13 @@ pub(crate) fn give_focused_pane_the_keyboard(state: &mut AppState) {
 /// press, so what the key rules read is current.
 pub(crate) fn settle_window_focus(state: &mut AppState) {
     heca_grid_ui::settle_focus(&mut state.window_root);
+    if state.pane_keyboard_wanted.is_some() {
+        if state.pane_keyboard_wanted == state.focused_pane {
+            give_focused_pane_the_keyboard(state);
+        } else {
+            state.pane_keyboard_wanted = None;
+        }
+    }
     if let Some(mount) = state.chrome_state.dock_focus_request() {
         if heca_grid_ui::focus_scope(&mut state.window_root, &mount) {
             state.chrome_state.clear_dock_focus_request();

@@ -29,6 +29,9 @@ pub(crate) fn pane_models(state: &crate::app_state::AppState) -> Vec<PaneShellMo
     let active_border = state.theme.effective_pane_active_border();
     let floating_border = state.theme.float_pane_border;
     let border_width = state.appearance.effective_pane_border_width(&state.theme);
+    let active_border_width = state
+        .appearance
+        .effective_pane_active_border_width(&state.theme);
     let border_radius = state.appearance.effective_pane_border_radius(&state.theme);
     let content_inset = state.appearance.effective_pane_padding(&state.theme);
     let active_glow = (
@@ -46,11 +49,6 @@ pub(crate) fn pane_models(state: &crate::app_state::AppState) -> Vec<PaneShellMo
             0.0
         },
     };
-    let active_pane = state
-        .layout()
-        .active_workspace()
-        .and_then(|ws| ws.active_pane())
-        .map(|p| p.id);
     let floating: std::collections::HashSet<PaneId> = state
         .layout()
         .active_workspace()
@@ -60,10 +58,7 @@ pub(crate) fn pane_models(state: &crate::app_state::AppState) -> Vec<PaneShellMo
     let models: Vec<PaneShellModel> = crate::app::terminal_host::pane_outer_frames(state)
         .into_iter()
         .map(|(pane_id, x, y, w, h)| {
-            let is_active = Some(pane_id) == active_pane;
-            let border_color = if is_active {
-                active_border
-            } else if floating.contains(&pane_id) {
+            let border_color = if floating.contains(&pane_id) {
                 floating_border
             } else {
                 border
@@ -74,10 +69,11 @@ pub(crate) fn pane_models(state: &crate::app_state::AppState) -> Vec<PaneShellMo
                 y,
                 w,
                 h,
-                active: is_active,
                 frame: frame_style,
                 border_color,
+                active_border_color: active_border,
                 border_width,
+                active_border_width,
                 border_radius,
                 content_inset,
                 active_glow,
@@ -91,8 +87,9 @@ pub(crate) fn pane_models(state: &crate::app_state::AppState) -> Vec<PaneShellMo
 
 /// The app's edges, gathered once. A test calls this to get exactly the seams and nothing else
 /// (AGENTS.md § 0b-bis rule 3).
-pub(crate) fn callbacks() -> PaneCallbacks {
+pub(crate) fn callbacks(state: &crate::app_state::AppState) -> PaneCallbacks {
     PaneCallbacks {
+        active_pane: state.chrome_state.workspaces.active_pane_signal(),
         pick: std::rc::Rc::new(move |pane_id: PaneId| {
             // The pane asks; the core does. A pick focuses the pane by name, through the same door
             // a click, a keybinding and RPC use. **A pick is a keyboard gesture, not a click** —

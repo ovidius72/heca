@@ -284,6 +284,7 @@ mod tests {
         let rows = entries(&history(), WALL);
         let sources = modes::RowSources {
             sessions: &[],
+            servers: &[],
             follow: &[],
             notifications: &rows,
             catalog: &catalog,

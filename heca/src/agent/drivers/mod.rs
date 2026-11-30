@@ -27,6 +27,8 @@ pub(super) struct Driver {
     integration: Integration,
     /// How this program's command line continues a conversation. `None`: it cannot be continued.
     resume: Option<&'static Grammar>,
+    /// `not_reporting` from its configuration.
+    not_reporting: Option<String>,
 }
 
 impl Driver {
@@ -45,6 +47,7 @@ impl Driver {
             icon: custom_icon,
             mut reports,
             enabled_events,
+            not_reporting,
             ..
         } = config.programs.get(id)?.clone()
         else {
@@ -74,6 +77,7 @@ impl Driver {
             prepare,
             integration,
             resume,
+            not_reporting,
         })
     }
 
@@ -102,6 +106,9 @@ impl AgentDriver for Driver {
     fn programs(&self) -> &[String] {
         &self.programs
     }
+    fn not_reporting(&self) -> Option<String> {
+        self.not_reporting.clone()
+    }
     fn prepare(&self, context: &AgentLaunchContext) -> Result<AgentSetup, AgentError> {
         (self.prepare)(self, context)
     }
@@ -116,6 +123,9 @@ impl AgentDriver for Driver {
     }
     fn session_of(&self, launch: &ProcessLaunch) -> Option<String> {
         self.resume?.session(&launch.arguments)
+    }
+    fn open_elsewhere(&self, original: &ProcessLaunch, session_id: &str) -> Option<String> {
+        self.resume?.open_elsewhere?(original, session_id)
     }
     fn read_status(&self, input: AgentInput<'_>) -> Result<Option<AgentState>, AgentError> {
         let bytes = match input {

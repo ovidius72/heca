@@ -42,6 +42,9 @@ impl AgentDriver for ExternalDriver {
     fn programs(&self) -> &[String] {
         &self.programs
     }
+    fn not_reporting(&self) -> Option<String> {
+        Some("Demo has not reported yet.".into())
+    }
 
     fn prepare(&self, context: &AgentLaunchContext) -> Result<AgentSetup, AgentError> {
         let mut environment: std::collections::BTreeMap<String, String> = context
