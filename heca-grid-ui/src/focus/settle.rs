@@ -195,12 +195,11 @@ pub(crate) fn settle(root: &mut dyn Component) {
         let opener = base.focus_door.opener.replace(0);
         let held_itself = base.focus_door.held_when_released.replace(false);
         let inside = holder.clone().filter(|h| h.starts_with(&s.path));
-        // A field following the same signal has already let go during gather. Its
-        // modal still owned that keyboard and must return it to the opener.
+        // Closing can hide a focused button or release a field that follows the open signal
+        // before we resolve the current holder. The modal still owes that focus to its opener.
         let held_inside = inside.is_some()
             || seen.iter().any(|child| {
-                child.released
-                    && child.held_when_released
+                ((child.flagged && !child.visible) || (child.released && child.held_when_released))
                     && child.path.len() > s.path.len()
                     && child.path.starts_with(&s.path)
             });

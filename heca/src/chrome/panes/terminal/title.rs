@@ -96,17 +96,22 @@ pub(super) fn menu(shared: Rc<Shared>) -> impl Fn(heca_grid_ui::Point) -> Contex
         if let Some(icon) = presentation.icon {
             rename = rename.icon(icon);
         }
-        let target = shared.clone();
         let paste = MenuItem::new()
             .label("Paste")
-            .enabled(target.id.get().is_some())
-            .on_click(move || match crate::handlers::system_clipboard_text() {
-                Ok(text) => {
-                    if let Some(seams) = target.intents.borrow().as_ref() {
+            .enabled(
+                shared.id.get().is_some()
+                    && crate::handlers::system_clipboard_text().is_ok_and(|text| !text.is_empty()),
+            )
+            .on_click({
+                let target = shared.clone();
+                move || {
+                    if let Some(seams) = target.intents.borrow().as_ref()
+                        && let Ok(text) = crate::handlers::system_clipboard_text()
+                        && !text.is_empty()
+                    {
                         (seams.input)(TerminalInput::Paste(text));
                     }
                 }
-                Err(error) => crate::notification::Notification::warning(error).send(),
             });
         let managed = shared.declared.borrow().is_none();
         let title = shared.title.get_untracked();
