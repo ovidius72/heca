@@ -1,7 +1,12 @@
 //! Making a pane — in a column, in a column of its own, in a new workspace — with the user's shell
 //! running in it.
 
-use heca_core::layout::Added;
+use heca_core::layout::{Added, Pane, PaneId};
+use heca_view::{PropMap, PropValue};
+
+use super::pane_placement::Destination;
+
+const TERMINAL_VIEW: &str = "terminal.view";
 
 use crate::input::WmAction;
 use crate::server::{Change, ServerCx};
@@ -61,10 +66,15 @@ pub(super) fn add_column_to_workspace(cx: &mut ServerCx<'_>, action: &WmAction) 
 
 /// Make a pane in a new column right of the asker's.
 pub(super) fn split_horizontal(cx: &mut ServerCx<'_>, _action: &WmAction) -> Vec<Change> {
-    let ws = cx.asker.workspace;
-    let at = new_column_place(cx, ws);
-    let added = cx.layout.add_column(ws, at);
-    with_shell(cx, added)
+    open_pane(
+        cx,
+        &WmAction::OpenPane {
+            factory: TERMINAL_VIEW.into(),
+            args: None,
+            placement: None,
+            float: false,
+        },
+    )
 }
 
 /// Make a pane at the bottom of the asker's column.
@@ -91,7 +101,6 @@ pub(super) fn create_workspace(cx: &mut ServerCx<'_>, _action: &WmAction) -> Vec
 /// builds its own view of the resulting pane.
 pub(super) fn open_pane(cx: &mut ServerCx<'_>, action: &WmAction) -> Vec<Change> {
     use crate::entry::widgets::{ManagedWidget, validate_managed};
-    use heca_core::layout::{Pane, PaneId};
 
     let WmAction::OpenPane {
         factory,
@@ -102,39 +111,36 @@ pub(super) fn open_pane(cx: &mut ServerCx<'_>, action: &WmAction) -> Vec<Change>
     else {
         return Vec::new();
     };
-    let description = (|| {
-        let args = args
-            .as_deref()
-            .map(crate::actions::parse_widget_args)
-            .transpose()?;
-        let widget = ManagedWidget {
-            factory: factory.as_str().into(),
-            args: args.unwrap_or_default(),
-        };
-        validate_managed(&widget).map_err(|error| error.to_string())?;
-        Ok::<_, String>(widget)
-    })();
-    let widget = match description {
-        Ok(widget) => widget,
+    let args = match args
+        .as_deref()
+        .map(crate::actions::parse_widget_args)
+        .transpose()
+    {
+        Ok(args) => args.unwrap_or_default(),
+        Err(error) => return invalid_factory(factory, error),
+    };
+    let destination = match Destination::resolve(cx, placement.as_deref(), *float) {
+        Ok(destination) => destination,
         Err(error) => {
-            crate::notification::Notification::warning(format!("Could not open {factory}"))
+            crate::notification::Notification::warning("Could not place pane")
                 .body(error)
                 .send();
-            return vec![Change::Refused(crate::server::Refusal::InvalidPaneFactory)];
+            return vec![Change::Refused(
+                crate::server::Refusal::InvalidPanePlacement,
+            )];
         }
     };
-    let destination =
-        match super::pane_placement::Destination::resolve(cx, placement.as_deref(), *float) {
-            Ok(destination) => destination,
-            Err(error) => {
-                crate::notification::Notification::warning("Could not place pane")
-                    .body(error)
-                    .send();
-                return vec![Change::Refused(
-                    crate::server::Refusal::InvalidPanePlacement,
-                )];
-            }
-        };
+    if factory == TERMINAL_VIEW {
+        return open_terminal_view(cx, destination, args);
+    }
+
+    let widget = ManagedWidget {
+        factory: factory.as_str().into(),
+        args,
+    };
+    if let Err(error) = validate_managed(&widget) {
+        return invalid_factory(factory, error.to_string());
+    }
     let pane_id = PaneId(cx.layout.next_id());
     let changes = place_at(cx, Pane::new(pane_id, factory), destination);
     if !changes.is_empty() {
@@ -143,25 +149,48 @@ pub(super) fn open_pane(cx: &mut ServerCx<'_>, action: &WmAction) -> Vec<Change>
     changes
 }
 
+fn invalid_factory(factory: &str, error: String) -> Vec<Change> {
+    crate::notification::Notification::warning(format!("Could not open {factory}"))
+        .body(error)
+        .send();
+    vec![Change::Refused(crate::server::Refusal::InvalidPaneFactory)]
+}
+
+/// A terminal pane acquires its usual pane-owned PTY through the existing server store.
+fn open_terminal_view(
+    cx: &mut ServerCx<'_>,
+    destination: Destination,
+    mut args: PropMap,
+) -> Vec<Change> {
+    let cwd = match args.remove("cwd") {
+        None => cx.asker_folder(),
+        Some(PropValue::Text(cwd)) => {
+            super::terminal::command_folder(Some(&cwd), cx.asker_folder().as_deref())
+        }
+        Some(_) => return invalid_factory(TERMINAL_VIEW, "cwd must be text".into()),
+    };
+    if let Some(name) = args.keys().next() {
+        return invalid_factory(TERMINAL_VIEW, format!("unknown terminal argument {name}"));
+    }
+    let pane = PaneId(cx.layout.next_id());
+    let changes = place_at(cx, Pane::new(pane, String::new()), destination);
+    if !changes.is_empty() {
+        cx.terminals
+            .start_shell(pane, cwd, cx.asker.grid(), cx.asker.cell);
+    }
+    changes
+}
+
 /// Put a new pane in the asking window's workspace and return the same placement facts for every
 /// kind of content.
-pub(super) fn place_new_pane(
-    cx: &mut ServerCx<'_>,
-    pane: heca_core::layout::Pane,
-    floating: bool,
-) -> Vec<Change> {
-    let Ok(destination) = super::pane_placement::Destination::resolve(cx, None, floating) else {
+pub(super) fn place_new_pane(cx: &mut ServerCx<'_>, pane: Pane, floating: bool) -> Vec<Change> {
+    let Ok(destination) = Destination::resolve(cx, None, floating) else {
         return Vec::new();
     };
     place_at(cx, pane, destination)
 }
 
-fn place_at(
-    cx: &mut ServerCx<'_>,
-    pane: heca_core::layout::Pane,
-    destination: super::pane_placement::Destination,
-) -> Vec<Change> {
-    use super::pane_placement::Destination;
+fn place_at(cx: &mut ServerCx<'_>, pane: Pane, destination: Destination) -> Vec<Change> {
     let workspace = match destination {
         Destination::Column { ws, index } => {
             return cx

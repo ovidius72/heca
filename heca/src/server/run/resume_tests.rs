@@ -557,6 +557,64 @@ fn managed_widget_factory_arguments_survive_restart_and_are_removed_on_close() {
 }
 
 #[test]
+fn terminal_view_owns_a_shell_and_restores_it_with_the_pane() {
+    use crate::app::backend_store::TerminalOwner;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = made(root.path().join("project"));
+    let shell_folder = made(root.path().join("shell"));
+    let mut server = boot(root.path(), "");
+    make(&mut server, &project, "Terminal view");
+
+    let before = session(&mut server, "Terminal view").saved();
+    assert!(
+        server
+            .rpc(r#"open_pane factory=terminal.view args='{"cwd":false}'"#)
+            .starts_with("error: ")
+    );
+    let after = session(&mut server, "Terminal view").saved();
+    assert_eq!(
+        after.content.workspaces[0].columns.len(),
+        before.content.workspaces[0].columns.len()
+    );
+
+    let args = serde_json::json!({ "cwd": shell_folder });
+    assert_eq!(
+        server.rpc(&format!("open_pane factory=terminal.view args='{args}'")),
+        "ok"
+    );
+    let saved = session(&mut server, "Terminal view").saved();
+    let pane = saved.content.workspaces[0].columns.last().unwrap().panes[0].id;
+    let assert_shell = |server: &mut ServerLoop| {
+        let saved = session(server, "Terminal view").saved();
+        let terminal = saved
+            .terminals
+            .iter()
+            .find(|terminal| terminal.owner == TerminalOwner::Pane(pane))
+            .expect("pane-owned terminal");
+        let launch = terminal.launch.as_ref().expect("shell launch");
+        assert_eq!(launch.executable, Path::new(SHELL));
+        assert!(launch.arguments.is_empty());
+        assert_eq!(terminal.spec.cwd.as_deref(), Some(shell_folder.as_path()));
+        assert!(!saved.widgets.contains_key(&pane));
+    };
+    assert_shell(&mut server);
+    let mut server = restart(server, root.path(), "");
+    assert_shell(&mut server);
+    assert_eq!(
+        server.rpc(&format!("close_pane_by_id pane_id={}", pane.0)),
+        "ok"
+    );
+    assert!(
+        session(&mut server, "Terminal view")
+            .saved()
+            .terminals
+            .iter()
+            .all(|terminal| terminal.owner != TerminalOwner::Pane(pane))
+    );
+}
+
+#[test]
 fn managed_panes_insert_at_a_row_by_workspace_and_column_identity() {
     let root = tempfile::tempdir().unwrap();
     let project = tempfile::tempdir().unwrap();

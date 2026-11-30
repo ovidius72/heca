@@ -327,6 +327,10 @@ The same server-side action serves the command palette, keybindings, RPC and the
 of plugins and extensions. The widget factory validates its input before the pane is created.
 See [Opening a managed pane](widgets.md#opening-a-managed-pane) for examples.
 
+Use `factory=terminal.view` for a shell owned by the pane. Its optional text input `cwd` follows
+the usual terminal path rules and defaults to the asking pane's working directory.
+`split_horizontal` (normally `prefix+Enter`) opens this same factory at the default placement.
+
 ## Planned `spawn_pane` action contract
 
 > ⚠️ **`spawn_pane` DOES NOT EXIST.** Nothing below this line is implemented — not the action, not
