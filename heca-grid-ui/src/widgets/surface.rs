@@ -10,16 +10,24 @@
 //! from the one place that paints them ([`paint_panel_chrome`]).
 
 use crate::builders::{LayoutExt, Parent, StyleExt};
+use crate::color::Color;
 use crate::component::{Base, Component, PaintCx, paint_child};
 use crate::reactive::SignalGet;
+use crate::scene::Border;
 use crate::style::Direction;
 use crate::widgets::{PanelChrome, PanelElevation, paint_panel_chrome};
+
+/// How much of the theme's corner radius an outline keeps — this widget's own measure: a frame
+/// round a few small marks reads as a rectangle, where the chips' full radius would make it a pill.
+const OUTLINE_RADIUS_SHARE: f32 = 0.5;
 
 /// A decorated container.
 pub struct Surface {
     base: Base,
     /// The panel look, when asked for — see [`elevation`](Self::elevation).
     elevation: Option<PanelElevation>,
+    /// Drawn as an outline in the theme's border — see [`outlined`](Self::outlined).
+    outlined: bool,
 }
 
 #[heca_grid_ui_macros::props]
@@ -31,6 +39,7 @@ impl Surface {
         Self {
             base,
             elevation: None,
+            outlined: false,
         }
     }
 
@@ -49,6 +58,24 @@ impl Surface {
     #[heca_grid_ui_macros::prop]
     pub fn elevation(mut self, elevation: PanelElevation) -> Self {
         self.elevation = Some(elevation);
+        self
+    }
+
+    /// **Draw it as an outline** — a frame round its content with nothing behind it: the theme's
+    /// border colour and border width, and half its corner radius (a frame, not a pill), read when
+    /// it is drawn, so a theme reload
+    /// repaints it with no rebuild. Where `.border(Color, width)` is a colour and a number chosen
+    /// at the call site, this follows the theme.
+    ///
+    /// Without a fill, it frames what is inside without hiding what is behind. A `.background(..)`
+    /// set on the surface is still painted; so is a `.glow(..)`.
+    ///
+    /// ```ignore
+    /// Surface::row().outlined(true).padding(Spacing::Xs).child(dots)
+    /// ```
+    #[heca_grid_ui_macros::prop]
+    pub fn outlined(mut self, outlined: bool) -> Self {
+        self.outlined = outlined;
         self
     }
 
@@ -92,12 +119,40 @@ impl Component for Surface {
                 };
                 paint_panel_chrome(cx, self.base.bounds, chrome);
             }
+            None if self.outlined => {
+                let visual = &self.base.style.visual;
+                paint_outline(
+                    cx,
+                    self.base.bounds,
+                    cx.theme().colors.border,
+                    visual.fill_in(cx.theme()).unwrap_or(Color::TRANSPARENT),
+                    visual.glow,
+                );
+            }
             None => cx.paint_base(&self.base),
         }
         for child in &self.base.children {
             paint_child(child.as_ref(), cx);
         }
     }
+}
+
+/// **Paint an outline** — a frame in `color` (a surface's is the theme's border), the theme's border
+/// width and half its corner radius, round `rect`. The one painter for [`Surface::outlined`] and for any widget that draws its
+/// own frame ([`DotStrip`](super::DotStrip)), so a frame looks the same in both.
+pub(super) fn paint_outline(
+    cx: &mut PaintCx,
+    rect: heca_core::layout::Rectangle,
+    color: Color,
+    fill: Color,
+    glow: Option<crate::scene::Glow>,
+) {
+    let theme = &cx.theme().colors;
+    let (width, radius) = (
+        theme.border_width,
+        theme.border_radius * OUTLINE_RADIUS_SHARE,
+    );
+    cx.rect(rect, fill, Some(Border { color, width }), radius, glow);
 }
 
 impl LayoutExt for Surface {}

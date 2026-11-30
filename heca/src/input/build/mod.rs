@@ -37,6 +37,18 @@ pub(super) fn get_enum<T: std::str::FromStr>(
 ) -> Option<T> {
     args.get(key)?.parse().ok()
 }
+/// An argument that **may be absent but, when given, must read**: `Some(None)` when it is absent or
+/// blank (a blank text says nothing), `Some(Some(value))` when it parses, `None` when it is there
+/// and means nothing — a mistake worth failing on rather than silently leaving unset.
+pub(super) fn get_optional<T: std::str::FromStr>(
+    args: &std::collections::HashMap<String, String>,
+    key: &str,
+) -> Option<Option<T>> {
+    match args.get(key).map(|raw| raw.trim()) {
+        Some(raw) if !raw.is_empty() => raw.parse().ok().map(Some),
+        _ => Some(None),
+    }
+}
 /// An **optional** vocabulary argument: absent means the default, and a value that does not parse
 /// is a mistake worth failing on rather than silently becoming the default.
 pub(super) fn get_enum_or_default<T: std::str::FromStr + Default>(

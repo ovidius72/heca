@@ -376,6 +376,11 @@ use heca_view::build::*;
 VStack::new().child(Label::new("docker")).flex(1.0)      // → { "flex": 1.0 }
 ```
 
+**On a widget already built** — a `WidgetModel`, what a bar item or a dock hands back — the same two
+words work, spelled the same: `item.build(cx).flex(2.0).order(-1)`. Whoever decides where something
+sits is often not whoever built it (the user's config, an RPC call, the code that added it), so the
+model takes them directly; nobody writes into its style by hand.
+
 ### Why not `grow`?
 
 `.grow(n)` is CSS `flex-grow` **alone**, and alone it does something else: it divides only the space

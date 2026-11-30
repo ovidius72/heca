@@ -12,32 +12,12 @@
 //!
 //! Split out of `chrome/mod.rs`. Nothing here is new; the passes are unchanged.
 
+mod bar;
+
 use crate::chrome::*;
+use bar::BarShell;
 use heca_grid_ui::builders::DragExt;
 use heca_grid_ui::widgets::DockFrame;
-
-/// Make a node take the box its parent gives it instead of the size of its own content.
-///
-/// A wrapper that hugs its child measures the child's *content*, and a flex item's automatic minimum
-/// size then stops it shrinking back — so a dock 1214px tall keeps all 1214px inside the 296px slot
-/// its share won and overflows the frame. The fix is CSS's `flex: 1 1 0`: a zero base size plus
-/// permission to shrink, so the parent's box is what there is to divide.
-///
-/// It is `.flex(1.0)` on the node — the library's one builder for "n parts of my parent" — so the
-/// engine applies CSS `flex: 1 1 0` in a flex parent and nothing in a grid.
-pub(super) fn pass_box_down(node: &mut dyn Component) {
-    node.base_mut().style.layout.flex = Some(1.0);
-}
-
-/// Put a container's part on the **outermost** node the host built around it.
-///
-/// The container said its part on its own body (`.flex(n)`), but the host wraps that body — focus
-/// ring, dock letter — and a part set only on the inner body would leave the wrapper content-sized
-/// and divide nothing. So the same number is repeated on the wrapper. `0.0` is content-sized.
-pub(super) fn with_flex(mut body: WidgetModel, parts: f32) -> WidgetModel {
-    body.base_mut().style.layout.flex = Some(parts);
-    body
-}
 
 /// Wrap a container body in the two things the **host** owns about it: the region it names itself
 /// as (so the keyboard can be given to it, and a press inside it resolves back to it), and its
@@ -51,9 +31,8 @@ pub(super) fn with_flex(mut body: WidgetModel, parts: f32) -> WidgetModel {
 /// The focus ring is not wired: the region draws it itself while the keyboard is anywhere inside it
 /// (`FocusScope`), so the ring and the keys can never disagree about which dock has focus.
 fn focus_and_pick(
-    mut body: WidgetModel,
+    body: WidgetModel,
     container: &str,
-    share: f32,
     has_cursor: bool,
     movable: bool,
     headed: bool,
@@ -62,24 +41,12 @@ fn focus_and_pick(
     let move_key = ctx
         .move_key()
         .unwrap_or(heca_config::theme::ModifierKey::Super);
-    // The share lands on the outermost node, so every level below it has to pass the box down or the
-    // dock keeps its content height inside the slot its share won — measured 1214px inside 296px, the
-    // same failure as one level up.
-    //
-    // Only when there *is* a share to pass: a container that asked for `0.0` is saying "size me to my
-    // content", and a zero base size inside a content-sized parent would collapse it to nothing.
-    if share > 0.0 {
-        pass_box_down(body.as_mut());
-    }
-    let mut picked = KeyHint::new(body)
+    let picked = KeyHint::new(body)
         // Top-centre over a tall dock.
         .placement(HintPlacement::TopCenter)
         // The `warning` tone, so a dock letter reads distinctly from a pane pick (accent) and a
         // column pick (success) — a meaning, resolved against the theme when the letter is drawn.
         .hint_tone(heca_grid_ui::Tone::Warning);
-    if share > 0.0 {
-        pass_box_down(&mut picked);
-    }
     // Stamp the placement id on the outermost wrapper, so a press anywhere inside — including on a
     // widget that consumes it — resolves back to this container (`nav::scope_at`).
     // It goes here because this is the one place the host already wraps every
@@ -233,18 +200,10 @@ pub(in crate::chrome) fn build_region_content(
             (
                 dock.order,
                 dock.id.clone(),
-                with_flex(
-                    focus_and_pick(
-                        body,
-                        &dock.id,
-                        parts,
-                        dock.navigable,
-                        dock.movable,
-                        headed,
-                        ctx,
-                    ),
-                    parts,
-                ),
+                // The part goes on the OUTERMOST node, so it is said after the wrappers: a part set
+                // only on the body would leave the wrapper content-sized and divide nothing.
+                focus_and_pick(body, &dock.id, dock.navigable, dock.movable, headed, ctx)
+                    .flex(parts),
             )
         })
         .collect::<Vec<_>>();
@@ -316,15 +275,13 @@ fn with_header(body: WidgetModel, id: &str, title: &str, folded: bool, parts: f3
         .child(Label::new(DockFrame::GRIP).drag_handle())
         .child(Label::new(title).grow(1.0))
         .child(Icon::new(caret));
-    // Pass the share down through the column, so the body fills what the dock was given.
-    if parts > 0.0 {
-        pass_box_down(body.as_mut());
-    }
-    let mut column = WidgetModel::new(Flex::column().child(header).child(body));
-    if parts > 0.0 {
-        pass_box_down(column.as_mut());
-    }
-    column
+    // With a share, the body fills what is left under the header and the column fills the dock's
+    // slot; with none ("size me to my content") neither grows — a zero base size inside a
+    // content-sized parent would collapse it to nothing.
+    let fills = |model: WidgetModel| if parts > 0.0 { model.flex(1.0) } else { model };
+    fills(WidgetModel::new(
+        Flex::column().child(header).child(fills(body)),
+    ))
 }
 
 /// **The space between two docks**: the rule that tells them apart, with the region's gap above and
@@ -446,83 +403,32 @@ pub(super) fn build_sidebar_shell(
     )
 }
 
-/// The chrome frame's geometry, colors, and status text — grouped so the assembly
-/// helpers stay under clippy's argument-count lint. Borrowed `status` keeps the
-/// caller's `String` in place.
+/// The chrome frame's geometry — grouped so the assembly helpers stay under clippy's
+/// argument-count lint.
 #[derive(Clone, Copy)]
-pub(super) struct ChromeFrame<'a> {
+pub(super) struct ChromeFrame {
     pub(super) w: f32,
     pub(super) h: f32,
     pub(super) tab_bar_height: f32,
     pub(super) status_bar_height: f32,
-    pub(super) status: &'a str,
-    /// This window's own title (session folder + ordinal), shown in the top bar.
-    pub(super) title: &'a str,
-    /// The title of the window this one follows, when it is following one — shown after its own
-    /// title as `title → leader`. `None` when independent.
-    pub(super) follow_target: Option<&'a str>,
-    pub(super) side_bg: Color,
 }
 
-/// A sidebar collapse toggle for the **top bar** (sidebar-fu-14): a small arrow
-/// `IconButton` that emits `ActivateAction(action)` (show↔hide for its region),
-/// carrying a tooltip with its keybind (resolved centrally by `action_name` — like every other
-/// chrome button; the tip is a property of the widget, so this still returns the widget). Lives in the always-visible top bar so it
-/// works in both expanded and collapsed states.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn sidebar_toggle_button(
-    glyph: Glyph,
-    action_name: &str,
-    shortcuts: &ActionShortcuts,
-    catalog: &crate::actions::ActionCatalog,
-) -> IconButton {
-    // Label from the action descriptor (catalog-owned), never re-spelled here.
-    let label = catalog.label(action_name).unwrap_or(action_name);
-    // Just pick the size variant — the widget derives icon px + padding from the
-    // theme font internally (`Icon` with no explicit px uses the variant-scaled font,
-    // `IconButton` scales its padding). No caller-side size math.
-    // **Its identity is the action it runs, not the arrow it shows.** Both toggles flip their
-    // glyph with the sidebar's state — left is `ArrowLineLeft` expanded and `ArrowLineRight`
-    // collapsed, right is the mirror — so a derived identity (the glyph's name) changes under the
-    // user every time they use the button, and the two buttons can even derive the *same* name at
-    // once (left expanded and right collapsed are both `arrow_line_left`), at which point document
-    // order decides which one wears the index. Either way the `prefix+/` letters moved on every
-    // pick. The action name is stable through both states.
-    // The quiet tone of a structural control, resolved against the theme when drawn.
-    let button = IconButton::new(heca_grid_ui::builders::ToneExt::content_tone(
-        Icon::new(glyph),
-        heca_grid_ui::Tone::Muted,
-    ))
-    .key(action_name)
-    .size(WidgetSize::Small)
-    // One gesture, named: a click and a `prefix+/` pick both run the action, and the chrome
-    // root's listener sends it as a gesture in the chrome — the button carries no emitter.
-    .on_press(crate::chrome::Intent::new(action_name));
-    action_tooltip(button, action_name, label, shortcuts)
-}
-
-/// Assemble the chrome root widget tree (no layout/paint): a transparent tab band
-/// (carrying the left/right sidebar collapse toggles at its outer corners), a middle
-/// row hosting the (optional) full-height sidebar shell + a transparent content spacer,
-/// and the opaque status bar at the bottom. Returns the concrete [`Flex`] so it can be
-/// **retained** across frames (see [`RetainedChrome`]).
+/// Assemble the chrome root widget tree (no layout/paint): the top bar, a middle row hosting the
+/// (optional) full-height sidebar shell + a transparent content spacer, and the bottom bar. A bar
+/// is built by the caller, so a bar that is not shown is simply absent. Returns the concrete
+/// [`Flex`] so it can be **retained** across frames (see [`RetainedChrome`]).
 fn chrome_root(
     frame: &ChromeFrame,
     left_sidebar: Option<Flex>,
     right_sidebar: Option<Flex>,
-    left_toggle: Option<IconButton>,
-    right_toggle: Option<IconButton>,
-    signals: &mut ChromeSignals,
+    top_bar: Option<Surface>,
+    bottom_bar: Option<Surface>,
 ) -> Flex {
     let ChromeFrame {
         w,
         h,
         tab_bar_height,
         status_bar_height,
-        status,
-        title,
-        follow_target,
-        side_bg,
     } = *frame;
     let middle_h = (h - tab_bar_height - status_bar_height).max(0.0);
 
@@ -539,60 +445,12 @@ fn chrome_root(
     }
 
     let mut root = Flex::column().width(w).height(h);
-    // Transparent tab band — the hand-drawn tab bar paints underneath. Omitted
-    // entirely when the top bar is hidden (`show_top_bar = false`).
-    if tab_bar_height > 0.0 {
-        // Left toggle at the far-left corner, right toggle at the far-right, spacer
-        // between (over the hand-drawn tab bar). sidebar-fu-14.
-        // Edge inset from a theme spacing token (resolved from the font at layout — no
-        // hand-computed px). Vertical breathing room comes from centering a `Small` toggle.
-        let mut band = Flex::row()
-            .width(w)
-            .height(tab_bar_height)
-            .align("center")
-            .padding_x(Spacing::Sm);
-        // Left cluster: the sidebar toggle and, beside it, this window's title (the session folder,
-        // numbered from the second window on — formatted client-side, decision e36aba0c). The
-        // top/bottom bars are slated for a rebuild, so this is a deliberate slot, not the final bar.
-        let mut left_cluster = Flex::row().align("center").gap(Spacing::Sm);
-        if let Some(t) = left_toggle {
-            left_cluster = left_cluster.child(t);
-        }
-        // One segmented pill — built like the pane header's info bar (`build_pane_info_bar`) — for
-        // this window's identity and, while following, the window it mirrors: `[ ⬚ ~ #2 │ → ~ ]`.
-        let mut marker = heca_grid_ui::widgets::Tag::from_label(Label::new(title))
-            .leading(Icon::new(Glyph::Cards));
-        if let Some(leader) = follow_target {
-            marker = marker.segment_label_with(Label::new(leader), Icon::new(Glyph::ArrowRight));
-        }
-        left_cluster = left_cluster.child(marker);
-        band = band.child(left_cluster);
-        band = band.child(Flex::row().grow(1.0));
-        if let Some(t) = right_toggle {
-            band = band.child(t);
-        }
-        root = root.child(band);
+    if let Some(bar) = top_bar {
+        root = root.child(bar);
     }
     root = root.child(middle);
-    // Status (bottom) bar. Built only when shown — a zero-height `Surface` would
-    // still paint its overflowing `Label`, so when `show_bottom_bar = false` we drop
-    // the whole bar (and leave `signals.status` unset, which the per-frame updater
-    // already treats as "nothing to update").
-    if status_bar_height > 0.0 {
-        // The status label's text is bound so mode/focus changes update it in place.
-        // No colour of its own: the bar's text takes the theme's text colour where it is drawn.
-        let status_label = Label::new(status);
-        let status_signal = status_label.text_signal();
-        signals.status = Some(status_signal);
-        root = root.child(
-            Surface::row()
-                .width(w)
-                .height(status_bar_height)
-                .background(side_bg)
-                .align("center")
-                .padding_x(Spacing::Sm)
-                .child(status_label),
-        );
+    if let Some(bar) = bottom_bar {
+        root = root.child(bar);
     }
     root
 }
@@ -615,20 +473,6 @@ pub(crate) fn paint_chrome_root(root: &mut Flex, w: f32, h: f32, theme: &GuiThem
     scene
 }
 
-/// Test helper: build + layout + paint in one shot. Runtime uses the retained tree
-/// ([`build_chrome_root`] + [`paint_chrome_root`]) instead.
-#[cfg(test)]
-pub(super) fn chrome_scene(
-    frame: &ChromeFrame,
-    theme: &GuiTheme,
-    left_sidebar: Option<Flex>,
-    right_sidebar: Option<Flex>,
-) -> Scene {
-    let mut signals = ChromeSignals::default();
-    let mut root = chrome_root(frame, left_sidebar, right_sidebar, None, None, &mut signals);
-    paint_chrome_root(&mut root, frame.w, frame.h, theme)
-}
-
 /// Build the chrome root tree from app state (the expensive part — creates the
 /// widget tree and its signals). Call only when [`chrome_signature`] changes.
 pub(crate) fn build_chrome_root(
@@ -636,7 +480,6 @@ pub(crate) fn build_chrome_root(
     chrome: ChromeConfig,
 ) -> (
     Flex,
-    ChromeSignals,
     DragItemRegistry,
     crate::app::interaction::InteractionSource,
 ) {
@@ -646,7 +489,6 @@ pub(crate) fn build_chrome_root(
     let h = phys.height as f32 / scale;
     let (side_bg, _sidebar_bg) = chrome_colors(state);
     let theme = chrome_gui_theme(state);
-    let status = chrome_status(state);
     let mut signals = ChromeSignals::default();
     let mut drag_items = DragItemRegistry::default();
     let emit_intent = ChromeIntentEmitter::new(
@@ -712,35 +554,24 @@ pub(crate) fn build_chrome_root(
         )
     });
 
-    // Top-bar sidebar toggles: always on screen — a hidden sidebar is brought back by the same
-    // button — and the arrow flips with the one visible/hidden state: shown → point at the edge
-    // (hide); hidden → point away from the edge (show).
-    let left_toggle = Some({
-        let glyph = if state.chrome_state.is_visible(RegionId::LeftSidebar) {
-            Glyph::ArrowLineLeft
-        } else {
-            Glyph::ArrowLineRight
-        };
-        sidebar_toggle_button(
-            glyph,
-            "sidebar_left",
-            &state.action_shortcuts,
-            &state.action_catalog,
-        )
-    });
-    let right_toggle = Some({
-        let glyph = if state.chrome_state.is_visible(RegionId::RightSidebar) {
-            Glyph::ArrowLineRight
-        } else {
-            Glyph::ArrowLineLeft
-        };
-        sidebar_toggle_button(
-            glyph,
-            "sidebar_right",
-            &state.action_shortcuts,
-            &state.action_catalog,
-        )
-    });
+    // The two bars: whatever items each holds, in the parts they were placed in. A bar that is not
+    // shown (its height is zero) is not built. The toggles that bring a hidden sidebar back are
+    // items like any other, so they are in the top bar whenever it is.
+    let bar = |id: BarId, height: f32| {
+        (height > 0.0).then(|| {
+            BarShell {
+                bar: id,
+                host: &state.bars,
+                ctx: &ctx,
+                width: w,
+                height,
+                fill: side_bg,
+            }
+            .build()
+        })
+    };
+    let top_bar = bar(BarId::Top, chrome.tab_bar_height);
+    let bottom_bar = bar(BarId::Bottom, chrome.status_bar_height);
 
     let root = chrome_root(
         &ChromeFrame {
@@ -748,20 +579,11 @@ pub(crate) fn build_chrome_root(
             h,
             tab_bar_height: chrome.tab_bar_height,
             status_bar_height: chrome.status_bar_height,
-            status: &status,
-            title: state.client.title.as_str(),
-            follow_target: state
-                .client
-                .following()
-                .and_then(|id| state.windows.iter().find(|window| window.id == id))
-                .map(|window| window.title.as_str()),
-            side_bg,
         },
         left_sidebar,
         right_sidebar,
-        left_toggle,
-        right_toggle,
-        &mut signals,
+        top_bar,
+        bottom_bar,
     );
     // The identity rule's warning half: a collection of ours whose items were
     // never keyed loses its cursor position and its hint letters on the next rebuild, and nothing
@@ -775,7 +597,7 @@ pub(crate) fn build_chrome_root(
         root.on_dispatch(move |intent| emit.fire_intent(intent))
     };
     let source = emit_intent.source();
-    (root, signals, drag_items, source)
+    (root, drag_items, source)
 }
 
 #[cfg(test)]

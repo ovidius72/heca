@@ -27,7 +27,7 @@ pub(in crate::app) fn paint_window(state: &mut AppState, v: &FrameValues) -> Gui
     let chrome_sig = crate::chrome::chrome_signature(state, v.chrome);
     if state.chrome_tree.as_ref().map(|t| t.sig) != Some(chrome_sig) {
         let _rebuild = crate::slow_steps::step("frame.rebuild_chrome");
-        let (chrome_root, signals, drag_items, intent_source) =
+        let (chrome_root, drag_items, intent_source) =
             crate::chrome::build_chrome_root(state, v.chrome);
         // **Seat the chrome subtree, keep the window root.** Every surface hangs beside the
         // chrome rather than inside it, so a rebuild — a resize, a sidebar toggle, a theme
@@ -35,7 +35,6 @@ pub(in crate::app) fn paint_window(state: &mut AppState, v: &FrameValues) -> Gui
         crate::chrome::seat_chrome(&mut state.window_root, chrome_root);
         state.chrome_tree = Some(crate::chrome::RetainedChrome {
             sig: chrome_sig,
-            signals,
             drag_items,
             intent_source,
         });

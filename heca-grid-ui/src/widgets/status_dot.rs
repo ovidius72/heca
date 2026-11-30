@@ -12,13 +12,16 @@ use crate::style::Length;
 /// the font rather than a pixel count, so the dot follows a font change and a size variant: a
 /// caption-sized row (or an [`Avatar`](super::Avatar) badge) gets a smaller dot instead of one that
 /// covers what it marks.
-const DOT_EM: f32 = 0.6;
+pub(super) const DOT_EM: f32 = 0.6;
 // Per-widget glow, intended: this widget's own measure, still scaled by `glow_size`.
 // See docs/widgets.md → "Each widget's own glow and border".
 /// Glow spread radius (px).
 const GLOW_RADIUS: f32 = 8.0;
 /// Glow intensity for active states.
 const GLOW_INTENSITY: f32 = 0.18;
+/// How much of the muted colour [`DotStatus::Dim`] keeps — this widget's own measure, as the glow
+/// numbers above are: a share of the muted colour's own opacity, so it follows the theme's muted.
+const DIM_SHARE: f32 = 0.45;
 
 /// Semantic status, mapped to theme tokens at paint time.
 #[derive(
@@ -43,6 +46,13 @@ pub enum DotStatus {
     Error,
     /// Inactive (muted, no glow).
     Offline,
+    /// Further back than [`Offline`](DotStatus::Offline): the muted colour at a fraction of its
+    /// strength, no glow — a dot that is there but out of the way, such as a column scrolled off
+    /// screen.
+    Dim,
+    /// The one that is current — the theme's accent colour, with its glow. Where `Online` says
+    /// "healthy", this says "this is the one": the pane that has the keyboard among a row of dots.
+    Active,
 }
 
 /// A small glowing status dot.
@@ -116,6 +126,12 @@ impl StatusDot {
     pub fn offline() -> Self {
         Self::new(DotStatus::Offline)
     }
+    pub fn dim() -> Self {
+        Self::new(DotStatus::Dim)
+    }
+    pub fn active() -> Self {
+        Self::new(DotStatus::Active)
+    }
 }
 
 impl Component for StatusDot {
@@ -130,22 +146,40 @@ impl Component for StatusDot {
         if !self.base.visible.get_untracked() {
             return;
         }
-        let t = cx.theme();
-        let status = self.status.get_untracked();
-        let color = match status {
-            DotStatus::Online => t.colors.success,
-            DotStatus::Warning => t.colors.warning,
-            DotStatus::Error => t.colors.danger,
-            DotStatus::Offline => t.colors.muted,
-        };
-        let glow = (status != DotStatus::Offline).then_some(Glow {
-            color,
-            radius: GLOW_RADIUS,
-            intensity: GLOW_INTENSITY,
-        });
-        let dot = self.base.bounds;
-        cx.rect(dot, color, None, (dot.size.h / 2.0) as f32, glow);
+        paint_dot(cx, self.base.bounds, self.status.get_untracked());
     }
+}
+
+impl DotStatus {
+    /// The colour this status paints in, from the theme.
+    fn color(self, theme: &crate::theme::Theme) -> crate::color::Color {
+        let t = &theme.colors;
+        match self {
+            DotStatus::Online => t.success,
+            DotStatus::Warning => t.warning,
+            DotStatus::Error => t.danger,
+            DotStatus::Offline => t.muted,
+            DotStatus::Dim => t.muted.with_alpha_f32(DIM_SHARE),
+            DotStatus::Active => t.accent,
+        }
+    }
+
+    /// Whether it glows: a status that is quiet on purpose does not.
+    fn glows(self) -> bool {
+        !matches!(self, DotStatus::Offline | DotStatus::Dim)
+    }
+}
+
+/// **Paint one dot** of `status` in `rect` — the one painter, for a [`StatusDot`] and for any widget
+/// that draws a row of them itself ([`DotStrip`](super::DotStrip)), so a dot looks the same in both.
+pub(super) fn paint_dot(cx: &mut PaintCx, rect: heca_core::layout::Rectangle, status: DotStatus) {
+    let color = status.color(cx.theme());
+    let glow = status.glows().then_some(Glow {
+        color,
+        radius: GLOW_RADIUS,
+        intensity: GLOW_INTENSITY,
+    });
+    cx.rect(rect, color, None, (rect.size.h / 2.0) as f32, glow);
 }
 
 impl LayoutExt for StatusDot {}

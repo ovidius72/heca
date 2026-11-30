@@ -263,6 +263,8 @@ pub(crate) fn action_policy(action: &WmAction) -> ActionPolicy {
         WmAction::MoveContainerToRegion { .. }
         | WmAction::ReorderContainerBefore { .. }
         | WmAction::ReorderContainerAfter { .. }
+        | WmAction::PlaceBarItem { .. }
+        | WmAction::HideBarItem { .. }
         | WmAction::ToggleContainerCollapsed { .. }
         | WmAction::ResizeContainer { .. }
         | WmAction::SetRegionVisible { .. } => ActionPolicy::Global,

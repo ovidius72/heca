@@ -155,6 +155,12 @@ impl Parent for Panel {}
 impl Parent for Surface {}
 
 impl Surface {
+    /// **Draw it as an outline** in the theme's border, with no fill. Mirrors grid-ui
+    /// `Surface::outlined`.
+    pub fn outlined(self, outlined: bool) -> Self {
+        self.prop("outlined", outlined)
+    }
+
     /// **Wear the panel look** — a menu's material: the theme's surface fill, corner radius, edge and
     /// a drop shadow as deep as `elevation` says. Mirrors grid-ui `Surface::elevation`.
     pub fn elevation(self, elevation: crate::ViewElevation) -> Self {

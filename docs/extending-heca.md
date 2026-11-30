@@ -157,6 +157,7 @@ its `Notes` provider contributes a dock containing a label and a Terminal to `si
 | you add | with | side | notes |
 |---|---|---|---|
 | a dock | `heca::regions("sidebar.left").append(dock)` | client | a `Provider`; placed by the user like any dock |
+| a bar item | `heca::bars("bar.top").start(\|\| Clock)` (`start` / `center` / `end`) | client | a `BarItem`: a name and what it builds, with `.order(..)` / `.flex(..)`; placed by the user's `[[bar_items]]`; see [Bars and bar items](widgets.md#bars-and-bar-items) |
 | an action | `demo.action("s")…run(f)` | server | policy defaults to `AlwaysAllowed` (refused while a floating pane is active); say `.policy(..)` otherwise; `.destructive()` asks first |
 | an overlay | `demo.layer("s").view(f)` | client | opened with `toggle_layer name=demo.s` from a key, menu, palette or RPC; built again each time it opens. One that shows one of many things declares its arguments (`.arg("room", ArgKind::Text, true, "…")`) and reads them with `cx.arg("room")`; `toggle_layer name=demo.s room=auth` passes them. A missing required argument, or one it does not take, refuses the action with a sentence. The last arguments are kept for rebuilds, and a toggle given other arguments shows them instead of hiding |
 | a pane header button | `demo.pane_button("s")` | client | runs the action `demo.s`; icon, words, tooltip and danger come from it; if it declares an integer `pane` argument (`heca::PANE_ARG`) it receives the pane's id |

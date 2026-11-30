@@ -477,6 +477,10 @@ args   = { name = "heca.expose" }
 #   chrome.container.reorder_before      args: container_id, before_id (optional —
 #                                              omit to move it to the end)
 #   chrome.container.reorder_after       args: container_id, after_id
+#   bar.add / bar.move                   args: id, bar, side, order (optional), flex (optional)
+#   bar.remove                           args: id
+#                                              a bar item (not a dock): bar ∈ top | bottom,
+#                                              side ∈ start | center | end
 # region ∈ left-sidebar | right-sidebar | top-bar | bottom-bar
 #          (short forms left | right | top | bottom also work)
 #

@@ -86,6 +86,10 @@ fn every_library_widget_is_describable_or_deliberately_not() {
         // declaring the kind is all that is left.)
         ("Elapsed", "no described kind is declared for it yet"),
         // ── Native code composes these; a description has no use for them ──
+        (
+            "DotStrip",
+            "host-only: its state is a live host signal, which static data cannot drive",
+        ),
         // ── Opened through the host API, not placed in a tree ──
         //
         // `docs/chrome-and-ui.md` § 3.5 is the agreed plugin contract: a plugin opens these
@@ -146,6 +150,7 @@ fn every_library_widget_is_describable_or_deliberately_not() {
 /// Vocabularies a widget reads — enums and value types, not widgets. Listed once because two
 /// guards ask the same question of the same exports.
 const VALUE_TYPES: &[&str] = &[
+    "DotStripState",
     "AlertVariant",
     "BadgeVariant",
     "ButtonVariant",

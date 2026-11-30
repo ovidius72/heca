@@ -1,6 +1,6 @@
 //! **The kept chrome tree** — what it holds beside the widgets, and when it is rebuilt.
 
-use crate::chrome::{ChromeConfig, ChromeSignals, DragItemRegistry};
+use crate::chrome::{ChromeConfig, DragItemRegistry};
 
 /// A **retained** chrome tree + the signature of the state that produced it. The
 /// tree is rebuilt only when [`chrome_signature`] changes; otherwise it is just
@@ -9,9 +9,6 @@ use crate::chrome::{ChromeConfig, ChromeSignals, DragItemRegistry};
 /// (F4.2). The collapsed sidebar rail is still hand-drawn in `render.rs`.
 pub(crate) struct RetainedChrome {
     pub(crate) sig: u64,
-    /// Handles to the tree's **value** signals (selection + status), so they update
-    /// in place via [`sync_chrome_signals`](crate::chrome::sync_chrome_signals) instead of forcing a rebuild.
-    pub(crate) signals: ChromeSignals,
     /// Maps each draggable/droppable row's **own name** back to *what it is* (pane / column /
     /// workspace) — the component's own knowledge, kept beside the tree that wrote it. Populated
     /// during [`build_chrome_root`](crate::chrome::build_chrome_root) and read back when a drag starts and
@@ -62,6 +59,8 @@ pub(crate) fn chrome_signature(state: &crate::app_state::AppState, chrome: Chrom
     state.layout().active_workspace_idx().hash(&mut hsh);
     // Which docks each region holds, in what order and how big: a move from any path rebuilds.
     state.chrome_host.arrangement(&mut hsh);
+    // Which items each bar holds, in what part and order: a move from any path rebuilds.
+    state.bars.arrangement(&mut hsh);
     // A dock folded to its header takes a different share, so a fold rebuilds the region.
     for region in crate::chrome::RegionId::ALL {
         for mounted in state.chrome_host.contributions(region) {

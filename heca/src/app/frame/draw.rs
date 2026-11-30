@@ -101,16 +101,6 @@ impl Frame {
             None,
         );
 
-        // Frosted chrome colors come from the loaded theme's surface tone, with alpha derived from
-        // the current appearance settings.
-        let (side_bg, _) = crate::chrome::chrome_colors(state);
-        state.primitive_renderer.draw_rect(
-            0.0,
-            0.0,
-            self.v.w,
-            self.v.chrome.tab_bar_height,
-            side_bg.to_f32x4(),
-        );
         state
             .primitive_renderer
             .render(&state.device, &self.scene, &mut self.encoder);

@@ -31,18 +31,27 @@ pub(super) struct Declared {
 }
 
 /// Where the user's `location` says a dock goes: `Some(region)`, or `None` for `"none"`. A location
-/// naming no region is said out loud and the code's region stands.
+/// naming no region is said out loud and the code's region stands. A **bar** is not a place for a
+/// dock — the bars hold bar items — so it is reported too and the code's region stands.
 fn resolve(location: Option<&str>, id: &str, code: RegionId) -> Option<RegionId> {
     match location {
         None => Some(code),
         Some("none") => None,
         Some(name) => match name.parse::<RegionId>() {
+            Ok(RegionId::TopBar | RegionId::BottomBar) => {
+                crate::chrome::input::identity::warn_author(format!(
+                    "[heca] [[docks]] '{id}': a dock does not go in a bar — '{}' stays where it \
+                     is. The bars hold bar items: use [[bar_items]] with \
+                     location = \"bar.top\" or \"bar.bottom\"",
+                    code.as_str(),
+                ));
+                Some(code)
+            }
             Ok(region) => Some(region),
             Err(()) => {
                 crate::chrome::input::identity::warn_author(format!(
                     "[heca] [[docks]] '{id}': location \"{name}\" is no region — it goes to '{}'. \
-                     The regions are 'sidebar.left', 'sidebar.right', 'bar.top', 'bar.bottom', or \
-                     \"none\" to leave it out",
+                     The regions are 'sidebar.left', 'sidebar.right', or \"none\" to leave it out",
                     code.as_str(),
                 ));
                 Some(code)

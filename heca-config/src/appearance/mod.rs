@@ -69,7 +69,7 @@ const DEFAULT_SIDEBAR_WIDTH: f32 = 300.0;
 /// configured height is clamped to — a bar must stay tall enough to hold its text and short enough
 /// to leave the panes room.
 const DEFAULT_TOP_BAR_HEIGHT: f32 = 32.0;
-const DEFAULT_BOTTOM_BAR_HEIGHT: f32 = 24.0;
+const DEFAULT_BOTTOM_BAR_HEIGHT: f32 = 32.0;
 const MIN_BAR_HEIGHT: f32 = 16.0;
 const MAX_BAR_HEIGHT: f32 = 96.0;
 
