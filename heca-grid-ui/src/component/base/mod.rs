@@ -306,8 +306,9 @@ pub struct Base {
     /// [`PresenceExt::keyboard_to`](crate::builders::PresenceExt::keyboard_to).
     pub keyboard_to: Option<String>,
     /// Take the keyboard only when the shown tree has no owner, using `keyboard_to` when set.
-    /// Does not override a dock, an overlay, or any other focused control.
-    pub focus_fallback: bool,
+    /// Does not override a dock, an overlay, or any other focused control. A live value: a widget
+    /// can hand it one that follows its own state (a pane is the fallback while it is active).
+    pub focus_fallback: Signal<bool>,
     /// Resolved font size in logical px, written by the layout pass: the widget's
     /// own `style.font_size` if it set one (> 0), otherwise the theme's base font.
     /// Widgets read **this** for text + size, so a global font flows in for free.

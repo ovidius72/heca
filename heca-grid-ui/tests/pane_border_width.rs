@@ -58,19 +58,31 @@ fn an_active_pane_draws_its_active_width_and_colour_and_glows() {
         .active_border_color(LIT)
         .active_border_width(4.0)
         .active_glow(10.0, 0.5)
-        .active(active);
+        .active(active)
+        // What it holds is tinted with its colour: a frame inside that names none takes it.
+        .child(Pane::new().bracketed().width(80.0).height(40.0));
+    let tinted = |pane: &mut Pane| {
+        LayoutEngine::new().compute(pane, Size::new(200.0, 100.0));
+        common::paint_via_child(pane, &Theme::default())
+            .iter()
+            .filter(
+                |c| matches!(c, DrawCommand::Rect(r) if r.border.is_some_and(|b| b.color == LIT)),
+            )
+            .count()
+    };
     let frame = |pane: &mut Pane| {
-        heca_grid_ui::Component::tick(pane, 0.0);
         LayoutEngine::new().compute(pane, Size::new(200.0, 100.0));
         let scene = common::paint_via_child(pane, &Theme::default());
         scene
             .iter()
-            .find_map(|c| match c {
+            // Its own frame lands over what it holds, so it is the last one drawn.
+            .filter_map(|c| match c {
                 DrawCommand::Rect(r) => r
                     .border
                     .map(|b| (b.width, b.color, r.glow.is_some_and(|g| g.color == LIT))),
                 _ => None,
             })
+            .last()
             .unwrap()
     };
     assert_eq!(
@@ -80,10 +92,8 @@ fn an_active_pane_draws_its_active_width_and_colour_and_glows() {
     );
     active.set(true);
     assert_eq!(frame(&mut pane), (4.0, LIT, true), "active");
-    assert_eq!(
-        heca_grid_ui::Component::base(&pane).style.visual.accent,
-        Some(LIT)
-    );
+    assert!(tinted(&mut pane) > 1, "and what it holds takes its colour");
     active.set(false);
     assert_eq!(frame(&mut pane), (1.0, RED, false), "at rest again");
+    assert_eq!(tinted(&mut pane), 0, "and what it holds lets the colour go");
 }

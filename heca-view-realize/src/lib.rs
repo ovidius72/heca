@@ -269,7 +269,7 @@ pub(crate) fn apply_common_props(
         realized.base_mut().keyboard_to = Some(area.clone());
     }
     if let Some(PropValue::Bool(fallback)) = node.props.get("focus_fallback") {
-        realized.base_mut().focus_fallback = *fallback;
+        realized.base_mut().focus_fallback = heca_grid_ui::reactive::signal(*fallback);
     }
     // **What this node says on hover**, read once here for every kind, exactly like the key above.
     //

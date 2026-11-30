@@ -589,6 +589,19 @@ are already 16 and they are being deleted.
 - If a bug needs a real architectural fix, implement that fix in the same task before closing it.
 - If work truly cannot be completed in the task, record the follow-up explicitly in the repo's tracked plan/task files **before** stopping. Untracked cleanup debt is a bug.
 
+### 4. ⛔ A test heca you start, you stop — every time, the same turn
+
+A test run of heca (a build of your branch, or a packaged test `.app`, with its own `HECA_DATA_DIR`)
+starts a **server that outlives its window**. Closing the window does not stop it. Left running, it
+keeps its programs and terminals alive for days: on 2026-11-30 seventeen forgotten test servers from
+different agents were found running at once, one of them restarted after it had been stopped.
+
+- When the check is done — or before you launch the next build — stop **both** the window and its
+  server: `HECA_DATA_DIR=<that folder> <that binary> --kill-server`, then end the window process.
+- Confirm nothing of it is left: `heca --servers` (or `pgrep -fl "<that binary>"`) must not list it.
+- Never stop the user's own server (`default`, the installed `heca.app`) to clean up a test.
+- If the user is still trying the build, stop it as soon as they say they are done.
+
 ---
 
 ## What This Is

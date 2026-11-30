@@ -58,8 +58,6 @@ pub struct Pane {
     active_border_width: Option<f32>,
     /// The glow (spread radius, intensity) around the frame while active, in the frame's colour.
     active_glow: Option<(f32, f32)>,
-    /// Whether it was active at the last tick: what its own focus fallback, accent and glow say.
-    was_active: Option<bool>,
 }
 
 #[heca_grid_ui_macros::props]
@@ -80,7 +78,6 @@ impl Pane {
             active_border_color: None,
             active_border_width: None,
             active_glow: None,
-            was_active: None,
         }
     }
 
@@ -197,7 +194,8 @@ impl Pane {
         let followed = crate::reactive::signal(active.now_untracked());
         active.show_in(followed);
         self.active = Some(followed);
-        self.follow_active();
+        // The active pane is where the keyboard lands when nothing inside holds it: the same value.
+        self.base.focus_fallback = followed;
         self
     }
 
@@ -208,8 +206,6 @@ impl Pane {
         if let Some(color) = color.into() {
             self.active_border_color = Some(color);
         }
-        self.was_active = None;
-        self.follow_active();
         self
     }
 
@@ -226,8 +222,6 @@ impl Pane {
     #[heca_grid_ui_macros::host_only("takes two values — a property carries one")]
     pub fn active_glow(mut self, radius: f32, intensity: f32) -> Self {
         self.active_glow = Some((radius, intensity));
-        self.was_active = None;
-        self.follow_active();
         self
     }
 }
@@ -259,60 +253,25 @@ impl Pane {
             .unwrap_or(theme.colors.border_width)
     }
 
-    /// **What being active changes on the pane itself**, when it changes: where the keyboard lands
-    /// when nothing inside holds it, the colour what it holds is tinted with, and the glow.
-    fn follow_active(&mut self) {
+    /// The glow around its frame now. A pane that follows [`active`](Self::active) wears the
+    /// active glow, in the frame's colour, while it is active and none otherwise; any other pane its
+    /// explicit `.glow(..)`. `None` leaves the theme's rest glow, added at paint.
+    fn glow(&self) -> Option<crate::scene::Glow> {
         if self.active.is_none() {
-            return;
+            return self.base.style.visual.glow;
         }
-        let active = self.is_active();
-        if self.was_active == Some(active) {
-            return;
-        }
-        self.was_active = Some(active);
-        let color = self.named_frame_color();
-        let glow = self.active_glow;
-        let base = &mut self.base;
-        base.focus_fallback = active;
-        base.style.visual.accent = color;
-        base.style.visual.glow =
-            active
-                .then_some(glow.zip(color))
-                .flatten()
-                .map(|((radius, intensity), color)| crate::scene::Glow {
-                    color,
-                    radius,
-                    intensity,
-                });
+        self.is_active()
+            .then_some(self.active_glow.zip(self.named_frame_color()))
+            .flatten()
+            .map(|((radius, intensity), color)| crate::scene::Glow {
+                color,
+                radius,
+                intensity,
+            })
     }
 
-    /// Its corner radius: its own when it sets one, else the theme's.
-    fn radius(&self, theme: &crate::theme::Theme) -> f32 {
-        if self.base.style.visual.radius > 0.0 {
-            self.base.style.visual.radius
-        } else {
-            theme.colors.border_radius
-        }
-    }
-}
-
-impl Component for Pane {
-    fn base(&self) -> &Base {
-        &self.base
-    }
-    fn base_mut(&mut self) -> &mut Base {
-        &mut self.base
-    }
-
-    fn tick(&mut self, _dt: f32) -> bool {
-        self.follow_active();
-        false
-    }
-
-    fn paint(&self, cx: &mut PaintCx) {
-        if !self.base.visible.get_untracked() {
-            return;
-        }
+    /// Its fill, its frame (border, glow, brackets) and what it holds, in the hue already published.
+    fn paint_framed(&self, cx: &mut PaintCx) {
         let b = self.base.bounds;
         let fill = self.base.style.visual.fill_in(cx.theme());
 
@@ -320,12 +279,7 @@ impl Component for Pane {
         // Surface glow: an explicit `.glow(..)` (StyleExt) wins; otherwise the
         // theme rest glow (`PaintCx::rest_glow`) gives the pane the shared neon
         // identity at rest, scaled by the `glow_size` setting.
-        let glow = self
-            .base
-            .style
-            .visual
-            .glow
-            .or_else(|| cx.rest_glow(GLOW_RADIUS));
+        let glow = self.glow().or_else(|| cx.rest_glow(GLOW_RADIUS));
 
         if let Some(frost) = self.frost {
             cx.backdrop_blur(b, frost, radius, 1.0);
@@ -376,6 +330,36 @@ impl Component for Pane {
 
         for child in &self.base.children {
             paint_child(child.as_ref(), cx);
+        }
+    }
+
+    /// Its corner radius: its own when it sets one, else the theme's.
+    fn radius(&self, theme: &crate::theme::Theme) -> f32 {
+        if self.base.style.visual.radius > 0.0 {
+            self.base.style.visual.radius
+        } else {
+            theme.colors.border_radius
+        }
+    }
+}
+
+impl Component for Pane {
+    fn base(&self) -> &Base {
+        &self.base
+    }
+    fn base_mut(&mut self) -> &mut Base {
+        &mut self.base
+    }
+
+    fn paint(&self, cx: &mut PaintCx) {
+        if !self.base.visible.get_untracked() {
+            return;
+        }
+        // A pane that follows `active` tints what it holds with its frame's colour for its state
+        // now, read here so a change shows on the next frame with nothing stored or rebuilt.
+        match self.active.and(self.named_frame_color()) {
+            Some(color) => cx.with_accent(color, |cx| self.paint_framed(cx)),
+            None => self.paint_framed(cx),
         }
     }
 

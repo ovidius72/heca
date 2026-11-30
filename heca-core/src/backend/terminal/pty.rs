@@ -135,11 +135,7 @@ impl PtyHandle {
         // What is run — `started_as` when the process goes through a launcher — while `process`
         // stays what the pane records and saves.
         let run = started_as.unwrap_or(process);
-        let mut command = CommandBuilder::new(&run.executable);
-        command.args(&run.arguments);
-        if let Some(cwd) = &process.cwd {
-            command.cwd(cwd);
-        }
+        let command = command_for_program(run, process.cwd.as_deref());
         let pair = native_pty_system()
             .openpty(pty_size(cols, rows, cell_px))
             .map_err(|error| PtyError::new(PtyOperation::OpenPty, error))?;
@@ -494,6 +490,33 @@ fn command_for_spawned_command(shell: &str, command: &str, cwd: Option<&Path>) -
     cmd
 }
 
+/// **A program started again — a harness resumed, `nvim` brought back — runs as if typed in the
+/// pane**: through the user's shell, the way [`command_for_spawned_command`] runs a typed command,
+/// so it finds what the user's shell puts on `PATH` (Homebrew from the login files, a Node manager
+/// from the interactive ones). Started directly, it had only the `PATH` heca itself was given —
+/// launchd's, for an app opened from the Dock — and a resumed Claude Code could not run its
+/// statusline. `exec` keeps the program as the pane's own process.
+#[cfg(not(windows))]
+fn command_for_program(run: &crate::backend::ProcessLaunch, cwd: Option<&Path>) -> CommandBuilder {
+    let line = std::iter::once(run.executable.as_os_str())
+        .chain(run.arguments.iter().map(std::ffi::OsString::as_os_str))
+        .map(|word| crate::agent::quote(&word.to_string_lossy()))
+        .collect::<Vec<_>>()
+        .join(" ");
+    command_for_spawned_command(&default_shell(), &format!("exec {line}"), cwd)
+}
+
+/// On Windows a program is started directly: there is no login environment to take from a shell.
+#[cfg(windows)]
+fn command_for_program(run: &crate::backend::ProcessLaunch, cwd: Option<&Path>) -> CommandBuilder {
+    let mut command = CommandBuilder::new(&run.executable);
+    command.args(&run.arguments);
+    if let Some(cwd) = cwd {
+        command.cwd(cwd);
+    }
+    command
+}
+
 #[cfg(not(windows))]
 fn agent_command(shell: &str, bin: &Path, command: &str) -> String {
     let bin = crate::agent::quote(&bin.to_string_lossy());
@@ -773,6 +796,36 @@ mod tests {
                     "{shell} without integration"
                 );
             }
+        }
+
+        /// **A program started again runs through the user's shell, as if typed**: an interactive
+        /// shell (a login one where terminals start one) told to `exec` the program, its words
+        /// quoted — so it finds what the user's shell puts on `PATH`. Started directly, a resumed
+        /// Claude Code had launchd's bare `PATH` and could not run its statusline.
+        #[cfg(not(windows))]
+        #[test]
+        fn a_program_started_again_runs_through_the_users_shell_as_if_typed() {
+            let run = crate::backend::ProcessLaunch {
+                executable: "/Users/me/.local/bin/claude".into(),
+                arguments: vec!["--resume".into(), "a b".into()],
+                cwd: Some("/work".into()),
+            };
+            let cmd = super::super::command_for_program(&run, run.cwd.as_deref());
+            let args = argv(&cmd);
+            assert_eq!(
+                args.first().map(String::as_str),
+                Some(super::super::default_shell().as_str())
+            );
+            assert!(args.contains(&"-ic".to_string()), "{args:?}");
+            assert_eq!(
+                args.last().map(String::as_str),
+                Some("exec '/Users/me/.local/bin/claude' '--resume' 'a b'"),
+                "{args:?}"
+            );
+            assert_eq!(
+                cmd.get_cwd().map(|c| c.to_string_lossy().into_owned()),
+                Some("/work".into())
+            );
         }
 
         /// A login bash ignores `--init-file`, so heca keeps the init file and asks it to read the

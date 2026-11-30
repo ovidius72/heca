@@ -106,7 +106,7 @@ pub trait PresenceExt: Component + Sized {
     /// Unlike autofocus, it never takes focus away from another widget. Default false.
     #[heca_grid_ui_macros::prop]
     fn focus_fallback(mut self, yes: bool) -> Self {
-        self.base_mut().focus_fallback = yes;
+        self.base_mut().focus_fallback = crate::reactive::signal(yes);
         self
     }
 

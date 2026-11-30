@@ -149,23 +149,46 @@ fn the_pane_declares_its_own_identity() {
 #[test]
 fn a_pane_publishes_its_frame_colour_to_everything_it_holds() {
     let (cb, _) = recording_callbacks();
-    let m = model(7);
-    let mut tree = PaneShell {
-        model: &m,
-        cb: &cb,
-        content: None::<heca_grid_ui::WidgetModel>,
-    }
-    .build();
-
-    let frame = m.active_border_color;
+    let mut m = model(7);
+    // A colour of its own, unlike the theme's accent, so the two cannot be mistaken.
+    m.active_border_color = heca_grid_ui::Color::rgb(10, 200, 90);
+    // What it holds: a frame that names no colour of its own, so it is drawn in the published hue.
+    // Counted against the same active pane holding nothing, so the pane's own frame is set aside.
+    let in_frame_colour = |held: Option<heca_grid_ui::WidgetModel>| {
+        let mut root = heca_grid_ui::widgets::Flex::row().child({
+            let mut tree = PaneShell {
+                model: &m,
+                cb: &cb,
+                content: held,
+            }
+            .build();
+            size_to(&mut tree, 400.0, 300.0);
+            tree
+        });
+        let frame = m.active_border_color;
+        let count = crate::chrome::paint_chrome_root(
+            &mut root,
+            400.0,
+            300.0,
+            &crate::chrome::GuiTheme::default(),
+        )
+        .iter()
+        .filter(|c| {
+            matches!(c, heca_grid_ui::DrawCommand::Rect(r) if r.border.is_some_and(|b| b.color == frame))
+        })
+        .count();
+        (count, root)
+    };
     cb.active_pane.set(Some(m.pane_id));
-    heca_grid_ui::Component::tick(&mut tree, 0.0);
-
-    assert_eq!(
-        tree.base().style.visual.accent,
-        Some(frame),
+    let (alone, _) = in_frame_colour(None);
+    let (holding, root) = in_frame_colour(Some(heca_grid_ui::WidgetModel::new(
+        heca_grid_ui::widgets::Pane::new().bracketed(),
+    )));
+    assert!(
+        holding > alone,
         "the pane's contents follow its frame colour, whoever paints them",
     );
+    let tree = &root.base().children[0];
     // …but its pick letter does not: a letter says "press this to go here", so it is the theme's
     // accent by meaning, never the pane's frame colour.
     let hint = &tree.base().hint_style;
@@ -243,33 +266,53 @@ fn the_shell_never_exceeds_the_box_it_is_given() {
 #[test]
 fn a_focused_pane_still_glows() {
     use heca_grid_ui::Component;
+    use heca_grid_ui::reactive::{SignalGet as _, SignalUpdate as _};
 
     let (cb, _) = crate::chrome::panes::pane::testing::recording_callbacks();
-    let mut pane = PaneShell {
-        model: &model(3),
-        cb: &cb,
-        content: None::<heca_grid_ui::WidgetModel>,
-    }
-    .build();
+    let m = model(3);
+    let mut root = heca_grid_ui::widgets::Flex::row().child({
+        let mut tree = PaneShell {
+            model: &m,
+            cb: &cb,
+            content: None::<heca_grid_ui::WidgetModel>,
+        }
+        .build();
+        size_to(&mut tree, 400.0, 300.0);
+        tree
+    });
+    let glows = |root: &mut heca_grid_ui::widgets::Flex| {
+        crate::chrome::paint_chrome_root(root, 400.0, 300.0, &crate::chrome::GuiTheme::default())
+            .iter()
+            .filter_map(|c| match c {
+                heca_grid_ui::DrawCommand::Rect(r) => r.glow,
+                _ => None,
+            })
+            .map(|g| g.radius)
+            .fold(0.0_f32, f32::max)
+    };
+    let fallback = |root: &heca_grid_ui::widgets::Flex| {
+        root.base().children[0]
+            .base()
+            .focus_fallback
+            .get_untracked()
+    };
 
-    pane.tick(0.0);
+    let rest = glows(&mut root);
     assert!(
-        pane.base().style.visual.glow.is_none(),
-        "an unfocused pane has no halo"
+        !fallback(&root),
+        "an unfocused pane is not where the keyboard lands"
     );
 
-    cb.active_pane.set(Some(model(3).pane_id));
-    pane.tick(0.0);
+    cb.active_pane.set(Some(m.pane_id));
     assert!(
-        pane.base().style.visual.glow.is_some(),
-        "and a focused one does, without the tree being rebuilt to get it",
+        glows(&mut root) != rest,
+        "a focused one wears its own glow, without the tree being rebuilt or ticked to get it",
     );
-    assert!(pane.base().focus_fallback, "and the keyboard lands on it");
+    assert!(fallback(&root), "and the keyboard lands on it");
 
     cb.active_pane.set(None);
-    pane.tick(0.0);
     assert!(
-        pane.base().style.visual.glow.is_none() && !pane.base().focus_fallback,
+        glows(&mut root) == rest && !fallback(&root),
         "focus moving away takes both off again",
     );
 }

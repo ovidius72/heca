@@ -7,7 +7,7 @@ pub(super) fn target(node: &dyn Component) -> Option<Vec<usize>> {
     if !node.is_shown() || node.base().disabled.get_untracked() {
         return None;
     }
-    if node.base().focus_fallback {
+    if node.base().focus_fallback.get_untracked() {
         if let Some(path) = super::handed_to(node) {
             return Some(path);
         }

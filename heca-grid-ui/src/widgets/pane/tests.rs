@@ -143,3 +143,20 @@ fn a_panes_frame_colour_reaches_borders_and_brackets() {
         "unset, brackets keep the accent"
     );
 }
+
+/// **What a pane holds keeps moving.** The frame each widget is given reaches the widgets inside a
+/// pane: a spinner in it turns, a row in it fades its click away. A pane that kept the frame to
+/// itself froze everything it held — the sidebar's rows stayed lit after a click.
+#[test]
+fn what_a_pane_holds_keeps_moving() {
+    use crate::Component as _;
+    use crate::reactive::{SignalGet as _, SignalUpdate as _};
+
+    let focused = crate::reactive::signal(false);
+    let mut pane = Pane::new()
+        .active(move || focused.get())
+        .child(crate::widgets::Spinner::new());
+    assert!(pane.tick(0.016), "the spinner inside turns");
+    focused.set(true);
+    assert!(pane.tick(0.016), "and still turns once the pane is active");
+}
