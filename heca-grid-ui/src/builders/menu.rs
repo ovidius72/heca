@@ -39,8 +39,8 @@ pub trait MenuExt: Component + Sized {
         self
     }
 
-    /// Declare a container menu. A plain right click opens it on the container itself.
-    /// Shift-right-click also opens it from within the container.
+    /// Declare a container menu opened by Shift-right-click or an explicit container menu action.
+    /// A plain right-click resolves content menus within the container.
     fn container_context_menu(self, menu: impl IntoContextMenu + 'static) -> Self {
         let mut node = self.context_menu(menu);
         node.base_mut().container_menu = true;

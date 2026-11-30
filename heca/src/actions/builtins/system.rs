@@ -35,11 +35,10 @@ pub(super) const ACTIONS: &[ActionDescriptor] = &[
         name: "command_palette",
         side: Side::Client,
         label: "Command Palette",
-        description: "Search every action — the app's and every mounted component's — and run one.",
+        description: "Search actions from the app and its mounted components, and run one.",
         icon: Some(Glyph::Search),
         // Both OPTIONAL: bare is the actions list with an empty query, which is what a plain
-        // binding means. A *required* argument would take this action out of the palette's own
-        // listing, which offers only what it can run with nothing supplied.
+        // binding means.
         args: &[
             ArgDescriptor::optional(
                 "mode",
@@ -101,35 +100,7 @@ pub(super) const ACTIONS: &[ActionDescriptor] = &[
             "Which way to step.",
         )],
     },
-    ActionDescriptor {
-        name: "open_pane",
-        side: Side::Server,
-        label: "Open Pane",
-        description: "Open a pane using a registered widget factory.",
-        icon: None,
-        args: &[
-            ArgDescriptor::required(
-                "factory",
-                ArgKind::Text,
-                "The registered widget factory id.",
-            ),
-            ArgDescriptor::optional(
-                "args",
-                ArgKind::Text,
-                "A JSON object of typed widget properties.",
-            ),
-            ArgDescriptor::optional(
-                "placement",
-                ArgKind::Text,
-                "A JSON object containing workspace, column, index or beside/side.",
-            ),
-            ArgDescriptor::optional(
-                "float",
-                ArgKind::Bool,
-                "Open as a floating pane. Default false.",
-            ),
-        ],
-    },
+    OPEN_PANE,
     ActionDescriptor {
         name: "spawn_command",
         side: Side::Server,
@@ -171,3 +142,33 @@ pub(super) const ACTIONS: &[ActionDescriptor] = &[
         ],
     },
 ];
+
+pub(super) const OPEN_PANE: ActionDescriptor = ActionDescriptor {
+    name: "open_pane",
+    side: Side::Server,
+    label: "Open Pane",
+    description: "Open a pane using a registered widget factory.",
+    icon: None,
+    args: &[
+        ArgDescriptor::required(
+            "factory",
+            ArgKind::Text,
+            "The registered widget factory id.",
+        ),
+        ArgDescriptor::optional(
+            "args",
+            ArgKind::Text,
+            "A JSON object of typed widget properties.",
+        ),
+        ArgDescriptor::optional(
+            "placement",
+            ArgKind::Text,
+            "A JSON object containing workspace, column, index or beside/side.",
+        ),
+        ArgDescriptor::optional(
+            "float",
+            ArgKind::Bool,
+            "Open as a floating pane. Default false.",
+        ),
+    ],
+};

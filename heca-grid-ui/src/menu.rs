@@ -54,8 +54,9 @@
 //! Both **bubble to the nearest ancestor that declares a menu**: you right-click the `Label` inside
 //! a row, not the row; focus sits on a cell, and the menu belongs to the row. Bubbling stops at the
 //! first declaring ancestor — menus are never merged. Nothing in the chain declares one ⇒ nothing
-//! opens, with no hidden fallback. (A host that wants "right-click empty space" puts a menu on the
-//! **root**, which needs no empty-space hit-test.)
+//! opens, with no hidden fallback. A container menu bounds this search and opens separately
+//! through Shift-right-click or the host's container menu action. A host can give empty space its
+//! own content menu by declaring one on the root.
 //!
 //! # The one host dependency
 //!
@@ -136,9 +137,6 @@ pub fn has_menu_sink() -> bool {
 /// reaches the end of its walk unclaimed — so a widget that answers its own right-click still wins,
 /// and a declared menu is simply what happens when nothing does.
 pub(crate) fn open_declared_at(root: &dyn Component, path: &[usize], at: Point) -> bool {
-    if let Some(owner) = menu_owner(root, path).filter(|owner| owner.base().container_menu) {
-        return open_container_menu(owner, MenuAnchor::At(at));
-    }
     match menu_on(root, path, at) {
         Some((menu, subject, _bounds)) => {
             present(menu, MenuAnchor::At(at), subject);
@@ -167,9 +165,6 @@ pub fn open_for_keyboard(root: &dyn Component, cursor: Option<&str>) -> bool {
     let Some(path) = keyboard_path(root, cursor) else {
         return false;
     };
-    if container_path(root, &path) == Some(path.len()) {
-        return false;
-    }
     let bounds = node_bounds(root, &path);
     // **A keyboard-opened menu is asked about the widget, not a point**, so it is handed the
     // widget's own origin — the nearest thing to "where this was opened" when no pointer was
@@ -245,7 +240,7 @@ fn menu_owner<'a>(root: &'a dyn Component, path: &[usize]) -> Option<&'a dyn Com
     for depth in 0..=path.len() {
         let base = node.base();
         if base.container_menu {
-            best = (depth == path.len()).then_some(node);
+            best = None;
         } else if base.context_menu.is_some() {
             best = Some(node);
         }

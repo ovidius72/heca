@@ -14,6 +14,33 @@ mod session;
 mod system;
 mod workspace;
 
+/// Built-in registrations that opt out of the command palette.
+pub(super) const HIDDEN_FROM_PALETTE: &[&str] = &[
+    // Placement, scrollbars and drag gestures.
+    system::OPEN_PANE.name,
+    "float_at",
+    "place_pane",
+    "scroll_to_offset",
+    "resize_column_by",
+    "resize_pane_height_by",
+    "chrome.container.resize",
+    "chrome.container.reorder_before",
+    "chrome.container.reorder_after",
+    // Cursor and overlay controls.
+    "cursor_to",
+    "submit_overlay",
+    "close_overlay",
+    // Terminal selection and search controls.
+    "selection_left",
+    "selection_right",
+    "selection_up",
+    "selection_down",
+    "begin_selection",
+    "toggle_selection_endpoint",
+    "search_next_match",
+    "search_prev_match",
+];
+
 /// Static descriptor for a window-manager action. The built-in set is [`builtins`];
 /// [`ActionCatalog`](super::ActionCatalog) loads it into the runtime, plugin-extensible metadata
 /// surface every UI reads from.

@@ -75,8 +75,7 @@ pub(super) const ACTIONS: &[ActionDescriptor] = &[
         description: "Forget the past queries the command palette remembers.",
         icon: None,
         // OPTIONAL: bare forgets every search surface, which is what a key or a palette entry
-        // means; a caller that knows which surface it wants names it. A *required* argument
-        // would keep it out of the palette entirely.
+        // means; a caller that knows which surface it wants names it.
         args: &[ArgDescriptor::optional(
             "scope",
             ArgKind::Text,

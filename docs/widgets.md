@@ -2498,7 +2498,8 @@ with optional `side` equal to `left` or `right`. A floating pane accepts a works
 A managed pane declares a container menu. `prefix+>` opens it for the active pane, and
 `Shift+right-click` opens it for the pane under the pointer. The container menu includes the
 primary actions contributed by the content and Heca's pane actions. A plain right-click within
-the content follows the component's own menu declaration. `prefix+F10` requests the content
+the pane opens the content's own menu when available. On a passive label or empty space with no
+content menu, it opens nothing. `prefix+F10` requests the content
 menu at the keyboard focus. Components that host an engine can handle
 `WidgetIntent::OpenContextMenu` to anchor that engine's menu at its own selection or focus.
 

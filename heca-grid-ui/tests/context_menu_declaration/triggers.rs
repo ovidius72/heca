@@ -237,3 +237,45 @@ fn shift_right_click_opens_the_container_without_reaching_the_content() {
     assert_eq!(labels(&opened), ["Content", "Pane"]);
     assert_eq!(received.get(), 1);
 }
+
+#[test]
+fn passive_content_and_empty_space_do_not_open_the_container_menu() {
+    use heca_grid_ui::Modifiers;
+    let opened = recording_sink();
+    let mut root = Flex::column()
+        .width(Length::Px(200.0))
+        .height(Length::Px(100.0))
+        .container_context_menu(menu_named("Pane"))
+        .child(
+            Label::new("Readout")
+                .width(Length::Px(100.0))
+                .height(Length::Px(40.0)),
+        );
+    LayoutEngine::new().compute(&mut root, Size::new(200.0, 100.0));
+
+    let mut right_click = |at| {
+        heca_grid_ui::dispatch(&mut root, &Event::pointer_pressed(at, PointerButton::Right));
+        heca_grid_ui::dispatch(
+            &mut root,
+            &Event::pointer_released(at, PointerButton::Right),
+        );
+    };
+    right_click(AT);
+    right_click(Point::new(150.0, 75.0));
+    assert!(labels(&opened).is_empty());
+
+    heca_grid_ui::dispatch(
+        &mut root,
+        &Event::ModifiersChanged(Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        }),
+    );
+    heca_grid_ui::dispatch(&mut root, &Event::pointer_pressed(AT, PointerButton::Right));
+    heca_grid_ui::dispatch(
+        &mut root,
+        &Event::pointer_released(AT, PointerButton::Right),
+    );
+    heca_grid_ui::dispatch(&mut root, &Event::ModifiersChanged(Modifiers::default()));
+    assert_eq!(labels(&opened), ["Pane"]);
+}

@@ -230,6 +230,11 @@ unregister_dynamic(registry, catalog, &handle.0);
 exhaustive match; a name-keyed action has no variant, so nothing else would force the question — and a
 default would mean "the author forgot" silently resolves to the most permissive setting in the system.
 
+Actions appear in the Command Palette by default. On an action declaration from a provider
+or extension, use `ActionMeta::new("demo.refresh_cache").show_in_palette(false)` to omit it
+from the palette's action list and search. The id still works in intents, keybindings and RPC,
+and remains discoverable via `list-actions` and `describe-action`.
+
 Once registered, the id behaves like any other action. Bind it:
 
 ```toml
@@ -323,8 +328,9 @@ defaults. Set `float=true` to use the default floating placement. The optional `
 map selects a workspace, column and insertion index, or positions the new column beside an
 existing tiled pane.
 
-The same server-side action serves the command palette, keybindings, RPC and the host contexts
-of plugins and extensions. The widget factory validates its input before the pane is created.
+Call this server-side action from keybindings, RPC, plugins or extensions. It is hidden from the
+Command Palette's action list. Register a named action for a specific kind of content to offer it
+in the palette. The widget factory validates its input before the pane is created.
 See [Opening a managed pane](widgets.md#opening-a-managed-pane) for examples.
 
 Use `factory=terminal.view` for a shell owned by the pane. Its optional text input `cwd` follows

@@ -531,6 +531,7 @@ mod tests {
                 icon: None,
                 policy: ActionPolicy::Global,
                 args: Vec::new(),
+                show_in_palette: true,
                 confirm: None,
             }]
         }

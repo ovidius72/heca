@@ -20,6 +20,7 @@ fn component_action(catalog: &mut ActionCatalog, name: &str, label: &str, owner:
         icon: None,
         policy: ActionPolicy::ContainerFocused,
         args: Vec::new(),
+        show_in_palette: true,
         confirm: None,
     });
 }
@@ -424,8 +425,50 @@ fn a_builtin_carries_no_scope_and_no_focus_step() {
     assert!(matches!(entry.intent, Some(InteractionIntent::View(_))));
 }
 
-/// The focused component's actions sort first — and **nothing is hidden**: an unfocused
-/// component's actions are still listed, because choosing one focuses it.
+#[test]
+fn palette_visibility_filters_discovery_for_builtins_and_registered_actions() {
+    let mut catalog = ActionCatalog::with_builtins();
+    let mut registry = crate::actions::ActionRegistry::new();
+    crate::chrome::register_expose_cursor(&mut registry, &mut catalog).unwrap();
+    crate::actions::register_dynamic(
+        &mut registry,
+        &mut catalog,
+        ActionMeta::new("demo.relay").show_in_palette(false),
+        None,
+    )
+    .unwrap();
+    crate::actions::register_dynamic(
+        &mut registry,
+        &mut catalog,
+        ActionMeta::new("demo.open"),
+        None,
+    )
+    .unwrap();
+
+    let rows = entries(
+        &catalog,
+        &std::collections::HashMap::new(),
+        &ActionShortcuts::default(),
+    );
+    for name in [
+        "open_pane",
+        "place_pane",
+        "submit_overlay",
+        "selection_left",
+        "expose_cursor_to",
+        "demo.relay",
+    ] {
+        assert!(rows.iter().all(|row| row.id != name));
+        assert!(catalog.describe(name).is_some());
+    }
+    find(&rows, "demo.open");
+    find(&rows, "split_horizontal");
+    find(&rows, "rename_target");
+    find(&rows, "notification_dismiss_one");
+}
+
+/// The focused component's actions sort first. An unfocused component's visible actions
+/// are still listed, because choosing one focuses it.
 #[test]
 fn the_focused_components_actions_come_first_and_the_rest_stay_listed() {
     let mut catalog = ActionCatalog::with_builtins();
