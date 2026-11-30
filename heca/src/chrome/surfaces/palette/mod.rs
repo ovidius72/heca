@@ -36,6 +36,7 @@ mod lists;
 mod model;
 mod modes;
 mod notifications;
+mod servers;
 mod sessions;
 mod targets;
 mod windows;
@@ -193,12 +194,23 @@ fn standard_palette(
             modes::MODE_COMMAND,
             state.settings.search_case,
         ));
+    // **Whose sessions these are**: the session list says which server it lists — the one this
+    // window is on — while nothing is typed. Said each time the palette opens, so the words follow
+    // a configuration reload.
+    lists::PaletteList::new(modes::MODE_SESSION).placeholder(
+        state
+            .settings
+            .session_text
+            .sessions_of_server
+            .replace("{server}", &crate::server::socket::registry::own_name()),
+    );
     let session_rows = sessions::entries(
         &state.client.sessions,
         &state.client.session,
         &state.settings.session_text,
         &state.action_catalog,
     );
+    let server_rows = servers::entries(&state.client.servers, &state.action_catalog);
     let follow_rows = windows::entries(
         &state.windows,
         state.client.client_id,
@@ -229,6 +241,7 @@ fn standard_palette(
         .collect();
     let sources = modes::RowSources {
         sessions: &session_rows,
+        servers: &server_rows,
         follow: &follow_rows,
         notifications: &notification_rows,
         catalog: &state.action_catalog,

@@ -105,7 +105,7 @@ The panes have their own border colours, so a theme can change them without touc
 
 | key | what it colours | unset |
 | --- | --- | --- |
-| `pane_border` | the frame of a pane without the keyboard | `border` at half strength |
+| `pane_border` | the frame of a pane without the keyboard | `muted` |
 | `pane_active_border` | the frame of the pane with the keyboard | `accent` |
 | `float_pane_border` | the frame of every floating pane | a default. Its earlier name `float_accent` is still read |
 | `float_background` | a floating pane's background | a default |

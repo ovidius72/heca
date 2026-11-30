@@ -36,7 +36,7 @@ pub struct SidebarAppearance {
     #[serde(default)]
     pub pane_view: PaneView,
     /// The lines of a pane card in each view, by **name**, in order: `"title"` (the pip, the
-    /// program's icon and the pane's name), `"cwd"`, `"git"`, `"agent"`, `"agent_session"`, or a
+    /// program's icon and the pane's name), `"cwd"`, `"git"`, `"agent"`, `"agent_task"`, `"agent_session"`, or a
     /// line a program built on heca adds. A name nothing provides is reported and skipped.
     #[serde(default = "default_compact_view")]
     pub pane_compact_view: Vec<String>,

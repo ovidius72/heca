@@ -31,7 +31,6 @@ use heca_grid_ui::{Component, IdentityExt, Length, PresenceExt, reconcile};
 
 use crate::chrome::HeaderEnv;
 use crate::chrome::panes::column::{ColumnCallbacks, ColumnShell, ColumnShellModel};
-use crate::chrome::panes::pane::shell::focus_state_to;
 use crate::chrome::panes::pane::{PaneCallbacks, PaneShell, PaneShellModel};
 
 /// **The workspace's identity in the window root.** Found by this, never by position.
@@ -378,10 +377,8 @@ fn place_column(
     place_at(child, model.area, column.x, column.y, column.w, column.h);
 }
 
-/// What is true of a pane now, handed to the pane: what focus changed, and the facts its header
-/// shows.
+/// What is true of a pane now, handed to the pane: the facts its header shows.
 fn give_pane(model: &WorkspaceModel, pane: &PaneShellModel, child: &mut dyn Component) {
-    focus_state_to(child, pane);
     if let Some(entry) = model.panes.get(&pane.pane_id) {
         entry.refresh(child);
     }

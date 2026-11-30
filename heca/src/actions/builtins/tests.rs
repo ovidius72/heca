@@ -9,6 +9,7 @@ const SERVER_SIDE: &[&str] = &[
     "terminate_session",
     "restart_session",
     "delete_session",
+    "list_servers",
     "list_sessions",
     "kill_server",
     "add_column_to_workspace",

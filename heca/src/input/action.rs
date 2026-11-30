@@ -61,6 +61,17 @@ pub enum WmAction {
     },
     /// Close this window; its session keeps running. The program ends with its last window.
     CloseWindow,
+    /// List every heca server running for this user — JSON over RPC, the server palette in a window.
+    ListServers,
+    /// Stop the running server with this name (`default`, or its data folder), and with it its
+    /// sessions and programs.
+    StopServer {
+        server: String,
+    },
+    /// Open a window on the running server with this name (`default`, or its data folder).
+    OpenServerWindow {
+        server: String,
+    },
     /// Switch this window back to the session it showed before — again, and it comes back.
     LastSession,
     /// Mirror another window on this session (follow), by its id from the window directory, or

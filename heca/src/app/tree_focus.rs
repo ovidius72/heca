@@ -42,19 +42,26 @@ pub(crate) fn release_dock(state: &mut AppState, mount: &str) {
     give_focused_pane_the_keyboard(state);
 }
 
-/// Give the active pane's mounted component the keyboard. A dock or overlay retains the
-/// keyboard while it is in use.
+/// Give the active pane's mounted component the keyboard, unless a dock or overlay owns it.
+/// If the pane is not mounted yet, reserve the pane keyboard until the tree has caught up.
 pub(crate) fn give_focused_pane_the_keyboard(state: &mut AppState) {
     use crate::chrome::panes::workspace::{pane_node, workspace_node};
 
-    let Some(pane) = state.focused_pane.and_then(|id| pane_node(state, id)) else {
+    state.pane_keyboard_wanted = None;
+    if state.layers.top_modal_id(&state.window_root).is_some()
+        || (heca_grid_ui::keyboard_holder(&state.window_root).is_some()
+            && !workspace_node(state).is_some_and(heca_grid_ui::contains_keyboard))
+    {
+        return;
+    }
+    let Some(pane_id) = state.focused_pane else {
         return;
     };
-    if heca_grid_ui::contains_keyboard(pane)
-        || state.layers.top_modal_id(&state.window_root).is_some()
-        || heca_grid_ui::keyboard_holder(&state.window_root).is_some()
-            && !workspace_node(state).is_some_and(heca_grid_ui::contains_keyboard)
-    {
+    let Some(pane) = pane_node(state, pane_id) else {
+        state.pane_keyboard_wanted = Some(pane_id);
+        return;
+    };
+    if heca_grid_ui::contains_keyboard(pane) {
         return;
     }
     let focus = pane.base().focus_id();
@@ -66,6 +73,13 @@ pub(crate) fn give_focused_pane_the_keyboard(state: &mut AppState) {
 /// press, so what the key rules read is current.
 pub(crate) fn settle_window_focus(state: &mut AppState) {
     heca_grid_ui::settle_focus(&mut state.window_root);
+    if state.pane_keyboard_wanted.is_some() {
+        if state.pane_keyboard_wanted == state.focused_pane {
+            give_focused_pane_the_keyboard(state);
+        } else {
+            state.pane_keyboard_wanted = None;
+        }
+    }
     if let Some(mount) = state.chrome_state.dock_focus_request() {
         if heca_grid_ui::focus_scope(&mut state.window_root, &mount) {
             state.chrome_state.clear_dock_focus_request();

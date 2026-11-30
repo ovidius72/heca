@@ -548,6 +548,7 @@ mod tests {
         let panes = crate::chrome::SharedChromeState::new(280.0, 260.0).panes;
         let sources = super::super::modes::RowSources {
             sessions: &[],
+            servers: &[],
             follow: &[],
             notifications: &[],
             catalog: &catalog,
@@ -607,6 +608,7 @@ mod tests {
                 "pane",
                 "workspace",
                 "session",
+                "server",
                 "follow",
                 "notification",
                 "demo.rooms"

@@ -462,6 +462,7 @@ pub(crate) async fn init_state(
         selection: app_state::SelectionState::new(),
         widget_frame_due: None,
         last_focused: None,
+        pane_keyboard_wanted: None,
         last_visited_ws: None,
         last_visited_pane_per_ws: Default::default(),
         expose_cursor_per_ws: Default::default(),

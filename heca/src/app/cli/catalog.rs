@@ -1,6 +1,6 @@
 //! Every command is declared once for dispatch, argument validation and help.
 
-use super::{Command, LaunchKind, help, integrations, queries, sessions};
+use super::{Command, LaunchKind, help, integrations, queries, servers, sessions};
 use crate::agent::integration::IntegrationOperation;
 use crate::args::{ArgDescriptor, ArgKind};
 
@@ -105,11 +105,26 @@ pub(super) const COMMANDS: &[Command] = &[
         name: "--kill-server",
         short: None,
         about: "Stop the running session server, and with it every pane and terminal.",
-        args: &[],
+        args: &[ArgDescriptor::optional(
+            "server",
+            ArgKind::Text,
+            "Process id or name of another running server, as `heca --servers` shows them; omit for this heca's.",
+        )],
         options: &[],
         json: false,
         launch: None,
-        run: |_| Ok(crate::server::socket::kill_server()),
+        run: servers::kill,
+        confirm: None,
+    },
+    Command {
+        name: "--servers",
+        short: None,
+        about: "List every heca server running for you, with its sessions.",
+        args: &[],
+        options: &[],
+        json: true,
+        launch: None,
+        run: servers::list,
         confirm: None,
     },
     Command {

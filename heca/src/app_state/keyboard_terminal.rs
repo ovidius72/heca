@@ -44,7 +44,7 @@ impl AppState {
         );
         let focused = || self.client.backends.identity_of(self.focused_pane?);
         if with_panes {
-            return focused();
+            return self.pane_keyboard_wanted.is_none().then(focused).flatten();
         }
         self.window_keyboard_terminal().or_else(focused)
     }

@@ -3,8 +3,24 @@
 use super::{AppState, layout_door::Asked};
 
 impl AppState {
+    /// The workspace shown and the pane active in it, as the session holds them.
+    fn server_focus(&self) -> (usize, Option<heca_core::layout::PaneId>) {
+        let layout = self.layout();
+        (
+            layout.active_workspace_idx(),
+            layout
+                .active_workspace()
+                .and_then(|ws| ws.active_pane())
+                .map(|p| p.id),
+        )
+    }
+
     pub(crate) fn receive_client(&mut self, update: crate::client::Update) -> Vec<(u64, String)> {
         let before = self.session.shape();
+        // **Where the keyboard is, as the server says** — compared as well as the shape: a split
+        // arrives as two updates, the new pane first and the focus moving to it second, and that
+        // second one changes no shape. Watching the shape alone left the focus on the old pane.
+        let focus_before = self.server_focus();
         if update.session_attached {
             self.chrome_state.panes.clear_feedback();
             // Attached replaces backend/view identities even when a restart retains SessionId.
@@ -153,10 +169,49 @@ impl AppState {
             }
         }
         crate::providers::emit_queued(self, intents);
-        if update.session_attached || self.session.shape() != before {
-            crate::app::mutations::after_layout_change(self);
+        if let Some(kind) = what_changed(
+            update.session_attached,
+            self.session.shape() != before,
+            focus_before != self.server_focus(),
+        ) {
+            crate::app::mutations::after_mutation_change(self, kind);
         }
         self.needs_redraw |= update.effects.has_data;
         update.rpc
+    }
+}
+
+/// **What an update from the server changed, for the window to react to**: a session attached or a
+/// layout of a new shape is a layout change; the focus moving alone — a pane or workspace becoming
+/// active, with nothing added or removed — is a focus change; anything else is nothing to react to.
+fn what_changed(
+    attached: bool,
+    shape_changed: bool,
+    focus_changed: bool,
+) -> Option<crate::app::mutations::MutationKind> {
+    use crate::app::mutations::MutationKind;
+    if attached || shape_changed {
+        Some(MutationKind::Layout)
+    } else if focus_changed {
+        Some(MutationKind::Focus)
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::what_changed;
+    use crate::app::mutations::MutationKind;
+
+    /// **The focus moving on its own is a change too.** A split arrives as two updates — the new
+    /// pane, then the focus moving to it — and the second changes no shape. Reacting to the shape
+    /// alone left the keyboard and the lit frame on the old pane, and what was typed went there.
+    #[test]
+    fn the_focus_moving_alone_is_reacted_to() {
+        assert_eq!(what_changed(false, false, true), Some(MutationKind::Focus));
+        assert_eq!(what_changed(false, true, true), Some(MutationKind::Layout));
+        assert_eq!(what_changed(true, false, false), Some(MutationKind::Layout));
+        assert_eq!(what_changed(false, false, false), None);
     }
 }

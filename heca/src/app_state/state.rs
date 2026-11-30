@@ -260,6 +260,8 @@ pub struct AppState {
     // (`chrome::surfaces::context_menu`) — not bespoke fields here.)
     /// Most recently focused pane (for "go back" behavior).
     pub last_focused: Option<PaneId>,
+    /// The pane waiting to take the keyboard once its content is mounted.
+    pub pane_keyboard_wanted: Option<PaneId>,
     /// The last visited workspace index (for dim highlight in sidebar).
     pub last_visited_ws: Option<heca_core::layout::WorkspaceId>,
     /// Per-workspace last-visited pane IDs (for dim highlight and Prefix+i toggle).

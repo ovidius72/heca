@@ -9,9 +9,9 @@ use heca_grid_ui::{Command, CommandPalette, KeyPress, Keymap, LayoutEngine, Widg
 fn a_newly_mounted_active_pane_gives_its_content_real_keyboard_focus() {
     use crate::chrome::panes::pane::{shell::PaneShell, testing};
     let terminal = Terminal::unbound();
-    let mut model = testing::model(1);
-    model.active = true;
+    let model = testing::model(1);
     let (callbacks, _) = testing::recording_callbacks();
+    heca_grid_ui::reactive::SignalUpdate::set(&callbacks.active_pane, Some(model.pane_id));
     let pane = PaneShell {
         model: &model,
         cb: &callbacks,

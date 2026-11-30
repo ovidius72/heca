@@ -62,6 +62,7 @@ pub(crate) fn window_title(
     ordinal: u64,
     base: &str,
     numbered: &str,
+    server: &str,
 ) -> String {
     let format = if ordinal <= 1 { base } else { numbered };
     format
@@ -69,11 +70,14 @@ pub(crate) fn window_title(
         .replace("{session}", session)
         .replace("{folder}", folder)
         .replace("{number}", &ordinal.to_string())
+        .replace("{server}", server)
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) enum SessionCommand {
     List,
+    /// Every heca server running for this user ([`registry`](crate::server::socket::registry)).
+    ListServers,
     Create {
         folder: PathBuf,
         name: Option<String>,
@@ -97,6 +101,7 @@ pub(crate) enum SessionCommand {
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) enum SessionReply {
     List(Vec<SessionInfo>),
+    Servers(Vec<crate::server::socket::registry::Listed>),
     Updated(SessionInfo),
     Deleted(SessionId),
 }
@@ -134,6 +139,7 @@ pub(crate) fn owns(kind: crate::input::WmActionKind) -> bool {
     matches!(
         kind,
         K::ListSessions
+            | K::ListServers
             | K::KillServer
             | K::CreateSession
             | K::RenameSessionTo
@@ -155,6 +161,7 @@ pub(super) fn from_action(
     };
     Ok(match action {
         A::ListSessions => SessionCommand::List,
+        A::ListServers => SessionCommand::ListServers,
         A::CreateSession {
             folder,
             name,
@@ -212,16 +219,29 @@ mod tests {
         let base = "{app} - {session} ({folder})";
         let numbered = "{app} - {session} ({folder}) - #{number}";
         assert_eq!(
-            window_title("Heca Pro", "work", "~/projects/heca", 1, base, numbered),
+            window_title("Heca Pro", "work", "~/projects/heca", 1, base, numbered, ""),
             "Heca Pro - work (~/projects/heca)"
         );
         assert_eq!(
-            window_title("Heca Pro", "work", "~/projects/heca", 2, base, numbered),
+            window_title("Heca Pro", "work", "~/projects/heca", 2, base, numbered, ""),
             "Heca Pro - work (~/projects/heca) - #2"
         );
         assert_eq!(
-            window_title("heca", "work", "~/projects/heca", 5, base, numbered),
+            window_title("heca", "work", "~/projects/heca", 5, base, numbered, ""),
             "heca - work (~/projects/heca) - #5"
+        );
+        // **The title names the server the window is on**, and a later window by its number.
+        let (base, numbered) = (
+            "@{server} - {session} ({folder})",
+            "@{server} - {session} ({folder}) w-{number}",
+        );
+        assert_eq!(
+            window_title("heca", "#1", "~", 1, base, numbered, "default"),
+            "@default - #1 (~)"
+        );
+        assert_eq!(
+            window_title("heca", "#3", "~/x", 2, base, numbered, "heca-test-595"),
+            "@heca-test-595 - #3 (~/x) w-2"
         );
     }
 }

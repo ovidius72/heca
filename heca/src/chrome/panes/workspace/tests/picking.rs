@@ -183,20 +183,17 @@ fn a_terminal_is_named_for_what_it_is() {
 
 #[test]
 fn the_keyboard_menu_targets_the_selected_pane_without_a_focusable_child() {
+    use heca_grid_ui::reactive::SignalUpdate as _;
     use heca_grid_ui::widgets::Label;
     let mut model = two_columns();
-    for pane in model
-        .columns
-        .iter_mut()
-        .flat_map(|column| &mut column.panes)
-    {
-        pane.active = pane.pane_id == PaneId(10);
-    }
+    let seams = seams();
+    seams.pane.active_pane.set(Some(PaneId(10)));
     model.panes.insert(
         PaneId(20),
         PaneEntry::new(|_| heca_grid_ui::WidgetModel::new(Label::new("Readout"))),
     );
-    let (_window, mut workspace) = laid_out(&model);
+    let (_window, mut workspace) = laid_out_with(&model, seams);
+    workspace.tick(0.0);
     heca_grid_ui::settle_focus(workspace.as_mut());
     assert_eq!(
         heca_grid_ui::keyboard_holder(workspace.as_ref()),

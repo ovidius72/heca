@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::chrome::panes::terminal::content::{HEADER_AREA, compose, give_facts};
+use heca_grid_ui::reactive::SignalUpdate as _;
 
 #[test]
 fn the_frame_accepts_ordinary_multiple_children_without_header_roles() {
@@ -156,15 +157,9 @@ fn a_pane_publishes_its_frame_colour_to_everything_it_holds() {
     }
     .build();
 
-    let frame = heca_grid_ui::Color::rgb(255, 0, 0);
-    focus_state_to(
-        &mut tree,
-        &PaneShellModel {
-            active: true,
-            border_color: frame,
-            ..m
-        },
-    );
+    let frame = m.active_border_color;
+    cb.active_pane.set(Some(m.pane_id));
+    heca_grid_ui::Component::tick(&mut tree, 0.0);
 
     assert_eq!(
         tree.base().style.visual.accent,
@@ -243,7 +238,7 @@ fn the_shell_never_exceeds_the_box_it_is_given() {
     }
 }
 
-/// **And focus still shows**, because it is written on instead. Guarded because the tempting
+/// **And focus still shows**, because the pane follows which pane is active by itself. Guarded because the tempting
 /// way to pass the test above is to stop the glow appearing at all.
 #[test]
 fn a_focused_pane_still_glows() {
@@ -257,28 +252,25 @@ fn a_focused_pane_still_glows() {
     }
     .build();
 
-    focus_state_to(
-        &mut pane,
-        &PaneShellModel {
-            active: false,
-            ..model(3)
-        },
-    );
+    pane.tick(0.0);
     assert!(
         pane.base().style.visual.glow.is_none(),
         "an unfocused pane has no halo"
     );
 
-    focus_state_to(
-        &mut pane,
-        &PaneShellModel {
-            active: true,
-            ..model(3)
-        },
-    );
+    cb.active_pane.set(Some(model(3).pane_id));
+    pane.tick(0.0);
     assert!(
         pane.base().style.visual.glow.is_some(),
         "and a focused one does, without the tree being rebuilt to get it",
+    );
+    assert!(pane.base().focus_fallback, "and the keyboard lands on it");
+
+    cb.active_pane.set(None);
+    pane.tick(0.0);
+    assert!(
+        pane.base().style.visual.glow.is_none() && !pane.base().focus_fallback,
+        "focus moving away takes both off again",
     );
 }
 
@@ -405,4 +397,39 @@ fn what_a_pane_holds_is_drawn_under_the_panes_round_corners() {
         Some((pane.base().bounds, m.border_radius)),
         "the terminal is cut to the pane's box and corners",
     );
+}
+
+/// **The frame is as thick as `[appearance.pane] border_width` says, and the active pane as
+/// thick as `active_border_width` says.** The shell used to hand the width to `.border(color,
+/// width)`, whose width a pane does not use, so the setting did nothing.
+#[test]
+fn the_frame_draws_the_configured_widths() {
+    use heca_grid_ui::reactive::SignalUpdate as _;
+    let (cb, _) = recording_callbacks();
+    let mut m = model(4);
+    m.border_width = 3.0;
+    m.active_border_width = 5.0;
+    let mut root = heca_grid_ui::widgets::Flex::row().child({
+        let mut tree = PaneShell {
+            model: &m,
+            cb: &cb,
+            content: None::<heca_grid_ui::WidgetModel>,
+        }
+        .build();
+        size_to(&mut tree, 400.0, 300.0);
+        tree
+    });
+    let widths = |root: &mut heca_grid_ui::widgets::Flex| {
+        heca_grid_ui::Component::tick(root, 0.0);
+        crate::chrome::paint_chrome_root(root, 400.0, 300.0, &crate::chrome::GuiTheme::default())
+            .iter()
+            .filter_map(|c| match c {
+                heca_grid_ui::DrawCommand::Rect(r) => r.border.map(|b| b.width),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(widths(&mut root), vec![3.0], "at rest");
+    cb.active_pane.set(Some(m.pane_id));
+    assert_eq!(widths(&mut root), vec![5.0], "active");
 }

@@ -52,6 +52,9 @@ pub struct AgentProgramConfig {
     /// Program-native event (optionally `event:matcher`) to an open status id.
     #[serde(default)]
     pub reports: BTreeMap<String, String>,
+    /// What the agent's line says (its tooltip) from launch until the program first reports —
+    /// how to turn its reporting on when it never does. Unset: nothing.
+    pub not_reporting: Option<String>,
 }
 
 /// Presentation for one status. Unlisted statuses keep their reported identifier and program icon.

@@ -144,7 +144,8 @@ fn partial_and_idle_redraws_do_not_accumulate_image_alpha() {
     };
     let mut renderer = UiImages::new(&device, format);
     let render = |renderer: &mut UiImages, damage, clear| {
-        let ready = renderer.begin_frame();
+        let ready = renderer.ready_since_last_frame();
+        renderer.begin_frame();
         let mut encoder = device.create_command_encoder(&Default::default());
         if clear {
             let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {

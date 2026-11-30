@@ -217,6 +217,9 @@ pub(crate) fn action_policy(action: &WmAction) -> ActionPolicy {
         // Another window changes nothing in this one.
         | WmAction::NewWindow { .. }
         | WmAction::CloseWindow
+        | WmAction::ListServers
+        | WmAction::StopServer { .. }
+        | WmAction::OpenServerWindow { .. }
         | WmAction::LastSession
         // Follow only changes what this window looks at; reachable like a session switch.
         | WmAction::Follow { .. } => ActionPolicy::Global,

@@ -248,6 +248,7 @@ delete_session    = "prefix+Ctrl+s x"        # remove it (never the project file
 reconnect_session = "prefix+Ctrl+s c"        # start a missing server and reconnect
 kill_server       = "prefix+Ctrl+s Shift+k"  # stop the server and every session
 list_sessions     = "prefix+Ctrl+s l"        # the session list (also prefix+#)
+list_servers      = "prefix+Ctrl+s s"        # every heca server running for you (palette &)
 last_session      = "prefix+Ctrl+s Tab"      # back to the session shown before, and again
 # Close this window only; its session keeps running (macOS: Cmd+W a window, Cmd+Q the app).
 close_window      = "Super+w"

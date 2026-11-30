@@ -141,6 +141,38 @@ pub(super) const ACTIONS: &[ActionDescriptor] = &[
         )],
     },
     ActionDescriptor {
+        name: "list_servers",
+        side: Side::Server,
+        label: "Servers",
+        description: "List every heca server running for you, with its sessions — as JSON over RPC, or in the server palette in a window.",
+        icon: Some(Glyph::Cards),
+        args: &[],
+    },
+    ActionDescriptor {
+        name: "stop_server",
+        side: Side::Client,
+        label: "Stop Server",
+        description: "Stop the running heca server with this name, and with it its sessions and programs.",
+        icon: None,
+        args: &[ArgDescriptor::required(
+            "server",
+            ArgKind::Text,
+            "Name of the server as `list_servers` and `heca --servers` show it: `default`, or its data folder.",
+        )],
+    },
+    ActionDescriptor {
+        name: "open_server_window",
+        side: Side::Client,
+        label: "Open Window",
+        description: "Open a window on the running heca server with this name.",
+        icon: None,
+        args: &[ArgDescriptor::required(
+            "server",
+            ArgKind::Text,
+            "Name of the server as `list_servers` and `heca --servers` show it: `default`, or its data folder.",
+        )],
+    },
+    ActionDescriptor {
         name: "close_window",
         side: Side::Client,
         label: "Close Window",

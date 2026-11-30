@@ -87,10 +87,11 @@ impl ServerLoop {
             _ => config.clone(),
         };
         let launch = self.machine.launch;
+        let open = self.open_conversations();
         let (runtime, drafts) = crate::notification::collect_notifications(|| {
             let mut runtime = SessionRuntime::restored(&project, wake, launch, saved)
                 .map_err(|error| error.to_string())?;
-            if running && let Err(why) = runtime.restart() {
+            if running && let Err(why) = runtime.restart(&open) {
                 Notification::warning(format!("Session '{name}' was not started again"))
                     .body(why)
                     .dedup_key(format!("sessions.restart:{name}"))
@@ -104,6 +105,14 @@ impl ServerLoop {
         }
         self.install(runtime);
         Ok(())
+    }
+
+    /// **Every harness conversation open in this server's sessions**, so none is opened twice.
+    pub(super) fn open_conversations(&self) -> std::collections::HashSet<String> {
+        self.sessions
+            .iter()
+            .flat_map(SessionRuntime::open_conversations)
+            .collect()
     }
 
     /// Add a built session to this server, with what every session shares.

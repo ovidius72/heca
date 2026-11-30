@@ -32,6 +32,19 @@ impl SessionRuntime {
         self.session.content()
     }
 
+    /// **The harness conversations this session has open** — none while it is stopped. What a
+    /// restart elsewhere must not open a second time.
+    pub(crate) fn open_conversations(&self) -> std::collections::HashSet<String> {
+        if self.identity.status != SessionStatus::Active {
+            return std::collections::HashSet::new();
+        }
+        self.recorded_terminals()
+            .into_iter()
+            .filter_map(|terminal| terminal.agent?.session_id)
+            .filter(|id| !id.is_empty())
+            .collect()
+    }
+
     pub(crate) fn recorded_terminals(&self) -> Vec<crate::server::sessions::RecordedTerminal> {
         if self.identity.status == SessionStatus::Terminated {
             return self.saved_terminals.clone();
@@ -92,14 +105,21 @@ impl SessionRuntime {
         self.resume_harness = settings.resume_harness;
     }
 
-    pub(crate) fn restart(&mut self) -> Result<(), String> {
+    /// Start the session again. `open` is every harness conversation open in the server's other
+    /// sessions: none of those is resumed here a second time, and neither is one this session
+    /// already resumed in another pane.
+    pub(crate) fn restart(
+        &mut self,
+        open: &std::collections::HashSet<String>,
+    ) -> Result<(), String> {
         if self.identity.status == SessionStatus::Active {
             return Ok(());
         }
         let mut launches = Vec::new();
         let known = self.known_agents();
+        let mut taken = open.clone();
         for recorded in &self.saved_terminals {
-            let spec = self.relaunch(recorded, &known)?;
+            let spec = self.relaunch(recorded, &known, &mut taken)?;
             launches.push((recorded.owner.clone(), spec, recorded.display_title.clone()));
         }
         for (owner, spec, title) in launches {

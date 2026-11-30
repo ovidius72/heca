@@ -11,7 +11,7 @@
 use heca_core::agent::AgentDrivers;
 
 use super::SessionRuntime;
-use crate::app::backend_store::{Program, TerminalSpec};
+use crate::app::backend_store::{Program, TerminalOwner, TerminalSpec};
 use crate::notification::Notification;
 use crate::server::sessions::{RecordedAgent, RecordedTerminal};
 
@@ -33,6 +33,7 @@ impl SessionRuntime {
         &self,
         recorded: &RecordedTerminal,
         known: &AgentDrivers,
+        taken: &mut std::collections::HashSet<String>,
     ) -> Result<TerminalSpec, String> {
         let mut spec = recorded.spec.clone();
         // What reported itself as a harness, or else what a driver says the recorded command is.
@@ -46,7 +47,7 @@ impl SessionRuntime {
         });
         match &agent {
             Some(agent) if self.resume_harness => {
-                self.resume_harness(recorded, agent, inferred, known, &mut spec)
+                self.resume_harness(recorded, agent, inferred, known, taken, &mut spec)
             }
             Some(_) => spec.program = Program::Shell,
             None if !self.resume_programs => spec.program = Program::Shell,
@@ -61,7 +62,7 @@ impl SessionRuntime {
             None => {}
         }
         // A program is not run in the wrong folder: with its folder gone, the pane gets a shell,
-        // which the one shell start sends to the home folder and says so.
+        // which the one shell start sends to the nearest folder still there and says so.
         if let Program::Recorded(launch) = &spec.program
             && let Some(folder) = launch.cwd.as_deref().filter(|folder| !folder.is_dir())
         {
@@ -87,6 +88,7 @@ impl SessionRuntime {
         agent: &RecordedAgent,
         inferred: bool,
         known: &AgentDrivers,
+        taken: &mut std::collections::HashSet<String>,
         spec: &mut TerminalSpec,
     ) {
         let none = AgentDrivers::new();
@@ -103,10 +105,21 @@ impl SessionRuntime {
             spec.program = Program::Recorded(original);
             return;
         }
-        let resumed = recorded
-            .launch
+        // **One conversation, one pane.** A conversation another pane of heca has open already —
+        // in this session or another — is not opened again here.
+        let resumed = agent
+            .session_id
             .as_ref()
-            .ok_or_else(|| "its original launch was not recorded".to_owned())
+            .filter(|id| !taken.insert((*id).clone()))
+            .map_or(Ok(()), |_| {
+                Err("it is open in another heca pane already".to_owned())
+            })
+            .and_then(|()| {
+                recorded
+                    .launch
+                    .as_ref()
+                    .ok_or_else(|| "its original launch was not recorded".to_owned())
+            })
             .and_then(|original| {
                 drivers
                     .resume(&agent.driver, agent.session_id.as_deref(), original)
@@ -137,8 +150,17 @@ impl SessionRuntime {
                         agent.driver,
                     ),
                 };
-                Notification::warning(format!("{name} was not resumed"))
-                    .body(format!("{why}. A new conversation was not started; this pane has your shell instead.{hint}"))
+                let pane = self.pane_label(recorded);
+                let session = &self.identity.name;
+                let started_as = recorded
+                    .launch
+                    .as_ref()
+                    .map(|launch| format!(" It was started as `{}`.", command_line(launch)))
+                    .unwrap_or_default();
+                Notification::warning(format!("{name} in pane {pane} ({session}) was not resumed"))
+                    .body(format!(
+                        "{why}.{started_as} A new conversation was not started; this pane has your shell instead.{hint}"
+                    ))
                     .dedup_key(format!("session.resume:{}:{:?}", self.session.id.0, recorded.owner))
                     .send();
                 spec.cwd = recorded
@@ -150,4 +172,48 @@ impl SessionRuntime {
             }
         }
     }
+}
+
+impl SessionRuntime {
+    /// **The name the user sees for the terminal `recorded` was in**: the pane's own name when it
+    /// was renamed, else the title the terminal had, else the pane's title; a named terminal by its
+    /// name.
+    fn pane_label(&self, recorded: &RecordedTerminal) -> String {
+        match &recorded.owner {
+            TerminalOwner::Pane(id) => {
+                let pane = self
+                    .session
+                    .workspaces
+                    .iter()
+                    .find_map(|workspace| workspace.find_pane(*id));
+                pane.and_then(|pane| pane.custom_name.clone())
+                    .or_else(|| recorded.display_title.clone())
+                    .or_else(|| pane.map(|pane| pane.title.clone()))
+                    .filter(|label| !label.is_empty())
+                    .unwrap_or_else(|| id.0.to_string())
+            }
+            TerminalOwner::Named(name) => name.clone(),
+        }
+    }
+}
+
+/// **A launch as the user would type it**: the program's file name and its arguments, each quoted
+/// when it holds a space.
+fn command_line(launch: &heca_core::backend::ProcessLaunch) -> String {
+    let program = launch
+        .executable
+        .file_name()
+        .unwrap_or(launch.executable.as_os_str())
+        .to_string_lossy();
+    std::iter::once(program.into_owned())
+        .chain(launch.arguments.iter().map(|argument| {
+            let argument = argument.to_string_lossy();
+            if argument.contains(char::is_whitespace) {
+                format!("'{argument}'")
+            } else {
+                argument.into_owned()
+            }
+        }))
+        .collect::<Vec<_>>()
+        .join(" ")
 }

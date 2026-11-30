@@ -12,7 +12,7 @@
   "summary": "Leftovers sidebar/chrome in corso: app-task-29 e app-task-31 sono done; resta app-task-30 column-level pick keycaps.",
   "description": "app-10: Sidebar/chrome leftovers.\n\n── Findings (verified in code 2026-10-19) ──\nDone: T180, T182, T292, T530, T532, T537, and the two sidebar bugs T290 (drop loses panes) + T291 (cwd appears late) — both closed as not-recurring since the 2026-07-14 report.\nStill open, real work: T145 (column-level pick keycaps), T519 (app-wide per-language text system), T528 (dock move between sidebars, persisted across runs), T538 (every built-in action knows its catalog name), T539 (drag preview built from widgets, not hand-drawn).",
   "descriptionUpdatedAt": "2026-10-19T16:16:46.384Z",
-  "notes": "",
+  "notes": "**Handoff context update:**\nT575: config, bar item trait, door, host and BarState written in worktree heca-045-575 (uncompiled).\n\n**Remaining work:**\nBuiltin items, bar shell, AppState wiring, RPC actions, tests, lint.\n\n---\n**Handoff context update:**\nT575 half built in worktree heca-045-575 (config, BarItem trait, door, BarHost, BarState done; uncompiled).\n\n**Remaining work:**\nBuiltin items, bar shell, AppState wiring, RPC actions, tests, lint.",
   "goals": [],
   "nonGoals": [],
   "dependencies": [],
@@ -76,8 +76,8 @@
       "shortName": "drop-onto-workspace",
       "title": "Drop onto workspace for pane drags",
       "status": "done",
-      "description": "Permettere drop di un pane su una workspace per creare una nuova colonna in quella workspace; completato il 2026-06-22.",
-      "descriptionUpdatedAt": "2026-07-01T20:28:37.634Z",
+      "description": "Permettere drop di un pane su una workspace per creare una nuova colonna in quella workspace; completato il 2026-06-22.\n\n---\n**Completion summary:**\nT180 Drop onto workspace for pane drags is marked done in the planner before this session; no details were re-verified in the T575 session.\n\n**Verification:**\nNot re-verified in this session (T575 work only); status taken from the planner as 'done'.\n\n**Remaining or unverified:**\nNone known; nothing in the T575 work touches it.",
+      "descriptionUpdatedAt": "2026-11-30T12:19:57.105Z",
       "notes": "",
       "statusLog": [],
       "decisions": [],
@@ -90,7 +90,7 @@
       "startedAt": "2026-07-01T20:28:37.634Z",
       "completedAt": "2026-07-01T20:28:37.634Z",
       "createdAt": "2026-07-01T20:28:37.634Z",
-      "updatedAt": "2026-07-01T20:28:37.634Z",
+      "updatedAt": "2026-11-30T12:19:57.099Z",
       "sessionInfo": [],
       "activeOwnerSession": ""
     },
@@ -103,8 +103,8 @@
       "shortName": "f44-widget-leftovers",
       "title": "F4.4 widget migration leftovers",
       "status": "done",
-      "description": "Completare la migrazione residua dei wash/marker/sidebar a widget e segnali grid-ui; task completato il 2026-06-22.",
-      "descriptionUpdatedAt": "2026-07-01T20:28:37.634Z",
+      "description": "Completare la migrazione residua dei wash/marker/sidebar a widget e segnali grid-ui; task completato il 2026-06-22.\n\n---\n**Completion summary:**\nT182 F4.4 widget migration leftovers is marked done in the planner before this session; no details were re-verified in the T575 session.\n\n**Verification:**\nNot re-verified in this session (T575 work only); status taken from the planner as 'done'.\n\n**Remaining or unverified:**\nNone known; nothing in the T575 work touches it.",
+      "descriptionUpdatedAt": "2026-11-30T12:19:57.105Z",
       "notes": "",
       "statusLog": [],
       "decisions": [],
@@ -117,7 +117,7 @@
       "startedAt": "2026-07-01T20:28:37.634Z",
       "completedAt": "2026-07-01T20:28:37.634Z",
       "createdAt": "2026-07-01T20:28:37.634Z",
-      "updatedAt": "2026-07-01T20:28:37.634Z",
+      "updatedAt": "2026-11-30T12:19:57.099Z",
       "sessionInfo": [],
       "activeOwnerSession": ""
     },
@@ -686,12 +686,21 @@
       "shortId": "NJVHA",
       "priority": 15,
       "shortName": "the-top-and-bottom-bars-hold-b",
-      "title": "The top and bottom bars hold bar items: bars(\"top\"|\"bottom\").start/center/end/remove/retain, like regions() for docks",
-      "status": "planned",
-      "description": "Agreed with Antonio 2026-11-23 (names chosen by him: start / center / end; separate bar items from docks).\n\nCURRENT STATE\n- `regions(name)` (heca/src/chrome/docks/regions.rs) is the plugin-facing door for docks: append / prepend / remove / retain / gap, queued and applied by ChromeHost. It accepts the names \"bar.top\" / \"bar.bottom\" and `[[docks]] location` accepts them too (heca-config/src/docks.rs:6,30), BUT the bars never draw a region's docks: a dock placed there is invisible.\n- The two bars are hand-built in the window scene (heca/src/chrome/window/scene/mod.rs ~430-490): the top band is a Flex with the sidebar toggles and the window-title Tag; the bottom bar is one Surface + one Label whose text is `chrome_status` (heca/src/chrome/window/theme.rs `chrome_status`), bound through ChromeSignals.status.\n- Their fill is computed by hand: `chrome_bar_color_for` = top_bottom_pane_background × `AppearanceConfig::chrome_opacity()` (heca/src/chrome/window/theme.rs:53-58), handed to the bottom Surface as a Color; the top bar has NO background of its own — it is a GPU rect drawn under the chrome in heca/src/app/frame/draw.rs:~88 (`primitive_renderer.draw_rect(.. side_bg ..)`). This is the bar part of T567 C35.\n- Visibility: settings.show_top_bar / show_bottom_bar via the region map (heca/src/chrome/docks/regions.rs:248-249, heca/src/app_state/metrics.rs:12,25).\n\nWHAT TO BUILD\n1. A second kind beside docks: a BAR ITEM — small, sized to its content, no header/grip/fold/resize (the dock header of P079(F004)/T574 does not apply in a one-line bar). Docks and bar items are different types, so a dock cannot be put in a bar and a bar item cannot be put in a sidebar — a compile error, for plugins too.\n2. The door, the same shape as regions():\n   bars(\"top\").start(|| WindowTitle::new(\"window_title\"));\n   bars(\"top\").end(|| SidebarToggle::new(\"toggle.right\"));\n   bars(\"bottom\").start(|| StatusLine::new(\"status\"));\n   bars(\"bottom\").remove(\"status\");\n   bars(\"bottom\").retain(|id| id != \"clock\");\n   start / center / end = the bar's left / middle / right part (CSS justify start|center|end); within a part, items keep the order they were added. remove(id) takes an item out wherever it is; retain keeps only the items the rule says yes to. Queued and applied the way regions() is; an unknown bar name or id is said out loud and does nothing.\n3. The bar is a shell like the sidebar shell (ChromeRegion, horizontal), with three parts laid out by the library (no computed positions). Its fill comes from the shell, read from the theme and config like the sidebar shell — delete `chrome_bar_color*`, `chrome_colors`' bar half and the GPU rect in frame/draw.rs.\n4. Today's content becomes heca's own bar items, added through the door: WindowTitle (title Tag + following marker), the two SidebarToggle buttons, StatusLine (today's chrome_status text, still live-bound). The look stays IDENTICAL (same content, colours, height) — any visible change is a separate proposal to Antonio.\n5. Config: the user moves/hides items with `[[bar_items]] id = \"status\" location = \"bar.bottom\" side = \"end\"` (location \"none\" hides); `[[docks]] location = \"bar.top\" | \"bar.bottom\"` is no longer accepted and is reported like any retired key (heca-config/src/loader/unread.rs). Write it into config.default.toml and docs/configuration.md.\n6. Reachable from the three surfaces (app, plugin through the SDK/description, RPC) per Rule Zero; show/hide bar stays as today.\n7. Docs: docs/widgets.md (the bar shell and bar item), the regions.rs module docs (regions = docks, bars = bar items), docs/extending-heca.md.\n\nRELATED\n- Closes the bar part of P110(F010)/T567 C35.\n- I030 (workspace name in the top bar) and I001 (a quick-info line in the bottom bar) become bar items on top of this; T261 (top-bar menu) would be one too.\n\nTESTS\n- A bar item appended to each part is drawn there, in order; remove/retain take it out; an unknown id is reported.\n- The bar never exceeds its box (layout test) and the parts do not overlap at narrow widths.\n- The bars look identical to today (painted scene: fill colour and alpha with and without transparency, the title, toggles and status text).\n- A dock cannot be appended to a bar (compile-fail or type-level test); `[[docks]] location = \"bar.top\"` is reported.",
-      "descriptionUpdatedAt": "2026-11-23T13:45:28.950Z",
+      "title": "The top and bottom bars hold bar items: bars(\"top\").start/center/end, order/flex, app state — like regions() for docks",
+      "status": "in-progress",
+      "description": "Agreed with Antonio 2026-11-23 (names chosen by him: start / center / end; separate bar items from docks).\nExtended with Antonio 2026-11-28: a bar item is an INTERFACE, not a widget heca knows; an item says its own position and weight (order / flex) and is BUILT WITH a context that reads app state; I030 (workspace name) is delivered by this task.\n\nCURRENT STATE\n- `regions(name)` (heca/src/chrome/docks/regions.rs) is the plugin-facing door for docks: append / prepend / remove / retain / gap, queued and applied by ChromeHost. It accepts the names \"bar.top\" / \"bar.bottom\" and `[[docks]] location` accepts them too (heca-config/src/docks.rs:6,30), BUT the bars never draw a region's docks: a dock placed there is invisible.\n- The two bars are hand-built in `chrome_root` (heca/src/chrome/window/scene/mod.rs:509): the top band (541-575) is a Flex with the sidebar toggles and the window-title Tag; the bottom bar (581-596) is one Surface + one Label whose text is `chrome_status` (heca/src/chrome/window/theme.rs:192), bound through ChromeSignals.status.\n- Their fill is computed by hand: `chrome_bar_color_for` (heca/src/chrome/window/theme.rs:53) = top_bottom_pane_background x `AppearanceConfig::chrome_opacity()`, handed to the bottom Surface as a Color; the top bar has NO background of its own — it is a GPU rect drawn under the chrome in heca/src/app/frame/draw.rs:106-112 (`primitive_renderer.draw_rect(.. side_bg ..)`). This is the bar part of T567 C35.\n- Visibility: settings.show_top_bar / show_bottom_bar via the region map (heca/src/chrome/docks/regions.rs:248-249, heca/src/app_state/metrics.rs:12,25).\n\nTHE INTERFACE — what a bar item must satisfy\nAn item is anything that can sit in a bar, and the bar knows nothing about what it is (a workspace, a title, an icon, a plugin's own thing). It satisfies:\n- a NAME — what config, RPC and the picker address;\n- its CONTENT — a widget, or a described subtree (`ViewNode`); the bar only knows it builds something;\n- its OWN reading of app state — it is BUILT WITH THE SAME CONTEXT A DOCK GETS: `ChromeCtx` (heca/src/providers/mod.rs:386), whose `state()` returns `StateView` (heca/src/host.rs:80), plus `on(\"name\", ...)`, `theme()`, `emit_intent()` and `action_catalog()`. The recipe in the door takes nothing (`|| WorkspaceName::new(..)`); the item it returns is built with the context when the bar mounts. So an item reads state without capturing an `App` handle and never sees `&AppState` (AGENTS.md §0b-bis 4) — heca's own item and a plugin's item use the same door, and an item that shows a value binds the selector's signal and updates IN PLACE (nothing is pushed into it, the host wires nothing).\nWhat the bar owns, and the item does not: the part it sits in, the row's height, padding, alignment and the clipping. An item that wrote its own height would make the bar stop being a bar.\n\nWHAT TO BUILD\n1. A second kind beside docks: a BAR ITEM — small, sized to its content, no header/grip/fold/resize (the dock header of P079(F004)/T574 does not apply in a one-line bar). A small trait shaped like Provider's build seam, not Provider itself (no region set, no title, no collapse): `id()`, `build(&ChromeCtx) -> impl Component`, and the two placement words below. Docks and bar items are different types, so a dock cannot be put in a bar and a bar item cannot be put in a sidebar — a compile error, for plugins too.\n2. The door, the same shape as regions() (including its `IntoDocks`-style marker traits, so a value and a recipe both go in):\n   bars(\"top\").start(|| WindowTitle::new(\"window_title\"));\n   bars(\"top\").center(|| WorkspaceName::new(\"workspace_name\"));\n   bars(\"bottom\").start(|| StatusLine::new(\"status\"));\n   bars(\"bottom\").remove(\"status\");\n   bars(\"bottom\").retain(|id| id != \"clock\");\n   start / center / end = the bar's left / middle / right part (CSS justify start|center|end); within a part, items keep the order they were added. remove(id) takes an item out wherever it is; retain keeps only the items the rule says yes to. Queued and applied the way regions() is; an unknown bar name or id is said out loud and does nothing.\n2b. POSITION AND WEIGHT ARE THE ITEM'S OWN WORDS — the same two a dock already has, not new ones (regions.rs `PlaceDock`, heca-config/src/docks.rs:34-41). `order(..)` says where in its part it sits: CSS `order`, lower first, ties as added, and a list (`[0, 5]`) picks a slot between two items without renumbering them. `flex(n)` says how much of the part's remaining width it takes, content-sized when unset — the status line wants `flex(1.0)`. NO indices anywhere: an index shifts everyone after it the moment a plugin inserts one, with nothing failing (regions.rs module docs, \"What each piece owns\"). The user's `[[bar_items]] order` / `flex` win over the call's, exactly as `[[docks]] order` / `flex` do.\n3. The bar is a shell like the sidebar shell (ChromeRegion, horizontal), with three parts laid out by the library (no computed positions). Its fill comes from the shell, read from the theme and config like the sidebar shell — delete `chrome_bar_color*`, `chrome_colors`' bar half and the GPU rect in frame/draw.rs.\n4. Today's content becomes heca's own bar items, added through the door: WindowTitle (title Tag + following marker), the two SidebarToggle buttons, StatusLine (today's chrome_status text, still live-bound). The look stays IDENTICAL (same content, colours, height) — any visible change is a separate proposal to Antonio.\n5. Config: the user moves/hides items with `[[bar_items]] id = \"status\" location = \"bar.bottom\" side = \"end\" order = 0 flex = 1` (location \"none\" hides); `[[docks]] location = \"bar.top\" | \"bar.bottom\"` is no longer accepted and is reported like any retired key (heca-config/src/loader/unread.rs). Write it into config.default.toml and docs/configuration.md.\n6. Reachable from the three surfaces (Rule Zero): heca's own app code, a program built on heca through the SDK, and RPC. Show/hide bar stays as today.\n6b. The RPC verbs, named like the dock ones and sharing one parser for the bar name, the side and the id (config, SDK and RPC alike): `bar.add <bar> <side> <id> [order] [flex]`, `bar.remove <id>`, `bar.move <id> <bar> <side> <order>`, `bar.list <bar>`.\n7. Docs: docs/widgets.md (the bar shell and bar item), the regions.rs module docs (regions = docks, bars = bar items), docs/extending-heca.md.\n\nSTATE A BAR ITEM NEEDS, AND WHAT IS MISSING TODAY\n- `StateView::active_workspace()` gives the workspace's opaque `WorkspaceKey` (heca/src/host.rs:138), not its name. The label exists only in the workspaces model projection (`WorkspaceEntry.name` = `Workspace::label()`, heca/src/providers/workspaces/model.rs:197), which no plugin can follow.\n- A workspace rename is not a chrome event. It goes through `cx.layout.rename_workspace(..)` in heca/src/server/handlers/names.rs:23 and comes back as `Change::NamesChanged`; the window reacts by `after_metadata_change` (heca/src/app_state/layout_door.rs:86), which only asks for a redraw. The chrome store has `pane.name.changed` and no workspace equivalent.\n- So this task adds the selector `StateView::active_workspace_name() -> Signal<Option<String>>` (fed from the one place that knows the name, `Workspace::label()`, heca-core/src/layout/workspace/mod.rs:67) and emits `ChromeEvent::WorkspaceNameChanged` -> \"workspace.name.changed\" from the one place that renames. Without it, every item that shows the workspace name reaches into the session itself — a rule every author has to remember, which is the defect.\n\nI030 — THE FIRST ITEM, ABSORBED HERE (no task of its own)\n- `WorkspaceName`: heca's own bar item, showing `Workspace::label()` of THIS window's active workspace (per window: two windows on one session show different workspaces), bound to the selector above so it follows a switch and a rename with no rebuild.\n- Registered as a default item: `bars(\"top\").center(|| WorkspaceName::new(\"workspace_name\"))` (start vs center to be decided by Antonio on seeing it).\n- Placed/hidden by the user with `[[bar_items]] id = \"workspace_name\" location = \"bar.top\" side = \"center\" order = 0`; location \"none\" hides it. In config.default.toml + docs/configuration.md.\n- No new glyph: the icon set is incomplete (P084/F004/T397); either a pill with no icon, or the workspace number as a caption (`workspace_number`, heca/src/providers/workspaces/workspace_frame.rs:314).\n\nRELATED\n- Closes the bar part of P110(F010)/T567 C35.\n- Delivers I030 (workspace name in the top bar). I001 (a quick-info line in the bottom bar) becomes a bar item on top of this too; T261 (top-bar menu) would be one too.\n\nTESTS\n- A bar item appended to each part is drawn there, in order; remove/retain take it out; an unknown id is reported.\n- `.order` places an item between two others in its part (a list picks the slot without renumbering), and the user's `[[bar_items]] order` overrides it; `flex` gives an item the remaining width and leaves the rest content-sized.\n- A bar item built with the context follows state with no rebuild: the workspace name follows a workspace switch and a rename.\n- A plugin-shaped item (built through the public trait, not heca's own) is drawn and follows state — the door is not heca-only.\n- A rename emits `workspace.name.changed` exactly once, from the one mutation point.\n- `bar.add` / `bar.move` / `bar.remove` do exactly what the native calls do (one path, not two).\n- The bar never exceeds its box (layout test) and the parts do not overlap at narrow widths.\n- The bars look identical to today (painted scene: fill colour and alpha with and without transparency, the title, toggles and status text).\n- A dock cannot be appended to a bar (compile-fail or type-level test); `[[docks]] location = \"bar.top\"` is reported.\n\nBOTTOM BAR — EXTENDED WITH ANTONIO 2026-11-29\nThe bottom bar stops being only a status line. These are the ONLY visible changes to either bar:\n- CENTRE — PaneDots: one dot per pane of THIS window's selected workspace, in the workspace's real order (columns left to right, panes top to bottom), the active pane's dot more prominent (accent, filled). A rectangular outline frames the panes inside the viewport; dots outside it are the panes outside it. It mirrors the layout, it does not invent one: read columns/panes from the store's workspaces model (heca/src/providers/workspaces/model.rs) or mirror the facts it needs into the chrome store — never &AppState. heca's own BarItem through the same door, id \"pane_dots\", default bars(\"bottom\").center(..).\n- START (left) — today's elements, restyled as Tag/segment items exactly like the Pane Header (the Tag look of heca/src/chrome/panes/pane_items/), not one plain Label: same information, same live binding, the pane-header look.\n- END (right) — heca's current version (CARGO_PKG_VERSION, already surfaced to the chrome), id \"version\", default bars(\"bottom\").end(..).\nEverything else in both bars — top-bar content, fill, height, spacing — stays identical.",
+      "descriptionUpdatedAt": "2026-11-29T07:31:46.207Z",
       "notes": "",
-      "statusLog": [],
+      "statusLog": [
+        {
+          "id": "520e42a8-c652-4408-9746-a3a595b695c6",
+          "date": "2026-11-28T19:23:36.613Z",
+          "fromStatus": "planned",
+          "toStatus": "in-progress",
+          "title": "planned → in-progress",
+          "description": ""
+        }
+      ],
       "decisions": [],
       "acceptedDecisions": [],
       "checklist": [
@@ -742,20 +751,257 @@
       "dependsOn": [],
       "pauseSnapshot": null,
       "pauseHistory": [],
-      "startedAt": "",
+      "startedAt": "2026-11-28T19:23:36.613Z",
       "completedAt": "",
       "createdAt": "2026-11-23T13:45:28.850Z",
-      "updatedAt": "2026-11-23T13:45:28.850Z",
-      "sessionInfo": [],
-      "activeOwnerSession": ""
+      "updatedAt": "2026-11-29T07:31:46.205Z",
+      "sessionInfo": [
+        {
+          "sessionId": "mcp-process:b4ceef78-c3e7-45c0-9802-66e4a338e1ea",
+          "createdAt": "2026-11-28T19:23:36.419Z"
+        }
+      ],
+      "activeOwnerSession": "mcp-process:b4ceef78-c3e7-45c0-9802-66e4a338e1ea"
     }
   ],
   "createdAt": "2026-07-01T18:09:59.861Z",
-  "updatedAt": "2026-11-24T09:34:28.339Z",
-  "handoff": "",
-  "handoffUpdatedAt": "2026-07-27T13:37:24.584Z",
-  "handoffAudit": null,
-  "handoffReadAt": "",
+  "updatedAt": "2026-11-30T12:43:36.369Z",
+  "handoff": "# T575 bar items — half built, uncompiled, in worktree heca-045-575\n\nCreated at: 2026-11-30T12:19:57.099Z\nUpdated at: 2026-11-30T12:43:36.369Z\nReason: Stopping mid-task at Antonio's request; a cold agent must resume T575 from the worktree with the requirements, decisions and exact remaining steps.\n\n## Current focus\n- Feature F006 · Phase P045(F006) · Task P045(F006)/T575 — top and bottom bars hold pluggable bar items (absorbs I030, workspace name in top bar).\n- Exact resume point: `cd /Users/antonio/projects/heca-045-575` (branch heca-045-575, from main a831d63d). Nothing written so far was ever compiled. First: add `pub(crate) mod bars;` + re-exports (BarHost, bars, BarItem, PaneDotGroup…) to heca/src/chrome/mod.rs, create heca/src/chrome/bars/host/tests.rs or drop the `mod tests;` at the end of host.rs, run `cargo check -p heca-config -p heca`, fix errors. Then write the builtin items and the bar shell.\n\n## What Antonio asked for\n- Bar item = an INTERFACE, not a widget heca knows; a plugin supplies one without heca knowing the component. Add/remove/reorder must work from app code, plugins/SDK and RPC.\n- Each item has order or weight and access to app state. Workspace is a core item heca ships, placed by the user via config. Workspace name always from Workspace::label() (never hand-written unwrap_or/format!(\"Workspace {}\")).\n- Bottom bar: CENTRE = one dot per pane of the selected workspace (active pane's dot more prominent; a rectangle outline frames the panes that are in the viewport, dots outside it are panes scrolled away). LEFT = today's status elements restyled as Tag/segment items like the Pane Header (chrome/panes/pane_header/segments.rs). RIGHT = heca's version (CARGO_PKG_VERSION).\n- Look otherwise identical to today. Every line in THE SYNTAX of AGENTS.md (declarative builders, no hand numbers/colours/styles; `// syntax-ok: reason` only for a deliberate exception).\n- Workflow: work only in the worktree (folder and branch both heca-045-575); planner stays in main checkout /Users/antonio/projects/heca/.planner (never session.move into the worktree). When done STOP: no commit, no push, no PR until Antonio reviews and says OK. Never cargo --workspace; use ./scripts/lint-changed.sh [test]; check `pgrep -fl \"cargo (test|clippy|build)\"` first. Main checkout has one uncommitted edit (AGENTS.md worktree section) — leave it.\n\n## Decisions (settled)\n- Position/weight reuse dock vocabulary: .order(..) (CSS order, Order type) and .flex(n). Resolution order: RPC edit > user [[bar_items]] (location/side/order/flex) > placer's .order/.flex > item's own order()/flex().\n- BarItem is its own trait: id(), build(&ChromeCtx)->WidgetModel, order(), flex(). NOT Provider; docks and bar items can't be mixed. Never &AppState.\n- Bars are not dock regions: regions(\"bar.*\") and [[docks]] location=\"bar.*\" are reported and point to [[bar_items]] / bars(\"…\").\n- Live values (status segments, workspace name, window title/follow, pane dots) live in the chrome store as signals (BarState) so items bind them and update in place; read via StateView accessors; event workspace.name.changed.\n- Shell: Surface::row() holding Grid template_column(\"1fr auto 1fr\") with three Flex::row() parts (start/center/end); bar fill moves from the GPU rect onto the Surface.\n- Item placement written on the built WidgetModel only through bars::place(..) (one // syntax-ok line; precedent with_flex in scene/mod.rs).\n- BarHost goes in new field state.bars on AppState beside chrome_host (ChromeHost stays docks-only).\n- RPC = WmAction variants + ActionRegistry handlers (like MoveContainerToRegion / ReorderContainerBefore/After in handlers/docks/mod.rs), not a bespoke parser: BarAdd/BarRemove/BarMove, list via BarHost::list.\n\n## Done (all uncommitted, in the worktree)\n- heca-config/src/bars.rs (BarItemEntry id/location/side/order/flex, entry_for); exported in lib.rs; Config.bar_items (loader/mod.rs); [[bar_items]] documented in config.default.toml; dock docs in heca-config/src/docks.rs.\n- docks/host/placing.rs and docks/regions.rs report a bar as \"not a dock region\".\n- heca/src/chrome/bars/: item.rs (BarItem, BarId, BarSide, BarPlacement + parsers), door.rs (bars(\"bar.top\").start/center/end/remove/retain, queue, recipes, IntoBarItems, PlaceBarItem), host.rs (BarHost: mount_pending, apply_pending, reload, apply_edit(BarEdit::Hide|Place), items(bar,side)->Vec<BarSlot>, list(bar), arrangement(hasher)), mod.rs (exports + place()), builtin/mod.rs (register_defaults(ActionShortcuts): top start sidebar_toggle left + window_title, center workspace_name, end sidebar_toggle right; bottom start status, center pane_dots, end version).\n- heca/src/chrome/state/bars.rs (BarState; PaneDotGroup{in_view,dots:Vec<bool>}); wired into SharedChromeState.bars; ChromeEvent::WorkspaceNameChanged; StateView accessors in heca/src/host.rs (active_workspace_name, status_segments, pane_dots, window_title, window_follow).\n- Planner: I030 deleted, T575 description rewritten, T575 in-progress.\n\n## NOT done (in order)\n1. mod wiring in chrome/mod.rs (above).\n2. Builtin item files declared in builtin/mod.rs but missing: window_title, sidebar_toggle, workspace_name, status_line (+ chrome_status_segments splitting window/theme.rs::chrome_status \"{n} panes | {focus} | {mode}{tail}\" into Vec<String>), pane_dots, version. Reuse today's looks: window title = Tag::from_label(Label).leading(Icon Glyph::Cards) + follow segment_label_with(Label, Icon ArrowRight) (scene/mod.rs ~561); toggle = sidebar_toggle_button (scene/mod.rs ~473, key = action name, glyph flips with RegionId visibility, on_press(Intent::new(action))). Pane dots: Signal<Vec<_>>.map(make) (heca-grid-ui/src/builders/bound.rs), items Clone+PartialEq. Built widgets need keys (identity rule).\n3. AppState.bars (app_state/state.rs ~242), built in app/startup.rs (struct literal ~392; dock setup ~335-370): register_defaults(shortcuts) then bars.mount_pending(&config.bar_items).\n4. Bar shell (new chrome/window/scene/bar.rs) replacing top band + bottom bar in chrome_root (scene/mod.rs 541-596) and the toggle/status/title plumbing in build_chrome_root + ChromeFrame; delete ChromeSignals.status (window/signals.rs); update scene/tests.rs.\n5. Each frame in sync_chrome_state (window/signals.rs): set_status, set_workspace_name(ws.label()), set_window(client.title, followed title), set_dots (Workspace columns_with_positions; in_view = column rect inside ScrollView area).\n6. chrome_signature (window/retained.rs) hashes state.bars.arrangement; lib.rs ~355-440 reload calls bars.reload(..); lifecycle applies bars.apply_pending per frame; delete GPU bar rect in app/frame/draw.rs ~106-112 and the bar half of chrome_colors.\n7. RPC actions: WmAction variants → build_action, handlers, build_registry (app/registry/actions/mod.rs), action_policy (app/interaction.rs, exhaustive), ActionMeta with declared args (actions/builtins/), docs (docs/keybindings.md, docs/extending-heca.md, docs/configuration.md).\n8. Tests (resolution order, \"none\" hides, unknown id reported once, arrangement changes on move, each builtin builds, bar never exceeds window box). Then lint-changed.sh, lint-changed.sh test, run the app and look at both bars, rust-skills review, report and wait for Antonio.\n\n## Blockers and risks\n- Never compiled: expect type/import errors (BarId FromStr use, Order Hash/Default/From<i64>, BarSlot visibility, host.rs using crate::chrome::PaneDotGroup).\n- ChromeCtx isn't Clone (build borrows). Centre part must stay truly centred (\"1fr auto 1fr\") — verify by eye.\n- Other worktrees (heca-feat-593, -595, -terminal-recovery, heca-094-452) are not mine: don't touch.",
+  "handoffUpdatedAt": "2026-11-30T12:43:36.369Z",
+  "handoffAudit": {
+    "version": 1,
+    "entries": [
+      {
+        "category": "exact-focus-resume-point",
+        "status": "captured",
+        "detail": "Derived from the compact handoff and persisted planner state; no duplicate prose audit was supplied."
+      },
+      {
+        "category": "first-resume-action",
+        "status": "captured",
+        "detail": "Derived from the compact handoff and persisted planner state; no duplicate prose audit was supplied."
+      },
+      {
+        "category": "completed-work",
+        "status": "captured",
+        "detail": "Derived from the compact handoff and persisted planner state; no duplicate prose audit was supplied."
+      },
+      {
+        "category": "partial-work",
+        "status": "captured",
+        "detail": "Derived from the compact handoff and persisted planner state; no duplicate prose audit was supplied."
+      },
+      {
+        "category": "remaining-work",
+        "status": "captured",
+        "detail": "Derived from the compact handoff and persisted planner state; no duplicate prose audit was supplied."
+      },
+      {
+        "category": "decisions-rationale",
+        "status": "captured",
+        "detail": "Derived from the compact handoff and persisted planner state; no duplicate prose audit was supplied."
+      },
+      {
+        "category": "rejected-alternatives",
+        "status": "captured",
+        "detail": "Derived from the compact handoff and persisted planner state; no duplicate prose audit was supplied."
+      },
+      {
+        "category": "files-symbols",
+        "status": "captured",
+        "detail": "Derived from the compact handoff and persisted planner state; no duplicate prose audit was supplied."
+      },
+      {
+        "category": "branch-worktree",
+        "status": "captured",
+        "detail": "Derived from the compact handoff and persisted planner state; no duplicate prose audit was supplied."
+      },
+      {
+        "category": "commands-tools",
+        "status": "captured",
+        "detail": "Derived from the compact handoff and persisted planner state; no duplicate prose audit was supplied."
+      },
+      {
+        "category": "completed-verification",
+        "status": "captured",
+        "detail": "Derived from the compact handoff and persisted planner state; no duplicate prose audit was supplied."
+      },
+      {
+        "category": "pending-verification",
+        "status": "captured",
+        "detail": "Derived from the compact handoff and persisted planner state; no duplicate prose audit was supplied."
+      },
+      {
+        "category": "runtime-limitations-workarounds",
+        "status": "captured",
+        "detail": "Derived from the compact handoff and persisted planner state; no duplicate prose audit was supplied."
+      },
+      {
+        "category": "blockers-risks",
+        "status": "captured",
+        "detail": "Derived from the compact handoff and persisted planner state; no duplicate prose audit was supplied."
+      },
+      {
+        "category": "user-visible-behavior",
+        "status": "captured",
+        "detail": "Derived from the compact handoff and persisted planner state; no duplicate prose audit was supplied."
+      },
+      {
+        "category": "operator-actions",
+        "status": "captured",
+        "detail": "Derived from the compact handoff and persisted planner state; no duplicate prose audit was supplied."
+      },
+      {
+        "category": "project-operating-notes",
+        "status": "captured",
+        "detail": "Derived from the compact handoff and persisted planner state; no duplicate prose audit was supplied."
+      },
+      {
+        "category": "conversation-only-facts",
+        "status": "captured",
+        "detail": "Derived from the compact handoff and persisted planner state; no duplicate prose audit was supplied."
+      }
+    ],
+    "coldStartInventory": {
+      "version": 1,
+      "sourceReviews": [
+        {
+          "source": "conversation",
+          "detail": "Derived from persisted handoff content, planner entities, and read-back state; no duplicate source inventory was supplied."
+        },
+        {
+          "source": "planner-entities",
+          "detail": "Derived from persisted handoff content, planner entities, and read-back state; no duplicate source inventory was supplied."
+        },
+        {
+          "source": "working-tree",
+          "detail": "Derived from persisted handoff content, planner entities, and read-back state; no duplicate source inventory was supplied."
+        },
+        {
+          "source": "verification-runtime",
+          "detail": "Derived from persisted handoff content, planner entities, and read-back state; no duplicate source inventory was supplied."
+        },
+        {
+          "source": "peer-agent-output",
+          "detail": "Derived from persisted handoff content, planner entities, and read-back state; no duplicate source inventory was supplied."
+        }
+      ],
+      "entries": [
+        {
+          "category": "files",
+          "items": [
+            "Derived from the compact handoff and persisted planner state."
+          ]
+        },
+        {
+          "category": "symbols",
+          "items": [
+            "Derived from the compact handoff and persisted planner state."
+          ]
+        },
+        {
+          "category": "working-tree-ownership",
+          "items": [
+            "Derived from the compact handoff and persisted planner state."
+          ]
+        },
+        {
+          "category": "negative-state",
+          "items": [
+            "Derived from the compact handoff and persisted planner state."
+          ]
+        },
+        {
+          "category": "commands-tools",
+          "items": [
+            "Derived from the compact handoff and persisted planner state."
+          ]
+        },
+        {
+          "category": "runtime-wiring",
+          "items": [
+            "Derived from the compact handoff and persisted planner state."
+          ]
+        },
+        {
+          "category": "preservation-constraints",
+          "items": [
+            "Derived from the compact handoff and persisted planner state."
+          ]
+        },
+        {
+          "category": "verification-evidence",
+          "items": [
+            "Derived from the compact handoff and persisted planner state."
+          ]
+        },
+        {
+          "category": "related-planned-work",
+          "items": [
+            "Derived from the compact handoff and persisted planner state."
+          ]
+        },
+        {
+          "category": "user-visible-behavior",
+          "items": [
+            "Derived from the compact handoff and persisted planner state."
+          ]
+        },
+        {
+          "category": "operator-actions",
+          "items": [
+            "Derived from the compact handoff and persisted planner state."
+          ]
+        },
+        {
+          "category": "blockers-risks",
+          "items": [
+            "Derived from the compact handoff and persisted planner state."
+          ]
+        },
+        {
+          "category": "remaining-work",
+          "items": [
+            "Derived from the compact handoff and persisted planner state."
+          ]
+        },
+        {
+          "category": "ordered-resume-steps",
+          "items": [
+            "Derived from the compact handoff and persisted planner state."
+          ]
+        }
+      ]
+    },
+    "supportingDocuments": [],
+    "contentHash": "4542c70cddf0958f3f821bb42d599dcb43e0317ed80de743730e7674a82b4467",
+    "contentLength": 7640,
+    "verifiedAt": "2026-11-30T12:43:36.369Z",
+    "resumeReadyAt": "2026-11-30T12:43:39.548Z",
+    "readBackSourceReviews": [
+      {
+        "source": "conversation",
+        "detail": "Derived from persisted handoff content, planner entities, and read-back state; no duplicate source inventory was supplied."
+      },
+      {
+        "source": "planner-entities",
+        "detail": "Derived from persisted handoff content, planner entities, and read-back state; no duplicate source inventory was supplied."
+      },
+      {
+        "source": "working-tree",
+        "detail": "Derived from persisted handoff content, planner entities, and read-back state; no duplicate source inventory was supplied."
+      },
+      {
+        "source": "verification-runtime",
+        "detail": "Derived from persisted handoff content, planner entities, and read-back state; no duplicate source inventory was supplied."
+      },
+      {
+        "source": "peer-agent-output",
+        "detail": "Derived from persisted handoff content, planner entities, and read-back state; no duplicate source inventory was supplied."
+      }
+    ]
+  },
+  "handoffReadAt": "2026-11-30T12:43:39.548Z",
   "handoffHistory": [],
   "statusLog": [
     {
@@ -768,6 +1014,10 @@
     }
   ],
   "sessionInfo": [
+    {
+      "sessionId": "mcp-process:b4ceef78-c3e7-45c0-9802-66e4a338e1ea",
+      "createdAt": "2026-11-28T19:23:36.419Z"
+    },
     {
       "sessionId": "mcp-process:601f74d8-05ad-40ae-95ce-75cfbfa9939b",
       "createdAt": "2026-10-15T10:53:16.238Z"

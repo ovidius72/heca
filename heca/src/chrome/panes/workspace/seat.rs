@@ -23,7 +23,7 @@ pub(crate) fn seat_workspace(state: &mut AppState) {
         None => {
             let seams = WorkspaceSeams {
                 column: crate::chrome::panes::column::callbacks(state),
-                pane: crate::chrome::panes::pane::callbacks(),
+                pane: crate::chrome::panes::pane::callbacks(state),
                 header_env: info_bar.then(|| crate::chrome::HeaderEnv::of(state)),
                 registered: registered_content(state),
                 resize_column: {
