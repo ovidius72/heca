@@ -144,13 +144,16 @@ fn the_line_follows_reports_and_config_without_a_rebuild() {
             })),
         )
     });
-    let line = super::build(&LineCx {
+    let cx = LineCx {
         head: Default::default(),
         facts,
         agent_statuses: statuses,
         agent_session_line: signal(Default::default()),
-    });
-    let mut root = Flex::column().width(Length::FULL).child(line);
+    };
+    let mut root = Flex::column().width(Length::FULL).child(super::build(&cx));
+    let mut task = Flex::column()
+        .width(Length::FULL)
+        .child(super::task_line(&cx));
     let draw = |root: &mut Flex| {
         crate::chrome::paint_chrome_root(root, 340.0, 240.0, &theme)
             .iter()
@@ -168,12 +171,16 @@ fn the_line_follows_reports_and_config_without_a_rebuild() {
     report.task = Some("Review parser".into());
     agent.set(Some(report));
     let text = draw(&mut root);
-    for expected in ["My program", "Review parser"] {
-        assert!(
-            text.iter().any(|text| text == expected),
-            "missing {expected}: {text:?}"
-        );
-    }
+    assert!(text.iter().any(|text| text == "My program"), "{text:?}");
+    assert!(
+        !text.iter().any(|text| text == "Review parser"),
+        "the task is a line of its own, `agent_task`: {text:?}"
+    );
+    let tasks = draw(&mut task);
+    assert!(
+        tasks.iter().any(|text| text == "Review parser"),
+        "the agent_task line says it: {tasks:?}"
+    );
     assert!(
         !text.iter().any(|text| text == "reviewing"),
         "the status is not written out"
@@ -198,6 +205,7 @@ fn the_line_follows_reports_and_config_without_a_rebuild() {
     );
     agent.set(None);
     assert!(draw(&mut root).is_empty());
+    assert!(draw(&mut task).is_empty(), "no agent, no task line");
 }
 
 #[test]

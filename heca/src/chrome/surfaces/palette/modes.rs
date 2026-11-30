@@ -8,11 +8,13 @@ pub(super) const MODE_PANE: &str = "pane";
 pub(super) const MODE_WORKSPACE: &str = "workspace";
 pub(super) const MODE_FOLLOW: &str = "follow";
 pub(super) const MODE_SESSION: &str = "session";
+pub(super) const MODE_SERVER: &str = "server";
 pub(crate) const MODE_NOTIFICATION: &str = "notification";
 
 /// Plain data needed by the palette's row sources.
 pub(super) struct RowSources<'a> {
     pub sessions: &'a [PaletteEntry],
+    pub servers: &'a [PaletteEntry],
     pub follow: &'a [PaletteEntry],
     pub notifications: &'a [PaletteEntry],
     pub catalog: &'a crate::actions::ActionCatalog,
@@ -37,6 +39,7 @@ pub(super) fn declare_builtins() -> &'static [&'static str] {
         MODE_PANE,
         MODE_WORKSPACE,
         MODE_SESSION,
+        MODE_SERVER,
         MODE_FOLLOW,
         MODE_NOTIFICATION,
     ];
@@ -65,6 +68,13 @@ pub(super) fn declare_builtins() -> &'static [&'static str] {
         .sigil('#')
         .search_descriptions(true)
         .host_rows(|sources| sources.sessions.to_vec());
+    // A server is found by its name (its data folder) or by its sessions; the list is the server's
+    // answer, asked again every time the list is entered, so it is never an old one.
+    PaletteList::new(MODE_SERVER)
+        .sigil('&')
+        .search_descriptions(true)
+        .host_rows(|sources| sources.servers.to_vec())
+        .on_enter(|| WmAction::ListServers);
     PaletteList::new(MODE_FOLLOW)
         .sigil('~')
         .host_rows(|sources| sources.follow.to_vec());

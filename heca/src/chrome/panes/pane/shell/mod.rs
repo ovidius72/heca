@@ -9,6 +9,7 @@
 //! plugin's own tree — each is a child, and none of them has anything to do with the letter.
 
 use heca_core::layout::PaneId;
+use heca_grid_ui::reactive::SignalGet as _;
 use heca_grid_ui::widgets::{HintPlacement, Pane as UiPane};
 use heca_grid_ui::{
     DragExt, EventExt, HintExt, IdentityExt, LayoutExt, MenuExt, Parent, PlaceExt, PresenceExt,
@@ -24,6 +25,8 @@ pub(crate) struct PaneCallbacks {
     /// What picking this pane does: focus it. Emitted as an `InteractionIntent`, never performed
     /// here — the pane asks, the core does.
     pub(crate) pick: std::rc::Rc<dyn Fn(PaneId)>,
+    /// The pane with the keyboard, followed by each frame to light itself up.
+    pub(crate) active_pane: heca_grid_ui::reactive::Signal<Option<PaneId>>,
 }
 
 /// The pane shell component. Properties are struct fields and the constructor is a struct literal
@@ -54,15 +57,17 @@ impl<C: heca_grid_ui::builders::IntoChildren> PaneShell<'_, C> {
     pub(crate) fn build(self) -> UiPane {
         let PaneShellModel {
             pane_id,
-            active,
             frame,
             border_color,
+            active_border_color,
             border_width,
+            active_border_width,
             border_radius,
             content_inset,
             active_glow,
             ..
         } = *self.model;
+        let active_pane = self.cb.active_pane;
 
         // **The pane fills whatever rect it is given — it never carries one.** A share, not a
         // measure: the WM layout engine owns a pane's geometry, and `sync_panes` writes that rect
@@ -74,14 +79,19 @@ impl<C: heca_grid_ui::builders::IntoChildren> PaneShell<'_, C> {
             .width(heca_grid_ui::Length::Percent(1.0))
             .height(heca_grid_ui::Length::Percent(1.0))
             .padding(content_inset)
-            .border(border_color, border_width)
+            .border_color(border_color)
+            .border_width(border_width)
+            // **The pane with the keyboard lights itself up** — its own colour, width and glow,
+            // followed in place; focusing a pane rebuilds nothing.
+            .active_border_color(active_border_color)
+            .active_border_width(active_border_width)
+            .active_glow(active_glow.0, active_glow.1)
+            .active(move || active_pane.get() == Some(pane_id))
             .radius(border_radius)
+            .hint_tone(heca_grid_ui::Tone::Accent)
             // What it holds is cut to its round corners, wherever it is drawn — in its column, or
             // as the picture carried under the pointer.
             .clip_children(true);
-        if active {
-            pane = pane.glow_with(border_color, active_glow.0, active_glow.1);
-        }
         // A floating pane covers what is under it, in its own paint: a fill, or a blur of what lies
         // beneath — no host step has to draw either between the panes.
         if let Some(float) = self.model.float {
@@ -103,7 +113,6 @@ impl<C: heca_grid_ui::builders::IntoChildren> PaneShell<'_, C> {
         // its own, and has none; a terminal placed in a dock, handed nothing, keeps its own.
         let mut pane = pane
             .key(crate::chrome::pane_key(pane_id))
-            .focus_fallback(active)
             .keyboard_to(PANE_CONTENT_AREA);
         // **A tiled pane is carried by the window's key and lands beside another** — the framework
         // runs the drag and paints what follows the pointer; a float is neither picked up nor
@@ -184,40 +193,6 @@ impl<C: heca_grid_ui::builders::IntoChildren> PaneShell<'_, C> {
 /// **Focus this pane** — the catalogued action, named rather than performed here.
 fn focus_pane(pane_id: PaneId) -> heca_view::Intent {
     heca_view::Intent::new("focus_pane").arg("pane_id", heca_view::PropValue::Int(pane_id.0 as i64))
-}
-
-/// **Give the shell what focus changed about it.** A per-frame input, exactly like the rect above
-/// and the header's words — never part of the built tree.
-///
-/// Whether a pane is active used to be part of its **identity**, so focusing one threw its tree
-/// away and built a new one. That lost any gesture in flight: a right-click is made from a press
-/// and a release on the *same* widget, and the press had been recorded on the tree that focusing
-/// discarded. So the first right-click on an unfocused pane focused it and opened nothing, and only
-/// a second one — with nothing left to rebuild — showed the menu.
-///
-/// This is the third thing in this file to move out of the rebuild key for the same reason; the
-/// other two are the rect and the header's words, each with the same story.
-pub(crate) fn focus_state_to(root: &mut dyn heca_grid_ui::Component, model: &PaneShellModel) {
-    let color = model.border_color;
-    let base = root.base_mut();
-    base.focus_fallback = model.active;
-    if let Some(border) = base.style.visual.border.as_mut() {
-        border.color = color;
-    }
-    base.style.visual.glow = model.active.then_some(heca_grid_ui::scene::Glow {
-        color,
-        radius: model.active_glow.0,
-        intensity: model.active_glow.1,
-    });
-    base.hint_style.tone = Some(heca_grid_ui::Tone::Accent);
-    // **A pane re-tints what it holds by publishing its hue, not by swapping the theme.**
-    //
-    // An active pane really does mean to re-accent its contents — that is its identity. It used to
-    // be done by painting the pane under a theme whose accent had been replaced, which meant the
-    // host had to make a separate paint call per pane, and therefore that nothing else could ever
-    // paint one. Published as a tone, the hue reaches the same widgets through the ordinary walk,
-    // so who paints the pane stops mattering.
-    base.style.visual.accent = Some(color);
 }
 
 #[cfg(test)]

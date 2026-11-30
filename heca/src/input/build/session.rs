@@ -34,6 +34,13 @@ pub(super) fn build_session(
         },
         "detach_session" => WmAction::DetachSession,
         "close_window" => WmAction::CloseWindow,
+        "list_servers" => WmAction::ListServers,
+        "stop_server" => WmAction::StopServer {
+            server: get_string(args, "server")?,
+        },
+        "open_server_window" => WmAction::OpenServerWindow {
+            server: get_string(args, "server")?,
+        },
         "last_session" => WmAction::LastSession,
         "new_window" => WmAction::NewWindow {
             session: get_string(args, "session"),

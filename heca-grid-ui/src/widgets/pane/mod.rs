@@ -50,6 +50,16 @@ pub struct Pane {
     border_color: Option<Color>,
     /// Blur what is drawn behind the pane, by this many logical px, before it draws.
     frost: Option<f32>,
+    /// Whether the pane is the active one ([`active`](Self::active)), followed in place.
+    active: Option<crate::reactive::Signal<bool>>,
+    /// The frame's colour while active; `None` keeps [`border_color`](Self::border_color).
+    active_border_color: Option<Color>,
+    /// The frame's width while active; `None` keeps [`border_width`](Self::border_width).
+    active_border_width: Option<f32>,
+    /// The glow (spread radius, intensity) around the frame while active, in the frame's colour.
+    active_glow: Option<(f32, f32)>,
+    /// Whether it was active at the last tick: what its own focus fallback, accent and glow say.
+    was_active: Option<bool>,
 }
 
 #[heca_grid_ui_macros::props]
@@ -66,6 +76,11 @@ impl Pane {
             border_width: None,
             border_color: None,
             frost: None,
+            active: None,
+            active_border_color: None,
+            active_border_width: None,
+            active_glow: None,
+            was_active: None,
         }
     }
 
@@ -151,20 +166,126 @@ impl Pane {
         self
     }
 
-    /// Override the [`FrameStyle::Bordered`] border width (logical px), independent
-    /// of the theme. `None` (the default) keeps the live `theme.colors.border_width` so the
-    /// global BORDER control drives the pane; `Some(w)` pins this pane's frame width
-    /// (e.g. a sidebar shell that wants its own thickness). No effect on the
-    /// `Bracketed`/`None` frames. The border color still comes from `.border(color, _)`
-    /// when set, else the theme border color.
+    /// **The frame's width** (logical px), whatever its style: the border of
+    /// [`FrameStyle::Bordered`] and the line under the brackets of [`FrameStyle::Bracketed`].
+    /// Unset, the frame follows the theme's `border_width`. The width in `.border(color, width)` is
+    /// not used — this is the builder that sets it.
+    ///
+    /// ```ignore
+    /// Pane::new().bracketed().border_width(2.0)
+    /// ```
     #[heca_grid_ui_macros::host_only("unsupported argument type (impl Into<Option<f32>>)")]
     pub fn border_width(mut self, width: impl Into<Option<f32>>) -> Self {
         self.border_width = width.into();
         self
     }
+
+    /// **Whether this is the active pane** — the one the keyboard is in. The pane follows it in
+    /// place, nothing rebuilt: its frame takes the `active_*` colour, width and glow, what it holds
+    /// is tinted with that colour, and it is where the keyboard lands when nothing inside holds it.
+    ///
+    /// ```ignore
+    /// Pane::new()
+    ///     .border_color(idle).active_border_color(lit)
+    ///     .border_width(1.0).active_border_width(2.0)
+    ///     .active_glow(12.0, 0.6)
+    ///     .active(move || focused.get() == Some(id))
+    /// ```
+    #[heca_grid_ui_macros::host_only("unsupported argument type (impl IntoBoolValue)")]
+    pub fn active(mut self, active: impl crate::builders::IntoBoolValue) -> Self {
+        let active = active.into_bool_value();
+        let followed = crate::reactive::signal(active.now_untracked());
+        active.show_in(followed);
+        self.active = Some(followed);
+        self.follow_active();
+        self
+    }
+
+    /// **The frame's colour while the pane is [`active`](Self::active)**; unset, it keeps
+    /// [`border_color`](Self::border_color). `None` leaves it as it was.
+    #[heca_grid_ui_macros::host_only("pairs with `active`, which follows a live value")]
+    pub fn active_border_color(mut self, color: impl Into<Option<Color>>) -> Self {
+        if let Some(color) = color.into() {
+            self.active_border_color = Some(color);
+        }
+        self.was_active = None;
+        self.follow_active();
+        self
+    }
+
+    /// **The frame's width while the pane is [`active`](Self::active)** (logical px); unset, it
+    /// keeps [`border_width`](Self::border_width).
+    #[heca_grid_ui_macros::host_only("unsupported argument type (impl Into<Option<f32>>)")]
+    pub fn active_border_width(mut self, width: impl Into<Option<f32>>) -> Self {
+        self.active_border_width = width.into();
+        self
+    }
+
+    /// **A glow around the frame while the pane is [`active`](Self::active)**, in the frame's
+    /// colour: its spread `radius` (logical px) and its `intensity`.
+    #[heca_grid_ui_macros::host_only("takes two values — a property carries one")]
+    pub fn active_glow(mut self, radius: f32, intensity: f32) -> Self {
+        self.active_glow = Some((radius, intensity));
+        self.was_active = None;
+        self.follow_active();
+        self
+    }
 }
 
 impl Pane {
+    /// Whether it is the active pane now.
+    fn is_active(&self) -> bool {
+        self.active.is_some_and(|active| active.get_untracked())
+    }
+
+    /// The frame colour it names for its state now, if it names one.
+    fn named_frame_color(&self) -> Option<Color> {
+        if self.is_active() {
+            self.active_border_color.or(self.border_color)
+        } else {
+            self.border_color
+        }
+    }
+
+    /// Its frame's width: the one it names for its state (`.active_border_width(..)` while active,
+    /// else `.border_width(..)`), else the theme's. The width a `.border(color, width)` carries is
+    /// not used on purpose: a number written when the pane is built must not outlive a change of the
+    /// global border control.
+    fn frame_width(&self, theme: &crate::theme::Theme) -> f32 {
+        self.is_active()
+            .then_some(self.active_border_width)
+            .flatten()
+            .or(self.border_width)
+            .unwrap_or(theme.colors.border_width)
+    }
+
+    /// **What being active changes on the pane itself**, when it changes: where the keyboard lands
+    /// when nothing inside holds it, the colour what it holds is tinted with, and the glow.
+    fn follow_active(&mut self) {
+        if self.active.is_none() {
+            return;
+        }
+        let active = self.is_active();
+        if self.was_active == Some(active) {
+            return;
+        }
+        self.was_active = Some(active);
+        let color = self.named_frame_color();
+        let glow = self.active_glow;
+        let base = &mut self.base;
+        base.focus_fallback = active;
+        base.style.visual.accent = color;
+        base.style.visual.glow =
+            active
+                .then_some(glow.zip(color))
+                .flatten()
+                .map(|((radius, intensity), color)| crate::scene::Glow {
+                    color,
+                    radius,
+                    intensity,
+                });
+    }
+
     /// Its corner radius: its own when it sets one, else the theme's.
     fn radius(&self, theme: &crate::theme::Theme) -> f32 {
         if self.base.style.visual.radius > 0.0 {
@@ -181,6 +302,11 @@ impl Component for Pane {
     }
     fn base_mut(&mut self) -> &mut Base {
         &mut self.base
+    }
+
+    fn tick(&mut self, _dt: f32) -> bool {
+        self.follow_active();
+        false
     }
 
     fn paint(&self, cx: &mut PaintCx) {
@@ -219,25 +345,13 @@ impl Component for Pane {
                 }
             }
             FrameStyle::Bordered => {
-                // A clean border whose WIDTH always comes from the live
-                // `theme.colors.border_width` (the global border control) — read at paint
-                // time so it tracks the control immediately and is gone at
-                // `border_width == 0`. An explicit `.border(color, _)` only supplies
-                // the COLOR; its width is ignored in favour of the theme (so a
-                // build-time width literal can't get "stuck" past a slider change).
-                // No explicit color ⇒ the theme border color.
-                let (tb_color, tb_width) = {
-                    let t = cx.theme();
-                    (t.colors.border, t.colors.border_width)
-                };
+                // A clean border: the colour and width the pane names, else the theme's, read at
+                // paint time so a theme change shows at once. Gone at width 0.
                 let color = self
-                    .border_color
+                    .named_frame_color()
                     .or(self.base.style.visual.border.map(|bd| bd.color))
-                    .unwrap_or(tb_color);
-                // Width: per-widget override (`.border_width(w)`) when set, else the
-                // live theme width (so the global BORDER control still drives panes
-                // that don't opt out).
-                let width = self.border_width.unwrap_or(tb_width);
+                    .unwrap_or(cx.theme().colors.border);
+                let width = self.frame_width(cx.theme());
                 let border = (width > 0.0).then_some(crate::scene::Border { color, width });
                 if fill.is_some() || border.is_some() {
                     cx.rect(b, Color::TRANSPARENT, border, radius, glow);
@@ -254,8 +368,8 @@ impl Component for Pane {
                 if fill.is_some() {
                     cx.rect(b, Color::TRANSPARENT, None, radius, glow);
                 }
-                let width = self.border_width.unwrap_or(cx.theme().colors.border_width);
-                let color = self.border_color.unwrap_or_else(|| cx.accent());
+                let width = self.frame_width(cx.theme());
+                let color = self.named_frame_color().unwrap_or_else(|| cx.accent());
                 cx.bracket_frame_with(b, color, width, radius);
             }
         });

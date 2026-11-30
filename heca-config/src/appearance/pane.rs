@@ -36,6 +36,9 @@ pub struct PaneAppearance {
     /// Border width (logical px). `None` → global `border_width` → theme. Clamped `[0, 10]`.
     #[serde(default)]
     pub border_width: Option<f32>,
+    /// Border width of the **active** pane (logical px). `None` → `border_width`. Clamped `[0, 10]`.
+    #[serde(default)]
+    pub active_border_width: Option<f32>,
     /// Corner radius (logical px). `None` → global `border_radius` → theme. Clamped `[0, 20]`.
     #[serde(default)]
     pub border_radius: Option<f32>,
@@ -72,6 +75,7 @@ impl Default for PaneAppearance {
         Self {
             border_style: None,
             border_width: None,
+            active_border_width: None,
             border_radius: None,
             gap: None,
             padding: None,

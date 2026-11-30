@@ -96,6 +96,7 @@ static GRAMMAR: Grammar = Grammar {
     refused: &["-h", "--help", "-V", "--version"],
     resume: "resume",
     keeps_first_word: false,
+    open_elsewhere: None,
 };
 
 const SERVER: &str = "heca_status";

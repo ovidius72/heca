@@ -84,8 +84,12 @@ impl Terminals<'_> {
             let (cwd, missing) = shell_start_dir(spec.cwd.take(), |d| d.is_dir(), dirs::home_dir());
             spec.cwd = cwd;
             if let Some(dir) = missing {
+                let start = spec.cwd.as_deref().map_or_else(
+                    || "your home folder".to_owned(),
+                    |start| start.display().to_string(),
+                );
                 Notification::warning(format!(
-                    "Folder {} doesn't exist, starting in your home folder",
+                    "Folder {} doesn't exist, starting in {start}",
                     dir.display()
                 ))
                 .dedup_key(format!("terminal.cwd:{}", dir.display()))
@@ -131,16 +135,24 @@ impl Terminals<'_> {
 }
 
 /// **Where a shell starts**, given the folder asked for. A folder that is not there is not worth a
-/// dead pane: the shell starts in the home folder instead, and the folder that was missing is handed
-/// back so the user can be told once. A command does not get this — it fails instead, because
-/// running a program in the wrong folder is worse than not running it.
+/// dead pane: the shell starts in the nearest folder above it that still exists — the project a
+/// deleted worktree sat in, say — or the home folder when only the root is left, and the folder that
+/// was missing is handed back so the user can be told once. A command does not get this — it fails
+/// instead, because running a program in the wrong folder is worse than not running it.
 fn shell_start_dir(
     requested: Option<PathBuf>,
     is_dir: impl Fn(&Path) -> bool,
     home: Option<PathBuf>,
 ) -> (Option<PathBuf>, Option<PathBuf>) {
     match requested {
-        Some(dir) if !is_dir(&dir) => (home, Some(dir)),
+        Some(dir) if !is_dir(&dir) => {
+            let nearest = dir
+                .ancestors()
+                .skip(1)
+                .find(|parent| parent.parent().is_some() && is_dir(parent))
+                .map(Path::to_path_buf);
+            (nearest.or(home), Some(dir))
+        }
         other => (other, None),
     }
 }
@@ -150,9 +162,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_shell_in_a_missing_folder_starts_at_home_and_says_which_folder_was_missing() {
+    fn a_shell_in_a_missing_folder_starts_in_the_nearest_folder_above_it_that_exists() {
         let home = Some(PathBuf::from("/home/me"));
-        let (cwd, missing) = shell_start_dir(Some("/no/such".into()), |_| false, home.clone());
+        let there = |d: &Path| d == Path::new("/work/projects") || d == Path::new("/work");
+        let (cwd, missing) = shell_start_dir(Some("/work/projects/gone/src".into()), there, home);
+        assert_eq!(cwd, Some(PathBuf::from("/work/projects")));
+        assert_eq!(missing, Some(PathBuf::from("/work/projects/gone/src")));
+    }
+
+    #[test]
+    fn with_only_the_root_left_a_shell_starts_at_home_and_says_which_folder_was_missing() {
+        let home = Some(PathBuf::from("/home/me"));
+        let (cwd, missing) = shell_start_dir(
+            Some("/no/such".into()),
+            |d| d == Path::new("/"),
+            home.clone(),
+        );
         assert_eq!(cwd, home);
         assert_eq!(missing, Some(PathBuf::from("/no/such")));
     }

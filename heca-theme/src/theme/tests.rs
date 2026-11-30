@@ -271,16 +271,13 @@ fn the_card_previous_mark_is_neutral_not_the_accent() {
     assert!(mark.r > theme.surface.r, "lifted off the surface: {mark:?}");
 }
 
-/// **A pane's frames are their own colours**: unset, they are what they always were — `border` at
-/// half strength and `accent` — and set, they change the panes alone, leaving `border` and `accent`
-/// to everything else. `float_accent`, the floating frame's earlier name, is still read.
+/// **A pane's frames are their own colours**: unset, the resting frame is the theme's `muted` grey
+/// and the active one its `accent` — and set, they change the panes alone, leaving `border` and
+/// `accent` to everything else. `float_accent`, the floating frame's earlier name, is still read.
 #[test]
-fn pane_frames_fall_back_to_border_and_accent_and_change_alone() {
+fn pane_frames_fall_back_to_muted_and_accent_and_change_alone() {
     let mocha = crate::load_theme("mocha");
-    assert_eq!(
-        mocha.effective_pane_border(),
-        mocha.border.with_alpha(PANE_BORDER_ALPHA)
-    );
+    assert_eq!(mocha.effective_pane_border(), mocha.muted);
     assert_eq!(mocha.effective_pane_active_border(), mocha.accent);
 
     let mut own = mocha.clone();
@@ -299,4 +296,34 @@ fn pane_frames_fall_back_to_border_and_accent_and_change_alone() {
     )
     .expect("a theme written with the earlier name");
     assert_eq!(old.float_pane_border, Color::rgb(254, 222, 93));
+}
+
+/// **The resting pane frame stands out from the background on every bundled theme.** The fallback
+/// used to be `border` at half strength, which on all three read as the background itself (a
+/// contrast of 1.1–1.3): the frames of the panes without the keyboard could not be seen.
+#[test]
+fn the_resting_pane_frame_stands_out_on_every_bundled_theme() {
+    fn luminance(c: Color) -> f64 {
+        let lin = |v: u8| {
+            let v = f64::from(v) / 255.0;
+            if v <= 0.03928 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b)
+    }
+    for name in ["mocha", "latte", "grid_tron"] {
+        let theme = crate::load_theme(name);
+        let (a, b) = (
+            luminance(theme.effective_pane_border()),
+            luminance(theme.background),
+        );
+        let contrast = (a.max(b) + 0.05) / (a.min(b) + 0.05);
+        assert!(
+            contrast >= 2.0,
+            "{name}: the resting frame is {contrast:.2}:1 on the background"
+        );
+    }
 }

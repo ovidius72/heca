@@ -56,6 +56,13 @@ pub trait AgentDriver: Send + Sync {
     /// Executable names recognized by this implementation.
     fn programs(&self) -> &[String];
 
+    /// **What the agent's line says until the program first reports** — how to turn its reporting
+    /// on when it never does (Codex runs heca's hooks only once they are approved with `/hooks`).
+    /// Shown from launch and replaced by the first real report, so it is gone once reporting works.
+    fn not_reporting(&self) -> Option<String> {
+        None
+    }
+
     /// Whether this implementation recognizes a program. Paths are reduced to their basename.
     fn recognizes(&self, program: &str) -> bool {
         let name = program_name(program);
@@ -92,6 +99,15 @@ pub trait AgentDriver: Send + Sync {
     /// The default is `None`: this program has no way to continue a conversation, and the host will
     /// say so rather than start a fresh one. Return `None` too when `session_id` cannot be used.
     fn resume(&self, _original: &ProcessLaunch, _session_id: &str) -> Option<ProcessLaunch> {
+        None
+    }
+
+    /// **Where the conversation `session_id` is open already, if it is** — said to the user, with
+    /// how to reach it. Asked before a [`resume`](Self::resume): a program refuses to continue a
+    /// conversation that runs elsewhere (Claude Code, for one that runs in the background), so the
+    /// pane would get a refusal instead of the conversation. `original` is the last launch, for the
+    /// program to ask with. The default is `None`: this driver cannot tell.
+    fn open_elsewhere(&self, _original: &ProcessLaunch, _session_id: &str) -> Option<String> {
         None
     }
 

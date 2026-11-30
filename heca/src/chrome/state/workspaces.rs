@@ -294,6 +294,11 @@ impl WorkspacesContainerState {
         self.selection.active_workspace
     }
 
+    /// The pane with the keyboard, as a value to follow — what a pane's frame lights up from.
+    pub fn active_pane_signal(&self) -> Signal<Option<PaneId>> {
+        self.selection.active_pane
+    }
+
     pub fn set_active_pane(&self, pane: Option<PaneId>) {
         if self.selection.active_pane.get_untracked() == pane {
             return;

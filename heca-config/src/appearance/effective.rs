@@ -166,6 +166,15 @@ impl AppearanceConfig {
             .clamp(0.0, MAX_BORDER_WIDTH)
     }
 
+    /// Effective border width of the **active** pane: `[appearance.pane] active_border_width` →
+    /// the pane `border_width` chain above, clamped to `[0, 10]`.
+    pub fn effective_pane_active_border_width(&self, theme: &Theme) -> f32 {
+        self.pane.active_border_width.map_or_else(
+            || self.effective_pane_border_width(theme),
+            |width| width.clamp(0.0, MAX_BORDER_WIDTH),
+        )
+    }
+
     /// Effective pane corner radius: `[appearance.pane] border_radius` → global
     /// `border_radius` → theme, clamped to `[0, 20]`. Higher radii make the rounded
     /// content-clip (stencil) eat into terminal content at the corners; capping
