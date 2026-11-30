@@ -110,6 +110,38 @@ impl IntoGlyphValue for crate::reactive::Memo<crate::widgets::Glyph> {
     }
 }
 
+/// **What [`DotStrip::state`](crate::widgets::DotStrip::state) takes**: a
+/// [`DotStripState`](crate::widgets::DotStripState), a `Signal` or `Memo` of one, or a function
+/// returning one.
+pub trait IntoDotStripValue {
+    /// The state to show, and follow when it can change.
+    fn into_dot_strip_value(self) -> LiveValue<crate::widgets::DotStripState>;
+}
+
+impl IntoDotStripValue for crate::widgets::DotStripState {
+    fn into_dot_strip_value(self) -> LiveValue<crate::widgets::DotStripState> {
+        LiveValue::fixed(self)
+    }
+}
+
+impl<F: Fn() -> crate::widgets::DotStripState + 'static> IntoDotStripValue for F {
+    fn into_dot_strip_value(self) -> LiveValue<crate::widgets::DotStripState> {
+        LiveValue::live(self)
+    }
+}
+
+impl IntoDotStripValue for Signal<crate::widgets::DotStripState> {
+    fn into_dot_strip_value(self) -> LiveValue<crate::widgets::DotStripState> {
+        LiveValue::live(move || self.get())
+    }
+}
+
+impl IntoDotStripValue for crate::reactive::Memo<crate::widgets::DotStripState> {
+    fn into_dot_strip_value(self) -> LiveValue<crate::widgets::DotStripState> {
+        LiveValue::live(move || self.get())
+    }
+}
+
 /// **What [`Input::suggest`](crate::widgets::Input::suggest) takes as its items** — a fixed list, or one
 /// that changes (a `Signal`, a `Memo`, a function reading signals), followed while the list is
 /// open.

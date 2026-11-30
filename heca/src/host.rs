@@ -172,10 +172,11 @@ impl<'a> StateView<'a> {
         self.state.bars.status()
     }
 
-    /// **The tiled panes of the workspace this window shows**, one run per column, in layout order:
-    /// bind a list to it (`Flex::row().child(dots.map(dot))`) and it follows panes being added,
+    /// **The columns of the workspace this window shows**, one dot each with the focused one lit, and
+    /// the stretch of them in view in column units (`1.5..3.0` is half the second column and all the
+    /// third): a [`DotStrip`](heca_grid_ui::widgets::DotStrip) follows it as columns are added,
     /// closed, focused and scrolled.
-    pub fn pane_dots(&self) -> heca_grid_ui::reactive::Signal<Vec<crate::chrome::PaneDotGroup>> {
+    pub fn column_dots(&self) -> heca_grid_ui::reactive::Signal<heca_grid_ui::DotStripState> {
         self.state.bars.dots()
     }
 

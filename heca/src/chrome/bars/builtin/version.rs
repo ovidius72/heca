@@ -1,10 +1,12 @@
-//! **heca's own version** — the number it was built as, at the bottom bar's right edge.
+//! **heca's own version** — the number it was built as, at the bottom bar's right edge, as a quiet
+//! chip like the ones the pane header and the status line wear.
 
 use super::super::item::BarItem;
 use crate::chrome::WidgetModel;
 use crate::providers::ChromeCtx;
-use heca_grid_ui::builders::IdentityExt;
-use heca_grid_ui::widgets::Label;
+use heca_grid_ui::Tone;
+use heca_grid_ui::builders::{IdentityExt, ToneExt, TooltipExt};
+use heca_grid_ui::widgets::{Glyph, Icon, Label, Tag};
 
 pub(super) struct Version {
     id: String,
@@ -22,6 +24,10 @@ impl BarItem for Version {
     }
 
     fn build(&self, _cx: &ChromeCtx<'_>) -> WidgetModel {
-        Label::new(env!("CARGO_PKG_VERSION")).key(&self.id).into()
+        Tag::from_label(Label::new(env!("CARGO_PKG_VERSION")).content_tone(Tone::Muted))
+            .leading(Icon::new(Glyph::Info).content_tone(Tone::Muted))
+            .tooltip("The version of heca")
+            .key(&self.id)
+            .into()
     }
 }

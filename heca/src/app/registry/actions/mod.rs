@@ -64,6 +64,9 @@ pub fn build_registry() -> ActionRegistry {
         WmActionKind::MoveContainerToRegion,
         handle_move_container_to_region,
     );
+    // The bars' items: shown in a part of a bar, taken out.
+    registry.register(WmActionKind::PlaceBarItem, handle_place_bar_item);
+    registry.register(WmActionKind::HideBarItem, handle_hide_bar_item);
     registry.register(
         WmActionKind::ReorderContainerBefore,
         handle_reorder_container_before,

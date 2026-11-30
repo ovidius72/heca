@@ -14,8 +14,11 @@ pub(crate) mod surfaces;
 pub(crate) mod window;
 
 // ── bars ──
-pub use bars::{BarEdit, BarHost, BarId, BarItem, BarPlacement, BarSide, bars};
-pub use state::PaneDotGroup;
+pub(crate) use bars::register_defaults as register_bar_defaults;
+pub use bars::{
+    BarEdit, BarHandle, BarHost, BarId, BarItem, BarPlacement, BarSide, IntoBarItems, PlaceBarItem,
+    PlacedBarItem, bars,
+};
 
 // ── docks ──
 pub use docks::contribution::{
@@ -96,7 +99,7 @@ pub(crate) use window::retained::{RetainedChrome, chrome_signature};
 pub(crate) use window::scene::{build_chrome_root, paint_chrome_root};
 pub(crate) use window::signals::{ChromeSignals, sync_chrome_signals, sync_chrome_state};
 pub(crate) use window::theme::{
-    SidebarLook, chrome_colors, chrome_gui_theme, chrome_status, chrome_status_segments,
+    SidebarLook, chrome_colors, chrome_gui_theme, chrome_status_segments,
 };
 pub(crate) use window::window_root::{
     CHROME_KEY, new_window_root, place_surface, remove_surface, seat_chrome, surface_node,
@@ -120,11 +123,10 @@ use heca_core::layout::PaneId;
 use heca_core::runtime::PaneRuntime;
 use heca_core::runtime::ProcessStatus;
 use heca_grid_ui::builders::{EventExt, HintExt, IdentityExt, LayoutExt, Parent, StyleExt};
-use heca_grid_ui::reactive::{Signal, SignalGet, SignalUpdate};
+use heca_grid_ui::reactive::SignalGet;
 use heca_grid_ui::style::{Length, Spacing, WidgetSize};
 use heca_grid_ui::theme::Theme as GuiTheme;
 use heca_grid_ui::widgets::{
-    Flex, FocusScope, Glyph, HintPlacement, Icon, IconButton, KeyHint, Label, Pane, Surface, Tag,
-    TooltipSide,
+    Flex, FocusScope, Glyph, HintPlacement, Icon, KeyHint, Label, Pane, Surface, Tag, TooltipSide,
 };
 use heca_grid_ui::{Color, Component, Event, LayoutEngine, PaintCx, Scene};

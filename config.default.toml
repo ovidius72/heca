@@ -563,10 +563,9 @@ side = "end"
 id = "status"                # panes, the focused pane, and the current mode
 location = "bar.bottom"
 side = "start"
-flex = 1.0
 
 [[bar_items]]
-id = "pane_dots"             # one dot per pane of the shown workspace, in layout order
+id = "column_dots"           # one dot per column of the shown workspace, in layout order
 location = "bar.bottom"
 side = "center"
 
@@ -696,7 +695,7 @@ hint_font_size = 12.0
 # Height of the two bars, px (clamped 16..=96). Only used while the bar is shown
 # ([settings] show_top_bar / show_bottom_bar).
 # top_bar_height    = 32.0   # the tab bar
-# bottom_bar_height = 24.0   # the status bar
+# bottom_bar_height = 32.0   # the status bar
 
 # How long the pointer rests on something before its tooltip appears, in
 # milliseconds. A label whose text is cut shows the whole text after half of it.

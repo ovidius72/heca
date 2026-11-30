@@ -426,14 +426,33 @@ fn an_entry_for_the_kind_places_every_dock_of_it_and_an_id_wins() {
         heca_config::docks::DockEntry {
             name: "workspaces".into(),
             id: Some("b".into()),
-            location: Some("bar.top".into()),
+            location: Some("sidebar.left".into()),
             order: None,
             flex: None,
         },
     ];
     host.mount_pending(&ChromeCtx::new(&store), &docks);
     assert_eq!(ids(&host, RegionId::RightSidebar), ["a"]);
-    assert_eq!(ids(&host, RegionId::TopBar), ["b"]);
+    assert_eq!(ids(&host, RegionId::LeftSidebar), ["b"]);
+}
+
+/// **A dock does not go in a bar.** The bars hold bar items, so an entry that puts a dock in one is
+/// reported and the dock stays where its program put it — it is not lost and not drawn nowhere.
+#[test]
+fn a_dock_entry_naming_a_bar_leaves_the_dock_where_its_program_put_it() {
+    let mut host = fresh();
+    regions("sidebar.left").append([ws("a")]);
+    let store = crate::chrome::SharedChromeState::new(300.0, 300.0);
+    let docks = vec![heca_config::docks::DockEntry {
+        name: "workspaces".into(),
+        id: Some("a".into()),
+        location: Some("bar.top".into()),
+        order: None,
+        flex: None,
+    }];
+    host.mount_pending(&ChromeCtx::new(&store), &docks);
+    assert_eq!(ids(&host, RegionId::LeftSidebar), ["a"]);
+    assert!(ids(&host, RegionId::TopBar).is_empty());
 }
 
 /// **An entry for a kind no dock has, or that cannot make another, does nothing.**

@@ -116,19 +116,13 @@ fn a_sidebar_toggle_goes_out_as_a_chrome_gesture() {
             seen.borrow_mut().push((source, intent));
         },
     );
-    let catalog = crate::actions::ActionCatalog::with_builtins();
-    let button = super::sidebar_toggle_button(
-        heca_grid_ui::Glyph::ArrowLineLeft,
-        "sidebar_left",
-        &crate::chrome::ActionShortcuts::default(),
-        &catalog,
-    );
+    let theme = GuiTheme::default();
+    let store = SharedChromeState::new(280.0, 260.0);
     let mut chrome: heca_grid_ui::WidgetModel = heca_grid_ui::WidgetModel::new(
-        Flex::row()
-            .child(button)
+        super::built_bar(BarId::Top, &store, &theme)
             .on_dispatch(move |intent| emit.fire_intent(intent)),
     );
-    LayoutEngine::new().compute(chrome.as_mut(), Size::new(300.0, 40.0));
+    LayoutEngine::new().compute(chrome.as_mut(), Size::new(800.0, 32.0));
     let path =
         heca_grid_ui::path_with_key(chrome.as_ref(), "sidebar_left").expect("keyed by its action");
     let _ = heca_grid_ui::click(chrome.as_mut(), &path);

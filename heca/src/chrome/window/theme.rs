@@ -203,12 +203,23 @@ pub(crate) fn chrome_status_segments(state: &crate::app_state::AppState) -> Vec<
                 .sum::<usize>()
         })
         .unwrap_or(0);
+    // **Named the way the sidebar names it** — its custom name, else the program running in it, else
+    // the pane's own title (its number) — from the one rule every surface shows a pane by.
     let focus_title = state
         .layout()
         .active_workspace()
         .and_then(|ws| ws.active_pane())
-        .map(|p| p.custom_name.as_deref().unwrap_or(p.title.as_str()))
-        .unwrap_or("—");
+        .map(|p| {
+            crate::chrome::pane_info_view(
+                &state.client.programs,
+                &p.title,
+                p.custom_name.as_deref(),
+                state.chrome_state.panes.presentation(p.id).as_ref(),
+                state.settings.pane_renamed_add_process_name,
+            )
+            .label()
+        })
+        .unwrap_or_else(|| "—".to_string());
     let (mode_str, rename_hint) = crate::app::render::status_mode_parts(
         &state.input_mode,
         &state.action_catalog,
@@ -223,14 +234,9 @@ pub(crate) fn chrome_status_segments(state: &crate::app_state::AppState) -> Vec<
     };
     vec![
         format!("{pane_count} panes"),
-        focus_title.to_string(),
+        focus_title,
         format!("{mode_str}{tail}"),
     ]
-}
-
-/// The status line as one sentence (`N panes | focus | MODE…`).
-pub(crate) fn chrome_status(state: &crate::app_state::AppState) -> String {
-    chrome_status_segments(state).join(" | ")
 }
 
 #[cfg(test)]

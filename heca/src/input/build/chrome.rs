@@ -1,6 +1,6 @@
 //! Actions on what is drawn around the panes: containers, docks, layers, the palette, search history, overlays, regions, notifications.
 
-use super::{get_enum, get_enum_or_default, get_string, get_u64};
+use super::{get_enum, get_enum_or_default, get_optional, get_string, get_u64};
 use crate::input::WmAction;
 
 pub(super) fn build_chrome(
@@ -22,6 +22,18 @@ pub(super) fn build_chrome(
         "chrome.container.move_to_region" => Some(WmAction::MoveContainerToRegion {
             container_id: get_string(args, "container_id")?,
             region: get_enum(args, "region")?,
+        }),
+        // `bar.add` and `bar.move` say the same thing — an item, a part of a bar, a place and a share
+        // — so they build the same action; `bar.move` simply requires the place.
+        "bar.add" | "bar.move" => Some(WmAction::PlaceBarItem {
+            id: get_string(args, "id")?,
+            bar: get_enum(args, "bar")?,
+            side: get_enum(args, "side")?,
+            order: get_optional(args, "order")?,
+            flex: get_optional(args, "flex")?,
+        }),
+        "bar.remove" => Some(WmAction::HideBarItem {
+            id: get_string(args, "id")?,
         }),
         // Conveniences over move_to_region with the region fixed: what a menu item or a keybinding
         // ("send this container to the right sidebar") actually wants to say.

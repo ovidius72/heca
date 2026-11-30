@@ -358,8 +358,8 @@ apply on `prefix+Shift+r`.
 
 ## Where docks start
 
-A dock is a panel in a sidebar or a bar — heca's workspaces, and any dock a program built on heca
-adds. `[[docks]]` says where each one goes and in what order. One entry per **kind** of dock
+A dock is a panel in a sidebar — heca's workspaces, and any dock a program built on heca adds. (The
+two bars hold **bar items**, not docks: see [What the bars hold](#what-the-bars-hold).) `[[docks]]` says where each one goes and in what order. One entry per **kind** of dock
 (`name`), or per **dock** (`name` + `id`); the entry naming a dock's id wins over the one for its
 kind:
 
@@ -401,7 +401,7 @@ flex = 2                     # twice its height
 |---|---|
 | `name` | the kind of dock (required) |
 | `id` | one dock of that kind; unset = every dock of the kind |
-| `location` | `"sidebar.left"`, `"sidebar.right"`, `"bar.top"`, `"bar.bottom"`, or `"none"` (not shown; its keyboard actions still work) |
+| `location` | `"sidebar.left"`, `"sidebar.right"`, or `"none"` (not shown; its keyboard actions still work). A bar is not a dock region: `"bar.top"` / `"bar.bottom"` here is reported and the dock goes where its program says |
 | `order` | where it sits among the region's docks: lower first, ties keep the order the docks were added in (CSS `order`) |
 | `flex` | how much of the region it takes: `2` is twice a dock at `1` (CSS `flex`); unset, equal parts |
 
@@ -412,6 +412,42 @@ is reported and the dock goes where its program says. A reload (`prefix+Shift+r`
 taken out, brought back or added; a dock whose entry did not change stays where it is, even if you moved it by
 hand. Writing your own `[[docks]]` replaces the default list, which is one entry:
 `name = "workspaces"`, `location = "sidebar.left"`.
+
+## What the bars hold
+
+The top and bottom bars hold **bar items**: a sidebar toggle, this window's title, the name of the
+workspace it shows, the status line, the columns as dots, heca's version, and any item a program built
+on heca adds. `[[bar_items]]` says where each one goes — one entry per item, by its own `id`:
+
+```toml
+[[bar_items]]
+id = "status"                # the status line
+location = "bar.bottom"      # bar.top | bar.bottom | none
+side = "start"               # start | center | end
+order = 1                    # lower first; ties keep the order the items were added in
+flex = 1                     # how much of its part's remaining width it takes (0 = its content)
+
+[[bar_items]]
+id = "version"
+location = "none"            # hidden
+```
+
+| Key | Meaning |
+|---|---|
+| `id` | the item's own name (required): `sidebar_left`, `window_title`, `workspace_name`, `sidebar_right`, `status`, `column_dots`, `version`, or a program's |
+| `location` | `"bar.top"`, `"bar.bottom"`, or `"none"` (hidden, not taken out: a reload can bring it back) |
+| `side` | the part of the bar: `"start"` (left), `"center"` (the middle, centred in the whole bar) or `"end"` (right) |
+| `order` | where it sits among its part's items: lower first, ties as added (CSS `order`) |
+| `flex` | how much of the part's remaining width it takes (CSS `flex`); unset, as wide as its content |
+
+Every key is optional: what an entry does not say is what the code that added the item says. An `id`
+no item has is reported once and does nothing. A reload (`prefix+Shift+r`) applies the entries that
+changed. Writing your own `[[bar_items]]` replaces the default list, so copy the entries you want to
+keep. An item can also be moved while heca runs, from a script: `bar.add`, `bar.move` and
+`bar.remove` ([keybindings](keybindings.md#binding-a-plugin-or-provider-action)).
+
+The bars' own height is `[appearance] top_bar_height` / `bottom_bar_height` (32 by default); the air
+inside a bar is the theme's, above and below an item and at its sides, so an item sets none of it.
 
 ## Notifications
 

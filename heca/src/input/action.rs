@@ -603,6 +603,20 @@ pub enum WmAction {
         container_id: String,
         after_id: String,
     },
+    /// **Show a bar item in a part of a bar** — `bar.add` and `bar.move` both land here. The item
+    /// is one the bar host already knows by `id`; `order` and `flex` are what a call or a config
+    /// would say, unset leaving what the item already has.
+    PlaceBarItem {
+        id: String,
+        bar: crate::chrome::BarId,
+        side: crate::chrome::BarSide,
+        order: Option<heca_grid_ui::order::Order>,
+        flex: Option<f32>,
+    },
+    /// **Take a bar item out of its bar** (`bar.remove`) until a restart; `bar.add` brings it back.
+    HideBarItem {
+        id: String,
+    },
     /// Fold a placed dock to its header, or open it — shown while its region holds more than one
     /// dock. `container_id` unset is the dock that holds the keyboard.
     ToggleContainerCollapsed {

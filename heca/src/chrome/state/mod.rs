@@ -44,7 +44,7 @@ mod pane_runtime;
 mod shell;
 mod workspaces;
 
-pub use bars::{BarState, PaneDotGroup};
+pub use bars::BarState;
 pub use pane_presentation::PanePresentation;
 pub use pane_runtime::PaneRuntimeStore;
 pub use shell::SharedChromeState;

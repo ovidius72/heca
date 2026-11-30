@@ -166,6 +166,37 @@ pub(super) const ACTIONS: &[ActionDescriptor] = &[
             ),
         ],
     },
+    // ── Bar items ──
+    // The bars' items are placed by name, from a script or a binding, the way a dock is: shown in a
+    // part of a bar, moved, taken out. All take args, so they carry no default binding.
+    ActionDescriptor {
+        name: "bar.add",
+        side: Side::Client,
+        label: "Show Bar Item",
+        description: "Show a bar item in a part of a bar, optionally at an order and with a share of the part.",
+        icon: None,
+        args: BAR_PLACE_ARGS,
+    },
+    ActionDescriptor {
+        name: "bar.move",
+        side: Side::Client,
+        label: "Move Bar Item",
+        description: "Move a bar item to another part or bar, or to another place in its part.",
+        icon: None,
+        args: BAR_PLACE_ARGS,
+    },
+    ActionDescriptor {
+        name: "bar.remove",
+        side: Side::Client,
+        label: "Hide Bar Item",
+        description: "Take a bar item out of its bar until the next start; `bar.add` brings it back.",
+        icon: None,
+        args: &[ArgDescriptor::required(
+            "id",
+            ArgKind::Text,
+            "Id of the bar item.",
+        )],
+    },
     ActionDescriptor {
         name: "chrome.container.move_left_sidebar",
         side: Side::Client,
@@ -499,4 +530,29 @@ pub(super) const ACTIONS: &[ActionDescriptor] = &[
         icon: None,
         args: &[],
     },
+];
+
+/// What placing a bar item takes — the same for showing one and for moving one.
+const BAR_PLACE_ARGS: &[ArgDescriptor] = &[
+    ArgDescriptor::required("id", ArgKind::Text, "Id of the bar item."),
+    ArgDescriptor::required_enum(
+        "bar",
+        <crate::chrome::BarId as crate::args::EnumArg>::VALUES,
+        "The bar: bar.top or bar.bottom.",
+    ),
+    ArgDescriptor::required_enum(
+        "side",
+        <crate::chrome::BarSide as crate::args::EnumArg>::VALUES,
+        "The part of the bar: start, center or end.",
+    ),
+    ArgDescriptor::optional(
+        "order",
+        ArgKind::Text,
+        "Where in the part it sits: lower first, or a list such as [0, 5] to land between two.",
+    ),
+    ArgDescriptor::optional(
+        "flex",
+        ArgKind::Float,
+        "How many parts of the part's remaining width it takes; omitted, it is as wide as its content.",
+    ),
 ];

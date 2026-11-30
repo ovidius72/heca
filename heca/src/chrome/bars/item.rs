@@ -27,7 +27,7 @@
 
 use std::str::FromStr;
 
-use crate::chrome::{RegionId, WidgetModel};
+use crate::chrome::WidgetModel;
 use crate::providers::ChromeCtx;
 use heca_grid_ui::order::Order;
 
@@ -56,7 +56,8 @@ pub trait BarItem {
 }
 
 /// **Which bar** — the top or the bottom one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum BarId {
     Top,
     Bottom,
@@ -73,14 +74,18 @@ impl BarId {
             BarId::Bottom => "bar.bottom",
         }
     }
+}
 
-    /// The chrome region this bar is — what show/hide already works on.
-    pub fn region(self) -> RegionId {
-        match self {
-            BarId::Top => RegionId::TopBar,
-            BarId::Bottom => RegionId::BottomBar,
-        }
-    }
+/// The spellings every surface accepts for a bar, listed once beside the parser that reads them.
+impl crate::args::EnumArg for BarId {
+    const VALUES: &'static [&'static str] = &[
+        "bar.top",
+        "top-bar",
+        "top",
+        "bar.bottom",
+        "bottom-bar",
+        "bottom",
+    ];
 }
 
 impl std::fmt::Display for BarId {
@@ -105,7 +110,10 @@ impl FromStr for BarId {
 
 /// **Which part of a bar** an item sits in — its left, middle or right, as CSS
 /// `justify-content: start | center | end`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
 pub enum BarSide {
     /// The left edge.
     #[default]
@@ -128,6 +136,13 @@ impl BarSide {
             BarSide::End => "end",
         }
     }
+}
+
+/// The spellings every surface accepts for a part of a bar, listed once beside the parser.
+impl crate::args::EnumArg for BarSide {
+    const VALUES: &'static [&'static str] = &[
+        "start", "left", "center", "centre", "middle", "end", "right",
+    ];
 }
 
 impl std::fmt::Display for BarSide {

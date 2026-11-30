@@ -8,7 +8,7 @@
 //! The look of each is the look the bars had before they were items — the title pill, the sidebar
 //! toggles, the status line — so nothing visible changes just because the bars became pluggable.
 
-mod pane_dots;
+mod column_dots;
 mod sidebar_toggle;
 mod status_line;
 mod version;
@@ -29,6 +29,6 @@ pub(crate) fn register_defaults() {
         .end(sidebar_toggle::SidebarToggle::right);
     bars(BarId::Bottom.as_str())
         .start(|| status_line::StatusLine::new("status"))
-        .center(|| pane_dots::PaneDots::new("pane_dots"))
+        .center(|| column_dots::ColumnDots::new("column_dots"))
         .end(|| version::Version::new("version"));
 }

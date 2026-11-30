@@ -4,8 +4,8 @@
 //! bars("top").start(|| SidebarToggle::left("sidebar_left"));
 //! bars("top").start(|| WindowTitle::new("window_title"));
 //! bars("top").center(|| WorkspaceName::new("workspace_name"));
-//! bars("bottom").start(|| StatusLine::new("status").flex(1.0));
-//! bars("bottom").center(|| PaneDots::new("pane_dots"));
+//! bars("bottom").start(|| StatusLine::new("status"));
+//! bars("bottom").center(|| ColumnDots::new("column_dots"));
 //! bars("bottom").end(|| Version::new("version"));
 //! bars("bottom").remove("status");            // by id, wherever it is
 //! bars("bottom").retain(|id| id != "clock");
@@ -52,6 +52,36 @@ use super::item::{BarId, BarItem, BarPlacement, BarSide};
 ///
 /// Never fails: an unknown name gives a handle whose every call reports the name and the ones that
 /// exist, and does nothing else.
+///
+/// A program built on heca adds an item the same way heca adds its own:
+///
+/// ```
+/// use heca::{BarItem, ChromeCtx, bars};
+/// use heca_grid_ui::{WidgetModel, widgets::Label};
+///
+/// struct Clock;
+///
+/// impl BarItem for Clock {
+///     fn id(&self) -> &str {
+///         "clock"
+///     }
+///     fn build(&self, _cx: &ChromeCtx<'_>) -> WidgetModel {
+///         Label::new("12:00").into()
+///     }
+/// }
+///
+/// bars("bar.top").end(|| Clock);
+/// ```
+///
+/// **A dock is not a bar item**, so it cannot be put in a bar — a compile error:
+///
+/// ```compile_fail
+/// use heca::{Provider, bars};
+///
+/// fn put_in_a_bar(dock: impl Provider + 'static) {
+///     bars("bar.top").end(dock);
+/// }
+/// ```
 pub fn bars(name: &str) -> BarHandle {
     BarHandle {
         bar: name.parse().ok(),

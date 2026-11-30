@@ -113,6 +113,113 @@ fn an_active_status_dot_is_the_themes_accent_and_glows() {
     );
 }
 
+/// A dim dot is the muted colour at a fraction of its strength, without a glow — further back than
+/// an offline one, and it follows the theme's muted.
+#[test]
+fn a_dim_status_dot_is_fainter_than_an_offline_one_and_does_not_glow() {
+    let mut theme = Theme::default();
+    theme.colors.muted = heca_grid_ui::Color::rgb(0x80, 0x80, 0x90);
+    let probe = |dot: StatusDot| {
+        let mut dot = dot;
+        LayoutEngine::new().compute(&mut dot, Size::new(50.0, 50.0));
+        common::paint(&dot, &theme)
+            .iter()
+            .find_map(|c| match c {
+                DrawCommand::Rect(r) => Some((r.fill, r.glow.is_some())),
+                _ => None,
+            })
+            .unwrap()
+    };
+    let (dim, dim_glow) = probe(StatusDot::dim());
+    let (offline, _) = probe(StatusDot::offline());
+    assert_eq!(
+        (dim.r, dim.g, dim.b),
+        (offline.r, offline.g, offline.b),
+        "the same hue as muted"
+    );
+    assert!(
+        dim.a < offline.a,
+        "fainter: {} against {}",
+        dim.a,
+        offline.a
+    );
+    assert!(!dim_glow, "a dim dot does not glow");
+}
+
+/// **The frame of a dot strip stays in the middle and is as wide as the stretch in view; the dots
+/// move through it.** A window of half a dot at its left edge puts the frame's edge through the
+/// middle of that dot, and the dots inside the window are the muted ones, outside it the dim ones,
+/// the current one the accent.
+#[test]
+fn a_dot_strip_moves_its_dots_through_a_still_frame() {
+    use heca_grid_ui::{DotStrip, DotStripState};
+    let theme = Theme::default();
+    let probe = |lit: Vec<bool>, window: (f32, f32)| {
+        let strip = DotStrip::new();
+        strip.state_signal().set(DotStripState { lit, window });
+        let mut strip = strip;
+        LayoutEngine::new()
+            .base_font(15.0)
+            .compute(&mut strip, Size::new(400.0, 50.0));
+        let own = strip.base().bounds;
+        let scene = common::paint(&strip, &theme);
+        let dots: Vec<(f64, heca_grid_ui::Color)> = scene
+            .iter()
+            .filter_map(|c| match c {
+                DrawCommand::Rect(r) if r.border.is_none() => {
+                    Some((r.rect.loc.x + r.rect.size.w / 2.0, r.fill))
+                }
+                _ => None,
+            })
+            .collect();
+        let frame = scene.iter().find_map(|c| match c {
+            DrawCommand::Rect(r) => r.border.map(|border| (r.rect, border.color)),
+            _ => None,
+        });
+        let (frame, colour) = frame.expect("a frame");
+        (own, dots, frame, colour)
+    };
+
+    // Four dots; the window is the second dot and the first half of the third (1.0..2.5).
+    let (own, dots, frame, colour) = probe(vec![false, false, true, false], (1.0, 2.5));
+    // The distance between two dots' centres, whatever the theme's spacing makes it.
+    let pitch = dots[1].0 - dots[0].0;
+    assert_eq!(
+        colour, theme.colors.muted,
+        "a frame that can be found among the dots"
+    );
+    assert!(
+        (frame.size.w - 1.5 * pitch).abs() < 0.01,
+        "as wide as the stretch in view: {}",
+        frame.size.w
+    );
+    assert!(
+        (frame.loc.x + frame.size.w / 2.0 - (own.loc.x + own.size.w / 2.0)).abs() < 0.01,
+        "in the middle of the widget"
+    );
+    // The frame's right edge goes through the middle of the third dot.
+    assert!((frame.loc.x + frame.size.w - dots[2].0).abs() < 0.01);
+    assert_eq!(dots[2].1, theme.colors.accent, "the current one");
+    assert_eq!(dots[1].1, theme.colors.muted, "in the window");
+    assert!(
+        dots[3].1.a < theme.colors.muted.a && dots[0].1.a < theme.colors.muted.a,
+        "outside it, dimmer"
+    );
+
+    // Move the window along: the frame does not move, the dots do.
+    let (_, moved, frame_again, _) = probe(vec![false, false, true, false], (2.0, 3.5));
+    assert!(
+        (frame_again.loc.x - frame.loc.x).abs() < 0.01,
+        "the frame is still"
+    );
+    assert!(
+        moved[2].0 < dots[2].0,
+        "the dots went the other way: {} against {}",
+        moved[2].0,
+        dots[2].0
+    );
+}
+
 /// An outlined surface is a frame in the theme's border — colour, width and radius — with nothing
 /// behind it, and it follows the theme with no rebuild. A surface not asked for one paints nothing.
 #[test]
@@ -139,7 +246,11 @@ fn an_outlined_surface_is_a_frame_in_the_themes_border() {
     let border = border.expect("a border");
     assert_eq!(border.color, theme.colors.border);
     assert_eq!(border.width, theme.colors.border_width);
-    assert_eq!(radius, theme.colors.border_radius);
+    assert!(
+        radius > 0.0 && radius < theme.colors.border_radius,
+        "a frame, less round than the theme's own corners: {radius} against {}",
+        theme.colors.border_radius
+    );
 
     theme.colors.border = heca_grid_ui::Color::rgb(0xaa, 0x00, 0x55);
     assert_eq!(

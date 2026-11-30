@@ -8,27 +8,13 @@
 //! (`sync_chrome_state` pushes the session in; the widget follows).
 //!
 //! This is also what a plugin reads: `cx.state().status_segments()`,
-//! `cx.state().active_workspace_name()` and `cx.state().pane_dots()` are these signals. A value the
+//! `cx.state().active_workspace_name()` and `cx.state().column_dots()` are these signals. A value the
 //! bars can show but nothing can read is a value a plugin cannot reuse, so every field here has an
 //! accessor on [`StateView`](crate::host::StateView) and, where a change is worth hearing,
 //! an event beside it ([`WorkspaceNameChanged`](ChromeEvent::WorkspaceNameChanged)).
 
 use super::*;
-
-/// **One run of dots in the bar** — the panes of one column of the workspace this window shows, in
-/// the order they are stacked.
-///
-/// A run is the unit because a column is: the dots of the panes stacked in one column are drawn
-/// together, and a column that is wholly on screen is drawn inside a frame, so the bar shows at a
-/// glance what is in the viewport and what is scrolled away.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct PaneDotGroup {
-    /// Whether the column is **wholly on screen** — the box the scrolling view reports for it sits
-    /// inside the area the columns are laid out in. A framed run is one in view.
-    pub in_view: bool,
-    /// One entry per pane of the column, top to bottom: `true` for the pane this window has active.
-    pub dots: Vec<bool>,
-}
+use heca_grid_ui::DotStripState;
 
 /// The bars' state: what a bar item can follow without the tree being rebuilt.
 #[derive(Clone, Debug)]
@@ -47,8 +33,8 @@ pub struct BarState {
     window_title: Signal<String>,
     /// The title of the window this one follows, while it is following one.
     window_follow: Signal<Option<String>>,
-    /// The tiled panes of the workspace this window shows, one run per column, in layout order.
-    dots: Signal<Vec<PaneDotGroup>>,
+    /// The columns of the workspace this window shows as dots, and the stretch of them in view.
+    dots: Signal<DotStripState>,
 }
 
 impl BarState {
@@ -59,7 +45,7 @@ impl BarState {
             workspace_name: signal(None),
             window_title: signal(String::new()),
             window_follow: signal(None),
-            dots: signal(Vec::new()),
+            dots: signal(DotStripState::default()),
         }
     }
 
@@ -116,13 +102,13 @@ impl BarState {
         }
     }
 
-    /// The panes of the shown workspace, one run per column, as a value to follow.
-    pub fn dots(&self) -> Signal<Vec<PaneDotGroup>> {
+    /// The columns of the shown workspace as dots, and the stretch of them in view, as a value to follow.
+    pub fn dots(&self) -> Signal<DotStripState> {
         self.dots
     }
 
-    /// **Mirror the dots** — the tiled panes of the shown workspace, in the order they are arranged.
-    pub fn set_dots(&self, dots: Vec<PaneDotGroup>) {
+    /// **Mirror the dots** — the columns of the shown workspace, in the order they are arranged.
+    pub fn set_dots(&self, dots: DotStripState) {
         if self.dots.get_untracked() != dots {
             self.dots.set(dots);
         }

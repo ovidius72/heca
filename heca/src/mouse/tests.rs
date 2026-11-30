@@ -52,9 +52,15 @@ fn test_chrome_content_rect_left_sidebar() {
     )
     .content_rect();
     assert_eq!(r.loc.x, 200.0);
-    assert_eq!(r.loc.y, 32.0);
+    // Below the top bar, and as tall as what the two bars leave of the window.
+    assert_eq!(r.loc.y, f64::from(bars().effective_top_bar_height()));
     assert_eq!(r.size.w, 1080.0);
-    assert_eq!(r.size.h, 744.0);
+    assert_eq!(
+        r.size.h,
+        800.0
+            - f64::from(bars().effective_top_bar_height())
+            - f64::from(bars().effective_bottom_bar_height())
+    );
 }
 
 #[test]
@@ -69,9 +75,14 @@ fn test_chrome_content_rect_no_sidebars() {
     )
     .content_rect();
     assert_eq!(r.loc.x, 40.0);
-    assert_eq!(r.loc.y, 32.0);
+    assert_eq!(r.loc.y, f64::from(bars().effective_top_bar_height()));
     assert_eq!(r.size.w, 1240.0);
-    assert_eq!(r.size.h, 744.0);
+    assert_eq!(
+        r.size.h,
+        800.0
+            - f64::from(bars().effective_top_bar_height())
+            - f64::from(bars().effective_bottom_bar_height())
+    );
 }
 
 /// **The columns are pushed only with the pointer over them, near an edge**: hardest at the edge,

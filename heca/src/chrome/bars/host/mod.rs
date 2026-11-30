@@ -37,17 +37,17 @@ struct DeclaredItem {
 /// (the file) and from the code's placement: a script changes what is on screen **now** and never
 /// rewrites either.
 #[derive(Clone, Debug, PartialEq)]
-pub struct BarOverride {
+struct BarOverride {
     /// Hidden by `bar.remove`, `false` once `bar.add` / `bar.move` put it back.
-    pub hidden: bool,
+    hidden: bool,
     /// The bar it was moved to, when a change said so.
-    pub bar: Option<BarId>,
+    bar: Option<BarId>,
     /// The part it was moved to.
-    pub side: Option<BarSide>,
+    side: Option<BarSide>,
     /// A new `order`, from `bar.move`.
-    pub order: Option<Order>,
+    order: Option<Order>,
     /// A new `flex`, from `bar.add` / `bar.move`.
-    pub flex: Option<f32>,
+    flex: Option<f32>,
 }
 
 /// **A change the RPC asked the bars for** — applied through the one host path, so an RPC call and
@@ -72,16 +72,6 @@ pub enum BarEdit {
 pub(crate) struct BarSlot<'a> {
     pub(crate) item: &'a dyn BarItem,
     pub(crate) placement: BarPlacement,
-}
-
-/// One item of `bar`, as `bar.list` reports it.
-#[derive(Clone, Debug, PartialEq)]
-pub struct BarListEntry {
-    pub id: String,
-    pub bar: BarId,
-    pub side: BarSide,
-    pub order: Option<Order>,
-    pub flex: Option<f32>,
 }
 
 /// The two bars' items, and what the user and the RPC said about each.
@@ -185,7 +175,7 @@ impl BarHost {
             .declared
             .iter()
             .filter_map(|d| {
-                let over = self.over(&d.item.id());
+                let over = self.over(d.item.id());
                 let (at_bar, at_side) = self.where_it_goes(d, over)?;
                 (at_bar == bar && at_side == side).then(|| BarSlot {
                     item: d.item.as_ref(),
@@ -198,24 +188,6 @@ impl BarHost {
         slots
     }
 
-    /// **Every item of `bar`, as `bar.list` reports it** — part by part, left to right, each part in
-    /// the order it is shown.
-    pub fn list(&self, bar: BarId) -> Vec<BarListEntry> {
-        let mut out = Vec::new();
-        for side in BarSide::ALL {
-            for slot in self.items(bar, side) {
-                out.push(BarListEntry {
-                    id: slot.item.id().to_string(),
-                    bar,
-                    side,
-                    order: slot.placement.order,
-                    flex: slot.placement.flex,
-                });
-            }
-        }
-        out
-    }
-
     /// **Where every item sits, as one value** — each bar, each part, each item in shown order with
     /// its placement. The window rebuilds its chrome when this changes, so an item moved,
     /// reordered, added or taken out by any path (a call, an RPC, a reload) is on screen at the next
@@ -223,10 +195,15 @@ impl BarHost {
     pub fn arrangement(&self, into: &mut impl Hasher) {
         for bar in BarId::ALL {
             bar.hash(into);
-            for slot in BarSide::ALL.iter().flat_map(|side| self.items(bar, *side)) {
-                slot.item.id().hash(into);
-                slot.placement.order.hash(into);
-                slot.placement.flex.map(f32::to_bits).hash(into);
+            // The part is part of the answer: an item moved from one part to the next keeps the
+            // sequence of ids, and would not change the hash if only the sequence were read.
+            for side in BarSide::ALL {
+                side.hash(into);
+                for slot in self.items(bar, side) {
+                    slot.item.id().hash(into);
+                    slot.placement.order.hash(into);
+                    slot.placement.flex.map(f32::to_bits).hash(into);
+                }
             }
         }
     }
@@ -398,3 +375,6 @@ impl BarHost {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

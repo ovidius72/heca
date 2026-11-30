@@ -2269,7 +2269,8 @@ Surface::new().elevation(ViewElevation::Panel).child(Label::new("3/12"))
 // JSON: { "kind": "Surface", "props": { "elevation": "panel" }, "children": [ … ] }
 ```
 - **An outline — `.outlined(true)`**: a frame round the content with nothing behind it, in the
-  theme's own border colour, border width and corner radius, read when it is drawn — so a theme
+  theme's own border colour and border width and half its corner radius (a frame, not a pill), read
+  when it is drawn — so a theme
   reload repaints it with no rebuild. Where `.border(Color, width)` is a colour and a number chosen
   at the call site, this follows the theme. A `.background(..)` or `.glow(..)` set on the surface is
   still painted. A description writes `"outlined": true`.
@@ -4980,7 +4981,7 @@ zoom.
 Tiny glowing status dot in a semantic color (display-only).
 
 - **Construct**: `StatusDot::new(DotStatus)` or `StatusDot::{online,warning,error,offline}()`.
-- **`DotStatus`**: `Online` (success), `Warning`, `Error` (danger), `Offline` (muted, no glow), `Active` (the theme's accent, with its glow — "this is the current one", e.g. the pane that has the keyboard among a row of dots). `StatusDot::active()` is the shortcut; a description writes `"status": "active"`.
+- **`DotStatus`**: `Online` (success), `Warning`, `Error` (danger), `Offline` (muted, no glow), `Active` (the theme's accent, with its glow — "this is the current one", e.g. the column that has the keyboard among a row of dots), `Dim` (the muted colour at a fraction of its strength, no glow — further back than `Offline`, e.g. a column scrolled off screen). `StatusDot::active()` and `StatusDot::dim()` are the shortcuts; a description writes `"status": "active"` or `"dim"`.
 - **Builders**: `.status(Signal<DotStatus>)` — drive it from state the host already keeps.
 - **Change it**: `dot.set(DotStatus::Warning)` — the pip changes in place, nothing rebuilt.
 - **Signals**: `.status_signal()` — the same value `set` writes, for a host that binds rather than calls.
@@ -5008,6 +5009,32 @@ status.set(DotStatus::Online);
 right for text and for a card carrying a design width and wrong for a circle: squeezing one axis of
 a dot flattens it rather than making it smaller. So it declares `flex_shrink(0.0)` for itself, and a
 transparent wrapper around it inherits that refusal.
+
+### DotStrip
+
+A row of dots with a **still window** over it — a map of a long strip of things and of how much of
+it is in view. The window does not move; the dots move through it. One dot is one item, the current
+one in the theme's accent; the dots inside the window are muted and the ones outside it dimmer. The
+window is measured in dot units and **not** in whole dots: `1.5..3.0` is half of the second item and
+all of the third, so an item half in view has its dot half in the frame. The strip is shifted so the
+middle of the window is always the middle of the widget, which holds nine dots; the ends of a longer
+strip are cut a whole dot at a time.
+
+- **Construct**: `DotStrip::new()` — empty.
+- **State**: `DotStripState { lit: Vec<bool>, window: (f32, f32) }` — `lit` is one entry per item
+  (`true` for the current one), `window` the stretch in view as `(start, end)` in dot units.
+- **Follow it**: `.state(..)` takes a `DotStripState`, a `Signal` or `Memo` of one, or a function
+  reading signals; the dots move and the frame resizes when it changes, with nothing rebuilt.
+  `.state_signal()` is the widget's own signal, to write from the host.
+- **Host-only**: its state is a live host signal, which static data cannot drive, so it has no
+  described kind.
+- **Look**: the dots are the same [`StatusDot`](#statusdot) (`Active` / `Offline` / `Dim`) and the
+  frame the same outline as [`Surface::outlined`](#surface), so both read from the theme.
+
+```rust
+// The bottom bar's columns: one dot per column, the focused one lit, the viewport the frame.
+DotStrip::new().state(cx.state().column_dots())
+```
 
 ### Separator
 
@@ -8178,8 +8205,9 @@ label and a Terminal, then adds that dock to `sidebar.right`.
 | Choose a share | `provider.flex(parts)` | Overrides the share requested by the provider's body. |
 | Set space between docks | `regions(name).gap("md")` | Uses the shared spacing vocabulary. |
 
-Region names are `sidebar.left`, `sidebar.right`, `bar.top` and `bar.bottom`. An unknown name is
-reported and changes nothing. Calls are queued and applied as the window starts, then at every frame,
+Region names are `sidebar.left` and `sidebar.right`. **The bars are not dock regions**: they hold bar
+items (see [Bars and bar items](#bars-and-bar-items)), and `regions("bar.top")` is reported and does
+nothing. An unknown name is reported and changes nothing. Calls are queued and applied as the window starts, then at every frame,
 so a dock can be added or removed while the app runs.
 
 **Where a dock goes, in what order and how big is the user's word first.** The config's `[[docks]]`
@@ -8272,6 +8300,53 @@ actual plugin adding, prepending, removing, retaining and ordering startup docks
 as native code, including defined behavior for unknown regions/ids and calls after startup. Until
 that adapter is delivered, a native example or serialized tree alone is not proof of plugin runtime
 support. See [Writing a plugin](plugins.md#adding-a-dock-to-a-region) for the boundary and authoring model.
+
+---
+
+## Bars and bar items
+
+The top and bottom bars are **shared places that hold items**, reached by name like a region, with a
+different door because an item is not a dock: it has no header, grip, fold or resize, it is sized to
+its content, and a dock cannot be put in a bar (nor an item in a sidebar) — a compile error.
+
+```rust
+use heca::{BarItem, ChromeCtx, bars};
+
+struct Title;
+
+impl BarItem for Title {
+    fn id(&self) -> &str { "title" }                       // what config and RPC address
+    fn build(&self, cx: &ChromeCtx<'_>) -> WidgetModel {   // built with the context a dock gets
+        Label::new("").text(cx.state().window_title()).into()  // binds a signal, follows it in place
+    }
+}
+
+bars("bar.bottom").end(|| Title);                     // start | center | end
+bars("bar.bottom").start(Title.order(2).flex(1.0));   // where it sits and how wide: on the item
+bars("bar.bottom").remove("status");                  // by id, wherever it is
+bars("bar.bottom").retain(|id| id != "title");
+```
+
+| What | Where it is said |
+|---|---|
+| which items a bar holds, and the part of each | `bars(..).start / center / end`, queued and applied as the window starts and every frame |
+| where an item sits and how wide it is | `.order(..)` and `.flex(..)` on the item, or on the item as it is added (that wins) |
+| the user's say | `[[bar_items]]` ([configuration](configuration.md#what-the-bars-hold)) — beats the code's |
+| a change from a script | `bar.add`, `bar.move`, `bar.remove` — beats everything until a restart |
+
+The order is read at every step: RPC, then the user's `[[bar_items]]`, then what the placer said, then
+the item's own. No method takes an index: an item inserted by a plugin would shift everyone after it.
+
+**The shell.** A bar is a `Surface` holding a `Grid` of three tracks, `1fr auto 1fr`, with a `Flex` row
+in each (the parts `start`, `center`, `end`): the middle track is as wide as its items and the two
+outer ones share what is left, so the middle part is centred in the whole bar whatever the sides
+hold. The shell owns the part, the height, the fill and the air inside — one theme step above and
+below an item and two at its sides — so an item sets none of it, and a bar is never squeezed below its
+height. The bottom bar has a thin rule along its top edge.
+
+An item that shows a value binds the signal the chrome store keeps for it (`cx.state()`:
+`status_segments()`, `active_workspace_name()`, `window_title()`, `column_dots()`), so it changes in
+place with nothing rebuilt. The columns' dots are a [`DotStrip`](#dotstrip).
 
 ---
 

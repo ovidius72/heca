@@ -321,7 +321,9 @@ mod tests {
 
     /// The dotted ids are the ONLY built-ins with a dotted name — no snake_case alias was quietly
     /// added for them, and no existing snake_case built-in was quietly renamed to a dotted id.
-    /// (Renaming the existing ~115 is a migration nobody has decided on.)
+    /// (Renaming the existing ~115 is a migration nobody has decided on.) There are two families,
+    /// both placement of something in the window's chrome: containers (`chrome.container.*`) and
+    /// bar items (`bar.*`).
     #[test]
     fn only_the_chrome_placement_builtins_carry_dotted_names() {
         let catalog = crate::actions::ActionCatalog::with_builtins();
@@ -329,12 +331,15 @@ mod tests {
             .map(|d| d.name)
             .filter(|n| n.contains('.'))
             .collect();
-        // The rule itself, not a list to keep in step: every dotted built-in is a chrome container
-        // action, so the next one of that family needs nothing here.
+        // The rule itself, not a list to keep in step: every dotted built-in is in one of the two
+        // placement families, so the next one of either needs nothing here.
         assert!(dotted.contains(&"chrome.container.move_to_region"));
+        assert!(dotted.contains(&"bar.add"));
         assert!(
-            dotted.iter().all(|n| n.starts_with("chrome.container.")),
-            "a dotted built-in outside the chrome container family: {dotted:?}"
+            dotted
+                .iter()
+                .all(|n| n.starts_with("chrome.container.") || n.starts_with("bar.")),
+            "a dotted built-in outside the placement families: {dotted:?}"
         );
         // No snake_case alias for the same capability.
         assert!(catalog.find("move_container_to_region").is_none());

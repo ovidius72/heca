@@ -17,6 +17,10 @@ use crate::scene::Border;
 use crate::style::Direction;
 use crate::widgets::{PanelChrome, PanelElevation, paint_panel_chrome};
 
+/// How much of the theme's corner radius an outline keeps — this widget's own measure: a frame
+/// round a few small marks reads as a rectangle, where the chips' full radius would make it a pill.
+const OUTLINE_RADIUS_SHARE: f32 = 0.5;
+
 /// A decorated container.
 pub struct Surface {
     base: Base,
@@ -58,7 +62,8 @@ impl Surface {
     }
 
     /// **Draw it as an outline** — a frame round its content with nothing behind it: the theme's
-    /// border colour, border width and corner radius, read when it is drawn, so a theme reload
+    /// border colour and border width, and half its corner radius (a frame, not a pill), read when
+    /// it is drawn, so a theme reload
     /// repaints it with no rebuild. Where `.border(Color, width)` is a colour and a number chosen
     /// at the call site, this follows the theme.
     ///
@@ -115,15 +120,12 @@ impl Component for Surface {
                 paint_panel_chrome(cx, self.base.bounds, chrome);
             }
             None if self.outlined => {
-                let theme = &cx.theme().colors;
                 let visual = &self.base.style.visual;
-                let (color, width, radius) =
-                    (theme.border, theme.border_width, theme.border_radius);
-                cx.rect(
+                paint_outline(
+                    cx,
                     self.base.bounds,
+                    cx.theme().colors.border,
                     visual.fill_in(cx.theme()).unwrap_or(Color::TRANSPARENT),
-                    Some(Border { color, width }),
-                    radius,
                     visual.glow,
                 );
             }
@@ -133,6 +135,24 @@ impl Component for Surface {
             paint_child(child.as_ref(), cx);
         }
     }
+}
+
+/// **Paint an outline** — a frame in `color` (a surface's is the theme's border), the theme's border
+/// width and half its corner radius, round `rect`. The one painter for [`Surface::outlined`] and for any widget that draws its
+/// own frame ([`DotStrip`](super::DotStrip)), so a frame looks the same in both.
+pub(super) fn paint_outline(
+    cx: &mut PaintCx,
+    rect: heca_core::layout::Rectangle,
+    color: Color,
+    fill: Color,
+    glow: Option<crate::scene::Glow>,
+) {
+    let theme = &cx.theme().colors;
+    let (width, radius) = (
+        theme.border_width,
+        theme.border_radius * OUTLINE_RADIUS_SHARE,
+    );
+    cx.rect(rect, fill, Some(Border { color, width }), radius, glow);
 }
 
 impl LayoutExt for Surface {}

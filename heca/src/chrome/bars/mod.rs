@@ -6,7 +6,7 @@
 //! ```ignore
 //! bars("bar.top").start(|| SidebarToggle::left("sidebar_left"));
 //! bars("bar.top").center(|| WorkspaceName::new("workspace_name"));
-//! bars("bar.bottom").center(|| PaneDots::new("pane_dots"));
+//! bars("bar.bottom").center(|| ColumnDots::new("column_dots"));
 //! ```
 //!
 //! **An item is an interface, not a widget heca knows.** The bar asks each item for a name and for
@@ -36,11 +36,11 @@ mod host;
 mod item;
 
 pub use door::{BarHandle, IntoBarItems, PlaceBarItem, PlacedBarItem, bars};
-pub use host::{BarEdit, BarHost, BarListEntry, BarOverride};
+pub use host::{BarEdit, BarHost};
 pub use item::{BarId, BarItem, BarPlacement, BarSide};
 
 pub(crate) use builtin::register_defaults;
-pub(crate) use host::BarSlot;
+pub(crate) use door::build_item;
 
 use crate::chrome::WidgetModel;
 
