@@ -185,6 +185,13 @@ fn every_exported_component_has_a_plain_external_construction_and_composition_ex
         ))
         .child(widget!(StatusDot, StatusDot::new(DotStatus::Online)))
         .child(widget!(
+            DotStrip,
+            DotStrip::new().state(DotStripState {
+                lit: vec![true, false, false],
+                window: (0.5, 2.0),
+            })
+        ))
+        .child(widget!(
             Surface,
             Surface::new().child(Label::new("Surface"))
         ))

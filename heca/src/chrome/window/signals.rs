@@ -23,7 +23,7 @@ use crate::chrome::*;
 /// on structural change.
 ///
 /// Nothing is collected here today: the bars' values live in the chrome store
-/// ([`BarState`](crate::chrome::BarState)) and each item binds them itself.
+/// (`BarState`) and each item binds them itself.
 #[derive(Default)]
 pub(crate) struct ChromeSignals {}
 

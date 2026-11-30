@@ -101,7 +101,7 @@ impl Component for DotStrip {
         &mut self.base
     }
 
-    /// Room for [`CAPACITY`] dots and the air above and below them.
+    /// Room for `CAPACITY` dots and the air above and below them.
     fn intrinsic_size(&self) -> Option<Size> {
         let (dot, pitch, pad) = self.metrics();
         Some(Size::new(f64::from(CAPACITY) * pitch, dot + 2.0 * pad))

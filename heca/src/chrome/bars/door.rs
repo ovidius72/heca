@@ -255,7 +255,7 @@ impl PlaceBarItem for Box<dyn BarItem> {
 /// `.flex` / `.order` said about it, a recipe that makes an item (`|| Clock::new("clock")`), or a
 /// list of any of them.
 ///
-/// `M` only tells an item from a recipe ([`AsItem`] / [`AsRecipe`]); nobody writes it.
+/// `M` only tells an item from a recipe (`AsItem` / `AsRecipe`); nobody writes it.
 pub trait IntoBarItems<M> {
     /// The items, each with what its placer said.
     fn into_bar_items(self) -> Vec<PlacedBarItem>;
