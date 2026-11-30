@@ -20,6 +20,13 @@ pub(crate) use shell::{PaneCallbacks, PaneShell};
 
 use heca_core::layout::PaneId;
 
+pub(crate) fn pane_is_floating(state: &crate::app_state::AppState, pane: PaneId) -> bool {
+    state
+        .layout()
+        .active_workspace()
+        .is_some_and(|ws| ws.floating_panes.iter().any(|float| float.pane.id == pane))
+}
+
 /// **Every visible pane, reduced to plain data** — one reading of the session, so a column and the
 /// panes in it can never disagree about where anything is (AGENTS.md § 0b-bis rule 4: `mod.rs`
 /// gathers, everything below takes plain data).

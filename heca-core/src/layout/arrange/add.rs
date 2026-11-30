@@ -31,17 +31,31 @@ impl Session {
         match count {
             0 => self.add_column(ws, 0),
             _ => {
+                let column = col.min(count - 1);
+                let row = self.workspaces[ws].scrolling.columns[column].panes.len();
                 let pane = Pane::new(PaneId(self.next_id()), String::new());
-                let id = pane.id;
-                let effect = self.workspaces[ws].scrolling.insert_pane(
-                    col.min(count - 1),
-                    None,
-                    pane,
-                    working_height,
-                )?;
-                self.added(ws, id, SpaceEffect::Pane(effect))
+                self.insert_pane_in_column(ws, column, row, pane, working_height)
             }
         }
+    }
+
+    /// Insert an already created pane at a row in an existing column.
+    pub fn insert_pane_in_column(
+        &mut self,
+        ws: usize,
+        column: usize,
+        row: usize,
+        pane: Pane,
+        working_height: f64,
+    ) -> Option<Added> {
+        let id = pane.id;
+        let effect = self.workspaces.get_mut(ws)?.scrolling.insert_pane(
+            column,
+            Some(row),
+            pane,
+            working_height,
+        )?;
+        self.added(ws, id, SpaceEffect::Pane(effect))
     }
 
     /// Make a pane in a new column of workspace `ws`, at index `at` (the end, when past it).

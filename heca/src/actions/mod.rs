@@ -30,7 +30,7 @@ pub use catalog::{
     builtin_args, builtin_side,
 };
 pub use confirm::{ButtonRole, ConfirmSpec, Outcome, ResponseButton};
-pub(crate) use described::describe;
+pub(crate) use described::{describe, parse_widget_args};
 pub(crate) use registry::server::{ServerGate, ServerInvocation, ServerStep};
 pub use registry::{
     ActionHandle, ActionRegistry, ActionResult, DuplicateAction, register_dynamic,

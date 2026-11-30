@@ -1,10 +1,50 @@
 //! Validate before acquiring resources, retaining usable data with explicit diagnostics.
 
 use super::{RealizeError, RealizeErrorKind, WidgetRegistry};
+use crate::{FormBindings, IntentEmitter};
 use heca_grid_ui::Theme;
-use heca_view::ViewNode;
+use heca_view::{PropMap, ViewNode, WidgetId};
 
 impl WidgetRegistry {
+    /// Validate the session's stored factory inputs without creating a widget.
+    pub fn validate_factory(
+        &self,
+        factory: &WidgetId,
+        args: &PropMap,
+        theme: &Theme,
+    ) -> Result<(), RealizeError> {
+        self.prepare_factory(factory, args, theme).map(drop)
+    }
+
+    /// Realize a session-owned factory description using the normal widget bridge.
+    pub fn realize_factory(
+        &self,
+        factory: &WidgetId,
+        args: &PropMap,
+        theme: &Theme,
+        emit: &IntentEmitter,
+    ) -> Result<heca_grid_ui::WidgetModel, RealizeError> {
+        let node = self.prepare_factory(factory, args, theme)?;
+        self.realize_prepared(None, &node, theme, emit, &mut FormBindings::default())
+    }
+
+    /// Check a description with the same validators as realization, without building its widgets.
+    /// For managed creation, return invalid inputs to the caller instead of applying defaults.
+    fn prepare_factory(
+        &self,
+        factory: &WidgetId,
+        args: &PropMap,
+        theme: &Theme,
+    ) -> Result<ViewNode, RealizeError> {
+        let mut prepared = factory_node(factory, args);
+        let mut diagnostics = Vec::new();
+        self.prepare_node(&mut prepared, theme, &mut Vec::new(), &mut diagnostics)?;
+        match diagnostics.into_iter().next() {
+            Some(error) => Err(error),
+            None => Ok(prepared),
+        }
+    }
+
     pub(super) fn prepare(&self, node: &ViewNode, theme: &Theme) -> Result<ViewNode, RealizeError> {
         let mut prepared = node.clone();
         let mut diagnostics = Vec::new();
@@ -88,4 +128,12 @@ impl WidgetRegistry {
         }
         Ok(())
     }
+}
+
+// The caller has a factory selected at runtime, so there is no statically selected SDK builder.
+fn factory_node(factory: &WidgetId, args: &PropMap) -> ViewNode {
+    args.iter()
+        .fold(ViewNode::new(factory.clone()), |node, (name, value)| {
+            node.prop(name, value.clone())
+        })
 }

@@ -20,7 +20,7 @@ mod settle;
 
 pub(crate) use door::FocusDoor;
 pub(crate) use handed::handed_to;
-pub use identity::{focus_widget_by_id, keyboard_holder};
+pub use identity::{focus_component_by_id, focus_widget_by_id, keyboard_holder};
 pub use scope::{
     KeyboardArea, contains_keyboard, focus_scope, keyboard_area, page_scope, release_scope,
     replace_child,

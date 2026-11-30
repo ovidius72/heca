@@ -176,6 +176,8 @@ its background, so heca asks it first (`claude agents --json`) and tells you to 
 `claude attach <id>` instead. Every "was not resumed" notice names the pane, its session and the
 command the pane was running. See
 [Server and client](server-client-architecture.md#sessions-across-a-restart).
+Registered pane content uses the arguments it was opened with when `resume_programs` is enabled.
+When it is disabled, the same pane and layout are restored with the factory's normal defaults.
 Session dialog text is configurable under `[settings.session_text]`.
 
 **A new pane starts where you are.** A pane made from a pane — a split (`split_horizontal`,

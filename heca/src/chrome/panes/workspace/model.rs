@@ -10,8 +10,7 @@ use heca_core::layout::{PaneId, Rectangle};
 
 use crate::chrome::panes::column::ColumnShellModel;
 use crate::chrome::panes::pane::PaneShellModel;
-use crate::chrome::panes::pane_header::PaneHeaderInput;
-use crate::chrome::panes::terminal::TerminalRef;
+use heca_grid_ui::{Component, WidgetModel};
 
 /// What the columns and the floating panes are, this frame.
 pub(crate) struct WorkspaceModel {
@@ -50,12 +49,35 @@ pub(crate) enum PickMark {
     Column(heca_core::layout::ColumnId),
 }
 
-/// What one pane is handed besides its frame.
+/// What a managed pane mounts and how it refreshes an already mounted child.
 pub(crate) struct PaneEntry {
-    /// What runs in the pane: the same terminal every frame, so a rebuilt pane shows the process
-    /// that was already running. A reference, not a node: this is read every frame and a node is
-    /// made only for a pane that is new.
-    pub(crate) content: TerminalRef,
-    /// What its header shows, when the info bar is on.
-    pub(crate) header: Option<PaneHeaderInput>,
+    mount: Box<MountContent>,
+    refresh: Option<Box<RefreshContent>>,
+}
+
+type MountContent = dyn Fn(&super::WorkspaceSeams) -> WidgetModel;
+type RefreshContent = dyn Fn(&mut dyn Component);
+
+impl PaneEntry {
+    pub(crate) fn new(mount: impl Fn(&super::WorkspaceSeams) -> WidgetModel + 'static) -> Self {
+        Self {
+            mount: Box::new(mount),
+            refresh: None,
+        }
+    }
+
+    pub(crate) fn on_refresh(mut self, refresh: impl Fn(&mut dyn Component) + 'static) -> Self {
+        self.refresh = Some(Box::new(refresh));
+        self
+    }
+
+    pub(super) fn mount(&self, seams: &super::WorkspaceSeams) -> WidgetModel {
+        (self.mount)(seams)
+    }
+
+    pub(super) fn refresh(&self, pane: &mut dyn Component) {
+        if let Some(refresh) = &self.refresh {
+            refresh(pane);
+        }
+    }
 }

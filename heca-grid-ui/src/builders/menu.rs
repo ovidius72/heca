@@ -6,7 +6,7 @@ use crate::component::Component;
 /// **The menu a right-click opens on a widget** — a value, or a way to make one at the point.
 pub trait MenuExt: Component + Sized {
     /// **Give this widget a context menu.** Right-click it — or anything inside it — and the menu
-    /// opens at the cursor; trigger the host's `open_context_menu` while focus is here and it
+    /// opens at the cursor; trigger the host's `open_content_context_menu` while focus is here and it
     /// opens at the centre of the component declaring it.
     ///
     /// ```
@@ -35,6 +35,24 @@ pub trait MenuExt: Component + Sized {
     /// is triggered, so a composed row's subtree is built fresh for each opening.
     fn context_menu(mut self, menu: impl IntoContextMenu + 'static) -> Self {
         self.base_mut().context_menu = Some(Box::new(move |at| menu.build(at)));
+        self.base_mut().container_menu = false;
+        self
+    }
+
+    /// Declare a container menu opened by Shift-right-click or an explicit container menu action.
+    /// A plain right-click resolves content menus within the container.
+    fn container_context_menu(self, menu: impl IntoContextMenu + 'static) -> Self {
+        let mut node = self.context_menu(menu);
+        node.base_mut().container_menu = true;
+        node
+    }
+
+    /// Contribute primary actions to the enclosing container's menu.
+    fn container_actions(
+        mut self,
+        items: impl IntoIterator<Item = crate::widgets::MenuItem>,
+    ) -> Self {
+        self.base_mut().container_actions.extend(items);
         self
     }
 }

@@ -31,6 +31,18 @@ pub trait Style: Sized {
         self
     }
 
+    /// Declare the component's own context menu entries.
+    fn menu(mut self, items: impl IntoIterator<Item = crate::DropdownItem>) -> Self {
+        self.node_mut().menu = items.into_iter().collect();
+        self
+    }
+
+    /// Contribute primary actions to the nearest enclosing container menu.
+    fn container_actions(mut self, items: impl IntoIterator<Item = crate::DropdownItem>) -> Self {
+        self.node_mut().container_actions = items.into_iter().collect();
+        self
+    }
+
     /// Preferred width / height, shared with the native layout engine.
     fn aspect_ratio(self, ratio: f32) -> Self {
         self.prop("aspect_ratio", ratio)

@@ -14,7 +14,7 @@ mod gather;
 mod model;
 mod seat;
 
-pub(crate) use find::{offer_to_columns, pane_node, pane_node_mut};
+pub(crate) use find::{offer_to_columns, pane_node, pane_node_mut, workspace_node};
 pub(crate) use gather::gather;
 pub(crate) use model::{PaneEntry, PickMark, WorkspaceModel};
 pub(crate) use seat::{clear_workspace, seat_workspace};
@@ -29,9 +29,9 @@ use heca_grid_ui::style::Placement;
 use heca_grid_ui::widgets::{Flex, LandingSlot, Splitter};
 use heca_grid_ui::{Component, IdentityExt, Length, PresenceExt, reconcile};
 
+use crate::chrome::HeaderEnv;
 use crate::chrome::panes::column::{ColumnCallbacks, ColumnShell, ColumnShellModel};
 use crate::chrome::panes::pane::{PaneCallbacks, PaneShell, PaneShellModel};
-use crate::chrome::{HeaderEnv, PaneHeader};
 
 /// **The workspace's identity in the window root.** Found by this, never by position.
 pub(crate) const WORKSPACE_KEY: &str = "heca.workspace";
@@ -43,12 +43,15 @@ pub(crate) struct WorkspaceSeams {
     pub(crate) pane: PaneCallbacks,
     /// What a pane's header is built from, when the info bar is on.
     pub(crate) header_env: Option<Rc<HeaderEnv>>,
+    pub(crate) registered: Rc<RegisteredContent>,
     /// What dragging the edge right of a column means: that column takes this share of the working
     /// width more.
     pub(crate) resize_column: Rc<dyn Fn(usize, f64)>,
     /// What dragging the edge below a pane means: that pane takes this many px more height.
     pub(crate) resize_pane: Rc<dyn Fn(usize, usize, f64)>,
 }
+
+type RegisteredContent = dyn Fn(&crate::entry::widgets::ManagedWidget) -> heca_grid_ui::WidgetModel;
 
 /// A workspace that takes a [`WorkspaceModel`] as its props.
 pub(crate) fn workspace(seams: WorkspaceSeams) -> Flex {
@@ -324,12 +327,7 @@ fn content_of(
     model: &WorkspaceModel,
     pane: PaneId,
 ) -> Option<heca_grid_ui::WidgetModel> {
-    model.panes.get(&pane).map(|e| {
-        heca_grid_ui::WidgetModel::new(crate::chrome::panes::terminal::content::compose(
-            seams.header_env.clone().map(PaneHeader::new),
-            e.content.node(),
-        ))
-    })
+    model.panes.get(&pane).map(|entry| entry.mount(seams))
 }
 
 /// A column that is still here: reconcile its panes, then place it and them.
@@ -381,12 +379,8 @@ fn place_column(
 
 /// What is true of a pane now, handed to the pane: the facts its header shows.
 fn give_pane(model: &WorkspaceModel, pane: &PaneShellModel, child: &mut dyn Component) {
-    if let Some(input) = model
-        .panes
-        .get(&pane.pane_id)
-        .and_then(|e| e.header.as_ref())
-    {
-        crate::chrome::panes::terminal::content::give_facts(child, input);
+    if let Some(entry) = model.panes.get(&pane.pane_id) {
+        entry.refresh(child);
     }
 }
 

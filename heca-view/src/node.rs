@@ -202,6 +202,9 @@ pub struct ViewNode {
     /// with nothing declared opens nothing, and bubbling stops at the nearest declaration.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub menu: Vec<DropdownItem>,
+    /// Primary actions contributed to the nearest enclosing container menu.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub container_actions: Vec<DropdownItem>,
     /// This node's **own** named verbs (`name` → [`Intent`]) — the declarative spelling of
     /// `EventExt::on_action`, and how a described surface owns a verb of its own instead of
     /// borrowing one the app already compiled in.
@@ -273,6 +276,12 @@ impl ViewNode {
         self
     }
 
+    /// Supply primary actions for how this node is used in its enclosing container.
+    pub fn container_actions(mut self, items: impl IntoIterator<Item = DropdownItem>) -> Self {
+        self.container_actions = items.into_iter().collect();
+        self
+    }
+
     /// A new node of `kind` with no props/events/children. These are the minimal constructors;
     /// the typed builders are in [`build`](crate::build).
     pub fn new(kind: impl Into<WidgetId>) -> Self {
@@ -282,6 +291,7 @@ impl ViewNode {
             props: PropMap::new(),
             events: Events::new(),
             menu: Vec::new(),
+            container_actions: Vec::new(),
             actions: Events::new(),
             children: Vec::new(),
         }

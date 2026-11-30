@@ -114,6 +114,7 @@ pub struct ActionMeta {
     /// argument handed to it would be silently unknown, which is the defect this field exists to
     /// close (action-task-E). `check_args` compares a call against this list at both doors.
     pub args: Vec<ArgSpec>,
+    pub(crate) show_in_palette: bool,
     /// Declarative confirmation requirement (action-interaction plan §4). `Some` means the central
     /// gate raises a confirm/response prompt before the action runs; `None` runs it straight.
     ///
@@ -183,6 +184,7 @@ impl ActionMeta {
             // did not.
             policy: crate::app::interaction::ActionPolicy::AlwaysAllowed,
             args: Vec::new(),
+            show_in_palette: true,
             confirm: None,
         }
     }
@@ -212,6 +214,13 @@ impl ActionMeta {
     /// Where the palette files it. Defaults to [`ActionCategory::System`].
     pub fn category(mut self, category: ActionCategory) -> Self {
         self.category = category;
+        self
+    }
+
+    /// Whether to list this action in the command palette. Defaults to `true`.
+    /// The action stays registered and callable by name either way.
+    pub fn show_in_palette(mut self, visible: bool) -> Self {
+        self.show_in_palette = visible;
         self
     }
 
@@ -253,6 +262,7 @@ impl std::fmt::Debug for ActionMeta {
             .field("icon", &self.icon)
             .field("policy", &self.policy)
             .field("args", &self.args)
+            .field("show_in_palette", &self.show_in_palette)
             .field("confirm", &self.confirm.is_some())
             .finish()
     }
@@ -306,6 +316,7 @@ impl ActionCatalog {
                 icon: d.icon,
                 policy: builtin_policy(d.name, &args),
                 args,
+                show_in_palette: !super::builtins::HIDDEN_FROM_PALETTE.contains(&d.name),
                 confirm: None,
             });
         }
@@ -416,22 +427,21 @@ impl ActionCatalog {
         self.find(name).is_some_and(|m| m.confirm.is_some())
     }
 
-    /// Every action's metadata, in stable order — what a surface that **renders** actions walks
-    /// (the command palette). Distinct from [`describe_all`](Self::describe_all), which projects to
-    /// the serializable [`ActionInfo`] for the wire and drops the `Glyph`.
+    /// Every action's metadata, in stable order.
     pub(crate) fn all(&self) -> impl Iterator<Item = &ActionMeta> + '_ {
         self.order.iter().filter_map(|n| self.by_name.get(n))
+    }
+
+    /// Actions available for discovery in the command palette, in catalog order.
+    pub(crate) fn palette_actions(&self) -> impl Iterator<Item = &ActionMeta> + '_ {
+        self.all().filter(|meta| meta.show_in_palette)
     }
 
     /// Every action's metadata as a serializable [`ActionInfo`], in stable order — the RPC / command
     /// palette **introspection** surface (action-task-C). Built-in and plugin actions alike, so a
     /// tool can discover what a running heca (with its plugins) can do, by name.
     pub fn describe_all(&self) -> Vec<ActionInfo> {
-        self.order
-            .iter()
-            .filter_map(|n| self.by_name.get(n))
-            .map(ActionInfo::from_meta)
-            .collect()
+        self.all().map(ActionInfo::from_meta).collect()
     }
 
     /// One action's metadata as a serializable [`ActionInfo`], by name — `None` if unknown.

@@ -2460,6 +2460,89 @@ Pane::new().bordered().background(theme.surface).border(theme.accent, 2.0).paddi
     );
 ```
 
+#### Opening a managed pane
+
+An extension can compose a pane directly with the native builders.
+
+```rust
+use heca_grid_ui::{Parent, widgets::{Label, Pane}};
+
+let pane = Pane::new().child(Label::new("Readout"));
+```
+
+To open a pane owned by the session, send the catalog action `open_pane`. It takes the
+required `factory` id, an optional `args` property map (empty by default), and optional
+`float` (false by default). The factory uses the same inputs as the registered widget in a
+described tree. An extension registers any additional factory before Heca starts. Plugins and
+extensions send the same intent through their host context.
+
+```rust
+use heca_view::{Intent, PropMap, PropValue};
+
+let open_readout = Intent::new("open_pane")
+    .arg("factory", "label".into())
+    .arg("args", PropValue::Map(PropMap::from([("text".into(), "Readout".into())])));
+```
+
+RPC accepts a JSON object for the same property map.
+
+```sh
+heca rpc open_pane factory=label 'args={"text":"Readout"}' float=true
+```
+
+Specify `placement` to target a workspace or column by stable id. An `index` with a
+column inserts at a zero-based row. An `index` without a column inserts a new column at that
+position. The index may equal the number of items to append. `beside` takes a tiled pane id,
+with optional `side` equal to `left` or `right`. A floating pane accepts a workspace id.
+
+A managed pane declares a container menu. `prefix+>` opens it for the active pane, and
+`Shift+right-click` opens it for the pane under the pointer. The container menu includes the
+primary actions contributed by the content and Heca's pane actions. A plain right-click within
+the pane opens the content's own menu when available. On a passive label or empty space with no
+content menu, it opens nothing. `prefix+F10` requests the content
+menu at the keyboard focus. Components that host an engine can handle
+`WidgetIntent::OpenContextMenu` to anchor that engine's menu at its own selection or focus.
+
+Use `.container_actions(...)` to contribute to the outer menu and `.context_menu(...)`
+for the component's local menu. Those declarations are independent of the component's placement.
+
+```rust
+use heca_grid_ui::prelude::*;
+use heca_grid_ui::widgets::{Button, ContextMenu, Menu, MenuItem};
+
+let readout = Button::new("Readout")
+    .container_actions([MenuItem::new().label("Refresh").on_click(|| {})])
+    .context_menu(
+        ContextMenu::new("readout").child(
+            Menu::new("Readout", "Selection")
+                .child(MenuItem::new().label("Copy selection").on_click(|| {})),
+        ),
+    );
+```
+
+The declarative forms take entries with registered intents.
+
+```rust
+use heca_view::{DropdownItem, build::{Button, Style}};
+
+let readout = Button::new("Readout")
+    .container_actions([DropdownItem::new("readout.refresh", "Refresh")])
+    .menu([DropdownItem::new("readout.copy", "Copy selection")]);
+```
+
+Both lists are empty by default. Only shown components contribute, and a nested container's
+contributions belong to that container.
+
+For a request that needs a reply, prefer a registered extension service action. It accepts the
+catalog's declared arguments and can reply immediately or complete a ticket later. Service events
+and projections provide subscriptions and state updates. Use a stable content identity in action
+arguments when the caller needs to address a particular instance.
+
+The session saves the factory id and its arguments. Each attached window uses the registered
+factory to build its own widget tree. The factory's resource ownership still applies, including
+for named terminals shared with other surfaces. An unavailable factory on restore displays its
+error in the pane. Closing the pane removes its saved description.
+
 ### Terminal
 
 A running shell or command, drawn where you place it — a dock, an overlay, a plugin's panel. It fills
@@ -2562,8 +2645,8 @@ metadata and also works without an attached window. Numeric runtime IDs are sess
 qualified name continues to address the resource after its display label changes. Generic resource
 discovery and the read-only GUI Inspector are planned separately in P107/T552, not delivered here.
 
-A pane-owned terminal reuses the pane's existing rename and menu, including `prefix+>`; it does
-not gain a competing second name. The configured pane info bar is now part of terminal content.
+A pane-owned terminal uses the pane's rename action. The terminal's own menu carries Paste,
+addressed to the terminal that declared the menu. The configured pane info bar is now part of terminal content.
 The generic pane and column do not reserve header space or infer roles from child count: ordinary
 one-or-many children and nested `Grid`/`Flex` compositions use the same frame.
 
@@ -5836,7 +5919,7 @@ A program with one window needs none of it. heca's own windows do this for you.
 **The item the keyboard acts on — `.active_descendant(..)`**, the DOM's `aria-activedescendant`. A
 field that keeps the focus while the arrows move a selection through a list beside it hands it the
 list's selected row — `List::selected_item()`, the row named by its own identity, no `key` needed;
-the keyboard's menu action (heca's `prefix+>`) then opens **that row's** menu, not the field's and
+the content menu action (heca's `prefix+F10`) then opens **that row's** menu, not the field's and
 not whatever is behind the field. The command palette does it for its rows; a Select or a field
 with suggestions does it the same way.
 
@@ -7816,7 +7899,7 @@ right. Nothing declared means nothing opens; bubbling stops at the nearest decla
 |---|---|
 | `MenuItem` | one row: either sugar (a label and an icon) or **any widget subtree** |
 | `Menu` | a titled list of items. **Content only** — it knows nothing about triggers, anchors or keys |
-| `ContextMenu` | a named presenter: contains one `Menu` and shows it on right-click or the host's `open_context_menu` action |
+| `ContextMenu` | a named presenter: contains one `Menu` and shows it on right-click or the host's `open_content_context_menu` action |
 | `MenuBar` | *not built yet*: contains `Menu`s and shows them as a strip, on a click of a title or its own keybinding |
 
 There is no fourth type, and **the panel is not one** — a `ContextMenu` *is* the panel it shows: it
@@ -7910,7 +7993,7 @@ Button::new("More").on_click(move |ev| ctx.show(ev));
 ```
 
 The declaration exists **because the keyboard needs it**: with the menu only inside a closure,
-`prefix+>` has nothing to find. Both roads run the same code — the declaration is
+`prefix+F10` has nothing to find. Both roads run the same code — the declaration is
 implemented in terms of `ContextMenu::show`.
 
 #### Triggers, anchors, bubbling
@@ -7918,7 +8001,7 @@ implemented in terms of `ContextMenu::show`.
 | Trigger | Target | Anchor |
 |---|---|---|
 | `Event::RightClick` | the widget under the pointer | the pointer |
-| the host's `open_context_menu` action (`prefix+>`) | the focused widget | centre of the component declaring the menu, clamped to the viewport |
+| the host's `open_content_context_menu` action (`prefix+F10`) | the focused widget | centre of the component declaring the menu, clamped to the viewport |
 
 **The anchor is read out of the event**, never chosen by an author: `Event::position()` gives the
 cursor, `Event::target_bounds()` gives the widget the event was delivered to (the router stamps it
@@ -7971,6 +8054,10 @@ host turns those into `MenuItem`s whose behaviour is an `Intent` dispatched thro
 so a menu entry gets exactly the policy and destructive-confirm a keypress or an RPC call gets. An
 entry's **icon comes from the action** (`ActionCatalog::icon`), which is why the sidebar's "Close
 pane" and the command palette's `close` cannot drift apart.
+
+On a floating pane, the pane menu and header hide catalogued actions that the floating policy
+blocks. This also applies to contributed actions. Native rows can declare their action with
+`MenuItem::on_intent`. The component's own context menu is separate.
 
 #### Behaviour and nav
 

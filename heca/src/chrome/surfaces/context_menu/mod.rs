@@ -2,11 +2,8 @@
 //! merged dropdown via the [`ContextMenuRegistry`]. The host seeds the content pane; components and
 //! plugins attach through `Provider::context_menus`.
 //!
-//! Both the mouse right-click (explicit target from the hit-test) and the keyboard
-//! `OpenContextMenu` (implicit target via `resolve_active_context`) funnel through
-//! [`open_context_menu_for`]. The host — not the handler — decides which menu applies for a given
-//! context, so a plugin only declares *where* (`context_path`) and *what* (`build`); it never
-//! decides *when* to open.
+//! A declaration owns the menu's anchor and subject. Contributions extend the named menu at
+//! presentation time, and use the same intent dispatch as its original actions.
 //!
 //! Nothing is restored when a menu closes: a container's keyboard focus is not a mode, an overlay
 //! never takes it away, and it is still there afterwards.
@@ -32,8 +29,8 @@ mod tests;
 use heca_core::layout::PaneId;
 
 pub(crate) use entries::{item_running, menu_from_items};
-pub(crate) use open::{open_context_menu_for, resolve_active_context, target_from_subject};
-pub(crate) use present::{DropdownItem, DropdownSpec, open_dropdown, present_menu};
+pub(crate) use open::target_from_subject;
+pub(crate) use present::{DropdownItem, present_menu};
 pub use registry::MenuBuild;
 pub(crate) use registry::{ContextMenuRegistry, plugin_providers_for};
 

@@ -287,6 +287,13 @@ pub(crate) fn show_viewports<'a>(
             open_link_modifier: state.settings.interactive_move_modifier,
         });
         terminal.show_links(&snapshot.hyperlinks);
+        terminal.set_mouse_grabbed(
+            state
+                .client
+                .backends
+                .get_by_id(id)
+                .is_some_and(|backend| backend.is_mouse_grabbed()),
+        );
     }
     changed
 }

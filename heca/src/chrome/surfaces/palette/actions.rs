@@ -7,15 +7,15 @@ use super::*;
 ///
 /// `owners` maps an action name to the placement that would receive it; an action absent from the
 /// map is the app's own. The order is: the focused component's actions first, then everything else
-/// in the catalog's stable order. Nothing is hidden — an action whose component is mounted but not
-/// focused is listed exactly like the rest, because choosing it focuses that component first.
+/// in the catalog's stable order. An action remains listed when its component is unfocused,
+/// because choosing it focuses that component first.
 pub(crate) fn entries(
     catalog: &crate::actions::ActionCatalog,
     owners: &std::collections::HashMap<String, OwnerInfo>,
     shortcuts: &ActionShortcuts,
 ) -> Vec<PaletteEntry> {
     let mut rows: Vec<(bool, PaletteEntry)> = catalog
-        .all()
+        .palette_actions()
         .flat_map(|meta| {
             let offered = offers(meta);
             // An action the palette cannot run with a word alone is still listed: choosing it asks

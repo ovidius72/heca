@@ -363,7 +363,7 @@ pub struct Base {
     ///
     /// A universal slot like [`key`](Self::key) and [`draggable`](Self::draggable), so
     /// an `Icon`, a `Label` and a plugin's own widget carry one on the same terms as a `Row`. A
-    /// right-click, or the host's `open_context_menu` action, walks **outwards** to the nearest
+    /// right-click, or the host's `open_content_context_menu` action, walks **outwards** to the nearest
     /// widget that has one — see [`crate::menu`] for the whole model. Written with
     /// [`MenuExt::context_menu`](crate::builders::MenuExt::context_menu).
     ///
@@ -377,6 +377,8 @@ pub struct Base {
     /// shown by a menu bar instead. What makes it a *context* menu is being here — attached to a
     /// widget, opened by a right-click or the keyboard action.
     pub context_menu: Option<Box<dyn Fn(heca_core::layout::Point) -> crate::widgets::ContextMenu>>,
+    pub(crate) container_menu: bool,
+    pub container_actions: Vec<crate::widgets::MenuItem>,
     /// **The item the keyboard acts on while this widget holds focus** — the identity
     /// ([`focus_id`](Base::focus_id)) of a widget elsewhere in the tree, as the DOM's
     /// `aria-activedescendant`. A palette's query field keeps

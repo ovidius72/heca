@@ -262,6 +262,9 @@ pub(crate) fn intent_args_as_strings(
                 PropValue::Int(i) => i.to_string(),
                 PropValue::Float(f) => f.to_string(),
                 PropValue::Text(t) | PropValue::Color(t) | PropValue::Glyph(t) => t.clone(),
+                PropValue::Map(fields) => {
+                    serde_json::to_string(fields).expect("widget properties are serializable")
+                }
                 other => format!("{other:?}"),
             };
             (k.clone(), s)

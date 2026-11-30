@@ -17,13 +17,16 @@ pub(crate) fn combo_to_grid(
     // key a name meant. What is left here is the part that really is the app's — its normalised
     // chord, which carries the macOS physical-key fallback for `Ctrl+letter`.
     let key = heca_grid_ui::GridKey::from_name(&combo.key)?;
-    let mods = heca_grid_ui::Modifiers {
+    Some((key, combo_modifiers(combo)))
+}
+
+pub(crate) fn combo_modifiers(combo: &KeyCombo) -> heca_grid_ui::Modifiers {
+    heca_grid_ui::Modifiers {
         ctrl: combo.ctrl,
         alt: combo.alt,
         shift: combo.shift,
         meta: combo.super_,
-    };
-    Some((key, mods))
+    }
 }
 
 /// **The widget vocabulary of `[keys.widgets]`**, name → intent, in binding order: `edit_*`

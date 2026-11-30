@@ -71,6 +71,15 @@ pub(super) fn build_terminal(
         // use (`plugin.docker.restart`), and chrome placement is the first host capability a plugin
         // is meant to drive by name. Renaming the ~115 existing snake_case built-ins to a dotted
         // scheme is a MIGRATION nobody has decided on — do not start it here by adding aliases.
+        "open_pane" => Some(WmAction::OpenPane {
+            factory: get_string(args, "factory")?,
+            args: get_string(args, "args"),
+            placement: get_string(args, "placement"),
+            float: args
+                .get("float")
+                .and_then(|value| value.parse().ok())
+                .unwrap_or(false),
+        }),
         "spawn_command" => Some(WmAction::SpawnCommand {
             command: get_string(args, "command")?,
             kind: get_enum(args, "kind").unwrap_or(SpawnKind::Terminal),

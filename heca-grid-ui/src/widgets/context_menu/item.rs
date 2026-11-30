@@ -39,6 +39,7 @@ pub struct MenuItem {
     pub(super) danger: bool,
     pub(super) enabled: bool,
     pub(super) on_select: Rc<dyn Fn()>,
+    intent: Option<heca_view::Intent>,
 }
 
 /// The name this row had when only a host built menus, kept so existing callers still compile.
@@ -59,6 +60,7 @@ impl MenuItem {
             danger: false,
             enabled: true,
             on_select: Rc::new(|| {}),
+            intent: None,
         }
     }
 
@@ -104,6 +106,20 @@ impl MenuItem {
     #[heca_grid_ui_macros::host_only("a closure — behaviour crosses a description as an Intent")]
     pub fn on_click(mut self, f: impl Fn() + 'static) -> Self {
         self.on_select = Rc::new(f);
+        self.intent = None;
+        self
+    }
+
+    /// Dispatch a named action when chosen. The host can read the same intent before offering it.
+    #[heca_grid_ui_macros::host_only("behaviour crosses a description as an Intent")]
+    pub fn on_intent(
+        mut self,
+        intent: heca_view::Intent,
+        dispatch: impl Fn(&heca_view::Intent) + 'static,
+    ) -> Self {
+        let run = intent.clone();
+        self.on_select = Rc::new(move || dispatch(&run));
+        self.intent = Some(intent);
         self
     }
 
@@ -145,6 +161,11 @@ impl Default for MenuItem {
 }
 
 impl MenuItem {
+    /// The action this row dispatches, when its behaviour was declared as an intent.
+    pub fn intent(&self) -> Option<&heca_view::Intent> {
+        self.intent.as_ref()
+    }
+
     /// **Run what this row runs.** The row's own act, reachable without a pointer.
     ///
     /// The counterpart of [`label_text`](MenuItem::label_text): that reads a menu back, this drives

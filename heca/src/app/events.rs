@@ -257,7 +257,6 @@ pub(crate) fn handle_window_event(
             // acts on the window asks for one; a key that only goes to the terminal's program asks
             // for none, because the program's answer arrives as output with a frame of its own.
 
-            let is_ctrl = state.modifiers.control_key();
             let is_shift = state.modifiers.shift_key();
             let log_key = &event.logical_key;
             let key_text = log_key.to_text().unwrap_or("").to_string();
@@ -332,7 +331,6 @@ pub(crate) fn handle_window_event(
                     key_text: &key_text,
                     event_combo: &event_combo,
                     is_prefix,
-                    is_ctrl,
                     is_shift,
                     offered_to_tree,
                 },

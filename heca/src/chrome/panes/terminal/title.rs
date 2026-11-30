@@ -6,7 +6,11 @@ use heca_grid_ui::reactive::{SignalGet, SignalUpdate};
 use heca_grid_ui::widgets::{Caption, ContextMenu, Grid, Menu, MenuItem};
 use heca_grid_ui::{MenuExt, WidgetModel};
 
-use super::{Terminal, input::TerminalCommand, shared::Shared};
+use super::{
+    Terminal,
+    input::{TerminalCommand, TerminalInput},
+    shared::Shared,
+};
 
 pub(super) struct RenamePresentation {
     label: String,
@@ -92,8 +96,33 @@ pub(super) fn menu(shared: Rc<Shared>) -> impl Fn(heca_grid_ui::Point) -> Contex
         if let Some(icon) = presentation.icon {
             rename = rename.icon(icon);
         }
-        ContextMenu::new("terminal")
-            .child(Menu::new(shared.title.get_untracked(), &presentation.description).child(rename))
+        let paste = MenuItem::new()
+            .label("Paste")
+            .enabled(
+                shared.id.get().is_some()
+                    && crate::handlers::system_clipboard_text().is_ok_and(|text| !text.is_empty()),
+            )
+            .on_click({
+                let target = shared.clone();
+                move || {
+                    if let Some(seams) = target.intents.borrow().as_ref()
+                        && let Ok(text) = crate::handlers::system_clipboard_text()
+                        && !text.is_empty()
+                    {
+                        (seams.input)(TerminalInput::Paste(text));
+                    }
+                }
+            });
+        let managed = shared.declared.borrow().is_none();
+        let title = shared.title.get_untracked();
+        let menu = if managed {
+            Menu::new("Terminal", "Terminal actions").child(paste)
+        } else {
+            Menu::new(title, &presentation.description)
+                .child(paste)
+                .child(rename)
+        };
+        ContextMenu::new("terminal").child(menu)
     }
 }
 
@@ -348,15 +377,18 @@ mod tests {
             .label("terminal_rename")
             .unwrap()
             .to_owned();
-        assert_eq!(menu.menu().item_labels(), vec![Some(expected)]);
-        menu.menu().clone().into_items()[0].activate();
+        assert_eq!(
+            menu.menu().item_labels(),
+            vec![Some("Paste".into()), Some(expected)]
+        );
+        menu.menu().clone().into_items()[1].activate();
         assert_eq!(
             *sent.borrow(),
             vec![(TerminalId(88), TerminalCommand::Rename)]
         );
         assert!(
-            Terminal::unbound().base().context_menu.is_none(),
-            "pane-owned terminals retain the enclosing pane menu"
+            Terminal::unbound().base().context_menu.is_some(),
+            "pane-owned terminals declare their own edit menu"
         );
     }
 }

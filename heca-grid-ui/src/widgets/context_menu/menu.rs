@@ -105,4 +105,10 @@ impl Menu {
         self.items.extend(items);
         self
     }
+
+    /// Keep only the rows the host can offer for this opening.
+    pub fn retain(mut self, keep: impl FnMut(&MenuItem) -> bool) -> Self {
+        self.items.retain(keep);
+        self
+    }
 }

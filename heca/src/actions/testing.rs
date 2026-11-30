@@ -14,6 +14,7 @@ pub(super) fn dyn_meta(name: &str, policy: crate::app::interaction::ActionPolicy
         icon: Some(Glyph::Trash),
         policy,
         args: Vec::new(),
+        show_in_palette: true,
         confirm: None,
     }
 }

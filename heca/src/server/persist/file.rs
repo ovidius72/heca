@@ -37,6 +37,9 @@ pub(crate) struct SavedSession {
     pub status: SessionStatus,
     /// Workspaces, columns, panes, their shares and names — the content a window draws from.
     pub content: SessionContent,
+    /// Optional registered factories for panes whose content is realized by the window.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub widgets: crate::entry::widgets::ManagedWidgets,
     /// The last place a window said it was looking.
     #[serde(default)]
     pub focus: Option<Focus>,
@@ -195,6 +198,7 @@ impl SavedSession {
     /// This without the terminals of panes the content no longer has — nothing would show them.
     fn cleaned(mut self) -> Self {
         let panes: HashSet<_> = self.panes().collect();
+        self.widgets.retain(|id, _| panes.contains(id));
         self.terminals.retain(|terminal| match &terminal.owner {
             crate::app::backend_store::TerminalOwner::Pane(pane) => panes.contains(pane),
             crate::app::backend_store::TerminalOwner::Named(_) => true,

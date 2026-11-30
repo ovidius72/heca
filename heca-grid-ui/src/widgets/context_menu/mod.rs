@@ -4,7 +4,7 @@
 //! |---|---|
 //! | [`MenuItem`] | one row: either sugar (a label and an icon) or **any widget subtree** |
 //! | [`Menu`] | a titled list of items. **Content only** — it knows nothing about triggers, anchors or keys |
-//! | [`ContextMenu`] | a named presenter: contains one [`Menu`] and shows it on right-click or the host's `open_context_menu` action |
+//! | [`ContextMenu`] | a named presenter: contains one [`Menu`] and shows it on right-click or the host's `open_content_context_menu` action |
 //! | `MenuBar` | *not built yet*: contains `Menu`s and shows them as a strip, on a click of a title or its own keybinding |
 //!
 //! **There is no fourth type, and the panel is not one.** A `ContextMenu` *is* the panel it shows —
@@ -69,7 +69,7 @@
 //! ```
 //!
 //! The declaration exists **because the keyboard needs it**: with the menu only inside a closure,
-//! `prefix+>` has nothing to find. Both roads run the same code — the declaration is
+//! `prefix+F10` has nothing to find. Both roads run the same code — the declaration is
 //! implemented in terms of [`ContextMenu::show`].
 //!
 //! # Anchors, and why an author never picks one
@@ -77,7 +77,7 @@
 //! | Trigger | Target | Anchor |
 //! |---|---|---|
 //! | [`Event::RightClick`] | the widget under the pointer | the pointer |
-//! | the host's `open_context_menu` action (heca's `prefix+>`, or any key a host binds to it) | the focused widget | declaring component's centre |
+//! | the host's `open_content_context_menu` action (heca's `prefix+F10`, or any key a host binds to it) | the focused widget | declaring component's centre |
 //!
 //! The anchor is read **out of the event**: a pointer event carries a cursor, a keyboard event
 //! carries the target widget's bounds. No event in flight ⇒ no `show` ⇒ nothing to guess. Both

@@ -68,6 +68,7 @@ pub struct ServerState {
     pub(crate) feedback: feedback::Feedback,
     /// The terminal processes — the one owner of them (`BackendStore::ensure` is the one door in).
     pub backends: BackendStore,
+    pub(crate) widgets: crate::entry::widgets::ManagedWidgets,
     /// What the configuration says a terminal process starts with.
     terminal_settings: TerminalSettings,
     /// Which windows show each terminal and at what size, so the one process runs at the size the
@@ -162,18 +163,27 @@ impl ServerState {
         asker: Asker,
         action: &crate::input::WmAction,
     ) -> Vec<Change> {
+        let mut widgets = std::mem::take(&mut self.widgets);
         let mut cx = ServerCx {
             layout: ServerLayout::new(session),
             terminals: self.terminals(),
+            widgets: &mut widgets,
             asker,
         };
-        match handlers::handler_for(action.kind()) {
+        let changes = match handlers::handler_for(action.kind()) {
             Some(handler) => handler(&mut cx, action),
             None => {
                 debug_assert!(false, "{action:?} is not a server action");
                 Vec::new()
             }
+        };
+        for change in &changes {
+            if let Change::PaneRemoved { pane } = change {
+                widgets.remove(pane);
+            }
         }
+        self.widgets = widgets;
+        changes
     }
 
     /// The terminal processes and what starting one takes, for one request.
@@ -284,6 +294,7 @@ impl ServerState {
     ) -> Self {
         Self {
             feedback: Default::default(),
+            widgets: Default::default(),
             backends,
             terminal_settings,
             sizing: sizing::PaneSizing::default(),

@@ -134,10 +134,8 @@ impl<C: heca_grid_ui::builders::IntoChildren> PaneShell<'_, C> {
         // this about itself, and nothing outside knows any of them exist.
         // **What a click on a pane means, and nothing host-private in sight.**
         //
-        // Clicking focuses it: the action named, not a function handed in. Right-clicking focuses
-        // it too and ends the gesture there, so nothing behind also acts on it — the menu is a
-        // *declaration* below, opened and closed by the framework, because a pane has no business
-        // knowing what a menu is.
+        // Either click focuses the pane through the same action. The framework independently
+        // resolves the context menu from the declarations in the tree.
         //
         // This carried a struct of host callbacks until now, cloned twice at the call site. A
         // plugin could build none of that, so a plugin's widget could not act at all.
@@ -146,14 +144,13 @@ impl<C: heca_grid_ui::builders::IntoChildren> PaneShell<'_, C> {
         //
         // It does not claim the click: a declared menu opens only for a right-click nobody took
         // (guarded by `a_widget_that_claims_its_own_right_click_beats_the_declaration`), so
-        // claiming it here would silently switch this pane's own menu off.
+        // claiming it here would suppress menus declared by the pane's content.
         let mut pane = pane
             .on_click(move |ev| ev.dispatch(focus_pane(pane_id)))
             .on_right_click(move |ev| ev.dispatch(focus_pane(pane_id)))
-            // **It has a menu; it does not own one.** The framework opens it on a right-click at
-            // the pointer and takes it down when a press lands outside. Everything in it comes
-            // from whatever is registered for this name — heca's entries and any plugin's alike.
-            .context_menu(|_at| {
+            // Shift-right-click opens the pane menu. Its entries come from Heca and plugins
+            // that contribute to this menu path.
+            .container_context_menu(|_at| {
                 heca_grid_ui::widgets::ContextMenu::new("pane").child(
                     heca_grid_ui::widgets::Menu::new("Pane", "What you can do with this pane")
                         .name(crate::chrome::ContextPath::PANE),
