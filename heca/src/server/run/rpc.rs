@@ -146,11 +146,14 @@ impl ServerLoop {
             let command = super::super::sessions::from_action(&action, current.as_deref())
                 .map_err(RpcError::Failed)?;
             let reply = self.execute_session(command).map_err(RpcError::Failed)?;
-            if let SessionReply::List(sessions) = reply {
-                *output = Some(
-                    serde_json::to_string(&sessions)
-                        .map_err(|error| RpcError::Failed(error.to_string()))?,
-                );
+            // A listing answers with what it lists, as JSON: the sessions, or the servers.
+            let listed = match &reply {
+                SessionReply::List(sessions) => Some(serde_json::to_string(sessions)),
+                SessionReply::Servers(servers) => Some(serde_json::to_string(servers)),
+                SessionReply::Updated(_) | SessionReply::Deleted(_) => None,
+            };
+            if let Some(listed) = listed {
+                *output = Some(listed.map_err(|error| RpcError::Failed(error.to_string()))?);
             }
             return Ok(Vec::new());
         }

@@ -648,6 +648,11 @@ title_segments = ["location", "app_name", "git_branch", "git_status"]
 # configured keybinding.
 title_actions = ["split", "close"]
 
+# The frame: its width, and the width of the pane with the keyboard (unset: border_width).
+# Its colours are the theme's: `pane_border`, `pane_active_border`, `float_pane_border`.
+# border_width        = 1.0
+# active_border_width = 2.0
+
 # The name drawn over a pane while it is dragged: a share of the pane's shorter side, kept
 # between two sizes (px). And how wide the "new column" opening beside a column is (a share).
 # drag_label_size_factor = 0.25
@@ -719,8 +724,8 @@ and one for the current pane:
 pane_view          = "extended"                                       # the view it starts in
 pane_compact_view  = ["title", "cwd"]
 pane_normal_view   = ["title", "cwd", "git"]
-pane_extended_view = ["title", "cwd", "git", "agent", "agent_session"]
-pane_current_view  = ["title", "cwd", "git", "agent", "agent_session"] # unset: follows the view
+pane_extended_view = ["title", "cwd", "git", "agent", "agent_task", "agent_session"]
+pane_current_view  = ["title", "cwd", "git", "agent", "agent_task", "agent_session"] # unset: follows the view
 ```
 
 Each list names lines in the order they show: `title` is the status dot, the program's icon and the
@@ -834,8 +839,10 @@ See the [Claude hooks](https://code.claude.com/docs/en/hooks),
 [Codex hooks](https://learn.chatgpt.com/docs/hooks), [Pi extensions](https://pi.dev/docs/latest/extensions)
 and [OpenCode CLI plugins](https://dev.opencode.ai/v2/docs/cli/plugins) documentation.
 
-`[settings.agents.programs.<driver>]` sets `enabled`, `name`, `executables`, `enabled_events` and `reports` (native event
-name to status id). Built-in and added drivers use the same contract. Status ids are open: additional
+`[settings.agents.programs.<driver>]` sets `enabled`, `name`, `executables`, `enabled_events`, `reports` (native event
+name to status id) and `not_reporting` — what the agent's line says (its tooltip) from launch until the program first
+reports, so a program whose reporting is off says how to turn it on; Codex's says to approve heca's hooks when Codex
+asks, or later with `/hooks`. Built-in and added drivers use the same contract. Status ids are open: additional
 drivers and project settings can introduce their own.
 Added drivers keep their declared name and executables unless those fields are overridden.
 

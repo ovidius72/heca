@@ -133,7 +133,7 @@ fn invalid_explicit_settings_remain_errors() {
 fn session_resume_switches_default_on_and_are_independent() {
     let defaults = SettingsConfig::default();
     assert!(defaults.resume_programs && defaults.resume_harness);
-    assert_eq!(defaults.session_name_format, "heca #{number}");
+    assert_eq!(defaults.session_name_format, "#{number}");
     for programs in [false, true] {
         for harnesses in [false, true] {
             let config = config_from_layers(&format!(

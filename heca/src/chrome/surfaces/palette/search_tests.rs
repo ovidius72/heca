@@ -30,6 +30,7 @@ fn open(
     let panes = crate::chrome::SharedChromeState::new(280.0, 260.0).panes;
     let sources = modes::RowSources {
         sessions,
+        servers: &[],
         follow: &[],
         notifications,
         catalog: &catalog,

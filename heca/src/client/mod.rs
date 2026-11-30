@@ -55,6 +55,7 @@ fn format_window_title(
     ordinal: u64,
     base: &str,
     numbered: &str,
+    server: &str,
 ) -> String {
     let folder = session
         .folder
@@ -68,6 +69,7 @@ fn format_window_title(
         ordinal,
         base,
         numbered,
+        server,
     )
 }
 
@@ -116,6 +118,8 @@ pub struct ClientState {
     /// The `[settings.session_text]` title formats, kept so a session switch reformats the title.
     title_fmt: String,
     title_fmt_numbered: String,
+    /// What `{server}` says in this window's title: the server it is on.
+    title_server: String,
     /// Whether another window follows this one — while true, the window reports its view so the
     /// server can relay it to its followers.
     followed: bool,
@@ -124,6 +128,8 @@ pub struct ClientState {
     feedback: feedback::FeedbackView,
     pub(crate) session: crate::server::sessions::SessionInfo,
     pub(crate) sessions: Vec<crate::server::sessions::SessionInfo>,
+    /// Every heca server running for this user, as the server last listed them (`list_servers`).
+    pub(crate) servers: Vec<crate::server::socket::registry::Listed>,
     /// **The notification history the server just sent this window**, newest first — the answer to
     /// its last request, waiting for the palette that will list it. The palette takes it when it is
     /// built (`Option::take`), so it is shown once and never kept: the next time the notifications
@@ -181,6 +187,7 @@ impl ClientState {
             self.window_ordinal,
             &self.title_fmt,
             &self.title_fmt_numbered,
+            &self.title_server,
         );
         if title != self.title {
             self.title = title;
@@ -298,7 +305,14 @@ impl ClientState {
             .session_text
             .window_title_numbered
             .clone();
-        let title = format_window_title(&session, window_ordinal, &title_fmt, &title_fmt_numbered);
+        let title_server = crate::server::socket::registry::own_short_name();
+        let title = format_window_title(
+            &session,
+            window_ordinal,
+            &title_fmt,
+            &title_fmt_numbered,
+            &title_server,
+        );
         // Report this window's title so the server's session directory has it from the start.
         link.send(ClientMsg::ReportWindowTitle(title.clone()))?;
         let (outbox, requests) = outbox::channel(wake.clone());
@@ -309,11 +323,13 @@ impl ClientState {
                 title,
                 title_fmt,
                 title_fmt_numbered,
+                title_server,
                 followed: false,
                 following: None,
                 feedback: Default::default(),
                 session,
                 sessions: Vec::new(),
+                servers: Vec::new(),
                 notification_history: None,
                 left: None,
                 previous_session: None,
@@ -555,6 +571,19 @@ impl ClientState {
                         }
                     }
                     Ok(crate::server::sessions::SessionReply::Deleted(_)) => {}
+                    Ok(crate::server::sessions::SessionReply::Servers(servers)) => {
+                        if self
+                            .pending
+                            .get(&request_id)
+                            .is_some_and(|pending| matches!(pending.action, WmAction::ListServers))
+                        {
+                            update.intents.push(
+                                crate::chrome::Intent::new("command_palette")
+                                    .arg("mode", crate::chrome::PropValue::Text("server".into())),
+                            );
+                        }
+                        self.servers = servers;
+                    }
                     Err(error) => {
                         self.switching = false;
                         update.errors.push(error);

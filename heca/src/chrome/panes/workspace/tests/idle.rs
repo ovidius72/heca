@@ -30,6 +30,8 @@ struct Window {
     root: Flex,
     asked: Arc<AtomicUsize>,
     terminals: Vec<crate::chrome::panes::terminal::Terminal>,
+    /// The pane with the keyboard, as the frames follow it.
+    active: heca_grid_ui::reactive::Signal<Option<PaneId>>,
 }
 
 impl Window {
@@ -40,9 +42,11 @@ impl Window {
             count.fetch_add(1, Ordering::SeqCst);
         });
         let mut root = crate::chrome::new_window_root();
+        let seams = seams();
+        let active = seams.pane.active_pane;
         root.base_mut()
             .children
-            .push(heca_grid_ui::WidgetModel::new(workspace(seams())));
+            .push(heca_grid_ui::WidgetModel::new(workspace(seams)));
         // Terminals bound to their owner, as the host binds a pane's: they say what they ask for.
         let mut model = two_columns();
         let mut terminals = Vec::new();
@@ -58,6 +62,7 @@ impl Window {
                 root,
                 asked,
                 terminals,
+                active,
             },
             model,
         )
@@ -103,11 +108,10 @@ fn viewport() -> crate::chrome::panes::terminal::Viewport {
 }
 
 /// The model with `pane` focused: its column's focus follows, and it is the active one.
-fn focused_on(mut model: WorkspaceModel, pane: u64) -> WorkspaceModel {
+fn focused_on(window: &Window, mut model: WorkspaceModel, pane: u64) -> WorkspaceModel {
+    use heca_grid_ui::reactive::SignalUpdate as _;
+    window.active.set(Some(PaneId(pane)));
     for column in &mut model.columns {
-        for p in &mut column.panes {
-            p.active = p.pane_id == PaneId(pane);
-        }
         if column.panes.iter().any(|p| p.pane_id == PaneId(pane)) {
             column.focus_pane = Some(PaneId(pane));
         }
@@ -118,7 +122,7 @@ fn focused_on(mut model: WorkspaceModel, pane: u64) -> WorkspaceModel {
 #[test]
 fn moving_focus_between_panes_does_not_keep_asking_for_frames() {
     let (mut window, model) = Window::new();
-    let mut model = focused_on(model, 10);
+    let mut model = focused_on(&window, model, 10);
     for _ in 0..5 {
         window.frame(&model);
     }
@@ -134,7 +138,7 @@ fn moving_focus_between_panes_does_not_keep_asking_for_frames() {
         _ => 2,
     };
     for pane in [11, 20, 10, 20] {
-        model = focused_on(model, pane);
+        model = focused_on(&window, model, pane);
         window.terminals[terminal_of(pane)].take_keyboard(&mut window.root);
         for _ in 0..4 {
             window.frame(&model);

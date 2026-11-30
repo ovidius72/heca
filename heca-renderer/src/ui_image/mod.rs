@@ -46,15 +46,22 @@ impl UiImages {
             generation: 0,
         }
     }
-    /// Returns true when an asynchronous raster became ready and needs a full scene repaint.
-    pub fn begin_frame(&mut self) -> bool {
+    /// **Whether a picture became ready since it was last drawn** — rasterised in the background
+    /// after a frame that had to skip it. The scene does not change when that happens (same
+    /// picture, same place), so a frame that repaints only what changed would leave it blank: the
+    /// host asks this before it chooses what to repaint, and repaints the window when it is true.
+    pub fn ready_since_last_frame(&self) -> bool {
+        self.cache
+            .values()
+            .any(|entry| entry.view.is_none() && matches!(entry.raster.result(), Some(Ok(_))))
+    }
+
+    /// Start a frame: forget the textures the last scene no longer drew.
+    pub fn begin_frame(&mut self) {
         self.mask.begin_frame();
         self.cache
             .retain(|_, entry| entry.generation == self.generation);
         self.generation = self.generation.wrapping_add(1);
-        self.cache
-            .values()
-            .any(|entry| entry.view.is_none() && matches!(entry.raster.result(), Some(Ok(_))))
     }
     pub fn draw(&mut self, frame: ImageFrame<'_>, at: &ImageAt) {
         let Some((picture, _, _)) = placement(at, frame.scale, None) else {

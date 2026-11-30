@@ -20,12 +20,16 @@ pub(crate) struct PaneShellModel {
     pub(crate) y: f32,
     pub(crate) w: f32,
     pub(crate) h: f32,
-    /// This pane holds the keyboard.
-    pub(crate) active: bool,
     /// Frame style from `[appearance.pane] border_style`.
     pub(crate) frame: heca_config::appearance::BorderStyle,
+    /// The frame of the pane without the keyboard: the theme's `pane_border`, or
+    /// `float_pane_border` for a float.
     pub(crate) border_color: heca_grid_ui::Color,
+    /// The frame of the pane with the keyboard: the theme's `pane_active_border`.
+    pub(crate) active_border_color: heca_grid_ui::Color,
     pub(crate) border_width: f32,
+    /// `[appearance.pane] active_border_width`, else `border_width`.
+    pub(crate) active_border_width: f32,
     pub(crate) border_radius: f32,
     /// Inner padding reserved for the content that draws inside the frame.
     pub(crate) content_inset: f32,
@@ -56,19 +60,19 @@ impl PaneShellModel {
     /// would throw away the widget signals mid-gesture. Same split
     /// [`pane_header_key`](crate::chrome::panes::pane_header::pane_header_key) makes.
     pub(crate) fn key(&self) -> String {
-        // **What focus changes is NOT in here**, and that is deliberate: `active`, the border
-        // colour it drives and the accent are written onto the retained tree every frame by
-        // `shell::focus_state_to`, exactly as the rect and the header's words are.
-        //
-        // They used to be part of this key, so focusing a pane threw its tree away and built a new
-        // one — which lost any gesture in flight. A right-click is made from a press and a release
-        // on the *same* widget, and the press had been recorded on the tree that focusing
-        // discarded, so the first right-click on an unfocused pane focused it and opened nothing.
+        // **What focus changes is NOT in here**, and that is deliberate: the pane follows which pane
+        // is active by itself (`Pane::active`), so focusing one never rebuilds it — a rebuild lost
+        // any gesture in flight, such as the press half of a right-click.
         format!(
-            "{}|{:?}|{}|{}|{}|{:?}",
+            "{}|{:?}|{:?}|{:?}|{:?}|{}|{}|{}|{}|{:?}",
             self.pane_id.0,
             self.frame,
+            // Colours change with the theme only — a theme switch rebuilds the frames.
+            self.border_color,
+            self.active_border_color,
+            self.active_glow,
             self.border_width,
+            self.active_border_width,
             self.border_radius,
             self.content_inset,
             self.float,

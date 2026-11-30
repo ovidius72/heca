@@ -32,6 +32,8 @@ pub(crate) struct Repaint {
     last_scene: Option<Scene>,
     /// Why the last frame repainted the whole window, for `HECA_FRAME_REASONS`.
     why_whole: &'static str,
+    /// The whole window is repainted for a picture that became ready.
+    why_picture: bool,
 }
 
 impl Default for Repaint {
@@ -41,6 +43,7 @@ impl Default for Repaint {
             terminals: HashSet::new(),
             last_scene: None,
             why_whole: "",
+            why_picture: false,
         }
     }
 }
@@ -49,6 +52,13 @@ impl Repaint {
     /// Repaint the whole window next frame.
     pub(crate) fn whole(&mut self) {
         self.whole = true;
+    }
+
+    /// **A picture became ready after a frame that had to skip it** — the scene is the same, so
+    /// only a whole repaint draws it.
+    pub(crate) fn picture_ready(&mut self) {
+        self.whole = true;
+        self.why_picture = true;
     }
 
     /// Terminal `id`'s text changed: repaint it where it is drawn.
@@ -60,9 +70,12 @@ impl Repaint {
     /// gathering for the next one.
     pub(crate) fn take(&mut self, scene: &Scene) -> Option<Rectangle> {
         let marked = std::mem::take(&mut self.whole);
+        let picture = std::mem::take(&mut self.why_picture);
         let terminals = std::mem::take(&mut self.terminals);
         self.why_whole = if self.last_scene.is_none() {
             "no last scene"
+        } else if picture {
+            "a picture became ready"
         } else if marked {
             "marked"
         } else if full_repaint_forced() {
@@ -133,6 +146,27 @@ mod tests {
         repaint.remember(scene.clone());
         repaint.whole();
         assert_eq!(repaint.take(&scene), None, "marked");
+    }
+
+    /// **A picture that became ready repaints the window**, though the scene did not change: the
+    /// frame before had to skip it, and a frame that repaints only what changed would leave it
+    /// blank until something else repainted everything — the harness icons in the sidebar stayed
+    /// away while Shift was held, and came back only when it was released.
+    #[test]
+    fn a_picture_that_became_ready_repaints_the_window_though_the_scene_is_the_same() {
+        let mut repaint = Repaint::default();
+        let scene = surface(1, 0.0);
+        repaint.remember(scene.clone());
+        let _ = repaint.take(&scene);
+        repaint.remember(scene.clone());
+        assert!(
+            repaint.take(&scene).is_some(),
+            "nothing changed: a part, not the whole"
+        );
+        repaint.remember(scene.clone());
+        repaint.picture_ready();
+        assert_eq!(repaint.take(&scene), None, "the whole window");
+        assert_eq!(repaint.why_whole(), "a picture became ready");
     }
 
     /// **A terminal that printed is repainted where it is drawn, and nothing else is.**

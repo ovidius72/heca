@@ -15,6 +15,9 @@ pub enum ResumeRefusal {
     UnknownDriver(String),
     /// The driver has no way to continue a conversation, or cannot use this identity.
     Unsupported(String),
+    /// The conversation is open somewhere else already — the driver says where and how to reach
+    /// it. Continuing it here as well would be refused by the program, or make two copies.
+    OpenElsewhere(String),
 }
 
 impl fmt::Display for ResumeRefusal {
@@ -23,6 +26,7 @@ impl fmt::Display for ResumeRefusal {
             Self::NoSessionId => f.write_str("it never reported its own session identity"),
             Self::UnknownDriver(id) => write!(f, "its driver '{id}' is not registered"),
             Self::Unsupported(id) => write!(f, "its driver '{id}' cannot continue a conversation"),
+            Self::OpenElsewhere(where_) => f.write_str(where_),
         }
     }
 }
@@ -46,6 +50,9 @@ impl AgentDrivers {
         let driver = self
             .driver(driver)
             .ok_or_else(|| ResumeRefusal::UnknownDriver(driver.to_owned()))?;
+        if let Some(where_) = driver.open_elsewhere(original, session_id) {
+            return Err(ResumeRefusal::OpenElsewhere(where_));
+        }
         driver
             .resume(original, session_id)
             .ok_or_else(|| ResumeRefusal::Unsupported(driver.id().to_owned()))
@@ -86,6 +93,27 @@ mod tests {
                 .extend(["--resume".into(), session_id.into()]);
             Some(launch)
         }
+        /// The conversation `busy` is open somewhere else already.
+        fn open_elsewhere(&self, _original: &ProcessLaunch, session_id: &str) -> Option<String> {
+            (session_id == "busy").then(|| "it runs in the background".to_owned())
+        }
+    }
+
+    /// **A conversation open somewhere else is not continued here** — the driver says where, and
+    /// that is what the user is told; the program is never launched to refuse it in the pane.
+    #[test]
+    fn a_conversation_open_elsewhere_is_refused_with_where_it_is() {
+        assert_eq!(
+            drivers().resume("resuming", Some("busy"), &original()),
+            Err(ResumeRefusal::OpenElsewhere(
+                "it runs in the background".into()
+            ))
+        );
+        assert!(
+            drivers()
+                .resume("resuming", Some("idle"), &original())
+                .is_ok()
+        );
     }
 
     fn original() -> ProcessLaunch {

@@ -25,6 +25,7 @@ mod catalog;
 mod confirmation;
 mod integrations;
 mod queries;
+mod servers;
 mod sessions;
 #[cfg(test)]
 mod tests;

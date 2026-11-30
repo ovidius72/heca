@@ -34,6 +34,9 @@ pub(crate) fn builtin_row_lines() -> Vec<PaneLineDef> {
         own("agent", |cx| {
             heca_grid_ui::WidgetModel::new(super::agent_line::build(cx))
         }),
+        own("agent_task", |cx| {
+            heca_grid_ui::WidgetModel::new(super::agent_line::task_line(cx))
+        }),
         own("agent_session", |cx| {
             heca_grid_ui::WidgetModel::new(super::agent_line::session_line(cx))
         }),

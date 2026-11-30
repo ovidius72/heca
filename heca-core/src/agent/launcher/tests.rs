@@ -139,6 +139,11 @@ fn a_started_agent_is_reported_before_its_own_first_report() {
     );
     assert!(first.launch.is_some(), "it carries what was launched");
     assert_eq!(
+        first.detail.as_deref(),
+        Some("Demo has not reported yet."),
+        "until the agent reports, its line says how to turn reporting on"
+    );
+    assert_eq!(
         first.session_id, None,
         "a fresh start is in no conversation yet"
     );

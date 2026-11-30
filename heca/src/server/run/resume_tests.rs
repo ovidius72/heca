@@ -165,8 +165,18 @@ fn a_harness_that_cannot_be_resumed_gets_a_shell_and_a_report_never_a_new_conver
         let [(title, Some(body))] = shown.as_slice() else {
             panic!("{case}: reported {shown:?}")
         };
-        assert_eq!(*title, format!("{name} was not resumed"), "{case}");
+        assert!(
+            title.starts_with(&format!("{name} in pane "))
+                && title.ends_with(" (Work) was not resumed"),
+            "{case}: the notice names the pane and the session: {title}"
+        );
         assert!(body.contains(reason), "{case}: {body}");
+        let program = harness(&agent).executable;
+        let program = program.file_name().unwrap().to_string_lossy();
+        assert!(
+            body.contains(&format!("It was started as `{program}")),
+            "{case}: the notice says what the pane was running: {body}"
+        );
         assert!(
             body.contains("new conversation was not started"),
             "{case}: {body}"
@@ -198,7 +208,7 @@ fn a_missing_folder_gives_a_shell_at_home_and_a_notification() {
     std::fs::remove_dir_all(&folder).unwrap();
     forget_started();
     let mut server = boot(root.path(), "");
-    let home = dirs::home_dir();
+    let above = folder.parent().map(std::path::Path::to_path_buf);
     let specs = started();
     assert_eq!(specs.len(), 2);
     for spec in &specs {
@@ -207,14 +217,18 @@ fn a_missing_folder_gives_a_shell_at_home_and_a_notification() {
             Program::Shell,
             "a program is not run in the wrong folder"
         );
-        assert_eq!(spec.cwd, home, "the shell starts at home");
+        assert_eq!(
+            spec.cwd, above,
+            "the shell starts in the nearest folder that is still there"
+        );
     }
     assert_eq!(status(&server, "Project"), SessionStatus::Active);
     let shown = notices(&mut server, "Project");
     assert!(
         shown
             .iter()
-            .any(|(title, _)| title.contains("doesn't exist, starting in your home folder")),
+            .any(|(title, _)| title.contains("doesn't exist, starting in")
+                && !title.contains("your home folder")),
         "{shown:?}"
     );
     assert!(
@@ -379,7 +393,12 @@ fn a_harness_recorded_without_reporting_gets_a_shell_and_a_report_not_a_new_conv
             let [(title, Some(body))] = shown.as_slice() else {
                 panic!("{case}: reported {shown:?}")
             };
-            assert_eq!(title, "Claude Code was not resumed", "{case}");
+            assert!(
+                title.starts_with("Claude Code in pane ")
+                    && title.ends_with(" (A) was not resumed"),
+                "{case}: {title}"
+            );
+            assert!(body.contains("It was started as `"), "{case}: {body}");
             assert!(
                 body.contains("new conversation was not started")
                     && body.contains("Agent reporting"),
@@ -472,4 +491,42 @@ fn a_harness_that_never_had_a_conversation_starts_again_as_it_was() {
         "started again as launched: {launches:?}"
     );
     assert!(notices(&mut server, "Work").is_empty(), "nothing to report");
+}
+
+/// **One conversation, one pane.** Two panes saved with the same conversation — the same harness
+/// opened twice, as the T096 session was — come back as one: the first pane continues it, the
+/// second gets the user's shell and the notice says it is open in another pane. Two panes on one
+/// conversation write over each other's history.
+#[test]
+fn a_conversation_saved_in_two_panes_is_resumed_in_one() {
+    declare_drivers();
+    set_harness(Some("native-1"), "demo.resuming");
+    let root = tempfile::tempdir().unwrap();
+    let folders = tempfile::tempdir().unwrap();
+    let (one, two) = (
+        made(folders.path().join("one")),
+        made(folders.path().join("two")),
+    );
+    let mut server = boot(root.path(), DRIVERS_ON);
+    make(&mut server, folders.path(), "Work");
+    session(&mut server, "Work").arrange(|session, state| {
+        let first = session.add_column(0, 1).unwrap().pane;
+        let second = session.add_column(0, 2).unwrap().pane;
+        start_terminal(state, first, Program::Recorded(harness(&one)), &one);
+        start_terminal(state, second, Program::Recorded(harness(&two)), &two);
+    });
+    forget_started();
+    let mut server = restart(server, root.path(), DRIVERS_ON);
+    let resumed = [started_in(&one), started_in(&two)]
+        .iter()
+        .filter(|started| matches!(started.as_slice(), [Program::Recorded(_)]))
+        .count();
+    assert_eq!(resumed, 1, "{:?} {:?}", started_in(&one), started_in(&two));
+    let shown = notices(&mut server, "Work");
+    assert!(
+        shown.iter().any(|(_, body)| body
+            .as_deref()
+            .is_some_and(|body| body.contains("open in another heca pane already"))),
+        "{shown:?}"
+    );
 }
