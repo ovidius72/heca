@@ -49,7 +49,7 @@
 //! | Trigger | Target | Anchor |
 //! |---|---|---|
 //! | [`Event::RightClick`](crate::event::Event::RightClick) | the widget under the pointer | the pointer |
-//! | the host's `open_context_menu` action (heca's `prefix+>`, or any key a host binds to it) | the focused widget | the widget's bounds |
+//! | the host's `open_content_context_menu` action (heca's `prefix+F10`, or any key a host binds to it) | the focused widget | the widget's bounds |
 //!
 //! Both **bubble to the nearest ancestor that declares a menu**: you right-click the `Label` inside
 //! a row, not the row; focus sits on a cell, and the menu belongs to the row. Bubbling stops at the
@@ -65,7 +65,7 @@
 //! it. No `AppState`, no host type, in any closure a widget holds.
 
 use crate::component::Component;
-use crate::widgets::{ContextMenu, MenuAnchor};
+use crate::widgets::{ContextMenu, Menu, MenuAnchor};
 use heca_core::layout::{Point, Rectangle};
 use std::cell::RefCell;
 
@@ -136,6 +136,9 @@ pub fn has_menu_sink() -> bool {
 /// reaches the end of its walk unclaimed — so a widget that answers its own right-click still wins,
 /// and a declared menu is simply what happens when nothing does.
 pub(crate) fn open_declared_at(root: &dyn Component, path: &[usize], at: Point) -> bool {
+    if let Some(owner) = menu_owner(root, path).filter(|owner| owner.base().container_menu) {
+        return open_container_menu(owner, MenuAnchor::At(at));
+    }
     match menu_on(root, path, at) {
         Some((menu, subject, _bounds)) => {
             present(menu, MenuAnchor::At(at), subject);
@@ -147,14 +150,14 @@ pub(crate) fn open_declared_at(root: &dyn Component, path: &[usize], at: Point) 
 
 /// **The keyboard trigger** — open the menu declared nearest to wherever the keyboard is, anchored
 /// on the component that declares it. Returns whether anything declared one. Called by the host's
-/// `open_context_menu` action; nothing there ⇒ `false`, and the host does whatever it does with an
+/// `open_content_context_menu` action; nothing there ⇒ `false`, and the host does whatever it does with an
 /// action that found no target.
 ///
 /// **"Where the keyboard is" has two spellings and this is the one place that knows both.**
 /// [`Base::focused`](crate::Base::focused) is real keyboard focus — a text field has it, a list row
 /// does not — while a container tracks *its* cursor as the `key` of the row it sits on, the
 /// same declaration [`key_at`](crate::nav::key_at) reads for the mouse. Asking only about
-/// `focused` found nothing in a chrome tree and `prefix+>` opened nothing at all; asking only about
+/// `focused` found nothing in a chrome tree and `prefix+F10` opened nothing at all; asking only about
 /// the cursor would miss a genuinely focused widget (a plugin's input). So `cursor` is tried first
 /// and focus second — and a caller passes what it knows rather than writing the fallback again.
 ///
@@ -164,6 +167,9 @@ pub fn open_for_keyboard(root: &dyn Component, cursor: Option<&str>) -> bool {
     let Some(path) = keyboard_path(root, cursor) else {
         return false;
     };
+    if container_path(root, &path) == Some(path.len()) {
+        return false;
+    }
     let bounds = node_bounds(root, &path);
     // **A keyboard-opened menu is asked about the widget, not a point**, so it is handed the
     // widget's own origin — the nearest thing to "where this was opened" when no pointer was
@@ -235,18 +241,63 @@ fn menu_on(
 /// The nearest declaring ancestor, shared by menu building and anchor discovery.
 fn menu_owner<'a>(root: &'a dyn Component, path: &[usize]) -> Option<&'a dyn Component> {
     let mut node = root;
-    let mut best = root.base().context_menu.as_ref().map(|_| root);
-    // Ownership comes from the declaration, not a key or a host-side hit test.
-    for i in path {
-        let Some(child) = node.base().children.get(*i) else {
+    let mut best = None;
+    for depth in 0..=path.len() {
+        let base = node.base();
+        if base.container_menu {
+            best = (depth == path.len()).then_some(node);
+        } else if base.context_menu.is_some() {
+            best = Some(node);
+        }
+        let Some(child) = path.get(depth).and_then(|i| base.children.get(*i)) else {
             break;
         };
         node = child.as_ref();
-        if node.base().context_menu.is_some() {
-            best = Some(node);
-        }
     }
     best
+}
+
+/// Find the nearest enclosing container that declares its own menu.
+pub(crate) fn container_path(root: &dyn Component, path: &[usize]) -> Option<usize> {
+    let mut node = root;
+    let mut owner = root.base().container_menu.then_some(0);
+    for (depth, index) in path.iter().enumerate() {
+        node = node.base().children.get(*index)?.as_ref();
+        if node.base().container_menu {
+            owner = Some(depth + 1);
+        }
+    }
+    owner
+}
+
+/// Open the specified container's menu, including its children's primary actions.
+pub fn open_container_menu(node: &dyn Component, anchor: MenuAnchor) -> bool {
+    fn contribute(node: &dyn Component, menu: Menu) -> Menu {
+        let menu = node
+            .base()
+            .container_actions
+            .iter()
+            .cloned()
+            .fold(menu, Menu::child);
+        node.base()
+            .children
+            .iter()
+            .filter(|child| child.is_shown() && !child.base().container_menu)
+            .fold(menu, |menu, child| contribute(child.as_ref(), menu))
+    }
+
+    let base = node.base();
+    let Some(build) = base.context_menu.as_ref().filter(|_| base.container_menu) else {
+        return false;
+    };
+    let point = match anchor {
+        MenuAnchor::At(at) => at,
+        MenuAnchor::Center(bounds) | MenuAnchor::Under(bounds) => bounds.loc,
+    };
+    let mut panel = build(point);
+    panel.set_menu(contribute(node, panel.menu().clone()));
+    present(panel, anchor, base.key.clone());
+    true
 }
 
 /// The path to the widget whose identity ([`focus_id`](crate::component::Base::focus_id)) is `id`.

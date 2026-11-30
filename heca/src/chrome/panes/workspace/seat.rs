@@ -25,6 +25,7 @@ pub(crate) fn seat_workspace(state: &mut AppState) {
                 column: crate::chrome::panes::column::callbacks(state),
                 pane: crate::chrome::panes::pane::callbacks(),
                 header_env: info_bar.then(|| crate::chrome::HeaderEnv::of(state)),
+                registered: registered_content(state),
                 resize_column: {
                     let emit = resize_emitter(state);
                     std::rc::Rc::new(move |col_idx, delta| {
@@ -65,6 +66,24 @@ pub(crate) fn clear_workspace(state: &mut AppState) {
         .base_mut()
         .children
         .retain(|c| c.base().key.as_deref() != Some(WORKSPACE_KEY));
+}
+
+/// Described content uses the window's normal widget registry, theme and intent dispatcher.
+fn registered_content(state: &AppState) -> std::rc::Rc<super::RegisteredContent> {
+    let theme = crate::chrome::chrome_gui_theme(state);
+    let emit = crate::chrome::ChromeIntentEmitter::new(
+        &state.event_proxy,
+        crate::app::interaction::InteractionSource::MouseContent,
+    )
+    .intent_sink();
+    std::rc::Rc::new(move |description| {
+        match crate::entry::widgets::realize_managed(description, &theme, &emit) {
+            Ok(widget) => widget,
+            Err(error) => {
+                heca_grid_ui::WidgetModel::new(heca_grid_ui::widgets::Alert::new(error.to_string()))
+            }
+        }
+    })
 }
 
 /// What posts a resize the way every action is posted: to the event loop, as a mouse gesture on the

@@ -132,7 +132,8 @@ fn a_floats_terminal_comes_after_the_tiled_ones_in_the_scene() {
     let mut model = two_columns_and_a_float();
     for (pane, process) in [(10, 1), (20, 2), (30, 3)] {
         if let Some(entry) = model.panes.get_mut(&PaneId(pane)) {
-            entry.content = crate::chrome::panes::terminal::testing::attached(process).reference();
+            let terminal = crate::chrome::panes::terminal::testing::attached(process);
+            *entry = PaneEntry::terminal(terminal.reference(), None);
         }
     }
     let (window, ws) = laid_out(&model);
@@ -185,4 +186,67 @@ fn an_unchanged_workspace_builds_no_terminal_node() {
         built,
         "twenty more frames of the same session built nothing"
     );
+}
+
+/// The managed workspace mounts, retains and delivers input to an ordinary component.
+#[test]
+fn ordinary_children_are_retained_in_tiled_and_floating_panes() {
+    use heca_grid_ui::EventExt;
+    use heca_grid_ui::component::dispatch;
+    use heca_grid_ui::event::{Event, PointerButton};
+    use heca_grid_ui::widgets::Button;
+
+    let mut model = two_columns_and_a_float();
+    let mounted = Rc::new(Cell::new(0));
+    let clicked = Rc::new(std::cell::RefCell::new(Vec::new()));
+    for (id, key) in [
+        (PaneId(10), "tiled-button"),
+        (PaneId(30), "floating-button"),
+    ] {
+        let mounted = mounted.clone();
+        let clicked = clicked.clone();
+        model.panes.insert(
+            id,
+            PaneEntry::new(move |_| {
+                mounted.set(mounted.get() + 1);
+                let clicked = clicked.clone();
+                heca_grid_ui::WidgetModel::new(
+                    Button::new(key)
+                        .key(key)
+                        .on_click(move |_| clicked.borrow_mut().push(id)),
+                )
+            }),
+        );
+    }
+
+    let (mut window, mut ws) = laid_out(&model);
+    assert!(ws.set_props(&model));
+    assert_eq!(mounted.get(), 2);
+    window.base_mut().children.push(ws);
+    LayoutEngine::new().compute(&mut window, heca_grid_ui::Size::new(800.0, 600.0));
+
+    let ws = named(&window, WORKSPACE_KEY);
+    let tiled = named(named(ws, "col:1"), "pane:10");
+    let floating = named(ws, "pane:30");
+    let button_point = |pane: &dyn Component, key| {
+        let body = heca_grid_ui::area(pane, "content").expect("pane body");
+        let (x, y, w, h) = bounds(named(body, key));
+        assert!(w > 0.0 && h > 0.0);
+        Point::new(x + w * 0.25, y + h * 0.5)
+    };
+    let points = [
+        button_point(tiled, "tiled-button"),
+        button_point(floating, "floating-button"),
+    ];
+    for point in points {
+        dispatch(
+            &mut window,
+            &Event::pointer_pressed(point, PointerButton::Left),
+        );
+        dispatch(
+            &mut window,
+            &Event::pointer_released(point, PointerButton::Left),
+        );
+    }
+    assert_eq!(*clicked.borrow(), [PaneId(10), PaneId(30)]);
 }

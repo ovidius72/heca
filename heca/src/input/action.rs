@@ -106,6 +106,7 @@ pub enum WmAction {
     /// Open the pane context menu for the focused pane (keyboard/RPC entry; the mouse right-click
     /// opens it directly). Anchored at the last cursor position.
     OpenContextMenu,
+    OpenContentContextMenu,
     ResizeIncrease,
     ResizeDecrease,
     PaneHeightIncrease,
@@ -435,6 +436,13 @@ pub enum WmAction {
     },
 
     // ── External commands ──
+    OpenPane {
+        factory: String,
+        args: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        placement: Option<String>,
+        float: bool,
+    },
     SpawnCommand {
         command: String,
         kind: SpawnKind,

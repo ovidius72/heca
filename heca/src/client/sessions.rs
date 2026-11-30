@@ -77,6 +77,7 @@ impl ClientState {
         self.requests = requests;
         self.pending.clear();
         self.backends.clear();
+        self.widgets = Default::default();
         self.data = Default::default();
         self.images = Default::default();
         self.reads = Default::default();

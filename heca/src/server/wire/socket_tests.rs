@@ -48,6 +48,7 @@ fn the_same_protocol_crosses_a_real_socket() {
             client_id: 1,
             window_ordinal: 1,
             content: content.clone(),
+            widgets: Default::default(),
         })
         .unwrap();
     match wait(|| client.poll()).unwrap() {

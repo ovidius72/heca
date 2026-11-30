@@ -102,6 +102,35 @@ pub(super) const ACTIONS: &[ActionDescriptor] = &[
         )],
     },
     ActionDescriptor {
+        name: "open_pane",
+        side: Side::Server,
+        label: "Open Pane",
+        description: "Open a pane using a registered widget factory.",
+        icon: None,
+        args: &[
+            ArgDescriptor::required(
+                "factory",
+                ArgKind::Text,
+                "The registered widget factory id.",
+            ),
+            ArgDescriptor::optional(
+                "args",
+                ArgKind::Text,
+                "A JSON object of typed widget properties.",
+            ),
+            ArgDescriptor::optional(
+                "placement",
+                ArgKind::Text,
+                "A JSON object containing workspace, column, index or beside/side.",
+            ),
+            ArgDescriptor::optional(
+                "float",
+                ArgKind::Bool,
+                "Open as a floating pane. Default false.",
+            ),
+        ],
+    },
+    ActionDescriptor {
         name: "spawn_command",
         side: Side::Server,
         label: "Spawn Command",

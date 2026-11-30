@@ -88,7 +88,7 @@ fn pointer_cells_follow_the_rendered_terminal_after_subtree_shifts() {
 /// A press, a release and a move on the terminal itself say where in the grid they were — and
 /// none of them takes the event, so a window gesture can still decide about the same press.
 #[test]
-fn buttons_and_moves_on_the_terminal_say_which_cell_and_leave_the_event_alone() {
+fn the_terminal_forwards_right_button_events_and_declares_its_menu() {
     let (seams, said) = recording();
     let t = Terminal::unbound();
     t.bind(seams);
@@ -96,12 +96,18 @@ fn buttons_and_moves_on_the_terminal_say_which_cell_and_leave_the_event_alone() 
     let mut root = laid_out_in(heca_grid_ui::WidgetModel::new(t.clone()), 300.0, 200.0);
     let _ = painted(root.as_ref());
     let at = heca_grid_ui::Point::new(45.0, 61.0);
-    for ev in [
-        Event::pointer_moved(at),
-        Event::pointer_pressed(at, PointerButton::Right),
-        Event::pointer_released(at, PointerButton::Right),
+    for (event, expected) in [
+        (Event::pointer_moved(at), Handled::No),
+        (
+            Event::pointer_pressed(at, PointerButton::Right),
+            Handled::No,
+        ),
+        (
+            Event::pointer_released(at, PointerButton::Right),
+            Handled::Yes,
+        ),
     ] {
-        assert_eq!(heca_grid_ui::dispatch(root.as_mut(), &ev), Handled::No);
+        assert_eq!(heca_grid_ui::dispatch(root.as_mut(), &event), expected);
     }
     let said = pointer_input(&said);
     let want = Some(GridCell {
@@ -250,4 +256,34 @@ fn a_drag_past_the_edge_scrolls_and_names_the_edge_cell() {
         !heca_grid_ui::edge_scroll(root.as_mut(), 1.0, speed),
         "the button is up: it stops"
     );
+}
+
+#[test]
+fn a_program_tracking_the_mouse_keeps_its_right_click() {
+    let (seams, said) = recording();
+    let terminal = Terminal::unbound();
+    terminal.bind(seams);
+    terminal.show(&scrolled(0));
+    terminal.set_mouse_grabbed(true);
+    let mut root = laid_out_in(heca_grid_ui::WidgetModel::new(terminal), 300.0, 200.0);
+    let _ = painted(root.as_ref());
+    let point = heca_grid_ui::Point::new(45.0, 61.0);
+    heca_grid_ui::dispatch(
+        root.as_mut(),
+        &Event::pointer_pressed(point, PointerButton::Right),
+    );
+    assert_eq!(
+        heca_grid_ui::dispatch(
+            root.as_mut(),
+            &Event::pointer_released(point, PointerButton::Right)
+        ),
+        Handled::No,
+    );
+    assert!(pointer_input(&said).iter().any(|event| matches!(
+        event,
+        TerminalInput::Release {
+            button: PointerButton::Right,
+            ..
+        }
+    )));
 }

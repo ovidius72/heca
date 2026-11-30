@@ -138,6 +138,7 @@ pub struct ClientState {
     previous_session: Option<heca_core::layout::SessionId>,
     /// Client-side terminal views only, never emulators or process handles.
     pub backends: BackendStore,
+    pub(crate) widgets: Rc<crate::entry::widgets::ManagedWidgets>,
     pub programs: Rc<ProgramsConfig>,
     link: Box<dyn ClientLink>,
     local: Option<local::LocalServer>,
@@ -264,7 +265,7 @@ impl ClientState {
             _ => ClientMsg::Attach,
         };
         link.send(target)?;
-        let (session, client_id, window_ordinal, content) =
+        let (session, client_id, window_ordinal, content, widgets) =
             match crate::server::wire::await_message(
                 link.as_ref(),
                 &ready_rx,
@@ -280,7 +281,8 @@ impl ClientState {
                     client_id,
                     window_ordinal,
                     content,
-                } => (session, client_id, window_ordinal, content),
+                    widgets,
+                } => (session, client_id, window_ordinal, content, widgets),
                 ServerMsg::Sessions {
                     result: Err(error), ..
                 } => return Err(io::Error::other(error)),
@@ -318,6 +320,7 @@ impl ClientState {
                 left: None,
                 previous_session: None,
                 backends: BackendStore::new(),
+                widgets: Rc::new(widgets),
                 programs: Rc::new(config.config.programs.clone()),
                 link,
                 local,
@@ -486,12 +489,14 @@ impl ClientState {
                     client_id,
                     window_ordinal,
                     content,
+                    widgets,
                 } => {
                     update = Update::default();
                     if session.id != self.session.id {
                         self.feedback = Default::default();
                     }
                     self.reset_projection();
+                    self.widgets = Rc::new(widgets);
                     self.detached = false;
                     if session.id != self.session.id {
                         self.notification_history = None;
@@ -505,7 +510,12 @@ impl ClientState {
                     update.session_attached = true;
                     update.left_session = self.left.take();
                 }
-                ServerMsg::Content { content } => update.content = Some(content),
+                ServerMsg::Content { content, widgets } => {
+                    if *self.widgets != widgets {
+                        self.widgets = Rc::new(widgets);
+                    }
+                    update.content = Some(content);
+                }
                 ServerMsg::Windows {
                     session_id,
                     windows,

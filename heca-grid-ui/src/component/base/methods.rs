@@ -140,6 +140,8 @@ impl Base {
             built_from: None,
             cursor: None,
             context_menu: None,
+            container_menu: false,
+            container_actions: Vec::new(),
             active_descendant: None,
             surface: false,
             surface_slot: None,

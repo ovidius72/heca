@@ -507,6 +507,10 @@ fn the_shipped_context_menu_key_is_behind_the_prefix_only() {
         keymap.resolve_builtin(LEADER_LAYER, &KeyCombo::parse(">")),
         Some(&WmAction::OpenContextMenu)
     );
+    assert_eq!(
+        keymap.resolve_builtin(LEADER_LAYER, &KeyCombo::parse("F10")),
+        Some(&WmAction::OpenContentContextMenu)
+    );
 }
 
 /// **A sequence is bound as its keys in order, and only after the prefix** — `prefix+Ctrl+s r`

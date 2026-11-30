@@ -61,10 +61,7 @@ pub use state::{PanePresentation, PaneRuntimeStore, SharedChromeState, Workspace
 
 // ── surfaces ──
 pub use surfaces::context_menu::MenuBuild;
-pub(crate) use surfaces::context_menu::{
-    ContextMenuRegistry, ContextPath, DropdownItem, DropdownSpec, open_context_menu_for,
-    open_dropdown, resolve_active_context,
-};
+pub(crate) use surfaces::context_menu::{ContextMenuRegistry, ContextPath, DropdownItem};
 pub(crate) use surfaces::expose::{
     register as register_expose, register_cursor_action as register_expose_cursor,
 };

@@ -115,3 +115,22 @@ fn a_window_dispatch_hands_the_action_its_declared_types() {
     };
     assert_eq!(action.args.get("n"), Some(&PropValue::Text("1".into())));
 }
+
+#[test]
+fn a_typed_intent_opens_the_same_registered_factory_as_an_rpc_line() {
+    use heca_view::{Intent as ViewIntent, PropMap, PropValue};
+    let props = PropMap::from([("text".into(), PropValue::Text("From plugin".into()))]);
+    let intent = ViewIntent::new("open_pane")
+        .arg("factory", "label".into())
+        .arg("args", PropValue::Map(props.clone()));
+    let args = crate::app::interaction::intent_args_as_strings(&intent);
+    let action = crate::input::resolve_action("open_pane", &args).expect("managed pane action");
+    let crate::input::WmAction::OpenPane { factory, args, .. } = action else {
+        panic!("expected open_pane");
+    };
+    assert_eq!(factory, "label");
+    assert_eq!(
+        crate::actions::parse_widget_args(&args.unwrap()).unwrap(),
+        props
+    );
+}

@@ -180,3 +180,80 @@ fn a_terminal_is_named_for_what_it_is() {
         Some("terminal")
     );
 }
+
+#[test]
+fn the_keyboard_menu_targets_the_selected_pane_without_a_focusable_child() {
+    use heca_grid_ui::widgets::Label;
+    let mut model = two_columns();
+    for pane in model
+        .columns
+        .iter_mut()
+        .flat_map(|column| &mut column.panes)
+    {
+        pane.active = pane.pane_id == PaneId(10);
+    }
+    model.panes.insert(
+        PaneId(20),
+        PaneEntry::new(|_| heca_grid_ui::WidgetModel::new(Label::new("Readout"))),
+    );
+    let (_window, mut workspace) = laid_out(&model);
+    heca_grid_ui::settle_focus(workspace.as_mut());
+    assert_eq!(
+        heca_grid_ui::keyboard_holder(workspace.as_ref()),
+        Some(content_of(workspace.as_ref(), 10))
+    );
+    let pane = heca_grid_ui::node_with_key(workspace.as_ref(), "pane:20").unwrap();
+    let id = pane.base().focus_id();
+    assert!(heca_grid_ui::focus_component_by_id(workspace.as_mut(), id));
+    let subject = Rc::new(std::cell::RefCell::new(None));
+    let sink = subject.clone();
+    heca_grid_ui::menu::install_menu_sink(move |_, _, key| *sink.borrow_mut() = key);
+    assert!(!heca_grid_ui::open_for_keyboard(workspace.as_ref(), None));
+    let pane = heca_grid_ui::node_with_key(workspace.as_ref(), "pane:20").unwrap();
+    assert!(heca_grid_ui::menu::open_container_menu(
+        pane,
+        heca_grid_ui::widgets::MenuAnchor::Center(pane.base().bounds),
+    ));
+    assert_eq!(subject.borrow().as_deref(), Some("pane:20"));
+}
+
+#[test]
+fn the_keyboard_menu_includes_the_contents_primary_action() {
+    use heca_grid_ui::widgets::{Button, ContextMenu, Menu, MenuItem};
+    use heca_grid_ui::{MenuExt, WidgetModel};
+
+    let mut model = two_columns();
+    model.panes.insert(
+        PaneId(20),
+        PaneEntry::new(|_| {
+            WidgetModel::new(
+                Button::new("Content")
+                    .container_actions([MenuItem::new().label("Refresh readout").on_click(|| {})])
+                    .context_menu(|_| {
+                        ContextMenu::new("readout.actions").child(
+                            Menu::new("Readout", "Content actions")
+                                .child(MenuItem::new().label("Copy selection").on_click(|| {})),
+                        )
+                    }),
+            )
+        }),
+    );
+    let (_window, mut workspace) = laid_out(&model);
+    let pane = heca_grid_ui::node_with_key(workspace.as_ref(), "pane:20").unwrap();
+    let id = pane.base().focus_id();
+    assert!(heca_grid_ui::focus_component_by_id(workspace.as_mut(), id));
+
+    let opened = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let sink = opened.clone();
+    heca_grid_ui::menu::install_menu_sink(move |menu, anchor, _| {
+        *sink.borrow_mut() = anchor.open(menu).entry_labels();
+    });
+    assert!(heca_grid_ui::open_for_keyboard(workspace.as_ref(), None));
+    assert_eq!(*opened.borrow(), [Some("Copy selection".into())]);
+    let pane = heca_grid_ui::node_with_key(workspace.as_ref(), "pane:20").unwrap();
+    assert!(heca_grid_ui::menu::open_container_menu(
+        pane,
+        heca_grid_ui::widgets::MenuAnchor::Center(pane.base().bounds),
+    ));
+    assert_eq!(*opened.borrow(), [Some("Refresh readout".into())]);
+}

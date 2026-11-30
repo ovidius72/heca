@@ -15,25 +15,7 @@ use crate::providers::ChromeCtx;
 // name a hundred call sites already use keeps working — one type, not a second one beside it.
 pub use heca_view::DropdownItem;
 
-/// A dropdown / context menu spec — the pointer / `OpenContextMenu` counterpart to
-/// [`ModalSpec`](crate::chrome::ModalSpec). A data description a native handler **or** a plugin submits to [`open_dropdown`].
-pub struct DropdownSpec {
-    pub anchor: MenuAnchor,
-    pub items: Vec<DropdownItem>,
-    /// Attribution for the dispatched action (which surface opened the menu).
-    pub source: InteractionSource,
-}
-
-/// Put a built menu on screen as an Overlay-band **modal** layer.
-///
-/// The one place a menu becomes a layer, shared by both ways one is opened: the host building it
-/// from a registry ([`open_dropdown`]) and a **widget declaring its own** ([`present_menu`]). A
-/// second insert site is how two menus end up covering differently.
-///
-/// A menu **captures input and demands a choice**, so it covers for policy purposes even though its
-/// panel is small: *a modal is an overlay with coverage*. Without that, the prefix
-/// sequence that deliberately falls through the overlay key path (so `prefix+/` can still pick an
-/// entry) reaches the router and runs — `prefix+x` with a menu open raised the close-pane confirm.
+// Mount a declared menu as a modal overlay.
 fn insert_menu_layer(state: &mut AppState, id: OverlayId, panel: ContextMenu) {
     let parent = state.layers.current();
     state.layers.insert(
@@ -141,45 +123,4 @@ fn merge_contributions(
         menu = menu.child(row);
     }
     menu
-}
-
-/// Open a context menu: build a [`ContextMenu`] from the spec (entries emit `SubmitOverlay`, dismiss
-/// emits `CloseOverlay`, icons from the action registry, host-assigned quick-pick letters), push it
-/// as an Overlay-band **modal** layer (so `top_modal` routes input + `paint_layers` paints it), and
-/// register a completion that dispatches the chosen item's action through the central confirm gate.
-pub(crate) fn open_dropdown(state: &mut AppState, spec: DropdownSpec) -> OverlayId {
-    let id = OverlayId(state.layers.reserve_id());
-    let source = spec.source;
-
-    let emit = ChromeIntentEmitter::new(&state.event_proxy, source);
-
-    // **The same builder every declared menu uses.** A dropdown has no declaring widget — the host
-    // builds the rows and anchors it — but *how a menu is built* must not depend on that, or the
-    // two drift: they already had, one with quick-pick keycaps and one without, which is how the
-    // same menu came to have two shapes on screen.
-    let items = menu_from_items("", "", "", spec.items, &state.action_catalog, &emit);
-    let menu = spec.anchor.open(
-        ContextMenu::new("dropdown")
-            .child(items)
-            .on_dismiss(id.closer(&emit))
-            // **A chosen entry takes the layer down too, not just a dismissal.** An entry dispatches
-            // its own `Intent` now (one builder for every menu), so nothing else resolves this overlay
-            // — it used to be `SubmitOverlay`, intercepted by the completion below. Without this the
-            // panel hid itself while the layer stayed registered: still modal, still holding the
-            // keyboard, so every keybinding was dead until `Escape`.
-            .after_select(id.closer(&emit)),
-    );
-
-    // A menu **captures input and demands a choice**, so it covers for policy purposes even though
-    // its panel is small: *a modal is an overlay with coverage*. Its own entries
-    // are unaffected — they dispatch their `Intent` on `after_select`, after the layer is down.
-    //
-    // Without this, the prefix sequence that deliberately falls through the overlay key path
-    // (`app/events.rs`, so `prefix+/` can still pick an entry) reaches the router and runs:
-    // `prefix+x` with a menu open raised the close-pane confirm, which the blanket `top_modal` rule
-    // this replaced had prevented.
-    insert_menu_layer(state, id, menu);
-
-    state.needs_redraw = true;
-    id
 }

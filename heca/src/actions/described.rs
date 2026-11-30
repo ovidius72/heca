@@ -32,6 +32,23 @@ pub(crate) fn describe(action: &WmAction) -> (String, PropMap) {
     (name, args)
 }
 
+/// Read plain JSON properties from an action line, or the tagged form of a typed PropMap.
+pub(crate) fn parse_widget_args(input: &str) -> Result<PropMap, String> {
+    if let Ok(typed) = serde_json::from_str::<PropMap>(input) {
+        return Ok(typed);
+    }
+    let fields = serde_json::from_str::<serde_json::Map<String, Value>>(input)
+        .map_err(|error| format!("invalid widget arguments: {error}"))?;
+    fields
+        .into_iter()
+        .map(|(name, value)| {
+            let value =
+                prop(value).ok_or_else(|| format!("widget argument {name} cannot be null"))?;
+            Ok((name, value))
+        })
+        .collect()
+}
+
 fn prop(value: Value) -> Option<PropValue> {
     Some(match value {
         Value::Null => return None,

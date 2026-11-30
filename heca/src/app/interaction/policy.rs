@@ -200,6 +200,7 @@ pub(crate) fn action_policy(action: &WmAction) -> ActionPolicy {
 
         // ── Always-allowed: work regardless of domain (but blocked when Floating) ──
         WmAction::CommandPalette { .. }
+        | WmAction::OpenPane { .. }
         | WmAction::SpawnCommand { .. }
         => ActionPolicy::AlwaysAllowed,
 
@@ -250,7 +251,7 @@ pub(crate) fn action_policy(action: &WmAction) -> ActionPolicy {
         // its own menu while permitting the pane's behind it. Bubbling already decides *whose* menu
         // opens: it stops at the nearest declaration and nothing declared means nothing opens
         // (AGENTS, the menu model). The entries chosen from it keep their own policies.
-        WmAction::OpenContextMenu => ActionPolicy::Global,
+        WmAction::OpenContextMenu | WmAction::OpenContentContextMenu => ActionPolicy::Global,
         // App-wide terminal font zoom changes only font metrics/PTY reflow — no
         // tiled/floating layout impact, so it must work in any focus domain.
         WmAction::AppFontZoom { .. } => ActionPolicy::Global,

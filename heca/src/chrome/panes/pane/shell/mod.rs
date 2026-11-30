@@ -144,7 +144,7 @@ impl<C: heca_grid_ui::builders::IntoChildren> PaneShell<'_, C> {
             // **It has a menu; it does not own one.** The framework opens it on a right-click at
             // the pointer and takes it down when a press lands outside. Everything in it comes
             // from whatever is registered for this name — heca's entries and any plugin's alike.
-            .context_menu(|_at| {
+            .container_context_menu(|_at| {
                 heca_grid_ui::widgets::ContextMenu::new("pane").child(
                     heca_grid_ui::widgets::Menu::new("Pane", "What you can do with this pane")
                         .name(crate::chrome::ContextPath::PANE),

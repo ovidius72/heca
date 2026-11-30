@@ -473,3 +473,115 @@ fn a_harness_that_never_had_a_conversation_starts_again_as_it_was() {
     );
     assert!(notices(&mut server, "Work").is_empty(), "nothing to report");
 }
+
+#[test]
+fn managed_widget_factory_arguments_survive_restart_and_are_removed_on_close() {
+    #[derive(Default, serde::Serialize, serde::Deserialize)]
+    struct ReadoutInputs {
+        text: String,
+    }
+    crate::register_widget(
+        crate::WidgetDefinition::new("test.readout", |node, cx| {
+            let props: ReadoutInputs = cx.state(node)?;
+            Ok(heca_grid_ui::widgets::Label::new(props.text))
+        })
+        .inputs::<ReadoutInputs>()
+        .unwrap(),
+    )
+    .unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    let mut server = boot(root.path(), "");
+    make(&mut server, project.path(), "Widgets");
+
+    assert_eq!(
+        server.rpc(r#"open_pane factory=test.readout args='{"text":"Managed label"}'"#),
+        "ok"
+    );
+    assert_eq!(server.rpc("open_pane factory=label float=true"), "ok");
+    assert!(
+        server
+            .rpc("open_pane factory=missing")
+            .starts_with("error: ")
+    );
+    let saved = session(&mut server, "Widgets").saved();
+    assert_eq!(saved.widgets.len(), 2);
+    let (pane, widget) = saved.widgets.iter().next().unwrap();
+    assert_eq!(
+        widget.args.get("text"),
+        Some(&heca_view::PropValue::Text("Managed label".into()))
+    );
+    assert!(!saved.terminals.iter().any(|terminal| {
+        saved
+            .widgets
+            .keys()
+            .any(|id| terminal.owner == crate::app::backend_store::TerminalOwner::Pane(*id))
+    }));
+
+    let pane = *pane;
+    let mut server = restart(server, root.path(), "");
+    let restored = session(&mut server, "Widgets").saved();
+    assert_eq!(restored.widgets, saved.widgets);
+
+    let client = server.connect();
+    use crate::server::wire::ClientLink;
+    client
+        .send(ClientMsg::AttachTo {
+            name: "Widgets".into(),
+        })
+        .unwrap();
+    server.pump(Instant::now());
+    let ServerMsg::Attached { widgets, .. } = client.poll().unwrap().unwrap() else {
+        panic!("expected attachment snapshot");
+    };
+    assert_eq!(widgets, restored.widgets);
+    let emit: crate::chrome::IntentEmitter = Rc::new(|_| {});
+    let realized = crate::entry::widgets::realize_managed(
+        &widgets[&pane],
+        &heca_grid_ui::Theme::default(),
+        &emit,
+    )
+    .unwrap();
+    assert_eq!(realized.text_summary().as_deref(), Some("Managed label"));
+
+    assert_eq!(
+        server.rpc(&format!("close_pane_by_id pane_id={}", pane.0)),
+        "ok"
+    );
+    assert!(
+        !session(&mut server, "Widgets")
+            .saved()
+            .widgets
+            .contains_key(&pane)
+    );
+}
+
+#[test]
+fn managed_panes_insert_at_a_row_by_workspace_and_column_identity() {
+    let root = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    let mut server = boot(root.path(), "");
+    make(&mut server, project.path(), "Placement");
+    let (mut workspace, mut column) = (0, 0);
+    session(&mut server, "Placement").arrange(|layout, _| {
+        for _ in 1..10 {
+            layout.add_pane_to_column(0, 0, 600.0).unwrap();
+        }
+        workspace = layout.workspaces[0].id.0;
+        column = layout.workspaces[0].scrolling.columns[0].id.0;
+    });
+    let open_at = |index| {
+        format!(
+            "open_pane factory=label placement='{{\"workspace\":{workspace},\"column\":{column},\"index\":{index}}}'"
+        )
+    };
+    assert!(server.rpc(&open_at(11)).starts_with("error: "));
+    assert_eq!(server.rpc(&open_at(9)), "ok");
+    let saved = session(&mut server, "Placement").saved();
+    let [opened] = saved.widgets.keys().copied().collect::<Vec<_>>()[..] else {
+        panic!("expected a single widget");
+    };
+    let panes = &saved.content.workspaces[0].columns[0].panes;
+    assert_eq!(panes.len(), 11);
+    assert_eq!(panes[9].id, opened);
+}

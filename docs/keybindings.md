@@ -29,6 +29,11 @@ the symbol itself (`prefix+#`, `prefix+>`). Named keys: `Enter`, `Escape`, `Tab`
 `PageDown`, `F1`…`F12`. After the prefix, heca waits `[keys] prefix_timeout_ms` (default 1000) for
 the next key.
 
+By default, `prefix+>` opens the Heca menu of the active pane, and `prefix+F10` opens
+the context menu of the focused component. Rebind them through `open_context_menu` and
+`open_content_context_menu`, respectively. Native menu keys remain available to the
+focused application unless explicitly bound in Heca.
+
 **Key sequences** start after the prefix (`[keys]` and `[[keys.bind]]`); a sequence of direct keys is
 refused with a note on stderr, because it would hold back every key typed into a terminal. After a key
 that begins a sequence heca waits `prefix_timeout_ms` for the next one, as neovim waits `timeoutlen`:
@@ -131,6 +136,16 @@ args   = { command = "lazygit", float = "true", close_pane = "true" }
 `spawn_command` takes `command` (required), `kind`, `float`, `close_pane`, `keep_on_error`,
 `keep_on_success`. **There is no size or position argument** — a floating pane takes its default
 geometry.
+
+For a pane backed by a registered widget factory, bind `open_pane` with a factory name and
+an optional JSON object of widget properties.
+
+```toml
+[[keys.bind]]
+keys = "prefix+Shift+g"
+action = "open_pane"
+args = { factory = "label", args = '{"text":"Readout"}' }
+```
 
 ---
 

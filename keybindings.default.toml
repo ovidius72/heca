@@ -108,7 +108,8 @@ focus_down  = ["prefix+j", "prefix+ArrowDown"]
 split_horizontal = "prefix+Enter"   # New column to the right
 split_vertical   = "prefix+v"       # New pane in current column
 zoom_column      = "prefix+z"       # Toggle active column full-width
-open_context_menu = "prefix+>"     # Open the context menu of whatever the keyboard is on
+open_context_menu = "prefix+>"     # Heca menu for the active pane
+open_content_context_menu = "prefix+F10" # Context menu of the focused content
 
 # ── Horizontal view scroll (pan to reach off-screen / overflowing columns) ──
 scroll_view_left  = "prefix+Shift+ArrowLeft"

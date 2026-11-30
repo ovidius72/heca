@@ -211,32 +211,21 @@ pub(crate) fn apply_common_props(
         let intent = intent.clone();
         heca_grid_ui::builders::listen(realized, kind, move |_| emit(intent.clone()));
     }
+    let build_items = |items: &[heca_view::DropdownItem]| {
+        menu_from_items("", "", "", items.to_vec(), &|_| None, &|intent| {
+            let emit = emit.clone();
+            move || emit(intent.clone())
+        })
+    };
     if !node.menu.is_empty() {
-        let items = node.menu.clone();
-        let emit = emit.clone();
-        // Entries carry an `Intent`, so a plugin's menu runs its OWN registered actions and every
-        // choice goes through the one dispatch door — the interaction policy and the confirm gate
-        // apply exactly as they would for a keypress.
-        let menu = menu_from_items(
-            "",
-            "",
-            "",
-            items,
-            // A described tree names its icons as glyphs on its own nodes; an entry's icon is the
-            // host's judgement from its action catalog, which this side has no access to. Passing
-            // none is honest — the app's own path supplies them.
-            &|_| None,
-            &|intent| {
-                let emit = emit.clone();
-                move || emit(intent.clone())
-            },
-        );
-        // **Set on the node itself, exactly as the native builder does** — not wrapped around it.
-        // A wrapper would be a second widget in the tree the description never asked for, sitting
-        // between a node and its parent with its own layout, and the framework's right-click walk
-        // would then find the wrapper rather than the row.
-        let panel = ContextMenu::new("").child(menu);
+        let panel = ContextMenu::new("").child(build_items(&node.menu));
         realized.base_mut().context_menu = Some(Box::new(move |_at| panel.clone()));
+    }
+    if !node.container_actions.is_empty() {
+        realized
+            .base_mut()
+            .container_actions
+            .extend(build_items(&node.container_actions).into_items());
     }
 
     // **What a leader-key pick does to this node**, read once here for every kind, like style.

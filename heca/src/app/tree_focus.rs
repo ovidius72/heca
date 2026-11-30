@@ -42,23 +42,23 @@ pub(crate) fn release_dock(state: &mut AppState, mount: &str) {
     give_focused_pane_the_keyboard(state);
 }
 
-/// **The focused pane's terminal takes the window's keyboard** — when the focused pane changes, and
-/// when a dock gives the keyboard back — so the window's focus is the one record of where the
-/// keyboard is, panes included. A dock or an overlay holding the keyboard keeps it: picking a pane
-/// from the sidebar does not take the keyboard out of the sidebar.
+/// Give the active pane's mounted component the keyboard. A dock or overlay retains the
+/// keyboard while it is in use.
 pub(crate) fn give_focused_pane_the_keyboard(state: &mut AppState) {
-    if crate::app::tree_keys::window_holds_keyboard(state) {
-        return;
-    }
-    let Some(id) = state
-        .focused_pane
-        .and_then(|pane| state.client.backends.identity_of(pane))
-    else {
+    use crate::chrome::panes::workspace::{pane_node, workspace_node};
+
+    let Some(pane) = state.focused_pane.and_then(|id| pane_node(state, id)) else {
         return;
     };
-    if let Some(terminal) = state.terminals.get(&id) {
-        terminal.take_keyboard(&mut state.window_root);
+    if heca_grid_ui::contains_keyboard(pane)
+        || state.layers.top_modal_id(&state.window_root).is_some()
+        || heca_grid_ui::keyboard_holder(&state.window_root).is_some()
+            && !workspace_node(state).is_some_and(heca_grid_ui::contains_keyboard)
+    {
+        return;
     }
+    let focus = pane.base().focus_id();
+    heca_grid_ui::focus_component_by_id(&mut state.window_root, focus);
 }
 
 /// Make the window tree's keyboard single, land any dock request the tree was not ready for, and

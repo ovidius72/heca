@@ -124,6 +124,7 @@ impl SessionRuntime {
                 client_id: client.id,
                 window_ordinal: client.window_ordinal.get(),
                 content: self.session.content(),
+                widgets: self.state.widgets.clone(),
             });
             let _ = client.link.send(ServerMsg::Feedback {
                 session_id: self.session.id,

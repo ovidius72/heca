@@ -197,3 +197,43 @@ fn the_keyboard_trigger_opens_the_menu_of_the_item_the_focused_widget_names() {
         "it follows the selection"
     );
 }
+
+#[test]
+fn shift_right_click_opens_the_container_without_reaching_the_content() {
+    use heca_grid_ui::Modifiers;
+    let opened = recording_sink();
+    let received = Rc::new(std::cell::Cell::new(0));
+    let count = received.clone();
+    let mut root = Flex::row()
+        .width(Length::Px(100.0))
+        .height(Length::Px(40.0))
+        .container_context_menu(menu_named("Pane"))
+        .child(
+            Row::new()
+                .width(Length::Px(100.0))
+                .height(Length::Px(40.0))
+                .on(heca_grid_ui::EventKind::PointerDown, move |_| {
+                    count.set(count.get() + 1)
+                })
+                .context_menu(menu_named("Content")),
+        );
+    LayoutEngine::new().compute(&mut root, Size::new(100.0, 40.0));
+
+    for shift in [false, true] {
+        heca_grid_ui::dispatch(
+            &mut root,
+            &Event::ModifiersChanged(Modifiers {
+                shift,
+                ..Modifiers::default()
+            }),
+        );
+        heca_grid_ui::dispatch(&mut root, &Event::pointer_pressed(AT, PointerButton::Right));
+        heca_grid_ui::dispatch(
+            &mut root,
+            &Event::pointer_released(AT, PointerButton::Right),
+        );
+    }
+    heca_grid_ui::dispatch(&mut root, &Event::ModifiersChanged(Modifiers::default()));
+    assert_eq!(labels(&opened), ["Content", "Pane"]);
+    assert_eq!(received.get(), 1);
+}

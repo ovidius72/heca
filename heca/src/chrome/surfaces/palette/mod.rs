@@ -15,7 +15,7 @@
 //! requires — the precedent being `FocusPaneThenAction`, which pane-header buttons have used for the
 //! same problem all along.
 //!
-//! It is built like [`open_dropdown`](crate::chrome::open_dropdown), the app's other list overlay:
+//! It uses the same layer lifecycle as the app's other list overlays:
 //! a widget pushed as an `Overlay`-band layer whose chosen entry comes back as a `SubmitOverlay`
 //! resolved by the overlay host, so the entry's intent is policy-routed and confirm-gated like any
 //! other dispatch.
@@ -365,7 +365,7 @@ fn row_command(
     command
 }
 
-/// **A row's own actions, as its menu** — the ⋯, the right-click and `prefix+>` on the row (the
+/// **A row's own actions, as its menu** — the ⋯, the right-click and `prefix+F10` on the row (the
 /// palette draws and opens it; see `Command::context_menu`). Choosing an entry closes the palette,
 /// as choosing the row does — what it opens (a rename dialog, a confirmation) comes up over the
 /// window, not over a list that no longer says the truth — then fires its intent through the

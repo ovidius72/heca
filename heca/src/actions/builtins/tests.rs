@@ -49,6 +49,7 @@ const SERVER_SIDE: &[&str] = &[
     "rename_column_to",
     "rename_target",
     "rename_workspace_to",
+    "open_pane",
     "spawn_command",
     "split_horizontal",
     "split_vertical",

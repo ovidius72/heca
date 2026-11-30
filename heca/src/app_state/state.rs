@@ -230,8 +230,7 @@ pub struct AppState {
     pub action_catalog: crate::actions::ActionCatalog,
     /// Context-menu registry: the content-pane built-in seeded
     /// at startup; plugins attach via `Contribution::ContextMenu` (context-menu-5). Both the
-    /// mouse right-click and the keyboard `OpenContextMenu` resolve through it via
-    /// `chrome::surfaces::context_menu::open_context_menu_for`.
+    /// the shared menu presenter resolves the contributors for each named declaration.
     pub context_menu_registry: crate::chrome::ContextMenuRegistry,
     /// Shared, signal-backed chrome/UI state (read-via-signals / write-via-actions).
     /// Owns region visibility/width (migrated from the old `SidebarState`); collapse,
@@ -257,7 +256,7 @@ pub struct AppState {
     /// never a per-widget timer the host would have to keep in step.
     pub widget_frame_due: Option<std::time::Instant>,
     // (The right-click context menu + the destructive-confirm prompt are now host-owned overlay
-    // layers opened by `open_modal` (`chrome::surfaces::overlay`) and `open_dropdown`
+    // layers opened by `open_modal` (`chrome::surfaces::overlay`) and the context menu presenter
     // (`chrome::surfaces::context_menu`) — not bespoke fields here.)
     /// Most recently focused pane (for "go back" behavior).
     pub last_focused: Option<PaneId>,

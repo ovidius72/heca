@@ -8,7 +8,7 @@ use crate::widgets::{Flex, Overlay};
 use heca_core::layout::{Point, Rectangle};
 use std::rc::Rc;
 
-/// **A named presenter for one [`Menu`], shown on right-click or the host's `open_context_menu`.**
+/// **A named presenter for one [`Menu`], shown on right-click or the host's `open_content_context_menu`.**
 ///
 /// It is also the panel: it realizes the menu's rows as real [`Row`](crate::widgets::Row)s in a
 /// light [`Overlay`] at the anchor the trigger chose — the overlay places the panel, draws its frame

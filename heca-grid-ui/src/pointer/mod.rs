@@ -115,6 +115,7 @@ pub struct PointerState {
     held_at: Cell<Option<RawPointer>>,
     /// The live press this widget is the target of: where it landed, and with which button.
     press: Cell<Option<(Point, PointerButton)>>,
+    container_menu_press: Cell<Option<u64>>,
     /// The click run: when the last press landed and how many it made. Kept **after** the release,
     /// which is what makes the next press a double click.
     run: Cell<Option<(Instant, u32)>>,
@@ -145,6 +146,7 @@ impl PointerState {
             capture: Cell::new(false),
             held_at: Cell::new(None),
             press: Cell::new(None),
+            container_menu_press: Cell::new(None),
             run: Cell::new(None),
             dragging: Cell::new(false),
             drag_over: Cell::new(false),
@@ -314,6 +316,15 @@ fn route_press(root: &mut dyn Component, raw: &RawPointer) -> Handled {
     // the widget that holds the keyboard.
     crate::focus::focus_on_press(root, &path);
 
+    if raw.button == PointerButton::Right
+        && raw.modifiers.shift
+        && let Some(depth) = crate::menu::container_path(root, &path)
+    {
+        let pane = node_at(root, &path[..depth]).base().focus_id();
+        root.base().pointer.container_menu_press.set(Some(pane));
+        return Handled::Yes;
+    }
+
     // The click run belongs to the widget the press landed on, so two presses on two widgets are
     // never a double click however quickly they follow each other.
     let count =
@@ -356,6 +367,22 @@ fn route_press(root: &mut dyn Component, raw: &RawPointer) -> Handled {
 /// widget — say what the pair of them was.
 fn route_release(root: &mut dyn Component, raw: &RawPointer) -> Handled {
     let target = hit_test(root, raw.pos);
+    if raw.button == PointerButton::Right
+        && let Some(pressed) = root.base().pointer.container_menu_press.take()
+    {
+        if let Some(path) = target.as_deref()
+            && let Some(depth) = crate::menu::container_path(root, path)
+            && node_at(root, &path[..depth]).base().focus_id() == pressed
+        {
+            let path = &path[..depth];
+            deliver_targeted(root, path, Event::RightClick(pointer_event(raw, 1)));
+            crate::menu::open_container_menu(
+                node_at(root, path),
+                crate::widgets::MenuAnchor::At(raw.pos),
+            );
+        }
+        return Handled::Yes;
+    }
     let up = Event::PointerUp(pointer_event(raw, 0));
 
     let capture = capture_path(root);
@@ -442,6 +469,7 @@ fn route_wheel(root: &mut dyn Component, raw: &RawPointer) -> Handled {
 /// pressed or dragging behind it — and the widget holding the pointer hears its gesture end, as a
 /// [`PointerUp`](Event::PointerUp), so a drag it keeps itself cannot outlive it.
 fn cancel(root: &mut dyn Component, raw: &RawPointer) {
+    root.base().pointer.container_menu_press.set(None);
     update_hover(root, None, raw);
     if let Some(path) = capture_path(root) {
         let _ = deliver_targeted(root, &path, Event::PointerUp(pointer_event(raw, 0)));

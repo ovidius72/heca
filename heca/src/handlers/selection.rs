@@ -246,15 +246,17 @@ pub fn handle_paste_clipboard(
     state: &mut AppState,
     _action: &WmAction,
 ) -> crate::actions::ActionResult {
-    let text = match arboard::Clipboard::new() {
-        Ok(mut cb) => match cb.get_text() {
-            Ok(t) => t,
-            Err(e) => return Err(format!("clipboard read failed: {e}")),
-        },
-        Err(e) => return Err(format!("clipboard unavailable: {e}")),
-    };
+    let text = system_clipboard_text()?;
     if let Some(backend) = state.keyboard_backend_mut() {
         backend.paste(&text);
     }
     Ok(())
+}
+
+pub(crate) fn system_clipboard_text() -> Result<String, String> {
+    let mut clipboard =
+        arboard::Clipboard::new().map_err(|error| format!("clipboard unavailable: {error}"))?;
+    clipboard
+        .get_text()
+        .map_err(|error| format!("clipboard read failed: {error}"))
 }
