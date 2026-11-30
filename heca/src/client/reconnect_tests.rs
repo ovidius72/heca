@@ -133,6 +133,36 @@ pub(super) fn attached(window: Pumped) -> ClientState {
 }
 
 #[test]
+fn pane_opening_reserves_the_keyboard_until_the_server_answers() {
+    let root = tempfile::tempdir().unwrap();
+    let (_owner, window, control) = Owner::new();
+    create(&control, root.path(), "A");
+    let mut client = attached(window);
+    let view = heca_core::layout::testing::Windowed::with_shape(&[&[&[1]]]);
+    assert!(!client.awaiting_pane_open());
+
+    for (name, action) in [
+        ("split_horizontal", WmAction::SplitHorizontal),
+        (
+            "open_pane",
+            WmAction::OpenPane {
+                factory: "no-such-factory".into(),
+                args: None,
+                placement: None,
+                float: false,
+            },
+        ),
+    ] {
+        let asker = Asker::seen_through(view.l(), None, (10.0, 20.0));
+        client.act(action, asker, name.into(), view.l().before());
+    }
+    assert!(client.awaiting_pane_open());
+    let update = client.poll().unwrap();
+    assert_eq!(update.answers.len(), 2);
+    assert!(!client.awaiting_pane_open());
+}
+
+#[test]
 fn reconnect_uses_the_intended_name_when_another_session_reuses_its_id_and_is_last() {
     let root = tempfile::tempdir().unwrap();
     let (mut old, window, control) = Owner::new();

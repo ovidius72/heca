@@ -4,6 +4,11 @@
 use super::*;
 
 impl AppState {
+    /// Keep pane input reserved from the request until the new pane's content is mounted.
+    pub(crate) fn pane_keyboard_pending(&self) -> bool {
+        self.client.awaiting_pane_open() || self.pane_keyboard_wanted.is_some()
+    }
+
     /// A selected pane is not observed while another window, overlay or dock owns input.
     pub(crate) fn input_focused_pane(&self) -> Option<heca_core::layout::PaneId> {
         effective_pane(
@@ -44,7 +49,7 @@ impl AppState {
         );
         let focused = || self.client.backends.identity_of(self.focused_pane?);
         if with_panes {
-            return self.pane_keyboard_wanted.is_none().then(focused).flatten();
+            return (!self.pane_keyboard_pending()).then(focused).flatten();
         }
         self.window_keyboard_terminal().or_else(focused)
     }

@@ -125,7 +125,7 @@ pub(crate) fn focused_surface(state: &AppState) -> FocusedSurface {
             name: state.layers.name_of(id),
         };
     }
-    let awaiting_pane = state.pane_keyboard_wanted.is_some()
+    let awaiting_pane = state.pane_keyboard_pending()
         && crate::chrome::panes::workspace::workspace_node(state)
             .is_some_and(heca_grid_ui::contains_keyboard);
     let with_panes = awaiting_pane
