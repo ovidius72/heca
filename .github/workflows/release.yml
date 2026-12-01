@@ -17,7 +17,7 @@ jobs:
     name: tag matches Cargo.toml
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # The tag is the version plus an optional pre-release number (v0.1.0-1 releases 0.1.0-1);
       # Cargo.toml must carry the same version, so the installers and the tag cannot disagree.
       - name: Compare the tag with the workspace version
@@ -49,7 +49,7 @@ jobs:
           - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, formats: "deb,appimage", archive: tar.gz }
           - { os: windows-latest, target: x86_64-pc-windows-msvc, formats: "wix", archive: zip }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # rust-toolchain.toml is the one place the version is pinned; rustup reads it here.
       - name: Install the pinned Rust toolchain and the target
@@ -114,7 +114,7 @@ jobs:
           find "$GITHUB_WORKSPACE/dist" -maxdepth 1 -type f \( -name '*.dmg' -o -name '*.deb' -o -name '*.AppImage' -o -name '*.msi' -o -name '*.zip' -o -name '*.tar.gz' \) -exec cp {} publish/ \;
           ls -l publish
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: heca-${{ matrix.target }}
           path: publish/*
@@ -125,8 +125,8 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           path: artifacts
           merge-multiple: true
