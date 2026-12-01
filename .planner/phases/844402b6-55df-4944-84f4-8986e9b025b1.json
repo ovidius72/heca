@@ -1,0 +1,97 @@
+{
+  "id": "844402b6-55df-4944-84f4-8986e9b025b1",
+  "featureId": "c341a6ae-446f-44d5-80fd-d115272a2b68",
+  "number": 118,
+  "shortId": "RGXDD",
+  "priority": 6,
+  "slug": "ui-model-5-documentation-agents-md-rewritten-from-the-model-docs-widgets-md-corrected",
+  "title": "UI model 5 — documentation: AGENTS.md rewritten from the model, docs/widgets.md corrected",
+  "discussedAt": "",
+  "contextReady": false,
+  "contextReadyReason": "",
+  "summary": "AGENTS.md rewritten short and consistent from docs/ui-model.md; docs/widgets.md and the guides stop teaching the old shapes.",
+  "description": "Reference: docs/ui-model.md; the 24 refactoring notes from the full read of docs/widgets.md (T583, 2026-12-01). Runs after the other UI-model phases so the examples match the code.\n\nCurrent state: AGENTS.md (2047 lines) and docs/widgets.md (~9,500 lines) teach both the old and the new shapes: \"Reactive binding: hold the widget's signal and .set() it\", host-flipped `state()`/`nav_state()`, `on_change` + `SignalData` dispatch, `ui.tick(dt)` / \"plus `tick` for animation\", `Keyed` and `on_props` as patterns, Overlay `show/close` from the host, the PanePicker example forwarding keys, stale `on_click(impl Fn())` signatures; the Base table misses `focus_fallback`; 4 broken doc links (message_list.rs, resizable/mod.rs).\n\nWork: rewrite AGENTS.md from docs/ui-model.md — short, no contradictions, THE SYNTAX in the new model, the rules of section 7, the structure (components in modules, files under 600/800 lines), keyboard first; correct docs/widgets.md section by section; update docs/extending-heca.md and docs/plugins.md for render(), AppStore, actions by name; the heca-develop skill kept in step. Absorbs P113(F013)/T586 (canceled into this phase).",
+  "descriptionUpdatedAt": "2026-12-01T10:46:24.189Z",
+  "notes": "",
+  "goals": [],
+  "nonGoals": [],
+  "dependencies": [],
+  "dependsOn": [],
+  "risks": [],
+  "openQuestions": [],
+  "decisions": [],
+  "acceptedDecisions": [],
+  "completionCriteria": [],
+  "taskIds": [
+    "f725dad9-807d-44ab-9686-54181e338025"
+  ],
+  "tasks": [
+    {
+      "id": "f725dad9-807d-44ab-9686-54181e338025",
+      "phaseId": "844402b6-55df-4944-84f4-8986e9b025b1",
+      "number": 602,
+      "shortId": "5J7RT",
+      "priority": 1,
+      "shortName": "agents-md-rewritten-from-docs",
+      "title": "AGENTS.md rewritten from docs/ui-model.md; docs/widgets.md, extending-heca.md and plugins.md corrected",
+      "status": "planned",
+      "description": "Execution task for phase P118(F013) — read the phase description, docs/ui-model.md and the 24 refactoring notes from the T583 full read of docs/widgets.md (R1–R24: host-flipped state, select_key_in_scope per frame, tick-era docs, on_change+SignalData, PanePicker forwarding example, ViewNode/Keyed/BoundChildren, stale on_click signatures, Base table, set_props, FocusScope host verbs, BoundChildren open&&panel, .open precedent, exposé rebuild, Overlay::tick, Dialog forwarding, palette closures, menu builders, ToastStack model, Provider/region section, BarItem example, Patterns \"Reactive binding\", custom widget \"plus tick\", Keyed in heca_view, T360 plugin values). Runs last so examples match the code. Keeps .claude/skills/heca-develop/SKILL.md in step.",
+      "descriptionUpdatedAt": "2026-12-01T10:47:22.070Z",
+      "notes": "",
+      "statusLog": [],
+      "decisions": [],
+      "acceptedDecisions": [],
+      "checklist": [
+        {
+          "id": "f725dad9-807d-44ab-9686-54181e338025-check-001-agents-md-rewritten-short-consistent-the-syntax-in-the-new-model-rules-structure-keyboard-first",
+          "number": 1,
+          "title": "AGENTS.md rewritten: short, consistent, THE SYNTAX in the new model, rules, structure, keyboard first",
+          "checked": false
+        },
+        {
+          "id": "f725dad9-807d-44ab-9686-54181e338025-check-002-docs-widgets-md-corrected-section-by-section-r1-r24",
+          "number": 2,
+          "title": "docs/widgets.md corrected section by section (R1-R24)",
+          "checked": false
+        },
+        {
+          "id": "f725dad9-807d-44ab-9686-54181e338025-check-003-docs-extending-heca-md-and-docs-plugins-md-updated-for-render-appstore-actions-by-name",
+          "number": 3,
+          "title": "docs/extending-heca.md and docs/plugins.md updated for render(), AppStore, actions by name",
+          "checked": false
+        },
+        {
+          "id": "f725dad9-807d-44ab-9686-54181e338025-check-004-heca-develop-skill-in-step-with-the-docs",
+          "number": 4,
+          "title": "heca-develop skill in step with the docs",
+          "checked": false
+        },
+        {
+          "id": "f725dad9-807d-44ab-9686-54181e338025-check-005-inconsistencies-2026-12-01-readme-md-81-sends-contributors-to-agents-md-docs-development-md-d26-docs-development-md-says-where-heca-registers-its-own-docks-heca-src-app-startup-rs-regions-append-before-mount-pending-and-how-a-dock-is-added-widgets-md-button-says-on-click-impl-fn-but-code-takes-fnmut-mut-eventcx-fix-the-text-widgets-md-panepicker-example-forwards-keys-to-its-input-contradicts-no-container-forwards-events-rewrite",
+          "number": 5,
+          "title": "Inconsistencies 2026-12-01: README.md:81 sends contributors to AGENTS.md → docs/development.md (D26); docs/development.md says where heca registers its own docks (heca/src/app/startup.rs, regions(..).append before mount_pending) and how a dock is added; widgets.md Button says .on_click(impl Fn()) but code takes FnMut(&mut EventCx) — fix the text; widgets.md PanePicker example forwards keys to its Input (contradicts \"no container forwards events\") — rewrite",
+          "checked": false
+        }
+      ],
+      "subtasks": [],
+      "dependsOn": [],
+      "pauseSnapshot": null,
+      "pauseHistory": [],
+      "startedAt": "",
+      "completedAt": "",
+      "createdAt": "2026-12-01T10:47:22.007Z",
+      "updatedAt": "2026-12-01T15:58:14.378Z",
+      "sessionInfo": [],
+      "activeOwnerSession": ""
+    }
+  ],
+  "createdAt": "2026-12-01T10:46:24.093Z",
+  "updatedAt": "2026-12-01T15:58:14.378Z",
+  "handoff": "",
+  "handoffUpdatedAt": "",
+  "handoffAudit": null,
+  "handoffReadAt": "",
+  "handoffHistory": [],
+  "statusLog": [],
+  "sessionInfo": []
+}

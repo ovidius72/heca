@@ -120,7 +120,12 @@
     }
   ],
   "phaseIds": [
-    "bac56b76-b4a6-4326-aa4e-d8f2cabae7b7"
+    "bac56b76-b4a6-4326-aa4e-d8f2cabae7b7",
+    "d5614577-e73e-478c-b7b2-d09aab4cff36",
+    "00328d12-593a-41ff-b170-430106d77179",
+    "47323fef-c9d4-4a2b-9fa3-8267b1315e5a",
+    "2133c3e6-e8ea-4aa2-933d-ae75bd222ef5",
+    "844402b6-55df-4944-84f4-8986e9b025b1"
   ],
   "dependsOn": [],
   "statusLog": [
@@ -134,8 +139,12 @@
     }
   ],
   "createdAt": "2026-11-18T18:34:46.404Z",
-  "updatedAt": "2026-11-20T19:34:56.336Z",
+  "updatedAt": "2026-12-01T15:59:19.648Z",
   "sessionInfo": [
+    {
+      "sessionId": "mcp-process:6c681965-8eec-405b-87f9-b2710e560d26",
+      "createdAt": "2026-11-30T20:05:31.217Z"
+    },
     {
       "sessionId": "mcp-process:e1c0e9d9-b912-421c-920d-8304ae45806d",
       "createdAt": "2026-11-30T08:14:25.855Z"

@@ -44,7 +44,14 @@
       "statusLog": [],
       "decisions": [],
       "acceptedDecisions": [],
-      "checklist": [],
+      "checklist": [
+        {
+          "id": "51341729-d992-4d6b-bce2-63645b48847e-check-001-align-with-the-ui-model-docs-ui-model-md-d11-app-actions-dispatch-is-heca-dispatch-intent-one-path-by-name-for-heca-extensions-and-plugins-p116",
+          "number": 1,
+          "title": "Align with the UI model (docs/ui-model.md D11): app.actions.dispatch is heca::dispatch(Intent) — one path by name for heca, extensions and plugins (P116)",
+          "checked": false
+        }
+      ],
       "subtasks": [],
       "dependsOn": [],
       "pauseSnapshot": null,
@@ -52,7 +59,7 @@
       "startedAt": "",
       "completedAt": "",
       "createdAt": "2026-07-01T18:12:25.304Z",
-      "updatedAt": "2026-07-01T18:12:25.304Z",
+      "updatedAt": "2026-12-01T10:46:44.607Z",
       "sessionInfo": [],
       "activeOwnerSession": ""
     },
@@ -118,11 +125,20 @@
       "priority": 4,
       "shortName": "a-component-declares-what-can",
       "title": "A component declares what can be read of it — app.state stops being a hand-written list",
-      "status": "planned",
+      "status": "canceled",
       "description": "# Problem\nThe read half of the host API is a hand-written list of StateView selectors in heca/src/host.rs. A new component should declare what is readable without anyone editing that list. Native and plugin components need the same public capability.\n\n# Ownership\n- P085(F003)/T357 owns focus/cursor/accepted-dispatch event coverage and documentation.\n- P085(F003)/T360 owns named per-mount values, ContainerValueChanged, writes through ProviderCx, ViewNode.bindings and the single realization bridge, including the WorkspacesContainerState ownership decision.\n- T506 owns namespace declaration, public read access and integration tests consuming that existing work. It does not absorb or duplicate T357/T360 implementation checklists. Those tasks do not add selectors to StateView.\nThese are related deliverables, not a claim that implementation has landed. Read the sibling tasks when resuming and coordinate the shared interface before editing shared files. Existing priorities and dependency edges are unchanged.\n\n# Agree the public API before code\nWrite both lines a plugin author needs: how a component declares readable data beside kind()/actions(), and how another component reads it. Use the project's fluent builder style. Neither line may require host.rs edits, internal registries, opaque host types or a second read path.\n\nThe earlier app.state.of(kind) / typed accessor is a sketch, not an approved final signature. kind identifies the component type; reads that depend on placement must also identify its mount. Preserve both identities. A component cannot claim heca.* or another component's namespace; the host validates ownership.\n\nRead values must use the existing serializable vocabulary (PropValue / supported snapshots), so the contract can be consumed in-process and through RPC/WASM without passing reactive signals across the boundary. Reuse the existing host and plugin bridges; do not invent another transport.\n\n# Enforce the read/write boundary\nThe existing facade calls itself read-only, but StateView::set_container_scroll currently writes to the store and some selectors return mutable Signal handles. Do not describe read-only behavior as already enforced.\nMake public namespace reads incapable of mutation or event-bypassing writes. Keep writes on the canonical store/ProviderCx path so guards and ChromeEvents remain authoritative. Any retained convenience selector delegates to the same namespace implementation; remove redundant selectors instead of leaving two independent paths. App remains cheap to clone.\n\n# Verify\nA component declares readable state and is reachable through the facade without host.rs edits. Test built-in and external-component use, namespace ownership rejection, independent reads for two mounts, and read-only results. Consume T357/T360 outputs without reimplementing their event/store/widget tests.\nUse a drift test in the spirit of heca-view-realize's every_widget_property_is_reachable_from_the_sdk and heca-grid-ui/tests/prop_drift.rs. Update public usage docs and preserve existing facade consumers. Review heca/src/host.rs's documented dead-code allowance as consumers become real.\nRun ./scripts/lint-changed.sh test and ./scripts/lint-changed.sh. No code was implemented or verified by this planner correction.\n\n# Current source locations\nheca/src/host.rs; heca/src/providers/mod.rs; heca/src/chrome/state/{shell,workspaces,events}.rs; heca-view/src/node.rs; heca-view-realize/src/lib.rs; docs/chrome-and-ui.md and docs/plugins.md.",
       "descriptionUpdatedAt": "2026-10-23T23:47:39.417Z",
       "notes": "",
-      "statusLog": [],
+      "statusLog": [
+        {
+          "id": "4b833d2e-bddc-4744-94e9-c46e7490abe0-check-001-planned-canceled",
+          "date": "2026-12-01T10:45:35.629Z",
+          "fromStatus": "planned",
+          "toStatus": "canceled",
+          "title": "Contradicts the UI model agreed 2026-12-01 (docs/ui-model.md D5, D6, D8): components never expose or read state; the app's state lives in one AppStore of live values read through heca::store() by surface controllers. A per-component readable namespace is no longer the design; plugin-side values stay with P085(F003)/T360.",
+          "description": "Contradicts the UI model agreed 2026-12-01 (docs/ui-model.md D5, D6, D8): components never expose or read state; the app's state lives in one AppStore of live values read through heca::store() by surface controllers. A per-component readable namespace is no longer the design; plugin-side values stay with P085(F003)/T360."
+        }
+      ],
       "decisions": [],
       "acceptedDecisions": [],
       "checklist": [
@@ -194,13 +210,13 @@
       "startedAt": "",
       "completedAt": "",
       "createdAt": "2026-08-31T09:53:31.939Z",
-      "updatedAt": "2026-10-23T23:47:39.417Z",
+      "updatedAt": "2026-12-01T10:45:35.629Z",
       "sessionInfo": [],
       "activeOwnerSession": ""
     }
   ],
   "createdAt": "2026-07-01T18:09:59.861Z",
-  "updatedAt": "2026-10-23T23:47:39.417Z",
+  "updatedAt": "2026-12-01T10:46:44.607Z",
   "handoff": "",
   "handoffUpdatedAt": "",
   "handoffAudit": null,

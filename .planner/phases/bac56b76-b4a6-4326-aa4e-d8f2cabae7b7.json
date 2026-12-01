@@ -28,14 +28,15 @@
     "d2132103-db56-44c5-a8ab-f02a8f7a4255",
     "6004ccef-51cc-4ffd-adbd-ae01242eb678",
     "f8dc8970-3ca3-48b9-8e5f-93471476a10b",
-    "f40866fe-5311-451f-be73-73303541f969",
     "ddf9956a-3b8c-45fb-8494-d8fbc1861ac0",
     "db2dfced-a0dd-4a83-8dc0-4c6bc35f11c2",
     "3f13b3ed-604d-444a-906e-2df3f42fee7a",
     "143d3ef3-7818-4af4-a361-113c5baa6ed4",
     "68438ac7-a7e8-4e3a-9345-38a0853b6713",
     "a5850917-8e4c-41c4-8468-a737924a120e",
-    "1f9ebd45-eb11-4ef5-bb64-1577098fdd98"
+    "1f9ebd45-eb11-4ef5-bb64-1577098fdd98",
+    "d8ea9990-1a9d-435c-b9a8-0486b5311ae9",
+    "d378a06b-1835-4060-ae17-28a5135fd6a9"
   ],
   "tasks": [
     {
@@ -383,55 +384,59 @@
       "shortId": "3FH5Q",
       "priority": 4,
       "shortName": "the-chrome-s-side-signals-chro",
-      "title": "The chrome's side signals (ChromeSignals, chrome_signature) are replaced by events and live values",
-      "status": "planned",
-      "description": "THE EVENTS: a state change is heard with `cx.on(\"name\", ..)`, never a dedicated signal bundle. `ChromeSignals` (heca/src/chrome/window/signals.rs:26) and `chrome_signature` (heca/src/chrome/window/retained.rs:38, a hash deciding when the chrome rebuilds) are still used — 34 uses in: lib.rs, app/frame/panes.rs, providers/mod.rs, providers/workspaces/pane_row.rs + seams.rs, chrome/mod.rs, chrome/input/dispatch.rs, chrome/state/workspaces.rs, chrome/window/{theme, retained, scene/mod, signals}.rs, chrome/docks/contribution.rs, handlers/docks/mod.rs.\n\nFix: each value a widget shows is a live value it reads (it updates itself), and each change a component reacts to is an event raised from one place (contract: P054(F006) \"Pane runtime state\", section 0.1). The rebuild-by-signature goes away where a live value or keyed children make the rebuild unnecessary; what still needs a rebuild says so through the same event. Do not touch the dock `Provider` API (left out, see the phase).\n\nCheck: tests; sidebar, pane rows and bars update exactly as today (Antonio eye check: rename, cwd change, agent status, workspace switch).",
-      "descriptionUpdatedAt": "2026-11-24T09:48:56.944Z",
-      "notes": "",
-      "statusLog": [],
+      "title": "Sidebar rows stay lit after a click (Pane's own tick) and resumed programs get the shell PATH",
+      "status": "done",
+      "description": "What this task delivers (commit 7d849de3):\n\n1. Regression in 0.1.0-6: sidebar pane rows stay lit after each click until a workspace switch. Found by bisect (good v0.1.0-5, bad 391e9bca). Cause: T595 gave `Pane` (heca-grid-ui/src/widgets/pane/mod.rs) its own `tick` that neither advanced its presence nor ticked its children, and the sidebar shell is a `Pane`, so nothing inside it ticked. Fix: `Pane` has no own tick; its active frame colour, width, glow and the hue it publishes to its content are read from `.active(..)` at paint. `Base::focus_fallback` is a `Signal<bool>` the pane shares with `active` instead of copying it every frame. Tests sabotaged.\n\n2. A program heca starts again at restart runs through the user's login shell, so it sees the same PATH as one typed in a terminal (a resumed Claude Code found node/npx and shows its statusline again). heca-core/src/backend/terminal/pty.rs `command_for_program`. Test sabotaged.\n\nMoved out (2026-12-01, agreed with Antonio):\n- ChromeSignals / chrome_signature replaced by events and live values (old C1-C5) → P115/T599 C6-C7 (AppStore).\n- The per-frame walk owned by the library (inventory of the 35 widgets with their own tick, groups A/B/C) → P114/T598, starting from FrameWalk.\n- Codex not resumed when its hooks were unapproved (old C8) → P113/T603.\n\nCheck: Antonio eye check on a test heca built from 7d849de3: click several sidebar pane rows one after another — only the clicked row stays lit.\n\n---\n**Completion summary:**\nShipped on main (pushed directly, Antonio's one-time word): 7d849de3 \"fix(grid-ui): a pane passes the frame to what it holds; resumed programs get the shell PATH\" and d01a72ca \"docs(chrome): a regions(..) call after startup is applied at the next frame\".\n\n1. Sidebar rows stay lit (regression in 0.1.0-6, T595's Pane tick): Pane has no own tick; active frame colour, width, glow and the hue published to its content are read from .active(..) at paint, so the default walk ticks its children again. Base::focus_fallback is a Signal<bool> shared with active. Files: heca-grid-ui/src/widgets/pane/mod.rs, component/base/{mod,methods}.rs, focus/fallback.rs, builders/presence.rs, heca-view-realize/src/lib.rs; tests heca-grid-ui/src/widgets/pane/tests.rs, heca-grid-ui/tests/pane_border_width.rs, heca/src/chrome/panes/pane/shell/tests/frame.rs (sabotaged).\n2. A program started again at restart runs through the user's login shell (same PATH as typed): heca-core/src/backend/terminal/pty.rs command_for_program; test sabotaged.\n3. AGENTS.md: a test heca you start, you stop in the same turn.\n4. Wrong comment fixed in heca/src/app/startup.rs: regions(..) calls after startup are applied each frame (apply_pending), not refused.\n\nVerification: Antonio eye check 2026-12-01 on a test heca built from 7d849de3 — passed (two rows lit by design: the active pane and the previous one, `.previous(..)` in heca/src/providers/workspaces/pane_row.rs:199); clippy macOS + Windows (cargo xwin) and fmt clean on the touched crates; syntax check clean; CI on main run 46670540342 green on ubuntu, windows and macos. Test heca and its server stopped; test data folders removed.\n\nMoved out (agreed with Antonio): ChromeSignals/chrome_signature → P115/T599 C6-C7; per-frame walk inventory → P114/T598 (groundwork in its worktree, uncommitted); Codex resume → P113/T603.",
+      "descriptionUpdatedAt": "2026-12-01T14:49:15.161Z",
+      "notes": "Worktree ../heca-feat-583, branch feat/t583-chrome-signals (from main d23ad644, release 0.1.0-6). Nothing committed.\n\n2026-11-30:\n- C7 DONE: a resumed program (Program::Recorded → PtyHandle::new_with_process) was started directly with launchd's bare PATH (/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin) → resumed Claude Code had no node/npx (fnm, from ~/.zshrc) → no statusline. Fix heca-core/src/backend/terminal/pty.rs command_for_program: `exec '<exe>' '<args>'` through command_for_spawned_command (user's shell, -l on macOS, -ic), the same path as a typed command; Windows unchanged. Test a_program_started_again_runs_through_the_users_shell_as_if_typed (sabotaged). Verified for real: from the bare PATH, `zsh -l -ic \"exec …\"` finds fnm node/npx and Homebrew. heca-core/heca tests green; clippy macOS + Windows clean.\n- AGENTS.md § \"STOP\" item 4: a test heca you start, you stop (window + server, `HECA_DATA_DIR=… --kill-server`), same turn. Antonio asked (17 forgotten test servers of several agents found running; all stopped 2026-11-30 with --kill-server, work server /Applications/heca.app pid 11010 untouched).\n- C6 rows highlighted: candidates are the \"previous\" (last-visited, at most two: prefix+i / prefix+Shift+i) wash + the active row = 3, or a stuck hover. Asked Antonio to click 4–5 rows and say whether all stay lit or only two that move. Row state paint: heca-grid-ui/src/widgets/row.rs (RowVariant::Tinted, previous_background), previous set in heca/src/app/focus.rs set_previous_panes.\n- C8 Codex not resumed: its session id is only known through its hooks; the hooks were unapproved when that Codex started → no id recorded → relaunched as a new conversation (relaunch.rs: reported-but-no-id harness starts as it was). Now approved; next restart should resume. Still to look at: a solid way when the id is unknown.",
+      "statusLog": [
+        {
+          "id": "9282d478-53ae-4ab9-bd95-95f17147b397",
+          "date": "2026-11-30T20:05:31.354Z",
+          "fromStatus": "planned",
+          "toStatus": "in-progress",
+          "title": "planned → in-progress",
+          "description": ""
+        },
+        {
+          "id": "6004ccef-51cc-4ffd-adbd-ae01242eb678-check-002-in-progress-done",
+          "date": "2026-12-01T14:49:15.157Z",
+          "fromStatus": "in-progress",
+          "toStatus": "done",
+          "title": "in-progress → done",
+          "description": "Shipped on main (pushed directly, Antonio's one-time word): 7d849de3 \"fix(grid-ui): a pane passes the frame to what it holds; resumed programs get the shell PATH\" and d01a72ca \"docs(chrome): a regions(..) call after startup is applied at the next frame\".\n\n1. Sidebar rows stay lit (regression in 0.1.0-6, T595's Pane tick): Pane has no own tick; active frame colour, width, glow and the hue published to its content are read from .active(..) at paint, so the default walk ticks its children again. Base::focus_fallback is a Signal<bool> shared with active. Files: heca-grid-ui/src/widgets/pane/mod.rs, component/base/{mod,methods}.rs, focus/fallback.rs, builders/presence.rs, heca-view-realize/src/lib.rs; tests heca-grid-ui/src/widgets/pane/tests.rs, heca-grid-ui/tests/pane_border_width.rs, heca/src/chrome/panes/pane/shell/tests/frame.rs (sabotaged).\n2. A program started again at restart runs through the user's login shell (same PATH as typed): heca-core/src/backend/terminal/pty.rs command_for_program; test sabotaged.\n3. AGENTS.md: a test heca you start, you stop in the same turn.\n4. Wrong comment fixed in heca/src/app/startup.rs: regions(..) calls after startup are applied each frame (apply_pending), not refused.\n\nVerification: Antonio eye check 2026-12-01 on a test heca built from 7d849de3 — passed (two rows lit by design: the active pane and the previous one, `.previous(..)` in heca/src/providers/workspaces/pane_row.rs:199); clippy macOS + Windows (cargo xwin) and fmt clean on the touched crates; syntax check clean; CI on main run 46670540342 green on ubuntu, windows and macos. Test heca and its server stopped; test data folders removed.\n\nMoved out (agreed with Antonio): ChromeSignals/chrome_signature → P115/T599 C6-C7; per-frame walk inventory → P114/T598 (groundwork in its worktree, uncommitted); Codex resume → P113/T603."
+        }
+      ],
       "decisions": [],
       "acceptedDecisions": [],
       "checklist": [
         {
-          "id": "6004ccef-51cc-4ffd-adbd-ae01242eb678-check-001-map-every-chromesignals-field-to-its-live-value-or-event",
+          "id": "6004ccef-51cc-4ffd-adbd-ae01242eb678-check-006-c6-sidebar-pane-rows-stay-highlighted-after-a-click-seen-2026-11-30-on-0-1-0-6-first-three-rows-after-clicking-each-find-which-commit-and-fix-in-the-library",
           "number": 1,
-          "title": "Map every ChromeSignals field to its live value or event",
-          "checked": false
+          "title": "C6 Sidebar pane rows stay highlighted after a click (seen 2026-11-30 on 0.1.0-6, first three rows after clicking each) — find which commit and fix in the library",
+          "checked": true
         },
         {
-          "id": "6004ccef-51cc-4ffd-adbd-ae01242eb678-check-002-replace-uses-then-delete-chromesignals",
+          "id": "6004ccef-51cc-4ffd-adbd-ae01242eb678-check-007-c7-a-program-heca-resumes-gets-the-same-environment-path-as-one-started-from-the-user-s-shell-claude-resumed-at-restart-shows-no-statusline-node-npx-not-found",
           "number": 2,
-          "title": "Replace uses, then delete ChromeSignals",
-          "checked": false
-        },
-        {
-          "id": "6004ccef-51cc-4ffd-adbd-ae01242eb678-check-003-remove-chrome-signature-rebuilds-made-unnecessary-keep-what-is-needed-via-events",
-          "number": 3,
-          "title": "Remove chrome_signature rebuilds made unnecessary; keep what is needed via events",
-          "checked": false
-        },
-        {
-          "id": "6004ccef-51cc-4ffd-adbd-ae01242eb678-check-004-tests-sabotaged",
-          "number": 4,
-          "title": "Tests (sabotaged)",
-          "checked": false
-        },
-        {
-          "id": "6004ccef-51cc-4ffd-adbd-ae01242eb678-check-005-antonio-eye-check",
-          "number": 5,
-          "title": "Antonio eye check",
-          "checked": false
+          "title": "C7 A program heca resumes gets the same environment (PATH) as one started from the user's shell — Claude resumed at restart shows no statusline (node/npx not found)",
+          "checked": true
         }
       ],
       "subtasks": [],
       "dependsOn": [],
       "pauseSnapshot": null,
       "pauseHistory": [],
-      "startedAt": "",
-      "completedAt": "",
+      "startedAt": "2026-11-30T20:05:31.354Z",
+      "completedAt": "2026-12-01T14:49:15.157Z",
       "createdAt": "2026-11-24T09:48:56.852Z",
-      "updatedAt": "2026-11-24T09:48:56.852Z",
-      "sessionInfo": [],
+      "updatedAt": "2026-12-01T14:49:15.157Z",
+      "sessionInfo": [
+        {
+          "sessionId": "mcp-process:6c681965-8eec-405b-87f9-b2710e560d26",
+          "createdAt": "2026-11-30T20:05:31.217Z"
+        }
+      ],
       "activeOwnerSession": ""
     },
     {
@@ -479,6 +484,12 @@
           "number": 5,
           "title": "Docs + Antonio eye check (identical look)",
           "checked": false
+        },
+        {
+          "id": "f8dc8970-3ca3-48b9-8e5f-93471476a10b-check-006-heca-grid-ui-src-widgets-dot-strip-rs-width-length-em-capacity-pitch-em-a-width-computed-by-hand-syntax-check-size-by-hand-the-line-is-in-p045-s-paused-branch-commit-5cbf1cbf-column-dots-are-widgets-fix-when-that-work-resumes-found-2026-12-01",
+          "number": 6,
+          "title": "heca-grid-ui/src/widgets/dot_strip.rs `.width(Length::Em(CAPACITY * pitch_em()))` — a width computed by hand (syntax-check size-by-hand); the line is in P045's paused branch (commit 5cbf1cbf \"Column dots are widgets\"), fix when that work resumes (found 2026-12-01)",
+          "checked": false
         }
       ],
       "subtasks": [],
@@ -488,53 +499,7 @@
       "startedAt": "",
       "completedAt": "",
       "createdAt": "2026-11-24T09:49:03.283Z",
-      "updatedAt": "2026-11-27T23:08:00.691Z",
-      "sessionInfo": [],
-      "activeOwnerSession": ""
-    },
-    {
-      "id": "f40866fe-5311-451f-be73-73303541f969",
-      "phaseId": "bac56b76-b4a6-4326-aa4e-d8f2cabae7b7",
-      "number": 585,
-      "shortId": "HEYAR",
-      "priority": 6,
-      "shortName": "the-terminal-component-stops-w",
-      "title": "The Terminal component stops writing its own width and height",
-      "status": "planned",
-      "description": "heca/src/chrome/panes/terminal/component/mod.rs:103-104 writes `base.style.layout.width = Length::Percent(1.0)` and `height = Length::Percent(1.0)` — a hand style write inside the component. The terminal should take the size its place gives it, like every component; if \"fill the parent\" is a default it is the component's default declared through its builders (or the parent's track), not a style write. Check every place a Terminal is put (pane shell, floating pane, overlay) still fills its box. Small task; tests + a quick look.",
-      "descriptionUpdatedAt": "2026-11-24T09:49:06.894Z",
-      "notes": "",
-      "statusLog": [],
-      "decisions": [],
-      "acceptedDecisions": [],
-      "checklist": [
-        {
-          "id": "f40866fe-5311-451f-be73-73303541f969-check-001-remove-the-style-writes-fill-comes-from-the-place-or-a-declared-default",
-          "number": 1,
-          "title": "Remove the style writes; fill comes from the place or a declared default",
-          "checked": false
-        },
-        {
-          "id": "f40866fe-5311-451f-be73-73303541f969-check-002-every-placement-still-fills-tiled-floating-overlay",
-          "number": 2,
-          "title": "Every placement still fills: tiled, floating, overlay",
-          "checked": false
-        },
-        {
-          "id": "f40866fe-5311-451f-be73-73303541f969-check-003-test-sabotaged",
-          "number": 3,
-          "title": "Test (sabotaged)",
-          "checked": false
-        }
-      ],
-      "subtasks": [],
-      "dependsOn": [],
-      "pauseSnapshot": null,
-      "pauseHistory": [],
-      "startedAt": "",
-      "completedAt": "",
-      "createdAt": "2026-11-24T09:49:06.782Z",
-      "updatedAt": "2026-11-24T09:49:06.782Z",
+      "updatedAt": "2026-12-01T15:58:14.814Z",
       "sessionInfo": [],
       "activeOwnerSession": ""
     },
@@ -546,11 +511,20 @@
       "priority": 7,
       "shortName": "the-guides-stop-teaching-the-i",
       "title": "The guides stop teaching the imperative state write",
-      "status": "planned",
+      "status": "canceled",
       "description": "AGENTS.md:1433 and docs/widget-architecture.md:128-129 still show `row.state().set(..)` and `text_signal().set(..)` — writing a widget's state from outside — as the way to change a widget. The rule now is that a widget reads a live value it was given (`.prop(signal)`) and acts through `ev.dispatch(Intent)`. Rewrite both examples in THE SYNTAX, and sweep docs/ for the same pattern elsewhere. Do it last in the phase, so the examples match the code the other tasks leave.",
       "descriptionUpdatedAt": "2026-11-24T09:49:09.748Z",
       "notes": "",
-      "statusLog": [],
+      "statusLog": [
+        {
+          "id": "ddf9956a-3b8c-45fb-8494-d8fbc1861ac0-check-001-planned-canceled",
+          "date": "2026-12-01T10:45:35.106Z",
+          "fromStatus": "planned",
+          "toStatus": "canceled",
+          "title": "Absorbed by the documentation phase of F013 (agreed 2026-12-01): AGENTS.md is rewritten from docs/ui-model.md and docs/widgets.md is corrected (24 points noted in the T583 read), which removes the imperative state-write examples together with every other contradiction.",
+          "description": "Absorbed by the documentation phase of F013 (agreed 2026-12-01): AGENTS.md is rewritten from docs/ui-model.md and docs/widgets.md is corrected (24 points noted in the T583 read), which removes the imperative state-write examples together with every other contradiction."
+        }
+      ],
       "decisions": [],
       "acceptedDecisions": [],
       "checklist": [
@@ -580,7 +554,7 @@
       "startedAt": "",
       "completedAt": "",
       "createdAt": "2026-11-24T09:49:09.630Z",
-      "updatedAt": "2026-11-24T09:49:09.630Z",
+      "updatedAt": "2026-12-01T10:45:35.106Z",
       "sessionInfo": [],
       "activeOwnerSession": ""
     },
@@ -1074,10 +1048,126 @@
         }
       ],
       "activeOwnerSession": ""
+    },
+    {
+      "id": "d8ea9990-1a9d-435c-b9a8-0486b5311ae9",
+      "phaseId": "bac56b76-b4a6-4326-aa4e-d8f2cabae7b7",
+      "number": 597,
+      "shortId": "6XAMZ",
+      "priority": 13,
+      "shortName": "floating-pane-neovim-terminal",
+      "title": "Floating pane: neovim terminal shows stripes while the mouse moves (0.1.0-6)",
+      "status": "planned",
+      "description": "Reported by Antonio on 2026-12-01 in /Applications/heca.app 0.1.0-6 (the release that carries T595's Pane change): a FLOATING pane running neovim fills with horizontal stripes while the mouse moves over it. Antonio: it happens only with neovim. Parked at the end of P113 by his decision (\"per ora lasciamo da parte\").\n\nCurrent state / suspects (not verified — investigate before changing code, trace the whole chain first):\n- T595 changed heca-grid-ui/src/widgets/pane/mod.rs: a floating pane paints its own fill or a backdrop blur (`Pane::blur`, `cx.backdrop_blur`) in its own paint; the frame (border, glow) goes through `PaintCx::outline` over the children; the terminal is a host surface (`cx.surface`) drawn between scene runs (`Scene::base_runs`).\n- Neovim with mouse support: mouse moves are reported to the program (mouse tracking), so neovim redraws on every move — damage regions per frame; the stripes may be partial-damage repaints of the floating pane whose backdrop blur / fill is not re-recorded for the damaged rows, or a clip mismatch between the blur pass and the terminal surface rows.\n- T583 (branch heca-113-583) also changed the Pane (no own tick; accent/glow read at paint; focus_fallback a Signal) and the per-frame walk (FrameWalk). Check whether the defect reproduces on 0.1.0-5, on 0.1.0-6 and on heca-113-583.\n\nSteps:\n1. Reproduce: float a pane, run `nvim` (mouse enabled), move the mouse over it; compare with a plain shell (no stripes per Antonio).\n2. Bisect v0.1.0-5..v0.1.0-6 as done for the sidebar regression (restore T595 files) if 0.1.0-5 is clean.\n3. Trace damage: HECA_FULL_REPAINT=1 — if the stripes vanish, the cause is partial damage of a floating pane's backdrop/fill.\n4. Fix centrally (in the library/renderer path, not per surface), with a test that paints a floating pane + host surface under partial damage and asserts the backdrop/fill is re-recorded over the damaged rect; sabotage it.\n5. Eye check by Antonio with nvim in a floating pane.\n\nEdge cases: frost (blur) vs solid background floats; theme transparency; HiDPI scale; a floating pane over a tiled pane that is also redrawing.",
+      "descriptionUpdatedAt": "2026-12-01T09:43:49.615Z",
+      "notes": "",
+      "statusLog": [],
+      "decisions": [],
+      "acceptedDecisions": [],
+      "checklist": [
+        {
+          "id": "d8ea9990-1a9d-435c-b9a8-0486b5311ae9-check-001-reproduce-with-nvim-in-a-floating-pane-and-confirm-a-shell-is-clean",
+          "number": 1,
+          "title": "Reproduce with nvim in a floating pane (and confirm a shell is clean)",
+          "checked": false
+        },
+        {
+          "id": "d8ea9990-1a9d-435c-b9a8-0486b5311ae9-check-002-bisect-0-1-0-5-0-1-0-6-check-heca-113-583",
+          "number": 2,
+          "title": "Bisect 0.1.0-5..0.1.0-6 / check heca-113-583",
+          "checked": false
+        },
+        {
+          "id": "d8ea9990-1a9d-435c-b9a8-0486b5311ae9-check-003-trace-damage-path-heca-full-repaint-1",
+          "number": 3,
+          "title": "Trace damage path (HECA_FULL_REPAINT=1)",
+          "checked": false
+        },
+        {
+          "id": "d8ea9990-1a9d-435c-b9a8-0486b5311ae9-check-004-central-fix-sabotaged-test",
+          "number": 4,
+          "title": "Central fix + sabotaged test",
+          "checked": false
+        },
+        {
+          "id": "d8ea9990-1a9d-435c-b9a8-0486b5311ae9-check-005-antonio-eye-check",
+          "number": 5,
+          "title": "Antonio eye check",
+          "checked": false
+        }
+      ],
+      "subtasks": [],
+      "dependsOn": [],
+      "pauseSnapshot": null,
+      "pauseHistory": [],
+      "startedAt": "",
+      "completedAt": "",
+      "createdAt": "2026-12-01T09:43:49.520Z",
+      "updatedAt": "2026-12-01T09:43:49.520Z",
+      "sessionInfo": [],
+      "activeOwnerSession": ""
+    },
+    {
+      "id": "d378a06b-1835-4060-ae17-28a5135fd6a9",
+      "phaseId": "bac56b76-b4a6-4326-aa4e-d8f2cabae7b7",
+      "number": 603,
+      "shortId": "WS9L4",
+      "priority": 14,
+      "shortName": "codex-is-not-resumed-at-restar",
+      "title": "Codex is not resumed at restart when its hooks were not yet approved",
+      "status": "planned",
+      "description": "Moved out of P113(F013)/T583 (was its C8), so that task only holds what it delivered.\n\nWhat happens: after a heca restart, a Codex pane comes back as a fresh Codex, not the conversation it had. Seen 2026-11-30.\n\nWhat is known (read in code, not yet traced end to end):\n- heca learns a Codex conversation's id only from Codex's own reports, which go through heca's hooks; Codex runs those hooks only after the user approves them with `/hooks` (heca-core/src/agent/driver.rs:59-63, `not_reporting`). While they are unapproved, no id is ever recorded.\n- Codex names its conversation only once a turn starts (heca/src/server/run/resume_tests.rs:482-484): a harness that never named one restarts as launched, by design.\n- The id given at launch (`codex resume <id>`) is recorded from the launch itself (heca-core/src/agent/driver.rs:114-119, `session_of`), so a pane that was itself a resume keeps its conversation; a pane started plain does not.\n- Resume grammar: heca/src/agent/drivers/codex.rs:11-16 (`codex resume [OPTIONS] [SESSION_ID]`, codex-cli 0.167.2).\n\nGoal: find a solid way for heca to know which Codex conversation a pane holds even when hooks are not approved, or say plainly (on the pane's agent line and in the docs) that resume needs the hooks approved.\n\nSteps:\n1. Reproduce: a Codex pane with hooks unapproved, one turn, restart heca — confirm nothing is recorded (instrument the record path first; do not guess).\n2. Look for what Codex itself offers to name the conversation without hooks (its session files, `codex resume --last` scoped to the working folder, a launch option) — from `codex --help` and its docs, quoted.\n3. Pick the solid one, or the plain notice if none is solid; propose to Antonio before building.\n4. Tests (sabotaged); eye check: a Codex pane survives a restart into its conversation.\n\nEdge cases: two Codex panes in the same folder (a \"last session in this folder\" guess would swap them — not acceptable); a Codex closed before its first turn; a shared server restarted while the window stays.",
+      "descriptionUpdatedAt": "2026-12-01T12:33:46.374Z",
+      "notes": "",
+      "statusLog": [],
+      "decisions": [],
+      "acceptedDecisions": [],
+      "checklist": [
+        {
+          "id": "d378a06b-1835-4060-ae17-28a5135fd6a9-check-001-reproduce-and-trace-where-the-id-is-not-recorded",
+          "number": 1,
+          "title": "Reproduce and trace where the id is (not) recorded",
+          "checked": false
+        },
+        {
+          "id": "d378a06b-1835-4060-ae17-28a5135fd6a9-check-002-find-what-codex-offers-to-name-its-conversation-without-hooks-quoted-from-its-help-docs",
+          "number": 2,
+          "title": "Find what Codex offers to name its conversation without hooks (quoted from its help/docs)",
+          "checked": false
+        },
+        {
+          "id": "d378a06b-1835-4060-ae17-28a5135fd6a9-check-003-propose-the-solid-way-or-the-plain-notice-to-antonio",
+          "number": 3,
+          "title": "Propose the solid way or the plain notice to Antonio",
+          "checked": false
+        },
+        {
+          "id": "d378a06b-1835-4060-ae17-28a5135fd6a9-check-004-build-tests-sabotaged",
+          "number": 4,
+          "title": "Build + tests (sabotaged)",
+          "checked": false
+        },
+        {
+          "id": "d378a06b-1835-4060-ae17-28a5135fd6a9-check-005-antonio-eye-check-a-codex-pane-comes-back-into-its-conversation-after-a-restart",
+          "number": 5,
+          "title": "Antonio eye check: a Codex pane comes back into its conversation after a restart",
+          "checked": false
+        }
+      ],
+      "subtasks": [],
+      "dependsOn": [],
+      "pauseSnapshot": null,
+      "pauseHistory": [],
+      "startedAt": "",
+      "completedAt": "",
+      "createdAt": "2026-12-01T12:33:46.258Z",
+      "updatedAt": "2026-12-01T12:33:46.258Z",
+      "sessionInfo": [],
+      "activeOwnerSession": ""
     }
   ],
   "createdAt": "2026-11-24T09:48:30.358Z",
-  "updatedAt": "2026-11-30T14:15:55.079Z",
+  "updatedAt": "2026-12-01T15:58:14.814Z",
   "handoff": "",
   "handoffUpdatedAt": "",
   "handoffAudit": null,
@@ -1094,6 +1184,10 @@
     }
   ],
   "sessionInfo": [
+    {
+      "sessionId": "mcp-process:6c681965-8eec-405b-87f9-b2710e560d26",
+      "createdAt": "2026-11-30T20:05:31.217Z"
+    },
     {
       "sessionId": "mcp-process:e1c0e9d9-b912-421c-920d-8304ae45806d",
       "createdAt": "2026-11-30T08:14:25.855Z"

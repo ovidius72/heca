@@ -11,6 +11,7 @@
   "contextReadyReason": "",
   "summary": "A provider or plugin can register an action, but nothing binds it to a key from config or shows it in the command palette. The plan's Phase 11 half that has no phase.",
   "description": "Added 2026-07-26 after auditing docs/chrome-and-ui.md against the planner. This is the\nhalf of the plan's \"Phase 11 — Config / Keybinding / Command Palette Integration\" that no phase\ncovers. F003/P007 (plugin-09) covers the CONFIG half. F003/P013 (menu-nav) is about navigating\ninside a list or menu, which is a different thing entirely.\n\n═══ WHAT ALREADY EXISTS — BUILD ON IT, DO NOT REINVENT ═══\nThe action side is DONE (F003/P003, plugin-04):\n- `ActionRegistry` + `ActionCatalog` (`heca/src/actions.rs`) — one runtime registry. A name-keyed\n  action registers through `register_dynamic(registry, catalog, meta, handler)`.\n- `ActionMeta` carries `name`, `label`, `description`, `category`, `default_binding`, `icon`,\n  `policy`, and an optional `confirm`. **`default_binding` already exists on the metadata** — that\n  is the hook this phase consumes.\n- `ActionCatalog::describe_all()` / `describe(name)` → `ActionInfo` (serde). Introspection is\n  already there, which is what a palette needs to list things.\n- `unregister_dynamic` + an RAII `ActionHandle`, so a contributed action disappears when its\n  provider unmounts.\n\n═══ WHAT IS MISSING ═══\n- A contributed action's `default_binding` is never read by the keymap. Registering an action does\n  not make a key work.\n- `keybindings.default.toml` and the user's keybindings only speak to built-in `WmAction`s. There\n  is no path for a user to bind a provider's or plugin's action by name.\n- The command palette does not list contributed actions. It should, since `describe_all()` already\n  returns them.\n- Nothing resolves a collision between a contributed default binding and an existing one, and\n  nothing tells the user when a contributed binding is refused.\n\n═══ WORK ═══\n1. Read `default_binding` from `ActionMeta` when an action registers, and offer it to the keymap.\n2. Let a user bind ANY action by name in config, contributed ones included — the same syntax as a\n   built-in. The registry is keyed by name already, so this is a lookup, not a new mechanism.\n3. Feed the palette from `ActionCatalog::describe_all()` so contributed actions are listed,\n   searchable and runnable, with their label, icon and category.\n4. Decide collision behaviour with the user: does a contributed default lose to an existing\n   binding, or win? Whatever is chosen, the user must be TOLD, not silently ignored — the\n   Improvements feature (F010) already covers notifying about blocked keybindings.\n5. Honour `ActionPolicy` at dispatch, exactly as a built-in does. A contributed action must not\n   bypass the policy system.\n6. Unbinding on unmount: when a provider goes away its bindings must go with it, through the\n   existing RAII handle.\n\n═══ RULES THAT APPLY ═══\n- Input parity (AGENTS.md, grid-ui plan P2): an action reachable from the palette must also be\n  bindable and reachable over RPC. All three or none.\n- Never hardcode a binding. It goes through `KeymapRegistry` like everything else.\n- Follow the full Adding-New-Actions checklist in AGENTS.md for anything new this phase adds.\n\n═══ DEPENDS ON ═══\nF003/P003 (done) for the registry. Best done alongside or after F003/P009 (config-file plugins),\nwhich is the other half of the plan's Phase 11 and will produce contributed actions to bind.",
+  "descriptionUpdatedAt": "2026-07-26T08:38:21.132Z",
   "notes": "",
   "goals": [],
   "nonGoals": [],
@@ -39,6 +40,7 @@
       "title": "Let config bind ANY action by name, contributed ones included",
       "status": "done",
       "description": "keybindings.default.toml and the user's keybindings only speak to built-in `WmAction`s today. The registry is already keyed by name, so this is a lookup, not a new mechanism. Same syntax as a built-in — a user should not need to know whether an action is built in or contributed.\n\n---\n**Completion summary:**\nClosed 2026-08-04 by a reconciliation pass, not by new work — **it was delivered by F003/P085 and the plugin-04 G3 change**, and the board was stale.\n\n`action_ref_from_config` (`heca/src/app/registry.rs:32`) resolves a config binding by name: built-in with args → `ActionRef::Builtin`, bare built-in → `ActionRef::Builtin`, and **anything else → `ActionRef::Dynamic(intent)`**, carrying the `args` table as `PropValue::Text`. The comment at `registry.rs:21` states the rule: \"Anything else ⇒ `ActionRef::Dynamic` — **not an error** (plugin-04 G3). Config is loaded before providers activate\", so a name that does not exist yet resolves at **press** time.\n\nThat is exactly what this task asked for: same syntax as a built-in, a lookup rather than a new mechanism, and a user who never has to know whether an action is built in or contributed.",
+      "descriptionUpdatedAt": "2026-07-26T11:44:50.918444Z",
       "notes": "",
       "statusLog": [],
       "decisions": [],
@@ -65,10 +67,14 @@
       ],
       "subtasks": [],
       "dependsOn": [],
+      "pauseSnapshot": null,
+      "pauseHistory": [],
       "startedAt": "2026-08-04T19:31:34.509Z",
       "completedAt": "2026-08-04T19:31:34.509Z",
       "createdAt": "2026-07-26T11:44:50.918444Z",
-      "updatedAt": "2026-08-04T19:31:34.509Z"
+      "updatedAt": "2026-08-04T19:31:34.509Z",
+      "sessionInfo": [],
+      "activeOwnerSession": ""
     },
     {
       "id": "58a4843a-f15c-4313-86a4-e694f82f8921",
@@ -80,6 +86,7 @@
       "title": "Command palette lists contributed actions",
       "status": "done",
       "description": "`ActionCatalog::describe_all()` already returns `ActionInfo` (serde) with label, icon and category — everything a palette needs. The palette does not read it. Feed it from there so contributed actions are listed, searchable and runnable.\n\n---\n**Completion summary:**\nClosed 2026-08-04 by a reconciliation pass — **delivered by P085(F003)/T358**, which was written after this task was filed and went further than it asked.\n\n`heca/src/chrome/palette.rs::entries` builds every row from `catalog.all()`, so a contributed action is listed with its label, description, icon (via `catalog.icon`, which falls back to the category's glyph so no row is blank) and its bindings. It is searchable through the shared `SearchModel` like any other row.\n\nT358 also solved the part this task did not anticipate: a contributed action usually declares `ActionPolicy::ContainerFocused`, so merely *listing* it would produce an entry that is refused when chosen. `InteractionIntent::FocusContainerThenAction` focuses the owning placement first and then performs, which satisfies the policy instead of bypassing it. Rows are labelled with the owning component's title (`\"Containers › Restart Container\"`), and actions with a **required** argument are not offered at all — arity, read off the `args` every action declares.\n\nNote this task had earlier been raised as a possible cancellation; it is closed as **done**, not cancelled, because the capability exists and is shipped.",
+      "descriptionUpdatedAt": "2026-07-26T11:44:50.918444Z",
       "notes": "",
       "statusLog": [],
       "decisions": [],
@@ -106,10 +113,14 @@
       ],
       "subtasks": [],
       "dependsOn": [],
+      "pauseSnapshot": null,
+      "pauseHistory": [],
       "startedAt": "2026-08-04T19:31:43.304Z",
       "completedAt": "2026-08-04T19:31:43.304Z",
       "createdAt": "2026-07-26T11:44:50.918444Z",
-      "updatedAt": "2026-08-04T19:31:43.304Z"
+      "updatedAt": "2026-08-04T19:31:43.304Z",
+      "sessionInfo": [],
+      "activeOwnerSession": ""
     },
     {
       "id": "dcda3d13-0225-42e5-b5bf-d39d4896d580",
@@ -121,6 +132,7 @@
       "title": "Offer ActionMeta.default_binding to the keymap on registration",
       "status": "canceled",
       "description": "`ActionMeta` already carries `default_binding` (heca/src/actions.rs) and nothing reads it, so registering an action never makes a key work. Read it at `register_dynamic` time and offer it to the keymap. Never hardcode — it goes through `KeymapRegistry` like everything else.",
+      "descriptionUpdatedAt": "2026-07-26T11:44:50.918444Z",
       "notes": "",
       "statusLog": [
         {
@@ -156,10 +168,14 @@
       ],
       "subtasks": [],
       "dependsOn": [],
+      "pauseSnapshot": null,
+      "pauseHistory": [],
       "startedAt": "",
       "completedAt": "",
       "createdAt": "2026-07-26T11:44:50.918444Z",
-      "updatedAt": "2026-08-04T19:36:06.896Z"
+      "updatedAt": "2026-08-04T19:36:06.896Z",
+      "sessionInfo": [],
+      "activeOwnerSession": ""
     },
     {
       "id": "dfcecf3d-05fc-43f1-a08d-a827d0e8a337",
@@ -171,6 +187,7 @@
       "title": "Binding collisions + ActionPolicy at dispatch (NEEDS A DECISION)",
       "status": "planned",
       "description": "⛔ Originally: \"does a contributed default binding LOSE to an existing one, or WIN? Ask the user first.\" **Reconciliation pass 2026-08-04 — two thirds of this is already settled and shipped.**\n\n## 1. The collision decision: MADE, and implemented. Config wins.\n\n`Provider::keybindings()` (`heca/src/providers/mod.rs:196`) states the rule: \"Whatever the user's file says still wins: a registration never overwrites a combo the config already bound, and never adds a second key to an action the user has rebound.\"\n\nEnforced in `register_component_keybinding` (`heca/src/app/registry.rs`): it returns early when the `BindingIndex` already knows the action, and skips any combo the layer already resolves. So a contributed binding **loses**. Do not re-open this.\n\n## 2. `ActionPolicy` at dispatch: HONOURED, no bypass.\n\n`dispatch_action_ref` (`heca/src/app/interaction.rs:918`) sends `ActionRef::Dynamic(intent)` through `dispatch_intent(… InteractionIntent::View(intent) …)` — the same policy-routed door as a built-in. A contributed action is judged exactly like one of heca's own. P085/T358 went further and added `FocusContainerThenAction` so a `ContainerFocused` action is *satisfied* rather than refused.\n\n## 3. What is actually left: the user is never TOLD a binding was refused.\n\nThis is the whole remaining scope. A registration that loses a collision is dropped **silently**, which is the defect the task named (\"never silently dropped\").\n\nIt is a notification producer, so it belongs to **F009 🔔 Notification System**, which is entirely unstarted (0/60). Ordering: P061 model → P056 store → P060 toast rendering → P059 dispatch → P062/P055 producers. Do not build an ad-hoc message for this — it is the same mistake T381 is filed to avoid, and F010 (Improvements) was already noted as covering \"notify about blocked keybindings\".\n\n**When resuming:** the only code to write is the producer call at the point of refusal in `register_component_keybinding`, plus whatever F009 settles as the draft/severity API. Everything else here is done.",
+      "descriptionUpdatedAt": "2026-07-26T11:44:50.918444Z",
       "notes": "",
       "statusLog": [
         {
@@ -216,14 +233,24 @@
           "number": 4,
           "title": "Policy spot-check tests",
           "checked": false
+        },
+        {
+          "id": "dfcecf3d-05fc-43f1-a08d-a827d0e8a337-check-005-align-with-the-ui-model-d11-d12-bindings-and-policy-resolve-by-action-name-only-no-wmaction-collisions-decided-on-names-p116",
+          "number": 5,
+          "title": "Align with the UI model (D11, D12): bindings and policy resolve by action name only (no WmAction); collisions decided on names (P116)",
+          "checked": false
         }
       ],
       "subtasks": [],
       "dependsOn": [],
+      "pauseSnapshot": null,
+      "pauseHistory": [],
       "startedAt": "",
       "completedAt": "",
       "createdAt": "2026-07-26T11:44:50.918444Z",
-      "updatedAt": "2026-08-11T08:18:34.580Z"
+      "updatedAt": "2026-12-01T10:46:45.149Z",
+      "sessionInfo": [],
+      "activeOwnerSession": ""
     },
     {
       "id": "fcefde68-ac0e-425d-9ac8-53f3ffa17e49",
@@ -235,6 +262,7 @@
       "title": "Bindings disappear when their provider does",
       "status": "planned",
       "description": "`register_dynamic` returns an RAII `ActionHandle` and `unregister_dynamic` withdraws handler + meta. The binding must go the same way, or a dead action keeps a key hostage.",
+      "descriptionUpdatedAt": "2026-07-26T11:44:50.918444Z",
       "notes": "",
       "statusLog": [],
       "decisions": [],
@@ -251,20 +279,31 @@
           "number": 2,
           "title": "Test: unmount frees the key",
           "checked": false
+        },
+        {
+          "id": "fcefde68-ac0e-425d-9ac8-53f3ffa17e49-check-003-align-with-the-ui-model-d11-d12-a-binding-to-an-action-whose-provider-is-gone-is-reported-like-any-unknown-name-after-startup-not-dropped-silently-p116",
+          "number": 3,
+          "title": "Align with the UI model (D11, D12): a binding to an action whose provider is gone is reported like any unknown name (after startup), not dropped silently (P116)",
+          "checked": false
         }
       ],
       "subtasks": [],
       "dependsOn": [],
+      "pauseSnapshot": null,
+      "pauseHistory": [],
       "startedAt": "",
       "completedAt": "",
       "createdAt": "2026-07-26T11:44:50.918444Z",
-      "updatedAt": "2026-07-26T11:44:50.918444Z"
+      "updatedAt": "2026-12-01T10:46:45.331Z",
+      "sessionInfo": [],
+      "activeOwnerSession": ""
     }
   ],
   "createdAt": "2026-07-26T08:38:21.132Z",
-  "updatedAt": "2026-08-11T08:18:34.580Z",
+  "updatedAt": "2026-12-01T10:46:45.331Z",
   "handoff": "",
   "handoffUpdatedAt": "",
+  "handoffAudit": null,
   "handoffReadAt": "",
   "handoffHistory": [],
   "statusLog": [
@@ -276,5 +315,6 @@
       "title": "draft → in-progress",
       "description": ""
     }
-  ]
+  ],
+  "sessionInfo": []
 }

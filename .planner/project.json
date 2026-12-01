@@ -7,6 +7,10 @@
     "updatedAt": "2026-11-04T09:37:22.968Z",
     "sessionInfo": [
       {
+        "sessionId": "mcp-process:6c681965-8eec-405b-87f9-b2710e560d26",
+        "createdAt": "2026-11-30T20:05:23.033Z"
+      },
+      {
         "sessionId": "mcp-process:3a2a2abd-f8e5-454a-99c3-dc0dd070997b",
         "createdAt": "2026-11-30T13:05:02.198Z"
       },
@@ -65,10 +69,6 @@
       {
         "sessionId": "mcp-process:6b3e3a8f-c279-4651-a154-77ffa8b9f0a1",
         "createdAt": "2026-10-27T19:13:50.238Z"
-      },
-      {
-        "sessionId": "mcp-process:5cf7d98d-410b-49e3-8ed3-2751f0e6868f",
-        "createdAt": "2026-10-27T08:30:33.942Z"
       }
     ]
   },
@@ -192,6 +192,14 @@
       "rationale": "Measured with macOS `sample` under a heavy load: layout is ~6% of the window's main thread, and the window is GPU-bound (most time waits in nextDrawable), so the gain is small. Skipping safely needs every layout-affecting change to announce itself. Signals read while a widget is measured can be tracked once in the engine (layout/build.rs remeasure/taffy_style/measure_text), but many changes bypass signals: ~210 direct assignments to style.layout in heca-grid-ui (+13 in heca), ~90 places that push/remove/replace children, and Label text changes do not mark needs_layout today (layout every frame is what keeps them right). Two ways were weighed: make each of those places announce the change (a rule every author must remember — rejected), or compare every widget's style and measure inputs with the previous frame (generic, but costs a large part of the layout itself, leaving perhaps half of the 6%). Neither is worth the risk of stale text and sizes that tests cannot see. heca-pro asked nothing about it (checked the planner).",
       "implementationNotes": "If it is ever revisited: make Base's needs_layout start true for a new widget, track signal reads around the measure block in layout/build.rs, and compare style.layout + child count + measure_text/intrinsic_size per node for everything else; measure the compare walk against LayoutEngine::compute before switching. Layout spikes of ~19 ms come from full chrome rebuilds, which need a layout anyway.",
       "acceptedAt": "2026-11-19T20:49:05.855Z"
+    },
+    {
+      "id": "34b3c3d0-518b-4108-8c39-fd13a0834560",
+      "title": "The UI model: components with render(), AppStore of live values, actions by name, the library owns the walk",
+      "decision": "Agreed with Antonio on 2026-12-01 (reviewed by heca-pro); full text docs/ui-model.md (branch heca-113-583, decisions D1–D22), working checklist .claude/skills/heca-develop/SKILL.md.\n- A component is a type with properties and render(); the LIBRARY calls render(), once per mount; a live value read inside render() is an error in debug/tests; shapes that change use live builders (.child(signal.map(..)), .hidden(..)); render() re-runs only when the controller hands new fixed properties.\n- render() is the only rendering method: components, dock content, bar items, layers (replaces Provider::build_contribution, BarItem::build, layer(..).view(..)). Provider stays as the dock's controller (metadata, lifetime, actions); regions keep their operations.\n- Components show and never read state; one controller per surface reads AppStore or an extension's service and passes values.\n- AppStore: all app state as live values, read-only from outside, heca::store() anywhere on the window thread; per-id values created once; pane lines on live facts.\n- Writes only through actions, by name, one declaration and one path for heca, extensions and plugins; the WmAction enum is removed; names and args unchanged; unknown name = CLI error / GUI notification.\n- Every widget takes its state from the caller and writes back on user action; no inner state written from outside, no on_change + SignalData.\n- The per-frame walk is the library's (FrameWalk); widgets write no per-frame code.\n- Keyboard first unchanged (KeyHint, KeyHintGroup, on_hint, hint_scope, pickers), tested by letter at every step.\n- heca-pro: every public change lands beside the old form, old deprecated, removed after heca-pro moved.\n- Components and widgets in their own modules, importable; files under 600 lines, 800 hard stop; THE SYNTAX rewritten in this model.\n- EVERY inconsistency found during the refactoring is reported to Antonio with a proposed fix, when found.",
+      "rationale": "Measured 2026-12-01: actions in six places and two paths (182 WmAction variants, 119 registrations); StateView 30 reads of which 20 snapshots; chrome rebuilt by signature (59 uses of ChromeSignals/chrome_signature); 48 chrome build functions take &AppState and compute pixels; 35 widgets replaced the per-frame walk (the Pane one froze the sidebar in 0.1.0-6); the host writes into widgets (docs teach it; select_key_in_scope every frame); manual render paths (Keyed, set_props, exposé rebuilt per opening); bars copied from AppState every frame and sized by subtraction; Overlay commanded from outside and following open per frame; guides contradicting each other. The model removes each class at its source, so nobody else has to know the problem existed.",
+      "implementationNotes": "Phases P114 (library foundations, T598), P115 (AppStore, T599 — absorbs T583 C1–C5), P116 (actions by name, T600), P117 (surfaces as components, T601 + moved T454, T457, T585), P118 (documentation, T602). Canceled as obsolete: T538, T586, T506, P083 (T317, T319, T322, T329, T331). Aligned by checklist: T058, T071, T078, T335, T338, T083, T357, T360, T462, T592, T504. T453 stays in P094 while its worktree heca-094-453 is in use.",
+      "acceptedAt": "2026-12-01T10:47:39.276Z"
     }
   ],
   "nextFeatureNumber": 12,

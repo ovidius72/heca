@@ -1,0 +1,429 @@
+{
+  "id": "2133c3e6-e8ea-4aa2-933d-ae75bd222ef5",
+  "featureId": "c341a6ae-446f-44d5-80fd-d115272a2b68",
+  "number": 117,
+  "shortId": "Q9NNK",
+  "priority": 5,
+  "slug": "ui-model-4-surfaces-as-components-the-window-bars-sidebars-docks-panes-layers",
+  "title": "UI model 4 — surfaces as components: the window, bars, sidebars, docks, panes, layers",
+  "discussedAt": "",
+  "contextReady": false,
+  "contextReadyReason": "",
+  "summary": "Each chrome surface rewritten as components with one controller: a Grid window, bars and sidebars sized by layout, panes in the tree, layers opened by value, render() everywhere.",
+  "description": "Reference: docs/ui-model.md — D1–D10, D17, D20. Depends on phases \"UI model 1\" and \"UI model 2\".\n\nCurrent state: heca/src/chrome has 124 files, ~25,600 lines; 48 build functions take `&AppState`; `build_chrome_root` / `chrome_root` / `build_sidebar_shell` (chrome/window/scene/mod.rs) compute pixels (`inner_w = region_w - gap * 2.0`, `middle_h = h - bars`); `ChromeConfig` (window/division.rs) subtracts bar heights for the panes' area; bars get `.width(px).height(px)` from `effective_top/bottom_bar_height()`; `BarItem::build(cx)` mixes controller and content; the status line reads data by position (`segments[0..2]`); panes are drawn outside the tree; `Provider::build_contribution` wraps content in `Contribution::Container(ContainerContribution::new(..))`; layers live in two mechanisms (nodes in the window tree + `LayerRegistry` with ids/order/show-hide, chrome/surfaces/layers/mod.rs 798 lines) and the exposé is rebuilt from AppState on every opening (`rebuild_named_layer` → `expose::register(state)`).\n\nWork, one surface at a time, each with Antonio's eye check: the window root (`App`, a Grid `auto 1fr auto` with areas — bars sized by content, panes' area read from the laid-out tree); top and bottom bars (BarItem content via render(), named values); sidebar shell; workspaces dock and its rows; pane frame and header, panes in the tree; exposé; palette; notifications; overlays/layers (one tree, opened by value or action). `render()` is the only rendering method (D4): Provider keeps its metadata, `build_contribution`, `BarItem::build` and `layer(..).view(..)` replaced — each beside the old one first (D19). Components in their own modules, importable; files under 600/800 lines. Tasks moved here: P094(F011)/T453, T454, T457 and P113(F013)/T585. Related: P095(F003)/T462, T592, P096(F003)/T504.",
+  "descriptionUpdatedAt": "2026-12-01T10:46:23.860Z",
+  "notes": "",
+  "goals": [],
+  "nonGoals": [],
+  "dependencies": [],
+  "dependsOn": [],
+  "risks": [],
+  "openQuestions": [],
+  "decisions": [],
+  "acceptedDecisions": [],
+  "completionCriteria": [],
+  "taskIds": [
+    "ed87d7cf-e9d6-436f-93bb-b82c673405ef",
+    "bc8f64dd-7925-4f48-8ca6-d786b7c5d949",
+    "f40866fe-5311-451f-be73-73303541f969",
+    "6c383684-61e7-4d8b-8fb0-07d03b04e686",
+    "8dad7c3e-ad85-4890-9444-80d41917e370",
+    "89939913-c7bb-4e78-9ae7-f2092fbcda30"
+  ],
+  "tasks": [
+    {
+      "id": "ed87d7cf-e9d6-436f-93bb-b82c673405ef",
+      "phaseId": "2133c3e6-e8ea-4aa2-933d-ae75bd222ef5",
+      "number": 454,
+      "shortId": "YWBS9",
+      "priority": 8,
+      "shortName": "step-7-a-second-content-kind-s",
+      "title": "Step 7 — prove open Component composition with a second pane content",
+      "status": "planned",
+      "description": "STEP 7 of P094. Execute after the shared T398 API and T452/T453 managed integration. Prove the open pane-content contract established by P094 accepted decision 502849a5-af36-4331-8788-249dd6629c28 with a second, non-terminal component.\n\nCONTRACT TO PROVE\nRendering and ordinary child composition reuse heca_grid_ui::Component, Parent and IntoChildren. Do not invent a pane-only UI/content trait. Only genuinely missing managed lifecycle/restoration capabilities belong to T452; arbitrary UI content is not required to implement a PTY backend. No closed PaneKind/content-kind enum or exhaustive Terminal/Browser/Editor dispatch. Adding this component must not require changes to Pane or Column to recognize it.\n\nPUBLIC AUTHORING\nUse ordinary constructors and fluent child composition, with actual existing constructor/layout spellings:\nPane::new().child(Terminal::new(\"shell\"))\nPane::new().child(MyComponent::new())\nPane::new().child(Grid::new().template_row(\"auto 1fr\").child(header).child(body))\nFor heterogeneous native children, chained .child(component_a).child(component_b) is the agreed API. Document that arrays/Vec accept a common element type; do not require a new heterogeneous-array helper. No author-side Box::new, Box parameters/returns, casts, into_component calls or manual type-erasure conversions merely to compose/place content. Named areas are supported through template_area and each child's area builder; header above body uses template_row, not template_column. A pane neither counts children nor infers a header from their positions.\n\nBUILD THE SMALLEST SECOND CONTENT\nChoose the smallest meaningful example with Antonio before implementation; a browser placeholder or an agent panel are options, not a requirement to build Browser or IDE. Follow AGENTS.md section 0b-bis and the second-caller move rule. The component must:\n- have no header, proving Pane reserves no header space;\n- compose ordinary widgets (Grid/Flex, ScrollRegion, Label/Button as needed), proving the same pane contract accepts native widget content as well as Terminal's externally rendered surface;\n- own its scrolling through ScrollRegion and its input through the existing tree event model, without pane/host event forwarding or per-placement registration;\n- render within the bounds its parent supplies, including nested/multiple children where appropriate.\n\nReuse the same component implementation in a managed pane and a sidebar dock, without copying its composition or adding a second rendering path. Inspect heca/examples/extend_heca.rs first: main already has a right-sidebar Notes dock containing demo.terminal(\"shell\") (commit 1298145f). This is reusable Terminal-in-dock evidence, not evidence that arbitrary managed pane content is already delivered. Reuse that example to prove the public Terminal::new(\"shell\") API for native live Rust components after T452. Keep the plugin-oriented namespaced factory as a supported identity-bearing surface: Antonio explicitly accepts extension(\"demo\").terminal(\"shell\") for plugins. Prove the native direct constructor from an external library-consumer crate, and separately prove equivalent typed plugin authoring through the scoped handle, heca-view descriptions and host realization. Do not require one constructor spelling across both surfaces or create a second terminal process/rendering mechanism. A sandbox plugin never returns heca::Terminal, a live Component or an arbitrary native trait implementation to the host. Terminal already owns its scrollback controls; do not wrap it in a second ScrollRegion.\n\nBOUNDARY AND EVIDENCE\nA native reusable component implements Component; a sandbox-plugin composition produces a typed/serializable subtree of host-exposed widgets. Reuse the host's realized components and behaviors, not Rust objects across that boundary. Document which native type and which SDK builder the examples import, which Terminal SDK/factory support the prerequisite work must add, and which owner-binding/identity decisions remain unresolved. Compile/realizer coverage is evidence for the authoring contract only. Do not claim a real third-party WASM plugin run before P022 delivers its runtime; keep native, described and actual sandbox verification clearly distinguished.\n\n\nDOCUMENTATION AND VERIFICATION\nUpdate docs/widgets.md with the existing Component/Parent/IntoChildren contract and native plus described/declarative examples for Terminal and the second content, using public constructors delivered by P067/T398 and managed placement delivered by T452. Explicitly document chained child calls for differing types and array/Vec constraints, plus headerless and named-area compositions. Update the existing AGENTS.md structure example where needed; do not create a separate documentation file (Antonio, 2026-08-17).\n\nAdd meaningful headless composition/layout and public-API compile coverage: ordinary constructors, heterogeneous chained children, a nested layout and a headerless component, without author-side boxing/casts/conversions. Verify focus/input, resize and scrolling through the shared mechanisms. Reuse T452's creation/lifecycle/restoration contract and T398's global widget registry/public-API work; do not implement competing contracts here.\n\nVisual acceptance remains Antonio-driven: Terminal and the second content side by side in one column, both pickable through prefix+/, zoomable and floatable, with the same second component implementation also mounted in a sidebar dock. Record which behaviors were verified in a real run and which remain unverified.\n\nApproved dependency chain: T398 -> T450 -> T452 -> T453, with T455 input acceptance, then this second-content proof. Public standalone constructors belong solely to T398. Keep the explicit native versus described/sandbox evidence limits.",
+      "descriptionUpdatedAt": "2026-12-01T10:46:44.081Z",
+      "notes": "",
+      "statusLog": [
+        {
+          "id": "5e25936f-97d1-418c-9bfa-12afb404afa2",
+          "date": "2026-12-01T10:46:43.961Z",
+          "fromStatus": "planned",
+          "toStatus": "planned",
+          "title": "moved P094(F011)/T454 → P117(F013)/T454",
+          "description": "Moved from P094(F011)/T454 to P117(F013)/T454; status unchanged."
+        }
+      ],
+      "decisions": [],
+      "acceptedDecisions": [],
+      "checklist": [
+        {
+          "id": "ed87d7cf-e9d6-436f-93bb-b82c673405ef-check-001-agree-build-the-smallest-second-ordinary-widget-component-with-no-header-and-its-own-scrolling-using-existing-mechanisms",
+          "number": 1,
+          "title": "Agree/build the smallest second ordinary-widget component with no header and its own scrolling using existing mechanisms.",
+          "checked": false
+        },
+        {
+          "id": "ed87d7cf-e9d6-436f-93bb-b82c673405ef-check-002-reuse-that-component-implementation-in-managed-panes-floats-and-a-dock-without-copying-its-composition-or-adding-host-routing",
+          "number": 2,
+          "title": "Reuse that component implementation in managed panes/floats and a dock without copying its composition or adding host routing.",
+          "checked": false
+        },
+        {
+          "id": "ed87d7cf-e9d6-436f-93bb-b82c673405ef-check-003-compile-native-public-constructor-child-examples-and-verify-the-equivalent-typed-described-path-with-explicit-sandbox-runtime-evidence-limits",
+          "number": 3,
+          "title": "Compile native public constructor/child examples and verify the equivalent typed described path with explicit sandbox-runtime evidence limits.",
+          "checked": false
+        },
+        {
+          "id": "ed87d7cf-e9d6-436f-93bb-b82c673405ef-check-004-record-headless-layout-input-tests-and-antonio-driven-side-by-side-picker-zoom-float-dock-acceptance-update-existing-canonical-docs",
+          "number": 4,
+          "title": "Record headless layout/input tests and Antonio-driven side-by-side/picker/zoom/float/dock acceptance; update existing canonical docs.",
+          "checked": false
+        },
+        {
+          "id": "ed87d7cf-e9d6-436f-93bb-b82c673405ef-check-005-managed-pane-content-t452-open-pane-the-factory-gets-a-viewnode-with-untyped-props-node-props-get-text-and-then-as-text-even-for-heca-s-own-code-add-a-typed-form-for-native-content-a-view-with-typed-properties-and-render-beside-the-described-one-d19-say-in-docs-where-a-new-pane-content-lives-in-heca-s-code-inconsistency-found-2026-12-01",
+          "number": 5,
+          "title": "Managed pane content (T452, open_pane): the factory gets a ViewNode with untyped props (node.props.get(\"text\").and_then(as_text)) even for heca's own code — add a typed form for native content (a View with typed properties and render()) beside the described one (D19); say in docs where a new pane content lives in heca's code (inconsistency found 2026-12-01)",
+          "checked": false
+        }
+      ],
+      "subtasks": [],
+      "dependsOn": [
+        "7f282428-8598-49de-b593-25e76bef37f8",
+        "89939913-c7bb-4e78-9ae7-f2092fbcda30"
+      ],
+      "pauseSnapshot": null,
+      "pauseHistory": [],
+      "startedAt": "",
+      "completedAt": "",
+      "createdAt": "2026-08-18T14:18:11.385Z",
+      "updatedAt": "2026-12-01T15:58:14.589Z",
+      "sessionInfo": [],
+      "activeOwnerSession": ""
+    },
+    {
+      "id": "bc8f64dd-7925-4f48-8ca6-d786b7c5d949",
+      "phaseId": "2133c3e6-e8ea-4aa2-933d-ae75bd222ef5",
+      "number": 457,
+      "shortId": "SXCLG",
+      "priority": 9,
+      "shortName": "step-8-one-picker-not-seven-a",
+      "title": "Step 8 — one picker, not seven: a picker is a widget, and InputMode stops naming entities",
+      "status": "planned",
+      "description": "REWRITTEN 2026-11-24 after a review against main (Antonio approved). Full text — current state, what is new since, and the original 2026-08-18 plan verbatim — in .planner/docs/t457-one-picker.md. READ IT before starting.\n\nSummary: `InputMode` (heca/src/app_state/input_mode.rs) is still a closed list of 7 pick modes (PaneSelect, PaneSwap, PaneTake, WorkspacePick, ColumnPick, DockPick, HintPick), each with its own handler in heca/src/app/input/pick_modes.rs, so a plugin cannot add a pick. The destination is unchanged: a picker is a KeyHintGroup that letters widgets, its continuation is the caller's, and the modes, their candidate collectors (app/selection.rs) and the by-key letter door (`offer_hint_by_key`) go away. New since: `List` and palette lists open to extensions (T469) are the shape for list-like picks (workspaces, docks); KeyHintGroup now opens with `.open(..)`. T145 (column pick) builds on this picker. Decide with Antonio which picks become palette lists and which stay letters before building.",
+      "descriptionRef": ".planner/docs/t457-one-picker.md",
+      "descriptionUpdatedAt": "2026-12-01T10:46:44.081Z",
+      "notes": "",
+      "statusLog": [
+        {
+          "id": "62fb4094-9c5a-4f7a-ada0-b7fd13772bd8",
+          "date": "2026-12-01T10:46:43.961Z",
+          "fromStatus": "planned",
+          "toStatus": "planned",
+          "title": "moved P094(F011)/T457 → P117(F013)/T457",
+          "description": "Moved from P094(F011)/T457 to P117(F013)/T457; status unchanged."
+        }
+      ],
+      "decisions": [],
+      "acceptedDecisions": [],
+      "checklist": [
+        {
+          "id": "bc8f64dd-7925-4f48-8ca6-d786b7c5d949-check-001-reuse-keyhintgroup-and-the-settled-intent-filter-mechanisms-for-pane-and-general-picks-preserve-policy-source-semantics",
+          "number": 1,
+          "title": "Reuse KeyHintGroup and the settled intent/filter mechanisms for pane and general picks; preserve policy/source semantics.",
+          "checked": false
+        },
+        {
+          "id": "bc8f64dd-7925-4f48-8ca6-d786b7c5d949-check-002-move-swap-take-move-continuations-onto-the-common-picker-and-remove-legacy-modes-candidate-letter-delivery-paths-only-after-covered",
+          "number": 2,
+          "title": "Move swap/take/move continuations onto the common picker and remove legacy modes/candidate/letter-delivery paths only after covered.",
+          "checked": false
+        },
+        {
+          "id": "bc8f64dd-7925-4f48-8ca6-d786b7c5d949-check-003-prove-the-t454-second-content-can-own-be-selected-by-a-picker-without-adding-an-entity-case-to-the-core",
+          "number": 3,
+          "title": "Prove the T454 second content can own/be selected by a picker without adding an entity case to the core.",
+          "checked": false
+        },
+        {
+          "id": "bc8f64dd-7925-4f48-8ca6-d786b7c5d949-check-004-verify-native-described-picker-behavior-and-antonio-driven-matching-prefix-q-prefix-presentation-and-swap-take-flows",
+          "number": 4,
+          "title": "Verify native/described picker behavior and Antonio-driven matching prefix+q/prefix+/ presentation and swap/take flows.",
+          "checked": false
+        }
+      ],
+      "subtasks": [],
+      "dependsOn": [
+        "ed87d7cf-e9d6-436f-93bb-b82c673405ef",
+        "787ba99d-c2e9-4dd0-bd28-323ec208c898",
+        "ec2f214b-e40d-41f9-ab60-f3aacd2b6821",
+        "e9253856-83ee-43d9-afb4-728eed62b301"
+      ],
+      "pauseSnapshot": null,
+      "pauseHistory": [],
+      "startedAt": "",
+      "completedAt": "",
+      "createdAt": "2026-08-18T20:36:37.910Z",
+      "updatedAt": "2026-12-01T10:46:43.961Z",
+      "sessionInfo": [],
+      "activeOwnerSession": ""
+    },
+    {
+      "id": "f40866fe-5311-451f-be73-73303541f969",
+      "phaseId": "2133c3e6-e8ea-4aa2-933d-ae75bd222ef5",
+      "number": 585,
+      "shortId": "HEYAR",
+      "priority": 6,
+      "shortName": "the-terminal-component-stops-w",
+      "title": "The Terminal component stops writing its own width and height",
+      "status": "planned",
+      "description": "heca/src/chrome/panes/terminal/component/mod.rs:103-104 writes `base.style.layout.width = Length::Percent(1.0)` and `height = Length::Percent(1.0)` — a hand style write inside the component. The terminal should take the size its place gives it, like every component; if \"fill the parent\" is a default it is the component's default declared through its builders (or the parent's track), not a style write. Check every place a Terminal is put (pane shell, floating pane, overlay) still fills its box. Small task; tests + a quick look.",
+      "descriptionUpdatedAt": "2026-12-01T10:46:44.081Z",
+      "notes": "",
+      "statusLog": [
+        {
+          "id": "c0aeead7-a476-4b6d-94bc-faacb951d280",
+          "date": "2026-12-01T10:46:43.961Z",
+          "fromStatus": "planned",
+          "toStatus": "planned",
+          "title": "moved P113(F013)/T585 → P117(F013)/T585",
+          "description": "Moved from P113(F013)/T585 to P117(F013)/T585; status unchanged."
+        }
+      ],
+      "decisions": [],
+      "acceptedDecisions": [],
+      "checklist": [
+        {
+          "id": "f40866fe-5311-451f-be73-73303541f969-check-001-remove-the-style-writes-fill-comes-from-the-place-or-a-declared-default",
+          "number": 1,
+          "title": "Remove the style writes; fill comes from the place or a declared default",
+          "checked": false
+        },
+        {
+          "id": "f40866fe-5311-451f-be73-73303541f969-check-002-every-placement-still-fills-tiled-floating-overlay",
+          "number": 2,
+          "title": "Every placement still fills: tiled, floating, overlay",
+          "checked": false
+        },
+        {
+          "id": "f40866fe-5311-451f-be73-73303541f969-check-003-test-sabotaged",
+          "number": 3,
+          "title": "Test (sabotaged)",
+          "checked": false
+        }
+      ],
+      "subtasks": [],
+      "dependsOn": [],
+      "pauseSnapshot": null,
+      "pauseHistory": [],
+      "startedAt": "",
+      "completedAt": "",
+      "createdAt": "2026-11-24T09:49:06.782Z",
+      "updatedAt": "2026-12-01T10:46:43.961Z",
+      "sessionInfo": [],
+      "activeOwnerSession": ""
+    },
+    {
+      "id": "6c383684-61e7-4d8b-8fb0-07d03b04e686",
+      "phaseId": "2133c3e6-e8ea-4aa2-933d-ae75bd222ef5",
+      "number": 601,
+      "shortId": "UYSWW",
+      "priority": 10,
+      "shortName": "the-window-root-and-the-bars-a",
+      "title": "The window root and the bars as components: a Grid window, bars sized by content, BarItem content via render()",
+      "status": "planned",
+      "description": "First surface task of phase P117(F013) — read the phase description and docs/ui-model.md (D1–D10, D17, D20). Depends on P114 (View/render) and P115 (AppStore).\n\nCurrent: build_chrome_root(&AppState) and chrome_root (heca/src/chrome/window/scene/mod.rs) assemble the window with pixel sizes; ChromeConfig (window/division.rs) subtracts bar heights for the panes' area; BarShell (window/scene/bar.rs) gets .width(px).height(px) from effective_top/bottom_bar_height(); BarItem::build(cx) (chrome/bars/item.rs) mixes controller and content; StatusLine (chrome/bars/builtin/status_line.rs) reads segments by position; the bar arrangement is hashed into chrome_signature.\n\nTarget: an App root component — Grid `auto 1fr auto` with areas (top bar, middle with sidebars and panes, bottom bar); bars sized by their content with theme padding; the panes' area read from the laid-out tree; bar items render() with named values (status: panes, focused pane, mode); bars(\"..\") operations unchanged. Next surfaces get their own tasks: sidebar shell, workspaces dock, pane frame/header and panes in the tree, exposé, palette, notifications, layers (one tree).",
+      "descriptionUpdatedAt": "2026-12-01T10:47:21.776Z",
+      "notes": "",
+      "statusLog": [],
+      "decisions": [],
+      "acceptedDecisions": [],
+      "checklist": [
+        {
+          "id": "6c383684-61e7-4d8b-8fb0-07d03b04e686-check-001-contract-for-the-app-root-and-bar-items-render-named-values-agreed",
+          "number": 1,
+          "title": "Contract for the App root and bar items (render, named values) agreed",
+          "checked": false
+        },
+        {
+          "id": "6c383684-61e7-4d8b-8fb0-07d03b04e686-check-002-app-root-grid-panes-area-from-the-laid-out-tree-chromeconfig-subtraction-removed",
+          "number": 2,
+          "title": "App root Grid; panes' area from the laid-out tree (ChromeConfig subtraction removed)",
+          "checked": false
+        },
+        {
+          "id": "6c383684-61e7-4d8b-8fb0-07d03b04e686-check-003-bars-sized-by-content-baritem-content-via-render-beside-build-cx-deprecated",
+          "number": 3,
+          "title": "Bars sized by content; BarItem content via render() beside build(cx) (deprecated)",
+          "checked": false
+        },
+        {
+          "id": "6c383684-61e7-4d8b-8fb0-07d03b04e686-check-004-status-line-with-named-values-instead-of-segments-by-position",
+          "number": 4,
+          "title": "Status line with named values instead of segments by position",
+          "checked": false
+        },
+        {
+          "id": "6c383684-61e7-4d8b-8fb0-07d03b04e686-check-005-tests-per-component-pick-by-letter-antonio-eye-check",
+          "number": 5,
+          "title": "Tests per component + pick-by-letter; Antonio eye check",
+          "checked": false
+        }
+      ],
+      "subtasks": [],
+      "dependsOn": [],
+      "pauseSnapshot": null,
+      "pauseHistory": [],
+      "startedAt": "",
+      "completedAt": "",
+      "createdAt": "2026-12-01T10:47:21.708Z",
+      "updatedAt": "2026-12-01T10:47:21.708Z",
+      "sessionInfo": [],
+      "activeOwnerSession": ""
+    },
+    {
+      "id": "8dad7c3e-ad85-4890-9444-80d41917e370",
+      "phaseId": "2133c3e6-e8ea-4aa2-933d-ae75bd222ef5",
+      "number": 606,
+      "shortId": "CRWTB",
+      "priority": 11,
+      "shortName": "docks-layers-and-bar-items-one",
+      "title": "Docks, layers and bar items: one lifecycle and one default — inconsistencies found 2026-12-01",
+      "status": "planned",
+      "description": "Inconsistencies verified 2026-12-01 while analysing the lifecycle; each is fixed here (depends on the lifecycle task in P114).\n\n1. Overlays behave two ways: an extension's layer is \"built again each time it opens\" (docs/extending-heca.md, \"The doors\"; rebuilt via heca/src/chrome/surfaces/glue.rs rebuild_added_layer), while an Overlay opened by name \"stays in the tree while closed … shown again without a rebuild\" (docs/widgets.md, \"Opening and closing a surface\"). Fix: one behaviour — mounted once, kept while closed; open/close are on_appear/on_disappear; content follows its values (no rebuild).\n2. heca's own Exposé is rebuilt by a hand-written name match (heca/src/chrome/surfaces/glue.rs:16-29, rebuild_named_layer). heca has no door of its own for an overlay; extensions use extension.layer(\"name\").view(..). Fix: heca's overlays use the same door as extensions; the name match goes.\n3. A dock's default place is said twice: in the call (heca/src/app/startup.rs:359, regions(\"sidebar.left\").append(..)) and in config.default.toml:523 ([[docks]] name = \"workspaces\", location = \"sidebar.left\"), which the startup comment calls \"the one place for defaults\". The call's region is the fallback when the user's [[docks]] does not name the dock; the two can disagree. Fix: the default said once.\n4. Provider has a start (on_activate, heca/src/providers/mod.rs:155) but its stop is only implicit (ProviderHandles dropped); no appear/disappear when the dock is collapsed or its region hidden (only the region-wide chrome.region.visibility.changed). Fix: the dock's content uses on_mount/on_unmount/on_appear/on_disappear.\n5. BarItem has no lifecycle (id, build, order, flex — heca/src/chrome/bars/item.rs:40-53). Fix: content through render() and the lifecycle API, like a dock.\n\nAlready fixed in T583's work: the comment in heca/src/app/startup.rs said a regions(..) call after startup is refused; the queue (heca/src/chrome/docks/regions.rs take_pending) is applied every frame (heca/src/app/lifecycle.rs:130) and never closes — the refusal is for actions, layers and drivers (heca/src/chrome/docks/startup_queue.rs).",
+      "descriptionUpdatedAt": "2026-12-01T14:04:41.401Z",
+      "notes": "",
+      "statusLog": [],
+      "decisions": [],
+      "acceptedDecisions": [],
+      "checklist": [
+        {
+          "id": "8dad7c3e-ad85-4890-9444-80d41917e370-check-001-overlays-one-behaviour-mounted-once-open-close-on-appear-on-disappear",
+          "number": 1,
+          "title": "Overlays: one behaviour, mounted once, open/close = on_appear/on_disappear",
+          "checked": false
+        },
+        {
+          "id": "8dad7c3e-ad85-4890-9444-80d41917e370-check-002-heca-s-overlays-through-the-extensions-door-glue-rs-name-match-removed",
+          "number": 2,
+          "title": "heca's overlays through the extensions' door; glue.rs name match removed",
+          "checked": false
+        },
+        {
+          "id": "8dad7c3e-ad85-4890-9444-80d41917e370-check-003-dock-default-place-said-once",
+          "number": 3,
+          "title": "Dock default place said once",
+          "checked": false
+        },
+        {
+          "id": "8dad7c3e-ad85-4890-9444-80d41917e370-check-004-provider-lifecycle-api-for-start-stop-appear",
+          "number": 4,
+          "title": "Provider: lifecycle API for start/stop/appear",
+          "checked": false
+        },
+        {
+          "id": "8dad7c3e-ad85-4890-9444-80d41917e370-check-005-baritem-render-and-lifecycle-api",
+          "number": 5,
+          "title": "BarItem: render() and lifecycle API",
+          "checked": false
+        },
+        {
+          "id": "8dad7c3e-ad85-4890-9444-80d41917e370-check-006-tests-sabotaged-docs-antonio-eye-check",
+          "number": 6,
+          "title": "Tests (sabotaged), docs, Antonio eye check",
+          "checked": false
+        },
+        {
+          "id": "8dad7c3e-ad85-4890-9444-80d41917e370-check-007-heca-s-docks-live-in-heca-src-chrome-docks-name-the-workspaces-dock-moves-there-from-heca-src-providers-workspaces-its-shared-components-to-heca-src-components-one-place-to-look-when-adding-a-dock-decided-with-antonio-2026-12-01-ui-model-3-9",
+          "number": 7,
+          "title": "heca's docks live in heca/src/chrome/docks/<name>/: the workspaces dock moves there from heca/src/providers/workspaces/ (its shared components to heca/src/components/); one place to look when adding a dock (decided with Antonio 2026-12-01, ui-model 3.9)",
+          "checked": false
+        }
+      ],
+      "subtasks": [],
+      "dependsOn": [],
+      "pauseSnapshot": null,
+      "pauseHistory": [],
+      "startedAt": "",
+      "completedAt": "",
+      "createdAt": "2026-12-01T14:04:41.314Z",
+      "updatedAt": "2026-12-01T15:53:33.632Z",
+      "sessionInfo": [],
+      "activeOwnerSession": ""
+    },
+    {
+      "id": "89939913-c7bb-4e78-9ae7-f2092fbcda30",
+      "phaseId": "2133c3e6-e8ea-4aa2-933d-ae75bd222ef5",
+      "number": 453,
+      "shortId": "ADH77",
+      "priority": 7,
+      "shortName": "step-6-a-floating-pane-is-the",
+      "title": "Step 6 — a floating pane is the same component, not a second path",
+      "status": "planned",
+      "description": "CURRENT-STATE AUDIT — 2026-10-25, main code HEAD 6e3e6d36\n\nThe historical render.rs/paint_terminal_pane_shell locations below are superseded. Current tiled and floating composition both construct chrome/panes/pane/shell::PaneShell (column/shell.rs and workspace/mod.rs). The shared-shell structure is already present; verify what remains rather than implement a second replacement component.\n\nPreserve the acceptance below for frame, blur, header, shared letters, picks, float/unfloat and the existing action policy. Open managed content remains T452's work; audit parity of that shared content seam when it lands. Source sharing alone is not visual/runtime completion evidence. Status remains planned until the residual verification is recorded.\n\nHISTORICAL DEFECT AND PRESERVED ACCEPTANCE\n\nSTEP 6 of P094. Depends on step 4.\n\npaint_terminal_pane_shell is called from TWO sites — heca/src/app/render.rs:691 (tiled) and :902\n(floating) — and the floating path additionally has its own blur capture, its own stencil and its own\nbackdrop pass (see the render order documented in AGENTS.md: floating blur capture -> floating\nstencil -> floating backdrop + content). heca-core keeps floating panes in a separate list\n(Workspace::floating_panes) with their own position/size, and the letter pass in render.rs:951 has a\nSECOND loop just for them.\n\nThe PRIMARY RULE is one path: two paths over one input cannot stay identical, and nothing fails when\nthey drift — the tests exercise one and the user sees the other.\n\nBUILD: a floating pane mounts the SAME pane component from step 4, given a different rect and told it\nis floating. Its extra GPU passes stay in the renderer where they belong; they are how it is\nrasterized, not a different kind of pane. The floating-specific letter loop in render.rs goes with the\nrest of that pass.\n\nWATCH: ActionPolicy::Floating already restricts which actions are allowed while a floating pane is\nactive (only FocusedPaneLocal + Global). The pane component dispatches actions; it must not\nsecond-guess that policy with a check of its own — the router answers it.\n\nVERIFICATION: Antonio drives. Float a pane (prefix+f), check the frame, the blur, the header and the\nletter; pick it with prefix+q and prefix+/; unfloat and check it returns to its slot.\n\nApproved prerequisite: consume the same open managed-content seam delivered by T452; source parity already exists for the terminal shell, so audit the actual residual and record runtime evidence before closure.\n\nCurrent-state caveat: InputMode::Search.terminal is actually read by app_state/keyboard_terminal.rs:18 and the app/terminal_host/search path. Its older checklist wording is not evidence that the field is dead. Review a tree-owned replacement without changing keyboard/search targeting semantics; remove the field only when that replacement covers every current reader. T455 must migrate the remaining hint geometry before the last shared pane_outer_frames users can disappear.",
+      "descriptionUpdatedAt": "2026-12-01T15:58:15.109Z",
+      "notes": "",
+      "statusLog": [
+        {
+          "id": "09c18d36-2590-44ba-a14b-6cdbd41f7b6d",
+          "date": "2026-12-01T15:58:15.012Z",
+          "fromStatus": "planned",
+          "toStatus": "planned",
+          "title": "moved P094(F011)/T453 → P117(F013)/T453",
+          "description": "Moved from P094(F011)/T453 to P117(F013)/T453; status unchanged."
+        }
+      ],
+      "decisions": [],
+      "acceptedDecisions": [],
+      "checklist": [
+        {
+          "id": "89939913-c7bb-4e78-9ae7-f2092fbcda30-check-001-delete-app-terminal-host-pane-outer-frames-frames-rs-once-its-last-users-migrate-to-the-tree-chrome-panes-pane-mod-rs-70-sync-panes-chrome-hint-targets-rs-316-t455-s-item-chrome-panes-pane-header-inputs-rs-58-shared-with-t450-t455-work",
+          "number": 1,
+          "title": "Delete app/terminal_host/pane_outer_frames (frames.rs) once its last users migrate to the tree: chrome/panes/pane/mod.rs:70 sync_panes + chrome/hint/targets.rs:316 (T455's item) + chrome/panes/pane_header/inputs.rs:58 — shared with T450/T455 work",
+          "checked": false
+        },
+        {
+          "id": "89939913-c7bb-4e78-9ae7-f2092fbcda30-check-002-review-the-currently-used-inputmode-search-terminalid-against-tree-owned-keyboard-search-targeting-migrate-its-real-keyboard-terminal-search-readers-before-removing-it-preserving-current-search-focus-and-input-behavior",
+          "number": 2,
+          "title": "Review the currently used InputMode::Search TerminalId against tree-owned keyboard/search targeting; migrate its real keyboard_terminal/search readers before removing it, preserving current search focus and input behavior.",
+          "checked": false
+        }
+      ],
+      "subtasks": [],
+      "dependsOn": [
+        "7f282428-8598-49de-b593-25e76bef37f8"
+      ],
+      "pauseSnapshot": null,
+      "pauseHistory": [],
+      "startedAt": "",
+      "completedAt": "",
+      "createdAt": "2026-08-18T14:18:01.461Z",
+      "updatedAt": "2026-12-01T15:58:15.012Z",
+      "sessionInfo": [
+        {
+          "sessionId": "mcp-process:a33d593e-a061-44d8-a992-fc4798ed5fe2",
+          "createdAt": "2026-11-30T16:44:14.546Z"
+        }
+      ],
+      "activeOwnerSession": ""
+    }
+  ],
+  "createdAt": "2026-12-01T10:46:23.762Z",
+  "updatedAt": "2026-12-01T15:58:14.589Z",
+  "handoff": "",
+  "handoffUpdatedAt": "",
+  "handoffAudit": null,
+  "handoffReadAt": "",
+  "handoffHistory": [],
+  "statusLog": [
+    {
+      "id": "cf91e72e-1d3b-47eb-a658-c7a522ef09d2",
+      "date": "2026-12-01T10:46:44.303Z",
+      "fromStatus": "draft",
+      "toStatus": "planned",
+      "title": "draft → planned",
+      "description": ""
+    }
+  ],
+  "sessionInfo": []
+}

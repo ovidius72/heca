@@ -46,7 +46,14 @@
       "statusLog": [],
       "decisions": [],
       "acceptedDecisions": [],
-      "checklist": [],
+      "checklist": [
+        {
+          "id": "4280790f-e55b-48cc-b4c1-1a7a5d1773b0-check-001-align-with-the-ui-model-d11-a-plugin-declares-its-actions-with-the-same-single-declaration-heca-and-extensions-use-name-label-args-policy-handler-forwarded-no-second-registration-path-p116",
+          "number": 1,
+          "title": "Align with the UI model (D11): a plugin declares its actions with the same single declaration heca and extensions use (name, label, args, policy, handler/forwarded) — no second registration path (P116)",
+          "checked": false
+        }
+      ],
       "subtasks": [],
       "dependsOn": [],
       "pauseSnapshot": null,
@@ -54,7 +61,7 @@
       "startedAt": "",
       "completedAt": "",
       "createdAt": "2026-07-01T18:12:56.212Z",
-      "updatedAt": "2026-07-15T16:54:08.657Z",
+      "updatedAt": "2026-12-01T10:46:44.787Z",
       "sessionInfo": [],
       "activeOwnerSession": ""
     },
@@ -202,7 +209,14 @@
       ],
       "decisions": [],
       "acceptedDecisions": [],
-      "checklist": [],
+      "checklist": [
+        {
+          "id": "be8f26e6-b572-4e5f-a851-15d6fa82f3e4-check-001-align-with-the-ui-model-d1-d4-d11-d18-the-wasm-host-facade-exposes-descriptions-with-render-intents-and-actions-by-name-appstore-reads-and-on-event-the-same-shape-native-components-use",
+          "number": 1,
+          "title": "Align with the UI model (D1-D4, D11, D18): the WASM host facade exposes descriptions with render(), Intents and actions by name, AppStore reads, and on(\"event\") — the same shape native components use",
+          "checked": false
+        }
+      ],
       "subtasks": [],
       "dependsOn": [],
       "pauseSnapshot": null,
@@ -210,7 +224,7 @@
       "startedAt": "2026-09-28T08:37:10.108Z",
       "completedAt": "",
       "createdAt": "2026-07-01T18:12:56.212Z",
-      "updatedAt": "2026-09-28T08:50:22.164Z",
+      "updatedAt": "2026-12-01T10:46:45.509Z",
       "sessionInfo": [
         {
           "sessionId": "mcp-process:5255b83f-9d99-4ee5-a3c0-b97db66f44b6",
@@ -291,7 +305,7 @@
     }
   ],
   "createdAt": "2026-07-01T18:09:59.861Z",
-  "updatedAt": "2026-10-25T09:00:38.105Z",
+  "updatedAt": "2026-12-01T10:46:45.509Z",
   "handoff": "",
   "handoffUpdatedAt": "",
   "handoffAudit": null,

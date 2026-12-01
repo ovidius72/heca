@@ -75,7 +75,8 @@
       "completedAt": "2026-08-25T15:35:21.264Z",
       "createdAt": "2026-08-25T10:41:08.909Z",
       "updatedAt": "2026-08-25T15:35:21.264Z",
-      "sessionInfo": []
+      "sessionInfo": [],
+      "activeOwnerSession": ""
     },
     {
       "id": "690996a6-f86a-4c1d-b8df-6044649f479c",
@@ -118,7 +119,8 @@
       "completedAt": "2026-08-25T15:12:05.365Z",
       "createdAt": "2026-08-25T10:41:24.495Z",
       "updatedAt": "2026-08-25T15:12:05.365Z",
-      "sessionInfo": []
+      "sessionInfo": [],
+      "activeOwnerSession": ""
     },
     {
       "id": "7307ae1a-b42a-48cf-877b-2df81fd76652",
@@ -161,7 +163,8 @@
       "completedAt": "2026-08-26T11:29:51.566Z",
       "createdAt": "2026-08-25T10:41:38.000Z",
       "updatedAt": "2026-08-26T11:29:51.566Z",
-      "sessionInfo": []
+      "sessionInfo": [],
+      "activeOwnerSession": ""
     },
     {
       "id": "3b48e9c3-2d8f-493d-a6ce-9b1756ac4c0a",
@@ -217,7 +220,8 @@
           "sessionId": "01f86c94-7f92-4e8a-b8bd-b845e9032ae7",
           "createdAt": "2026-08-26T11:53:24.490Z"
         }
-      ]
+      ],
+      "activeOwnerSession": ""
     },
     {
       "id": "4bc62e74-fe48-4c4c-a9f1-28247b478491",
@@ -265,7 +269,8 @@
           "sessionId": "01f86c94-7f92-4e8a-b8bd-b845e9032ae7",
           "createdAt": "2026-08-26T15:16:13.952Z"
         }
-      ]
+      ],
+      "activeOwnerSession": ""
     },
     {
       "id": "783e9d41-0428-4e30-ab3e-7eafcd25e284",
@@ -313,7 +318,8 @@
           "sessionId": "01f86c94-7f92-4e8a-b8bd-b845e9032ae7",
           "createdAt": "2026-08-26T15:21:02.268Z"
         }
-      ]
+      ],
+      "activeOwnerSession": ""
     },
     {
       "id": "17b68bbb-cc35-4abe-935a-9c1198089e56",
@@ -361,7 +367,8 @@
           "sessionId": "01f86c94-7f92-4e8a-b8bd-b845e9032ae7",
           "createdAt": "2026-08-26T15:43:03.976Z"
         }
-      ]
+      ],
+      "activeOwnerSession": ""
     },
     {
       "id": "1c8c8bf6-c991-4a75-b30c-8e17bee6fd60",
@@ -378,7 +385,14 @@
       "statusLog": [],
       "decisions": [],
       "acceptedDecisions": [],
-      "checklist": [],
+      "checklist": [
+        {
+          "id": "1c8c8bf6-c991-4a75-b30c-8e17bee6fd60-check-001-align-with-the-ui-model-d13-d14-a-toast-card-takes-its-title-body-severity-as-live-values-so-a-dedup-update-shows-the-new-text-in-place-p114-p117",
+          "number": 1,
+          "title": "Align with the UI model (D13, D14): a toast card takes its title/body/severity as live values, so a dedup update shows the new text in place (P114/P117)",
+          "checked": false
+        }
+      ],
       "subtasks": [],
       "dependsOn": [],
       "pauseSnapshot": null,
@@ -386,8 +400,9 @@
       "startedAt": "",
       "completedAt": "",
       "createdAt": "2026-08-28T07:55:11.830Z",
-      "updatedAt": "2026-08-28T07:55:11.830Z",
-      "sessionInfo": []
+      "updatedAt": "2026-12-01T10:46:46.418Z",
+      "sessionInfo": [],
+      "activeOwnerSession": ""
     },
     {
       "id": "3cf19d14-e8d2-4e70-93c4-eba8211ecb67",
@@ -413,13 +428,15 @@
       "completedAt": "",
       "createdAt": "2026-08-28T07:55:25.432Z",
       "updatedAt": "2026-08-28T07:55:25.432Z",
-      "sessionInfo": []
+      "sessionInfo": [],
+      "activeOwnerSession": ""
     }
   ],
   "createdAt": "2026-08-25T10:40:51.862Z",
-  "updatedAt": "2026-08-28T07:55:25.432Z",
+  "updatedAt": "2026-12-01T10:46:46.418Z",
   "handoff": "",
   "handoffUpdatedAt": "2026-08-26T11:40:03.102Z",
+  "handoffAudit": null,
   "handoffReadAt": "",
   "handoffHistory": [
     {

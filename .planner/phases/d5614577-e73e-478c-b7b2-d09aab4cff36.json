@@ -1,0 +1,448 @@
+{
+  "id": "d5614577-e73e-478c-b7b2-d09aab4cff36",
+  "featureId": "c341a6ae-446f-44d5-80fd-d115272a2b68",
+  "number": 114,
+  "shortId": "93HK2",
+  "priority": 2,
+  "slug": "ui-model-1-library-foundations-the-library-owns-the-walk-values-notify-view-with-render",
+  "title": "UI model 1 — library foundations: the library owns the walk, values notify, View with render()",
+  "discussedAt": "",
+  "contextReady": false,
+  "contextReadyReason": "",
+  "summary": "heca-grid-ui gets the pieces every component needs: FrameWalk, \"a write updates its followers\", widgets that take state from the caller, View + render().",
+  "description": "Reference: docs/ui-model.md (branch heca-113-583) — decisions D1–D3, D13–D17, D20–D22; working checklist: .claude/skills/heca-develop/SKILL.md. Agreed with Antonio 2026-12-01, reviewed by heca-pro.\n\nCurrent state:\n- FrameWalk exists in branch heca-113-583 (uncommitted): `Component::tick`/`next_redraw` became `FrameWalk` (heca-grid-ui/src/component/behavior.rs), implemented once for every Component; 35 widgets' hand-written walks removed, their own step is `advance(dt)` / `own_redraw()`; children ticked before the widget's own step.\n- `Base::relayout_on` / `repaint_on` (component/base/methods.rs) exist as the first \"value notifies its followers\" mechanism, used by `Label` (widgets/label.rs); they are PUBLIC and must become internal (D5: authors never declare dependencies).\n- Writing a signal does not repaint/re-measure its followers by itself (reactive.rs doc corrected).\n- 17 widgets poll a value every frame in `advance` (Label done; Badge, BadgeButton, Icon, NfIcon, Visibility, FolderLine, Caption, Item, KeyHintGroup, FocusScope, List, Links, Resizable, Pane(done), Image, Dialog/CommandPalette `apply_bound`).\n- 5 copies of \"a value moves 0→1 over a duration\" (Button, IconButton, Toggle, Checkbox, Progress) + Tabs underline; Flash advanced by hand beside FlashHandle.\n- Overlay follows `open` every frame (`advance` → `settle`, widgets/overlay/lifecycle.rs) and is commanded from outside (`show/close/toggle`, `set_anchor/set_position`); numbers in its API (`beside(.., gap: f64)`, `at_point(.., inset: f64, ..)`); widgets/overlay/mod.rs is 877 lines.\n- 12 widgets keep inner state written from outside (`state()`, `nav_state()`) and/or report with `on_change(Fn(Action))` + `SignalData`: Row, MarkerGroup, Item, ItemGroup, Choice, Toggle, Checkbox, Input, Tabs, Select, DockFrame, ScrollBar (D13).\n- No `View` / `render()`; `Keyed::show(key, build)` and `on_props`/`set_props` are manual render paths; `.child(signal.map(..))` (builders/bound.rs, BoundChildren) is the reconciliation piece to reuse.\n\nWork: (1) finish and land FrameWalk; relayout_on/repaint_on internal; the library guarantee \"a write repaints / re-measures whoever follows it\"; (2) the 17 polling widgets follow values through the library; (3) one animation service replacing the 5 copies, Tabs, Flash→FlashHandle; (4) D13 on the 12 widgets (caller-owned value, written back on user action), each new form BESIDE the old one with the old deprecated (D19, heca-pro pins by commit); (5) View + render(): called by the library once per mount (D2), a tracked read inside render() is an error in debug/tests naming the value (D3), accepted by `.child(..)` through IntoComponent, children kept by key; Keyed / on_props / set_props retired once unused; (6) Overlay: no per-frame follow, no outside commands, theme steps instead of numbers, split under 800 lines.\n\nPreserve: keyboard first — KeyHint, KeyHintGroup, on_hint, hint_scope, prefix+/ and pickers unchanged, a pick-by-letter test per step (D17); THE SYNTAX; heca-pro compatibility (D19). Every API contract agreed with Antonio (with the DOM/Flutter/SwiftUI comparison) before code. Every inconsistency found is reported and proposed.",
+  "descriptionUpdatedAt": "2026-12-01T10:46:22.858Z",
+  "notes": "**Handoff context update:**\nDesign complete (docs/ui-model.md D1–D26, docs/lifecycle.md, accepted decision on lifecycle). Groundwork (FrameWalk, Label sample, extended syntax check, skills, agent files) uncommitted in T598's worktree, builds and passes the syntax check.\n\n**Remaining work:**\nT598: full tests + clippy, first commit, relayout_on/repaint_on internal, then values-notify, D13 widgets take state from the caller, View with render(). T604: lifecycle builders, internal state-preserving move, every widget and component moved.",
+  "goals": [],
+  "nonGoals": [],
+  "dependencies": [],
+  "dependsOn": [],
+  "risks": [],
+  "openQuestions": [],
+  "decisions": [],
+  "acceptedDecisions": [
+    {
+      "id": "6a2a9ff6-fd3b-4431-aff7-7bbf9f4621cf",
+      "title": "Lifecycle API: on_mount/on_unmount, on_appear/on_disappear, on_change as builders; app.on for the app; state-preserving move internal",
+      "decision": "Public lifecycle moments, as builders available on ANY widget (the library's, written once; the shape of SwiftUI modifiers): on_mount / on_unmount (enters / leaves the tree, once each; what on_mount returns closes by itself on unmount), on_appear / on_disappear (visible / not visible while staying in the tree, any number of times), on_change(value, ..) (an action after a value changes). The app's moments are events heard with app.on(\"…\"). Not offered: every frame, after every redraw, on_update (render() runs once per mount), on_create/on_dispose. Methods with an empty default body on a trait are rejected (an anti-pattern). One trait per moment (Angular's OnInit/OnDestroy shape) is rejected: in Rust the library holds widgets as Box<dyn Widget> and cannot ask whether a type also implements OnMount without an extra declaration every author would have to remember. A plugin uses the same names as props of a described node, each carrying an Intent. A move in the tree (a dock to the other sidebar, a pane tiled ↔ floating, a reorder) keeps the component mounted and its state: the library does it internally (the DOM's state-preserving moveBefore + connectedMoveCallback model, one moment, not Flutter's deactivate/activate pair) and rewires keyboard scope, hint letters and the container's published colour/tone itself. A public builder for the move is NOT offered now: see the idea \"Public on_connected_move builder — if a real case appears\".",
+      "rationale": "Agreed with Antonio 2026-12-01 after comparing Flutter (State: initState, didChangeDependencies, didUpdateWidget, deactivate/activate, dispose; AppLifecycleListener), SwiftUI (identity-bound @State/@StateObject, onAppear/onDisappear, task/task(id:), onChange(of:initial:), scenePhase), the DOM (connectedCallback/disconnectedCallback, connectedMoveCallback with moveBefore) and Angular (one interface per hook). Four kinds of moment exist in all of them: mount/unmount, appear/disappear, a value changed, the app. Builders on any widget keep behaviour on the widget (THE SYNTAX), give plugins the same names, fix the signature by the builder's parameter type, and let a new moment be added later in one place without touching any widget. Verified 2026-12-01: today a dock moved between sidebars keeps its Provider and ProviderHandles (heca/src/chrome/docks/host/mod.rs relocate) but its content is rebuilt (build_contribution per region build, heca/src/chrome/window/scene/mod.rs:150) — state is lost on a move, which the internal move fixes.",
+      "implementationNotes": "Built in P114(F013)/T604. Provider::on_activate (heca/src/providers/mod.rs:155) is on_mount under another name: on_mount lands beside it, old deprecated (D19), heca-pro told. The internal move's name in code may follow the DOM (connected_move). App events: P115(F013)/T605.",
+      "acceptedAt": "2026-12-01T14:41:28.598Z"
+    }
+  ],
+  "completionCriteria": [],
+  "taskIds": [
+    "d6f02262-b6a7-44ac-98f5-fee2ad75782b",
+    "dbc60a83-3f87-4b59-a6ac-4545e9e0fff4"
+  ],
+  "tasks": [
+    {
+      "id": "d6f02262-b6a7-44ac-98f5-fee2ad75782b",
+      "phaseId": "d5614577-e73e-478c-b7b2-d09aab4cff36",
+      "number": 598,
+      "shortId": "9234X",
+      "priority": 1,
+      "shortName": "library-foundations-framewalk",
+      "title": "Library foundations: FrameWalk landed, values notify their followers, widgets take state from the caller, View with render()",
+      "status": "planned",
+      "description": "Execution task for phase P114(F013) — read the phase description and docs/ui-model.md (D1–D3, D13–D17, D19–D22) first; working checklist: the project skill .agents/skills/heca-develop/SKILL.md and its references/example.md.\n\nStarting point: the groundwork moved out of P113(F013)/T583 sits uncommitted in this task's worktree (made from main after T583 landed): FrameWalk (heca-grid-ui/src/component/behavior.rs: `FrameWalk` trait implemented for every Component; 35 widgets' walks removed; `advance`/`own_redraw`; children first), the Label sample (`Base::relayout_on`/`repaint_on` in component/base/methods.rs, started by the layout pass in layout/build.rs; test heca-grid-ui/tests/layout/relayout.rs `a_new_text_asks_for_the_layout_that_gives_the_label_its_width`), docs/ui-model.md, the heca-develop skill, and the extended scripts/syntax-check.py (37 remaining per-frame steps marked `// syntax-ok:` until each widget follows its values through the library). relayout_on/repaint_on are public and must become library-internal.\n\nEach step: contract written and agreed with Antonio (with the DOM/Flutter/SwiftUI equivalent) before code; new forms beside old ones, old deprecated (D19); tests sabotaged; clippy macOS + Windows; syntax-check; a pick-by-letter test (D17); eye check in a test heca stopped right after.\n\n## The per-frame walk belongs to the library (moved verbatim from T583, 2026-11-30)\n\nRoot defect: the library lets any widget REPLACE the per-frame walk, and whoever does must redo the internal duties by hand (advance own presence, tick children). Rule (Antonio): widgets declare what they show with builders (THE SYNTAX); per-frame logic is internal to the library; no widget writes its own walk. Before proposing any new API, check the DOM / Flutter / SwiftUI equivalent first.\n\nInventory (2026-11-30, 35 widgets override `tick`):\n\nA. Poll a value each frame — should be a value given by a builder that notifies on change (17): Label, Badge, BadgeButton (text/label → remeasure); Icon, NfIcon (glyph); Visibility, FolderLine (heca), Caption (shown/empty → relayout); Item (active → bold); KeyHintGroup (open → letters); FocusScope (keyboard inside); List, Links (heca) (selection / link to follow); Resizable (requested size); Pane (active — T595, the regression); Image (load finished — loader already notifies via the frame waker); Dialog, CommandPalette (call `apply_bound` by hand — the library's own job).\n\nB. Animate over time (12): the same \"value moves 0→1 over a duration\" code copied in Button, IconButton, Toggle, Checkbox, Progress; Tabs (underline slide), Spinner (rotation), Input (caret blink), Elapsed (clock), Toast (countdown), ScrollRegion (eased scroll, track repeat, wheel idle); and the flash advanced by hand in most (`self.flash.tick`). Check what heca-grid-ui/src/animation/ (fade, zoom, presence, vocabulary) already offers before proposing anything.\n\nC. Deferred one-shot work (5): ButtonGroup (pending click), MessageList (pending appends), ToastStack (reconcile, hover, drop finished), Overlay (settle), Row (attention trigger).\n\nStructural defects measured: do NOT tick their children though they have some — Pane, Image. Do NOT advance their own presence (exit never finishes) — at least 15: Row, Item, Visibility, List, Dialog, CommandPalette, FocusScope, Caption, KeyHintGroup, Tabs, IconButton, Choice, RailCell, FolderLine, Links.\n\nPlan: (1) the walk is the library's only — presence, flash/animations and children always advanced by the base, not replaceable; (2) group A → builder values the library keeps in step; (3) group B → one library animation instead of five copies (after checking animation/); (4) group C → library-internal, no hand-written walk; (5) the syntax check (scripts/syntax-check.py) flags a widget that writes its own walk. Tests: a child inside a widget with its own state still ticks; presence of every widget finishes.",
+      "descriptionUpdatedAt": "2026-12-01T12:34:41.618Z",
+      "notes": "",
+      "statusLog": [],
+      "decisions": [],
+      "acceptedDecisions": [],
+      "checklist": [
+        {
+          "id": "d6f02262-b6a7-44ac-98f5-fee2ad75782b-check-001-land-framewalk-make-relayout-on-repaint-on-internal-fix-docs-widgets-md-signals-text",
+          "number": 1,
+          "title": "Land FrameWalk; make relayout_on/repaint_on internal; fix docs/widgets.md Signals text",
+          "checked": false
+        },
+        {
+          "id": "d6f02262-b6a7-44ac-98f5-fee2ad75782b-check-002-library-guarantee-a-write-repaints-re-measures-whoever-follows-it-contract-first",
+          "number": 2,
+          "title": "Library guarantee: a write repaints / re-measures whoever follows it (contract first)",
+          "checked": false
+        },
+        {
+          "id": "d6f02262-b6a7-44ac-98f5-fee2ad75782b-check-003-the-17-polling-widgets-follow-values-through-the-library-no-advance-polling",
+          "number": 3,
+          "title": "The 17 polling widgets follow values through the library (no advance polling)",
+          "checked": false
+        },
+        {
+          "id": "d6f02262-b6a7-44ac-98f5-fee2ad75782b-check-004-one-animation-service-replaces-the-5-progress-copies-tabs-underline-flash-flashhandle",
+          "number": 4,
+          "title": "One animation service: replaces the 5 progress copies, Tabs underline, Flash → FlashHandle",
+          "checked": false
+        },
+        {
+          "id": "d6f02262-b6a7-44ac-98f5-fee2ad75782b-check-005-d13-row-markergroup-item-itemgroup-choice-toggle-checkbox-input-tabs-select-dockframe-scrollbar-take-state-from-the-caller-and-write-back-on-change-signaldata-deprecated",
+          "number": 5,
+          "title": "D13: Row, MarkerGroup, Item, ItemGroup, Choice, Toggle, Checkbox, Input, Tabs, Select, DockFrame, ScrollBar take state from the caller and write back; on_change+SignalData deprecated",
+          "checked": false
+        },
+        {
+          "id": "d6f02262-b6a7-44ac-98f5-fee2ad75782b-check-006-overlay-no-per-frame-follow-no-show-close-set-anchor-from-outside-theme-steps-instead-of-numbers-split-under-800-lines",
+          "number": 6,
+          "title": "Overlay: no per-frame follow, no show/close/set_anchor from outside, theme steps instead of numbers, split under 800 lines",
+          "checked": false
+        },
+        {
+          "id": "d6f02262-b6a7-44ac-98f5-fee2ad75782b-check-007-view-render-once-per-mount-tracked-read-in-render-is-an-error-in-debug-tests-accepted-by-child-children-kept-by-key-contract-first",
+          "number": 7,
+          "title": "View + render(): once per mount, tracked read in render() is an error in debug/tests, accepted by .child(..), children kept by key (contract first)",
+          "checked": false
+        },
+        {
+          "id": "d6f02262-b6a7-44ac-98f5-fee2ad75782b-check-008-retire-keyed-on-props-set-props-once-unused",
+          "number": 8,
+          "title": "Retire Keyed / on_props / set_props once unused",
+          "checked": false
+        },
+        {
+          "id": "d6f02262-b6a7-44ac-98f5-fee2ad75782b-check-009-pick-by-letter-tests-keyhint-keyhintgroup-green-at-every-step",
+          "number": 9,
+          "title": "Pick-by-letter tests (KeyHint, KeyHintGroup) green at every step",
+          "checked": false
+        }
+      ],
+      "subtasks": [],
+      "dependsOn": [],
+      "pauseSnapshot": null,
+      "pauseHistory": [],
+      "startedAt": "",
+      "completedAt": "",
+      "createdAt": "2026-12-01T10:47:20.793Z",
+      "updatedAt": "2026-12-01T12:34:41.616Z",
+      "sessionInfo": [],
+      "activeOwnerSession": ""
+    },
+    {
+      "id": "dbc60a83-3f87-4b59-a6ac-4545e9e0fff4",
+      "phaseId": "d5614577-e73e-478c-b7b2-d09aab4cff36",
+      "number": 604,
+      "shortId": "QY36Y",
+      "priority": 2,
+      "shortName": "lifecycle-on-mount-on-unmount",
+      "title": "Lifecycle: on_mount/on_unmount, on_appear/on_disappear, on_change — every widget and component moved to them",
+      "status": "planned",
+      "description": "Analysis: the lifecycle analysis (per level: widget, component, dock, overlay, bar item, service, extension, plugin, app), to be moved into docs/ when decided. Names decided by Antonio 2026-12-01.\n\nDecided names:\n- on_mount / on_unmount — enters / leaves the tree, once each. What on_mount returns (subscriptions, started work) closes by itself on unmount (as ProviderHandles today, heca/src/providers/mod.rs:236), so on_unmount is only for work that does not close itself.\n- on_appear / on_disappear — becomes visible / stops being visible while staying in the tree (a dock collapsed or its region hidden, an Overlay closed but kept, a row scrolled out), any number of times.\n- on_change(value, ..) — after a value changes, an action (not a redraw).\n- The app's moments are events heard with app.on(\"…\") — task in P115.\n- Never offered to authors: every frame (the library's FrameWalk) and after every redraw; render() runs once per mount, so no on_update.\n- Open: whether on_create/on_dispose are needed beside on_mount/on_unmount (they differ only if a component can be moved in the tree without being unmounted — check what a pane/dock move and a keyed reorder do today).\n- Open: where they are declared — Antonio's proposal of two traits, Widget and Component, declaring their lifecycle implementation; the builder form (.on_mount(..) on any widget) for the user of a widget and for plugins (described nodes carry an Intent per moment, e.g. \"on_mount\": \"rooms.loaded\"). Decide before code; compare DOM / Flutter / SwiftUI.\n\nToday (verified 2026-12-01):\n- Widget (heca-grid-ui/src/component/behavior.rs): show/close/toggle with Presence (:104, :166, :177), on_focus/on_blur (:461, :466), on_layout/on_placed (:512, :541), tick/next_redraw (:551, :567; advance/own_redraw under FrameWalk in T598's groundwork), set_props (:35). No mount/unmount, no appear/disappear separate from the enter/exit animation. In T598's groundwork a widget's watches start at its first layout (start_watching) — a mount moment without a name.\n- Component with render(): not built yet (T598).\n- Dock: on_activate (providers/mod.rs:155) is on_mount under another name; stop only by dropping ProviderHandles.\n\nWork:\n1. Decide declaration form (traits / builders) and on_create/on_dispose, with the DOM/Flutter/SwiftUI comparison.\n2. Build on_mount/on_unmount, on_appear/on_disappear, on_change in the library; start_watching becomes the library's mount.\n3. Review EVERY widget in heca-grid-ui/src/widgets/ and EVERY component in heca/src/ (components/, chrome/, providers/) and move each to these APIs: hand-made start/stop, polling for visibility, per-frame checks of a value → the lifecycle moment.\n4. Provider::on_activate: on_mount lands beside it, old deprecated (D19); heca-pro told.\n5. Syntax-check rules that stop the old forms (a new API arrives with its rules).\n6. Tests sabotaged (mount once, unmount closes what mount returned, appear/disappear on collapse and on an Overlay closed, on_change after the change); clippy macOS + Windows; docs/ and widget comments updated; eye check in a test heca stopped right after.",
+      "descriptionUpdatedAt": "2026-12-01T14:04:40.582Z",
+      "notes": "",
+      "statusLog": [],
+      "decisions": [],
+      "acceptedDecisions": [],
+      "checklist": [
+        {
+          "id": "dbc60a83-3f87-4b59-a6ac-4545e9e0fff4-check-002-library-on-mount-on-unmount-on-appear-on-disappear-on-change",
+          "number": 1,
+          "title": "Library: on_mount/on_unmount, on_appear/on_disappear, on_change",
+          "checked": false
+        },
+        {
+          "id": "dbc60a83-3f87-4b59-a6ac-4545e9e0fff4-check-003-every-widget-in-heca-grid-ui-moved-to-the-lifecycle-api",
+          "number": 2,
+          "title": "Every widget in heca-grid-ui moved to the lifecycle API",
+          "checked": false
+        },
+        {
+          "id": "dbc60a83-3f87-4b59-a6ac-4545e9e0fff4-check-004-every-component-in-heca-moved-to-the-lifecycle-api",
+          "number": 3,
+          "title": "Every component in heca moved to the lifecycle API",
+          "checked": false
+        },
+        {
+          "id": "dbc60a83-3f87-4b59-a6ac-4545e9e0fff4-check-005-provider-on-activate-on-mount-beside-it-old-deprecated-heca-pro-told",
+          "number": 4,
+          "title": "Provider::on_activate → on_mount beside it, old deprecated; heca-pro told",
+          "checked": false
+        },
+        {
+          "id": "dbc60a83-3f87-4b59-a6ac-4545e9e0fff4-check-006-syntax-check-rules-for-the-old-forms",
+          "number": 5,
+          "title": "Syntax-check rules for the old forms",
+          "checked": false
+        },
+        {
+          "id": "dbc60a83-3f87-4b59-a6ac-4545e9e0fff4-check-007-tests-sabotaged-clippy-macos-windows-docs-widget-comments",
+          "number": 6,
+          "title": "Tests (sabotaged), clippy macOS + Windows, docs + widget comments",
+          "checked": false
+        },
+        {
+          "id": "dbc60a83-3f87-4b59-a6ac-4545e9e0fff4-check-008-antonio-eye-check",
+          "number": 7,
+          "title": "Antonio eye check",
+          "checked": false
+        },
+        {
+          "id": "dbc60a83-3f87-4b59-a6ac-4545e9e0fff4-check-008-internal-state-preserving-move-a-dock-to-the-other-sidebar-a-pane-tiled-floating-a-reorder-keep-the-component-mounted-and-its-state-keyboard-scope-hint-letters-and-published-colour-tone-rewired-by-the-library-decision-on-p114-public-builder-idea-i036",
+          "number": 8,
+          "title": "Internal state-preserving move: a dock to the other sidebar, a pane tiled ↔ floating, a reorder keep the component mounted and its state; keyboard scope, hint letters and published colour/tone rewired by the library (decision on P114; public builder = idea I036)",
+          "checked": false
+        }
+      ],
+      "subtasks": [],
+      "dependsOn": [],
+      "pauseSnapshot": null,
+      "pauseHistory": [],
+      "startedAt": "",
+      "completedAt": "",
+      "createdAt": "2026-12-01T14:04:40.496Z",
+      "updatedAt": "2026-12-01T14:41:36.740Z",
+      "sessionInfo": [],
+      "activeOwnerSession": ""
+    }
+  ],
+  "createdAt": "2026-12-01T10:46:22.760Z",
+  "updatedAt": "2026-12-01T15:59:19.648Z",
+  "handoff": "# UI model refactoring starts: groundwork uncommitted in T598's worktree, lifecycle decided\n\nCreated at: 2026-12-01T15:58:50.082Z\nUpdated at: 2026-12-01T15:59:19.648Z\nReason: Antonio starts the UI model refactoring in a fresh session; the long design session that decided the model (D1–D26), the lifecycle API and the agents' skill ends here. A cold agent needs where the uncommitted groundwork is, what is decided, and the order of work.\n- Feature F013; phase P114(F013) — UI model 1, library foundations.\n- Task: P114(F013)/T598 \"Library foundations: FrameWalk landed, values notify their followers, widgets take state from the caller, View with render()\" — not started in the planner (planned). Then P114(F013)/T604 (lifecycle).\n- Resume point: worktree `../heca-114-598` (branch `heca-114-598`, at main 3368b1c5) with ~95 uncommitted files = the groundwork moved out of T583.\n\n## Read first (in this order)\n1. `docs/ui-model.md` in the worktree — the decisions D1–D26 (D23 lifecycle, D24 a move keeps the component, D25 app events + `heca --show-events`, D26 `docs/` is the one home for how heca is built). Every API is marked [exists]/[decided]. (T598's description still says D1–D22: read all 26.)\n2. `docs/lifecycle.md` in the worktree — the lifecycle per level, decided.\n3. The skill `.agents/skills/heca-develop/SKILL.md` + `references/example.md` (reached by Claude through the link `.claude/skills` → `.agents/skills`). The Rust review skill is now `.agents/skills/rust/SKILL.md` (AGENTS.md rule 9).\n4. Accepted decision on P114 \"Lifecycle API …\"; idea I036 (public on_connected_move only if a real case appears); project decision 34b3c3d0 (the UI model).\n\n## Current and partial state (uncommitted in the worktree)\n- FrameWalk: `heca-grid-ui/src/component/behavior.rs` — trait `FrameWalk` (tick / next_redraw) implemented once for every Component; a widget's own step is `advance(dt) -> bool` / `own_redraw()`; order presence → children → advance; 35 widgets' hand walks removed; exported in lib.rs + prelude; heca, heca-view-realize and tests import it.\n- Label sample: `Base::relayout_on` / `repaint_on` (component/base/methods.rs) — store watches started by the layout pass (`start_watching()` in layout/build.rs, which also clears needs_layout); needs_paint/needs_layout are `Rc<Cell<bool>>`; Label follows its text with `relayout_on`. Test `heca-grid-ui/tests/layout/relayout.rs::a_new_text_asks_for_the_layout_that_gives_the_label_its_width` (sabotaged).\n- `scripts/syntax-check.py` extended: write-from-outside, type-tagged-change, per-frame-step, manual-render, per-frame-push, size-by-hand, component-reads-state, component-takes-the-app, allow-without-reason, local-path (every file); an exception's reason may be on the line above. 37 remaining per-frame steps carry `// syntax-ok: kept until this widget follows its values through the library`. Sabotaged with probe files: every rule fires.\n- AGENTS.md: skill pointer at the top; THE SYNTAX check and cargo scope written for every agent; graphify section removed; rule 9 path made repo-relative. CLAUDE.md: skill pointer, graphify removed. `.gitignore`: `.agents` no longer ignored. `.claude/settings.json`: only cargo-scope.sh left (graphify, preflight.sh, syntax-stop.sh removed; the two scripts deleted; `.claude/settings.json.graphify-bak` deleted).\n- Verified: `cargo build -p heca-grid-ui -p heca --tests` OK; syntax check clean. NOT yet run in this worktree: the full tests, clippy macOS + Windows.\n- A git stash \"P114 groundwork from heca-113-583 …\" holds the same work: drop it after the first commit of T598 (`git stash list`, then `git stash drop` that entry only).\n\n## Preservation constraints\n- Commit only on Antonio's word; one task, one worktree; PR only if heca-pro needs it.\n- D19: every new form lands beside the old one (old deprecated) — heca-pro pins heca by commit; tell heca-pro of each change.\n- D17 keyboard first: every step has a pick-by-letter test.\n- Contract before code: write each API with its DOM / Flutter / SwiftUI equivalent and agree it with Antonio first. Never methods with empty default bodies (rejected as an anti-pattern).\n- No local paths, worktree or branch names in docs, skills, planner text.\n\n## Blockers and risks\n- `relayout_on` / `repaint_on` are public today; they must become library-internal (T598). docs/widgets.md \"Signals\" section mentions them — fix with that.\n- The P094(F011) handoff still names T453 by its old ref; T453 moved to P117(F013)/T453 (2026-12-01). Its worktree `../heca-094-453` is clean at an older main.\n- P045 work (`../heca-045-columns-dots`, commit 5cbf1cbf) is paused until the refactoring ends; its dot_strip width line is tracked in P113(F013)/T584 C6.\n- The inconsistencies found on 2026-12-01 are decided and placed in their tasks (P118/T602 C5, P117/T606, P117/T454 C5, P113/T584 C6, P115/T605 C5): do them in those tasks, do not ask again.\n\n## How to resume\n1. `/planner load`; read T598 and T604 full; read the docs above in the worktree.\n2. In `../heca-114-598`: `./scripts/lint-changed.sh test` and `./scripts/lint-changed.sh`, plus `cargo xwin clippy` on the touched crates; fix, then ask Antonio for the first commit (FrameWalk + Label + docs + skills + check + agent files), then drop the stash.\n3. T598: make relayout_on/repaint_on internal; then propose the next contract (values notify their followers; widgets take state from the caller, D13; `View` with `render()`, D1–D4) — one step at a time, agreed before code.\n4. T604: the lifecycle builders and the internal state-preserving move, then every widget and component moved to them.",
+  "handoffUpdatedAt": "2026-12-01T15:59:19.648Z",
+  "handoffAudit": {
+    "version": 1,
+    "entries": [
+      {
+        "category": "exact-focus-resume-point",
+        "status": "captured",
+        "detail": "Derived from the compact handoff and persisted planner state; no duplicate prose audit was supplied."
+      },
+      {
+        "category": "first-resume-action",
+        "status": "captured",
+        "detail": "Derived from the compact handoff and persisted planner state; no duplicate prose audit was supplied."
+      },
+      {
+        "category": "completed-work",
+        "status": "captured",
+        "detail": "Derived from the compact handoff and persisted planner state; no duplicate prose audit was supplied."
+      },
+      {
+        "category": "partial-work",
+        "status": "captured",
+        "detail": "Derived from the compact handoff and persisted planner state; no duplicate prose audit was supplied."
+      },
+      {
+        "category": "remaining-work",
+        "status": "captured",
+        "detail": "Derived from the compact handoff and persisted planner state; no duplicate prose audit was supplied."
+      },
+      {
+        "category": "decisions-rationale",
+        "status": "captured",
+        "detail": "Derived from the compact handoff and persisted planner state; no duplicate prose audit was supplied."
+      },
+      {
+        "category": "rejected-alternatives",
+        "status": "captured",
+        "detail": "Derived from the compact handoff and persisted planner state; no duplicate prose audit was supplied."
+      },
+      {
+        "category": "files-symbols",
+        "status": "captured",
+        "detail": "Derived from the compact handoff and persisted planner state; no duplicate prose audit was supplied."
+      },
+      {
+        "category": "branch-worktree",
+        "status": "captured",
+        "detail": "Derived from the compact handoff and persisted planner state; no duplicate prose audit was supplied."
+      },
+      {
+        "category": "commands-tools",
+        "status": "captured",
+        "detail": "Derived from the compact handoff and persisted planner state; no duplicate prose audit was supplied."
+      },
+      {
+        "category": "completed-verification",
+        "status": "captured",
+        "detail": "Derived from the compact handoff and persisted planner state; no duplicate prose audit was supplied."
+      },
+      {
+        "category": "pending-verification",
+        "status": "captured",
+        "detail": "Derived from the compact handoff and persisted planner state; no duplicate prose audit was supplied."
+      },
+      {
+        "category": "runtime-limitations-workarounds",
+        "status": "captured",
+        "detail": "Derived from the compact handoff and persisted planner state; no duplicate prose audit was supplied."
+      },
+      {
+        "category": "blockers-risks",
+        "status": "captured",
+        "detail": "Derived from the compact handoff and persisted planner state; no duplicate prose audit was supplied."
+      },
+      {
+        "category": "user-visible-behavior",
+        "status": "captured",
+        "detail": "Derived from the compact handoff and persisted planner state; no duplicate prose audit was supplied."
+      },
+      {
+        "category": "operator-actions",
+        "status": "captured",
+        "detail": "Derived from the compact handoff and persisted planner state; no duplicate prose audit was supplied."
+      },
+      {
+        "category": "project-operating-notes",
+        "status": "captured",
+        "detail": "Derived from the compact handoff and persisted planner state; no duplicate prose audit was supplied."
+      },
+      {
+        "category": "conversation-only-facts",
+        "status": "captured",
+        "detail": "Derived from the compact handoff and persisted planner state; no duplicate prose audit was supplied."
+      }
+    ],
+    "coldStartInventory": {
+      "version": 1,
+      "sourceReviews": [
+        {
+          "source": "conversation",
+          "detail": "Derived from persisted handoff content, planner entities, and read-back state; no duplicate source inventory was supplied."
+        },
+        {
+          "source": "planner-entities",
+          "detail": "Derived from persisted handoff content, planner entities, and read-back state; no duplicate source inventory was supplied."
+        },
+        {
+          "source": "working-tree",
+          "detail": "Derived from persisted handoff content, planner entities, and read-back state; no duplicate source inventory was supplied."
+        },
+        {
+          "source": "verification-runtime",
+          "detail": "Derived from persisted handoff content, planner entities, and read-back state; no duplicate source inventory was supplied."
+        },
+        {
+          "source": "peer-agent-output",
+          "detail": "Derived from persisted handoff content, planner entities, and read-back state; no duplicate source inventory was supplied."
+        }
+      ],
+      "entries": [
+        {
+          "category": "files",
+          "items": [
+            "Derived from the compact handoff and persisted planner state."
+          ]
+        },
+        {
+          "category": "symbols",
+          "items": [
+            "Derived from the compact handoff and persisted planner state."
+          ]
+        },
+        {
+          "category": "working-tree-ownership",
+          "items": [
+            "Derived from the compact handoff and persisted planner state."
+          ]
+        },
+        {
+          "category": "negative-state",
+          "items": [
+            "Derived from the compact handoff and persisted planner state."
+          ]
+        },
+        {
+          "category": "commands-tools",
+          "items": [
+            "Derived from the compact handoff and persisted planner state."
+          ]
+        },
+        {
+          "category": "runtime-wiring",
+          "items": [
+            "Derived from the compact handoff and persisted planner state."
+          ]
+        },
+        {
+          "category": "preservation-constraints",
+          "items": [
+            "Derived from the compact handoff and persisted planner state."
+          ]
+        },
+        {
+          "category": "verification-evidence",
+          "items": [
+            "Derived from the compact handoff and persisted planner state."
+          ]
+        },
+        {
+          "category": "related-planned-work",
+          "items": [
+            "Derived from the compact handoff and persisted planner state."
+          ]
+        },
+        {
+          "category": "user-visible-behavior",
+          "items": [
+            "Derived from the compact handoff and persisted planner state."
+          ]
+        },
+        {
+          "category": "operator-actions",
+          "items": [
+            "Derived from the compact handoff and persisted planner state."
+          ]
+        },
+        {
+          "category": "blockers-risks",
+          "items": [
+            "Derived from the compact handoff and persisted planner state."
+          ]
+        },
+        {
+          "category": "remaining-work",
+          "items": [
+            "Derived from the compact handoff and persisted planner state."
+          ]
+        },
+        {
+          "category": "ordered-resume-steps",
+          "items": [
+            "Derived from the compact handoff and persisted planner state."
+          ]
+        }
+      ]
+    },
+    "supportingDocuments": [],
+    "contentHash": "e0eaeb525c8e8d8304ef03286abcd494d4c6f4da5fbe8f6fa6ba465339518487",
+    "contentLength": 5603,
+    "verifiedAt": "2026-12-01T15:59:19.648Z",
+    "resumeReadyAt": "2026-12-01T15:59:26.412Z",
+    "readBackSourceReviews": [
+      {
+        "source": "conversation",
+        "detail": "Derived from persisted handoff content, planner entities, and read-back state; no duplicate source inventory was supplied."
+      },
+      {
+        "source": "planner-entities",
+        "detail": "Derived from persisted handoff content, planner entities, and read-back state; no duplicate source inventory was supplied."
+      },
+      {
+        "source": "working-tree",
+        "detail": "Derived from persisted handoff content, planner entities, and read-back state; no duplicate source inventory was supplied."
+      },
+      {
+        "source": "verification-runtime",
+        "detail": "Derived from persisted handoff content, planner entities, and read-back state; no duplicate source inventory was supplied."
+      },
+      {
+        "source": "peer-agent-output",
+        "detail": "Derived from persisted handoff content, planner entities, and read-back state; no duplicate source inventory was supplied."
+      }
+    ]
+  },
+  "handoffReadAt": "2026-12-01T15:59:26.412Z",
+  "handoffHistory": [],
+  "statusLog": [
+    {
+      "id": "a7b8f82c-2183-4285-b99d-bbd64ac773ce",
+      "date": "2026-12-01T12:34:41.657Z",
+      "fromStatus": "draft",
+      "toStatus": "planned",
+      "title": "draft → planned",
+      "description": ""
+    }
+  ],
+  "sessionInfo": []
+}

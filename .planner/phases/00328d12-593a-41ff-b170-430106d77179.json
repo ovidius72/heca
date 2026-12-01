@@ -1,0 +1,168 @@
+{
+  "id": "00328d12-593a-41ff-b170-430106d77179",
+  "featureId": "c341a6ae-446f-44d5-80fd-d115272a2b68",
+  "number": 115,
+  "shortId": "BNX57",
+  "priority": 3,
+  "slug": "ui-model-2-appstore-one-store-of-live-values-heca-store-no-rebuild-by-signature",
+  "title": "UI model 2 — AppStore: one store of live values, heca::store(), no rebuild by signature",
+  "discussedAt": "",
+  "contextReady": false,
+  "contextReadyReason": "",
+  "summary": "The chrome store becomes AppStore: every read live, per-id values created once, reachable everywhere; ChromeSignals and chrome_signature go.",
+  "description": "Reference: docs/ui-model.md — D4–D6, D8–D10, D14, D19. Depends on phase \"UI model 1\" (the guarantee that a write updates its followers).\n\nCurrent state:\n- The chrome store (SharedChromeState, heca/src/chrome/state/) is read through `StateView` (heca/src/host.rs:80): 30 reads, only 10 live (`active_workspace()`, `sessions()`, `active_workspace_name()`, `status_segments()`, `column_dots()`, `column_view()`, `window_title()`, `window_follow()`, …); 20 are one-off snapshots (`active_pane()`, `pane_status(id)`, `pane_custom_name(id)`, `pending_pick()`, `is_workspace_collapsed(i)`, `sidebar_selection()`, `pane_runtime(id)`, `terminal_viewport(id)`, …).\n- `ChromeSignals` (heca/src/chrome/window/signals.rs) and `chrome_signature` (window/retained.rs) rebuild the chrome when a hash of the state changes: 59 uses.\n- `sync_bar_state(state)` (window/bar_state.rs) copies bar values from AppState into the store every frame.\n- `select_key_in_scope` is called every frame per dock to light the cursor (3 call sites).\n- `pane_line(name, |facts| ..)` closures are re-run by heca when facts change (D10).\n- heca-pro reads `active_workspace()` (live and get_untracked) and `pane_flash(id)` (one per member row, 50+ rows).\n\nWork: rename to AppStore; every read a live value; per-id values (pane_flash, pane_status, pane name, pane facts for pane lines) created once per id (D9); `heca::store()` read-only from anywhere on the window thread, inside and outside the tree; `heca::dispatch(Intent)` beside `heca_grid_ui::intent::send`; remove ChromeSignals / chrome_signature, the per-frame copies (`sync_bar_state`) and the per-frame cursor push; pane lines on live facts. Absorbs T583's checklist C1–C5. New forms land beside the old ones (StateView kept deprecated until heca-pro moved — D19). Events (THE EVENTS) unchanged: the store raises them.",
+  "descriptionUpdatedAt": "2026-12-01T10:46:23.210Z",
+  "notes": "",
+  "goals": [],
+  "nonGoals": [],
+  "dependencies": [],
+  "dependsOn": [],
+  "risks": [],
+  "openQuestions": [],
+  "decisions": [],
+  "acceptedDecisions": [],
+  "completionCriteria": [],
+  "taskIds": [
+    "3b45d70e-1e33-4fe1-9e89-51495e163196",
+    "89c05107-03f1-4271-b439-0d33f3a511ac"
+  ],
+  "tasks": [
+    {
+      "id": "3b45d70e-1e33-4fe1-9e89-51495e163196",
+      "phaseId": "00328d12-593a-41ff-b170-430106d77179",
+      "number": 599,
+      "shortId": "UV26F",
+      "priority": 1,
+      "shortName": "appstore-every-read-live-per-i",
+      "title": "AppStore: every read live, per-id values once, heca::store() and heca::dispatch(), ChromeSignals and chrome_signature removed",
+      "status": "planned",
+      "description": "Execution task for phase P115(F013) — read the phase description and docs/ui-model.md (D4–D6, D8–D10, D14, D19). Depends on P114's \"a write updates its followers\".\n\nAbsorbs P113(F013)/T583 checklist C1–C5 (map ChromeSignals, delete ChromeSignals, remove chrome_signature rebuilds, tests, eye check). Inventory: heca/src/host.rs StateView (30 reads, 10 live); ChromeSignals/chrome_signature 59 uses (heca/src/chrome/window/signals.rs, retained.rs, lib.rs, app/frame/panes.rs, providers/, chrome/state/, chrome/input/dispatch.rs, chrome/docks/, handlers/docks/); `sync_bar_state` (chrome/window/bar_state.rs) per-frame copy; `select_key_in_scope` per-frame cursor push (3 call sites); pane_line closures (D10). heca-pro reads active_workspace() and pane_flash(id) (50+ rows) — per-id values created once (D9). StateView stays deprecated beside the new reads until heca-pro moved.",
+      "descriptionUpdatedAt": "2026-12-01T10:47:21.155Z",
+      "notes": "",
+      "statusLog": [],
+      "decisions": [],
+      "acceptedDecisions": [],
+      "checklist": [
+        {
+          "id": "3b45d70e-1e33-4fe1-9e89-51495e163196-check-001-contract-appstore-reads-live-per-id-heca-store-heca-dispatch-agreed-with-antonio-and-told-to-heca-pro",
+          "number": 1,
+          "title": "Contract: AppStore reads (live, per-id), heca::store(), heca::dispatch() — agreed with Antonio and told to heca-pro",
+          "checked": false
+        },
+        {
+          "id": "3b45d70e-1e33-4fe1-9e89-51495e163196-check-002-rename-the-chrome-store-to-appstore-the-20-snapshot-reads-become-live-values",
+          "number": 2,
+          "title": "Rename the chrome store to AppStore; the 20 snapshot reads become live values",
+          "checked": false
+        },
+        {
+          "id": "3b45d70e-1e33-4fe1-9e89-51495e163196-check-003-per-id-values-created-once-pane-flash-pane-status-pane-name-pane-facts",
+          "number": 3,
+          "title": "Per-id values created once (pane_flash, pane_status, pane name, pane facts)",
+          "checked": false
+        },
+        {
+          "id": "3b45d70e-1e33-4fe1-9e89-51495e163196-check-004-pane-line-on-live-pane-facts-beside-the-closure-form-deprecated",
+          "number": 4,
+          "title": "pane_line on live pane facts (beside the closure form, deprecated)",
+          "checked": false
+        },
+        {
+          "id": "3b45d70e-1e33-4fe1-9e89-51495e163196-check-005-remove-sync-bar-state-and-the-per-frame-cursor-push",
+          "number": 5,
+          "title": "Remove sync_bar_state and the per-frame cursor push",
+          "checked": false
+        },
+        {
+          "id": "3b45d70e-1e33-4fe1-9e89-51495e163196-check-006-remove-chromesignals-and-chrome-signature-rebuilds-t583-c1-c3",
+          "number": 6,
+          "title": "Remove ChromeSignals and chrome_signature rebuilds (T583 C1-C3)",
+          "checked": false
+        },
+        {
+          "id": "3b45d70e-1e33-4fe1-9e89-51495e163196-check-007-tests-eye-check-rename-cwd-change-agent-status-workspace-switch-t583-c4-c5",
+          "number": 7,
+          "title": "Tests + eye check: rename, cwd change, agent status, workspace switch (T583 C4-C5)",
+          "checked": false
+        }
+      ],
+      "subtasks": [],
+      "dependsOn": [],
+      "pauseSnapshot": null,
+      "pauseHistory": [],
+      "startedAt": "",
+      "completedAt": "",
+      "createdAt": "2026-12-01T10:47:21.088Z",
+      "updatedAt": "2026-12-01T10:47:21.088Z",
+      "sessionInfo": [],
+      "activeOwnerSession": ""
+    },
+    {
+      "id": "89c05107-03f1-4271-b439-0d33f3a511ac",
+      "phaseId": "00328d12-593a-41ff-b170-430106d77179",
+      "number": 605,
+      "shortId": "PAGZT",
+      "priority": 2,
+      "shortName": "the-app-s-moments-are-events-h",
+      "title": "The app's moments are events heard with app.on(\"…\"): server, window, config, session restore, exit",
+      "status": "planned",
+      "description": "Decided by Antonio 2026-12-01: the app's lifecycle is heard with app.on(\"…\") — THE EVENTS, the same door for heca's code, extensions, plugins (event bridge F003/T79) and scripts (heca rpc --events).\n\nToday (verified 2026-12-01): app.on exists (heca/src/host.rs:63; ProviderCx::on at heca/src/providers/mod.rs:472 is a passthrough to it — one door). The events raised are only about panes, workspaces and the chrome: session.changed, pane.active|agent|cwd|git|name|process|status.changed, workspace.collapsed|name.changed, chrome.container.focus|placement.changed, chrome.region.size|visibility.changed, container.cursor|scroll.changed, pick.pending.changed, sidebar.pane_view.changed, terminal.viewport.changed. None for the app itself. An extension has no moment for \"the app is up\", \"a window attached\", \"config reloaded\", \"exiting\"; a service has factory/receive/stop (heca/src/entry/service/mod.rs:109, :126) but nobody else can hear its start or stop.\n\nNames to decide with Antonio (proposal): server.started / server.stopping; window.attached / window.detached (the server outlives windows); window.focused / window.blurred; window.shown / window.hidden; config.reloaded; session.restored; app.exiting (decide whether it may refuse the exit, like Flutter's onExitRequested).\n\nWork: agree names and payloads; raise each from ONE place; reach windows and the server (an event raised server-side must reach a window's app.on and the reverse where meaningful); scripts see them on heca rpc --events; tests sabotaged; docs (THE EVENTS list); heca-pro told.",
+      "descriptionUpdatedAt": "2026-12-01T14:04:41.003Z",
+      "notes": "",
+      "statusLog": [],
+      "decisions": [],
+      "acceptedDecisions": [],
+      "checklist": [
+        {
+          "id": "89c05107-03f1-4271-b439-0d33f3a511ac-check-001-agree-event-names-and-payloads-with-antonio",
+          "number": 1,
+          "title": "Agree event names and payloads with Antonio",
+          "checked": false
+        },
+        {
+          "id": "89c05107-03f1-4271-b439-0d33f3a511ac-check-002-raise-each-from-one-place-server-and-window",
+          "number": 2,
+          "title": "Raise each from one place (server and window)",
+          "checked": false
+        },
+        {
+          "id": "89c05107-03f1-4271-b439-0d33f3a511ac-check-003-visible-on-heca-rpc-events",
+          "number": 3,
+          "title": "Visible on heca rpc --events",
+          "checked": false
+        },
+        {
+          "id": "89c05107-03f1-4271-b439-0d33f3a511ac-check-004-tests-sabotaged-docs-heca-pro-told",
+          "number": 4,
+          "title": "Tests (sabotaged), docs, heca-pro told",
+          "checked": false
+        },
+        {
+          "id": "89c05107-03f1-4271-b439-0d33f3a511ac-check-005-document-every-event-heca-raises-in-docs-name-when-payload-and-add-heca-show-events-like-show-keys-one-naming-form-for-all-today-three-chrome-container-container-pane-chrome-container-placement-changed-is-in-no-doc-and-heard-only-by-tests",
+          "number": 5,
+          "title": "Document every event heca raises in docs/ (name, when, payload) and add `heca --show-events`, like --show-keys; one naming form for all (today three: chrome.container.…, container.…, pane.…; chrome.container.placement.changed is in no doc and heard only by tests)",
+          "checked": false
+        }
+      ],
+      "subtasks": [],
+      "dependsOn": [],
+      "pauseSnapshot": null,
+      "pauseHistory": [],
+      "startedAt": "",
+      "completedAt": "",
+      "createdAt": "2026-12-01T14:04:40.928Z",
+      "updatedAt": "2026-12-01T14:41:29.006Z",
+      "sessionInfo": [],
+      "activeOwnerSession": ""
+    }
+  ],
+  "createdAt": "2026-12-01T10:46:23.112Z",
+  "updatedAt": "2026-12-01T14:41:29.006Z",
+  "handoff": "",
+  "handoffUpdatedAt": "",
+  "handoffAudit": null,
+  "handoffReadAt": "",
+  "handoffHistory": [],
+  "statusLog": [],
+  "sessionInfo": []
+}
