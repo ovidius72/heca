@@ -360,8 +360,8 @@ pub(crate) async fn init_state(
 
     // Everything named above is queued — which is the point: a plugin adding a container at load
     // time writes the same call and does not have to find the host. This applies it, once, with the
-    // user's `[[docks]]` deciding where each dock starts; a `regions(..)` call after this is
-    // refused out loud.
+    // user's `[[docks]]` deciding where each dock starts. A `regions(..)` call made later is applied
+    // by the host at the next frame (`apply_pending`), like any other.
     chrome_host.mount_pending(
         &crate::providers::ChromeCtx::new(&chrome_state),
         &app_config.config.docks,
