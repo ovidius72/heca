@@ -3,7 +3,7 @@
 //! first to last, as the configuration files are found:
 //!
 //! 1. the user's own `icon.png` beside `config.toml` (optional);
-//! 2. the icon the program gives [`App::icon`](crate::App::icon) — heca-pro's, for instance;
+//! 2. the icon the program gives [`App::icon`](crate::App::icon) — a program built on heca, for instance;
 //! 3. heca's own logo, shipped inside it.
 //!
 //! The installed app's icon in the Finder or a launcher is the package's (`heca/Cargo.toml`

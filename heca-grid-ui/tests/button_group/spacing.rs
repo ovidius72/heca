@@ -98,7 +98,7 @@ fn in_a_space_between_row_the_group_sits_at_the_far_end() {
 ///
 /// A destructive button's outline sat against its neighbour, and the one pixel that first answered
 /// it did not read by eye: about three now. The air is the group's `gap` — a step of
-/// the theme's rhythm (`Xs`), so it scales with the font — and not a pixel count written into the
+/// the theme's rhythm (`Xs`), so a theme retunes it — and not a pixel count written into the
 /// pane header or any other caller.
 #[test]
 fn the_buttons_of_a_group_are_visibly_apart() {

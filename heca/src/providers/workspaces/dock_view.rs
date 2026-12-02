@@ -30,7 +30,7 @@ impl DockView<'_> {
     /// Build the dock, returning the concrete widget so the region still sizes it.
     pub(crate) fn build(self, seams: &DockSeams<'_>, reg: &mut DockRegistries<'_>) -> ScrollRegion {
         let DockView { tree, scroll } = self;
-        let mut col = Flex::column().gap(Spacing::Sm).grow(1.0);
+        let mut col = Flex::column().gap(Spacing::S2).grow(1.0);
         for workspace in &tree.workspaces {
             col = col.child(WorkspaceFrame { workspace }.build(seams, reg));
         }
@@ -43,10 +43,10 @@ impl DockView<'_> {
         //
         // The offset is the CONTAINER's, so it survives the tree being rebuilt (a pane's git status
         // changing is enough to do that) and is untouched by the dock list scrolling around it.
-        // Vertical only. A second axis was tried and reverted: a `Label` clips rather than
-        // overflowing, so nothing ever exceeds the width and the horizontal axis had nothing to scroll —
-        // while the extra scrollbar sat in front of the rows and took the press that starts a drag.
-        // Revisit when label truncation/wrapping is settled (AGENTS.md lists it as open).
+        // Vertical only. A second axis was tried and reverted: a `Label` clips, truncates or wraps to
+        // its width rather than overflowing, so nothing ever exceeds the width and the horizontal axis
+        // has nothing to scroll — while the extra scrollbar sat in front of the rows and took the press
+        // that starts a drag.
         let mut region = ScrollRegion::new().grow(1.0);
         // Restore through `scroll_to`, which reports with `event: None`, so the listener below can tell
         // a restore from the user actually scrolling and never writes one back as the other.
@@ -114,8 +114,7 @@ pub(super) fn build_body(ctx: &ChromeCtx<'_>, bx: &mut BuildCx<'_>) -> WidgetMod
     // registries below borrow it mutably.
     let mount = bx.container_id().to_string();
     // **The only file that touches `ChromeCtx`.** Everything below this line takes plain data plus
-    // the seams it binds, so every component of this dock can be built in a test without a window
-    // (AGENTS.md § 0b-bis step 4).
+    // the seams it binds, so every component of this dock can be built in a test without a window.
     let seams = DockSeams {
         // This placement's id — the rows' cursor signals are keyed by it, so two seatings of one
         // container light different rows.

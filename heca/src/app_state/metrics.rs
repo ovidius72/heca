@@ -3,35 +3,40 @@
 use super::*;
 
 impl AppState {
-    /// Effective tab-bar (top bar) height: the default when shown, `0.0` when
-    /// hidden (`[settings] show_top_bar` is where it starts). Chrome layout/hit-testing read this
-    /// so a hidden bar reclaims its space everywhere consistently.
+    /// Effective tab-bar (top bar) height: its configured height, or what its content needs when
+    /// that is more (a larger UI font) — CSS `min-height`; `0.0` when hidden (`[settings]
+    /// show_top_bar` is where it starts). Chrome layout/hit-testing read this so a hidden bar
+    /// reclaims its space everywhere consistently.
     pub fn tab_bar_height(&self) -> f32 {
         if self
             .chrome_state
             .is_visible(crate::chrome::RegionId::TopBar)
         {
-            self.appearance.effective_top_bar_height()
+            self.appearance
+                .effective_top_bar_height()
+                .max(self.bars_laid_out.height(crate::chrome::BarId::Top))
         } else {
             0.0
         }
     }
 
-    /// Effective status-bar (bottom bar) height: the default when shown, `0.0`
-    /// when hidden via `[settings] show_bottom_bar`.
+    /// Effective status-bar (bottom bar) height: as [`tab_bar_height`](Self::tab_bar_height), for
+    /// the bottom bar (`[settings] show_bottom_bar`).
     pub fn status_bar_height(&self) -> f32 {
         if self
             .chrome_state
             .is_visible(crate::chrome::RegionId::BottomBar)
         {
-            self.appearance.effective_bottom_bar_height()
+            self.appearance
+                .effective_bottom_bar_height()
+                .max(self.bars_laid_out.height(crate::chrome::BarId::Bottom))
         } else {
             0.0
         }
     }
 
     /// Effective left-sidebar width for layout/hit-testing: `0.0` while the region is hidden,
-    /// otherwise the (resizable) width. There is no icon rail — see `docs/chrome-and-ui.md` § 2.5.
+    /// otherwise the (resizable) width. There is no icon rail.
     pub fn left_sidebar_width(&self) -> f32 {
         if self
             .chrome_state

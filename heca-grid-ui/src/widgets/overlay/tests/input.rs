@@ -1,4 +1,5 @@
 use super::*;
+use crate::FrameWalk as _;
 use crate::builders::EventExt;
 
 #[test]

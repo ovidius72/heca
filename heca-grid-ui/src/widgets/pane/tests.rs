@@ -149,12 +149,12 @@ fn a_panes_frame_colour_reaches_borders_and_brackets() {
 /// itself froze everything it held — the sidebar's rows stayed lit after a click.
 #[test]
 fn what_a_pane_holds_keeps_moving() {
-    use crate::Component as _;
+    use crate::FrameWalk as _;
     use crate::reactive::{SignalGet as _, SignalUpdate as _};
 
     let focused = crate::reactive::signal(false);
     let mut pane = Pane::new()
-        .active(move || focused.get())
+        .current(move || focused.get())
         .child(crate::widgets::Spinner::new());
     assert!(pane.tick(0.016), "the spinner inside turns");
     focused.set(true);

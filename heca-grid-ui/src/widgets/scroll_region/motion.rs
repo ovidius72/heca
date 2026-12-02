@@ -34,7 +34,7 @@ impl ScrollRegion {
             if viewport <= 0.0 || content <= 0.0 {
                 return s;
             }
-            let keep = (viewport * 0.25).min(content);
+            let keep = (viewport * f64::from(metrics().scroll_region.keep_in_view)).min(content);
             s.clamp(keep - viewport, content - keep)
         };
         (
@@ -67,7 +67,7 @@ impl ScrollRegion {
         let dx = self.applied_offset_x - target_x;
         if dx != 0.0 || dy != 0.0 {
             let content = self.content_len();
-            for child in self.base.children[..content].iter_mut() {
+            for child in self.base.children.iter_mut().take(content) {
                 shift_subtree(child.as_mut(), dx, dy);
             }
             self.applied_offset = target_y;

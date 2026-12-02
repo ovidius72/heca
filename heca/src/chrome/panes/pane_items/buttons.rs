@@ -2,7 +2,7 @@
 //!
 //! A button is *an action, on this pane*: its icon, words, tooltip shortcut and danger all come from
 //! the [`ActionCatalog`] by the action's name, so a button another crate adds names its action and
-//! writes nothing else (AGENTS § "Chrome buttons → action, tooltip"). heca's own six are registered
+//! writes nothing else. heca's own six are registered
 //! here too, through the same [`PaneButtonDef`] — the first users of the registry, not a special case.
 
 use std::rc::Rc;

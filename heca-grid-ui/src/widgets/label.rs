@@ -29,21 +29,11 @@ use crate::builders::LayoutExt;
 use crate::color::Color;
 use crate::component::{Base, Component, PaintCx};
 use crate::font::{MONO_ADVANCE_RATIO, mono_cells, wrap_indexed};
-use crate::reactive::{Signal, SignalGet, SignalUpdate, signal};
+use crate::layout::metrics;
+use crate::reactive::{Signal, SignalGet, SignalUpdate, SignalWith, signal};
 use crate::scene::{TextAlign, TextStyle};
 use crate::style::{FontWeight, Length, LetterSpacing, LineHeight, TextTransform};
 use heca_core::layout::{Point, Rectangle, Size};
-
-/// Decoration thickness as a fraction of the resolved font — so a rule under 10px text is hairline
-/// and one under a 28px header is proportionate. Floored at 1px so it never vanishes.
-const DECORATION_RATIO: f32 = 0.07;
-/// How far **below the text's centre line** the underline sits, in font units — just clear of the
-/// descenders of the embedded face.
-const UNDERLINE_OFFSET_RATIO: f32 = 0.42;
-/// How far **above the centre line** the strikethrough sits: a touch high, because a line through
-/// the exact middle of the box reads as low against lowercase text (whose visual mass sits above the
-/// box centre).
-const STRIKE_OFFSET_RATIO: f32 = 0.06;
 
 /// **What a label does when its text does not fit its box.**
 ///
@@ -80,13 +70,12 @@ pub enum Ellipsis {
 pub struct Label {
     base: Base,
     text: Signal<String>,
-    seen_text: String,
     align: TextAlign,
     color: Option<crate::style::Fill>,
     /// How heavy the glyphs are. A [`Signal`] because it can be **state-driven by an enclosing
     /// widget** — an [`Item`](super::Item) bolds its label while the row is active — and the
-    /// inherited paint context carries only a color, not a weight. The parent sets this in its
-    /// `tick`.
+    /// inherited paint context carries only a color, not a weight. The parent writes it when its
+    /// own state changes.
     weight: Signal<FontWeight>,
     /// The old on/off weight, kept so code written against [`bold`](Label::bold) still works: while
     /// it is on, the label draws [`FontWeight::Bold`] whatever [`weight`](Self::weight) says.
@@ -155,11 +144,9 @@ impl Label {
     pub fn new(text: impl Into<String>) -> Self {
         let base = Base::new();
         let text = signal(text.into());
-        let seen_text = text.get_untracked();
         let mut label = Self {
             base,
             text,
-            seen_text,
             align: TextAlign::Start,
             color: None,
             weight: signal(FontWeight::Regular),
@@ -178,6 +165,8 @@ impl Label {
             mark_color: None,
             muted: false,
         };
+        // What it says decides its size: a new text is measured and drawn by the library.
+        label.base.relayout_on(move || text.with(|_| ()));
         label.remeasure();
         label
     }
@@ -227,9 +216,11 @@ impl Label {
     /// A `bool`, or a value that changes (a `Signal<bool>`, a function reading signals) which the
     /// label follows in place — a list reflows only its selected row with
     /// `.wrap(move || selected.get() == Some(index))`.
+    ///
+    /// CSS `text-wrap: wrap` (`nowrap` when off).
     #[heca_grid_ui_macros::prop]
     pub fn wrap(mut self, wrap: impl crate::builders::IntoBoolValue) -> Self {
-        wrap.into_bool_value().show_in(self.wrap);
+        wrap.into_bool_value().layout_in(self.wrap, &mut self.base);
         // Shrinkable either way: a label that cannot be handed less than its natural width neither
         // wraps nor cuts, because there is never less width to work in.
         self.base.style.layout.flex_shrink = Some(1.0);
@@ -291,9 +282,11 @@ impl Label {
     ///
     /// Fixed (`[0, 1, 6]`, a `Vec`) or live (a `Signal<Vec<usize>>`, a function reading signals),
     /// followed in place — a search list re-marks its rows on every keystroke with nothing rebuilt.
+    ///
+    /// HTML `<mark>` around each marked letter.
     #[heca_grid_ui_macros::host_only("a list of indices, not a scalar")]
-    pub fn marks(self, indices: impl crate::builders::IntoMarks) -> Self {
-        indices.into_marks().show_in(self.marks);
+    pub fn marks(mut self, indices: impl crate::builders::IntoMarks) -> Self {
+        indices.into_marks().paint_in(self.marks, &mut self.base);
         self
     }
 
@@ -468,8 +461,10 @@ impl Label {
     /// [`Bold`](FontWeight::Bold). Each is a real face of the embedded family; a font the user
     /// configures gives its nearest installed weight.
     #[heca_grid_ui_macros::prop]
-    pub fn font_weight(self, weight: FontWeight) -> Self {
-        self.weight.set(weight);
+    pub fn font_weight(mut self, weight: impl crate::builders::IntoFontWeightValue) -> Self {
+        weight
+            .into_font_weight_value()
+            .layout_in(self.weight, &mut self.base);
         self
     }
 
@@ -481,10 +476,12 @@ impl Label {
     }
 
     /// Render the label with bold weight.
+    ///
+    /// CSS `font-weight: bold`; SwiftUI `.bold()`.
     #[deprecated(note = "use `font_weight(FontWeight::Bold)`")]
     #[heca_grid_ui_macros::prop]
-    pub fn bold(self, bold: impl crate::builders::IntoBoolValue) -> Self {
-        bold.into_bool_value().show_in(self.bold);
+    pub fn bold(mut self, bold: impl crate::builders::IntoBoolValue) -> Self {
+        bold.into_bool_value().layout_in(self.bold, &mut self.base);
         self
     }
 
@@ -530,9 +527,13 @@ impl Label {
 
     /// Render the label slanted — a **synthesized oblique**, not a separate face (see the module
     /// docs): the glyphs are sheared, so the advances (and the monospace grid) are untouched.
+    ///
+    /// CSS `font-style: italic`; SwiftUI `.italic()`.
     #[heca_grid_ui_macros::prop]
-    pub fn italic(self, italic: impl crate::builders::IntoBoolValue) -> Self {
-        italic.into_bool_value().show_in(self.italic);
+    pub fn italic(mut self, italic: impl crate::builders::IntoBoolValue) -> Self {
+        italic
+            .into_bool_value()
+            .layout_in(self.italic, &mut self.base);
         self
     }
 
@@ -544,9 +545,13 @@ impl Label {
     /// Draw a rule **under** the text. A decoration, not a font attribute: the label paints it as a
     /// rect in its own resolved color, so it tints with the label (including a parent's inherited
     /// content color).
+    ///
+    /// CSS `text-decoration: underline`; SwiftUI `.underline()`.
     #[heca_grid_ui_macros::prop]
-    pub fn underline(self, underline: impl crate::builders::IntoBoolValue) -> Self {
-        underline.into_bool_value().show_in(self.underline);
+    pub fn underline(mut self, underline: impl crate::builders::IntoBoolValue) -> Self {
+        underline
+            .into_bool_value()
+            .paint_in(self.underline, &mut self.base);
         self
     }
 
@@ -556,9 +561,13 @@ impl Label {
     }
 
     /// Draw a rule **through** the text (a struck-out / completed item).
+    ///
+    /// CSS `text-decoration: line-through`; SwiftUI `.strikethrough()`.
     #[heca_grid_ui_macros::prop]
-    pub fn strikethrough(self, strikethrough: impl crate::builders::IntoBoolValue) -> Self {
-        strikethrough.into_bool_value().show_in(self.strikethrough);
+    pub fn strikethrough(mut self, strikethrough: impl crate::builders::IntoBoolValue) -> Self {
+        strikethrough
+            .into_bool_value()
+            .paint_in(self.strikethrough, &mut self.base);
         self
     }
 
@@ -609,20 +618,21 @@ impl Label {
             .collect()
     }
 
-    /// Explicit font size in logical px — overrides the inherited theme font.
+    /// **The font size** — a text step (`TextSize::Sm`), a theme measure, or pixels; see
+    /// [`StyleExt::font_size`](crate::builders::StyleExt::font_size).
     #[heca_grid_ui_macros::prop]
-    pub fn font_size(mut self, size: f32) -> Self {
-        self.base.style.visual.font_size = size;
-        self.base.font = size;
+    pub fn font_size(mut self, size: impl Into<crate::style::TextToken>) -> Self {
+        crate::builders::set_font_size(&mut self, size);
         self.remeasure();
         self
     }
 
-    /// Semantic font multiplier relative to the inherited base font (header ≈ 2.0,
-    /// caption ≈ 0.8). Scales with a global font change.
+    /// Semantic font multiplier relative to the inherited base font — the form before the text
+    /// steps.
+    #[deprecated(note = "name a text step: `.font_size(TextSize::Sm)`")]
     #[heca_grid_ui_macros::prop]
-    pub fn font_scale(mut self, scale: f32) -> Self {
-        self.base.style.visual.font_scale = scale;
+    pub fn font_scale(mut self, scale: impl crate::builders::IntoNumberValue) -> Self {
+        crate::builders::set_font_scale(&mut self, scale);
         self
     }
 
@@ -638,7 +648,7 @@ impl Component for Label {
     /// foreground program, its git branch — without throwing the tree away and rebuilding it.
     fn set_text(&self, text: String) -> bool {
         use crate::reactive::SignalUpdate as _;
-        self.text_signal().set(text);
+        self.text.set(text);
         true
     }
 
@@ -678,7 +688,6 @@ impl Component for Label {
     /// Monospace measure from the resolved font ([`Base::font`]), the letter spacing, the line
     /// height and the shown (transformed) text.
     fn remeasure(&mut self) {
-        self.seen_text = self.text.get_untracked();
         let text = self.shown_text();
         let line = self.line_h() as f32;
         if self.wrap.get_untracked() {
@@ -802,7 +811,7 @@ impl Component for Label {
             return;
         }
         let font = self.base.font;
-        let thickness = (font * DECORATION_RATIO).max(1.0) as f64;
+        let thickness = (font * metrics().label.decoration_ratio).max(1.0) as f64;
         for run in self.run_rects() {
             if run.size.w <= 0.0 {
                 continue;
@@ -818,22 +827,12 @@ impl Component for Label {
                 );
             };
             if underline {
-                rule(mid_y + (font * UNDERLINE_OFFSET_RATIO) as f64);
+                rule(mid_y + (font * metrics().label.underline_offset_ratio) as f64);
             }
             if strikethrough {
-                rule(mid_y - (font * STRIKE_OFFSET_RATIO) as f64 - thickness / 2.0);
+                rule(mid_y - (font * metrics().label.strike_offset_ratio) as f64 - thickness / 2.0);
             }
         }
-    }
-
-    fn tick(&mut self, _dt: f32) -> bool {
-        let next = self.text.get_untracked();
-        if next != self.seen_text {
-            self.seen_text = next;
-            self.remeasure();
-            self.base.mark_needs_paint();
-        }
-        false
     }
 }
 
@@ -857,7 +856,7 @@ mod padding_tests {
         let mut root = Flex::row()
             .width(200.0)
             .height(40.0)
-            .child(Label::new("B").padding_x(Spacing::Xs));
+            .child(Label::new("B").padding_x(Spacing::S1));
         LayoutEngine::new().compute(&mut root, Size::new(200.0, 40.0));
         let label = &root.base().children[0];
         let (bounds, content) = (label.base().bounds, label.base().content_rect());

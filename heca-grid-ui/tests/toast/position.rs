@@ -99,7 +99,7 @@ fn the_position_vocabulary_places_the_stack_at_each_of_its_members() {
     use heca_grid_ui::{ToastPosition, ToastSpec, ToastStack};
 
     let vp = Size::new(1000.0, 700.0);
-    let margin = 16.0;
+    let theme = heca_grid_ui::Theme::default();
     for pos in [
         ToastPosition::TopRight,
         ToastPosition::TopLeft,
@@ -112,6 +112,15 @@ fn the_position_vocabulary_places_the_stack_at_each_of_its_members() {
         let mut stack = ToastStack::new(items).position(pos);
         settled_stack(&mut stack, vp);
         let c = stack.cards()[0].base().bounds;
+        // The theme's margin, at the stack's font.
+        let margin = f64::from(
+            theme
+                .colors
+                .widgets
+                .toast
+                .default_margin
+                .resolve_in(stack.base().font, &theme.colors),
+        );
 
         let top = c.loc.y;
         let bottom = vp.h - (c.loc.y + c.size.h);

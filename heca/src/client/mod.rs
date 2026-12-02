@@ -48,7 +48,7 @@ struct Pending {
     before: Before,
 }
 
-/// Format this window's title from the session and its ordinal (decision e36aba0c): the folder
+/// Format this window's title from the session and its ordinal: the folder
 /// shown home-relative, or the session name when it has none, run through the configured format.
 fn format_window_title(
     session: &crate::server::sessions::SessionInfo,

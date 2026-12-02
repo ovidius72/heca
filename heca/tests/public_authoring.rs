@@ -48,7 +48,7 @@ fn every_exported_component_has_a_plain_external_construction_and_composition_ex
         ))
         .child(widget!(
             Caption,
-            Caption::new("Build").text("Logs").gap("sm").padding_x("sm")
+            Caption::new("Build").text("Logs").gap("2").padding_x("2")
         ))
         .child(widget!(Card, Card::new("Card").child(Label::new("Body"))))
         .child(widget!(
@@ -207,7 +207,7 @@ fn every_exported_component_has_a_plain_external_construction_and_composition_ex
         .child(widget!(Tile, Tile::new().title(Label::new("Tile"))))
         .child(widget!(
             Avatar,
-            Avatar::new("Avatar").ring(heca_grid_ui::Tone::Warning)
+            Avatar::new("Avatar").outline(heca_grid_ui::Tone::Warning)
         ))
         .child(widget!(
             Toast,

@@ -124,20 +124,21 @@ impl Flow {
     /// neighbour sits. A neighbour that also takes drops is preferred, because that is the list
     /// the target belongs to; a header beside it is only the fallback.
     fn of(parent: &dyn Component, index: usize) -> Self {
+        // The child the target's path steps into, and its siblings before and after it.
         let children = &parent.base().children;
-        let Some(this) = children.get(index).map(|c| c.base().bounds) else {
+        let (before, rest) = children.split_at(index.min(children.len()));
+        let Some((this, after)) = rest.split_first() else {
             return Self::default();
         };
+        let this = this.base().bounds;
         let pick = |targets_only: bool| {
             let fits = |c: &dyn Component| {
                 c.is_shown()
                     && c.base().bounds.size.w > 0.0
                     && (!targets_only || c.is_drop_target())
             };
-            let before = children[..index].iter().rev().find(|c| fits(c.as_ref()));
-            let after = children
-                .get(index + 1..)
-                .and_then(|rest| rest.iter().find(|c| fits(c.as_ref())));
+            let before = before.iter().rev().find(|c| fits(c.as_ref()));
+            let after = after.iter().find(|c| fits(c.as_ref()));
             // From the item before to this one, or from this one to the item after: either way
             // the step points the way the list runs.
             before
@@ -381,7 +382,7 @@ pub(crate) fn source_on(root: &dyn Component, press: &[usize]) -> Option<(Vec<us
     let mut chain: Vec<(Vec<usize>, &dyn Component)> = vec![(Vec::new(), root)];
     let mut node = root;
     for i in press {
-        let Some(child) = node.base().children.get(*i) else {
+        let Some(child) = node.base().child_on_path(*i) else {
             break;
         };
         node = child.as_ref();

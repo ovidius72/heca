@@ -53,9 +53,9 @@ fn a_wrapper_with_the_keyboard_inside_outlines_the_child_in_the_themes_focus_col
     let rects = painted(&mut ring, &theme);
     let want = theme.colors.effective_focus_ring();
     assert!(
-        rects.iter().any(|r| r
-            .border
-            .is_some_and(|b| b.color == want && (b.width - theme.focus_border_width).abs() < 0.01)),
+        rects.iter().any(|r| r.border.is_some_and(
+            |b| b.color == want && (b.width - theme.focus_border_width()).abs() < 0.01
+        )),
         "the outline is the theme's focus ring at its focus width: {rects:?}",
     );
 }
@@ -302,4 +302,22 @@ fn a_boxed_subtree_can_be_wrapped() {
     let mut ring = FocusScope::new(body);
     let theme = Theme::default();
     assert!(!painted(&mut ring, &theme).is_empty());
+}
+
+/// **The keyboard arriving inside repaints the ring, with nothing stepped** — CSS `:focus-within`,
+/// followed by the library: a scope laid out once is asked to draw again the moment a widget
+/// inside it takes the keyboard.
+#[test]
+fn the_keyboard_arriving_inside_asks_for_the_ring() {
+    let mut scope = FocusScope::new(child());
+    LayoutEngine::new().compute(&mut scope, Size::new(200.0, 100.0));
+    scope.base().clear_needs_paint();
+    crate::node_at(&scope, &[0])
+        .expect("the wrapped child")
+        .base()
+        .focus(true);
+    assert!(
+        scope.base().needs_paint(),
+        "the keyboard moved inside and the ring was not asked for"
+    );
 }

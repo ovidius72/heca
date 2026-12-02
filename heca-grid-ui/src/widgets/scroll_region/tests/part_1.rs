@@ -1,4 +1,6 @@
 use super::*;
+use crate::FrameWalk as _;
+use crate::layout::metrics;
 
 /// **Ctrl or Cmd with the wheel is a zoom, not a scroll.** The region lets it carry on outward
 /// to whatever zooms, and still scrolls for the plain wheel.
@@ -52,7 +54,7 @@ fn wheel_step_is_viewport_fraction_not_fixed_lines() {
     // Regression guard: the step must scale with the viewport, so a small
     // viewport doesn't jump ~75% per notch (the original overshoot bug).
     let r = region_with_children(&[60.0, 60.0]); // vp 100
-    let step = WHEEL_STEP_FRAC * r.base.bounds.size.h;
+    let step = metrics().scroll_region.wheel_step_frac * r.base.bounds.size.h;
     // 10% of viewport per line of delta — gentle, proportional.
     assert!((step - 10.0).abs() < f64::EPSILON);
 }

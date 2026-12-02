@@ -89,9 +89,6 @@ pub struct KeyHintGroup {
     base: Base,
     /// Host-owned: `true` shows the letters and takes the keyboard.
     open: Signal<bool>,
-    /// Last value seen by [`tick`](Component::tick), so opening and closing are edges rather than
-    /// something re-derived every frame.
-    seen: bool,
     /// The letters this picker hands out, in order — [`DEFAULT_LETTERS`] unless the caller replaced
     /// them with [`letters`](KeyHintGroup::letters).
     letters: Vec<char>,
@@ -115,10 +112,11 @@ impl KeyHintGroup {
         // subtree sized as a share does not turn that share into a content size.
         crate::component::wrap_transparently(&mut base, child.as_ref());
         base.children.push(child);
+        let open = signal(false);
+        Self::letter_on_change(&mut base, open);
         Self {
             base,
-            open: signal(false),
-            seen: false,
+            open,
             letters: DEFAULT_LETTERS.chars().collect(),
         }
     }
@@ -232,42 +230,39 @@ impl KeyHintGroup {
         let targets = self.targets();
         if !open {
             for path in &targets {
-                if let Some(node) = self.at(path) {
+                if let Some(node) = crate::node_at(self, path) {
                     node.base().hint_label.set(None);
                 }
             }
             return;
         }
         for (path, ch) in targets.iter().zip(self.letters.iter().copied()) {
-            if let Some(node) = self.at(path) {
+            if let Some(node) = crate::node_at(self, path) {
                 node.base().hint_label.set(Some(ch.to_string()));
             }
         }
     }
-
-    /// The descendant at `path`, counted from this group's own children.
-    fn at(&self, path: &[usize]) -> Option<&dyn Component> {
-        let mut node: &dyn Component = self.base.children.get(*path.first()?)?.as_ref();
-        for step in &path[1..] {
-            node = node.base().children.get(*step)?.as_ref();
-        }
-        Some(node)
-    }
-
-    /// The same walk, for running a pick — which needs the node itself, not a look at it.
-    fn at_mut(&mut self, path: &[usize]) -> Option<&mut dyn Component> {
-        let mut node: &mut dyn Component = self.base.children.get_mut(*path.first()?)?.as_mut();
-        for step in &path[1..] {
-            node = node.base_mut().children.get_mut(*step)?.as_mut();
-        }
-        Some(node)
-    }
 }
 impl KeyHintGroup {
+    /// The letters are handed out as `open` turns true and taken back as it turns false — on the
+    /// **change**, never re-derived: a picker that reassigned them each frame would renumber its
+    /// targets under the user's fingers whenever anything below it changed.
+    fn letter_on_change(base: &mut Base, open: Signal<bool>) {
+        base.on_change(
+            move || open.get(),
+            |group: &mut Self, open| {
+                group.set_letters(open);
+                group.base.mark_needs_paint();
+            },
+        );
+    }
+
     /// Follow `open`: show the letters and hold the keyboard while it is true.
     fn follow_open(mut self, open: Signal<bool>) -> Self {
-        self.seen = open.get_untracked();
-        self.open = open;
+        if open != self.open {
+            self.open = open;
+            Self::letter_on_change(&mut self.base, open);
+        }
         // **Holding focus is the whole of taking the keyboard.** Keys are delivered down the focus
         // owner's chain, so an open picker is on the path and a closed one is not. There is no
         // gate to write and nothing to decline.
@@ -284,23 +279,6 @@ impl Component for KeyHintGroup {
         &mut self.base
     }
 
-    fn tick(&mut self, dt: f32) -> bool {
-        let open = self.open.get_untracked();
-        if open != self.seen {
-            self.seen = open;
-            // The letters are set on the **edge**, not re-derived every frame: a picker that
-            // reassigned each tick would renumber its targets under the user's fingers whenever
-            // anything below it changed.
-            self.set_letters(open);
-            self.base.mark_needs_paint();
-        }
-        let mut animating = false;
-        for child in self.base.children.iter_mut() {
-            animating |= child.tick(dt);
-        }
-        animating
-    }
-
     /// **Capture, not bubble.** The letter has to be claimed before the subtree sees it: the
     /// regions a picker covers commonly answer typed characters themselves (the exposé's cards take
     /// `x`, `r` and `d`), and while the picker is open those letters belong to it.
@@ -313,20 +291,19 @@ impl Component for KeyHintGroup {
             // is what lets the alphabet run past twenty-six without a modifier.
             Event::TextInput(typed) => {
                 let picked = self.targets().into_iter().find(|path| {
-                    self.at(path)
+                    crate::node_at(self, path)
                         .and_then(|n| n.base().hint_label.get_untracked())
                         .is_some_and(|l| l == *typed)
                 });
                 // Closed before firing, and the letters come down with it: running a pick may tear
                 // the tree down, and a keycap must not outlive the picker that put it up.
                 self.open.set(false);
-                self.seen = false;
                 self.set_letters(false);
                 // **Through the one definition of what a pick does**, so this picker and the
                 // app-wide one cannot answer the same declaration differently — including a
                 // declaration that says picking is clicking.
                 if let Some(path) = picked
-                    && let Some(node) = self.at_mut(&path)
+                    && let Some(node) = crate::node_at_mut(self, &path)
                 {
                     crate::component::run_pick(node);
                 }
@@ -336,7 +313,6 @@ impl Component for KeyHintGroup {
             // says — this widget carries no key of its own.
             Event::Widget(WidgetIntent::Dismiss) => {
                 self.open.set(false);
-                self.seen = false;
                 self.set_letters(false);
                 Handled::Yes
             }
@@ -361,6 +337,7 @@ impl crate::builders::Parent for KeyHintGroup {}
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::FrameWalk as _;
     use crate::builders::{HintExt as _, Parent as _};
     use crate::widgets::{Flex, KeyHint, Label, Row};
     use std::cell::RefCell;
@@ -382,7 +359,10 @@ mod tests {
 
     fn label_of(g: &KeyHintGroup, nth: usize) -> Option<String> {
         let paths = g.targets();
-        g.at(&paths[nth])?.base().hint_label.get_untracked()
+        crate::node_at(g, &paths[nth])?
+            .base()
+            .hint_label
+            .get_untracked()
     }
 
     /// **Opening letters its own descendants, in document order** — and nothing else on screen is

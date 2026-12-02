@@ -566,3 +566,37 @@ fn a_pane_row_renames_itself_when_its_pane_changes() {
     }
     assert_eq!(title.get_untracked(), "Neovim", "the row follows the pane");
 }
+
+/// **A row lists only the keys that work from the window**, where the palette was opened: resize
+/// mode's `prefix+r Ctrl+l` and a dock's own key are not keys the user can press there.
+#[test]
+fn an_action_row_lists_only_the_keys_that_work_from_the_window() {
+    use crate::keymap::{BindingIndex, BoundKey, index_binding};
+    let mut index = BindingIndex::new();
+    index_binding(
+        &mut index,
+        "focus_right",
+        BoundKey::new(crate::keymap::KEYS_LAYER, "prefix+l"),
+    );
+    index_binding(
+        &mut index,
+        "focus_right",
+        BoundKey::new("[[keys.mode]] resize", "Ctrl+l").after("prefix+r"),
+    );
+    index_binding(
+        &mut index,
+        "focus_right",
+        BoundKey::new("[[keys.mode]] focus", "Right"),
+    );
+    let shortcuts =
+        crate::chrome::ActionShortcuts::from_index(&index, crate::shortcut::KeyStyle::default());
+    let rows = entries(
+        &ActionCatalog::with_builtins(),
+        &Default::default(),
+        &shortcuts,
+    );
+    assert_eq!(
+        find(&rows, "focus_right").shortcuts,
+        vec!["prefix+l".to_string()]
+    );
+}

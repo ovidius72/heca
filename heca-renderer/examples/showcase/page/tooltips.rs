@@ -4,7 +4,7 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
     let theme = cx.theme;
 
     Flex::row()
-        .gap(8.0)
+        .gap(Spacing::S2)
         .align("center")
         // **The tooltip is a property of the button**, not a box around it — one builder,
         // on every widget. This row used to wrap each button in a `Tooltip`, which is the
@@ -44,7 +44,7 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
                     .color(theme.colors.foreground)
                     .size(20.0),
             )
-            .active(true)
+            .current(true)
             .on_click(|_| println!("[showcase] unzoom")),
             "Zoom (active)",
         ))

@@ -7,35 +7,20 @@
 //! Like [`Button`](super::Button) it is [`focusable`](Component::focusable),
 //! activates on Space/Enter, shows a focus-visible ring, and reuses the shared
 //! [`Flash`] press effect. The knob position animates over time via
-//! [`Component::tick`].
+//! [`FrameWalk::tick`](crate::FrameWalk::tick).
 
 use crate::action::{Action, SignalData};
 use crate::builders::LayoutExt;
 use crate::component::{Base, Component, Event, GridKey, Handled, PaintCx};
 use crate::effects::Flash;
+use crate::layout::metrics;
 use crate::reactive::{Signal, SignalGet, SignalUpdate, signal};
 use crate::scene::Glow;
 use crate::style::Length;
+use crate::style::SpaceExt as _;
 use heca_core::layout::{Point, Rectangle, Size};
 
-/// Pill widgets round harder than boxes: the theme radius is multiplied by this
-/// (then clamped to the capsule max), so a moderate radius reads as a capsule.
-const PILL_RADIUS_MUL: f32 = 2.0;
-
-/// Track width (logical px).
-const TRACK_W: f64 = 44.0;
-/// Track height (logical px); also drives the pill radius.
-const TRACK_H: f64 = 24.0;
-/// Gap between the knob and the track edge.
-const KNOB_PAD: f64 = 3.0;
-/// Seconds for a full off↔on slide.
-const ANIM_DURATION: f32 = 0.12;
 // Per-widget glow, intended: this widget's own measure, still scaled by `glow_size`.
-// See docs/widgets.md → "Each widget's own glow and border".
-/// On-state glow spread radius (px).
-const GLOW_RADIUS: f32 = 16.0;
-/// On-state glow peak intensity.
-const GLOW_INTENSITY: f32 = 0.09;
 
 /// A sliding on/off switch. Emits `toggle-change` with the new [`bool`] when
 /// flipped (pointer press or Space/Enter while focused).
@@ -57,15 +42,17 @@ impl Toggle {
         let mut base = Base::new();
         base.focusable = true; // keyboard-focusable when enabled (Component::focusable)
         base.one_click_target = true; // and one click target (Base::one_click_target)
-        base.style.layout.width = Length::Px(TRACK_W as f32);
-        base.style.layout.height = Length::Px(TRACK_H as f32);
-        Self {
+        let widget = Self {
             base,
             on: signal(false),
             progress: 0.0,
             flash: Flash::new(),
             on_change: None,
-        }
+        };
+        // Read from the theme at every layout, so a reloaded theme re-measures it.
+        widget
+            .width(Length::theme("widgets.toggle.track_width"))
+            .height(Length::theme("widgets.toggle.track_height"))
     }
 
     /// Set the initial on-state (starts the knob at that end, no animation).
@@ -115,9 +102,8 @@ impl Component for Toggle {
 
     /// The switch is fixed-size (no text); scale the track by the size variant.
     fn remeasure(&mut self) {
-        let s = self.base.size_scale();
-        self.base.style.layout.width = Length::Px(TRACK_W as f32 * s);
-        self.base.style.layout.height = Length::Px(TRACK_H as f32 * s);
+        self.base.style.layout.width = Length::Px(self.base.sized(&metrics().toggle.track_width));
+        self.base.style.layout.height = Length::Px(self.base.sized(&metrics().toggle.track_height));
     }
 
     fn paint(&self, cx: &mut PaintCx) {
@@ -133,7 +119,7 @@ impl Component for Toggle {
                 t.colors.glow,
                 t.colors.muted,
                 t.colors.foreground,
-                t.colors.border_radius,
+                t.border_radius(),
                 t.colors.interaction,
             )
         };
@@ -149,23 +135,26 @@ impl Component for Toggle {
         // Rest → on: the theme rest glow (`PaintCx::rest_glow`) carries a faint halo
         // while off, blending into the stronger on-glow as `p` rises — so `glow_size`
         // visibly scales the control at rest too.
-        let rest_i = cx.rest_glow(GLOW_RADIUS).map_or(0.0, |g| g.intensity);
-        let track_i = (GLOW_INTENSITY * p).max(rest_i);
+        let rest_i = cx
+            .rest_glow(metrics().toggle.glow_radius.resolve(self.base.font) * metrics().toggle.glow)
+            .map_or(0.0, |g| g.intensity);
+        let track_i = (metrics().toggle.glow_intensity * p).max(rest_i);
         let track_glow = (!disabled && track_i > 0.0).then_some(Glow {
             color: glow_c,
-            radius: GLOW_RADIUS,
+            radius: (metrics().toggle.glow_radius.resolve(self.base.font) * metrics().toggle.glow),
             intensity: track_i,
         });
         // Track radius follows the theme but rounds harder (pill widget), clamped
         // to the pill max — so at a moderate theme radius it reads as a capsule.
-        let radius = (theme_radius * PILL_RADIUS_MUL).min((track.size.h / 2.0) as f32);
+        let radius =
+            (theme_radius * metrics().toggle.pill_radius_mul).min((track.size.h / 2.0) as f32);
         let fill = surface.lerp(accent.with_alpha(ia.toggle_on_fill), p);
         cx.rect(track, fill, border, radius, track_glow);
 
         // Knob: muted gray (off) → light (on) so it reads against the accent
         // fill; slides across the track and glows on. Derived from the *actual*
         // (size-scaled) track rect so it tracks the size variant.
-        let knob_pad = KNOB_PAD * self.base.size_scale() as f64;
+        let knob_pad = f64::from(self.base.sized(&metrics().toggle.knob_padding));
         let knob_d = track.size.h - 2.0 * knob_pad;
         let travel = track.size.w - 2.0 * knob_pad - knob_d;
         let knob = Rectangle::new(
@@ -177,20 +166,21 @@ impl Component for Toggle {
         );
         let knob_glow = (!disabled && p > 0.0).then_some(Glow {
             color: glow_c,
-            radius: GLOW_RADIUS * 0.6,
-            intensity: GLOW_INTENSITY * 1.5 * p,
+            radius: (metrics().toggle.glow_radius.resolve(self.base.font) * metrics().toggle.glow)
+                * metrics().toggle.knob_glow,
+            intensity: metrics().toggle.glow_intensity * metrics().toggle.knob_glow_intensity * p,
         });
         cx.rect(
             knob,
             muted.lerp(foreground, p),
             None,
-            (theme_radius * PILL_RADIUS_MUL).min((knob_d / 2.0) as f32),
+            (theme_radius * metrics().toggle.pill_radius_mul).min((knob_d / 2.0) as f32),
             knob_glow,
         );
 
         // Press flash over the track (active widgets only) — rounded to the pill.
         if !disabled {
-            cx.flash(track, self.flash.amount() * 0.6, radius);
+            cx.flash(track, self.flash.amount() * metrics().toggle.flash, radius);
         }
 
         // Dim the whole control when disabled.
@@ -245,12 +235,13 @@ impl Component for Toggle {
         }
     }
 
-    fn tick(&mut self, dt: f32) -> bool {
+    // syntax-ok: kept until this widget follows its values through the library
+    fn advance(&mut self, dt: f32) -> bool {
         let mut animating = false;
 
         let target = if self.on.get_untracked() { 1.0 } else { 0.0 };
         if (self.progress - target).abs() >= 1e-3 {
-            let step = dt / ANIM_DURATION;
+            let step = dt / metrics().toggle.anim_duration;
             self.progress = if self.progress < target {
                 (self.progress + step).min(target)
             } else {

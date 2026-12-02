@@ -48,6 +48,7 @@ pub fn props(_attr: TokenStream, item: TokenStream) -> TokenStream {
     let mut applies = Vec::new();
     let mut validates = Vec::new();
     let mut exposed = Vec::new();
+    let mut deprecated = Vec::new();
     let mut host_only = Vec::new();
 
     for item in &mut input.items {
@@ -121,7 +122,14 @@ pub fn props(_attr: TokenStream, item: TokenStream) -> TokenStream {
             },
         };
         validates.push(quote! { #key => (#conversion).is_some(), });
-        exposed.push(key);
+        // An old name kept beside its new one is still applied and checked, but it is not one
+        // of the widget's properties: a new description, and the SDK, use the new name.
+        let is_deprecated = f.attrs.iter().any(|a| a.path().is_ident("deprecated"));
+        if is_deprecated {
+            deprecated.push(key);
+        } else {
+            exposed.push(key);
+        }
         applies.push(arm);
     }
 
@@ -134,6 +142,7 @@ pub fn props(_attr: TokenStream, item: TokenStream) -> TokenStream {
         impl ::heca_grid_ui::SetProp for #self_ty {
             const PROP_NAMES: &'static [&'static str] = &[#(#exposed),*];
             const HOST_ONLY_BUILDERS: &'static [&'static str] = &[#(#host_only),*];
+            const DEPRECATED_PROPS: &'static [&'static str] = &[#(#deprecated),*];
 
             fn set_prop(self, key: &str, value: &::heca_grid_ui::PropInput) -> Self {
                 match key { #(#applies)* _ => self }
@@ -165,6 +174,29 @@ fn arg_conversion(arg: &syn::FnArg) -> Option<proc_macro2::TokenStream> {
 
     Some(match text.as_str() {
         "bool" => quote!(value.as_bool()),
+        // A theme token (`impl Into<SizeToken>`, `impl Into<BorderToken>`…): static data brings
+        // pixels as a number or a step / theme measure by name, through the token's one parser.
+        t if t.starts_with("implInto<") && t.ends_with("Token>") => {
+            let syn::Type::ImplTrait(bound) = ty else {
+                return None;
+            };
+            let Some(syn::TypeParamBound::Trait(tr)) = bound.bounds.first() else {
+                return None;
+            };
+            let syn::PathArguments::AngleBracketed(args) = &tr.path.segments.last()?.arguments
+            else {
+                return None;
+            };
+            let Some(syn::GenericArgument::Type(token)) = args.args.first() else {
+                return None;
+            };
+            quote!(
+                value
+                    .as_f32()
+                    .map(<#token>::from)
+                    .or_else(|| value.as_text().and_then(|text| text.parse::<#token>().ok()))
+            )
+        }
         // A fixed or live flag (`IntoBoolValue`): static data always brings a bool, the fixed half.
         t if t.contains("IntoBoolValue") => quote!(value.as_bool()),
         // A fixed or live tone (`IntoToneValue`): static data always brings a tone's name.
@@ -180,6 +212,8 @@ fn arg_conversion(arg: &syn::FnArg) -> Option<proc_macro2::TokenStream> {
             quote!(value.as_text().map(::std::string::ToString::to_string))
         }
         "f32" => quote!(value.as_f32()),
+        // A fixed or live number (`IntoNumberValue`): static data always brings the number.
+        t if t.contains("IntoNumberValue") => quote!(value.as_f32()),
         // Every number is read at full precision and narrowed by `PropInput` itself, once.
         "f64" => quote!(value.as_f64()),
         "u8" | "u16" | "u32" | "u64" | "usize" | "i8" | "i16" | "i32" | "i64" | "isize" => {

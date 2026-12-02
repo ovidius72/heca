@@ -193,8 +193,7 @@ fn described_palette_completion_prefers_suggestions_over_fallbacks() {
 /// it; and it holds whatever content it was given.
 ///
 /// Before the rename, `WidgetId::Row` meant `Flex::row()` — a plain box with no focus, no
-/// hover and no activation — so none of this was reachable from a description at all, and
-/// `docs/chrome-and-ui.md` shipped an example that assumed otherwise.
+/// hover and no activation — so none of this was reachable from a description at all.
 #[test]
 fn a_described_row_is_clickable_and_keyboard_activatable() {
     use heca_core::layout::{Point, Size};

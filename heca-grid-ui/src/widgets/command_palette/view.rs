@@ -14,10 +14,11 @@
 //! row: Row ─ Grid "auto 1fr auto": icon · title / description / detail · shortcuts (Keycaps)
 //! ```
 
-use std::cell::{Cell, RefCell};
+use crate::layout::metrics;
+use std::cell::RefCell;
 use std::rc::Rc;
 
-use super::metrics::{PANEL_FADE_SECONDS, PANEL_HEIGHT_SHARE, SHORTCUTS_MAX_EM, panel_metrics};
+use super::metrics::panel_metrics;
 use crate::animation::Animation;
 use crate::builders::{FocusExt, LayoutExt, Parent};
 use crate::reactive::{Signal, SignalGet, SignalUpdate};
@@ -62,7 +63,7 @@ pub(super) struct ViewState {
     pub selected: Signal<Option<usize>>,
     /// The selected row, by position in the results — the [`List`]'s selection.
     pub list_selected: Signal<Option<usize>>,
-    pub picks: Rc<Cell<Option<Pick>>>,
+    pub picks: Signal<Option<Pick>>,
     pub size: Signal<WidgetSize>,
     pub open: Signal<bool>,
     /// The query text: the field is built on it, so what is typed is written here.
@@ -79,7 +80,7 @@ pub(super) fn view(state: &ViewState) -> Overlay {
     let query_changed = state.query_changed;
     let list = {
         let rows = state.rows.clone();
-        let (selected, results, picks) = (state.selected, state.results, state.picks.clone());
+        let (selected, results, picks) = (state.selected, state.results, state.picks);
         let size = state.size;
         let menu_tip = state.menu_tip;
         List::new(state.results)
@@ -103,7 +104,9 @@ pub(super) fn view(state: &ViewState) -> Overlay {
                 }
             })
             // A flat one-pixel line over the selection's fill, as a pane's frame.
-            .border_width(1.0)
+            .border_width(crate::style::BorderToken::theme(
+                "widgets.command_palette.selection_border_width",
+            ))
             // As many rows as the palette's size shows before it scrolls.
             .visible_items(move || panel_metrics(size.get()).1)
     };
@@ -122,12 +125,12 @@ pub(super) fn view(state: &ViewState) -> Overlay {
     // column, so in a short window the list gives way and the field keeps its height.
     let size = state.size;
     let body = Flex::column()
-        .padding(Spacing::Md)
-        .gap(Spacing::Sm)
-        .width(move || Length::Px(panel_metrics(size.get()).0 as f32))
+        .padding(Spacing::S3)
+        .gap(Spacing::S2)
+        .width(move || panel_metrics(size.get()).0)
         // Never taller than its share of the window, so it ends at about 60% of it; the list gives
         // way and scrolls.
-        .max_height(Length::Percent(PANEL_HEIGHT_SHARE))
+        .max_height(|| Length::Percent(metrics().command_palette.panel_height_share))
         .child(crate::WidgetModel::new(query))
         .child(crate::WidgetModel::new(list));
     let open = state.open;
@@ -137,7 +140,7 @@ pub(super) fn view(state: &ViewState) -> Overlay {
         .panel(body)
         .on_outside_click(move || open.set(false))
         // A quick dissolve in and out — quicker than the default, so it is there as you type.
-        .animation(Animation::Fade.seconds(PANEL_FADE_SECONDS))
+        .animation(Animation::Fade.seconds(metrics().command_palette.panel_fade_seconds))
         .open(state.open)
 }
 
@@ -158,7 +161,7 @@ fn row(
             Grid::new()
                 .template_column("1fr auto")
                 .align("center")
-                .gap(Spacing::Sm)
+                .gap(Spacing::S2)
                 .child([crate::WidgetModel::new(title), make()]),
         ),
         None => crate::WidgetModel::new(title),
@@ -191,14 +194,14 @@ fn row(
     // several keys stays together on its line.
     let shortcuts = Flex::column()
         .align("end")
-        .gap(Spacing::Xs)
-        .max_width(Length::Em(SHORTCUTS_MAX_EM))
+        .gap(Spacing::S1)
+        .max_width(|| Length::Em(metrics().command_palette.shortcuts_max_em))
         .child(
             data.chords
                 .iter()
                 .map(|chord| {
                     crate::WidgetModel::new(
-                        Flex::row().gap(Spacing::Xs).child(
+                        Flex::row().gap(Spacing::S1).child(
                             chord
                                 .iter()
                                 .map(|key| {
@@ -217,7 +220,7 @@ fn row(
     Grid::new()
         .template_column("auto 1fr auto auto")
         .align("start")
-        .gap(Spacing::Sm)
+        .gap(Spacing::S2)
         .width(Length::FULL)
         .child([
             match data.icon {
@@ -272,7 +275,7 @@ fn more_button(
         });
     // Apart from the keycaps by a step of the theme's spacing, and centred on the row.
     Flex::row()
-        .padding_left(Spacing::Xs)
+        .padding_left(Spacing::S1)
         .align_self("center")
         .child(button)
 }

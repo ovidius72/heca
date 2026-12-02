@@ -17,12 +17,11 @@ use crate::{Base, Component, LayoutExt, PaintCx, Tone, ToneExt, WidgetModel, Wid
 ///     .text("Release output")
 ///     .size(WidgetSize::Normal)
 ///     .content_tone(Tone::Accent)
-///     .gap("sm");
+///     .gap("2");
 /// ```
 pub struct Caption {
     row: Flex,
     text: Signal<String>,
-    was_empty: bool,
 }
 
 #[heca_grid_ui_macros::props]
@@ -31,19 +30,17 @@ impl Caption {
     pub fn new(text: impl Into<String>) -> Self {
         let text = signal(text.into());
         let mut row = Flex::row()
-            .width("100%")
+            .width(crate::style::Length::FULL)
             .size(WidgetSize::Small)
             .content_tone(Tone::Muted)
             .align("center")
-            .gap(Spacing::Xs)
-            .padding_x(Spacing::Xs);
+            .gap(Spacing::S0_5)
+            .padding_x(Spacing::S0_5);
         row.base_mut().children = parts(text);
-        let was_empty = text.get_untracked().trim().is_empty();
-        Self {
-            row,
-            text,
-            was_empty,
-        }
+        // An empty caption takes no room (`taffy_style`): its text is measured again when it
+        // changes, so the caption appears or goes with it (the library follows it).
+        row.base_mut().relayout_on(text);
+        Self { row, text }
     }
 
     /// Set the caption text without replacing its label or rule.
@@ -115,16 +112,6 @@ impl Component for Caption {
 
     fn on_layout(&mut self) {
         self.row.on_layout();
-    }
-
-    fn tick(&mut self, dt: f32) -> bool {
-        let empty = self.is_empty();
-        let changed = empty != self.was_empty;
-        self.was_empty = empty;
-        if changed {
-            self.row.base().mark_needs_layout();
-        }
-        self.row.tick(dt) || changed
     }
 }
 

@@ -180,12 +180,14 @@ background_transparency  = 0    # 0..=100 — 0 = opaque (default); >0 = translu
 # overlay_border_style = "bracketed"   # bracketed | bordered | none. Unset = the theme's
                                        # `overlay_frame`. Each widget's own border/glow is separate.
 
-# The two bars (px, clamped 16..=96), only used while the bar is shown
+# The two bars (px, clamped 16..=96): the least a bar is — it grows when its content needs more.
+# Only used while the bar is shown.
 # top_bar_height    = 32.0   # the tab bar
-# bottom_bar_height = 24.0   # the status bar
+# bottom_bar_height = 32.0   # the status bar
 
 # The `prefix+/` picker's letters
-hint_font_size = 12.0      # one size for EVERY letter in the app, in logical px
+# hint_font_size = 12.0    # one size for EVERY letter in the app, in logical px.
+                           # Unset = the theme's `hint_font_size` text step (`xs`: 12 at a 16 px UI font)
 # hint_color = "#ffb86c"   # overrides the theme's `hint_color` for every theme you load
 
 [appearance.terminal]
@@ -446,8 +448,11 @@ changed. Writing your own `[[bar_items]]` replaces the default list, so copy the
 keep. An item can also be moved while heca runs, from a script: `bar.add`, `bar.move` and
 `bar.remove` ([keybindings](keybindings.md#binding-a-plugin-or-provider-action)).
 
-The bars' own height is `[appearance] top_bar_height` / `bottom_bar_height` (32 by default); the air
-inside a bar is the theme's, above and below an item and at its sides, so an item sets none of it.
+The bars' own height is `[appearance] top_bar_height` / `bottom_bar_height` (32 by default) — the
+least a bar is: a bar grows when its content needs more (a larger UI font), as CSS `min-height`, and
+the panes start where it ends. The air inside a bar is the theme's, above and below an item and at
+its sides, and the bar gives its items their size (`Small`: text a share of the UI font), so an item
+sets neither.
 
 ## Notifications
 
@@ -533,7 +538,7 @@ normal = "Maple Mono Normal NF"  # Terminal font (omit → embedded Maple Mono f
 # italic = "..."                # optional distinct italic family
 
 [font.size]
-ui = 15.0                      # UI/chrome font size (default 15.0)
+ui = 16.0                      # UI/chrome font size (default 16.0) — only the text follows it
 terminal = 14.0                # Terminal font size (default 14.0)
 ```
 
@@ -788,6 +793,51 @@ list to drop the line there, or move it to change its place.
 The status is its glyph alone, in its tone; its label is the glyph's tooltip. Both come from
 `[settings.agents.statuses]`; an unlisted status id is its own tooltip.
 
+### For developers — how the bar is built, and adding a chip or button
+
+Each pane renders an in-pane **info bar**: ordered **segments** (left, "what the
+pane is") and **action buttons** (right). Both are driven by config lists under
+`[appearance.pane]` — `title_segments` and `title_actions` (fields of
+`PaneAppearance`). Order in the list = render order. Empty list hides that side;
+both empty ⇒ no bar and no reserved space. The user-facing list of supported values is this section; keep it in sync when you change them.
+
+Both are **named, not typed**: `title_segments` (chips) and `title_actions` (buttons) are lists of
+names, and which names exist is a registry in `heca/src/chrome/panes/pane_items/` (F012/T520) — heca's own
+and any a program built on heca adds (`demo.pane_button("show_notes")`, `demo.pane_chip("status", ..)`).
+An addition is a default: it shows while the list is still heca's own, and once the user writes
+their own list only their list counts (an omitted one is said once). The rules for turning a list of
+names into items are written once, in `pane_items/listing.rs`.
+
+How another crate adds any of this: [`docs/extending-heca.md`](extending-heca.md).
+
+The sidebar's pane row is the third kind: the view lists `[appearance.sidebar] pane_<view>_view` and
+`pane_current_view` (`title`, `cwd`, `git`, `agent`, `agent_session`, and any `demo.pane_line(..)`
+adds). A card follows the view and the focus and rebuilds its own lines. A line is a self-contained widget that subscribes to its pane's facts and
+rewrites itself in place (`heca/src/providers/workspaces/row_lines.rs`); registering one is the same
+`PaneLineDef` heca's own two use.
+
+**To add a new chip:** register it in `builtin_chips()` (`heca/src/chrome/panes/pane_items/chips.rs`) — a
+name, and a function of `PaneFacts` (plain data about the pane; add a named field there if it needs
+one) returning a `PaneChip` or `None`. A chip with no data for a pane must return `None` (no empty
+pill). A chip whose text is a path says `Fit::PathLeft` so it is what gives way when the bar is
+narrow. Then update the supported-chips table above + `config.default.toml`.
+
+**To add a new button:**
+
+1. Register it in `builtin_buttons()` (`heca/src/chrome/panes/pane_items/buttons.rs`) → a name, the
+   action name its tooltip/danger read, its words, the catalog action its icon comes from, and what a
+   click sends. Reuse an **existing** `WmAction` (e.g. `Float` → `WmAction::Float`, `zoom` →
+   `WmAction::ZoomColumn`); do not invent a parallel code path. The tooltip (and its keybind) is then
+   automatic — see [hint-architecture.md § 10](hint-architecture.md#10-chrome-buttons--action-tooltip-keyhint-centralized--do-not-hand-roll). No new keymap entry needed if the action already has
+   a binding. (A button for an action a program built on heca declared needs none of this: it is
+   `demo.pane_button("short")`, and the action says everything else.)
+2. Steps 3–4 below.
+
+3. Per the action checklist, the action must already be reachable from keyboard +
+   RPC; the button just adds the mouse/UI path.
+4. Update the showcase pane-header demo + `docs/widgets.md` (grid-ui rule),
+   the supported-actions table above, and `config.default.toml`.
+
 ## Agent status and sounds
 
 **Reporting starts off for every program.** Integrations are installed explicitly and persist until
@@ -987,3 +1037,45 @@ color = "#89b4fa"
 [program.ranger]
 disabled = true
 ```
+
+### For developers — changing the built-in catalog
+
+- Foreground-program presentation uses canonical `[program.<id>]` entries with
+  optional raw-process aliases via `processes = [...]`.
+- `icon` values in the program catalog are semantic Phosphor icon names
+  (`terminal`, `file_code`, `folder_open`, `git_branch`, …), not raw glyph strings.
+- Built-in catalog defaults live in `config.default.toml` `[program]` (the single
+  source — `ProgramsConfig::default()` parses it); if you change them, update
+  this section in the same patch.
+- Users remove a built-in program mapping with `disabled = true`. Do not invent
+  empty-string semantics for inherited defaults.
+
+---
+
+## For developers — how the files are loaded and unbound
+
+Defaults are the **embedded** `config.default.toml` (settings/appearance/font/
+program) + `keybindings.default.toml` (keys) — the single source of truth, parsed
+at every startup (`heca-config/src/loader/`). User files are deep-merged on top:
+
+1. Embedded defaults (`config.default.toml` ⊕ `keybindings.default.toml`)
+2. An extension's own defaults, when a program built on heca ships them (see the top of this page)
+3. `~/.config/heca/config.toml` (user general config, optional)
+4. `~/.config/heca/keybindings.toml` (user keybindings, optional)
+
+Deep-merge rules: tables merge **per-key** (a partial user file overrides only the
+values it sets and keeps every other default); scalars and **arrays are replaced**
+wholesale (so a user `[[keys.command]]`/`[[keys.mode]]` list replaces the default
+list). `keys.unbind` removes specific bindings. Every built-in mode
+(each `[[keys.mode]]` in `keybindings.default.toml`) is **always merged back** by name in the app layer
+(`build_modes`, `heca/src/app/registry/modes.rs`): a user mode with the same name replaces its trigger and adds its bindings, so defining your own mode never drops sidebar/selection nav.
+`prefix+Shift+r` reloads both files at runtime.
+
+### How `[keys.unbind]` works
+
+- During config loading, all defaults are bound first
+- Then `[keys.unbind]` entries are processed
+- `unbind_and_deindex` (`heca/src/app/registry/binding.rs`) removes the binding from the layer's keymap — and from the binding index, so `--show-keys` and tooltips stop naming it
+- If the combo was also bound in global mode, it is removed from there too
+- The action itself still exists — you can rebind it to a different combo
+

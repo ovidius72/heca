@@ -110,12 +110,9 @@ impl Component for LinkTargets {
         &mut self.base
     }
 
-    fn tick(&mut self, dt: f32) -> bool {
+    // syntax-ok: kept until this widget follows its values through the library
+    fn advance(&mut self, _dt: f32) -> bool {
         self.follow();
-        let mut animating = false;
-        for child in self.base.children.iter_mut() {
-            animating |= child.tick(dt);
-        }
-        animating
+        false
     }
 }

@@ -13,17 +13,19 @@
 use crate::builders::LayoutExt;
 use crate::component::{Base, Component, PaintCx};
 use crate::effects::Flash;
-use crate::reactive::{Signal, SignalGet, SignalUpdate, signal};
+use crate::layout::metrics;
+use crate::reactive::{Signal, SignalGet, signal};
 use crate::scene::{Glow, TextAlign};
+use crate::style::SpaceExt as _;
 use crate::style::{Align, Direction, Justify, Space, Spacing};
 use crate::widgets::{Flex, Label};
 use heca_core::layout::{Point, Rectangle, Size};
 
 /// Inner padding at the sides — where a row's content starts.
-const PAD_X: Spacing = Spacing::Md;
+const PAD_X: Spacing = Spacing::S3;
 /// Inner padding above and below. A row has no fixed height: it is its content plus this, as a
-/// CSS box is, so it follows the font and a taller slot.
-const PAD_Y: Spacing = Spacing::Sm;
+/// CSS box is, so it grows with its text and a taller slot.
+const PAD_Y: Spacing = Spacing::S2;
 /// **Where a row's content starts**, from its own left edge. A part placed beside rows — a
 /// [`DockFrame`](super::DockFrame)'s leading part or a title row of its caller's — starts here
 /// too, so its left edge lines up with every row's content.
@@ -32,35 +34,27 @@ pub(crate) const ROW_INSET: Spacing = PAD_X;
 /// caller takes it too, so it is as tall as a Dock's own title row (an `Item`) for the same content.
 pub(crate) const ROW_PAD_Y: Spacing = PAD_Y;
 /// Gap between a slot and the label.
-const GAP: Spacing = Spacing::Sm;
-/// Width of the left accent bar shown when active.
-const ACTIVE_BAR_W: f64 = 3.0;
-/// Active left bar height as a fraction of the row (centered, not full height).
-const ACTIVE_BAR_FRAC: f64 = 0.65;
+const GAP: Spacing = Spacing::S2;
 // Per-widget glow, intended: this widget's own measure, still scaled by `glow_size`.
-// See docs/widgets.md → "Each widget's own glow and border".
-/// The active bar's halo, as shares of the theme's glow radius and strength.
-const BAR_GLOW_RADIUS_SCALE: f32 = 0.8;
-const BAR_GLOW_STRENGTH_SCALE: f32 = 0.3;
 /// Padding the optional slot border adds around the slot content.
-const SLOT_BORDER_PAD_X: Spacing = Spacing::Sm;
-const SLOT_BORDER_PAD_Y: Spacing = Spacing::Xs;
+const SLOT_BORDER_PAD_X: Spacing = Spacing::S2;
+const SLOT_BORDER_PAD_Y: Spacing = Spacing::S1;
 
 /// Inset of the active/hover selection pill from the row edges, so its corners
 /// never contend with a rounded container's corners.
-const SEL_INSET: Spacing = Spacing::Xs;
-
-/// Size of the [`ActiveMarker::Check`] pip (logical px).
-const CHECK_SIZE: f64 = 10.0;
+const SEL_INSET: Spacing = Spacing::S1;
 
 /// Index of the leading slot / the label / the trailing slot within `base.children`.
 ///
 /// The label is a real [`Label`] child (not text drawn by `Item`), so the row is composed like
 /// every other widget: the engine lays the three out, each paints itself, and the label can be
 /// swapped or extended without touching `Item::paint`.
-const LEADING: usize = 0;
-const LABEL: usize = 1;
-const TRAILING: usize = 2;
+/// A slot narrower than this has nothing in it, so it gets no chip border.
+const NO_ROOM: f64 = 0.1; // syntax-ok: tolerance, not appearance
+/// The row's three slots, by name ([`Base::slot`]).
+pub(crate) const LEADING: &str = "leading";
+const LABEL: &str = "label";
+const TRAILING: &str = "trailing";
 
 /// How an [`Item`]'s active state is indicated. Set per context; the row carries
 /// the `active` bool, the marker decides how it's shown.
@@ -88,11 +82,6 @@ pub struct Item {
     base: Base,
     /// The label child's text signal (the child owns the text; this is the handle callers get).
     label: Signal<String>,
-    /// The label child's weight signal — set in `tick` when `active` changes, because weight
-    /// (unlike color) is not part of the inherited paint context.
-    label_weight: Signal<crate::style::FontWeight>,
-    /// Last `active` value seen by `tick`, so the weight signal is written only on a real change.
-    seen_active: bool,
     /// Active (clicked-and-stays current item): tinted bg + accent label, plus
     /// an optional indicator controlled by [`ActiveMarker`].
     active: Signal<bool>,
@@ -120,12 +109,22 @@ impl Item {
         // One control = one Tab stop: focus never descends into the composed content.
         base.focus_barrier = true;
 
-        // children[LEADING], children[LABEL], children[TRAILING]. The slots are placeholders until
+        // The leading slot, the label, the trailing slot. The slots are placeholders until
         // a builder replaces them; the label is a real child that grows to take the middle, so the
         // text starts hard left after the leading slot and the trailing slot sits at the far edge.
-        let label = Label::new(label).align(TextAlign::Start).grow(1.0);
+        // The active row bolds its label: the label follows the row's active value itself.
+        let active = signal(false);
+        let label = Label::new(label)
+            .align(TextAlign::Start)
+            .grow(1.0)
+            .font_weight(move || {
+                if active.get() {
+                    crate::style::FontWeight::Bold
+                } else {
+                    crate::style::FontWeight::Regular
+                }
+            });
         let text = label.text_signal();
-        let label_weight = label.font_weight_signal();
         // An empty slot is out of the layout, as an absent element is: otherwise the row's gap is
         // spent on nothing and the label of a row without a leading part starts one gap further
         // right than every other row's content.
@@ -134,16 +133,14 @@ impl Item {
             slot.base_mut().set_hidden(true);
             crate::WidgetModel::new(slot)
         };
-        base.children.push(empty_slot());
-        base.children.push(crate::WidgetModel::new(label));
-        base.children.push(empty_slot());
+        base.fill_slot(LEADING, empty_slot());
+        base.fill_slot(LABEL, crate::WidgetModel::new(label));
+        base.fill_slot(TRAILING, empty_slot());
 
         Self {
             base,
             label: text,
-            label_weight,
-            seen_active: false,
-            active: signal(false),
+            active,
             marker: ActiveMarker::None,
             muted: false,
             leading_border: false,
@@ -158,12 +155,12 @@ impl Item {
     /// the size *variant*, which the layout pass inherits down the tree), so the row and its text
     /// would otherwise disagree.
     #[heca_grid_ui_macros::prop]
-    pub fn font_size(mut self, fs: f32) -> Self {
-        self.base.style.visual.font_size = fs;
-        self.base.font = fs;
-        let label = self.base.children[LABEL].base_mut();
-        label.style.visual.font_size = fs;
-        label.font = fs;
+    pub fn font_size(mut self, size: impl Into<crate::style::TextToken>) -> Self {
+        let size = size.into();
+        crate::builders::set_font_size(&mut self, size);
+        if let Some(label) = self.base.slotted_mut(LABEL) {
+            crate::builders::set_font_size(label.as_mut(), size);
+        }
         self.remeasure();
         self
     }
@@ -171,23 +168,35 @@ impl Item {
     /// Set the leading (left) slot — any component (icon, dot, badge…).
     #[heca_grid_ui_macros::host_only("composed content — a description uses `children`")]
     pub fn leading(mut self, c: impl crate::builders::IntoComponent) -> Self {
-        self.base.children[LEADING] = c.into_component();
+        self.base.fill_slot(LEADING, c.into_component());
         self
     }
 
     /// Set the trailing (right) slot — any component (kbd hint, `>`, badge…).
     #[heca_grid_ui_macros::host_only("composed content — a description uses `children`")]
     pub fn trailing(mut self, c: impl crate::builders::IntoComponent) -> Self {
-        self.base.children[TRAILING] = c.into_component();
+        self.base.fill_slot(TRAILING, c.into_component());
         self
     }
 
     /// Set the active state — the clicked-and-stays current item (tinted bg +
     /// accent label + optional indicator).
+    ///
+    /// No DOM attribute; ARIA `aria-current`.
+    #[heca_grid_ui_macros::prop]
+    pub fn current(mut self, active: impl crate::builders::IntoBoolValue) -> Self {
+        active
+            .into_bool_value()
+            .paint_in(self.active, &mut self.base);
+        self
+    }
+
+    /// The old name of [`current`](Self::current), kept so code and descriptions written against it
+    /// still work. `current` is the web name: ARIA `aria-current`.
+    #[deprecated(note = "renamed `current`")]
     #[heca_grid_ui_macros::prop]
     pub fn active(self, active: impl crate::builders::IntoBoolValue) -> Self {
-        active.into_bool_value().show_in(self.active);
-        self
+        self.current(active)
     }
 
     /// Set how the active state is visually indicated. Defaults to
@@ -257,8 +266,8 @@ impl Component for Item {
                 t.colors.foreground,
                 t.colors.muted,
                 t.colors.border,
-                t.colors.control_radius(),
-                t.colors.border_width,
+                t.control_radius(),
+                t.border_width(),
             )
         };
         let b = self.base.bounds;
@@ -295,30 +304,46 @@ impl Component for Item {
             match self.marker {
                 ActiveMarker::Bar => {
                     // Vivid left bar — centered, ~65% of row height.
-                    let bar_h = b.size.h * ACTIVE_BAR_FRAC;
+                    let bar_h = b.size.h * metrics().item.active_bar_frac;
                     let bar_y = b.loc.y + (b.size.h - bar_h) / 2.0;
                     cx.rect(
-                        Rectangle::new(Point::new(b.loc.x, bar_y), Size::new(ACTIVE_BAR_W, bar_h)),
+                        Rectangle::new(
+                            Point::new(b.loc.x, bar_y),
+                            Size::new(
+                                f64::from(metrics().item.active_bar_width.resolve(self.base.font)),
+                                bar_h,
+                            ),
+                        ),
                         accent,
                         None,
-                        (ACTIVE_BAR_W / 2.0) as f32,
+                        (f64::from(metrics().item.active_bar_width.resolve(self.base.font)) / 2.0)
+                            as f32,
                         Some(Glow {
                             color: glow_c,
-                            radius: cx.theme().colors.active_glow_radius * BAR_GLOW_RADIUS_SCALE,
+                            radius: cx.theme().colors.active_glow_radius * metrics().item.glow,
                             intensity: cx.theme().colors.active_glow_strength
-                                * BAR_GLOW_STRENGTH_SCALE,
+                                * metrics().item.bar_glow_strength_scale,
                         }),
                     );
                 }
                 ActiveMarker::Check => {
                     // Small accent pip centered in the left gutter.
-                    let pip_x = b.loc.x + step(PAD_X) / 2.0 - CHECK_SIZE / 2.0;
-                    let pip_y = b.loc.y + (b.size.h - CHECK_SIZE) / 2.0;
+                    let pip_x = b.loc.x + step(PAD_X) / 2.0
+                        - f64::from(metrics().item.check_size.resolve(self.base.font)) / 2.0;
+                    let pip_y = b.loc.y
+                        + (b.size.h - f64::from(metrics().item.check_size.resolve(self.base.font)))
+                            / 2.0;
                     cx.rect(
-                        Rectangle::new(Point::new(pip_x, pip_y), Size::new(CHECK_SIZE, CHECK_SIZE)),
+                        Rectangle::new(
+                            Point::new(pip_x, pip_y),
+                            Size::new(
+                                f64::from(metrics().item.check_size.resolve(self.base.font)),
+                                f64::from(metrics().item.check_size.resolve(self.base.font)),
+                            ),
+                        ),
                         accent,
                         None,
-                        (CHECK_SIZE / 2.0) as f32,
+                        (f64::from(metrics().item.check_size.resolve(self.base.font)) / 2.0) as f32,
                         None,
                     );
                 }
@@ -341,7 +366,7 @@ impl Component for Item {
         // Optional chip border around a present slot (drawn behind its content).
         let (border_x, border_y) = (step(SLOT_BORDER_PAD_X), step(SLOT_BORDER_PAD_Y));
         let slot_border = |cx: &mut PaintCx, slot: Rectangle| {
-            if slot.size.w <= 0.1 {
+            if slot.size.w <= NO_ROOM {
                 return;
             }
             let frame = Rectangle::new(
@@ -359,11 +384,13 @@ impl Component for Item {
                 None,
             );
         };
-        if self.leading_border {
-            slot_border(cx, self.base.children[LEADING].base().bounds);
-        }
-        if self.trailing_border {
-            slot_border(cx, self.base.children[TRAILING].base().bounds);
+        for (wanted, name) in [
+            (self.leading_border, LEADING),
+            (self.trailing_border, TRAILING),
+        ] {
+            if let Some(slot) = self.base.slotted(name).filter(|_| wanted) {
+                slot_border(cx, slot.base().bounds);
+            }
         }
 
         // The composed content (leading slot, label, trailing slot) draws itself, under the row's
@@ -399,24 +426,9 @@ impl Component for Item {
         true
     }
 
-    fn tick(&mut self, dt: f32) -> bool {
-        // The active row bolds its label. Color is inherited at paint time, but weight is not part
-        // of the paint context, so the row drives the label's own weight signal — written only on a
-        // real change, so a stable row never marks itself dirty.
-        let active = self.active.get_untracked();
-        if active != self.seen_active {
-            self.seen_active = active;
-            self.label_weight.set(if active {
-                crate::style::FontWeight::Bold
-            } else {
-                crate::style::FontWeight::Regular
-            });
-        }
-
-        let mut animating = self.flash.tick(dt);
-        for child in self.base.children.iter_mut() {
-            animating |= child.tick(dt);
-        }
+    // syntax-ok: kept until this widget follows its values through the library
+    fn advance(&mut self, dt: f32) -> bool {
+        let animating = self.flash.tick(dt);
         // Damage our own rect (which contains our slots) so a press flash or an
         // animating child doesn't force a full redraw.
         if animating {

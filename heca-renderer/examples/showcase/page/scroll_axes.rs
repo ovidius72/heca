@@ -5,22 +5,23 @@ pub(super) fn build(cx: &DemoCx<'_>) -> ScrollRegion {
 
     let mut grid = ScrollRegion::new()
         .both()
-        .width(240.0)
-        .height(140.0)
+        // Six rows in view, a third of the page wide: each line is longer than that, so the
+        // box overflows both ways because of what it holds.
+        .visible_children(6)
+        .max_width(Length::THIRD)
         .background(theme.colors.surface)
-        .border(theme.colors.accent, 1.0);
+        .border(theme.colors.accent, theme.border_width());
     for r in 1..=14 {
         grid = grid.child(
             Flex::row()
-                .gap(6.0)
-                .width(440.0) // wider than the viewport → overflow
+                .gap(Spacing::S2)
                 .child(
                     Icon::new(Glyph::FileCode)
                         .color(theme.colors.accent)
                         .size(14.0),
                 )
                 .child(Label::new(format!(
-                    "row {r:02} — a wide line that overflows the viewport horizontally"
+                    "row {r:02} — a wide line that overflows the viewport horizontally, and keeps going past its edge"
                 ))),
         );
     }

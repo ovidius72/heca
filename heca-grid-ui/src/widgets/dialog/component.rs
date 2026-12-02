@@ -34,17 +34,6 @@ impl Component for Dialog {
         &mut self.authored_style
     }
 
-    /// The panel is put in step first (built, the first time), so a dialog opened and ticked before
-    /// any layout already has the panel its opening acts on.
-    fn tick(&mut self, dt: f32) -> bool {
-        crate::builders::apply_bound(&mut self.base);
-        let mut animating = false;
-        for child in self.base.children.iter_mut() {
-            animating |= child.tick(dt);
-        }
-        animating
-    }
-
     /// Hand the caller's panel style to the panel before it lays itself out.
     fn remeasure(&mut self) {
         self.share_panel_style();
@@ -163,10 +152,7 @@ use heca_core::layout::{Rectangle, Size};
 impl Dialog {
     /// The panel's laid-out bounds, for the tests (a zero rect before the first layout).
     pub(super) fn panel_bounds(&self) -> Rectangle {
-        self.base
-            .children
-            .first()
-            .and_then(|overlay| overlay.base().children.first())
+        crate::component::area(self, crate::widgets::overlay::PANEL_AREA)
             .map(|panel| panel.base().bounds)
             .unwrap_or_else(|| Rectangle::new(Point::new(0.0, 0.0), Size::new(0.0, 0.0)))
     }

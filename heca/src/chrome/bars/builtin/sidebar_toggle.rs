@@ -7,9 +7,9 @@
 use super::super::item::BarItem;
 use crate::chrome::{ActionShortcuts, RegionId, WidgetModel, action_tooltip};
 use crate::providers::ChromeCtx;
-use heca_grid_ui::builders::{EventExt, IdentityExt, LayoutExt, ToneExt};
+use heca_grid_ui::Tone;
+use heca_grid_ui::builders::{EventExt, IdentityExt, ToneExt};
 use heca_grid_ui::widgets::{Glyph, Icon, IconButton};
-use heca_grid_ui::{Tone, WidgetSize};
 
 /// One sidebar's toggle: the action it runs, the sidebar it shows, and the arrow for each state.
 pub(super) struct SidebarToggle {
@@ -62,7 +62,6 @@ impl BarItem for SidebarToggle {
             .unwrap_or(self.action);
         let button = IconButton::new(Icon::new(glyph).content_tone(Tone::Muted))
             .key(self.action)
-            .size(WidgetSize::Small)
             // One gesture, named: a click and a `prefix+/` pick both run the action, and the chrome
             // root's listener sends it as a gesture in the chrome — the button carries no emitter.
             .on_press(crate::chrome::Intent::new(self.action));

@@ -28,9 +28,9 @@
 //! a line of text, the same with the letter or a picture. **What the caller owns:** the tones it picks and the signals it hands in — a ring or a
 //! picture that follows a value changes the tile in place, with no rebuild.
 //!
-//! Why this is a widget: heca-pro drew this tile by hand for its rooms and members (a `Surface` with
-//! a fill, a radius and a padding at the call site). A tile with a letter is not about rooms, so it
-//! belongs here, where any list can use it.
+//! Why this is a widget: a tile with a letter was drawn by hand at call sites (a `Surface` with a
+//! fill, a radius and a padding). It is not about any one list, so it belongs here, where any list
+//! can use it.
 
 use crate::FontWeight;
 use crate::Tone;
@@ -101,10 +101,20 @@ impl Avatar {
     /// Avatar::new("bob").ring(Tone::Warning)
     /// Avatar::new("bob").ring(report.tone())      // a Memo<Option<Tone>> the host keeps
     /// ```
+    ///
+    /// No DOM word for it; the nearest is CSS `outline`, a line drawn around the box.
+    #[heca_grid_ui_macros::prop]
+    pub fn outline(mut self, tone: impl crate::builders::IntoToneValue) -> Self {
+        tone.into_tone_value().paint_in(self.ring, &mut self.base);
+        self
+    }
+
+    /// The old name of [`outline`](Self::outline), kept so code and descriptions written against it
+    /// still work. `outline` is the web name: CSS `outline`.
+    #[deprecated(note = "renamed `outline`")]
     #[heca_grid_ui_macros::prop]
     pub fn ring(self, tone: impl crate::builders::IntoToneValue) -> Self {
-        tone.into_tone_value().show_in(self.ring);
-        self
+        self.outline(tone)
     }
 
     /// **A picture instead of the letter** — an image file path or source, or `None` for the letter,
@@ -115,10 +125,22 @@ impl Avatar {
     /// Avatar::new("claude").picture("icons/claude.svg")
     /// Avatar::new("bob").picture(report.picture())  // a Memo<Option<ImageSource>> the host keeps
     /// ```
+    ///
+    /// HTML `<img src>`.
+    #[heca_grid_ui_macros::prop]
+    pub fn src(mut self, picture: impl crate::builders::IntoPictureValue) -> Self {
+        picture
+            .into_picture_value()
+            .paint_in(self.picture, &mut self.base);
+        self
+    }
+
+    /// The old name of [`src`](Self::src), kept so code and descriptions written against it
+    /// still work. `src` is the web name: HTML `<img src>`.
+    #[deprecated(note = "renamed `src`")]
     #[heca_grid_ui_macros::prop]
     pub fn picture(self, picture: impl crate::builders::IntoPictureValue) -> Self {
-        picture.into_picture_value().show_in(self.picture);
-        self
+        self.src(picture)
     }
 }
 
@@ -145,7 +167,7 @@ fn parts(name: &str, picture: Signal<Option<ImageSource>>) -> Flex {
         // The picture fills the tile: a logo is its own tile, as in a pane row.
         .child(
             Image::from_source(nothing())
-                .source_from(move || picture.get().unwrap_or_else(nothing))
+                .src(move || picture.get().unwrap_or_else(nothing))
                 .fill_parent()
                 .area(PICTURE)
                 .hidden(move || picture.get().is_none()),
@@ -192,12 +214,7 @@ impl Component for Avatar {
             // The letter is written in the colour that reads on this fill — the theme's `on(..)`,
             // as a filled `Button` writes its label — not the page's text colour, which on a
             // light fill (the accent) left a white letter on light blue.
-            (
-                fill,
-                theme.colors.on(fill),
-                ring,
-                theme.colors.control_radius(),
-            )
+            (fill, theme.colors.on(fill), ring, theme.control_radius())
         };
         let ring = ring.and_then(|ring| cx.border(ring));
         cx.rect(self.base.bounds, fill, ring, radius, None);
@@ -249,11 +266,11 @@ mod tests {
     #[test]
     fn the_ring_follows_its_signal() {
         let ring = signal(None);
-        let avatar = Avatar::new("bob").ring(ring);
+        let avatar = Avatar::new("bob").outline(ring);
         assert_eq!(avatar.ring.get_untracked(), None);
         ring.set(Some(Tone::Warning));
         assert_eq!(avatar.ring.get_untracked(), Some(Tone::Warning));
-        let fixed = Avatar::new("bob").ring(Tone::Success);
+        let fixed = Avatar::new("bob").outline(Tone::Success);
         assert_eq!(fixed.ring.get_untracked(), Some(Tone::Success));
     }
 
@@ -262,7 +279,7 @@ mod tests {
     #[test]
     fn the_picture_follows_its_signal_in_place() {
         let picture = signal(None);
-        let mut root = laid(Avatar::new("bob").picture(picture));
+        let mut root = laid(Avatar::new("bob").src(picture));
         assert!(
             shown(&root, LETTER) && !shown(&root, PICTURE),
             "the letter first"
@@ -283,7 +300,7 @@ mod tests {
     #[test]
     fn the_tile_is_the_same_square_with_a_letter_or_a_picture() {
         let picture = signal(None);
-        let mut root = laid(Avatar::new("bob").picture(picture));
+        let mut root = laid(Avatar::new("bob").src(picture));
         let tile = |root: &Flex| area(root, "avatar").expect("the avatar").base().bounds;
         let with_letter = tile(&root);
         picture.set(Some(ImageSource::bytes(b"<svg/>".to_vec())));

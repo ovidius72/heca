@@ -66,31 +66,6 @@ impl Component for CommandPalette {
         self.sync_view();
     }
 
-    fn tick(&mut self, dt: f32) -> bool {
-        // **Closing resets it, whichever way it closed** — its dismiss key, a choice, a click
-        // outside, a host writing the signal: one edge, so no path forgets the reset.
-        //
-        // The panel ticks first, so a dismissal written since the last frame has already started
-        // its exit by the time anything here asks whether it is on screen.
-        // The panel put in step first (built, the first time), as layout, events and focus do.
-        crate::builders::apply_bound(&mut self.base);
-        let mut animating = false;
-        for child in self.base.children.iter_mut() {
-            animating |= child.tick(dt);
-        }
-        let open = self.is_open();
-        if self.was_open && !open {
-            self.reset();
-        }
-        self.was_open = open;
-        if open {
-            self.sync_query();
-            self.follow_pointed();
-            self.take_pick();
-        }
-        animating
-    }
-
     fn on_event(&mut self, ev: &Event) -> Handled {
         // A click on a row bubbles here after the row recorded it: act on it now, not a frame late.
         if self.is_open() && matches!(ev, Event::Click(_)) && self.take_pick() {
@@ -152,7 +127,7 @@ impl Component for CommandPalette {
 
 impl CommandPalette {
     /// **A row the pointer moved onto is the selected one** — the list selected it by position.
-    fn follow_pointed(&mut self) {
+    pub(super) fn follow_pointed(&mut self) {
         if let Some(at) = self.list_selected.get_untracked()
             && at != self.selected
         {
@@ -162,10 +137,11 @@ impl CommandPalette {
     }
 
     /// **Run the row the pointer chose** since the last look. `true` when there was something to act on.
-    fn take_pick(&mut self) -> bool {
-        let Some(pick) = self.picks.take() else {
+    pub(super) fn take_pick(&mut self) -> bool {
+        let Some(pick) = self.picks.get_untracked() else {
             return false;
         };
+        self.picks.set(None);
         let Pick::Choose(index) = pick;
         if let Some(at) = self.results().iter().position(|r| r.index == index) {
             self.selected = at;

@@ -2,6 +2,7 @@
 //! a frame that changes nothing asks for no more frames, animates nothing and books no wake.
 
 use super::*;
+use heca_grid_ui::FrameWalk as _;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 

@@ -54,6 +54,21 @@ impl<T: Clone + PartialEq + 'static> LiveValue<T> {
         matches!(self.0, Source::Live(_))
     }
 
+    /// **Show it in `target`, and draw the widget again whenever `target` changes** — for a value
+    /// that changes how the widget looks, never its size (a glyph in a box of fixed size, a tone).
+    /// The guarantee every live-value builder gives: whoever writes the value, the widget repaints.
+    pub(crate) fn paint_in(self, target: Signal<T>, base: &mut crate::component::Base) {
+        base.repaint_on(target);
+        self.show_in(target);
+    }
+
+    /// **Show it in `target`, and measure and draw the widget again whenever `target` changes** —
+    /// for a value its size depends on (a count of items, a text).
+    pub(crate) fn layout_in(self, target: Signal<T>, base: &mut crate::component::Base) {
+        base.relayout_on(target);
+        self.show_in(target);
+    }
+
     /// **Keep `target` equal to this value**: written now, and again whenever a live value
     /// changes. Writing the first value is part of building the widget and asks for nothing; a
     /// later change asks for the frame that shows it. Equal values are not written again.
@@ -272,6 +287,43 @@ live_value_of!(
 );
 
 live_value_of!(
+    /// **What a number builder takes** (`ScrollBar::scroll_top(..)`) — an `f32`, fixed or live.
+    IntoNumberValue,
+    into_number_value,
+    f32
+);
+
+impl IntoNumberValue for f64 {
+    /// Rust reads a bare decimal as `f64`, so without this `.font_scale(0.8)` does not compile.
+    fn into_number_value(self) -> LiveValue<f32> {
+        LiveValue::fixed(self as f32)
+    }
+}
+
+/// A number of the theme's by name, read again at every layout — see [`Number::theme`].
+///
+/// [`Number::theme`]: crate::style::Number::theme
+impl IntoNumberValue for crate::style::ThemeNumber {
+    fn into_number_value(self) -> LiveValue<f32> {
+        LiveValue::live(move || {
+            crate::layout::theme_number(self.0).unwrap_or_else(|| {
+                // A misspelt name is told in a debug build and in every test.
+                debug_assert!(false, "the theme has no number named {:?}", self.0);
+                0.0
+            })
+        })
+    }
+}
+
+live_value_of!(
+    /// **What `Label::font_weight(..)` takes** — a [`FontWeight`](crate::style::FontWeight), fixed
+    /// or live (an `Item` bolds its label while the row is active).
+    IntoFontWeightValue,
+    into_font_weight_value,
+    crate::style::FontWeight
+);
+
+live_value_of!(
     /// **What `Badge::variant(..)` takes** — a [`BadgeVariant`](crate::widgets::BadgeVariant), fixed
     /// or live.
     IntoBadgeVariantValue,
@@ -390,12 +442,11 @@ impl IntoLengthValue for crate::reactive::Memo<crate::style::Length> {
 }
 
 /// A theme measure by name, read again at every layout — see [`Length::theme`](crate::style::Length::theme).
+#[allow(deprecated)]
 impl IntoLengthValue for crate::style::ThemeLength {
     fn into_length_value(self) -> LiveValue<crate::style::Length> {
-        LiveValue::live(move || {
-            crate::layout::theme_number(self.0)
-                .map_or(crate::style::Length::Auto, crate::style::Length::Px)
-        })
+        // Resolved by the layout at the widget's own font, every pass — see `Length::Theme`.
+        LiveValue::fixed(crate::style::Length::Theme(self.0))
     }
 }
 
@@ -457,6 +508,9 @@ pub(crate) fn set_size<C: crate::component::Component + ?Sized>(
 /// **Bring every followed size in line with its value** — run by the layout pass on every node
 /// before it lays the node out, so the frame a value changed in also lays the widget out at it.
 pub(crate) fn apply_size_values(widget: &mut dyn crate::component::Component) {
+    if let Some(gap) = widget.base().gap_value.clone() {
+        widget.authored_style_mut().layout.gap = gap.now_untracked();
+    }
     if widget.base().size_values.is_empty() {
         return;
     }
@@ -505,5 +559,192 @@ impl IntoCountValue for crate::style::ThemeCount {
 impl<F: Fn() -> usize + 'static> IntoCountValue for F {
     fn into_count_value(self) -> LiveValue<usize> {
         LiveValue::live(self)
+    }
+}
+
+/// **What [`gap`](crate::builders::LayoutExt::gap) takes** — a space in any spelling a
+/// [`Space`](crate::style::Space) has (`8.0`, `Spacing::S2`, `"sm"`), or one that changes — a
+/// `Signal<Space>`, a `Memo<Space>` or a function reading values — which the widget follows from
+/// the next layout, nothing rebuilt. CSS `gap`, which a style change re-lays out the same way.
+pub trait IntoSpaceValue {
+    /// The space, and follow it when it can change.
+    fn into_space_value(self) -> LiveValue<crate::style::Space>;
+}
+
+macro_rules! fixed_spaces {
+    ($($ty:ty),* $(,)?) => {$(
+        impl IntoSpaceValue for $ty {
+            fn into_space_value(self) -> LiveValue<crate::style::Space> {
+                LiveValue::fixed(self.into())
+            }
+        }
+    )*};
+}
+fixed_spaces!(
+    crate::style::Space,
+    crate::style::Spacing,
+    f32,
+    f64,
+    i32,
+    &str,
+    &String
+);
+
+impl IntoSpaceValue for Signal<crate::style::Space> {
+    fn into_space_value(self) -> LiveValue<crate::style::Space> {
+        LiveValue::live(move || self.get())
+    }
+}
+
+impl IntoSpaceValue for crate::reactive::Memo<crate::style::Space> {
+    fn into_space_value(self) -> LiveValue<crate::style::Space> {
+        LiveValue::live(move || self.get())
+    }
+}
+
+impl<F: Fn() -> crate::style::Space + 'static> IntoSpaceValue for F {
+    fn into_space_value(self) -> LiveValue<crate::style::Space> {
+        LiveValue::live(self)
+    }
+}
+
+/// **Set the font size on `widget`** — a text step (`TextSize::Sm`) or a theme measure, resolved at
+/// layout against the base UI font; or pixels, written now. The one place every widget's
+/// `font_size(..)` goes through.
+pub(crate) fn set_font_size<C: crate::component::Component + ?Sized>(
+    widget: &mut C,
+    size: impl Into<heca_theme::TextToken>,
+) {
+    let visual = &mut widget.authored_style_mut().visual;
+    match size.into() {
+        heca_theme::Token::Px(px) => {
+            visual.font_size = px;
+            visual.text_size = None;
+            widget.base_mut().font = px;
+        }
+        token => {
+            visual.font_size = 0.0;
+            visual.text_size = Some(token);
+        }
+    }
+    widget.base_mut().font_scale_value = None;
+}
+
+/// **Set the font scale on `widget`** — fixed, written now; or followed, written by every layout
+/// pass before the widget's font is resolved from it ([`apply_font_scale_value`]).
+pub(crate) fn set_font_scale<C: crate::component::Component + ?Sized>(
+    widget: &mut C,
+    value: impl IntoNumberValue,
+) {
+    let value = value.into_number_value();
+    widget.authored_style_mut().visual.font_scale = value.now_untracked();
+    if value.changes() {
+        let watched = value.clone();
+        widget.base_mut().relayout_on(move || {
+            watched.now();
+        });
+        widget.base_mut().font_scale_value = Some(value);
+    } else {
+        widget.base_mut().font_scale_value = None;
+    }
+}
+
+/// **Bring a followed font scale in line with its value** — run by the layout pass on every node
+/// before it resolves the node's font.
+pub(crate) fn apply_font_scale_value(widget: &mut dyn crate::component::Component) {
+    if let Some(scale) = widget.base().font_scale_value.clone() {
+        widget.authored_style_mut().visual.font_scale = scale.now_untracked();
+    }
+}
+
+/// **What [`size`](crate::builders::LayoutExt::size) takes** — a size variant
+/// (`WidgetSize::Small`), or one that changes — a `Signal`, a `Memo` or a function giving a
+/// `WidgetSize`, or an `Option` of one, where `None` means "the parent's" — which the widget and
+/// what it holds follow from the next layout, nothing rebuilt.
+pub trait IntoSizeVariantValue {
+    /// The variant (`None`: the parent's), and follow it when it can change.
+    fn into_size_variant_value(self) -> LiveValue<Option<crate::style::WidgetSize>>;
+}
+
+impl IntoSizeVariantValue for crate::style::WidgetSize {
+    fn into_size_variant_value(self) -> LiveValue<Option<crate::style::WidgetSize>> {
+        LiveValue::fixed(Some(self))
+    }
+}
+
+impl<T: Into<Option<crate::style::WidgetSize>> + Clone + 'static> IntoSizeVariantValue
+    for Signal<T>
+{
+    fn into_size_variant_value(self) -> LiveValue<Option<crate::style::WidgetSize>> {
+        LiveValue::live(move || self.get().into())
+    }
+}
+
+impl<T: Into<Option<crate::style::WidgetSize>> + Clone + PartialEq + 'static> IntoSizeVariantValue
+    for crate::reactive::Memo<T>
+{
+    fn into_size_variant_value(self) -> LiveValue<Option<crate::style::WidgetSize>> {
+        LiveValue::live(move || self.get().into())
+    }
+}
+
+impl<R: Into<Option<crate::style::WidgetSize>>, F: Fn() -> R + 'static> IntoSizeVariantValue for F {
+    fn into_size_variant_value(self) -> LiveValue<Option<crate::style::WidgetSize>> {
+        LiveValue::live(move || self().into())
+    }
+}
+
+/// **Set the size variant on `widget`** — fixed, written now; or followed, written now and again
+/// by every layout pass while it changes ([`apply_size_variant_value`]). `None` leaves the widget
+/// taking its parent's.
+pub(crate) fn set_size_variant<C: crate::component::Component + ?Sized>(
+    widget: &mut C,
+    value: impl IntoSizeVariantValue,
+) {
+    let value = value.into_size_variant_value();
+    // The widget's own layout, not a panel it may lay out instead: what it holds inherits it.
+    write_size_variant(&mut widget.base_mut().style, value.now_untracked());
+    if value.changes() {
+        let watched = value.clone();
+        widget.base_mut().relayout_on(move || {
+            watched.now();
+        });
+        widget.base_mut().size_variant_value = Some(value);
+    } else {
+        widget.base_mut().size_variant_value = None;
+    }
+}
+
+/// **Bring the size variant in line with the value it follows** — run by the layout pass on every
+/// node before the variant is passed down to what it holds.
+pub(crate) fn apply_size_variant_value(widget: &mut dyn crate::component::Component) {
+    if let Some(value) = widget.base().size_variant_value.clone() {
+        write_size_variant(&mut widget.base_mut().style, value.now_untracked());
+    }
+}
+
+fn write_size_variant(style: &mut crate::style::Style, size: Option<crate::style::WidgetSize>) {
+    match size {
+        Some(size) => style.layout.set_size(size),
+        None => style.layout.size_explicit = false,
+    }
+}
+
+/// **Set the gap on `widget`** — fixed, written now; or followed, written now and again by every
+/// layout pass while it changes ([`apply_size_values`]), as a size is.
+pub(crate) fn set_gap<C: crate::component::Component + ?Sized>(
+    widget: &mut C,
+    value: impl IntoSpaceValue,
+) {
+    let value = value.into_space_value();
+    widget.authored_style_mut().layout.gap = value.now_untracked();
+    if value.changes() {
+        let watched = value.clone();
+        widget.base_mut().relayout_on(move || {
+            watched.now();
+        });
+        widget.base_mut().gap_value = Some(value);
+    } else {
+        widget.base_mut().gap_value = None;
     }
 }

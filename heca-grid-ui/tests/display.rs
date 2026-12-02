@@ -1,5 +1,6 @@
 mod common;
 
+use heca_grid_ui::FrameWalk as _;
 use heca_grid_ui::prelude::*;
 use heca_grid_ui::{DrawCommand, LayoutEngine, Size, Theme};
 
@@ -245,11 +246,11 @@ fn an_outlined_surface_is_a_frame_in_the_themes_border() {
     assert_eq!(fill, heca_grid_ui::Color::TRANSPARENT, "nothing behind it");
     let border = border.expect("a border");
     assert_eq!(border.color, theme.colors.border);
-    assert_eq!(border.width, theme.colors.border_width);
+    assert_eq!(border.width, theme.border_width());
     assert!(
-        radius > 0.0 && radius < theme.colors.border_radius,
+        radius > 0.0 && radius < theme.border_radius(),
         "a frame, less round than the theme's own corners: {radius} against {}",
-        theme.colors.border_radius
+        theme.border_radius()
     );
 
     theme.colors.border = heca_grid_ui::Color::rgb(0xaa, 0x00, 0x55);

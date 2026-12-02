@@ -7,7 +7,7 @@ use crate::app::mutations::after_config_change;
 use crate::app::mutations::close_pane_by_id_anywhere;
 use crate::app_state::{AppState, InputMode};
 use crate::mouse;
-use heca_grid_ui::Component;
+use heca_grid_ui::FrameWalk;
 use std::time::{Duration, Instant};
 use winit::event_loop::{ActiveEventLoop, ControlFlow};
 

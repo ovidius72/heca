@@ -2,13 +2,13 @@
 
 use super::*;
 use crate::chrome::panes::pane::shell::PANE_CONTENT_AREA;
+use heca_grid_ui::FrameWalk as _;
 use heca_grid_ui::builders::Parent;
 use heca_grid_ui::reactive::SignalGet;
 
-/// The node at `path` below `root`.
+/// The node at `path` below `root` — a path the picker just took from this tree.
 fn node_at<'a>(root: &'a dyn Component, path: &[usize]) -> &'a dyn Component {
-    path.iter()
-        .fold(root, |node, step| node.base().children[*step].as_ref())
+    heca_grid_ui::node_at(root, path).expect("a picked path leads into the tree")
 }
 
 /// The pane `id`'s path, and the ordinary picker's targets inside it.

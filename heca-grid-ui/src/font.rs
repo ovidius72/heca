@@ -286,16 +286,16 @@ mod tests {
     #[test]
     fn a_long_word_breaks_after_a_slash_when_one_is_in_the_line() {
         assert_eq!(
-            lines("/Users/antonio/projects", 12, None),
-            ["/Users/", "antonio/", "projects"]
+            lines("/opt/example/projects", 12, None),
+            ["/opt/", "example/", "projects"]
         );
     }
 
     #[test]
     fn a_windows_path_folds_after_a_backslash_the_same_way() {
         assert_eq!(
-            lines("C:\\Users\\antonio\\src", 11, None),
-            ["C:\\Users\\", "antonio\\src"]
+            lines("C:\\Users\\someone\\src", 11, None),
+            ["C:\\Users\\", "someone\\src"]
         );
     }
 

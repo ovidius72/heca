@@ -72,12 +72,7 @@ impl<T: Clone + PartialEq + 'static> List<T> {
     /// A selection moved by anything but the pointer brings its row into view; one the pointer moved
     /// does not. A row not built yet is scrolled to by the estimate, and brings itself exactly into
     /// view once built.
-    fn follow_selection(&mut self) {
-        let now = self.selected.get_untracked();
-        if now == self.seen {
-            return;
-        }
-        self.seen = now;
+    fn follow_selection(&mut self, now: Option<usize>) {
         let by_keyboard = !self.pointed.replace(false);
         self.by_keyboard.set(by_keyboard);
         let (Some(at), true, Some(scroll)) = (now, by_keyboard, self.scroll) else {
@@ -107,20 +102,17 @@ impl<T: Clone + PartialEq + 'static> Component for List<T> {
     fn remeasure(&mut self) {
         if !self.built {
             self.build();
+            // Followed from here, once every builder has run and named the signal it is.
+            let selected = self.selected;
+            self.base.on_change(
+                move || selected.get(),
+                |list: &mut Self, now| list.follow_selection(now),
+            );
         }
     }
 
     fn on_layout(&mut self) {
         self.place_window();
-    }
-
-    fn tick(&mut self, dt: f32) -> bool {
-        self.follow_selection();
-        let mut animating = false;
-        for child in self.base.children.iter_mut() {
-            animating |= child.tick(dt);
-        }
-        animating
     }
 
     /// The arrows and `Ctrl+j`/`Ctrl+k` move the selection, Enter chooses it — when the keyboard is

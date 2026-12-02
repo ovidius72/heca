@@ -4,6 +4,8 @@
 // The event bus carries events the planned plugin bridge will subscribe to; some have no listener in
 // the app yet.
 #![allow(dead_code)]
+// The region names read as the user says them (`LeftSidebar`, `RightSidebar`); the shared suffix is
+// the point, not noise.
 #![allow(clippy::enum_variant_names)]
 
 use std::cell::{Cell, RefCell};
@@ -12,7 +14,7 @@ use std::rc::Rc;
 use heca_core::layout::PaneId;
 use heca_core::runtime::ProcessStatus;
 
-/// Canonical identity of a pluggable chrome region (contract §3.1.1). The
+/// Canonical identity of a pluggable chrome region. The
 /// vertical sidebars and horizontal bars are all addressed by this enum; the
 /// grid-ui `ChromeRegion` *widget* is the oriented shell that renders one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -183,7 +185,7 @@ pub enum ChromeEvent {
     },
     /// A pane's terminal (PTY child) has exited. `code` is the captured exit code
     /// (from `try_wait`). Emitted once via the per-wake monitor's `take_exit_code`;
-    /// the existing auto-close then fires for shell panes (§0.6 — no `Exit` status).
+    /// the existing auto-close then fires for shell panes (no `Exit` status).
     PaneExited {
         pane: PaneId,
         code: Option<i32>,

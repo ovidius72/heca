@@ -22,6 +22,5 @@ pub(super) fn build(_cx: &DemoCx<'_>) -> Grid {
         // …and `justify_self` is the horizontal one, per item: pin the dot to the right edge
         // of its cell instead of letting it stretch across the column.
         .child(StatusDot::online().justify_self("end").area("status"))
-        .gap(3.0)
-        .width(320.0)
+        .gap(Spacing::S1)
 }

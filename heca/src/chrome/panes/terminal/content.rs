@@ -30,12 +30,12 @@ pub(super) fn layout(
     let grid = Grid::new()
         .area(CONTENT_AREA)
         .keyboard_to(BODY_AREA)
-        .width("100%")
-        .height("100%");
+        .width(heca_grid_ui::Length::FULL)
+        .height(heca_grid_ui::Length::FULL);
     let body = heca_grid_ui::widgets::Flex::column()
         .area(BODY_AREA)
-        .width("100%")
-        .height("100%")
+        .width(heca_grid_ui::Length::FULL)
+        .height(heca_grid_ui::Length::FULL)
         .child(body);
     match header {
         Some(header) => grid

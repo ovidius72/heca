@@ -8,7 +8,7 @@ use heca_core::layout::PaneId;
 /// [`InteractionSource::Surface`] carries.
 ///
 /// Derived from the surface's own **key**, never handed out. That matters because a surface is
-/// moving from the layer registry into the one retained tree (`docs/surface-compositor.md` § 0.8):
+/// moving from the layer registry into the one retained tree:
 /// a `LayerId` stops existing the moment it is a node, while the key it declares on itself survives
 /// the move — and is the same identity the picker, the drag registry and a row's `key` already use.
 ///
@@ -126,7 +126,7 @@ pub(crate) enum InteractionIntent {
     )]
     StartSidebarDrag { pane_id: PaneId },
     /// A declarative [`ViewNode`](heca_view::ViewNode) intent — the universal
-    /// invocation currency for click / KeyHint / RPC / plugin (plan §2.7.2, "everything
+    /// invocation currency for click / KeyHint / RPC / plugin("everything
     /// is an action"). Carries a `view::Intent { action, args }`; `dispatch_intent`
     /// resolves it via [`dispatch_view_intent`](super::view_intent::dispatch_view_intent) (name → `WmAction`
     /// → policy-routed dispatch). Constructed by [`realize`](crate::chrome::realize) for actionable nodes.

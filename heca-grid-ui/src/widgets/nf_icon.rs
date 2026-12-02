@@ -141,7 +141,6 @@ impl NfGlyph {
 pub struct NfIcon {
     base: Base,
     glyph: Signal<NfGlyph>,
-    seen_glyph: NfGlyph,
     /// Explicit glyph size (px); otherwise the inherited font size.
     size: Option<f32>,
     color: Option<Color>,
@@ -154,11 +153,13 @@ impl NfIcon {
         let mut icon = Self {
             base: Base::new(),
             glyph: signal(glyph),
-            seen_glyph: glyph,
             size: None,
             color: None,
         };
         icon.remeasure();
+        // A new glyph is drawn again (the library follows it); the box keeps its size.
+        let glyph = icon.glyph;
+        icon.base.repaint_on(glyph);
         icon
     }
 
@@ -217,15 +218,6 @@ impl Component for NfIcon {
         if let Some(c) = self.glyph.get_untracked().char() {
             cx.nf_icon(self.base.bounds, &c.to_string(), color, size);
         }
-    }
-
-    fn tick(&mut self, _dt: f32) -> bool {
-        let next = self.glyph.get_untracked();
-        if next != self.seen_glyph {
-            self.seen_glyph = next;
-            self.base.mark_needs_paint();
-        }
-        false
     }
 }
 

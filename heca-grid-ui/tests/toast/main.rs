@@ -2,6 +2,7 @@
 mod common;
 
 use common::click_at;
+use heca_grid_ui::FrameWalk as _;
 use heca_grid_ui::prelude::*;
 use heca_grid_ui::{DrawCommand, Event, LayoutEngine, Point, Size, Theme};
 

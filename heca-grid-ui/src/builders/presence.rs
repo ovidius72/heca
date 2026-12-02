@@ -153,12 +153,11 @@ pub trait PresenceExt: Component + Sized {
         let base = self.base_mut();
         base.set_hidden(hidden.now());
         if hidden.changes() {
-            // A layout property: the layout pass applies it (`Base::apply_hidden_value`); the
-            // value only asks for the frame that will.
+            // A layout property: the layout pass applies it (`Base::apply_hidden_value`), so a
+            // change asks for that pass.
             let watched = hidden.clone();
-            crate::reactive::create_effect(move |_| {
+            base.relayout_on(move || {
                 watched.now();
-                crate::component::request_frame();
             });
             base.hidden_value = Some(hidden);
         } else {

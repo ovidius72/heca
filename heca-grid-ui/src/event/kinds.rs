@@ -55,8 +55,7 @@ pub enum Event {
     /// keys, shared by every interactive widget. The host resolves the `[keys.widgets]`
     /// bindings (via a [`Keymap`](crate::keymap::Keymap)) into these, so widgets carry no
     /// hardcoded nav/edit keys. A focused text field still consumes its own raw keys first
-    /// (field-first), so typing is never stolen. See [`WidgetIntent`] and
-    /// `docs/widgets.md`.
+    /// (field-first), so typing is never stolen. See [`WidgetIntent`].
     Widget(WidgetIntent),
     /// **A letter from a picker resolved to a widget** — the pick, as an event.
     ///

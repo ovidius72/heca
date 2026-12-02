@@ -9,7 +9,7 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
         move |_: &mut heca_grid_ui::event::EventCx<'_>| println!("[showcase] {name} clicked")
     };
     Flex::row()
-        .gap(14.0)
+        .gap(Spacing::S3)
         .align("center")
         .child(Button::primary("DEFAULT").on_click(click("DEFAULT")))
         .child(Button::secondary("SECONDARY"))

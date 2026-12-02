@@ -21,8 +21,23 @@ pub(super) fn default_success() -> Color {
 pub(super) fn default_warning() -> Color {
     Color::rgb(255, 190, 70)
 }
-pub(super) fn default_pane_padding() -> f32 {
-    4.0
+pub(super) fn default_pane_padding() -> super::Space {
+    super::Space::Step(super::Spacing::S1)
+}
+pub(super) fn default_border_radius() -> super::RadiusToken {
+    super::RadiusToken::Step(super::Radius::Md)
+}
+pub(super) fn default_border_width() -> super::BorderToken {
+    super::BorderToken::Step(super::BorderWidth::Thin)
+}
+pub(super) fn default_focus_border_width() -> super::BorderToken {
+    super::BorderToken::Step(super::BorderWidth::Thin)
+}
+pub(super) fn default_focus_border_share() -> f32 {
+    1.5
+}
+pub(super) fn default_hint_font_size() -> super::TextToken {
+    super::TextToken::Step(super::TextSize::Xs)
 }
 pub(super) fn default_true() -> bool {
     true
@@ -89,9 +104,9 @@ pub(super) fn default_drop_target_border() -> Color {
 pub(super) fn default_drop_insertion() -> Color {
     Color::new(137, 180, 250, 255)
 }
-pub(super) fn default_sidebar_label_font_size() -> f32 {
-    14.0
+pub(super) fn default_sidebar_label_font_size() -> super::TextToken {
+    super::TextToken::Step(super::TextSize::Sm)
 }
-pub(super) fn default_sidebar_button_font_size() -> f32 {
-    11.0
+pub(super) fn default_sidebar_button_font_size() -> super::TextToken {
+    super::TextToken::Step(super::TextSize::Xs)
 }

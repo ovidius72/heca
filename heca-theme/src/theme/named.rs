@@ -66,8 +66,32 @@ impl Theme {
 }
 
 impl Theme {
-    /// **The number this theme gives `name`** — a measure or a share it holds (`"border_radius"`,
-    /// `"pane_padding"`), or one of its groups' (`"input.suggestions_width"`, `"spacing.md"`,
+    /// **The pixels this theme gives the measure `name`, at `font_px`** — one of its widget
+    /// measures, a step resolved at that font (`"widgets.panel.padding"`), or any number
+    /// [`number_named`](Self::number_named) answers. What [`Token::theme`](super::Token::theme)
+    /// reads when it is laid out.
+    pub fn px_named(&self, name: &str, font_px: f32) -> Option<f32> {
+        if let Some(field) = name.strip_prefix("widgets.") {
+            return self.widgets.measure_named(field)?.px(font_px, self);
+        }
+        let px = |token: &dyn super::widgets::Measure| token.px(font_px, self);
+        match name {
+            "border_radius" => px(&self.border_radius),
+            "border_width" => px(&self.border_width),
+            "focus_border_width" => {
+                px(&self.focus_border_width).map(|width| width * self.focus_border_share)
+            }
+            "pane_padding" => px(&self.pane_padding),
+            "input.padding" => px(&self.input.padding),
+            "sidebar_label_font_size" => px(&self.sidebar_label_font_size),
+            "sidebar_button_font_size" => px(&self.sidebar_button_font_size),
+            "hint_font_size" => px(&self.hint_font_size),
+            _ => self.number_named(name),
+        }
+    }
+
+    /// **The number this theme gives `name`** — a share it holds (`"focus_border_share"`,
+    /// `"active_glow_strength"`), or one of its groups' (`"input.suggestions_width"`, `"spacing.md"`,
     /// `"flash.duration_s"`), the name being the field's own. What a builder given a theme value by
     /// name (`Length::theme("input.suggestions_width")`) reads when it is laid out. `None` for a
     /// name that is not a number of the theme.
@@ -76,9 +100,7 @@ impl Theme {
     /// the day a number is added to the theme and not here.
     pub fn number_named(&self, name: &str) -> Option<f32> {
         Some(match name {
-            "border_radius" => self.border_radius,
-            "border_width" => self.border_width,
-            "pane_padding" => self.pane_padding,
+            "focus_border_share" => self.focus_border_share,
             "icon_secondary_alpha" => self.icon_secondary_alpha,
             "active_wash_alpha" => self.active_wash_alpha,
             "active_glow_radius" => self.active_glow_radius,
@@ -88,8 +110,6 @@ impl Theme {
             "active_glow_strength" => self.active_glow_strength,
             "card_background_alpha" => self.card_background_alpha,
             "overlay_frost_radius" => self.overlay_frost_radius,
-            "sidebar_label_font_size" => self.sidebar_label_font_size,
-            "sidebar_button_font_size" => self.sidebar_button_font_size,
             "shadow.alpha" => self.shadow.alpha,
             "shadow.blur" => self.shadow.blur,
             "dialog.max_width_em" => self.dialog.max_width_em,
@@ -99,18 +119,22 @@ impl Theme {
             "flash.glow_radius_em" => self.flash.glow_radius_em,
             "flash.glow_strength" => self.flash.glow_strength,
             "input.width" => self.input.width,
-            "input.padding" => self.input.padding,
             "input.caret_width" => self.input.caret_width,
             "input.blink_period" => self.input.blink_period,
             "input.glow_radius" => self.input.glow_radius,
             "input.suggestions_width" => self.input.suggestions_width,
-            "spacing.hairline" => self.spacing.hairline,
-            "spacing.xs" => self.spacing.xs,
-            "spacing.sm" => self.spacing.sm,
-            "spacing.md" => self.spacing.md,
-            "spacing.lg" => self.spacing.lg,
-            "spacing.xl" => self.spacing.xl,
-            _ => return None,
+            _ => {
+                let (table, field) = name.split_once('.')?;
+                return match table {
+                    "widgets" => self.widgets.number_named(field),
+                    "spacing" => self.spacing.number_named(field),
+                    "radius" => self.radius.number_named(field),
+                    "text" => self.text.number_named(field),
+                    "border_widths" => self.border_widths.number_named(field),
+                    "container" => self.container.number_named(field),
+                    _ => None,
+                };
+            }
         })
     }
 
@@ -176,7 +200,20 @@ impl Theme {
 
 #[cfg(test)]
 mod tests {
+    use super::super::Scale;
     use super::*;
+
+    /// A name one of the theme's scales gives a step.
+    fn is_step(text: &str) -> bool {
+        fn named<S: Scale>(text: &str) -> bool {
+            S::named(text).is_some()
+        }
+        named::<super::super::Spacing>(text)
+            || named::<super::super::Radius>(text)
+            || named::<super::super::TextSize>(text)
+            || named::<super::super::BorderWidth>(text)
+            || named::<super::super::Size>(text)
+    }
 
     /// **Every colour of the theme answers to its own field name**, with the colour the theme
     /// holds — found by walking the serialized theme, so a colour added to the theme and not to
@@ -205,20 +242,43 @@ mod tests {
                 assert!(as_count || as_alpha, "{name} answers to neither");
                 checked += 1;
             }
+            // A measure written as a step (`"sm"`) answers in pixels at a font — any string a
+            // scale names, so a measure added to the theme and not to `px_named` fails here.
+            // `glow_size` and `intensity` are levels, not measures, whose names are step names.
+            toml::Value::String(text)
+                if name.starts_with("widgets.")
+                    || (is_step(text) && !matches!(name.as_str(), "glow_size" | "intensity")) =>
+            {
+                assert!(theme.px_named(&name, 15.0).is_some(), "{name}");
+                checked += 1;
+            }
             _ => {}
         };
-        for (key, value) in &fields {
-            match value {
-                toml::Value::Table(group) if key != "interaction" => {
-                    for (field, value) in group {
-                        check(format!("{key}.{field}"), value);
+        // A group may hold groups (`widgets.badge.glow_radius`): walked to any depth.
+        fn walk(
+            prefix: &str,
+            table: &toml::map::Map<String, toml::Value>,
+            check: &mut dyn FnMut(String, &toml::Value),
+        ) {
+            for (key, value) in table {
+                let name = if prefix.is_empty() {
+                    key.clone()
+                } else {
+                    format!("{prefix}.{key}")
+                };
+                match value {
+                    // A measure per size variant answers by its name with its `normal` one.
+                    toml::Value::Table(group) if group.contains_key("normal") => {
+                        check(name, &group["normal"]);
                     }
+                    toml::Value::Table(group) if name != "interaction" => walk(&name, group, check),
+                    other => check(name, other),
                 }
-                other => check(key.clone(), other),
             }
         }
+        walk("", &fields, &mut check);
         assert!(
-            checked > 30,
+            checked > 200,
             "the walk reached the theme's numbers: {checked}"
         );
     }

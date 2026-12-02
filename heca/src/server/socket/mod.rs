@@ -49,7 +49,7 @@ fn socket_folder(own_data: Option<PathBuf>) -> PathBuf {
 }
 
 /// Where the server listens and a client connects. One socket for now; sessions give it a name
-/// later (P100).
+/// later.
 pub(crate) fn socket_path() -> Option<PathBuf> {
     Some(runtime_dir()?.join("default.sock"))
 }

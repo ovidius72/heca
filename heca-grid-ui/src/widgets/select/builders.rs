@@ -30,8 +30,8 @@ impl Select {
         let vis_rows = signal(MAX_VISIBLE);
         let list = ScrollRegion::new()
             .visible_children(vis_rows)
-            .padding_y(PANEL_PAD as f32)
-            .gap(Spacing::None)
+            .padding_y(crate::style::Space::theme("widgets.select.panel_padding"))
+            .gap(Spacing::S0)
             .grow(1.0)
             .align_self(Align::Start)
             .area(LIST_AREA);
@@ -46,7 +46,7 @@ impl Select {
             .anchored_to(trigger)
             .in_flow()
             .panel_edge(Fill::theme("accent"))
-            .panel_glow(LIST_GLOW)
+            .panel_glow(list_glow())
             .open(open)
             .panel(Flex::column().child(list));
         base.children.push(crate::WidgetModel::new(layer));
@@ -101,11 +101,11 @@ impl Select {
         self
     }
 
-    /// Explicit font size — overrides the inherited theme font.
+    /// **The font size** — a text step (`TextSize::Sm`), a theme measure, or pixels; see
+    /// [`StyleExt::font_size`](crate::builders::StyleExt::font_size).
     #[heca_grid_ui_macros::prop]
-    pub fn font_size(mut self, fs: f32) -> Self {
-        self.base.style.visual.font_size = fs;
-        self.base.font = fs;
+    pub fn font_size(mut self, size: impl Into<crate::style::TextToken>) -> Self {
+        crate::builders::set_font_size(&mut self, size);
         self.remeasure();
         self
     }

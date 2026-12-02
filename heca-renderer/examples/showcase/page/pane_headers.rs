@@ -4,18 +4,16 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
     let theme = cx.theme;
 
     Flex::row()
-        .gap(12.0)
+        .gap(Spacing::S3)
         .align("start")
         // Idle terminal pane: location · shell name.
         .child(
             Pane::new()
                 .bordered()
-                .width(220.0)
-                .height(90.0)
-                .padding(8.0)
-                .gap(8.0)
+                .padding(Spacing::S2)
+                .gap(Spacing::S2)
                 .background(theme.colors.surface)
-                .border(theme.colors.border, theme.colors.border_width)
+                .border(theme.colors.border, theme.border_width())
                 .child(
                     Tag::new("~/projects/heca")
                         .leading(
@@ -26,7 +24,7 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
                         .segment(
                             Flex::row()
                                 .align("center")
-                                .gap(6.0)
+                                .gap(Spacing::S2)
                                 .child(
                                     Icon::new(Glyph::Terminal)
                                         .size(13.0)
@@ -36,11 +34,15 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
                                     Label::new("zsh")
                                         .italic(true)
                                         .color(theme.colors.drag_ghost_fg)
-                                        .font_scale(0.8),
+                                        .font_size(heca_grid_ui::style::TextSize::Xs),
                                 ),
                         ),
                 )
-                .child(Label::new("idle").font_size(12.0).color(theme.colors.muted)),
+                .child(
+                    Label::new("idle")
+                        .size(WidgetSize::Small)
+                        .color(theme.colors.muted),
+                ),
         )
         // Running pane: full header = segments (left) + action buttons
         // (right). The app's pane info bar is exactly this — a segment `Tag`
@@ -49,15 +51,13 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
         .child(
             Pane::new()
                 .bordered()
-                .width(360.0)
-                .height(90.0)
-                .padding(8.0)
-                .gap(8.0)
+                .padding(Spacing::S2)
+                .gap(Spacing::S2)
                 .background(theme.colors.surface)
-                .border(theme.colors.border, theme.colors.border_width)
+                .border(theme.colors.border, theme.border_width())
                 .child(
                     Flex::row()
-                        .width(344.0)
+                        .width(Length::FULL)
                         .align("center")
                         .justify("space-between")
                         .child(
@@ -70,7 +70,7 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
                                 .segment(
                                     Flex::row()
                                         .align("center")
-                                        .gap(6.0)
+                                        .gap(Spacing::S2)
                                         .child(
                                             Icon::new(Glyph::GitBranch)
                                                 .size(13.0)
@@ -79,7 +79,7 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
                                         .child(
                                             Label::new("…phase-7")
                                                 .color(theme.colors.foreground)
-                                                .font_scale(0.8),
+                                                .font_size(heca_grid_ui::style::TextSize::Xs),
                                         ),
                                 )
                                 .color(theme.colors.accent),
@@ -87,7 +87,7 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
                         .child(
                             Flex::row()
                                 .align("center")
-                                .gap(2.0)
+                                .gap(Spacing::Px)
                                 .child(
                                     Tooltip::new(
                                         IconButton::new(
@@ -117,7 +117,7 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
                 )
                 .child(
                     Label::new("running")
-                        .font_size(12.0)
+                        .size(WidgetSize::Small)
                         .color(theme.colors.muted),
                 ),
         )

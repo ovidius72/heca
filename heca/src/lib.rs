@@ -431,7 +431,7 @@ impl HecaApp {
             // This drops the *build*, never the tree: the window root and every surface hanging
             // from it are untouched, so a reload while an overlay is open leaves the overlay
             // exactly where it was. That is the whole reason the chrome is a child of the root
-            // rather than the root itself (`docs/surface-compositor.md` § 0.8).
+            // rather than the root itself.
             state.chrome_tree = None;
             state.needs_redraw = true;
             // Reload runs in `about_to_wait`; request an explicit redraw so the

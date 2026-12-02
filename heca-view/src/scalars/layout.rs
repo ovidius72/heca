@@ -66,18 +66,110 @@ value_set! {
 }
 
 value_set! {
-    /// A spacing step from the theme — mirrors grid-ui `Spacing`.
+    /// A step of the theme's spacing scale — Tailwind's, mirrors grid-ui `Spacing`: `S2` is `"2"`,
+    /// 8 px by default; `S2_5` is `"2.5"`; `Px` is `"px"`, one pixel.
     ///
-    /// **Resolved from the inherited font at layout, never a pixel count**, so a described tree spaces
-    /// itself the way the rest of the app does and follows a font or theme change with nothing
-    /// rewritten. It is what an author reaches for instead of `padding(16.0)`: raw pixels are still
-    /// there for the rare case that genuinely needs one, and are the wrong default.
+    /// **The theme's step, never a pixel count**, so a described tree spaces itself the way the rest
+    /// of the app does and follows a theme change with nothing rewritten. It is what an author
+    /// reaches for instead of `padding(16.0)`: raw pixels are still there for the rare case that
+    /// genuinely needs one, and are the wrong default.
     pub enum ViewSpacing {
-        None => "none",
+        S0 => "0",
+        Px => "px",
+        S0_5 => "0.5",
+        S1 => "1",
+        S1_5 => "1.5",
+        S2 => "2",
+        S2_5 => "2.5",
+        S3 => "3",
+        S3_5 => "3.5",
+        S4 => "4",
+        S5 => "5",
+        S6 => "6",
+        S7 => "7",
+        S8 => "8",
+        S9 => "9",
+        S10 => "10",
+        S11 => "11",
+        S12 => "12",
+        S14 => "14",
+        S16 => "16",
+        S20 => "20",
+        S24 => "24",
+        S28 => "28",
+        S32 => "32",
+        S36 => "36",
+        S40 => "40",
+        S44 => "44",
+        S48 => "48",
+        S52 => "52",
+        S56 => "56",
+        S60 => "60",
+        S64 => "64",
+        S72 => "72",
+        S80 => "80",
+        S96 => "96",
+    }
+}
+
+value_set! {
+    /// A text step — mirrors grid-ui `TextSize`: a share of the user's UI font (Tailwind's
+    /// `text-3xs … text-5xl`), so described text follows `[font.size] ui` like the rest of the app.
+    pub enum ViewTextSize {
+        Xs3 => "3xs",
+        Xs2 => "2xs",
         Xs => "xs",
         Sm => "sm",
-        Md => "md",
+        Base => "base",
         Lg => "lg",
+        Xl => "xl",
+        Xl2 => "2xl",
+        Xl3 => "3xl",
+        Xl4 => "4xl",
+        Xl5 => "5xl",
+    }
+}
+
+/// **A font size: a text step, or pixels** — mirrors grid-ui `TextToken`.
+///
+/// ```ignore
+/// Text::new("caption").font_size(ViewTextSize::Sm)   // a step: follows the user's font
+/// Text::new("caption").font_size("sm")               // the same step, said as JSON would
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ViewFontSize {
+    /// Logical pixels, fixed whatever the user's font.
+    Px(f32),
+    /// A text step.
+    Step(ViewTextSize),
+}
+
+impl From<ViewTextSize> for ViewFontSize {
+    fn from(step: ViewTextSize) -> Self {
+        ViewFontSize::Step(step)
+    }
+}
+
+impl From<f32> for ViewFontSize {
+    fn from(px: f32) -> Self {
+        ViewFontSize::Px(px)
+    }
+}
+
+impl From<f64> for ViewFontSize {
+    /// Rust reads a bare decimal as `f64`.
+    fn from(px: f64) -> Self {
+        ViewFontSize::Px(px as f32)
+    }
+}
+
+impl From<ViewFontSize> for PropValue {
+    /// A step travels as its name and pixels as a number — what the realizing side reads.
+    fn from(size: ViewFontSize) -> Self {
+        match size {
+            ViewFontSize::Px(px) => PropValue::Float(f64::from(px)),
+            ViewFontSize::Step(step) => step.into(),
+        }
     }
 }
 
@@ -89,13 +181,12 @@ value_set! {
 ///
 /// ```ignore
 /// VStack::new().gap(8)                 // eight pixels
-/// VStack::new().gap(ViewSpacing::Sm)   // a step of the rhythm
-/// VStack::new().gap("sm")              // the same step, said as JSON would
+/// VStack::new().gap(ViewSpacing::S2)   // a step of the rhythm
+/// VStack::new().gap("2")              // the same step, said as JSON would
 /// ```
 ///
-/// **Prefer the step.** It is resolved from the inherited font at layout, so it follows a font,
-/// size-variant or zoom change with nothing rewritten; a pixel count is tuned for one font size
-/// and wrong at every other.
+/// **Prefer the step.** It is the theme's, so a theme that spaces things differently moves it with
+/// nothing rewritten; a pixel count is a space nobody can retune.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ViewSpace {
     /// Logical pixels, fixed whatever the font does.
@@ -144,11 +235,12 @@ impl std::str::FromStr for ViewSpace {
         {
             return Ok(ViewSpace::Step(*step));
         }
+        // Pixels carry their unit: a bare `"4"` is the step, so `"13"` (no such step) is not a
+        // guess at pixels — the rule the widget library's `Space` follows.
         t.strip_suffix("px")
-            .map_or(t, str::trim_end)
-            .parse::<f32>()
+            .and_then(|n| n.trim_end().parse::<f32>().ok())
             .map(ViewSpace::Px)
-            .map_err(|_| ViewSpaceParseError)
+            .ok_or(ViewSpaceParseError)
     }
 }
 
@@ -159,14 +251,16 @@ pub struct ViewSpaceParseError;
 
 impl std::fmt::Display for ViewSpaceParseError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("expected a number, a length like \"8px\", or a step name (none/xs/sm/md/lg)")
+        f.write_str(
+            "expected a length like \"8px\" or a step of the spacing scale (\"0\", \"px\", \"0.5\", \"1\" … \"96\")",
+        )
     }
 }
 
 impl std::error::Error for ViewSpaceParseError {}
 
 impl From<&str> for ViewSpace {
-    /// `.gap("sm")` / `.padding("8px")`.
+    /// `.gap("2")` / `.padding("8px")`.
     ///
     /// Anything unreadable is **no space at all** rather than a panic — the rule the widget
     /// library's own `Space` follows: these arrive from config and from plugins, so a typo costs its

@@ -12,46 +12,46 @@ pub(crate) fn seat_workspace(state: &mut AppState) {
     let headers = crate::chrome::pane_header_inputs(state);
     let info_bar = headers.is_some();
     let model = gather(state, headers);
-    let at = state
+    let is_workspace =
+        |c: &heca_grid_ui::WidgetModel| c.base().key.as_deref() == Some(WORKSPACE_KEY);
+    let seated = state.window_root.base().children.iter().any(is_workspace);
+    if !seated {
+        let seams = WorkspaceSeams {
+            column: crate::chrome::panes::column::callbacks(state),
+            pane: crate::chrome::panes::pane::callbacks(state),
+            header_env: info_bar.then(|| crate::chrome::HeaderEnv::of(state)),
+            registered: registered_content(state),
+            resize_column: {
+                let emit = resize_emitter(state);
+                std::rc::Rc::new(move |col_idx, delta| {
+                    emit(crate::input::WmAction::ResizeColumnBy { col_idx, delta })
+                })
+            },
+            resize_pane: {
+                let emit = resize_emitter(state);
+                std::rc::Rc::new(move |col_idx, pane_idx, delta| {
+                    emit(crate::input::WmAction::ResizePaneHeightBy {
+                        col_idx,
+                        pane_idx,
+                        delta,
+                    })
+                })
+            },
+        };
+        state
+            .window_root
+            .base_mut()
+            .children
+            .insert(0, heca_grid_ui::WidgetModel::new(workspace(seams)));
+    }
+    let took = state
         .window_root
-        .base()
+        .base_mut()
         .children
-        .iter()
-        .position(|c| c.base().key.as_deref() == Some(WORKSPACE_KEY));
-    let at = match at {
-        Some(at) => at,
-        None => {
-            let seams = WorkspaceSeams {
-                column: crate::chrome::panes::column::callbacks(state),
-                pane: crate::chrome::panes::pane::callbacks(state),
-                header_env: info_bar.then(|| crate::chrome::HeaderEnv::of(state)),
-                registered: registered_content(state),
-                resize_column: {
-                    let emit = resize_emitter(state);
-                    std::rc::Rc::new(move |col_idx, delta| {
-                        emit(crate::input::WmAction::ResizeColumnBy { col_idx, delta })
-                    })
-                },
-                resize_pane: {
-                    let emit = resize_emitter(state);
-                    std::rc::Rc::new(move |col_idx, pane_idx, delta| {
-                        emit(crate::input::WmAction::ResizePaneHeightBy {
-                            col_idx,
-                            pane_idx,
-                            delta,
-                        })
-                    })
-                },
-            };
-            state
-                .window_root
-                .base_mut()
-                .children
-                .insert(0, heca_grid_ui::WidgetModel::new(workspace(seams)));
-            0
-        }
-    };
-    if !state.window_root.base_mut().children[at].set_props(&model) {
+        .iter_mut()
+        .find(|c| is_workspace(c))
+        .is_some_and(|ws| ws.set_props(&model));
+    if !took {
         crate::chrome::warn_author(
             "[heca] the workspace did not take its model, so the panes will not update".to_string(),
         );

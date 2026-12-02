@@ -9,33 +9,21 @@ use crate::color::Color;
 use crate::component::{Base, Component, PaintCx};
 use crate::effects::Flash;
 use crate::font::{MONO_ADVANCE_RATIO, MONO_LINE_RATIO};
+use crate::layout::metrics;
 use crate::reactive::{Signal, SignalGet, signal};
 use crate::scene::{Glow, TextAlign, TextStyle};
 use crate::style::Length;
+use crate::style::SpaceExt as _;
 use crate::widgets::badge::BadgeVariant;
 
-/// Horizontal padding inside the pill.
-const PAD_H: f32 = 9.0;
-/// Vertical padding inside the pill.
-const PAD_V: f32 = 4.0;
-/// Badge font multiplier — small chip text relative to the base font.
-const BADGE_FONT_SCALE: f32 = 0.73;
 /// Extra fill alpha while hovered/focused.
 const HOVER_FILL_EXTRA: u8 = 22;
 // Per-widget glow, intended: this widget's own measure, still scaled by `glow_size`.
-// See docs/widgets.md → "Each widget's own glow and border".
-/// Glow spread radius (px).
-const GLOW_RADIUS: f32 = 10.0;
-/// Resting glow intensity.
-const GLOW_INTENSITY: f32 = 0.07;
-/// Hover glow intensity.
-const HOVER_GLOW_INTENSITY: f32 = 0.11;
 
 /// A clickable badge/chip. Self-sizes to its text.
 pub struct BadgeButton {
     base: Base,
     label: Signal<String>,
-    seen_label: String,
     variant: BadgeVariant,
     flash: Flash,
 }
@@ -47,16 +35,21 @@ impl BadgeButton {
         let mut base = Base::new();
         base.focusable = true; // keyboard-focusable when enabled (Component::focusable)
         base.one_click_target = true; // and one click target (Base::one_click_target)
-        base.style.visual.font_scale = BADGE_FONT_SCALE;
         let mut button = Self {
             base,
             label: signal(label.into()),
-            seen_label: String::new(),
             variant: BadgeVariant::Accent,
             flash: Flash::new(),
         };
-        button.seen_label = button.label.get_untracked();
+        // The pill is as wide as its text: a new text is measured again (the library follows it).
+        let label = button.label;
+        button.base.relayout_on(label);
         button.remeasure();
+        // Small chip text, relative to the base font — the theme's, read at every layout.
+        crate::builders::set_font_size(
+            &mut button,
+            crate::style::TextToken::theme("widgets.badge_button.font_size"),
+        );
         button
     }
 
@@ -114,13 +107,15 @@ impl Component for BadgeButton {
 
     fn remeasure(&mut self) {
         let label = self.label.get_untracked();
-        self.seen_label = label.clone();
         let chars = label.chars().count() as f32;
         let fs = self.base.font;
-        let s = self.base.size_scale();
-        self.base.style.layout.width =
-            Length::Px(chars * fs * MONO_ADVANCE_RATIO + 2.0 * PAD_H * s);
-        self.base.style.layout.height = Length::Px(fs * MONO_LINE_RATIO + 2.0 * PAD_V * s);
+        self.base.style.layout.width = Length::Px(
+            chars * fs * MONO_ADVANCE_RATIO
+                + 2.0 * self.base.sized(&metrics().badge_button.padding_x),
+        );
+        self.base.style.layout.height = Length::Px(
+            fs * MONO_LINE_RATIO + 2.0 * self.base.sized(&metrics().badge_button.padding_y),
+        );
     }
 
     fn paint(&self, cx: &mut PaintCx) {
@@ -129,7 +124,7 @@ impl Component for BadgeButton {
         }
         let hovered = self.base.hovered() || self.base.focused_by_keyboard();
         let pill = self.base.bounds;
-        let radius = (cx.theme().colors.border_radius * 2.0).min((pill.size.h / 2.0) as f32);
+        let radius = (cx.theme().border_radius() * 2.0).min((pill.size.h / 2.0) as f32);
         let (muted, foreground, danger) = {
             let t = cx.theme();
             (t.colors.muted, t.colors.foreground, t.colors.danger)
@@ -151,8 +146,9 @@ impl Component for BadgeButton {
             };
             let glow = hovered.then_some(Glow {
                 color: cx.accent(),
-                radius: GLOW_RADIUS,
-                intensity: GLOW_INTENSITY,
+                radius: (metrics().badge_button.glow_radius.resolve(self.base.font)
+                    * metrics().badge_button.glow),
+                intensity: metrics().badge_button.glow_intensity,
             });
             (fill, border_c, foreground, glow)
         } else {
@@ -172,28 +168,45 @@ impl Component for BadgeButton {
                 .saturating_add(if hovered { HOVER_FILL_EXTRA } else { 0 });
             let glow = Some(Glow {
                 color: c,
-                radius: GLOW_RADIUS,
+                radius: (metrics().badge_button.glow_radius.resolve(self.base.font)
+                    * metrics().badge_button.glow),
                 intensity: if hovered {
-                    HOVER_GLOW_INTENSITY
+                    metrics().badge_button.hover_glow_intensity
                 } else {
-                    GLOW_INTENSITY
+                    metrics().badge_button.glow_intensity
                 },
             });
             (
                 c.with_alpha(fill_alpha),
                 c,
-                c.lerp(foreground, if hovered { 0.15 } else { 0.25 }),
+                c.lerp(
+                    foreground,
+                    if hovered {
+                        metrics().badge_button.hover_text_mix
+                    } else {
+                        metrics().badge_button.text_mix
+                    },
+                ),
                 glow,
             )
         };
 
-        let white = Color::rgb(255, 255, 255);
-        let border = cx.border(border_c.lerp(white, pulse * 0.15));
-        cx.rect(pill, fill.lerp(white, pulse * 0.08), border, radius, glow);
+        // The pulse brightens toward the theme's foreground — the colour the library's own flash
+        // uses — never a colour of its own.
+        let lift = cx.theme().colors.foreground;
+        let border =
+            cx.border(border_c.lerp(lift, pulse * metrics().badge_button.pulse_border_mix));
+        cx.rect(
+            pill,
+            fill.lerp(lift, pulse * metrics().badge_button.pulse_fill_mix),
+            border,
+            radius,
+            glow,
+        );
         cx.text(
             pill,
             &self.label.get_untracked(),
-            text_c.lerp(white, pulse * 0.10),
+            text_c.lerp(lift, pulse * metrics().badge_button.pulse_text_mix),
             self.base.font,
             TextAlign::Center,
             TextStyle::BOLD,
@@ -213,13 +226,8 @@ impl Component for BadgeButton {
         true
     }
 
-    fn tick(&mut self, dt: f32) -> bool {
-        let next = self.label.get_untracked();
-        if next != self.seen_label {
-            self.seen_label = next;
-            self.remeasure();
-            self.base.mark_needs_paint();
-        }
+    // syntax-ok: kept until this widget follows its values through the library
+    fn advance(&mut self, dt: f32) -> bool {
         self.flash.tick(dt)
     }
 }
@@ -260,12 +268,25 @@ mod tests {
         assert_eq!(hit.get(), 1);
     }
 
+    /// **A new label asks for the layout that widens the pill** — the library follows the label;
+    /// nothing checks it every frame.
     #[test]
-    fn label_signal_remeasures_on_tick() {
+    fn a_new_label_asks_for_the_layout_that_widens_the_pill() {
         let mut b = BadgeButton::new("A");
-        let old = b.base().style.layout.width;
+        let mut engine = crate::LayoutEngine::new();
+        engine.compute(&mut b, crate::Size::new(400.0, 100.0));
+        let _ = crate::needs_layout(&b);
+        let old = b.base().bounds.size.w;
         b.label_signal().set("HELLO".to_string());
-        let _ = b.tick(0.016);
-        assert_ne!(b.base().style.layout.width, old);
+        assert!(
+            crate::needs_layout(&b),
+            "the label changed and nobody asked for a layout"
+        );
+        engine.compute(&mut b, crate::Size::new(400.0, 100.0));
+        assert!(
+            b.base().bounds.size.w > old,
+            "{old} → {}",
+            b.base().bounds.size.w
+        );
     }
 }

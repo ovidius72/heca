@@ -60,15 +60,26 @@ impl ItemGroup {
     }
 
     /// Set the initial expanded state.
+    ///
+    /// HTML `<details open>`.
     #[heca_grid_ui_macros::prop]
-    pub fn expanded(self, open: impl crate::builders::IntoBoolValue) -> Self {
-        open.into_bool_value().show_in(self.expanded);
+    pub fn open(mut self, open: impl crate::builders::IntoBoolValue) -> Self {
+        open.into_bool_value()
+            .layout_in(self.expanded, &mut self.base);
         let expanded = self.expanded;
         crate::builders::LiveValue::live(move || {
             chevron_for(crate::reactive::SignalGet::get(&expanded)).to_string()
         })
         .show_in(self.chevron);
         self
+    }
+
+    /// The old name of [`open`](Self::open), kept so code and descriptions written against it
+    /// still work. `open` is the web name: HTML `<details open>`.
+    #[deprecated(note = "renamed `open`")]
+    #[heca_grid_ui_macros::prop]
+    pub fn expanded(self, open: impl crate::builders::IntoBoolValue) -> Self {
+        self.open(open)
     }
 
     /// Report toggles. Receives `Action::value("group-toggle", Bool(expanded))`.

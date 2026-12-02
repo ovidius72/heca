@@ -76,7 +76,7 @@ pub enum Side {
 ///
 /// Owned (`String`, not `&'static str`) precisely so a runtime-registered action can join the
 /// catalog. The zero-copy `&'static ActionDescriptor` form was the deliberate Phase-A shortcut
-/// (action-interaction plan §8b) that deferred this ripple; this is that ripple.
+/// that deferred this ripple; this is that ripple.
 ///
 /// `policy` is **required, no default**. A built-in gets it from `action_policy`'s exhaustive
 /// `match` — forgetting to classify a new variant there is a *compile error*, and this field is
@@ -115,7 +115,7 @@ pub struct ActionMeta {
     /// close (action-task-E). `check_args` compares a call against this list at both doors.
     pub args: Vec<ArgSpec>,
     pub(crate) show_in_palette: bool,
-    /// Declarative confirmation requirement (action-interaction plan §4). `Some` means the central
+    /// Declarative confirmation requirement. `Some` means the central
     /// gate raises a confirm/response prompt before the action runs; `None` runs it straight.
     ///
     /// The guard lives **on the action**, so every surface that dispatches it — keyboard, a header
@@ -124,7 +124,7 @@ pub struct ActionMeta {
     ///
     /// The confirm's toggle key is [`ConfirmSpec::config_name`], a separate field so a spec **may**
     /// be toggled under a name of its own — one spec can govern several `WmAction` variants
-    /// (`ClosePane` + `ClosePaneById` confirm identically, §5.1). Every built-in nonetheless uses
+    /// (`ClosePane` + `ClosePaneById` confirm identically). Every built-in nonetheless uses
     /// its own action name, so a user toggles `[confirm] <action> = false` and nothing else.
     pub(crate) confirm: Option<ConfirmSpec>,
 }
@@ -250,7 +250,7 @@ impl ActionMeta {
 }
 
 // Manual because `ConfirmSpec` is intentionally not `Debug` — it can hold a native `Callback`
-// closure (§6), which is neither `Debug` nor serializable. Rendering it as a bool keeps `ActionMeta`
+// closure, which is neither `Debug` nor serializable. Rendering it as a bool keeps `ActionMeta`
 // printable without dragging that requirement onto the whole confirm model.
 impl std::fmt::Debug for ActionMeta {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -296,7 +296,7 @@ impl ActionCatalog {
     /// `interaction.rs` remains the only authority on built-in policy and the two cannot drift.
     ///
     /// Destructive confirm specs are attached to their **owner action's** meta — including pane,
-    /// container and session actions — each toggled under that same name (§5.1; the spec's
+    /// container and session actions — each toggled under that same name(the spec's
     /// `config_name` may differ from the action name, but no built-in needs it to).
     pub fn with_builtins() -> Self {
         let mut catalog = Self {
@@ -454,7 +454,7 @@ impl ActionCatalog {
 /// rendered as their stable string names so the wire form is stable and language-neutral (an
 /// [`Intent`](crate::chrome::Intent)-style contract). A native `Callback` outcome is **not**
 /// serializable, so `confirm` reports only *that* a prompt exists and its toggle key, never the
-/// outcome closures (§6).
+/// outcome closures.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct ActionInfo {
     pub name: String,

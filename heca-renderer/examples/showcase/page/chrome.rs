@@ -49,7 +49,7 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
             Visibility::new().visible(text.is_some()).child(
                 Flex::row()
                     .align("center")
-                    .gap(Spacing::Xs)
+                    .gap(Spacing::S1)
                     .child(Icon::new(glyph).color(tone))
                     .child(Label::new(text.unwrap_or_default()).color(tone)),
             )
@@ -59,7 +59,7 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
         let git_line = Visibility::new().visible(git_branch.is_some()).child(
             Flex::row()
                 .align("center")
-                .gap(Spacing::Sm)
+                .gap(Spacing::S1_5)
                 .size(WidgetSize::Small)
                 .child(Icon::new(Glyph::GitBranch).color(theme.colors.warning))
                 .child(Label::new(git_branch.unwrap_or_default()))
@@ -81,7 +81,7 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
         let pane_states = pane_states.clone();
         // DnD framework (universal `DragExt`): each card is a drag source, and what
         // it drags is the name it declares about itself. The framework runs the gesture and
-        // draws what follows the pointer — see docs/widgets.md §Drag and drop.
+        // draws what follows the pointer.
         row.key(format!("pane:{i}")).draggable().on_click(move |_| {
             pane_sel.set(i);
             for (j, s) in pane_states.borrow().iter().enumerate() {
@@ -99,7 +99,7 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
         // frame (alpha = `theme.colors.active_wash_alpha`) — the cue the app uses
         // to mark the active workspace. Signal-backed, so a host flips it in
         // place via `.active_state()` without rebuilding.
-        .active(true)
+        .current(true)
         .header_actions(Badge::accent("3"))
         .child(
             ItemGroup::new("src")
@@ -125,7 +125,7 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
         .child(
             // Collapsed group — verifies the paint fix: its rows must not
             // bleed to the top-left while hidden.
-            ItemGroup::new("tests").expanded(false).child(file(
+            ItemGroup::new("tests").open(false).child(file(
                 "phase_a.rs",
                 Icon::new(Glyph::FileCode)
                     .color(theme.colors.muted)
@@ -173,7 +173,7 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
         // Indenting the members is this caller's decision, written in its own content.
         .child(
             Flex::column()
-                .padding_left(Spacing::Lg)
+                .padding_left(Spacing::S4)
                 .child([Item::new("alice"), Item::new("bob")]),
         );
     // A title row written by the caller; `.collapsible(false)` keeps it open with no chevron.
@@ -182,7 +182,7 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
         .header(
             Flex::row()
                 .align("center")
-                .gap(Spacing::Xs)
+                .gap(Spacing::S1)
                 .child(Icon::new(Glyph::Lock))
                 .child(Label::new("PINNED").font_weight(FontWeight::Bold)),
         )
@@ -195,8 +195,8 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
         .with_mode_signal(sidebar_mode)
         .expanded_size(340.0)
         .rail_size(64.0)
-        .gap(14.0)
-        .padding(14.0)
+        .gap(Spacing::S3)
+        .padding(Spacing::S3)
         .background(theme.colors.surface)
         .dock(explorer)
         .dock(source_control)
@@ -248,11 +248,11 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
     // this is how the app drags whole *columns*. A column drag is taken only by
     // targets that `accepts(["column"])`, so nested pane rows fall through to the group.
     let marker_demo = Flex::column()
-        .gap(8.0)
+        .gap(Spacing::S2)
         .child(
             Label::new("MARKER GROUP")
                 .color(theme.colors.muted)
-                .font_scale(0.8),
+                .font_size(heca_grid_ui::style::TextSize::Xs),
         )
         .child(
             // Wide rows wrapped in KeyHint with `CenterRight`: the pick keycap
@@ -260,13 +260,13 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
             // stays readable, and the transparent wrapper lets each row fill the
             // column width. Driven by the same `p` pick as the rail.
             MarkerGroup::new()
-                .active(true)
-                .gap(4.0)
+                .current(true)
+                .gap(Spacing::S1)
                 .key("col:900")
                 .draggable()
                 .drop_target()
                 .child(
-                    KeyHint::new(Row::new().padding(6.0).child(Label::new("pane A")))
+                    KeyHint::new(Row::new().padding(Spacing::S2).child(Label::new("pane A")))
                         .hint(rail_hints[0])
                         .placement(HintPlacement::CenterRight),
                 )
@@ -275,7 +275,7 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
                     // hollow outline, distinct from `.active(true)`'s filled pill.
                     KeyHint::new(
                         Row::new()
-                            .padding(6.0)
+                            .padding(Spacing::S2)
                             .nav_selected(true)
                             .child(Label::new("pane B")),
                     )
@@ -289,7 +289,7 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
                 // bar without the active glow, so it reads distinctly from the
                 // active column's glowing bar.
                 .nav_selected(true)
-                .gap(4.0)
+                .gap(Spacing::S1)
                 .key("col:901")
                 .draggable()
                 .drop_target()
@@ -297,7 +297,7 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
                     // `.color(theme.colors.warning)` tints the keycap differently — the
                     // app uses this so a "move → workspace" pick reads distinctly
                     // from a pane pick.
-                    KeyHint::new(Row::new().padding(6.0).child(Label::new("pane C")))
+                    KeyHint::new(Row::new().padding(Spacing::S2).child(Label::new("pane C")))
                         .hint(rail_hints[2])
                         .color(theme.colors.warning)
                         .placement(HintPlacement::CenterRight),
@@ -308,25 +308,37 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
         .child(
             Label::new("DROP INDICATORS")
                 .color(theme.colors.muted)
-                .font_scale(0.8),
+                .font_size(heca_grid_ui::style::TextSize::Xs),
         )
         .child(
             Flex::row()
-                .gap(12.0)
+                .gap(Spacing::S3)
                 .child(
                     Flex::column()
-                        .gap(4.0)
-                        .child(IndicatorSwatch::new(false).width(120.0).height(34.0))
-                        .child(Label::new("move").color(theme.colors.muted).font_scale(0.8)),
+                        .gap(Spacing::S1)
+                        .child(
+                            IndicatorSwatch::new(false)
+                                .padding_x(Spacing::S6)
+                                .padding_y(Spacing::S3),
+                        )
+                        .child(
+                            Label::new("move")
+                                .color(theme.colors.muted)
+                                .font_size(heca_grid_ui::style::TextSize::Xs),
+                        ),
                 )
                 .child(
                     Flex::column()
-                        .gap(4.0)
-                        .child(IndicatorSwatch::new(true).width(120.0).height(34.0))
+                        .gap(Spacing::S1)
+                        .child(
+                            IndicatorSwatch::new(true)
+                                .padding_x(Spacing::S6)
+                                .padding_y(Spacing::S3),
+                        )
                         .child(
                             Label::new("swap (Shift)")
                                 .color(theme.colors.muted)
-                                .font_scale(0.8),
+                                .font_size(heca_grid_ui::style::TextSize::Xs),
                         ),
                 ),
         );
@@ -337,15 +349,15 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
     // through, adding only the theme's focus outline while its signal is on. heca uses it for
     // the focused dock (`focus_dock`).
     let focus_ring_demo = Flex::column()
-        .gap(8.0)
+        .gap(Spacing::S2)
         .child(
             Label::new("FOCUS RING — a focused AREA, not a control")
                 .color(theme.colors.muted)
-                .font_scale(0.82),
+                .font_size(heca_grid_ui::style::TextSize::Xs),
         )
         .child(
             Flex::row()
-                .gap(24.0)
+                .gap(Spacing::S6)
                 .align("center")
                 .child({
                     // The ring follows the keyboard: dock A holds it, so dock A is outlined.
@@ -361,16 +373,16 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
     // Geist Mono glyph — no icon/Nerd font needed). The config/parse token
     // stays "prefix+…"; only the rendered shortcut uses λ.
     let prefix_demo = Flex::column()
-        .gap(8.0)
+        .gap(Spacing::S2)
         .child(
             Label::new(format!("PREFIX AS SYMBOL — {PREFIX_SYMBOL}"))
                 .color(theme.colors.muted)
-                .font_scale(0.82),
+                .font_size(heca_grid_ui::style::TextSize::Xs),
         )
         .child(
             Flex::row()
                 .align("center")
-                .gap(18.0)
+                .gap(Spacing::S4)
                 .child(Tag::new(display_shortcut("prefix+f")))
                 .child(Tag::new(display_shortcut("prefix+q")))
                 .child(Tag::new(display_shortcut("prefix+Shift+c"))),
@@ -378,7 +390,7 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
         .child(
             Label::new("(config token stays \"prefix+…\")")
                 .color(theme.colors.muted)
-                .font_scale(0.74),
+                .font_size(heca_grid_ui::style::TextSize::Xs),
         );
     // **Drag anywhere** — not a sidebar: a row of tabs and a column of items in one panel. Each
     // says what it is and what it takes, by the name it declares; the framework runs the gesture
@@ -393,7 +405,7 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
             }
         }
     };
-    let tabs = Flex::row().gap(Spacing::Xs).child(
+    let tabs = Flex::row().gap(Spacing::S1).child(
         ["one", "two", "three"]
             .into_iter()
             .map(|name| {
@@ -406,7 +418,7 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
             })
             .collect::<Vec<_>>(),
     );
-    let items = Flex::column().gap(Spacing::Xs).child(
+    let items = Flex::column().gap(Spacing::S1).child(
         ["alpha", "beta", "gamma"]
             .into_iter()
             .map(|name| {
@@ -430,8 +442,7 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
                 .size(WidgetSize::Caption),
         );
     let panes_col = Flex::column()
-        .width(380.0)
-        .gap(16.0)
+        .gap(Spacing::S4)
         .child(panes)
         .child(drag_anywhere_demo)
         .child(marker_demo)
@@ -449,11 +460,11 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
         (Glyph::Gear, theme.colors.foreground),
         (Glyph::Warning, theme.colors.danger),
     ];
-    let mut workspaces_rail = Flex::column().gap(8.0).align("center");
+    let mut workspaces_rail = Flex::column().gap(Spacing::S2).align("center");
     for (i, (glyph, color)) in rail_icons.iter().enumerate() {
         let cell = RailCell::new(Icon::new(*glyph).color(*color).size(22.0))
             .cell_size(44.0)
-            .active(i == 0);
+            .current(i == 0);
         rail_states.borrow_mut().push(cell.state());
         let states = rail_states.clone();
         let cell = cell.on_click(move |_| {
@@ -468,13 +479,17 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
         );
     }
     let rail_col = Flex::column()
-        .gap(8.0)
+        .gap(Spacing::S2)
         .align("center")
-        .child(Label::new("WS").color(theme.colors.muted).font_scale(0.8))
+        .child(
+            Label::new("WS")
+                .color(theme.colors.muted)
+                .font_size(heca_grid_ui::style::TextSize::Xs),
+        )
         .child(workspaces_rail);
 
     Flex::row()
-        .gap(28.0)
+        .gap(Spacing::S6)
         .align("start")
         .child(rail_col)
         .child(sidebar)

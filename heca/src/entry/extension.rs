@@ -203,7 +203,7 @@ impl Extension {
     ///     }).collect())
     ///     .render_item(|item, row| row.trailing(Badge::new("up")));
     ///
-    /// let pro = heca::extension("heca-pro");
+    /// let pro = heca::extension("chat");
     /// pro.palette_list("session").render_item(|item, row| match item.session() {
     ///     Some(s) if is_pro(s) => row.trailing(Badge::accent("pro")),
     ///     _ => row,

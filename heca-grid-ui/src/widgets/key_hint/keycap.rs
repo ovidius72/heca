@@ -5,21 +5,11 @@
 
 use crate::color::Color;
 use crate::component::PaintCx;
+use crate::layout::metrics;
 use crate::scene::{Glow, TextAlign, TextStyle};
+use crate::style::SpaceExt as _;
 use crate::widgets::NfGlyph;
 use heca_core::layout::{Rectangle, Size};
-
-/// Horizontal / vertical padding inside the keycap, in fractions of the hint font.
-const PAD_X_FRAC: f32 = 0.42;
-const PAD_Y_FRAC: f32 = 0.22;
-/// Per-glyph advance estimate (fraction of font) for sizing the keycap to its text.
-const GLYPH_ADVANCE_FRAC: f32 = 0.62;
-/// Keycap glow intensity (scaled by the theme `glow_size`) — soft, not blazing.
-const KEYCAP_GLOW: f32 = 0.45;
-/// How far a keycap's chip must sit from the theme `background` in luminance for a
-/// background-coloured letter to still read on it. Below this the letter takes the contrasting tone
-/// instead — see [`keycap_glyph_color`].
-const KEYCAP_MIN_GLYPH_CONTRAST: f32 = 0.15;
 
 /// Size of the keycap chip for `text` at `font` (logical px) — the exact sizing
 /// [`KeyHint`](super::KeyHint) uses. Exposed so hosts can stamp a standalone keycap over targets
@@ -37,10 +27,10 @@ pub fn keycap_size_nf(font: f32) -> Size {
 /// The chip size for `cells` character cells of content — the one formula both callers share.
 fn keycap_size_cells(font: f32, cells: usize) -> Size {
     let font64 = font as f64;
-    let pad_x = (font * PAD_X_FRAC) as f64;
-    let pad_y = (font * PAD_Y_FRAC) as f64;
-    let w =
-        (cells as f64 * (font * GLYPH_ADVANCE_FRAC) as f64 + 2.0 * pad_x).max(font64 + 2.0 * pad_y);
+    let pad_x = (font * metrics().key_hint.padding_x_frac) as f64;
+    let pad_y = (font * metrics().key_hint.padding_y_frac) as f64;
+    let w = (cells as f64 * (font * metrics().key_hint.glyph_advance_frac) as f64 + 2.0 * pad_x)
+        .max(font64 + 2.0 * pad_y);
     let h = font64 + 2.0 * pad_y;
     Size::new(w, h)
 }
@@ -194,8 +184,8 @@ impl KeyCap {
 /// carry a legibility rule that only holds for one of its values.
 fn keycap_glyph_color(theme: &heca_theme::Theme, tint: Color, alpha: u8) -> Color {
     let chip = theme.background.lerp(tint, alpha as f32 / 255.0);
-    let reads_on_background =
-        (chip.luminance() - theme.background.luminance()).abs() >= KEYCAP_MIN_GLYPH_CONTRAST;
+    let reads_on_background = (chip.luminance() - theme.background.luminance()).abs()
+        >= metrics().key_hint.keycap_min_glyph_contrast;
     if reads_on_background {
         theme.background
     } else {
@@ -217,7 +207,7 @@ fn paint_keycap_content(
             cx.accent(),
             t.colors.glow,
             t.colors.background,
-            t.colors.control_radius(),
+            t.control_radius(),
             t.colors.interaction.keycap,
         )
     };
@@ -237,8 +227,13 @@ fn paint_keycap_content(
                 radius,
                 Some(Glow {
                     color: keycap_glow,
-                    radius: 6.0,
-                    intensity: KEYCAP_GLOW,
+                    // At the window's base font: a keycap's halo is chrome, not its letter's.
+                    radius: metrics()
+                        .key_hint
+                        .keycap_glow_radius
+                        .resolve(cx.theme().font_size)
+                        * metrics().key_hint.keycap_glow_share,
+                    intensity: metrics().key_hint.keycap_glow,
                 }),
             );
             // Tint on top of the opaque base, then the glyph in whichever of the theme's

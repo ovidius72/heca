@@ -43,17 +43,12 @@ use crate::component::{
     Base, Component, Event, Handled, PaintCx, WidgetIntent, paint_child, shift_subtree,
 };
 use crate::effects::Eased;
+use crate::layout::metrics;
 use crate::reactive::{Signal, SignalGet, SignalUpdate, signal};
+use crate::style::SpaceExt as _;
 use crate::style::{Direction, Length, Spacing};
 use heca_core::layout::{Point, Rectangle, Size};
 
-/// Visible scrollbar thumb width (logical px).
-///
-/// The *visible* thickness only. The space the region reserves beside its content is the **grab
-/// lane** ([`THUMB_HIT_W`]), which is wider so a slim bar stays easy to hit — so this is the number
-/// to turn to make the bar look thinner, and `THUMB_HIT_W` the one to turn if it is claiming too
-/// much room. The clearance between bar and content is whatever is left over (11px today).
-const SCROLLBAR_W: f64 = 5.0;
 /// Gap between the scrollbar and the region's own **outer edge**.
 ///
 /// Zero: the bar sits hard against the edge, and the whole gutter it reserves becomes clearance on
@@ -61,19 +56,11 @@ const SCROLLBAR_W: f64 = 5.0;
 /// over the content while leaving a sliver of unused space outside it — the wrong way round, since
 /// the only thing the bar needs distance from is what it might obscure.
 const SCROLLBAR_EDGE_INSET: f64 = 0.0;
-/// Grab lane width (logical px): the visible thumb is `SCROLLBAR_W`, but the
-/// click/hover target is this wide (centered on the right edge) so a thin thumb
-/// is still easy to grab — mirrors [`MarkerGroup`](crate::widgets::MarkerGroup)'s
-/// `GRIP_W` invisible grab padding around its thin bar. Without it the 8px thumb
-/// misses clicks too often.
-const THUMB_HIT_W: f64 = 16.0;
-/// Minimum thumb height so a very long list still has a grabbable thumb.
-const MIN_THUMB: f64 = 24.0;
 /// Space reserved along an edge for a visible scrollbar: **the whole grab lane**. Content is laid
 /// out and clipped short of it, and the *perpendicular* track stops before it, so a bar never
 /// overlaps content or the other bar in the corner.
 ///
-/// It is [`THUMB_HIT_W`], not the visible thickness, because **a widget's hit area must stay inside
+/// It is `widgets.scroll_region.thumb_hit_width`, not the visible thickness, because **a widget's hit area must stay inside
 /// the box it reserved**. Reserving only the visible bar plus a 2px pad (7px) while grabbing across
 /// 16px left 9px where one pixel belonged to two widgets: the lane, and the row it was painted over.
 /// A host cannot arbitrate that — asking "who owns this pixel?" would couple every press path to
@@ -82,38 +69,20 @@ const MIN_THUMB: f64 = 24.0;
 ///
 /// The cost is that content is 9px narrower beside a *visible* bar. Nothing is reserved when the
 /// region does not overflow, so a list that fits keeps its full width.
-const SCROLLBAR_GUTTER: f64 = THUMB_HIT_W;
-/// Wheel step as a fraction of the viewport height per "line" of delta. The
-/// winit wheel delta is already in lines, so one notch (delta ≈ 1) scrolls ~10%
-/// of the viewport — gentle in a small sidebar, scales up for a tall one. (The
-/// previous build multiplied by a fixed line count × font, which made each notch
-/// jump ~75% of a small viewport and overshoot.)
-const WHEEL_STEP_FRAC: f64 = 0.1;
-/// How far one **keyboard page** moves, as a fraction of the viewport.
-///
-/// Not a whole viewport: a sliver of overlap means the line you were reading is still on screen
-/// after the jump, which is what every pager does and what makes paging through a list readable.
-const PAGE_STEP_FRAC: f64 = 0.9;
+fn scrollbar_gutter(font: f32) -> f64 {
+    f64::from(metrics().scroll_region.thumb_hit_width.resolve(font))
+}
 // Per-widget glow, intended: this widget's own measure, still scaled by `glow_size`.
-// See docs/widgets.md → "Each widget's own glow and border".
-/// Rest-glow spread radius (px) for a STYLED region (a scrollable panel) — its
-/// share of the theme rest halo; a frameless region has no surface and no glow.
-const SURFACE_GLOW_RADIUS: f32 = 12.0;
 /// How far the content clip is widened on an axis this region does **not** scroll,
 /// so a child's rest-glow halo (drawn outside the child's own bounds) isn't
 /// scissored flat against the edge and read as a cut-off row. Sized to the surface
 /// glow spread above.
-const GLOW_BLEED: f64 = SURFACE_GLOW_RADIUS as f64;
-/// Delay (seconds) before a held track-press starts repeating its paging.
-const TRACK_REPEAT_DELAY: f32 = 0.35;
-/// Interval (seconds) between repeated pages while the track press stays held.
-const TRACK_REPEAT_INTERVAL: f32 = 0.1;
-/// How long the wheel must be quiet before the gesture counts as finished (seconds).
-///
-/// A wheel reports movement and never reports stopping, so "it ended" can only be inferred from a
-/// pause. Browsers settle `scrollend` the same way and land on roughly this long — long enough that a
-/// slow scroll is one gesture, short enough to feel immediate.
-const WHEEL_IDLE_END: f32 = 0.12;
+fn glow_bleed(font: f32) -> f64 {
+    f64::from(
+        metrics().scroll_region.surface_glow_radius.resolve(font)
+            * metrics().scroll_region.surface_glow,
+    )
+}
 
 /// A held press in a scrollbar **track** (off the thumb): the standard
 /// press-and-hold affordance — page once immediately, then keep paging toward
@@ -324,7 +293,7 @@ pub struct ScrollRegion {
     last_reveal_rect: Option<Rectangle>,
     /// Seconds left before an idle wheel gesture is declared over, or `None` when nothing is
     /// waiting. A wheel has no release, so its end is a **silence**, not an event — see
-    /// [`WHEEL_IDLE_END`].
+    /// `widgets.scroll_region.wheel_idle_end`.
     wheel_idle: Option<f32>,
     /// Show this many content children before scrolling ([`visible_children`](Self::visible_children)).
     visible_children: Option<crate::builders::LiveValue<usize>>,

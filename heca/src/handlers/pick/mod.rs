@@ -185,7 +185,7 @@ pub(crate) fn begin_hint_pick(
 ) -> crate::actions::ActionResult {
     // Which targets are reachable is decided by the layered surface compositor — one rule
     // (active context + geometric occlusion, no hardcoded z) over the whole surface stack.
-    // See `chrome::active_hint_targets` and `docs/surface-compositor.md`.
+    // See `chrome::active_hint_targets`.
     let targets: Vec<crate::chrome::HintTarget> = crate::chrome::active_hint_targets(state, scope)
         .into_iter()
         .map(|(target, _)| target)

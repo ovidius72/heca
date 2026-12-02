@@ -22,7 +22,7 @@ use heca_view::{PropValue, ViewNode};
 /// **A property name a description may still be written with.**
 ///
 /// The described vocabulary IS the layout field list — there is no table of allowed names, which
-/// is what lets a new layout setting reach plugins with nothing to update (`plugins.md` §8). The
+/// is what lets a new layout setting reach plugins with nothing to update. The
 /// cost of that is a *renamed* field: the old spelling stops naming anything and is dropped in
 /// silence. Spacing was written as two settings — a px `gap` beside a `gap_spacing` step — and is
 /// now one that takes either, so the retired names are mapped onto the surviving one here rather

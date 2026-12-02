@@ -118,8 +118,7 @@ pub(crate) fn open_view_layer(
 }
 
 /// Build the realized `Dialog` tree for a modal. Each action becomes a real `Button` wired the
-/// SAME centralized way as every chrome button (AGENTS.md "Chrome buttons → action, tooltip,
-/// KeyHint — do NOT hand-roll"): its click and its `prefix+/` pick both carry `SubmitOverlay`, and
+/// SAME centralized way as every chrome button (action, tooltip and pick, never hand-rolled): its click and its `prefix+/` pick both carry `SubmitOverlay`, and
 /// the button is wrapped in [`action_tooltip`](crate::chrome::action_tooltip) so its tip + shortcut come
 /// from the action, never a hand-picked string. The `Dialog` itself owns focus/nav/activation.
 pub(super) fn build_modal_root(
@@ -159,8 +158,9 @@ pub(super) fn build_modal_root(
                     .arg("action", crate::chrome::PropValue::Text(action.id.clone())),
             );
         // Tooltip + live shortcut from the action id — the one centralized path. The pick
-        // declaration goes on the button itself, which is what `on_hint` is for (AGENTS §
-        // 5a): a `KeyHint` wrapper used to carry it, costing the button a second pick target.
+        // declaration goes on the button itself, which is what `on_hint` is for
+        //: a `KeyHint` wrapper used to carry it, costing the
+        // button a second pick target.
         dialog = dialog.action(crate::chrome::action_tooltip(
             button,
             &action.id,

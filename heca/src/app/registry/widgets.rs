@@ -84,8 +84,7 @@ fn widget_bindings(
 /// Build the **widget keymap** (`widget-keys-config`): the `[keys.widgets]` bindings resolved
 /// into a `heca_grid_ui::Keymap` (`key chord → WidgetIntent`), the single host-owned map every
 /// interactive widget/overlay consults. These names are **not** `WmAction`s, so `build_keymap`
-/// skips them — they live only here and never hijack normal-mode input. See `docs/widgets.md` +
-/// `docs/keybindings.md`.
+/// skips them — they live only here and never hijack normal-mode input.
 pub fn build_widget_keymap(config: &heca_config::theme::Config) -> heca_grid_ui::Keymap {
     let mut km = heca_grid_ui::Keymap::new();
     for (_, intent, key) in widget_bindings(config) {

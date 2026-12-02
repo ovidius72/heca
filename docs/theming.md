@@ -107,7 +107,7 @@ The panes have their own border colours, so a theme can change them without touc
 | --- | --- | --- |
 | `pane_border` | the frame of a pane without the keyboard | `muted` |
 | `pane_active_border` | the frame of the pane with the keyboard | `accent` |
-| `float_pane_border` | the frame of every floating pane | a default. Its earlier name `float_accent` is still read |
+| `float_pane_border` | the frame of every floating pane | a default |
 | `float_background` | a floating pane's background | a default |
 | `float_focus` | the focused floating pane's mark | a default |
 
@@ -139,9 +139,15 @@ without naming them.
 
 | key | meaning | unset |
 | --- | --- | --- |
-| `border_radius` | corner radius, logical px | required |
-| `border_width` | border width, logical px | required |
-| `pane_padding` | space between a pane's frame and its content | a default |
+| `border_radius` | corner radius: a `[radius]` step (`sm`, `md`…) or px | required |
+| `border_width` | edge width: a `[border_widths]` step (`thin`, `medium`…) or px | required |
+| `pane_padding` | space between a pane's frame and its content: a `[spacing]` step or px | `xs` |
+| `focus_border_width` / `focus_border_share` | the focus ring: a line step, times the share | `thin` × 1.5 |
+| `hint_font_size` | the picker's letters: a `[text]` step or px | `xs` |
+
+Every scale (`[spacing]`, `[size]`, `[radius]`, `[border_widths]`, `[text]`) and every widget's
+measures (`[widgets.<widget>]`) are listed, with their defaults, in the
+[Design system](design-system.md).
 
 ### Effects
 
@@ -198,7 +204,7 @@ Each group is a table. Set only the keys you want; the rest keep their defaults 
 | `[input]` | text fields: `width`, `padding`, `caret_width`, `blink_period`, `glow_radius`, `max_lines` |
 | `[dialog]` | `max_width_em`, the readable width of a dialog |
 | `[flash]` | the flash that marks a change: `enabled`, `duration_s`, `pause_s`, `pulses`, `frames_per_second`, `border_width_em`, `border_alpha`, `fill_alpha`, `glow_radius_em`, `glow_strength` |
-| `sidebar_label_font_size` / `sidebar_button_font_size` | sizes of the sidebar's labels and buttons |
+| `sidebar_label_font_size` / `sidebar_button_font_size` | sizes of the sidebar's labels and buttons, as `[text]` steps |
 
 ## What a theme does not hold
 

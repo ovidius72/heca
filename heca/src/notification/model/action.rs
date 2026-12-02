@@ -21,8 +21,8 @@ use serde::{Deserialize, Serialize};
 /// `variant` mirrors [`ToastAction`](heca_grid_ui::widgets::ToastAction)'s exact spelling — one
 /// convention across the app and widget layers, not two. Crosses the wire as its **name**
 /// (`button_variant_as_name`), never the widget enum itself: a variant is semantic intent, like
-/// severity already is, and the host resolves the name — the same rule `docs/widgets.md` states
-/// for every description. An unknown name on deserialize degrades to the default rather than
+/// severity already is, and the host resolves the name — the same rule as for every
+/// description. An unknown name on deserialize degrades to the default rather than
 /// failing, matching how the rest of this model treats untrusted input.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct NotificationAction {
@@ -66,7 +66,7 @@ impl PartialEq for RunAction {
 /// snake_case name (`"primary"`, `"ghost"`, …), never the widget enum — a widget type has no
 /// business in serialized app data. Uses the enum's own [`PropName`](heca_grid_ui::PropName)
 /// vocabulary (`from_prop_name`) for decoding, so the accepted spellings are the same ones
-/// `docs/widgets.md`'s description model already uses; there is no second name for the same
+/// the description model already uses; there is no second name for the same
 /// variant. An unknown name degrades to the default, matching every other untrusted-input path
 /// in this model.
 mod button_variant_as_name {

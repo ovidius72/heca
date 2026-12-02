@@ -44,11 +44,11 @@ impl ColumnGroup<'_> {
         // store's signal through the group's own builder, so nothing is written into it.
         let pane_ids = column.panes.iter().map(|p| p.pane_id).collect::<Vec<_>>();
         let mut col = MarkerGroup::new()
-            .active({
+            .current({
                 let store = seams.ws_state.clone();
                 move || store.active_pane().is_some_and(|a| pane_ids.contains(&a))
             })
-            .gap(Spacing::Xs)
+            .gap(Spacing::S1)
             .key(column_key(column.col_id))
             .context_menu({
                 let menu = crate::chrome::surfaces::context_menu::menu_from_items(

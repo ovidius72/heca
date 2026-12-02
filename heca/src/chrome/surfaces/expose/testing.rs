@@ -1,7 +1,7 @@
 //! Shared fixtures for the exposé's component tests.
 //!
 //! Every component here takes plain data and no `AppState`, which is what makes a headless test
-//! possible at all (§ 0b) — these are the few values each of them needs, written once so a test
+//! possible at all — these are the few values each of them needs, written once so a test
 //! reads as the thing it is asserting rather than as its setup.
 
 use heca_core::layout::testing::Windowed;

@@ -1,4 +1,6 @@
 use super::*;
+use crate::FrameWalk as _;
+use crate::style::SpaceExt as _;
 
 #[test]
 fn sibling_surfaces_do_not_displace_a_centered_overlay() {
@@ -16,13 +18,15 @@ fn sibling_surfaces_do_not_displace_a_centered_overlay() {
             );
         crate::LayoutEngine::new().compute(&mut root, viewport);
         let panel = root.base().children[2].base().children[0].base().bounds;
-        assert_eq!(
-            Point::new(
-                panel.loc.x + panel.size.w / 2.0,
-                panel.loc.y + panel.size.h / 2.0
-            ),
-            Point::new(viewport.w / 2.0, viewport.h / 2.0),
-            "a sibling must not move a viewport-centered surface"
+        // Within half a pixel: content of an odd width centred in whole pixels sits half a pixel
+        // to one side.
+        let (cx, cy) = (
+            panel.loc.x + panel.size.w / 2.0,
+            panel.loc.y + panel.size.h / 2.0,
+        );
+        assert!(
+            (cx - viewport.w / 2.0).abs() <= 0.5 && (cy - viewport.h / 2.0).abs() <= 0.5,
+            "a sibling must not move a viewport-centered surface: ({cx}, {cy}) in {viewport:?}"
         );
     }
 }
@@ -330,9 +334,18 @@ fn an_anchored_overlay_follows_a_moving_anchor_and_ignores_its_holders_box() {
         crate::LayoutEngine::new().compute(root, Size::new(600.0, 400.0));
     };
     let panel = |root: &Flex| {
-        let holder = &root.base().children[0];
-        let overlay = &holder.base().children[0];
-        overlay.base().children[0].base().bounds
+        crate::area(root, super::super::PANEL_AREA)
+            .expect("the overlay's panel")
+            .base()
+            .bounds
+    };
+    // The theme's gap, at the overlay's font.
+    let gap = |root: &Flex| {
+        let font = crate::area(root, super::super::PANEL_AREA)
+            .expect("the overlay's panel")
+            .base()
+            .font;
+        f64::from(crate::layout::metrics().overlay.anchor_gap.resolve(font))
     };
     lay(&mut root);
     let first = panel(&root);
@@ -341,11 +354,7 @@ fn an_anchored_overlay_follows_a_moving_anchor_and_ignores_its_holders_box() {
         Size::new(200.0, 120.0),
         "whole, not the 60×20 holder"
     );
-    assert_eq!(
-        first.loc.y,
-        100.0 + 20.0 + DEFAULT_ANCHOR_GAP,
-        "under the anchor"
-    );
+    assert_eq!(first.loc.y, 100.0 + 20.0 + gap(&root), "under the anchor");
     caret.set(Rectangle::new(
         Point::new(90.0, 150.0),
         Size::new(8.0, 20.0),
@@ -354,7 +363,7 @@ fn an_anchored_overlay_follows_a_moving_anchor_and_ignores_its_holders_box() {
     let moved = panel(&root);
     assert_eq!(
         moved.loc,
-        Point::new(90.0, 150.0 + 20.0 + DEFAULT_ANCHOR_GAP),
+        Point::new(90.0, 150.0 + 20.0 + gap(&root)),
         "it followed"
     );
 }

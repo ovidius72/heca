@@ -20,6 +20,10 @@ pub(super) struct View {
     pub caret_width: f32,
     pub offset_x: Signal<f32>,
     pub offset_y: Signal<f32>,
+    /// How tall the scrolling part may grow — its lines at the field's font, while the field's own
+    /// height is automatic; `Auto` (no limit) when the field was given a height. The scrolling part
+    /// follows it ([`text_region`](super::builders)).
+    pub region_max_height: crate::style::Length,
 }
 impl View {
     pub fn new(text: Signal<String>, placeholder: Signal<String>) -> Self {
@@ -37,6 +41,7 @@ impl View {
             offset_y: signal(0.0),
             font: crate::Theme::default().font_size,
             caret_width: heca_theme::InputStyle::default().caret_width,
+            region_max_height: crate::style::Length::Auto,
         }
     }
     pub fn rows(&self) -> Vec<Range<usize>> {

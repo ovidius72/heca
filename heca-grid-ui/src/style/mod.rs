@@ -67,5 +67,5 @@ pub struct KeywordParseError;
 
 // `Spacing` is deliberately NOT here: its five words are already read by [`Space::from_str`], and
 // a second parser for the same vocabulary is the defect this whole change removes. Write
-// `.gap("sm")`, which goes through that one.
+// `.gap("2")`, which goes through that one.
 keyword_from_str!(Direction, Justify, Align);

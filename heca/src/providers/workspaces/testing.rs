@@ -1,4 +1,4 @@
-//! Shared fixtures for this dock's component tests (AGENTS.md § 0b-bis step 7).
+//! Shared fixtures for this dock's component tests.
 //!
 //! They exist so each test reads as its **assertion** rather than its setup. The important one is
 //! [`seams`]: it hands back the app edges a component binds and nothing else, which is what makes

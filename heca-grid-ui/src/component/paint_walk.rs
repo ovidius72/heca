@@ -145,7 +145,7 @@ fn paint_drag_feedback(c: &dyn Component, cx: &mut PaintCx) {
             b.bounds,
             bg.with_alpha(160),
             None,
-            cx.theme().colors.border_radius,
+            cx.theme().border_radius(),
             None,
         );
         if !b.drag_chip {

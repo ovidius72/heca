@@ -60,6 +60,7 @@ pub(crate) struct Grid {
 
 impl Grid {
     /// The most columns or rows a grid can have.
+    // syntax-ok: a count the terminal accepts, not a measure anything is drawn with
     const MAX_UNITS: f32 = 16_384.0;
 
     /// **The grid that fills `room` with cells about `nominal` big** — as many as fit, rounded up so

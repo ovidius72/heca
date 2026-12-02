@@ -128,7 +128,7 @@ fn a_target_without_an_identity_still_gets_a_letter() {
     assert_eq!(got, vec![Some('s'), Some('a')]);
 }
 
-/// Past the alphabet a target gets **no letter**, never a longer one (§2a: one keystroke,
+/// Past the alphabet a target gets **no letter**, never a longer one(one keystroke,
 /// always; 52 is the cap).
 #[test]
 fn past_the_alphabet_a_target_gets_no_letter() {

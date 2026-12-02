@@ -1,4 +1,5 @@
 use super::*;
+use crate::FrameWalk as _;
 use crate::{DrawCommand, LayoutEngine, Parent, Scene, Size, Theme, paint_child};
 
 fn scene(widget: &dyn Component, theme: &Theme) -> Vec<DrawCommand> {
@@ -14,8 +15,8 @@ fn the_default_caption_matches_the_approved_label_and_rule_composition() {
         .width("100%")
         .size(WidgetSize::Small)
         .align("center")
-        .gap(Spacing::Xs)
-        .padding_x(Spacing::Xs)
+        .gap(Spacing::S0_5)
+        .padding_x(Spacing::S0_5)
         .child(Label::new("Build").muted(true))
         .child(Separator::horizontal().align_self("center").grow(1.0));
     let mut layout = LayoutEngine::new();
@@ -29,8 +30,8 @@ fn the_default_caption_matches_the_approved_label_and_rule_composition() {
 fn blank_text_removes_padding_rule_and_parent_gap_without_caller_visibility() {
     let text = signal("Build".to_owned());
     let mut root = Flex::column()
-        .gap(Spacing::Sm)
-        .child(Caption::new("").text(text).padding(Spacing::Lg))
+        .gap(Spacing::S2)
+        .child(Caption::new("").text(text).padding(Spacing::S4))
         .child(Label::new("Body"));
     let mut layout = LayoutEngine::new();
     for value in ["Build", "", "  \n ", "Logs"] {
@@ -82,14 +83,14 @@ fn constructor_and_signal_builders_preserve_common_properties_in_either_order() 
     let text = signal("Release".to_owned());
     let mut first = Caption::new("Build")
         .size(WidgetSize::Normal)
-        .gap("sm")
-        .padding_x("md")
+        .gap("2")
+        .padding_x("3")
         .text(text);
     let mut last = Caption::new("Build")
         .text(text)
         .size(WidgetSize::Normal)
-        .gap("sm")
-        .padding_x("md");
+        .gap("2")
+        .padding_x("3");
     let mut layout = LayoutEngine::new();
     layout.compute(&mut first, Size::new(400.0, 100.0));
     layout.compute(&mut last, Size::new(400.0, 100.0));

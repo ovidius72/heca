@@ -39,9 +39,12 @@ mod place;
 
 pub use chrome::{PanelChrome, PanelElevation, PanelGlow, PanelLook, paint_panel_chrome};
 pub use place::{
-    AnchorSide, BesideSide, DEFAULT_ANCHOR_GAP, OverlayPosition, TOP_POSITION_FRAC, place_anchored,
-    place_anchored_on, place_at_point, place_beside, place_top,
+    AnchorSide, BesideSide, OverlayPosition, place_anchored, place_anchored_on, place_at_point,
+    place_beside, place_top,
 };
+// The two deprecated measures: removed with the other old names.
+#[allow(deprecated)]
+pub use place::{DEFAULT_ANCHOR_GAP, TOP_POSITION_FRAC};
 
 use crate::animation::Animation;
 use crate::builders::{LayoutExt, PlaceExt};
@@ -60,8 +63,11 @@ use std::cell::Cell;
 /// this margin made it overshoot by `2 × 24` on both axes — a whole workspace row off the bottom,
 /// four failed corrections deep, because the missing term was outside the code doing the fitting.
 /// Read it rather than repeating the number.
+#[deprecated(note = "read the theme's `widgets.overlay.viewport_margin`")]
+// syntax-ok: deprecated beside the theme value it became, removed with the other old names
 pub const VIEWPORT_MARGIN: f32 = 24.0;
 /// How far a blocking scrim reaches before a viewport has been cached (logical px).
+// syntax-ok: not a size anyone sees — a reach past any window, before the real one is known
 const SCRIM_REACH: f64 = 1.0e9;
 /// The overlay's one part, found by name: the panel it centers and decorates.
 pub(crate) const PANEL_AREA: &str = "panel";
@@ -219,7 +225,7 @@ impl Overlay {
         // inset for the viewport cap in `apply_panel_size`: the panel's `Percent(1.0)`
         // max resolves against this padded content box, so even a huge panel keeps
         // this margin and its border/glow is never shaved by the window edge.
-        base.style.layout.padding = (VIEWPORT_MARGIN).into();
+        base.style.layout.padding = crate::style::Space::theme("widgets.overlay.viewport_margin");
         // The flag every component carries, not one of this widget's own — see `Base::open`.
         let open = base.open;
         // **An open layer holds the keyboard.** Following `open` into `Base::focused`
@@ -350,7 +356,7 @@ impl Overlay {
     /// and snapping sharp in one frame.
     ///
     /// The blur is GPU work, so this widget only **records the request** at its place in the
-    /// drawing order and the host performs it (`docs/surface-compositor.md` § 0.5). That is why a
+    /// drawing order and the host performs it. That is why a
     /// blurred surface needs nothing from whoever places it — no registry, no declaration, no host
     /// pass keyed on it.
     #[heca_grid_ui_macros::prop]
@@ -391,13 +397,13 @@ impl Overlay {
 
     /// Anchor the panel to a trigger `rect` (dropdown/popover placement): below,
     /// flipped above when no room, left-edge aligned, clamped into the viewport —
-    /// see [`place_anchored`]. Uses [`DEFAULT_ANCHOR_GAP`]; pair with a
+    /// see [`place_anchored`]. Uses the theme's `widgets.overlay.anchor_gap`; pair with a
     /// non-[`blocking`](Overlay::blocking) layer for a light-dismiss popover.
     #[heca_grid_ui_macros::host_only("a host-computed anchor rect, not authorable data")]
     pub fn anchored(mut self, rect: Rectangle) -> Self {
         self.position = OverlayPosition::Anchored {
             anchor: rect,
-            gap: DEFAULT_ANCHOR_GAP,
+            gap: crate::style::Space::theme("widgets.overlay.anchor_gap"),
         };
         self.hug_panel();
         self
@@ -432,10 +438,15 @@ impl Overlay {
     /// **Put the panel beside `rect`, on `side`** — a tooltip's bubble: flipped to the opposite side
     /// when there is no room, clamped into the window. `gap` is the air between them.
     #[heca_grid_ui_macros::host_only("a host-computed anchor rect, not authorable data")]
-    pub fn beside(mut self, rect: Rectangle, side: BesideSide, gap: f64) -> Self {
+    pub fn beside(
+        mut self,
+        rect: Rectangle,
+        side: BesideSide,
+        gap: impl Into<crate::style::Space>,
+    ) -> Self {
         self.position = OverlayPosition::Beside {
             anchor: rect,
-            gap,
+            gap: gap.into(),
             side,
         };
         self.hug_panel();
@@ -445,10 +456,15 @@ impl Overlay {
     /// **Put the panel at `point`** — a menu where it was asked for: its top-left there (centred on
     /// it when `centered`), `inset` in from the window's edges.
     #[heca_grid_ui_macros::host_only("a host-computed point, not authorable data")]
-    pub fn at_point(mut self, point: Point, inset: f64, centered: bool) -> Self {
+    pub fn at_point(
+        mut self,
+        point: Point,
+        inset: impl Into<crate::style::Space>,
+        centered: bool,
+    ) -> Self {
         self.position = OverlayPosition::AtPoint {
             point,
-            inset,
+            inset: inset.into(),
             centered,
         };
         self.hug_panel();
@@ -483,7 +499,12 @@ impl Overlay {
     /// Overlay::new().blocking(false).at_point_to(anchor, inset, false).panel(rows)
     /// ```
     #[heca_grid_ui_macros::host_only("a host-computed point, not authorable data")]
-    pub fn at_point_to(mut self, point: Signal<Point>, inset: f64, centered: bool) -> Self {
+    pub fn at_point_to(
+        mut self,
+        point: Signal<Point>,
+        inset: impl Into<crate::style::Space>,
+        centered: bool,
+    ) -> Self {
         self.point_source = Some(point);
         self.at_point(point.get_untracked(), inset, centered)
     }
@@ -543,7 +564,7 @@ impl Overlay {
     }
 
     /// **Move the panel to `position`** in place — a host following a widget that moved, or a
-    /// gap that follows the font. A no-op when nothing changed.
+    /// gap a theme changed. A no-op when nothing changed.
     pub fn set_position(&mut self, position: OverlayPosition) {
         if self.position != position {
             self.position = position;
@@ -573,6 +594,7 @@ impl Overlay {
         }
         let position = self.position;
         let area = self.base.bounds;
+        let font = self.base.font;
         let Some(child) = self.base.child_in_area(PANEL_AREA) else {
             return;
         };
@@ -585,11 +607,11 @@ impl Overlay {
             // frame the panel is born in, rather than after a first paint (which drew a newly built
             // panel centred for one frame and then jumped it up).
             OverlayPosition::Top => {
-                let mut placed = place::place_top(current, area.size);
+                let mut placed = place::place_top(current, area.size, font);
                 placed.loc.y += area.loc.y;
                 placed
             }
-            placed => match placed.place(current.size, viewport) {
+            placed => match placed.place(current.size, viewport, font) {
                 Some(target) => target,
                 None => return,
             },
@@ -808,7 +830,7 @@ impl Overlay {
         if !window.w.is_finite() || !window.h.is_finite() {
             return None;
         }
-        let air = 2.0 * self.position.edge_air();
+        let air = 2.0 * self.position.edge_air(self.base.font);
         let room = Size::new((window.w - air).max(0.0), (window.h - air).max(0.0));
         Some((room, window))
     }
@@ -846,12 +868,7 @@ impl Overlay {
             Some((authored, fitted)) if fitted == now => authored,
             _ => now,
         };
-        let px = |length: Length, share: f32| match length {
-            Length::Em(em) => Some(em * font),
-            Length::Px(px) => Some(px),
-            Length::Percent(fraction) => Some(share * fraction),
-            Length::Auto => None,
-        };
+        let px = |length: Length, share: f32| length.resolve(font, share);
         let narrow = |length: Option<Length>, room: f32, share: f32| {
             length.map(|length| match px(length, share) {
                 Some(value) if value > room => Length::Px(room),

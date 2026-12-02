@@ -101,7 +101,7 @@ pub(crate) fn dispatch_intent(
     // through — a config binding and the palette carry text, code carries numbers. Once, here,
     // where every window dispatch passes, so no door can forget it.
     let intent = typed(&state.action_catalog, intent);
-    // Overlay control (§2.7.2): `SubmitOverlay`/`CloseOverlay` are resolved here — not via the
+    // Overlay control: `SubmitOverlay`/`CloseOverlay` are resolved here — not via the
     // `ActionRegistry` — because resolving an overlay runs its completion, which needs the
     // registry to dispatch a follow-up action (a handler gets no registry). Intercepted before
     // routing, like the container composite below. Always allowed (overlay control

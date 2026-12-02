@@ -18,7 +18,6 @@ use heca_grid_ui::Tone;
 use heca_grid_ui::builders::{DragExt, HintExt, IdentityExt, LayoutExt, MenuExt, Parent};
 use heca_grid_ui::builders::{PresenceExt, ToneExt};
 use heca_grid_ui::style::Spacing;
-use heca_grid_ui::style::WidgetSize;
 use heca_grid_ui::widgets::{Badge, BadgeVariant, DockFrame, Flex, HintPlacement, Label};
 use std::rc::Rc;
 
@@ -77,8 +76,8 @@ impl WorkspaceFrame<'_> {
             // the panes inside keep their size.
             .title_size(heca_grid_ui::style::WidgetSize::Caption)
             .frameless(true)
-            .gap(Spacing::Xs) // tighten the workspace header → body spacing
-            .expanded(!seams.ws_state.is_collapsed(ws_id))
+            .gap(Spacing::S1) // tighten the workspace header → body spacing
+            .open(!seams.ws_state.is_collapsed(ws_id))
             // Folding names its action; the dock's listener sends it seated on this dock.
             .on_toggle(move |_| {
                 heca_grid_ui::intent::send(
@@ -90,10 +89,10 @@ impl WorkspaceFrame<'_> {
             // Its number, as a key would name it — shown while `workspace_numbers` is on.
             .leading({
                 let numbers = seams.ws_state.workspace_numbers;
-                // Small and in the theme accent: an index beside the name, never read as part of
-                // it, and still easy to find (muted, it all but disappeared on a dark theme).
+                // The title row's size and the theme accent: an index beside the name, never read
+                // as part of it, and still easy to find (muted, it all but disappeared on a dark
+                // theme).
                 Label::new(workspace_number(ws_idx))
-                    .size(WidgetSize::Caption)
                     .content_tone(Tone::Accent)
                     .hidden(move || !heca_grid_ui::reactive::SignalGet::get(&numbers))
             });
@@ -102,7 +101,7 @@ impl WorkspaceFrame<'_> {
         // through the frame's own builders, so nothing is written into it. The theme may enable a
         // workspace-wide wash through `active_wash_alpha` (off by default); the count badge also
         // identifies this workspace.
-        dock = dock.active(holds_focus).previous({
+        dock = dock.current(holds_focus).previous({
             let store = seams.ws_state.clone();
             move || store.previous_ws() == Some(ws_id)
         });
@@ -144,7 +143,7 @@ impl WorkspaceFrame<'_> {
             .accepts_beside([crate::chrome::WORKSPACE_DRAG_KIND]);
         // Columns stacked with a clear gap between them (the gap + bar mark each column);
         // panes inside a column are tight. Floating panes have no column.
-        let mut cols = Flex::column().gap(Spacing::Sm);
+        let mut cols = Flex::column().gap(Spacing::S2);
         for column in &ws.columns {
             cols = cols.child(ColumnGroup { column, ws_idx }.build(seams, reg));
         }

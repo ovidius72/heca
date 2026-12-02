@@ -353,14 +353,21 @@ fn every_spacing_step_is_readable_by_its_own_name() {
 /// its author a gap, not the host, when it arrives through `From`.
 #[test]
 fn an_unreadable_spacing_is_reported_when_asked_and_is_no_space_otherwise() {
-    assert_eq!("8".parse::<ViewSpace>(), Ok(ViewSpace::Px(8.0)));
+    assert_eq!(
+        "8".parse::<ViewSpace>(),
+        Ok(ViewSpace::Step(ViewSpacing::S8))
+    );
     assert_eq!(" 8px ".parse::<ViewSpace>(), Ok(ViewSpace::Px(8.0)));
     assert_eq!(
-        "SM".parse::<ViewSpace>(),
-        Ok(ViewSpace::Step(ViewSpacing::Sm))
+        "PX".parse::<ViewSpace>(),
+        Ok(ViewSpace::Step(ViewSpacing::Px))
     );
-    assert!("sm ".parse::<ViewSpace>().is_ok());
-    assert!("smm".parse::<ViewSpace>().is_err());
+    assert!("2.5 ".parse::<ViewSpace>().is_ok());
+    assert!(
+        "13".parse::<ViewSpace>().is_err(),
+        "no such step, and no unit"
+    );
+    assert!("sm".parse::<ViewSpace>().is_err(), "the old names are gone");
     assert_eq!(ViewSpace::from("smm"), ViewSpace::Px(0.0));
 }
 

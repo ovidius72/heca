@@ -1,5 +1,7 @@
 //! Picking, verbs and menus declared on any kind.
 
+use heca_grid_ui::FrameWalk as _;
+use heca_grid_ui::style::SpaceExt as _;
 use heca_view::WidgetId;
 
 use super::*;
@@ -96,7 +98,13 @@ fn no_kind_paints_outside_the_box_it_is_given() {
             let pad = kind_node.map_or(0.0, |kind| {
                 kind.base().style.layout.padding.resolve(kind.base().font) as f64
             });
-            let one_control = (theme.font_size * 2.0) as f64;
+            // The smallest control: a glyph at the usual size, with a button's padding a side.
+            let size = heca_grid_ui::WidgetSize::Normal;
+            let font = theme.font_size * size.font_scale();
+            let button_pad = size
+                .pick(&theme.colors.widgets.button.base_padding)
+                .resolve_in(font, &theme.colors);
+            let one_control = f64::from(font + 2.0 * button_pad);
             if box_w - 2.0 * pad < one_control {
                 continue;
             }

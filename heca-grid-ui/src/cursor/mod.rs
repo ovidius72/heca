@@ -46,15 +46,7 @@ pub fn cursor_at(root: &dyn Component, point: Point) -> Cursor {
         return Cursor::Default;
     };
     let mut declared = None;
-    let mut node = root;
-    if let Some(cursor) = node.cursor_over(point).or(node.base().cursor) {
-        declared = Some(cursor);
-    }
-    for step in path {
-        let Some(child) = node.base().children.get(step) else {
-            break;
-        };
-        node = child.as_ref();
+    for node in crate::nodes_on_path(root, &path) {
         if let Some(cursor) = node.cursor_over(point).or(node.base().cursor) {
             declared = Some(cursor);
         }

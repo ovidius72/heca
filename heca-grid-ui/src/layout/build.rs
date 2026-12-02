@@ -20,6 +20,7 @@ impl LayoutEngine {
         // parent's, so a control's composed content (`Icon`/`Label`, at any depth) scales with the
         // control instead of staying at the default. Written back into the style so the widget's
         // own `remeasure` / `Base::size_scale` see the effective variant without extra plumbing.
+        crate::builders::apply_size_variant_value(c);
         let size = {
             let s = &c.base().style.layout;
             if s.size_explicit {
@@ -34,10 +35,14 @@ impl LayoutEngine {
 
         // Resolve the inherited font (own `style.font_size` if set, else the base)
         // and let the widget re-measure from it before we read its taffy style.
+        crate::builders::apply_font_scale_value(c);
         let resolved = {
             let s = &c.base().style;
             if s.visual.font_size > 0.0 {
                 s.visual.font_size
+            } else if let Some(text) = s.visual.text_size {
+                // A text step is a share of the base UI font: the size variant does not shrink it.
+                text.resolve_in(self.base_font, &crate::layout::laid_out().1)
             } else {
                 // The size variant scales the inherited font too, so text adapts for
                 // every widget without per-widget wiring (controls scale their own
@@ -54,6 +59,10 @@ impl LayoutEngine {
         // and from any widget measuring its own padding. It used to be copied back into the px
         // fields here, which destroyed the authored step after the first pass: a font change then
         // had nothing left to re-resolve.
+        // This pass measures it now, so a change it was asked to be measured for is answered here;
+        // one asked for from `on_layout`, after this, still repeats the pass.
+        c.base().clear_needs_layout();
+        c.base_mut().start_watching();
         crate::builders::apply_bound(c.base_mut());
         c.base_mut().apply_hidden_value();
         crate::builders::apply_size_values(c);

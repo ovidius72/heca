@@ -19,7 +19,7 @@ use common::{all_sources, app_lines, is_test_file};
 const UI_DIRS: &[&str] = &["providers", "chrome", "components"];
 
 /// A builder that takes a size, a space, a scale or a time. A number inside its parentheses is the
-/// defect; a step (`Spacing::Sm`), a variant (`WidgetSize::Small`) or a constant passed in is not.
+/// defect; a step (`Spacing::S2`), a variant (`WidgetSize::Small`) or a constant passed in is not.
 const BUILDERS: &[&str] = &[
     ".gap(",
     ".padding(",
@@ -99,15 +99,15 @@ fn ui_code_names_its_sizes_instead_of_writing_numbers() {
     assert!(
         found.is_empty(),
         "these pass a number to a size, space, scale or delay builder:\n  {}\n\n\
-         Use the library's vocabulary, which scales with the font and can be themed:\n  \
-         - a gap or padding: a step — `.gap(Spacing::Sm)`, `.padding(Spacing::Md)` \
-           (Hairline, Xs, Sm, Md, Lg)\n  \
+         Use the library's vocabulary, which a theme can retune:\n  \
+         - a gap or padding: a step — `.gap(Spacing::S2)`, `.padding(Spacing::S3)` \
+           (Hairline, Xs, Sm, Md, Lg, Xl, Xl2…Xl5)\n  \
          - the size of text and icons: a variant — `.size(WidgetSize::Small)` on the row; an \
            icon with no size of its own takes the font\n  \
          - a tooltip's rest: `Tooltip::quick()`, or the default\n  \
          - a width or height: a share — `Length::Percent`, `.grow(..)`, or let the content decide\n\
          If the library has no step for what you need, add one to heca-grid-ui (and the theme) \
-         instead of a number here — see AGENTS.md § 0, rule 2.",
+         instead of a number here — see AGENTS.md, pre-flight rule 2.",
         found.join("\n  "),
     );
 }

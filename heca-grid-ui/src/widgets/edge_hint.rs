@@ -115,7 +115,7 @@ impl EdgeHint {
                 .template_row("auto 1fr auto")
                 .width(Length::FULL)
                 .height(Length::FULL)
-                .padding(Spacing::Xs)
+                .padding(Spacing::S1)
                 .child(pill(above, RevealEdge::Above, Glyph::CaretUp))
                 .child(Flex::empty())
                 .child(pill(below, RevealEdge::Below, Glyph::CaretDown))

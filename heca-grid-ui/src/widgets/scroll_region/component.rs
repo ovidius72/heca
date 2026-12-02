@@ -1,6 +1,7 @@
 //! Component lifecycle, painting and input.
 
 use super::*;
+use crate::layout::metrics;
 
 impl Component for ScrollRegion {
     fn base(&self) -> &Base {
@@ -54,7 +55,13 @@ impl Component for ScrollRegion {
                 fill.unwrap_or(crate::color::Color::TRANSPARENT),
                 s.visual.border,
                 s.visual.radius,
-                cx.rest_glow(SURFACE_GLOW_RADIUS),
+                cx.rest_glow(
+                    metrics()
+                        .scroll_region
+                        .surface_glow_radius
+                        .resolve(self.base.font)
+                        * metrics().scroll_region.surface_glow,
+                ),
             );
         } else {
             cx.paint_base(&self.base);
@@ -75,7 +82,7 @@ impl Component for ScrollRegion {
             };
             let theme = cx.theme();
             let color = cx.accent().with_alpha(alpha);
-            cx.rect(t, color, None, theme.colors.control_radius(), None);
+            cx.rect(t, color, None, theme.control_radius(), None);
         }
         // Horizontal scrollbar thumb (bottom edge), same theme-driven affordance.
         if let Some(t) = self.h_thumb_rect() {
@@ -86,7 +93,7 @@ impl Component for ScrollRegion {
             };
             let theme = cx.theme();
             let color = cx.accent().with_alpha(alpha);
-            cx.rect(t, color, None, theme.colors.control_radius(), None);
+            cx.rect(t, color, None, theme.control_radius(), None);
         }
     }
 
@@ -106,10 +113,10 @@ impl Component for ScrollRegion {
         // then painted below in the full viewport rect, sitting in the clear gutter.
         let mut content_clip = self.base.bounds;
         if self.v_overflow() {
-            content_clip.size.w = (content_clip.size.w - SCROLLBAR_GUTTER).max(0.0);
+            content_clip.size.w = (content_clip.size.w - scrollbar_gutter(self.base.font)).max(0.0);
         }
         if self.h_overflow() {
-            content_clip.size.h = (content_clip.size.h - SCROLLBAR_GUTTER).max(0.0);
+            content_clip.size.h = (content_clip.size.h - scrollbar_gutter(self.base.font)).max(0.0);
         }
         // Widen the clip on an axis the region does NOT scroll, so a child's GLOW
         // (which paints outside its own bounds — every bordered surface carries a
@@ -125,12 +132,12 @@ impl Component for ScrollRegion {
         // the gutter existed only as a clip, this widening handed it straight back and content was
         // drawn under the bar.
         if !self.axes.is_horizontal() {
-            content_clip.loc.x -= GLOW_BLEED;
-            content_clip.size.w += 2.0 * GLOW_BLEED;
+            content_clip.loc.x -= glow_bleed(self.base.font);
+            content_clip.size.w += 2.0 * glow_bleed(self.base.font);
         }
         if !self.axes.is_vertical() {
-            content_clip.loc.y -= GLOW_BLEED;
-            content_clip.size.h += 2.0 * GLOW_BLEED;
+            content_clip.loc.y -= glow_bleed(self.base.font);
+            content_clip.size.h += 2.0 * glow_bleed(self.base.font);
         }
         Some(crate::scene::Rounded {
             rect: content_clip,
@@ -190,8 +197,8 @@ impl Component for ScrollRegion {
                 let (step_x, step_y) = match p.delta_pixels {
                     Some((x, y)) => (f64::from(x), f64::from(y)),
                     None => (
-                        f64::from(p.delta_x) * WHEEL_STEP_FRAC * vp.size.w,
-                        f64::from(p.delta_y) * WHEEL_STEP_FRAC * vp.size.h,
+                        f64::from(p.delta_x) * metrics().scroll_region.wheel_step_frac * vp.size.w,
+                        f64::from(p.delta_y) * metrics().scroll_region.wheel_step_frac * vp.size.h,
                     ),
                 };
                 let mut handled = false;
@@ -232,21 +239,19 @@ impl Component for ScrollRegion {
         }
     }
     /// Children first (the default recursion), then the held-track-press repeat:
-    /// after `TRACK_REPEAT_DELAY` a held press in a scrollbar track keeps paging
-    /// toward the cursor every `TRACK_REPEAT_INTERVAL` until released. Returns
+    /// after `widgets.scroll_region.track_repeat_delay` a held press in a scrollbar track keeps paging
+    /// toward the cursor every `widgets.scroll_region.track_repeat_interval` until released. Returns
     /// `true` while a press is held so the host keeps ticking.
-    fn tick(&mut self, dt: f32) -> bool {
+    // syntax-ok: kept until this widget follows its values through the library
+    fn advance(&mut self, dt: f32) -> bool {
         let mut animating = false;
-        for child in self.base.children.iter_mut() {
-            animating |= child.tick(dt);
-        }
         animating |= self.advance_eased(dt);
         self.tell_pinned();
         let mut fire: Option<(bool, Point)> = None;
         if let Some(tr) = &mut self.track_repeat {
             tr.next_in -= dt;
             if tr.next_in <= 0.0 {
-                tr.next_in = TRACK_REPEAT_INTERVAL;
+                tr.next_in = metrics().scroll_region.track_repeat_interval;
                 fire = Some((tr.horizontal, tr.pos));
             }
             animating = true;
@@ -304,7 +309,7 @@ impl ScrollRegion {
         };
         let content = self.content_len();
         let mut reveal = None;
-        for child in self.base.children[content..].iter_mut() {
+        for child in self.base.children.iter_mut().skip(content) {
             child.scroll_facts(facts);
             reveal = reveal.or(child.take_reveal());
         }

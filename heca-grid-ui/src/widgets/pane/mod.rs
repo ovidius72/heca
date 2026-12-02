@@ -17,21 +17,19 @@
 //!
 //! A [`Pane`] carries no built-in title. The app's in-pane **info bar** is a
 //! separate [`Tag`](super::Tag) chip composed *inside* the pane top (see the
-//! showcase demo and `docs/widgets.md`) — keeping the frame decoration and the
+//! showcase demo) — keeping the frame decoration and the
 //! header strictly independent.
 
 use crate::builders::{LayoutExt, Parent, StyleExt};
 use crate::color::Color;
 use crate::component::{Base, Component, PaintCx, paint_child};
+use crate::layout::metrics;
 use crate::reactive::SignalGet;
 use crate::style::Direction;
+use crate::style::SpaceExt as _;
 use crate::theme::FrameStyle;
 
 // Per-widget glow, intended: this widget's own measure, still scaled by `glow_size`.
-// See docs/widgets.md → "Each widget's own glow and border".
-/// Rest-glow spread radius (px) — the pane's share of the theme rest halo
-/// (`PaintCx::rest_glow` carries color + intensity).
-const GLOW_RADIUS: f32 = 12.0;
 
 /// A generic container with configurable frame decoration.
 ///
@@ -41,7 +39,7 @@ pub struct Pane {
     base: Base,
     frame: FrameStyle,
     /// Optional per-widget [`FrameStyle::Bordered`] border width override (logical
-    /// px). `None` → the live `theme.colors.border_width` (the default, so the global
+    /// px). `None` → the live `theme.border_width()` (the default, so the global
     /// BORDER control still drives every pane). `Some(w)` lets one pane carry its
     /// own frame width independent of the theme (e.g. a self-themed sidebar shell).
     border_width: Option<f32>,
@@ -63,11 +61,11 @@ pub struct Pane {
 #[heca_grid_ui_macros::props]
 impl Pane {
     /// A new vertical (column) pane with the default [`FrameStyle::Bordered`].
-    /// Content is inset by 8.0 px by default — override with `.padding(x)`.
+    /// Content is inset by `widgets.pane.padding` by default — override with `.padding(x)`.
     pub fn new() -> Self {
         let mut base = Base::new();
         base.style.layout.direction = Direction::Column;
-        base.style.layout.padding = (8.0).into();
+        base.style.layout.padding = crate::style::Space::theme("widgets.pane.padding");
         Self {
             base,
             frame: FrameStyle::Bordered,
@@ -188,15 +186,25 @@ impl Pane {
     ///     .active_glow(12.0, 0.6)
     ///     .active(move || focused.get() == Some(id))
     /// ```
+    ///
+    /// No DOM attribute; ARIA `aria-current`.
     #[heca_grid_ui_macros::host_only("unsupported argument type (impl IntoBoolValue)")]
-    pub fn active(mut self, active: impl crate::builders::IntoBoolValue) -> Self {
+    pub fn current(mut self, active: impl crate::builders::IntoBoolValue) -> Self {
         let active = active.into_bool_value();
         let followed = crate::reactive::signal(active.now_untracked());
-        active.show_in(followed);
+        active.paint_in(followed, &mut self.base);
         self.active = Some(followed);
         // The active pane is where the keyboard lands when nothing inside holds it: the same value.
         self.base.focus_fallback = followed;
         self
+    }
+
+    /// The old name of [`current`](Self::current), kept so code and descriptions written against it
+    /// still work. `current` is the web name: ARIA `aria-current`.
+    #[deprecated(note = "renamed `current`")]
+    #[heca_grid_ui_macros::host_only("unsupported argument type (impl IntoBoolValue)")]
+    pub fn active(self, active: impl crate::builders::IntoBoolValue) -> Self {
+        self.current(active)
     }
 
     /// **The frame's colour while the pane is [`active`](Self::active)**; unset, it keeps
@@ -250,7 +258,7 @@ impl Pane {
             .then_some(self.active_border_width)
             .flatten()
             .or(self.border_width)
-            .unwrap_or(theme.colors.border_width)
+            .unwrap_or(theme.border_width())
     }
 
     /// The glow around its frame now. A pane that follows [`active`](Self::active) wears the
@@ -279,7 +287,9 @@ impl Pane {
         // Surface glow: an explicit `.glow(..)` (StyleExt) wins; otherwise the
         // theme rest glow (`PaintCx::rest_glow`) gives the pane the shared neon
         // identity at rest, scaled by the `glow_size` setting.
-        let glow = self.glow().or_else(|| cx.rest_glow(GLOW_RADIUS));
+        let glow = self.glow().or_else(|| {
+            cx.rest_glow(metrics().pane.glow_radius.resolve(self.base.font) * metrics().pane.glow)
+        });
 
         if let Some(frost) = self.frost {
             cx.backdrop_blur(b, frost, radius, 1.0);
@@ -338,7 +348,7 @@ impl Pane {
         if self.base.style.visual.radius > 0.0 {
             self.base.style.visual.radius
         } else {
-            theme.colors.border_radius
+            theme.border_radius()
         }
     }
 }

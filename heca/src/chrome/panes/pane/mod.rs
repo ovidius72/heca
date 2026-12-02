@@ -1,7 +1,7 @@
 //! **The pane** — a frame around whatever is running inside it, built from a [`PaneShellModel`] and
 //! held by the workspace.
 //!
-//! This file is one of the few in the folder that may touch `AppState` (AGENTS.md § 0b-bis rule 4):
+//! This file is one of the few in the folder that may touch `AppState`:
 //! it reduces the session to [`PaneShellModel`]s and hands them down, so every component below is
 //! testable headless.
 //!
@@ -28,19 +28,25 @@ pub(crate) fn pane_is_floating(state: &crate::app_state::AppState, pane: PaneId)
 }
 
 /// **Every visible pane, reduced to plain data** — one reading of the session, so a column and the
-/// panes in it can never disagree about where anything is (AGENTS.md § 0b-bis rule 4: `mod.rs`
-/// gathers, everything below takes plain data).
+/// panes in it can never disagree about where anything is (`mod.rs` gathers,
+/// everything below takes plain data).
 pub(crate) fn pane_models(state: &crate::app_state::AppState) -> Vec<PaneShellModel> {
     let frame_style = state.appearance.effective_pane_border_style();
     let border = state.theme.effective_pane_border();
     let active_border = state.theme.effective_pane_active_border();
     let floating_border = state.theme.float_pane_border;
-    let border_width = state.appearance.effective_pane_border_width(&state.theme);
+    // The theme's steps are resolved at the UI font, as the chrome around the panes is.
+    let font = state.app_ui_font_size();
+    let border_width = state
+        .appearance
+        .effective_pane_border_width(&state.theme, font);
     let active_border_width = state
         .appearance
-        .effective_pane_active_border_width(&state.theme);
-    let border_radius = state.appearance.effective_pane_border_radius(&state.theme);
-    let content_inset = state.appearance.effective_pane_padding(&state.theme);
+        .effective_pane_active_border_width(&state.theme, font);
+    let border_radius = state
+        .appearance
+        .effective_pane_border_radius(&state.theme, font);
+    let content_inset = state.appearance.effective_pane_padding(&state.theme, font);
     let active_glow = (
         state.theme.active_glow_radius,
         state.theme.active_glow_strength,
@@ -92,8 +98,7 @@ pub(crate) fn pane_models(state: &crate::app_state::AppState) -> Vec<PaneShellMo
     models
 }
 
-/// The app's edges, gathered once. A test calls this to get exactly the seams and nothing else
-/// (AGENTS.md § 0b-bis rule 3).
+/// The app's edges, gathered once. A test calls this to get exactly the seams and nothing else.
 pub(crate) fn callbacks(state: &crate::app_state::AppState) -> PaneCallbacks {
     PaneCallbacks {
         active_pane: state.chrome_state.workspaces.active_pane_signal(),

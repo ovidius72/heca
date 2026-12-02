@@ -1,5 +1,6 @@
 //! A whole composed surface, not one kind at a time.
 
+use heca_grid_ui::FrameWalk as _;
 use heca_view::{ViewEvent, WidgetId};
 
 use super::*;
@@ -30,13 +31,13 @@ fn described_confirm() -> ViewNode {
         .default_focus("cancel")
         .child(
             build::Surface::new()
-                .padding(ViewSpacing::Lg)
-                .gap(ViewSpacing::Md)
+                .padding(ViewSpacing::S4)
+                .gap(ViewSpacing::S3)
                 .child(build::Label::new("Delete pane?"))
                 .child(build::Label::new("This cannot be undone."))
                 .child(
                     build::HStack::new()
-                        .gap(ViewSpacing::Sm)
+                        .gap(ViewSpacing::S2)
                         .justify(ViewJustify::End)
                         .child(
                             build::Button::new()

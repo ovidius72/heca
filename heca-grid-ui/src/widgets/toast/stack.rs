@@ -36,15 +36,11 @@
 use crate::builders::{EventExt, LayoutExt, Parent, PlaceExt};
 use crate::component::{Base, Component, Event, Handled};
 use crate::reactive::{Signal, SignalGet, SignalUpdate};
+use crate::style::SpaceExt as _;
 use crate::style::{Align, Justify, Length};
 use crate::widgets::{Button, Toast, ToastPosition, ToastSpec};
 use heca_core::layout::{Point, Rectangle, Size};
 use std::rc::Rc;
-
-/// Gap between stacked toasts.
-const DEFAULT_GAP: f32 = 10.0;
-/// Inset from the viewport edges.
-const DEFAULT_MARGIN: f32 = 16.0;
 
 /// One card's bookkeeping — its identity, and whether it is on its way out.
 ///
@@ -80,8 +76,8 @@ pub struct ToastStack {
     base: Base,
     items: Signal<Vec<ToastSpec>>,
     position: ToastPosition,
-    gap: f32,
-    margin: f32,
+    gap: crate::style::Space,
+    margin: crate::style::Space,
     on_dismiss: Option<Rc<dyn Fn(u64)>>,
     on_action: Option<OnToastAction>,
     /// **Is the pointer resting on one of the cards** — see [`hovered_signal`](Self::hovered_signal).
@@ -124,8 +120,8 @@ impl ToastStack {
             base,
             items,
             position: ToastPosition::default(),
-            gap: DEFAULT_GAP,
-            margin: DEFAULT_MARGIN,
+            gap: crate::style::Space::theme("widgets.toast.default_gap"),
+            margin: crate::style::Space::theme("widgets.toast.default_margin"),
             on_dismiss: None,
             on_action: None,
             hovered: None,
@@ -151,14 +147,14 @@ impl ToastStack {
     /// Gap between stacked toasts (logical px).
     #[heca_grid_ui_macros::prop]
     pub fn gap(mut self, gap: f32) -> Self {
-        self.gap = gap;
+        self.gap = gap.into();
         self
     }
 
     /// Inset from the viewport edges (logical px).
     #[heca_grid_ui_macros::prop]
     pub fn margin(mut self, margin: f32) -> Self {
-        self.margin = margin;
+        self.margin = margin.into();
         self
     }
 
@@ -494,7 +490,11 @@ impl ToastStack {
         if tallest <= 0.0 {
             return;
         }
-        let (gap, margin) = (f64::from(self.gap), f64::from(self.margin));
+        let font = self.base.font;
+        let (gap, margin) = (
+            f64::from(self.gap.resolve(font)),
+            f64::from(self.margin.resolve(font)),
+        );
         let fits = ((height - 2.0 * margin + gap) / (tallest + gap))
             .floor()
             .max(1.0) as usize;
@@ -593,24 +593,21 @@ impl Component for ToastStack {
         }
     }
 
-    fn tick(&mut self, dt: f32) -> bool {
+    // syntax-ok: kept until this widget follows its values through the library
+    fn advance(&mut self, _dt: f32) -> bool {
         self.reconcile();
         // **Publish hover from the framework's own state, every frame — not only on a move the
         // stack happens to receive.** A move that leaves a card for the content below is delivered
         // to that content and its ancestors, never to the stack, so `on_event` would never see the
         // pointer go. But the framework has already cleared the card's `hovered` along the way, so
         // reading it here is always current. Without this the stack stayed hovered for good once the
-        // pointer left a card downward, and a held countdown never resumed. Done before the cards
-        // tick so a card reads the fresh hover this same frame.
+        // pointer left a card downward, and a held countdown never resumed. A card reads it on its
+        // next frame.
         self.report_hover(self.on_a_card());
-        let mut animating = false;
-        if let Some(cards) = self.cards_mut() {
-            for card in cards.iter_mut() {
-                animating |= card.tick(dt);
-            }
-        }
+        // The cards are in its subtree and the library's walk has just moved them; a card whose exit
+        // ended this frame is dropped now.
         self.drop_finished();
-        animating
+        false
     }
 }
 

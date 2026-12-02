@@ -1,6 +1,6 @@
 //! **The app edges this dock binds, as one group**.
 //!
-//! AGENTS.md § 0b-bis step 3: every app concept a surface binds travels in a single struct built
+//! Every app concept a surface binds travels in a single struct built
 //! once, and every component takes `&` it. Threading them one argument at a time is what produced
 //! `pane_card()`'s eleven positional parameters, where no call site could be read without counting.
 //!
@@ -56,7 +56,7 @@ impl DockSeams<'_> {
     ///
     /// `chrome::picks` takes the mount and the emitter alongside the intent, and both of those are
     /// already in here: this group exists so a component is handed the app's edges once instead of
-    /// threading them (AGENTS.md § 0b-bis rule 3). Every call site was unpacking the group to pass
+    /// threading them. Every call site was unpacking the group to pass
     /// two of its own fields back, in a fixed order, with nothing to catch a swap.
     ///
     /// ```ignore

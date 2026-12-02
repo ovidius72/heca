@@ -192,7 +192,7 @@ fn codex_continues_the_session_with_its_resume_command_and_the_users_options() {
 #[test]
 fn opencode_continues_the_session_by_id_and_keeps_the_directory() {
     let original = launch(
-        "/Users/me/.opencode/bin/opencode",
+        "/opt/opencode/bin/opencode",
         &["--auto", "--prompt", "do the migration", "~/projects/demo"],
     );
     assert_eq!(
@@ -242,7 +242,7 @@ fn opencode_continues_the_session_by_id_and_keeps_the_directory() {
 #[test]
 fn pi_continues_the_session_by_id_and_drops_messages_and_files() {
     let original = launch(
-        "/Users/me/.local/bin/pi",
+        "/opt/pi/bin/pi",
         &[
             "--provider",
             "openai",

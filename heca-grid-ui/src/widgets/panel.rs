@@ -6,8 +6,7 @@
 //! default: no frame of its own, lighter padding, and a header that reads as a heading rather than
 //! a card title. Give it a fill or a border through [`StyleExt`] when it should stand out.
 //!
-//! The title is a real [`Label`] child, like every other piece of widget content
-//! (`AGENTS.md`: a widget composes its content and paints only its own chrome). It is created up
+//! The title is a real [`Label`] child, like every other piece of widget content. It is created up
 //! front and **hidden until a title is set**, so `title` can be applied before or after children
 //! without inserting into the child list at a surprising position — properties are
 //! order-independent, and a widget whose setters depend on ordering is the bug.
@@ -18,16 +17,9 @@ use crate::reactive::{Signal, SignalUpdate};
 use crate::style::Direction;
 use crate::widgets::{Label, Separator};
 
-/// Title size relative to the inherited base font — a heading, a touch larger than body text.
-const TITLE_SCALE: f32 = 1.05;
-/// Space between the header and the body.
-const GAP: f32 = 8.0;
 /// How many leading children make up the header: the label and the rule under it. Content is
 /// everything after them.
 const HEADER_PARTS: usize = 2;
-/// Breathing room inside the panel. Lighter than [`Card`](super::Card)'s 18: a panel usually sits
-/// inside a region that already has its own padding.
-const PADDING: f32 = 10.0;
 
 /// A titled section container.
 pub struct Panel {
@@ -44,13 +36,13 @@ impl Panel {
     pub fn new() -> Self {
         let mut base = Base::new();
         base.style.layout.direction = Direction::Column;
-        base.style.layout.padding = (PADDING).into();
-        base.style.layout.gap = (GAP).into();
+        base.style.layout.padding = crate::style::Space::theme("widgets.panel.padding");
+        base.style.layout.gap = crate::style::Space::theme("widgets.panel.gap");
         // The header and its rule exist from the start and hide themselves until there is a
         // title, so setting a title never has to splice children in at the front after content
         // has been attached.
         let mut header = Label::new(String::new())
-            .font_scale(TITLE_SCALE)
+            .font_size(crate::style::TextToken::theme("widgets.panel.title_size"))
             .font_weight(crate::style::FontWeight::Bold);
         let title = header.text_signal();
         header.base_mut().set_hidden(true);

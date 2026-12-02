@@ -87,7 +87,7 @@ pub fn offer_hint(root: &dyn Component, path: &[usize], label: Option<String>) -
     let mut node = root;
     let mut clip = narrowed(None, root);
     for step in path {
-        match node.base().children.get(*step) {
+        match node.base().child_on_path(*step) {
             Some(child) => {
                 node = child.as_ref();
                 clip = narrowed(clip, node);

@@ -1,4 +1,5 @@
 use super::*;
+use heca_grid_ui::FrameWalk as _;
 
 #[test]
 fn command_palette_is_overlay_active_only_while_open() {
@@ -104,9 +105,7 @@ fn a_live_label_is_both_redrawn_and_matched_by_its_new_name() {
 /// or Ctrl+j/k scrolls itself into view, so the twentieth of thirty is on screen when selected.
 #[test]
 fn the_list_scrolls_to_keep_the_selected_row_in_view() {
-    use heca_grid_ui::{
-        Command, CommandPalette, Component, Event, LayoutEngine, Size, Theme, WidgetIntent,
-    };
+    use heca_grid_ui::{Command, CommandPalette, Event, LayoutEngine, Size, Theme, WidgetIntent};
     let theme = Theme::default();
     let viewport = Size::new(1200.0, 800.0);
     let mut p = CommandPalette::new();
@@ -139,9 +138,7 @@ fn the_list_scrolls_to_keep_the_selected_row_in_view() {
 #[test]
 fn a_palette_follows_the_signal_it_was_given() {
     use heca_grid_ui::reactive::{SignalGet, SignalUpdate, signal};
-    use heca_grid_ui::{
-        Command, CommandPalette, Component, Event, LayoutEngine, Size, WidgetIntent,
-    };
+    use heca_grid_ui::{Command, CommandPalette, Event, LayoutEngine, Size, WidgetIntent};
     let ran = std::rc::Rc::new(std::cell::Cell::new(false));
     let r = ran.clone();
     let open = signal(false);

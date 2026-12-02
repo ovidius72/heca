@@ -29,8 +29,7 @@ pub trait HintExt: Component + Sized {
     /// ```
     ///
     /// **The widget names the action; config names the key.** A key written into a widget would be
-    /// unrebindable, absent from the palette and unreachable over RPC — the thing AGENTS § 2
-    /// forbids.
+    /// unrebindable, absent from the palette and unreachable over RPC.
     ///
     /// This is what lets a **layer** own a verb. A dock declares its actions through `Provider`;
     /// an overlay had no such seam, so it could only bind verbs the app had already compiled in.

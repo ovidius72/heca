@@ -1,4 +1,5 @@
 use super::*;
+use heca_grid_ui::FrameWalk as _;
 
 #[test]
 fn clicking_a_visible_control_does_not_move_the_page() {
@@ -21,8 +22,8 @@ fn clicking_a_visible_control_does_not_move_the_page() {
     let theme = Theme::default();
     let ctl = ThemeCtl {
         glow: signal(theme.colors.glow_size),
-        radius: signal(theme.colors.border_radius),
-        border: signal(theme.colors.border_width),
+        radius: signal(theme.border_radius()),
+        border: signal(theme.border_width()),
         font: signal(theme.font_size),
         intensity: signal(theme.colors.intensity),
         overlay_frame: signal(theme.colors.overlay_frame),
@@ -32,8 +33,6 @@ fn clicking_a_visible_control_does_not_move_the_page() {
     };
     let mut built = build_ui(&theme, ctl);
     let viewport = Size::new(1400.0, 900.0);
-    built.ui.base_mut().style.layout.width = Length::Px(viewport.w as f32);
-    built.ui.base_mut().style.layout.height = Length::Px(viewport.h as f32);
     LayoutEngine::new()
         .theme(&theme)
         .compute(&mut built.ui, viewport);
@@ -79,8 +78,8 @@ fn the_message_demo_wraps_to_the_window_despite_wide_catalog_recipes() {
         let theme = Theme::default();
         let ctl = ThemeCtl {
             glow: signal(theme.colors.glow_size),
-            radius: signal(theme.colors.border_radius),
-            border: signal(theme.colors.border_width),
+            radius: signal(theme.border_radius()),
+            border: signal(theme.border_width()),
             font: signal(theme.font_size),
             intensity: signal(theme.colors.intensity),
             overlay_frame: signal(theme.colors.overlay_frame),
@@ -89,28 +88,26 @@ fn the_message_demo_wraps_to_the_window_despite_wide_catalog_recipes() {
             theme_idx: signal(0),
         };
         let mut built = build_ui(&theme, ctl);
-        built.ui.base_mut().style.layout.width = Length::Px(width);
-        built.ui.base_mut().style.layout.height = Length::Px(900.0);
         LayoutEngine::new()
             .theme(&theme)
             .compute(&mut built.ui, Size::new(width as f64, 900.0));
         // The page contains the image demo, the text demo, then the catalog.
-        let [_, text_demo, catalog] = built.ui.base().children.as_slice() else {
-            panic!("showcase page structure changed");
-        };
-        let demo = text_demo.base();
+        let part = |name: &str| heca_grid_ui::area(&built.ui, name).expect(name);
+        let (demo, catalog) = (part("text-demo").base(), part("catalog").base());
         assert!(
-            catalog.base().bounds.size.h > demo.bounds.size.h,
+            catalog.bounds.size.h > demo.bounds.size.h,
             "the full catalog keeps its natural height in the vertical page"
         );
-        let list = demo.children[3].base().children[1].base();
-        let viewport = list.children[0].base();
-        let message = viewport.children[0].base();
-        assert!(
-            message.bounds.size.h > (message.font * heca_grid_ui::font::MONO_LINE_RATIO) as f64
-        );
+        let viewport = heca_grid_ui::area(part("messages"), "scroll")
+            .expect("the list's scrolling part")
+            .base();
+        for message in viewport.children.iter().map(|m| m.base()) {
+            assert!(
+                message.bounds.size.h > (message.font * heca_grid_ui::font::MONO_LINE_RATIO) as f64
+            );
+            assert!(message.bounds.size.w <= viewport.bounds.size.w);
+        }
         assert!(viewport.bounds.loc.x + viewport.bounds.size.w <= width as f64);
-        assert!(message.bounds.size.w <= viewport.bounds.size.w);
     }
 }
 
@@ -143,11 +140,7 @@ fn the_catalog_paints_nothing_outside_the_window_it_is_given() {
             theme_idx: signal(0),
         };
         let mut built = build_ui(&theme, ctl);
-        // **Give the page the window**, as the event loop does (see `resize`): a root left at
-        // `Auto` sizes to its own content, and then its clip is the content rather than the
-        // viewport — the page clips nothing and every measurement below is meaningless.
-        built.ui.base_mut().style.layout.width = Length::Px(w as f32);
-        built.ui.base_mut().style.layout.height = Length::Px(900.0);
+        // The page fills the window it is laid out in (`build_ui` gives it the whole of it).
         LayoutEngine::new().compute(&mut built.ui, Size::new(w, 900.0));
 
         let mut scene = Scene::new();
@@ -181,8 +174,8 @@ fn resizing_the_catalog_preserves_the_readers_scroll_position() {
     let theme = Theme::default();
     let ctl = ThemeCtl {
         glow: signal(theme.colors.glow_size),
-        radius: signal(theme.colors.border_radius),
-        border: signal(theme.colors.border_width),
+        radius: signal(theme.border_radius()),
+        border: signal(theme.border_width()),
         font: signal(theme.font_size),
         intensity: signal(theme.colors.intensity),
         overlay_frame: signal(theme.colors.overlay_frame),
@@ -224,8 +217,8 @@ fn the_dialog_body_remains_visible_and_scrollable_in_a_short_window() {
     let theme = Theme::default();
     let ctl = ThemeCtl {
         glow: signal(theme.colors.glow_size),
-        radius: signal(theme.colors.border_radius),
-        border: signal(theme.colors.border_width),
+        radius: signal(theme.border_radius()),
+        border: signal(theme.border_width()),
         font: signal(theme.font_size),
         intensity: signal(theme.colors.intensity),
         overlay_frame: signal(theme.colors.overlay_frame),
@@ -234,20 +227,22 @@ fn the_dialog_body_remains_visible_and_scrollable_in_a_short_window() {
         theme_idx: signal(0),
     };
     let mut built = build_ui(&theme, ctl);
-    built.overlays.base().children[0].base().open.set(true);
+    heca_grid_ui::area(&built.overlays, "dialog")
+        .expect("the dialog")
+        .base()
+        .open
+        .set(true);
     built.overlays.tick(0.016);
     for height in [700.0, 400.0, 260.0, 400.0, 700.0] {
         let viewport = Size::new(900.0, height);
-        built.overlays.base_mut().style.layout.width = Length::Px(900.0);
-        built.overlays.base_mut().style.layout.height = Length::Px(height as f32);
         LayoutEngine::new()
             .theme(&theme)
             .compute(&mut built.overlays, viewport);
-        let dialog = built.overlays.base().children[0].as_ref();
+        let dialog = heca_grid_ui::area(&built.overlays, "dialog").expect("the dialog");
         let body = heca_grid_ui::area(dialog, "dialog-body").unwrap();
         let actions = heca_grid_ui::area(dialog, "dialog-actions").unwrap();
         let title = heca_grid_ui::area(dialog, "dialog-title").unwrap();
-        let region = &body.base().children[0];
+        let region = heca_grid_ui::area(body, "dialog-scroll").expect("the body's scrolling part");
         let rect = region.base().bounds;
         assert!(
             rect.size.h >= theme.font_size as f64,
@@ -256,27 +251,29 @@ fn the_dialog_body_remains_visible_and_scrollable_in_a_short_window() {
         assert!(rect.loc.y >= title.base().bounds.loc.y + title.base().bounds.size.h);
         assert!(rect.loc.y + rect.size.h <= actions.base().bounds.loc.y);
         assert!(actions.base().bounds.loc.y + actions.base().bounds.size.h <= height);
-        let before = region.base().children[0].base().bounds.loc.y;
+        let first = |root: &dyn Component| {
+            heca_grid_ui::area(root, "dialog-first")
+                .expect("the body's first line")
+                .base()
+                .bounds
+                .loc
+                .y
+        };
+        let before = first(region);
         let point = Point::new(
             rect.loc.x + rect.size.w / 2.0,
             rect.loc.y + rect.size.h / 2.0,
         );
         heca_grid_ui::dispatch(&mut built.overlays, &Event::wheel(point, 0.0, 1.0));
-        let body =
-            heca_grid_ui::area(built.overlays.base().children[0].as_ref(), "dialog-body").unwrap();
+        let dialog = heca_grid_ui::area(&built.overlays, "dialog").expect("the dialog");
         assert!(
-            body.base().children[0].base().children[0]
-                .base()
-                .bounds
-                .loc
-                .y
-                < before,
+            first(dialog) < before,
             "wheel over the body must scroll it at height {height}: body={rect:?}, title={:?}, actions={:?}",
-            heca_grid_ui::area(built.overlays.base().children[0].as_ref(), "dialog-title")
+            heca_grid_ui::area(dialog, "dialog-title")
                 .unwrap()
                 .base()
                 .bounds,
-            heca_grid_ui::area(built.overlays.base().children[0].as_ref(), "dialog-actions")
+            heca_grid_ui::area(dialog, "dialog-actions")
                 .unwrap()
                 .base()
                 .bounds

@@ -88,7 +88,7 @@ fn a_container_with_a_click_handler_still_lets_its_child_button_take_the_press()
     let outer = seen();
     let inner = seen();
     let mut shell = Flex::column()
-        .padding(Spacing::Lg)
+        .padding(Spacing::S4)
         .child(Button::new("Close").key("close").on_click(recorder(&inner)))
         .on_click(recorder(&outer));
     assert!(!shell.focusable(), "a listener is not a keyboard stop");

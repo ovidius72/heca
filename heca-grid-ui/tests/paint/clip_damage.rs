@@ -1,4 +1,5 @@
 use super::*;
+use heca_grid_ui::FrameWalk as _;
 
 #[test]
 fn paint_cx_culls_offscreen_content_but_not_headless() {
@@ -81,7 +82,7 @@ fn with_clip_wraps_body_draws_in_push_and_pop_clip() {
 
 #[test]
 fn focused_input_requests_a_timed_caret_redraw_not_continuous() {
-    use heca_grid_ui::{Component, FocusManager, Input};
+    use heca_grid_ui::{FocusManager, Input};
 
     let mut input = Input::new().value("hi");
     LayoutEngine::new().compute(&mut input, Size::new(200.0, 60.0));

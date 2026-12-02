@@ -1,6 +1,7 @@
 //! **The colour of the text inside a container, by meaning** — CSS's inherited `color`
 //! (`content_tone`), and the dialog that uses it to say a destructive consequence.
 
+use heca_grid_ui::FrameWalk as _;
 mod common;
 
 use heca_core::layout::Size;

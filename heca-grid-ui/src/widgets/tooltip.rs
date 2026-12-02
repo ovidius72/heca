@@ -55,11 +55,13 @@ pub type TooltipSide = BesideSide;
 
 /// Seconds the pointer must rest before the bubble shows, until the host says otherwise with
 /// [`set_default_delay`] — heca does, from the user's `[appearance] tooltip_delay_ms`.
+// syntax-ok: the shipped default the host replaces from `[appearance] tooltip_delay_ms`
 pub const DEFAULT_DELAY: f32 = 0.5;
 /// The shorter rest, as it is at [`DEFAULT_DELAY`]: always half of the current default — see
 /// [`default_delay`]. For a tip that is the point of the thing it sits on (a value cut short on
 /// purpose) that the reader goes to the pointer for.
 /// See [`TooltipExt::tooltip_quick`](crate::builders::TooltipExt::tooltip_quick).
+// syntax-ok: half of the shipped default above, as a quick tip waits
 pub const QUICK_DELAY: f32 = DEFAULT_DELAY / 2.0;
 
 thread_local! {
@@ -93,9 +95,9 @@ enum Delay {
 }
 /// The air between the target and the bubble, and inside the bubble around what it holds — steps
 /// of the theme's rhythm, so they follow the font like every other space.
-const GAP: Spacing = Spacing::Sm;
-const PAD_X: Spacing = Spacing::Sm;
-const PAD_Y: Spacing = Spacing::Sm;
+const GAP: Spacing = Spacing::S2;
+const PAD_X: Spacing = Spacing::S2;
+const PAD_Y: Spacing = Spacing::S2;
 /// The bubble's halo is the theme's own, one level lighter: a hover bubble should read as a light
 /// surface, not a panel demanding attention. The user's `glow_size` still scales it on top, as it
 /// does every glow.
@@ -341,7 +343,7 @@ fn place_bubble(base: &Base, tip: &Tip, viewport: Size) -> Option<Rectangle> {
     let mut layer = tip.bubble.borrow_mut();
     layer.set_position(OverlayPosition::Beside {
         anchor: base.bounds,
-        gap: Space::Step(GAP).resolve(font) as f64,
+        gap: Space::Step(GAP),
         side: tip.side,
     });
     // The layer places its panel once layout finishes. It is laid out again every paint, so it
@@ -404,7 +406,7 @@ fn owns_hover_tip(c: &dyn Component) -> bool {
 
 /// **Seconds until this widget's bubble appears**, or `None` when nothing is pending.
 ///
-/// Folded into [`Component::next_redraw`] so the host
+/// Folded into [`FrameWalk::next_redraw`](crate::FrameWalk::next_redraw) so the host
 /// sleeps through the delay and wakes exactly once, rather than redrawing every frame — and so a
 /// bubble appears on time even when the pointer has stopped moving and nothing else would.
 pub(crate) fn wake(base: &Base) -> Option<f32> {

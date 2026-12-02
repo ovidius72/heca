@@ -215,7 +215,7 @@ pub struct Base {
     /// *surface* capability: a `Dialog` had to hand-write five methods forwarding to the overlay it
     /// composed, a `ContextMenu` and a `CommandPalette` could not forward at all because they are
     /// their own panels, and anything anyone composed later had to discover the same thing and copy
-    /// the same code. A rule a caller has to remember is the bug (AGENTS.md § 0 rule 2), so it is
+    /// the same code. A rule a caller has to remember is the bug (AGENTS.md, pre-flight rule 2), so it is
     /// here, once, and nobody forwards anything.
     ///
     /// A component that declares no animation cuts — costing nothing and needing no special case.
@@ -235,17 +235,20 @@ pub struct Base {
     /// of keeping a second copy in step.
     pub open: crate::reactive::Signal<bool>,
 
-    /// **The seat's own name for this node**, written by a host when it places a surface and never
-    /// by an author.
+    /// **The slot this node fills in whatever holds it** — HTML's `slot` attribute. Written by the
+    /// holder when it places the node, never by the node's author: a widget filling one of its own
+    /// parts with something a caller gave it (a row's leading slot, a tile's title —
+    /// [`fill_slot`](Base::fill_slot)), or a host seating a surface in the window
+    /// ([`surface_seat`](Base::surface_seat)). The holder finds the node again by this name
+    /// ([`slotted`](Base::slotted)).
     ///
-    /// It exists so that seating a surface stops destroying the author's [`key`](Base::key). The
-    /// two are different things that were being kept in one field: `key` is what the *component*
-    /// chose to call itself and survives a rebuild, while this is the slot the host puts it in so
-    /// it can find it again. Stamping the slot over the key meant a surface that named itself
-    /// — `Dialog::new("..").key("confirm.close")` — arrived on screen with that name erased, so
-    /// nothing could point at it afterwards and `key` was a lie for exactly the widgets a plugin
-    /// most needs to address.
-    pub surface_slot: Option<String>,
+    /// It is its own field so that placing a node never erases the names its author gave it:
+    /// [`key`](Base::key) is what the component calls itself and survives a rebuild, and
+    /// [`grid_area`](Base::grid_area) is where it asks to sit in a grid. Stamping a holder's name
+    /// over either one meant a dialog that named itself (`.key("confirm.close")`) arrived on screen
+    /// with that name gone, and a dock's chevron put in a row's trailing slot could no longer be
+    /// found by the dock.
+    pub slot: Option<String>,
     /// **Is what is behind this surface still reachable?** — `true` locks it.
     ///
     /// While a surface is locked, actions on whatever it stands in front of are refused. A dialog
@@ -537,7 +540,7 @@ pub struct Base {
     /// changed and cleared once it's repainted. Starts `true` (everything paints
     /// on the first frame). The renderer repaints only widgets whose flag is set,
     /// and unions their bounds into the frame's damage region.
-    needs_paint: Cell<bool>,
+    needs_paint: std::rc::Rc<Cell<bool>>,
     /// **Relayout flag: this widget's TREE changed, not just its pixels.**
     ///
     /// A widget that adds or removes children between frames — one that reconciles a host-owned
@@ -548,12 +551,29 @@ pub struct Base {
     /// It is separate from [`needs_paint`](Base::needs_paint) because they cost different things:
     /// a repaint is per-frame and cheap, a layout pass walks and re-measures the whole tree. A
     /// widget that merely changed colour must not trigger one.
-    needs_layout: Cell<bool>,
+    needs_layout: std::rc::Rc<Cell<bool>>,
+    /// What the widget declared it shows ([`relayout_on`](Base::relayout_on),
+    /// [`repaint_on`](Base::repaint_on)), not followed yet: the layout pass starts following it
+    /// the first time it measures the widget. `true`: a change re-measures it.
+    watches: Vec<(Box<dyn Fn()>, bool)>,
+    /// Raised by background work this widget shows when it finishes ([`Base::layout_wake`]).
+    arrived: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    /// The actions it runs after a value changes ([`Base::on_change`]).
+    pub(crate) reactions: Vec<crate::component::Reaction>,
     /// Ranges of the children that follow a value (`.child(items.map(..))`).
     pub(crate) bound: Vec<crate::builders::Bound>,
     /// The changing value [`hidden`](crate::builders::PresenceExt::hidden) follows, if it was given
     /// one: applied by the layout pass, because `display: none` is a layout property.
     pub(crate) hidden_value: Option<crate::builders::BoolValue>,
+    /// The gap, when it follows a value (`gap(move || …)`), applied by every layout pass.
+    pub(crate) gap_value: Option<crate::builders::LiveValue<crate::style::Space>>,
+    /// The size variant, when it follows a value (`size(move || …)`), applied by every layout pass
+    /// before the variant is passed down; `None` from the value means "take the parent's".
+    pub(crate) size_variant_value:
+        Option<crate::builders::LiveValue<Option<crate::style::WidgetSize>>>,
+    /// The font scale, when it follows a value (`font_scale(Number::theme(..))`), applied by every
+    /// layout pass before the font is resolved.
+    pub(crate) font_scale_value: Option<crate::builders::LiveValue<f32>>,
     /// Sizes that follow a value (`width(move || …)`), applied by every layout pass.
     pub(crate) size_values: Vec<(
         crate::builders::SizeField,

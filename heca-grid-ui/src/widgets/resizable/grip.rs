@@ -13,7 +13,8 @@ impl CornerGrip {
         let mut grid = Grid::new()
             .template_column("1fr")
             .template_row("1fr")
-            .padding("hairline");
+            .padding("px");
+        // syntax-ok: the grip's thirds are its shape, not a measure
         for start in [0.0, 1.0 / 3.0, 2.0 / 3.0] {
             grid = grid.child(
                 Line::new()
@@ -21,7 +22,7 @@ impl CornerGrip {
                     .start_y(1.0)
                     .end_x(1.0)
                     .end_y(start)
-                    .height("100%")
+                    .height(crate::style::Length::FULL)
                     .row(1)
                     .column(1),
             );

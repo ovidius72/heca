@@ -20,7 +20,7 @@ use super::model::ColumnShellModel;
 use crate::chrome::panes::pane::{PaneCallbacks, PaneShell, PaneShellModel};
 
 /// The app seams the column binds, travelling as **one group** rather than one argument at a time
-/// (AGENTS.md § 0b-bis rule 3) — so a test can hand it the app's edges and nothing else.
+/// — so a test can hand it the app's edges and nothing else.
 #[derive(Clone)]
 pub(crate) struct ColumnCallbacks {
     /// What picking this column does: focus the pane you would land on. Emitted as an intent,
@@ -32,7 +32,7 @@ pub(crate) struct ColumnCallbacks {
 }
 
 /// The column shell component. Properties are struct fields and the constructor is a struct
-/// literal (AGENTS.md § 0b-bis rule 2), so a call site reads without counting arguments.
+/// literal, so a call site reads without counting arguments.
 pub(crate) struct ColumnShell<'a> {
     pub(crate) model: &'a ColumnShellModel,
     pub(crate) cb: &'a ColumnCallbacks,

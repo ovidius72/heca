@@ -4,11 +4,11 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
     let theme = cx.theme;
 
     Flex::row()
-        .gap(28.0)
+        .gap(Spacing::S6)
         .align("center")
         .child(
             Flex::column()
-                .gap(6.0)
+                .gap(Spacing::S2)
                 .align("center")
                 .child(
                     Icon::new(Glyph::Lightning)
@@ -17,13 +17,13 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
                 )
                 .child(
                     Label::new("FLAT")
-                        .font_scale(0.62)
+                        .font_size(heca_grid_ui::style::TextSize::Xs2)
                         .color(theme.colors.muted),
                 ),
         )
         .child(
             Flex::column()
-                .gap(6.0)
+                .gap(Spacing::S2)
                 .align("center")
                 .child(
                     Icon::new(Glyph::Lightning)
@@ -33,13 +33,13 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
                 )
                 .child(
                     Label::new("GLOW")
-                        .font_scale(0.62)
+                        .font_size(heca_grid_ui::style::TextSize::Xs2)
                         .color(theme.colors.muted),
                 ),
         )
         .child(
             Flex::column()
-                .gap(6.0)
+                .gap(Spacing::S2)
                 .align("center")
                 .child(
                     Icon::new(Glyph::Terminal)
@@ -49,7 +49,7 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
                 )
                 .child(
                     Label::new("GLOW")
-                        .font_scale(0.62)
+                        .font_size(heca_grid_ui::style::TextSize::Xs2)
                         .color(theme.colors.muted),
                 ),
         )

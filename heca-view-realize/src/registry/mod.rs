@@ -82,7 +82,7 @@ impl WidgetDefinition {
             .extend(T::PROP_NAMES.iter().map(|name| (*name).to_string()));
         self.metadata.native_bindings = T::HOST_ONLY_BUILDERS;
         self.validators.push(Rc::new(|node, theme| {
-            for property in T::PROP_NAMES {
+            for property in T::DEPRECATED_PROPS.iter().chain(T::PROP_NAMES) {
                 let Some(value) = node.props.get(*property) else {
                     continue;
                 };
@@ -549,6 +549,7 @@ impl RealizeCx<'_> {
         index: usize,
         build: impl FnOnce(&ViewNode, &mut Self) -> Result<C, RealizeError>,
     ) -> Result<C, RealizeError> {
+        // syntax-ok: a description's children, walked in the order it lists them
         let node = parent.children.get(index).ok_or_else(|| RealizeError {
             kind: RealizeErrorKind::InvalidChild {
                 widget: parent.kind.clone(),

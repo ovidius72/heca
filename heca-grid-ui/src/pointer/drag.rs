@@ -12,25 +12,35 @@ pub(super) fn drive_drag(root: &mut dyn Component, press: &[usize], raw: &RawPoi
     let Some((source_path, item)) = carried.or_else(|| drag_source_on(root, press)) else {
         return Handled::No;
     };
-    let dragging = node_at(root, &source_path).base().pointer.dragging.get();
+    let dragging = crate::nearest_on_path(root, &source_path)
+        .base()
+        .pointer
+        .dragging
+        .get();
     if !dragging {
-        let origin = node_at(root, &source_path)
+        let origin = crate::nearest_on_path(root, &source_path)
             .base()
             .pointer
             .press
             .get()
-            .or_else(|| node_at(root, press).base().pointer.press.get());
+            .or_else(|| {
+                crate::nearest_on_path(root, press)
+                    .base()
+                    .pointer
+                    .press
+                    .get()
+            });
         let far = origin.is_some_and(|(p, _)| dist(p, raw.pos) >= DRAG_THRESHOLD);
         if !far {
             return Handled::No;
         }
-        node_at(root, &source_path)
+        crate::nearest_on_path(root, &source_path)
             .base()
             .pointer
             .dragging
             .set(true);
         if let Some((at, _)) = origin {
-            node_at(root, &source_path)
+            crate::nearest_on_path(root, &source_path)
                 .base()
                 .pointer
                 .drag_origin
@@ -45,12 +55,15 @@ pub(super) fn drive_drag(root: &mut dyn Component, press: &[usize], raw: &RawPoi
         );
     }
 
-    let kind = node_at(root, &source_path).base().drag_kind.clone();
+    let kind = crate::nearest_on_path(root, &source_path)
+        .base()
+        .drag_kind
+        .clone();
     let hit = crate::drag::resolve_at_carrying(root, raw.pos, kind.as_deref(), Some(&item));
     {
         // The source draws what follows the cursor, so it is the source that must know where the
         // cursor is: its own bounds still say where it was picked up from.
-        let p = &node_at(root, &source_path).base().pointer;
+        let p = &crate::nearest_on_path(root, &source_path).base().pointer;
         p.drag_pos.set(raw.pos);
     }
     let side = hit.as_ref().map_or(DropSide::Onto, |h| h.side);
@@ -77,7 +90,10 @@ pub(super) fn finish_drag(root: &mut dyn Component, raw: &RawPointer) -> Handled
     let Some(item) = drag_identity(root, &source_path) else {
         return Handled::No;
     };
-    let kind = node_at(root, &source_path).base().drag_kind.clone();
+    let kind = crate::nearest_on_path(root, &source_path)
+        .base()
+        .drag_kind
+        .clone();
     let hit = crate::drag::resolve_at_carrying(root, raw.pos, kind.as_deref(), Some(&item));
     let mut handled = Handled::No;
     if let Some(hit) = hit.as_ref() {
@@ -100,7 +116,7 @@ pub(super) fn finish_drag(root: &mut dyn Component, raw: &RawPointer) -> Handled
         }
     }
     clear_drag_over(root);
-    node_at(root, &source_path)
+    crate::nearest_on_path(root, &source_path)
         .base()
         .pointer
         .dragging
@@ -119,7 +135,10 @@ pub(super) fn finish_drag(root: &mut dyn Component, raw: &RawPointer) -> Handled
 /// wherever it sits in the tree, shown or not, and only that target (nothing bubbles). The source
 /// itself is not told: it has its own events.
 pub(super) fn announce(root: &mut dyn Component, source: &[usize], ev: &Event) {
-    let kind = node_at(root, source).base().drag_kind.clone();
+    let kind = crate::nearest_on_path(root, source)
+        .base()
+        .drag_kind
+        .clone();
     fn tell(
         node: &mut dyn Component,
         kind: Option<&str>,
@@ -131,9 +150,9 @@ pub(super) fn announce(root: &mut dyn Component, source: &[usize], ev: &Event) {
             let _ = node.base_mut().run_handlers(ev);
             let _ = crate::component::own_event(node, ev);
         }
-        for i in 0..node.base().children.len() {
+        for (i, child) in node.base_mut().children.iter_mut().enumerate() {
             here.push(i);
-            tell(node.base_mut().children[i].as_mut(), kind, ev, here, source);
+            tell(child.as_mut(), kind, ev, here, source);
             here.pop();
         }
     }
@@ -154,7 +173,11 @@ pub(super) fn update_drag_over(
     if previous != current
         && let Some(path) = previous.clone()
     {
-        node_at(root, &path).base().pointer.drag_over.set(false);
+        crate::nearest_on_path(root, &path)
+            .base()
+            .pointer
+            .drag_over
+            .set(false);
         let ev = Event::DragLeave(drag_event(item, raw, DropSide::Onto));
         let _ = deliver_path(root, &path, &ev);
     }
@@ -162,10 +185,22 @@ pub(super) fn update_drag_over(
         let (side, flow) = now.map_or((DropSide::Onto, crate::drag::Flow::Down), |(_, s, f)| {
             (s, f)
         });
-        node_at(root, &path).base().pointer.drag_side.set(side);
-        node_at(root, &path).base().pointer.drag_flow.set(flow);
+        crate::nearest_on_path(root, &path)
+            .base()
+            .pointer
+            .drag_side
+            .set(side);
+        crate::nearest_on_path(root, &path)
+            .base()
+            .pointer
+            .drag_flow
+            .set(flow);
         if previous.as_ref() != Some(&path) {
-            node_at(root, &path).base().pointer.drag_over.set(true);
+            crate::nearest_on_path(root, &path)
+                .base()
+                .pointer
+                .drag_over
+                .set(true);
             let ev = Event::DragEnter(drag_event(item, raw, side));
             let _ = deliver_path(root, &path, &ev);
         }
@@ -196,7 +231,8 @@ pub fn dragging(root: &dyn Component) -> bool {
 /// What a host asks to know whether a drag concerns it: places that take a pane open while a pane
 /// is carried, whichever widget it was picked up from — a pane in a column or a row in a sidebar.
 pub fn dragged_kind(root: &dyn Component) -> Option<String> {
-    dragging_path(root).and_then(|path| node_at(root, &path).base().drag_kind.clone())
+    dragging_path(root)
+        .and_then(|path| crate::nearest_on_path(root, &path).base().drag_kind.clone())
 }
 
 /// The path to the widget currently dragging, if any.
@@ -213,7 +249,7 @@ pub(super) fn drag_over_path(root: &dyn Component) -> Option<Path> {
 /// answer [`drag::source_at`](crate::drag::source_at) gives, so the gesture and the resolution
 /// cannot disagree about what is being carried.
 pub(super) fn drag_identity(root: &dyn Component, path: &[usize]) -> Option<String> {
-    let node = node_at(root, path);
+    let node = crate::nearest_on_path(root, path);
     if !node.is_drag_source() {
         return None;
     }

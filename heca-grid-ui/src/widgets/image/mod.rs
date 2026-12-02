@@ -3,7 +3,6 @@
 use crate::builders::{LayoutExt, Parent};
 pub use crate::image::ImageFit;
 use crate::image::{ImageData, ImageHandle, ImageSource};
-use crate::reactive::create_effect;
 use crate::reactive::{Signal, SignalGet, SignalUpdate, signal};
 use crate::style::Length;
 use crate::widgets::{Flex, Visibility};
@@ -59,9 +58,13 @@ impl Image {
         base.style.layout.direction = crate::style::Direction::Column;
         base.children
             .push(crate::WidgetModel::new(Picture::new(image, fit, color)));
+        // A new source is loaded at the next layout; a finished load asks for that layout itself
+        // (`Base::layout_wake`). Nothing checks either every frame.
+        let source = signal(source);
+        base.relayout_on(source);
         Self {
             base,
-            source: signal(source),
+            source,
             root: std::env::current_dir().unwrap_or_default(),
             requested: None,
             handle: None,
@@ -82,10 +85,20 @@ impl Image {
     /// let logo = signal(ImageSource::file("a.svg"));
     /// Image::from_source(logo.get_untracked()).source_from(move || logo.get())
     /// ```
+    ///
+    /// HTML `<img src>`.
+    #[heca_grid_ui_macros::host_only("follows a host-owned value, which static data cannot drive")]
+    pub fn src(mut self, read: impl Fn() -> ImageSource + 'static) -> Self {
+        crate::builders::LiveValue::live(read).layout_in(self.source, &mut self.base);
+        self
+    }
+
+    /// The old name of [`src`](Self::src), kept so code and descriptions written against it
+    /// still work. `src` is the web name: HTML `<img src>`.
+    #[deprecated(note = "renamed `src`")]
     #[heca_grid_ui_macros::host_only("follows a host-owned value, which static data cannot drive")]
     pub fn source_from(self, read: impl Fn() -> ImageSource + 'static) -> Self {
-        crate::builders::LiveValue::live(read).show_in(self.source);
-        self
+        self.src(read)
     }
 
     /// Replace the source with a local filename.
@@ -158,7 +171,7 @@ impl Image {
         let source = self.source.get_untracked().relative_to(&self.root);
         if self.requested.as_ref() != Some(&source) {
             self.requested = Some(source.clone());
-            self.handle = Some(source.load(crate::frame_waker()));
+            self.handle = Some(source.load(self.base.layout_wake()));
             self.image.set(None);
             self.state.set(ImageState::Loading);
             self.base.mark_needs_layout();
@@ -203,10 +216,6 @@ impl Component for Image {
     fn text_summary(&self) -> Option<String> {
         (!self.alt.is_empty()).then(|| self.alt.clone())
     }
-    fn tick(&mut self, _dt: f32) -> bool {
-        self.refresh();
-        false
-    }
 }
 impl LayoutExt for Image {}
 
@@ -216,19 +225,15 @@ fn slot(
     error: bool,
     state: Signal<ImageState>,
 ) -> crate::WidgetModel {
+    // Shown while the picture is in this slot's state: a live value the slot follows itself.
     let slot = Visibility::new()
-        .visible(!error)
+        .visible(move || {
+            matches!(
+                (error, state.get()),
+                (false, ImageState::Loading) | (true, ImageState::Failed(_))
+            )
+        })
         .child(Flex::column().fill_parent().child(view.into_component()));
-    let visible = slot.visible_signal();
-    create_effect(move |_| {
-        let show = matches!(
-            (error, state.get()),
-            (false, ImageState::Loading) | (true, ImageState::Failed(_))
-        );
-        if visible.get_untracked() != show {
-            visible.set(show);
-        }
-    });
     crate::WidgetModel::new(slot)
 }
 
@@ -291,7 +296,7 @@ mod source_from_tests {
     #[test]
     fn the_source_follows_the_value_it_was_given() {
         let shown = signal(ImageSource::bytes(b"<svg/>".to_vec()));
-        let image = Image::from_bytes(&[][..]).source_from(move || shown.get());
+        let image = Image::from_bytes(&[][..]).src(move || shown.get());
         assert_eq!(image.source_signal().get_untracked(), shown.get_untracked());
         shown.set(ImageSource::file("logo.svg"));
         assert_eq!(

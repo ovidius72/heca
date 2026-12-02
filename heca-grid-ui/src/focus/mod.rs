@@ -15,12 +15,14 @@ mod door;
 mod fallback;
 mod handed;
 mod identity;
+mod moved;
 mod scope;
 mod settle;
 
 pub(crate) use door::FocusDoor;
 pub(crate) use handed::handed_to;
 pub use identity::{focus_component_by_id, focus_widget_by_id, keyboard_holder};
+pub use moved::keyboard_moved;
 pub use scope::{
     KeyboardArea, contains_keyboard, focus_scope, keyboard_area, page_scope, release_scope,
     replace_child,
@@ -56,13 +58,11 @@ pub struct KeyboardOwner {
 /// rather than keeping a second record that can disagree with it.
 pub fn keyboard_owner(root: &dyn Component) -> Option<KeyboardOwner> {
     let path = holder_path(root)?;
-    let mut scope = root.base().scope_key.clone();
-    let mut in_surface = root.base().surface_slot.is_some();
-    let mut node = root;
-    for &i in &path {
-        node = node.base().children[i].as_ref();
+    let mut scope = None;
+    let mut in_surface = false;
+    for node in crate::nodes_on_path(root, &path) {
         scope = node.base().scope_key.clone().or(scope);
-        in_surface |= node.base().surface_slot.is_some();
+        in_surface |= node.base().surface_seat().is_some();
     }
     Some(KeyboardOwner {
         path,
@@ -74,14 +74,14 @@ pub fn keyboard_owner(root: &dyn Component) -> Option<KeyboardOwner> {
 use crate::component::{Component, Event, GridKey, Handled};
 use crate::reactive::SignalGet;
 
+/// The node `path` leads to — a path the focus walk took from this same tree, so it is there.
 fn at<'a>(root: &'a dyn Component, path: &[usize]) -> &'a dyn Component {
-    path.iter()
-        .fold(root, |node, &i| node.base().children[i].as_ref())
+    crate::node_at(root, path).expect("a focus path leads into the tree it was taken from")
 }
 
+/// [`at`], to change the node.
 fn at_mut<'a>(root: &'a mut dyn Component, path: &[usize]) -> &'a mut dyn Component {
-    path.iter()
-        .fold(root, |node, &i| node.base_mut().children[i].as_mut())
+    crate::node_at_mut(root, path).expect("a focus path leads into the tree it was taken from")
 }
 
 /// Give `c` the keyboard: its hook runs first, then the [`Event::Focus`] reaches the widget and its
@@ -127,10 +127,8 @@ fn for_each_focusable(
     if c.base().focus_barrier {
         return;
     }
-    let count = c.base().children.len();
-    for i in 0..count {
-        let child = c.base_mut().children[i].as_mut();
-        for_each_focusable(child, idx, f);
+    for child in c.base_mut().children.iter_mut() {
+        for_each_focusable(child.as_mut(), idx, f);
     }
 }
 
@@ -301,7 +299,7 @@ impl FocusManager {
     /// does not — `key` is optional everywhere in this library and a control you point at is no
     /// exception. Gating on a declared key is the mistake `.draggable()` shipped with: silently
     /// dead on every widget nobody had reason to name, and an internal rule an author had to learn
-    /// before anything worked (AGENTS.md § 0a). `text_summary` is the same accessible-name
+    /// before anything worked. `text_summary` is the same accessible-name
     /// algorithm the picker and the card grid already resolve names with.
     ///
     /// It goes **through the manager**, which is the point: setting a `focused` signal by hand

@@ -6,7 +6,7 @@
 //!
 //! **This module is the model, not the widgets.** Reducing the session here, once, is what lets
 //! every component above it take plain data and be built in a test without a window
-//! ([`super`] § "never `&AppState`"). Nothing in it knows about pixels, cards or the layout
+//!. Nothing in it knows about pixels, cards or the layout
 //! engine: it reports the session's own numbers, in the session's own units, and the components
 //! turn them into **shares**.
 //!

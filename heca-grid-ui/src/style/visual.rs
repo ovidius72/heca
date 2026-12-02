@@ -51,6 +51,10 @@ pub struct Visual {
     pub radius: f32,
     /// Explicit font size in logical px. `0.0` = inherit the theme base font.
     pub font_size: f32,
+    /// **The font as a text step** (`TextSize::Sm`) or a theme measure by name — a share of the
+    /// window's base UI font, resolved at layout. Set by `font_size(..)` with anything but pixels;
+    /// beats [`font_scale`](Self::font_scale).
+    pub text_size: Option<heca_theme::TextToken>,
     /// Multiplier applied to the inherited base font (header ≈ 2.0, caption ≈ 0.8,
     /// body = 1.0). Ignored when [`font_size`](Self::font_size) is set explicitly.
     ///
@@ -73,6 +77,7 @@ impl Default for Visual {
             // 0.0 = inherit the theme's `font_size`; a widget's `.font_size(x)`
             // (x > 0) overrides it. Resolved centrally during layout.
             font_size: 0.0,
+            text_size: None,
             font_scale: 1.0,
         }
     }

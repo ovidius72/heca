@@ -182,9 +182,11 @@ fn wrapped_label(label: Label, width: f64) -> (Vec<(String, f64)>, f64, usize) {
     LayoutEngine::new().compute(&mut col, Size::new(800.0, 600.0));
     let label = col.base().children[0].base();
     let height = label.bounds.size.h;
-    let cells = (label.bounds.size.w
-        / (label.font as f64 * heca_grid_ui::font::MONO_ADVANCE_RATIO as f64))
-        as usize;
+    // The library's own rule for how many cells a width holds, rounding slack included.
+    let cells = heca_grid_ui::font::mono_cells(
+        label.bounds.size.w,
+        label.font as f64 * heca_grid_ui::font::MONO_ADVANCE_RATIO as f64,
+    );
     let scene = common::paint(&col, &theme);
     let lines = scene
         .iter()
@@ -561,7 +563,7 @@ fn label_decorations_follow_the_text_run_not_the_box() {
 /// cut mid-word — and when there is none it is still hard-broken (the test above).
 #[test]
 fn a_wrapping_label_folds_a_long_path_after_a_separator() {
-    let path = "/Users/antonio/projects/gleam/tutorial/src/main";
+    let path = "/opt/example/projects/gleam/tutorial/src/main";
     let (lines, _, cells) = wrapped(path, 190.0);
     assert!(
         lines.len() > 1,

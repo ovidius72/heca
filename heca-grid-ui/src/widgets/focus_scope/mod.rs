@@ -43,8 +43,6 @@ pub struct FocusScope {
     radius: Option<f32>,
     /// Outline colour override; otherwise the theme's effective focus ring.
     color: Option<Color>,
-    /// Whether the keyboard was inside at the last [`tick`](Component::tick), so a change repaints.
-    seen: bool,
 }
 
 #[heca_grid_ui_macros::props]
@@ -66,11 +64,13 @@ impl FocusScope {
         // wrapper and quietly becomes its content size (`component::wrap_transparently`).
         crate::component::wrap_transparently(&mut base, child.as_ref());
         base.children.push(child);
+        // CSS `:focus-within`: the ring is drawn again whenever the keyboard moves, and asks at paint
+        // whether it is inside (the library follows it).
+        base.repaint_on(crate::focus::keyboard_moved());
         Self {
             base,
             radius: None,
             color: None,
-            seen: false,
         }
     }
 
@@ -127,25 +127,8 @@ impl Component for FocusScope {
         let ring = self
             .color
             .unwrap_or_else(|| cx.theme().colors.effective_focus_ring());
-        let radius = self
-            .radius
-            .unwrap_or_else(|| cx.theme().colors.control_radius());
+        let radius = self.radius.unwrap_or_else(|| cx.theme().control_radius());
         cx.focus_ring(self.base.bounds, ring, radius);
-    }
-
-    fn tick(&mut self, dt: f32) -> bool {
-        let focused = crate::focus::contains_keyboard(self);
-        if focused != self.seen {
-            self.seen = focused;
-            // Only this subtree's bounds are damaged — the ring appears/disappears in place, with
-            // no rebuild (the keyboard moved, and nothing else did).
-            self.base.mark_needs_paint();
-        }
-        let mut animating = false;
-        for child in self.base.children.iter_mut() {
-            animating |= child.tick(dt);
-        }
-        animating
     }
 }
 

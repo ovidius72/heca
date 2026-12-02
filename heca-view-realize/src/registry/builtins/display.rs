@@ -262,12 +262,21 @@ pub(super) fn image(
     })
 }
 
+/// The described scrollbar's values, by the native builders' names (DOM `scrollHeight`,
+/// `clientHeight`, `scrollTop`). The older names are still accepted until they are removed with the
+/// other old names; when a description gives both, the new name wins.
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub(super) struct ScrollBarState {
-    content_extent: f32,
-    viewport_extent: f32,
-    offset: f32,
+    scroll_height: Option<f32>,
+    client_height: Option<f32>,
+    scroll_top: Option<f32>,
+    /// Deprecated: `scroll_height`.
+    content_extent: Option<f32>,
+    /// Deprecated: `client_height`.
+    viewport_extent: Option<f32>,
+    /// Deprecated: `scroll_top`.
+    offset: Option<f32>,
 }
 
 pub(super) fn scroll_bar(
@@ -279,9 +288,10 @@ pub(super) fn scroll_bar(
     let viewport = bar.viewport_extent_signal();
     let offset = bar.offset_signal();
     bar = bar.on_props(move |state: &ScrollBarState, _base| {
-        content.set(state.content_extent);
-        viewport.set(state.viewport_extent);
-        offset.set(state.offset);
+        let given = |new: Option<f32>, old: Option<f32>| new.or(old).unwrap_or_default();
+        content.set(given(state.scroll_height, state.content_extent));
+        viewport.set(given(state.client_height, state.viewport_extent));
+        offset.set(given(state.scroll_top, state.offset));
     });
     if let Some(name) = name_prop(node) {
         cx.forms.bind(

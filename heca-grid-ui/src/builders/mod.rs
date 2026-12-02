@@ -50,11 +50,14 @@ pub use hint::HintExt;
 pub use identity::{IdentityExt, IntoName, IntoNames};
 pub use layout::LayoutExt;
 pub use live_value::{
-    IntoBadgeVariantValue, IntoCountValue, IntoDotStripValue, IntoGlyphValue, IntoLengthValue,
-    IntoMarks, IntoPictureValue, IntoStatusValue, IntoSuggestions, IntoToneValue, LiveOf,
-    LiveValue,
+    IntoBadgeVariantValue, IntoCountValue, IntoDotStripValue, IntoFontWeightValue, IntoGlyphValue,
+    IntoLengthValue, IntoMarks, IntoNumberValue, IntoPictureValue, IntoSizeVariantValue,
+    IntoSpaceValue, IntoStatusValue, IntoSuggestions, IntoToneValue, LiveOf, LiveValue,
 };
-pub(crate) use live_value::{SizeField, apply_size_values, set_size};
+pub(crate) use live_value::{
+    SizeField, apply_font_scale_value, apply_size_values, apply_size_variant_value, set_font_scale,
+    set_font_size, set_gap, set_size, set_size_variant,
+};
 pub use menu::MenuExt;
 pub use open::{IntoOpen, Open};
 pub use place::PlaceExt;

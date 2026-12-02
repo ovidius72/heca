@@ -26,36 +26,9 @@ impl WidgetModel {
     }
 }
 
-/// **A widget already built still takes its place** — `.flex(..)` and `.order(..)`, spelled as on
-/// any widget (see [`LayoutExt`](crate::builders::LayoutExt)).
-///
-/// Whoever decides where a built widget sits is not always whoever built it: a bar's item is built
-/// by its author, and the user's config, an RPC call or the code that added it says how many parts
-/// it takes and where it goes. They write the same line the author would have, on the model:
-///
-/// ```ignore
-/// let item = item.build(cx).flex(2.0).order(-1);
-/// ```
-///
-/// Both go through the widget's [`authored_style_mut`](Component::authored_style_mut), the style
-/// every builder addresses, so a widget that keeps its visible panel apart from its runtime root
-/// (a `Dialog`) is placed by the panel, exactly as `.flex(..)` on it would.
-impl WidgetModel {
-    /// CSS `flex: <parts>` — see [`LayoutExt::flex`](crate::builders::LayoutExt::flex).
-    pub fn flex(mut self, parts: f32) -> Self {
-        self.inner.set_flex(parts);
-        self
-    }
-
-    /// CSS `order` — see [`LayoutExt::order`](crate::builders::LayoutExt::order).
-    pub fn order(mut self, order: impl Into<crate::order::Order>) -> Self {
-        self.inner
-            .authored_style_mut()
-            .layout
-            .set_order(order.into());
-        self
-    }
-}
+// **A built widget is placed with the same builders as any widget** — `LayoutExt` is implemented
+// for the model (`item.build(cx).flex(2.0).order(-1)`): whoever decides where a built widget sits
+// (the user's config, an RPC call) writes the line its author would have.
 
 impl<C: Component + 'static> From<C> for WidgetModel {
     fn from(component: C) -> Self {
@@ -91,6 +64,7 @@ impl AsMut<dyn Component> for WidgetModel {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::builders::LayoutExt as _;
     use crate::order::Order;
     use crate::widgets::{Dialog, Flex};
 

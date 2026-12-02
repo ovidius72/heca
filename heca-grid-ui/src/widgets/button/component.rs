@@ -5,9 +5,11 @@ use super::*;
 use crate::color::Color;
 use crate::component::{Component, PaintCx};
 use crate::font::MONO_ADVANCE_RATIO;
+use crate::layout::metrics;
 use crate::reactive::SignalGet;
 use crate::scene::{Border, Glow};
 use crate::style::Length;
+use crate::style::SpaceExt as _;
 use crate::widgets::Label;
 use heca_core::layout::{Point, Rectangle, Size};
 
@@ -41,7 +43,7 @@ impl Button {
             cx.theme()
                 .colors
                 .muted
-                .with_alpha((DISABLED_CONTENT_ALPHA * 255.0).round() as u8)
+                .with_alpha((metrics().button.disabled_content_alpha * 255.0).round() as u8)
         } else {
             color
         };
@@ -75,8 +77,8 @@ impl Button {
         );
         let g = self.show_glow.then_some(Glow {
             color: glow,
-            radius: GLOW_RADIUS,
-            intensity: GLOW_INTENSITY,
+            radius: (metrics().button.glow_radius.resolve(self.base.font) * metrics().button.glow),
+            intensity: metrics().button.glow_intensity,
         });
         cx.rect(rect, fill, None, radius, g);
     }
@@ -86,7 +88,16 @@ impl Button {
         let content = self.content_box();
         let y = content.loc.y + content.size.h / 2.0 + (self.base.font as f64 * 0.5);
         cx.rect(
-            Rectangle::new(Point::new(content.loc.x, y), Size::new(content.size.w, 1.5)),
+            Rectangle::new(
+                Point::new(content.loc.x, y),
+                Size::new(
+                    content.size.w,
+                    f64::from(
+                        metrics().button.underline_width.resolve(self.base.font)
+                            * metrics().button.underline_share,
+                    ),
+                ),
+            ),
             color,
             None,
             0.0,
@@ -167,7 +178,7 @@ impl Component for Button {
     /// spacing holds for content that isn't text at all.
     fn remeasure(&mut self) {
         let fs = self.base.font;
-        let pad = BASE_PAD * self.base.size_scale();
+        let pad = self.base.sized(&metrics().button.base_padding);
         self.base.style.layout.padding = (pad).into();
         // The extra horizontal room is there for **text**. With the words off it is padding around
         // nothing, which is what made a group of icon-only buttons read as too big.
@@ -178,7 +189,7 @@ impl Component for Button {
         };
         self.base.style.layout.padding_x = Some((side).into());
         self.base.style.layout.padding_y = Some((pad).into());
-        self.base.style.layout.gap = (fs * GAP_RATIO).into();
+        self.base.style.layout.gap = (fs * metrics().button.gap_ratio).into();
         self.base.style.layout.width = Length::Auto;
         self.base.style.layout.height = Length::Auto;
         // **Showing only an icon, it says it cannot give way** — CSS `flex-shrink: 0`.
@@ -241,8 +252,8 @@ impl Component for Button {
                 t.colors.foreground,
                 t.colors.muted,
                 t.colors.border,
-                t.colors.border_width,
-                t.colors.control_radius(),
+                t.border_width(),
+                t.control_radius(),
                 // The label on a *filled* button has to contrast with the fill it actually gets,
                 // which is the effective hue and not necessarily the theme accent.
                 t.colors.on(accent),
@@ -286,7 +297,12 @@ impl Component for Button {
         // surface-less at rest and Secondary is the deliberately-quiet variant — none
         // of them halo; a disabled control is flat.
         let base_rest = (self.show_glow && !disabled)
-            .then(|| cx.rest_glow(REST_GLOW_RADIUS))
+            .then(|| {
+                cx.rest_glow(
+                    metrics().button.rest_glow_radius.resolve(self.base.font)
+                        * metrics().button.rest_glow,
+                )
+            })
             .flatten();
         let rest_i = base_rest.map_or(0.0, |g| g.intensity);
         let rest_glow = |color: Color| base_rest.map(|g| Glow { color, ..g });
@@ -298,15 +314,16 @@ impl Component for Button {
         // not decoration.
         if self.active && !disabled {
             let tone = cx.accent();
-            let line_w = cx.theme().focus_border_width;
+            let line_w = cx.theme().focus_border_width();
             let frame = (line_w > 0.0).then_some(Border {
                 color: tone.with_alpha(ia.control_active_border),
                 width: line_w,
             });
             let g = self.show_glow.then_some(Glow {
                 color: glow_c,
-                radius: GLOW_RADIUS,
-                intensity: GLOW_INTENSITY,
+                radius: (metrics().button.glow_radius.resolve(self.base.font)
+                    * metrics().button.glow),
+                intensity: metrics().button.glow_intensity,
             });
             cx.rect(b, tone.with_alpha(ia.control_active_fill), frame, radius, g);
         }
@@ -336,8 +353,9 @@ impl Component for Button {
                 if p > 0.0 {
                     let g = self.show_glow.then_some(Glow {
                         color: danger,
-                        radius: GLOW_RADIUS,
-                        intensity: GLOW_INTENSITY * p,
+                        radius: (metrics().button.glow_radius.resolve(self.base.font)
+                            * metrics().button.glow),
+                        intensity: metrics().button.glow_intensity * p,
                     });
                     cx.rect(b, danger.with_alpha(alpha(p)), None, radius, g);
                 }
@@ -348,7 +366,7 @@ impl Component for Button {
                 // a theme-consistent identity. `muted` always contrasts the background and is never
                 // equal to `surface`/`border`, unlike the old `surface` fill + `theme.border` border
                 // (which vanished on themes where surface≈background or border==surface).
-                let bc = muted.lerp(foreground, 0.4 * p);
+                let bc = muted.lerp(foreground, metrics().button.secondary_border_mix * p);
                 cx.rect(
                     b,
                     muted.with_alpha(SECONDARY_FILL_ALPHA),
@@ -362,11 +380,21 @@ impl Component for Button {
                 // Hover: vivid accent border, text → primary (accent), lightest glow.
                 // At rest the theme rest-glow carries the halo (tight radius); hover
                 // blends both radius and intensity over it as `p` rises.
-                let fill = accent.with_alpha(alpha(p * 0.1));
+                let fill = accent.with_alpha(alpha(p * metrics().button.outline_fill_alpha));
                 let g = self.show_glow.then_some(Glow {
                     color: glow_c,
-                    radius: REST_GLOW_RADIUS + (GLOW_RADIUS * 0.8 - REST_GLOW_RADIUS) * p,
-                    intensity: (GLOW_INTENSITY * 0.6 * p).max(rest_i),
+                    radius: (metrics().button.rest_glow_radius.resolve(self.base.font)
+                        * metrics().button.rest_glow)
+                        + ((metrics().button.glow_radius.resolve(self.base.font)
+                            * metrics().button.glow)
+                            * metrics().button.outline_glow
+                            - (metrics().button.rest_glow_radius.resolve(self.base.font)
+                                * metrics().button.rest_glow))
+                            * p,
+                    intensity: (metrics().button.glow_intensity
+                        * metrics().button.outline_glow_intensity
+                        * p)
+                        .max(rest_i),
                 });
                 let g = g.filter(|g| g.intensity > 0.0);
                 cx.rect(
@@ -396,15 +424,22 @@ impl Component for Button {
                 // fade in glow with the fade — like every other hovered control.
                 let g = (self.show_glow && !disabled && p > 0.0).then_some(Glow {
                     color: glow_c,
-                    radius: GLOW_RADIUS,
-                    intensity: GLOW_INTENSITY * p,
+                    radius: (metrics().button.glow_radius.resolve(self.base.font)
+                        * metrics().button.glow),
+                    intensity: metrics().button.glow_intensity * p,
                 });
                 cx.rect(b, surface.with_alpha(alpha(p)), border, radius, g);
                 self.paint_content(cx, muted.lerp(foreground, p));
             }
             ButtonVariant::Link => {
                 // Color stays constant on hover; press flashes the TEXT (no bg).
-                self.paint_content(cx, accent.lerp(foreground, self.flash.amount() * 0.7));
+                self.paint_content(
+                    cx,
+                    accent.lerp(
+                        foreground,
+                        self.flash.amount() * metrics().button.link_flash_mix,
+                    ),
+                );
                 if p > 0.0 {
                     self.paint_underline(cx, accent.with_alpha(alpha(p)));
                 }
@@ -415,8 +450,10 @@ impl Component for Button {
         // Filled variants need a stronger flash to read over their bright fill.
         if !matches!(self.variant, ButtonVariant::Link) {
             let strength = match self.variant {
-                ButtonVariant::Primary | ButtonVariant::Destructive => 0.95,
-                _ => 0.6,
+                ButtonVariant::Primary | ButtonVariant::Destructive => {
+                    metrics().button.filled_flash
+                }
+                _ => metrics().button.flash,
             };
             cx.flash(b, self.flash.amount() * strength, radius);
         }
@@ -451,7 +488,8 @@ impl Component for Button {
         true
     }
 
-    fn tick(&mut self, dt: f32) -> bool {
+    // syntax-ok: kept until this widget follows its values through the library
+    fn advance(&mut self, dt: f32) -> bool {
         let mut animating = false;
 
         // Hover progress eases toward the hovered target.
@@ -461,7 +499,7 @@ impl Component for Button {
             0.0
         };
         if (self.progress - target).abs() >= 1e-3 {
-            let step = dt / HOVER_DURATION;
+            let step = dt / metrics().button.hover_duration;
             self.progress = if self.progress < target {
                 (self.progress + step).min(target)
             } else {
@@ -478,9 +516,6 @@ impl Component for Button {
         // Composed content animates itself (e.g. a Spinner child): the button drives its own
         // hover/press, the children drive theirs. (The *color* of the content needs no ticking —
         // it is inherited at paint time; see `paint_content`.)
-        for child in self.base.children.iter_mut() {
-            animating |= child.tick(dt);
-        }
 
         // Damage just our own rect each frame so the hover/press animation doesn't
         // force a whole-scene redraw (host safety net). Mirrors `Spinner`.

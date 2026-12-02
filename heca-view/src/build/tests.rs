@@ -5,12 +5,12 @@ use crate::{Intent, PropValue, ViewEvent, ViewNode, WidgetId};
 fn marker_and_tag_properties_reach_the_described_tree() {
     let marker = MarkerGroup::new()
         .marker(false)
-        .gutter(crate::ViewSpacing::Lg)
+        .gutter(crate::ViewSpacing::S4)
         .into_node();
     assert_eq!(marker.props.get("marker"), Some(&PropValue::Bool(false)));
     assert_eq!(
         marker.props.get("gutter"),
-        Some(&PropValue::Text("lg".into()))
+        Some(&PropValue::Text("4".into()))
     );
     let tag = Tag::new("status").segment_shrink(false).into_node();
     assert_eq!(
@@ -92,10 +92,10 @@ fn spacing_is_written_under_one_property_name() {
         "the retired name must not be emitted — it is read, not written",
     );
 
-    let step = VStack::new().gap(crate::ViewSpacing::Sm).into_node();
+    let step = VStack::new().gap(crate::ViewSpacing::S2).into_node();
     assert_eq!(
         step.props.get("gap"),
-        Some(&PropValue::Text("sm".into())),
+        Some(&PropValue::Text("2".into())),
         "a step travels as its name, under the same property",
     );
     assert!(!step.props.contains_key("gap_spacing"));
@@ -104,10 +104,10 @@ fn spacing_is_written_under_one_property_name() {
 /// Padding does the same, and a string is read as either kind.
 #[test]
 fn padding_is_written_under_one_property_name() {
-    let node = Surface::new().padding("md").padding_x(4).into_node();
+    let node = Surface::new().padding("3").padding_x(4).into_node();
     assert_eq!(
         node.props.get("padding"),
-        Some(&PropValue::Text("md".into()))
+        Some(&PropValue::Text("3".into()))
     );
     assert_eq!(node.props.get("padding_x"), Some(&PropValue::Float(4.0)));
     for retired in ["pad_spacing_x", "pad_spacing_y"] {
@@ -181,8 +181,8 @@ fn every_kind_has_a_builder_that_can_be_given_a_hint() {
             "gauge" => Gauge::new().on_hint(Intent::new("pick")).into_node(),
             // Host-only: its state is live host signals, and `realize` refuses it outright.
             "scroll_bar" => ScrollBar::new()
-                .content_extent(100.0)
-                .viewport_extent(10.0)
+                .scroll_height(100.0)
+                .client_height(10.0)
                 .on_hint(Intent::new("pick"))
                 .into_node(),
             "alert" => Alert::new().on_hint(Intent::new("pick")).into_node(),

@@ -10,7 +10,7 @@ glow = "#52679f"
 # The selected panel: the light blue-grey family the active pane's header bar uses
 # (`top_bottom_pane_background` = #d5dbe7), one step darker so it still reads as a panel — the
 # header colour itself came out at 1.14:1 against the sidebar, which is lighter than it is visible. The grey Catppuccin surface steps were all too dark for a light
-# theme (Antonio, driving, 2026-08-13) — on a light theme a selection is a tint toward the accent,
+# theme — on a light theme a selection is a tint toward the accent,
 # not a step toward black.
 selected_background = "#8d9abf"
 
@@ -22,9 +22,9 @@ workspace_previous_background = "#dadfe9"
 danger = "#d20f39"
 success = "#40a02b"
 warning = "#df8e1d"
-border_radius = 6.0
-border_width = 1.0
-pane_padding = 4.0
+border_radius = "md"
+border_width = "thin"
+pane_padding = "1"
 left_sidebar_background = "#e2e6ee"
 right_sidebar_background = "#e2e6ee"
 top_bottom_pane_background = "#d5dbe7"
@@ -47,8 +47,8 @@ drag_source_border = "#52679f"
 drop_target_bg = "#52679f2d"
 drop_target_border = "#52679f"
 drop_insertion = "#52679f"
-sidebar_label_font_size = 14.0
-sidebar_button_font_size = 11.0
+sidebar_label_font_size = "sm"
+sidebar_button_font_size = "xs"
 terminal_foreground = "#1f2433"
 terminal_background = "#d7dde7" # opaque base under transparency; darker than surface so ANSI colors keep contrast on Latte
 terminal_cursor_foreground = "#eff1f5"

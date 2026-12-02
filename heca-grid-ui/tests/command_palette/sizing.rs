@@ -1,8 +1,9 @@
 use super::*;
+use heca_grid_ui::FrameWalk as _;
 
 #[test]
 fn a_path_stays_on_one_line_and_details_have_their_own_line_at_every_width() {
-    let path = "/Users/example/projects/a-very-long-worktree/target/native/projects/A";
+    let path = "/opt/example/projects/a-very-long-worktree/target/native/projects/A";
     for width in [360.0, 900.0, 1600.0] {
         let viewport = Size::new(width, 800.0);
         let mut palette = CommandPalette::new()
@@ -280,7 +281,7 @@ fn command_palette_reflows_the_selected_description_and_cuts_the_rest() {
     );
 }
 
-/// **A size is a maximum, not a demand.** `large` asks for an 850px panel; a small window still
+/// **A size is a maximum, not a demand.** `large` asks for a page-wide panel; a small window still
 /// wins, because a panel wider than the screen is worse than a narrow one.
 #[test]
 fn the_palette_size_is_capped_by_the_window() {
@@ -314,18 +315,49 @@ fn the_palette_size_is_capped_by_the_window() {
         small < normal && normal < large,
         "each size is roomier than the last: {small} / {normal} / {large}",
     );
-    assert!(large <= 1000.5, "large caps at 1000px, got {large}");
+    // Each size is the theme's size step, at the panel's font.
+    let font = {
+        let mut p = CommandPalette::new().default_open(true);
+        LayoutEngine::new().compute(&mut p, roomy);
+        p.base().font
+    };
+    let width = |step: heca_theme::SizeToken| f64::from(step.resolve_in(font, &theme.colors));
+    let steps = &theme.colors.widgets.command_palette;
     assert!(
-        (small - 560.0).abs() < 0.5 && (normal - 700.0).abs() < 0.5,
+        large <= width(steps.width_lg) + 0.5,
+        "large caps at its step, got {large}"
+    );
+    assert!(
+        (small - width(steps.width_sm)).abs() < 0.5 && (normal - width(steps.width_md)).abs() < 0.5,
         "each size is its own width when the window has room: {small} / {normal}",
     );
 
-    // On a narrow window every size collapses to what fits, and none touches the edges.
+    // On a narrow window every size collapses to what fits, and none reaches the theme's margin
+    // from the window's edges.
     let narrow = Size::new(480.0, 700.0);
     for size in [WidgetSize::Small, WidgetSize::Normal, WidgetSize::Large] {
-        let w = panel_w(size, narrow);
+        // The panel's own box: its outline is painted outside it, inside the margin.
+        let mut p = CommandPalette::new()
+            .panel_size(size)
+            .command(Command::new("Close Pane", || {}))
+            .default_open(true);
+        LayoutEngine::new().compute(&mut p, narrow);
+        let w = heca_grid_ui::area(&p, "panel")
+            .expect("the open palette's panel")
+            .base()
+            .bounds
+            .size
+            .w;
+        let margin = f64::from(
+            theme
+                .colors
+                .widgets
+                .overlay
+                .viewport_margin
+                .resolve_in(p.base().font, &theme.colors),
+        );
         assert!(
-            w <= narrow.w * 0.92 + 0.5,
+            w <= narrow.w - 2.0 * margin + 0.5,
             "{size:?} took {w}px of a 480px window — a panel must never reach the edges",
         );
     }
@@ -357,7 +389,14 @@ fn the_palette_never_runs_off_a_short_window() {
     let mut p = p.default_open(true);
 
     // The overlay keeps this much air from every edge of the window, the bottom included.
-    let margin = f64::from(heca_grid_ui::widgets::overlay::VIEWPORT_MARGIN);
+    let margin = f64::from(
+        theme
+            .colors
+            .widgets
+            .overlay
+            .viewport_margin
+            .resolve_in(theme.font_size, &theme.colors),
+    );
     for w in [1280.0, 900.0] {
         for h in 260..=1000 {
             let viewport = Size::new(w, f64::from(h));
@@ -384,7 +423,6 @@ fn the_palette_never_runs_off_a_short_window() {
 /// centred for a frame and then jumped up, which read as the palette bouncing in from below.
 #[test]
 fn a_palette_opens_at_the_top_on_its_first_frame() {
-    use heca_grid_ui::widgets::overlay::TOP_POSITION_FRAC;
     use heca_grid_ui::{Command, CommandPalette};
     let viewport = Size::new(1280.0, 800.0);
     let mut p = CommandPalette::new().command(Command::new("Close pane", || {}));
@@ -393,7 +431,12 @@ fn a_palette_opens_at_the_top_on_its_first_frame() {
     let panel = p.base().children[0].base().children[0].base().bounds;
     assert_eq!(
         panel.loc.y,
-        viewport.h * TOP_POSITION_FRAC,
+        viewport.h
+            * heca_grid_ui::Theme::default()
+                .colors
+                .widgets
+                .overlay
+                .top_position_frac,
         "the first layout already puts the panel at the top"
     );
 }

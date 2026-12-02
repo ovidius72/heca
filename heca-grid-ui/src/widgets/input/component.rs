@@ -51,16 +51,11 @@ impl Component for Input {
         } else {
             1
         };
-        let automatic_height = self.base.style.layout.height == Length::Auto;
-        let max_height = Length::Px(self.base.font * MONO_LINE_RATIO * lines as f32);
-        let Some(region) = self.base.child_in_area(super::builders::REGION_AREA) else {
-            return;
+        view.region_max_height = if self.base.style.layout.height == Length::Auto {
+            Length::Px(self.base.font * MONO_LINE_RATIO * lines as f32)
+        } else {
+            Length::Auto
         };
-        let region = region.base_mut();
-        region.style.layout.max_height = automatic_height.then_some(max_height);
-        region.style.layout.flex_grow = 1.0;
-        region.style.layout.width = Length::Percent(1.0);
-        drop(view);
     }
 
     fn on_placed(&mut self) {
@@ -75,6 +70,7 @@ impl Component for Input {
             view.cursor = self.cursor;
             view.selection = self.selection();
         }
+        let (border_width, radius) = (cx.theme().border_width(), cx.theme().control_radius());
         let colors = &cx.theme().colors;
         let border = Border {
             color: if focused {
@@ -84,13 +80,13 @@ impl Component for Input {
                     .muted
                     .with_alpha(colors.interaction.control_rest_border)
             },
-            width: colors.border_width,
+            width: border_width,
         };
         cx.rect(
             self.base.bounds,
             colors.surface,
             Some(border),
-            colors.control_radius(),
+            radius,
             cx.rest_glow(self.base.input_style.glow_radius),
         );
         for child in &self.base.children {
@@ -103,7 +99,7 @@ impl Component for Input {
             cx.focus_ring(
                 self.base.bounds,
                 cx.theme().colors.effective_focus_ring(),
-                cx.theme().colors.control_radius(),
+                cx.theme().control_radius(),
             );
         }
     }
@@ -237,11 +233,8 @@ impl Component for Input {
     // does no continuous animation; it only damages the field when the caret actually
     // toggles, so a blink repaints just the input's rect (not the whole scene). The
     // wake at the next toggle is scheduled via `next_redraw`.
-    fn tick(&mut self, dt: f32) -> bool {
-        let mut moving = self.base.tick_presence(dt);
-        for child in &mut self.base.children {
-            moving |= child.tick(dt);
-        }
+    // syntax-ok: kept until this widget follows its values through the library
+    fn advance(&mut self, _dt: f32) -> bool {
         if self.base.focused.get_untracked() {
             let vis = self.caret_visible();
             if vis != self.last_caret.get() {
@@ -249,18 +242,14 @@ impl Component for Input {
                 self.base.mark_needs_paint();
             }
         }
-        moving
+        false
     }
 
-    fn next_redraw(&self) -> Option<f32> {
-        // Its own tooltip is still pending whether or not the caret is blinking — an unfocused
-        // field with a tip would otherwise never wake to show it.
-        let tip = crate::widgets::tooltip::wake(&self.base);
-        if !self.base.focused.get_untracked() {
-            return tip;
-        }
-        if self.base.input_style.blink_period <= 0.0 {
-            return tip;
+    // syntax-ok: kept until this widget follows its values through the library
+    fn own_redraw(&self) -> Option<f32> {
+        // Its tooltip, its flash and what it holds are woken by the library's walk, focused or not.
+        if !self.base.focused.get_untracked() || self.base.input_style.blink_period <= 0.0 {
+            return None;
         }
         // Time until the caret flips: the next half-`self.base.input_style.blink_period.max(f32::MIN_POSITIVE)` boundary.
         let phase = crate::clock::since(self.blink_origin)
@@ -272,7 +261,7 @@ impl Component for Input {
         } else {
             self.base.input_style.blink_period.max(f32::MIN_POSITIVE) - phase
         };
-        crate::component::soonest_redraw(tip, Some(caret))
+        Some(caret)
     }
 }
 

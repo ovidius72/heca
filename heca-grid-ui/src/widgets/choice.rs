@@ -29,19 +29,10 @@
 use crate::builders::{LayoutExt, Parent};
 use crate::component::{Base, Component, PaintCx};
 use crate::effects::Flash;
+use crate::layout::metrics;
 use crate::reactive::{Signal, SignalGet, signal};
 use crate::style::{Align, Direction, Justify, Length};
 use crate::widgets::Label;
-use heca_core::layout::Point;
-
-/// Reference inner padding (logical px) at [`WidgetSize::Large`](crate::style::WidgetSize); smaller
-/// size variants scale it down via `pad_scale`, so an option in a compact `Select` is tighter than
-/// one in a roomy tab strip without either caller computing pixels.
-pub(crate) const BASE_PAD: f32 = 8.0;
-/// Gap between composed content items (icon ↔ label …), as a fraction of the resolved font — the
-/// same half-character rhythm [`Button`](super::Button) uses, so an icon+label option and an
-/// icon+label button read identically.
-const GAP_RATIO: f32 = 0.5;
 
 /// A selectable option: **a value plus composed content**.
 ///
@@ -122,9 +113,13 @@ impl Choice {
     }
 
     /// Set the selected (chosen) state.
+    ///
+    /// HTML `<option selected>`.
     #[heca_grid_ui_macros::prop]
-    pub fn selected(self, selected: impl crate::builders::IntoBoolValue) -> Self {
-        selected.into_bool_value().show_in(self.selected);
+    pub fn selected(mut self, selected: impl crate::builders::IntoBoolValue) -> Self {
+        selected
+            .into_bool_value()
+            .paint_in(self.selected, &mut self.base);
         self
     }
 
@@ -171,9 +166,9 @@ impl Component for Choice {
     /// holds (a label, an icon + label, a two-line column). Only padding and gap are its own, and
     /// both derive from the resolved font + size variant, so the whole affordance scales together.
     fn remeasure(&mut self) {
-        let pad = BASE_PAD * self.base.size_scale();
+        let pad = self.base.sized(&metrics().choice.base_padding);
         self.base.style.layout.padding = (pad).into();
-        self.base.style.layout.gap = (self.base.font * GAP_RATIO).into();
+        self.base.style.layout.gap = (self.base.font * metrics().choice.gap_ratio).into();
         self.base.style.layout.width = Length::Auto;
         self.base.style.layout.height = Length::Auto;
     }
@@ -189,7 +184,7 @@ impl Component for Choice {
             (
                 cx.accent(),
                 t.colors.foreground,
-                t.colors.control_radius(),
+                t.control_radius(),
                 t.colors.interaction,
             )
         };
@@ -256,12 +251,9 @@ impl Component for Choice {
         cursor && self.reveal.get_untracked()
     }
 
-    fn tick(&mut self, dt: f32) -> bool {
-        let mut animating = self.flash.tick(dt);
-        // Composed content animates itself (e.g. a Spinner child).
-        for child in self.base.children.iter_mut() {
-            animating |= child.tick(dt);
-        }
+    // syntax-ok: kept until this widget follows its values through the library
+    fn advance(&mut self, dt: f32) -> bool {
+        let animating = self.flash.tick(dt);
         if animating {
             self.base.mark_needs_paint();
         }
@@ -273,14 +265,3 @@ impl LayoutExt for Choice {}
 /// Content is children: `.child(..)` appends any component (the [`labeled`](Choice::labeled) sugar
 /// builds the same child).
 impl Parent for Choice {}
-
-/// Hit-test helper used by containers that lay their options out themselves (a `Select` panel):
-/// the index of the option whose **bounds** contain `pos`.
-///
-/// Containers must resolve picks from the children's real bounds — never from row arithmetic — so
-/// that what is drawn and what is clickable can never disagree.
-pub fn choice_at(children: &[crate::WidgetModel], pos: Point) -> Option<usize> {
-    children
-        .iter()
-        .position(|c| c.base().bounds.contains(pos) && c.base().visible.get_untracked())
-}

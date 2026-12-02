@@ -531,8 +531,8 @@ buttons and pushes a `Modal`-band layer; its buttons dispatch overlay-control ac
   without a line being written in `palette.rs`. Never hand-write a palette entry.
 - **A component's entry is scoped by its component's own `title()`** (`"Workspaces › Delete Row"`)
   and carries `FocusContainerThenAction`, so choosing it focuses that placement and then performs —
-  which is how it satisfies `ActionPolicy::ContainerFocused` rather than bypassing it (see AGENTS §
-  "A blocked door needs a key"). The focused component's actions sort first; **nothing is hidden**.
+  which is how it satisfies `ActionPolicy::ContainerFocused` rather than bypassing it (see
+  [`actions.md` → Policy routing in detail](actions.md#policy-routing-in-detail-hecasrcappinteraction)). The focused component's actions sort first; **nothing is hidden**.
 - **Which placement** an entry means is `owning_mount`, resolved **once at open**, not per keystroke
   — the widget re-filters on every character, and re-deriving the owner in that loop would make the
   answer depend on how fast someone types.
@@ -547,7 +547,7 @@ buttons and pushes a `Modal`-band layer; its buttons dispatch overlay-control ac
   have an enabled state) — deliberately not built yet.
 - **Bindings are keycaps, stacked**: one row of chips per binding (`[λ] [⇧] [e]`), right-aligned in
   a column reserved across the whole list. Keys with a picture use Nerd Font glyphs (`NfGlyph`); the
-  rest are text. See AGENTS § "Two surfaces, two spellings, one table".
+  rest are text. See [`widgets.md` → Keycap](widgets.md#keycap).
 
 ---
 

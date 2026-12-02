@@ -243,7 +243,7 @@ mod tests {
     fn an_entry_is_read_back_by_its_owner_only_and_announced() {
         let store = RefCell::new(SavedStore::open(None, 1024));
         let session = SessionKey::generate();
-        let rooms = access(&store, "heca-pro", Some(session));
+        let rooms = access(&store, "chat", Some(session));
         rooms
             .set(Scope::Session, "room-order", "", &vec!["b", "a"])
             .unwrap();
@@ -261,7 +261,7 @@ mod tests {
             "another extension cannot read it"
         );
         assert_eq!(
-            access(&store, "heca-pro", Some(SessionKey::generate())).get::<Vec<String>>(
+            access(&store, "chat", Some(SessionKey::generate())).get::<Vec<String>>(
                 Scope::Session,
                 "room-order",
                 ""
@@ -273,7 +273,7 @@ mod tests {
             store.borrow_mut().take_changes(),
             vec![StateEvent {
                 session: Some(session),
-                key: "heca-pro.room-order".into(),
+                key: "chat.room-order".into(),
                 id: String::new()
             }]
         );

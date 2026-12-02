@@ -11,7 +11,7 @@
 //! use heca_grid_ui::widgets::{Flex, Keycap, KeycapVariant, NfGlyph};
 //!
 //! let shortcut = Flex::row()
-//!     .gap(Spacing::Xs)
+//!     .gap(Spacing::S1)
 //!     .child([Keycap::new(NfGlyph::Command), Keycap::new("K")]);
 //! let quiet = Keycap::new("Esc").variant(KeycapVariant::Bordered);
 //! ```
@@ -64,10 +64,20 @@ impl Keycap {
     /// ```ignore
     /// Keycap::new("r").variant(KeycapVariant::Bordered).tone(move || (!enabled.get()).then_some(Tone::Muted))
     /// ```
+    ///
+    /// No DOM or Flutter word; the nearest is SwiftUI `.tint(_:)`.
+    #[heca_grid_ui_macros::prop]
+    pub fn tint(mut self, tone: impl crate::builders::IntoToneValue) -> Self {
+        tone.into_tone_value().paint_in(self.tone, &mut self.base);
+        self
+    }
+
+    /// The old name of [`tint`](Self::tint), kept so code and descriptions written against it
+    /// still work. `tint` is the web name: the colour it is drawn in.
+    #[deprecated(note = "renamed `tint`")]
     #[heca_grid_ui_macros::prop]
     pub fn tone(self, tone: impl crate::builders::IntoToneValue) -> Self {
-        tone.into_tone_value().show_in(self.tone);
-        self
+        self.tint(tone)
     }
 
     /// The key this chip shows.

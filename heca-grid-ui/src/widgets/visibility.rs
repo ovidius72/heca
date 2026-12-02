@@ -23,7 +23,6 @@ use crate::reactive::{Signal, SignalGet, signal};
 pub struct Visibility {
     base: Base,
     visible: Signal<bool>,
-    seen: bool,
 }
 
 impl Default for Visibility {
@@ -43,11 +42,10 @@ impl Visibility {
         let mut base = Base::container();
         base.transparent = true;
         let visible = signal(true);
-        Self {
-            base,
-            visible,
-            seen: true,
-        }
+        // Shown or hidden is a layout property (`display: none`): a flip is measured again, and
+        // the measure applies it (the library follows it).
+        base.relayout_on(visible);
+        Self { base, visible }
     }
 
     /// **Whether the child shows** (default `true`) — a `bool`, or a value that changes (a
@@ -59,9 +57,7 @@ impl Visibility {
     /// ```
     pub fn visible(mut self, visible: impl crate::builders::IntoBoolValue) -> Self {
         let visible = visible.into_bool_value();
-        let now = visible.now();
-        self.seen = now;
-        self.apply(now);
+        self.apply(visible.now());
         visible.show_in(self.visible);
         self
     }
@@ -73,8 +69,7 @@ impl Visibility {
         // Transparent to layout as well as to paint: see `component::wrap_transparently`.
         crate::component::wrap_transparently(&mut self.base, child.as_ref());
         self.base.children = vec![child];
-        let seen = self.seen;
-        self.apply(seen);
+        self.apply(self.visible.get_untracked());
         self
     }
 
@@ -109,9 +104,7 @@ impl Component for Visibility {
     }
 
     fn remeasure(&mut self) {
-        let visible = self.visible.get_untracked();
-        self.seen = visible;
-        self.apply(visible);
+        self.apply(self.visible.get_untracked());
     }
 
     fn paint(&self, cx: &mut PaintCx) {
@@ -126,19 +119,5 @@ impl Component for Visibility {
         {
             crate::component::paint_child(child.as_ref(), cx);
         }
-    }
-
-    fn tick(&mut self, dt: f32) -> bool {
-        let visible = self.visible.get_untracked();
-        if visible != self.seen {
-            self.seen = visible;
-            self.apply(visible);
-            self.base.mark_needs_paint();
-        }
-        let mut animating = false;
-        for child in self.base.children.iter_mut() {
-            animating |= child.tick(dt);
-        }
-        animating
     }
 }

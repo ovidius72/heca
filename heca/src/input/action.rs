@@ -406,7 +406,7 @@ pub enum WmAction {
     /// run with nothing supplied.
     ///
     /// `arguments` are the layer's own — every other `name=value` the action was given
-    /// (`show_layer name=heca-pro.chat room=auth`), sorted by name. A layer declares the ones it
+    /// (`show_layer name=chat.room room=auth`), sorted by name. A layer declares the ones it
     /// takes and reads them as it builds (`LayerBuilder::arg`, `LayerCx::arg`).
     ShowLayer {
         name: Option<String>,
@@ -589,7 +589,7 @@ pub enum WmAction {
         focus_after: bool,
     },
 
-    // ── Chrome container placement (parameterized) — §2.9 ──
+    // ── Chrome container placement (parameterized) ──
     // Host-level container moves. Parameterized (carry ids/region), so — like the
     // other parameterized variants — they are constructed programmatically (RPC,
     // mouse, command palette), not bound directly from a config key. They apply to
@@ -723,7 +723,7 @@ pub enum WmAction {
         key: String,
     },
 
-    // ── Overlay control (parameterized) — plugin-ui, §2.7.2 ──
+    // ── Overlay control (parameterized) — plugin-ui.2 ──
     // "Everything is an action": an overlay (modal/dropdown) is confirmed or dismissed by
     // dispatching an action carrying the overlay's id. The `OverlayHost` injects the id into
     // each action button it builds; a binding or an RPC line names none and acts on the

@@ -19,9 +19,11 @@
 use crate::builders::LayoutExt;
 use crate::color::Color;
 use crate::component::{Base, Component, PaintCx};
+use crate::layout::metrics;
 use crate::reactive::{Signal, SignalGet, signal};
 use crate::scene::Glow;
 use crate::style::Length;
+use crate::style::SpaceExt as _;
 
 /// Offset from a duotone glyph's secondary (`:before`) codepoint to its primary
 /// (`:after`) layer — Phosphor pairs them consecutively.
@@ -345,9 +347,8 @@ impl Glyph {
 pub struct Icon {
     base: Base,
     glyph: Signal<Glyph>,
-    seen_glyph: Glyph,
     /// Explicit glyph size (px); otherwise the inherited font size.
-    size: Option<f32>,
+    size: Option<crate::style::SizeToken>,
     /// Primary-layer color override (default: theme foreground).
     color: Option<Color>,
     /// Secondary-layer color override (default: primary at theme alpha).
@@ -356,19 +357,6 @@ pub struct Icon {
     glow: bool,
 }
 
-/// Halo falloff as a fraction of the glyph's own size.
-///
-/// Derived rather than fixed, because an icon is not a fixed size: a 34px glyph and
-/// a 16px glyph need proportionally different reach, and a constant would make one
-/// of them wrong.
-///
-/// **Deliberately wider than a surface's rest glow, not equal to it.** Perceived glow
-/// is total emitted light, which scales with the emitting *perimeter* — a glyph's is
-/// roughly a quarter of a button's, so matching the radius (which an earlier version
-/// did, at 0.35 ≈ the button's 12px) left the glyph visibly dimmer and tighter beside
-/// a lit control. The extra reach buys back the area a small emitter cannot.
-const HALO_RADIUS_FRAC: f32 = 0.55;
-
 #[heca_grid_ui_macros::props]
 impl Icon {
     /// A new icon for a named [`Glyph`].
@@ -376,7 +364,6 @@ impl Icon {
         let mut icon = Self {
             base: Base::new(),
             glyph: signal(glyph),
-            seen_glyph: glyph,
             size: None,
             color: None,
             glow: false,
@@ -395,8 +382,15 @@ impl Icon {
     #[heca_grid_ui_macros::host_only(
         "a description names its glyph with the icon's `icon` property; a live glyph is a closure"
     )]
-    pub fn glyph(self, glyph: impl crate::builders::IntoGlyphValue) -> Self {
-        glyph.into_glyph_value().show_in(self.glyph);
+    ///
+    /// No DOM word; SwiftUI `Image(systemName:)`.
+    ///
+    /// No DOM counterpart: an icon font has no attribute for which glyph; Flutter `Icon(icon)`.
+    pub fn glyph(mut self, glyph: impl crate::builders::IntoGlyphValue) -> Self {
+        // A new glyph fills the same square: drawn again, never re-measured.
+        glyph
+            .into_glyph_value()
+            .paint_in(self.glyph, &mut self.base);
         self
     }
 
@@ -405,10 +399,12 @@ impl Icon {
         self.glyph
     }
 
-    /// Explicit glyph size in logical px (overrides the inherited font size).
+    /// Explicit glyph size (overrides the inherited font size): a step (`Size::Icon`), a theme
+    /// measure (`SizeToken::theme("widgets.dock_frame.rail_icon_size")`) or pixels, read at every
+    /// layout. CSS `font-size` on an icon font; Flutter `Icon(size:)`.
     #[heca_grid_ui_macros::prop]
-    pub fn size(mut self, px: f32) -> Self {
-        self.size = Some(px);
+    pub fn size(mut self, size: impl Into<crate::style::SizeToken>) -> Self {
+        self.size = Some(size.into());
         self.remeasure();
         self
     }
@@ -455,7 +451,9 @@ impl Icon {
             // An explicit px still tracks the size variant (Small/Normal/Large) by
             // its font scale — otherwise icon-only buttons wouldn't resize. The
             // font-driven path already includes the variant via `base.font`.
-            Some(px) => px * self.base.style.layout.size.font_scale(),
+            Some(crate::style::Token::Px(px)) => px * self.base.style.layout.size.font_scale(),
+            // A step or a theme measure is resolved at the icon's own font, variant included.
+            Some(size) => size.resolve(self.base.font),
             None => self.base.font,
         }
     }
@@ -502,7 +500,7 @@ impl Component for Icon {
         //
         // The reach is always ours, even on the inherited path: a parent knows it
         // wants the glyph lit, but only the glyph knows how big it is.
-        let halo_radius = size * HALO_RADIUS_FRAC;
+        let halo_radius = size * metrics().icon.glow;
         let glow = if self.glow {
             cx.rest_glow(halo_radius)
         } else {
@@ -521,15 +519,6 @@ impl Component for Icon {
         if let Some(c) = char::from_u32(secondary_cp + PRIMARY_OFFSET) {
             cx.icon_glowing(rect, &c.to_string(), primary, size, glow);
         }
-    }
-
-    fn tick(&mut self, _dt: f32) -> bool {
-        let next = self.glyph.get_untracked();
-        if next != self.seen_glyph {
-            self.seen_glyph = next;
-            self.base.mark_needs_paint();
-        }
-        false
     }
 }
 

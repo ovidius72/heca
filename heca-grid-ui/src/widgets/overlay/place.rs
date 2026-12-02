@@ -6,6 +6,7 @@
 //! [`ContextMenu`](crate::widgets::ContextMenu)) must share the one flip/clamp rule instead of
 //! hand-rolling a second one.
 
+use crate::style::{Space, SpaceExt as _};
 use heca_core::layout::{Point, Rectangle, Size};
 
 /// Where an [`Overlay`](crate::widgets::Overlay) places its panel.
@@ -31,15 +32,15 @@ pub enum OverlayPosition {
     Anchored {
         /// The trigger rect (viewport coordinates) the panel hangs off.
         anchor: Rectangle,
-        /// Gap between the anchor edge and the panel.
-        gap: f64,
+        /// Gap between the anchor edge and the panel — resolved at the overlay's font.
+        gap: Space,
     },
     /// **Beside a rect, on a side** — a tooltip's bubble: on `side` of `anchor`, `gap` away,
     /// flipped to the opposite side when there is no room, clamped into the window
     /// ([`place_beside`]).
     Beside {
         anchor: Rectangle,
-        gap: f64,
+        gap: Space,
         side: BesideSide,
     },
     /// **At a point** — a context menu where it was asked for: its top-left at `point` (or centred
@@ -47,7 +48,7 @@ pub enum OverlayPosition {
     /// ([`place_at_point`]).
     AtPoint {
         point: Point,
-        inset: f64,
+        inset: Space,
         centered: bool,
     },
     /// **In a corner or at an edge of the window** — a stack of notifications
@@ -64,21 +65,23 @@ impl OverlayPosition {
     }
 
     /// **Where a panel of `panel` size goes** for this position, in `viewport` — `None` for a
-    /// centred layer (the layout centres it) and a top one (placed against its own box).
-    pub fn place(self, panel: Size, viewport: Size) -> Option<Rectangle> {
+    /// centred layer (the layout centres it) and a top one (placed against its own box). `font` is
+    /// the overlay's: its gaps and insets are resolved at it.
+    pub fn place(self, panel: Size, viewport: Size, font: f32) -> Option<Rectangle> {
+        let px = |space: Space| f64::from(space.resolve(font));
         match self {
             OverlayPosition::Center | OverlayPosition::Top => None,
             OverlayPosition::Anchored { anchor, gap } => {
-                Some(place_anchored(anchor, panel, viewport, gap))
+                Some(place_anchored(anchor, panel, viewport, px(gap)))
             }
             OverlayPosition::Beside { anchor, gap, side } => {
-                Some(place_beside(anchor, panel, viewport, gap, side))
+                Some(place_beside(anchor, panel, viewport, px(gap), side))
             }
             OverlayPosition::AtPoint {
                 point,
                 inset,
                 centered,
-            } => Some(place_at_point(point, panel, viewport, inset, centered)),
+            } => Some(place_at_point(point, panel, viewport, px(inset), centered)),
             OverlayPosition::Corner(corner) => {
                 Some(Rectangle::new(corner.corner_in(panel, viewport), panel))
             }
@@ -87,10 +90,10 @@ impl OverlayPosition {
 
     /// **The air a panel keeps from the window's edge** at this position — what its placement
     /// clamps to: a bubble keeps its gap, a menu its inset, the rest sit against the edge.
-    pub fn edge_air(self) -> f64 {
+    pub fn edge_air(self, font: f32) -> f64 {
         match self {
-            OverlayPosition::Beside { gap, .. } => gap,
-            OverlayPosition::AtPoint { inset, .. } => inset,
+            OverlayPosition::Beside { gap: air, .. }
+            | OverlayPosition::AtPoint { inset: air, .. } => f64::from(air.resolve(font)),
             _ => 0.0,
         }
     }
@@ -127,21 +130,25 @@ impl OverlayPosition {
 }
 
 /// Where a [`Top`](OverlayPosition::Top) panel's top edge sits, as a share of the window's height.
+#[deprecated(note = "read the theme's `widgets.overlay.top_position_frac`")]
+// syntax-ok: deprecated beside the theme value it became, removed with the other old names
 pub const TOP_POSITION_FRAC: f64 = 0.12;
 
 /// **The panel's place for [`Top`](OverlayPosition::Top)**: where layout centred it across, its top
-/// at [`TOP_POSITION_FRAC`] of the viewport's height, moved up only as far as it must to keep the
-/// overlay's margin ([`VIEWPORT_MARGIN`](super::VIEWPORT_MARGIN)) under it — the same air every
+/// at the theme's `widgets.overlay.top_position_frac` of the viewport's height, moved up only as far
+/// as it must to keep the overlay's margin (`widgets.overlay.viewport_margin`) under it — the same air every
 /// overlay keeps from the window's edge, so a top panel never rests on the bottom edge.
 ///
 /// Before the viewport is known (the first layout, before the first paint) it is infinite, and the
 /// panel stays where layout put it — the same guard every other placement here has.
-pub fn place_top(current: Rectangle, viewport: Size) -> Rectangle {
+/// `font` is the overlay's, which the theme's `widgets.overlay.viewport_margin` is resolved at.
+pub fn place_top(current: Rectangle, viewport: Size, font: f32) -> Rectangle {
     if !viewport.h.is_finite() {
         return current;
     }
-    let margin = f64::from(super::VIEWPORT_MARGIN);
-    let wanted = viewport.h * TOP_POSITION_FRAC;
+    let overlay = &crate::layout::metrics().overlay;
+    let margin = f64::from(overlay.viewport_margin.resolve(font));
+    let wanted = viewport.h * overlay.top_position_frac;
     let lowest = viewport.h - margin - current.size.h;
     Rectangle::new(
         Point::new(current.loc.x, wanted.min(lowest).max(margin)),
@@ -150,6 +157,8 @@ pub fn place_top(current: Rectangle, viewport: Size) -> Rectangle {
 }
 
 /// Default gap between an anchored panel and its trigger (logical px).
+#[deprecated(note = "read the theme's `widgets.overlay.anchor_gap`")]
+// syntax-ok: deprecated beside the theme value it became, removed with the other old names
 pub const DEFAULT_ANCHOR_GAP: f64 = 4.0;
 
 /// Which side of the anchor an [`Anchored`](OverlayPosition::Anchored) panel goes on.
@@ -734,7 +743,9 @@ mod tests {
 
 #[cfg(test)]
 mod top_tests {
-    use super::{TOP_POSITION_FRAC, place_top};
+    use super::place_top;
+    use crate::layout::metrics;
+    use crate::style::SpaceExt as _;
     use heca_core::layout::{Point, Rectangle, Size};
 
     /// **A top panel sits in the upper part of the window**, centred across where layout put it —
@@ -742,24 +753,48 @@ mod top_tests {
     #[test]
     fn a_top_panel_sits_high_and_never_runs_off_a_short_window() {
         let panel = Rectangle::new(Point::new(290.0, 200.0), Size::new(700.0, 300.0));
-        let tall = place_top(panel, Size::new(1280.0, 800.0));
-        assert_eq!(tall.loc, Point::new(290.0, 800.0 * TOP_POSITION_FRAC));
+        let tall = place_top(
+            panel,
+            Size::new(1280.0, 800.0),
+            crate::layout::DEFAULT_BASE_FONT,
+        );
+        assert_eq!(
+            tall.loc,
+            Point::new(290.0, 800.0 * metrics().overlay.top_position_frac)
+        );
         assert_eq!(tall.size, panel.size);
 
-        let unknown = place_top(panel, Size::new(f64::INFINITY, f64::INFINITY));
+        let unknown = place_top(
+            panel,
+            Size::new(f64::INFINITY, f64::INFINITY),
+            crate::layout::DEFAULT_BASE_FONT,
+        );
         assert_eq!(
             unknown, panel,
             "before the window is known, it stays where layout put it"
         );
 
-        let margin = f64::from(crate::widgets::overlay::VIEWPORT_MARGIN);
-        let short = place_top(panel, Size::new(1280.0, 360.0));
+        let margin = f64::from(
+            metrics()
+                .overlay
+                .viewport_margin
+                .resolve(crate::layout::DEFAULT_BASE_FONT),
+        );
+        let short = place_top(
+            panel,
+            Size::new(1280.0, 360.0),
+            crate::layout::DEFAULT_BASE_FONT,
+        );
         assert_eq!(
             short.loc.y + short.size.h,
             360.0 - margin,
             "moved up to keep the overlay's margin under it"
         );
-        let tiny = place_top(panel, Size::new(1280.0, 320.0));
+        let tiny = place_top(
+            panel,
+            Size::new(1280.0, 320.0),
+            crate::layout::DEFAULT_BASE_FONT,
+        );
         assert_eq!(
             tiny.loc.y, margin,
             "never above the margin at the top either"

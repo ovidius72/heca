@@ -28,6 +28,5 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Grid {
                 .color(theme.colors.muted)
                 .area("subtext"),
         )
-        .gap(8.0)
-        .width(320.0)
+        .gap(Spacing::S2)
 }

@@ -1,8 +1,8 @@
 //! [`FolderLine`] — a working directory, as a line of metadata under a name.
 
-use heca_grid_ui::builders::{LayoutExt, Parent};
+use heca_grid_ui::builders::{LayoutExt, Parent, PresenceExt};
 use heca_grid_ui::component::{Base, Component, PaintCx};
-use heca_grid_ui::reactive::{Signal, SignalGet, signal};
+use heca_grid_ui::reactive::{Signal, SignalWith, signal};
 use heca_grid_ui::style::{Length, Spacing, WidgetSize};
 use heca_grid_ui::widgets::{Ellipsis, Flex, Glyph, Icon, Label};
 
@@ -17,7 +17,7 @@ use heca_grid_ui::widgets::{Ellipsis, Flex, Glyph, Icon, Label};
 /// use heca::FolderLine;
 /// use heca_grid_ui::style::{Spacing, WidgetSize};
 ///
-/// let line = FolderLine::new().path("~/projects/heca").size(WidgetSize::Caption).indent(Spacing::Sm);
+/// let line = FolderLine::new().path("~/projects/heca").size(WidgetSize::Caption).indent(Spacing::S2);
 /// let path = line.path_signal();            // keep it to follow a `cd` without a rebuild
 /// let card = Flex::column().child(name).child(line);
 /// path.set("~/projects/other".into());      // the line updates in place
@@ -36,8 +36,6 @@ pub struct FolderLine {
     path: Signal<String>,
     size: WidgetSize,
     indent: Spacing,
-    /// Whether the line is shown, as last applied.
-    shown: bool,
 }
 
 impl FolderLine {
@@ -47,13 +45,16 @@ impl FolderLine {
     pub fn new() -> Self {
         let mut base = Base::container();
         base.transparent = true;
+        let path = signal(String::new());
+        // **No path, no line — this widget's box as well as the line's**, so a parent spends no gap
+        // on it; the library follows the path and lays the line out again when it arrives or goes.
         Self {
             base,
-            path: signal(String::new()),
+            path,
             size: WidgetSize::Caption,
-            indent: Spacing::None,
-            shown: false,
+            indent: Spacing::S0,
         }
+        .hidden(move || path.with(String::is_empty))
     }
 
     /// The path to show, as the user should read it (heca shows a pane's directory home-relative)
@@ -71,7 +72,7 @@ impl FolderLine {
         self
     }
 
-    /// **How far the line sits in from the name above it.** Default [`Spacing::None`]. It is
+    /// **How far the line sits in from the name above it.** Default [`Spacing::S0`]. It is
     /// applied inside the line, so the inset disappears with it — a wrapper around the line would
     /// keep its box when the line hides.
     pub fn indent(mut self, indent: Spacing) -> Self {
@@ -96,7 +97,7 @@ impl FolderLine {
         Flex::row()
             .align("center")
             .size(self.size)
-            .gap(Spacing::Sm)
+            .gap(Spacing::S1_5)
             // Inside the line, so the inset disappears with it — see `indent`.
             .padding_x(self.indent)
             // Never wider than what holds it — see `PaneName`. The line is commonly centred,
@@ -107,16 +108,6 @@ impl FolderLine {
             .shrink(1.0)
             .child(Icon::new(Glyph::Folder))
             .child(label)
-    }
-
-    /// **No path, no line — this widget's box as well as the line's**, so a parent spends no gap on
-    /// it (the same rule as `Visibility`, which this widget is for its one line).
-    fn show(&mut self, shown: bool) {
-        self.shown = shown;
-        self.base.set_hidden(!shown);
-        for child in self.base.children.iter_mut() {
-            child.base_mut().set_hidden(!shown);
-        }
     }
 }
 
@@ -144,38 +135,29 @@ impl Component for FolderLine {
                 .children
                 .push(heca_grid_ui::WidgetModel::new(line));
         }
-        self.show(!self.path.get_untracked().is_empty());
+        // The line hides with this widget (see `new`).
+        let hidden = self.base.style.layout.hidden;
+        for child in self.base.children.iter_mut() {
+            child.base_mut().set_hidden(hidden);
+        }
     }
 
     fn paint(&self, cx: &mut PaintCx) {
-        if !self.shown {
+        if self.base.style.layout.hidden {
             return;
         }
         for child in &self.base.children {
             heca_grid_ui::component::paint_child(child.as_ref(), cx);
         }
     }
-
-    /// A path that arrives or goes after the line is on screen shows or hides it, in place.
-    fn tick(&mut self, dt: f32) -> bool {
-        let shown = !self.path.get_untracked().is_empty();
-        if shown != self.shown {
-            self.show(shown);
-            self.base.mark_needs_layout();
-        }
-        let mut animating = false;
-        for child in self.base.children.iter_mut() {
-            animating |= child.tick(dt);
-        }
-        animating
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use heca_grid_ui::FrameWalk as _;
     use heca_grid_ui::LayoutEngine;
-    use heca_grid_ui::reactive::SignalUpdate;
+    use heca_grid_ui::reactive::{SignalGet, SignalUpdate};
 
     fn line(path: &str) -> FolderLine {
         FolderLine::new().path(path)
@@ -207,7 +189,7 @@ mod tests {
     fn it_shows_the_folder_and_the_path() {
         let mut widget = line("~/projects/heca");
         lay_out(&mut widget);
-        assert!(widget.shown);
+        assert!(!widget.base().style.layout.hidden);
         assert_eq!(
             widget.base().children[0].base().children.len(),
             2,
@@ -251,12 +233,12 @@ mod tests {
         let folder = line("");
         let path = folder.path_signal();
         let mut column = Flex::column()
-            .gap(Spacing::Md)
+            .gap(Spacing::S3)
             .child(Label::new("name"))
             .child(folder);
         lay_out(&mut column);
         let alone = column.base().bounds.size.h;
-        let mut bare = Flex::column().gap(Spacing::Md).child(Label::new("name"));
+        let mut bare = Flex::column().gap(Spacing::S3).child(Label::new("name"));
         lay_out(&mut bare);
         assert_eq!(
             alone,

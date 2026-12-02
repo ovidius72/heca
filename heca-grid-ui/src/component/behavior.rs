@@ -4,7 +4,7 @@ use super::*;
 
 /// Behavior shared by all components. Implementors provide access to their
 /// [`Base`]; `paint`/`event` have sensible container defaults.
-pub trait Component {
+pub trait Component: AsAny {
     /// Borrow this component's base.
     fn base(&self) -> &Base;
     /// Mutably borrow this component's base.
@@ -23,8 +23,8 @@ pub trait Component {
 
     /// **Say how many parts of its parent this node takes** — `.flex(n)` for a node that is already
     /// built and, it may be, already in a tree (`&mut dyn Component`, which a builder cannot take).
-    /// The one place a share is written: [`LayoutExt::flex`](crate::builders::LayoutExt::flex) and
-    /// [`WidgetModel::flex`](crate::WidgetModel::flex) call it too.
+    /// The one place a share is written: [`LayoutExt::flex`](crate::builders::LayoutExt::flex) calls
+    /// it, on a widget and on a [`WidgetModel`] alike.
     fn set_flex(&mut self, parts: f32) {
         self.authored_style_mut().layout.set_flex(parts);
     }
@@ -540,32 +540,21 @@ pub trait Component {
     /// Do not change sizes here: layout is over, and a size changed now waits for the next one.
     fn on_placed(&mut self) {}
 
-    /// Advance time-based animations by `dt` seconds. Returns `true` if a
-    /// **continuous** animation is still running (eases, slides, spinners), so the
-    /// host schedules another frame at its frame cap. Default: recurse.
+    /// **This widget's own step for one frame**, by `dt` seconds — never its children's, never its
+    /// presence: [`FrameWalk::tick`] does those for every widget, so no widget can leave them out.
+    /// Returns `true` while something of its own is still moving. Default: nothing.
     ///
-    /// A widget whose visual changes only at sparse, known moments (e.g. a blinking
-    /// caret toggling ~twice a second) should return `false` here and instead report
-    /// the time to its next change via [`next_redraw`](Self::next_redraw), so the
-    /// host can sleep until then rather than redrawing every frame.
-    fn tick(&mut self, dt: f32) -> bool {
-        // **Presence is advanced here, for every widget.** It used to be advanced only by the two
-        // widgets that override this, so a surface shown through `Component::show`/`close` without
-        // being one of those two never finished its exit — see [`Base::tick_presence`].
-        let mut animating = self.base_mut().tick_presence(dt);
-        for child in self.base_mut().children.iter_mut() {
-            animating |= child.tick(dt);
-        }
-        animating
+    /// Being emptied: a value a widget follows is read where it is drawn or measured, and an
+    /// animation is the library's, so nothing is left to step here.
+    fn advance(&mut self, _dt: f32) -> bool {
+        false
     }
 
-    /// Seconds until this subtree next needs a **timed** redraw (independent of the
-    /// continuous-animation signal from [`tick`](Self::tick)) — e.g. a focused
-    /// `Input`'s caret returns the time to its next blink toggle. The host wakes at
-    /// the soonest such time across the tree instead of redrawing continuously.
-    /// `None` = no timed redraw pending. Default: the soonest across children.
-    fn next_redraw(&self) -> Option<f32> {
-        subtree_next_redraw(self.base())
+    /// **Seconds until this widget itself next changes on its own** (a caret's next blink, a
+    /// clock's next minute) — never its children's: [`FrameWalk::next_redraw`] asks every widget.
+    /// `None`: nothing timed of its own. Default: nothing.
+    fn own_redraw(&self) -> Option<f32> {
+        None
     }
 
     /// **Can this widget be dragged?** Default reads [`draggable`](Base::draggable); a widget whose
@@ -621,5 +610,47 @@ pub trait Component {
             Some(k) => !beside.iter().any(|w| w == k),
             None => beside.is_empty() || !self.base().accepts.is_empty(),
         }
+    }
+}
+
+/// **The walk the library does every frame, for every widget — one, and nobody else's.**
+///
+/// Implemented once for every [`Component`], so a widget cannot write its own: a widget that once
+/// replaced the walk to follow a value of its own forgot to pass the frame on, and everything it
+/// held stopped moving (a sidebar's rows stayed lit). What a widget adds is its own step,
+/// [`Component::advance`], and its own wake, [`Component::own_redraw`].
+///
+/// **Only the code that runs a window calls it** (the host's frame loop, and a test standing in for
+/// it, through `heca_grid_ui::FrameWalk`). It is not in the prelude: a widget or component author
+/// never steps a frame.
+pub trait FrameWalk {
+    /// Advance the whole subtree by `dt` seconds: the widget's presence, every child, then its own
+    /// step — last, so it sees what its children did this frame (a card whose exit just ended is
+    /// dropped now, not on a frame nobody asks for). `true` while anything in it is still moving,
+    /// so the host draws another frame.
+    fn tick(&mut self, dt: f32) -> bool;
+
+    /// Seconds until anything in the subtree next needs a timed redraw — a tooltip due, a flash's
+    /// next pulse, a widget's own wake — or `None`. The host sleeps until the soonest.
+    fn next_redraw(&self) -> Option<f32>;
+}
+
+impl<C: Component + ?Sized> FrameWalk for C {
+    fn tick(&mut self, dt: f32) -> bool {
+        // Children that follow a value are put in step before anything steps, as the layout pass
+        // and the event router do — so a widget opened and stepped before any layout (a dialog
+        // raised by its handle) already has the parts its opening acts on.
+        crate::builders::apply_bound(self.base_mut());
+        // An action after a value changed (`on_change`) runs before anything steps.
+        super::reaction::run_due(self);
+        let mut animating = self.base_mut().tick_presence(dt);
+        for child in self.base_mut().children.iter_mut() {
+            animating |= child.tick(dt);
+        }
+        animating | self.advance(dt)
+    }
+
+    fn next_redraw(&self) -> Option<f32> {
+        crate::component::soonest_redraw(subtree_next_redraw(self.base()), self.own_redraw())
     }
 }

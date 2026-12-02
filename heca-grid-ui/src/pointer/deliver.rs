@@ -34,7 +34,7 @@ pub fn deliver_path(node: &mut dyn Component, path: &[usize], ev: &Event) -> Han
         return Handled::Yes;
     }
     if let Some((head, rest)) = path.split_first() {
-        let from_subtree = match node.base_mut().children.get_mut(*head) {
+        let from_subtree = match node.base_mut().child_on_path_mut(*head) {
             Some(child) => deliver_path(child.as_mut(), rest, ev),
             None => Handled::No,
         };
@@ -71,27 +71,18 @@ pub(super) fn broadcast_outside(node: &mut dyn Component, path: Option<&[usize]>
         deliver_self(node, ev);
     }
     let next = path.and_then(|p| p.split_first());
-    let n = node.base().children.len();
-    for i in 0..n {
+    for (i, child) in node.base_mut().children.iter_mut().enumerate() {
         let sub = match next {
             Some((head, rest)) if *head == i => Some(rest),
             _ => None,
         };
-        let child = &mut node.base_mut().children[i];
         broadcast_outside(child.as_mut(), sub, ev);
     }
 }
 
 /// The laid-out bounds of the node `path` leads to.
 fn bounds_at(root: &dyn Component, path: &[usize]) -> Rectangle {
-    let mut node = root;
-    for i in path {
-        match node.base().children.get(*i) {
-            Some(child) => node = child.as_ref(),
-            None => break,
-        }
-    }
-    node.base().bounds
+    crate::nearest_on_path(root, path).base().bounds
 }
 
 /// Deliver `ev` down `path`, **stamped with the target widget's bounds**.

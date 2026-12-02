@@ -156,12 +156,12 @@ fn a_change_made_while_the_app_runs_is_applied() {
 #[test]
 fn a_region_holds_the_gap_it_was_given() {
     let mut host = fresh();
-    regions("sidebar.left").gap("md").append(ws("a"));
+    regions("sidebar.left").gap("3").append(ws("a"));
     mount(&mut host);
 
     assert_eq!(
         host.layout(RegionId::LeftSidebar).gap,
-        Some(heca_grid_ui::style::Space::from("md")),
+        Some(heca_grid_ui::style::Space::from("3")),
     );
     assert_eq!(
         host.layout(RegionId::TopBar).gap,

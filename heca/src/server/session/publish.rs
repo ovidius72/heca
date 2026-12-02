@@ -32,7 +32,7 @@ impl SessionRuntime {
 
     /// The session's window directory: one entry per attached window, in attach order, with the
     /// title that window reported (empty until it has). Follow and the window list are built from
-    /// this (decision e36aba0c).
+    /// this.
     pub(super) fn window_directory(&self) -> Vec<super::super::sessions::WindowInfo> {
         self.clients
             .iter()
@@ -141,7 +141,7 @@ impl SessionRuntime {
     ) -> Vec<usize> {
         let mut disconnected = Vec::new();
         // Stream these shared changes to any `heca rpc --events` subscribers — the same `Change`s
-        // windows react to (T546). Per-window events (focus, workspace, session) are emitted where
+        // windows react to. Per-window events (focus, workspace, session) are emitted where
         // they happen. Guarded so no one listening costs nothing.
         if !self.events.is_empty() {
             for change in changes {

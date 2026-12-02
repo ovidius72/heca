@@ -7,7 +7,9 @@ fn a_held_on_button_paints_its_status() {
     use heca_grid_ui::Theme;
 
     let painted = |active: bool| -> usize {
-        let mut b = Button::new("Zoom").icon(Glyph::FrameCorners).active(active);
+        let mut b = Button::new("Zoom")
+            .icon(Glyph::FrameCorners)
+            .current(active);
         LayoutEngine::new()
             .base_font(13.0)
             .compute(&mut b, Size::new(300.0, 60.0));

@@ -30,9 +30,9 @@
 //! Why this is a widget: the app's sidebar row and the showcase's demo of it were two hand-written
 //! copies of this arrangement, and only one of them got fixed. The showcase could
 //! not use the app's, because it cannot reach app code — so the arrangement belongs here, where both
-//! can (AGENTS.md § 0b: if it can be built inside grid-ui, it belongs in grid-ui).
+//! can: what can be built inside grid-ui belongs in grid-ui.
 
-use crate::builders::{IntoComponent, LayoutExt, Parent, StyleExt};
+use crate::builders::{IntoComponent, LayoutExt, StyleExt};
 use crate::component::{Base, Component};
 use crate::style::{Align, Direction, Spacing};
 use crate::widgets::Flex;
@@ -42,17 +42,17 @@ use crate::widgets::Flex;
 /// items it lays out*, so a hidden pip costs nothing; a grid keeps an empty track for it and still
 /// spends a gap on each side. The head is an inline run, and a run is what a flex row is for.
 ///
-/// Where each head part sits among the head's children. The head is built with every slot present
-/// and hidden, so a slot can be filled in any order without splicing children at a surprising
-/// position — properties are order-independent (the rule [`Panel`](super::Panel) follows).
-const STATUS: usize = 0;
-const ICON: usize = 1;
-const TEXT: usize = 2;
+/// Each slot by name ([`Base::slot`]). The head is built with every slot present and hidden, so a
+/// slot can be filled in any order without splicing children at a surprising position — properties
+/// are order-independent (the rule [`Panel`](super::Panel) follows).
+const STATUS: &str = "status";
+const ICON: &str = "icon";
+const TEXT: &str = "text";
 /// Inside the text run: the title, then the suffix.
-const TITLE: usize = 0;
-const SUFFIX: usize = 1;
-/// The head is the tile's first child; lines follow it.
-const HEAD: usize = 0;
+const TITLE: &str = "title";
+const SUFFIX: &str = "suffix";
+/// The head: pip · icon · text. Lines follow it.
+const HEAD: &str = "head";
 
 /// A status pip, an icon, a title with an optional suffix, and lines under it — see the
 /// module docs.
@@ -75,29 +75,27 @@ impl Tile {
     pub fn new() -> Self {
         // The title and its suffix are two runs of text on one line, centred on each other. The
         // title gives way first when the tile is narrow — it is the one that cuts with `…`.
-        let text = Flex::row()
-            .align(Align::Center)
-            .gap(Spacing::Sm)
-            .flex(1.0)
-            .child(placeholder())
-            .child(placeholder());
+        let mut text = Flex::row().align(Align::Center).gap(Spacing::S2).flex(1.0);
+        text.base_mut().fill_slot(TITLE, placeholder());
+        text.base_mut().fill_slot(SUFFIX, placeholder());
         // The head: pip · icon · text, centred on one line.
-        let head = Flex::row()
-            .align(Align::Center)
-            .gap(Spacing::Sm)
-            .child(placeholder())
-            .child(placeholder())
-            .child(text);
+        let mut head = Flex::row().align(Align::Center).gap(Spacing::S2);
+        head.base_mut().fill_slot(STATUS, placeholder());
+        head.base_mut().fill_slot(ICON, placeholder());
+        head.base_mut()
+            .fill_slot(TEXT, crate::WidgetModel::new(text));
 
         let mut base = Base::new();
         base.style.layout.direction = Direction::Column;
-        base.style.layout.gap = Spacing::Xs.into();
-        base.children.push(crate::WidgetModel::new(head));
+        base.style.layout.gap = Spacing::S1.into();
+        base.fill_slot(HEAD, crate::WidgetModel::new(head));
         Self { base }
     }
 
     /// **The status pip** at the front — usually a [`StatusDot`](super::StatusDot), which keeps its
     /// own size however narrow the tile gets. Unset, there is no pip and no gap for one.
+    ///
+    /// No DOM counterpart: a status pip has no web element; the name says it.
     #[heca_grid_ui_macros::host_only("a child — a description places it with the `slot` prop")]
     pub fn status(mut self, pip: impl IntoComponent) -> Self {
         self.put_in_head(STATUS, pip.into_component());
@@ -145,16 +143,24 @@ impl Tile {
 }
 
 impl Tile {
+    /// The head, a part of the tile's own template — always there.
     fn head(&mut self) -> &mut Base {
-        self.base.children[HEAD].base_mut()
+        self.base
+            .slotted_mut(HEAD)
+            .expect("a tile is built with its head")
+            .base_mut()
     }
 
-    fn put_in_head(&mut self, at: usize, part: crate::WidgetModel) {
-        self.head().children[at] = part;
+    fn put_in_head(&mut self, name: &'static str, part: crate::WidgetModel) {
+        self.head().fill_slot(name, part);
     }
 
-    fn put_in_text(&mut self, at: usize, part: crate::WidgetModel) {
-        self.head().children[TEXT].base_mut().children[at] = part;
+    fn put_in_text(&mut self, name: &'static str, part: crate::WidgetModel) {
+        self.head()
+            .slotted_mut(TEXT)
+            .expect("a tile's head is built with its text run")
+            .base_mut()
+            .fill_slot(name, part);
     }
 }
 
@@ -180,6 +186,7 @@ impl StyleExt for Tile {}
 mod tests {
     use super::*;
 
+    use crate::builders::{IdentityExt, Parent, PlaceExt};
     use crate::widgets::{Label, StatusDot, Visibility};
     use crate::{LayoutEngine, Size};
 
@@ -187,6 +194,7 @@ mod tests {
     fn filled_slots_sit_in_order_on_one_line_and_lines_stack_under_it() {
         let mut root = Flex::column().width(300.0).height(400.0).child(
             Tile::new()
+                .area("tile")
                 .title(Label::new("Neovim"))
                 .icon(Label::new("I"))
                 .status(StatusDot::online())
@@ -195,8 +203,8 @@ mod tests {
                 .line(Visibility::new().visible(false).child(Label::new("main"))),
         );
         LayoutEngine::new().compute(&mut root, Size::new(300.0, 400.0));
-        let tile = &root.base().children[0];
-        let head = &tile.base().children[HEAD];
+        let tile = crate::area(&root, "tile").expect("the tile");
+        let head = tile.base().slotted(HEAD).expect("the head").as_ref();
         // Found by what they say, not by the slot numbers the widget uses — a test reading the
         // same numbers could not catch a part put in the wrong slot.
         fn x_of(node: &dyn Component, text: &str) -> Option<f64> {
@@ -209,18 +217,31 @@ mod tests {
                 .find_map(|c| x_of(c.as_ref(), text))
         }
         let (icon, title, suffix) = (
-            x_of(head.as_ref(), "I").unwrap(),
-            x_of(head.as_ref(), "Neovim").unwrap(),
-            x_of(head.as_ref(), "(nvim)").unwrap(),
+            x_of(head, "I").unwrap(),
+            x_of(head, "Neovim").unwrap(),
+            x_of(head, "(nvim)").unwrap(),
         );
-        let pip = head.base().children[0].base().bounds.loc.x;
+        let pip = head
+            .base()
+            .slotted(STATUS)
+            .expect("the pip")
+            .base()
+            .bounds
+            .loc
+            .x;
         // Given out of order, drawn in order: pip, icon, title, suffix.
         assert!(
             pip < icon && icon < title && title < suffix,
             "{pip} {icon} {title} {suffix}"
         );
         // The first line sits below the head; the hidden one takes no room.
-        let first = &tile.base().children[1];
+        // The first line is the child after the head: lines have no names, they are a list.
+        let first = tile
+            .base()
+            .children
+            .iter()
+            .find(|c| c.base().slot.is_none())
+            .expect("a line");
         assert!(first.base().bounds.loc.y >= head.base().bounds.loc.y + head.base().bounds.size.h);
         let bottom = tile.base().bounds.loc.y + tile.base().bounds.size.h;
         assert!(
@@ -233,16 +254,19 @@ mod tests {
     fn an_unfilled_slot_takes_no_room() {
         let mut bare = Flex::column()
             .width(300.0)
-            .child(Tile::new().title(Label::new("x")));
-        let mut with_icon = Flex::column()
-            .width(300.0)
-            .child(Tile::new().icon(Label::new("I")).title(Label::new("x")));
+            .child(Tile::new().area("tile").title(Label::new("x")));
+        let mut with_icon = Flex::column().width(300.0).child(
+            Tile::new()
+                .area("tile")
+                .icon(Label::new("I"))
+                .title(Label::new("x")),
+        );
         LayoutEngine::new().compute(&mut bare, Size::new(300.0, 400.0));
         LayoutEngine::new().compute(&mut with_icon, Size::new(300.0, 400.0));
         let title_x = |root: &Flex| {
-            root.base().children[0].base().children[HEAD]
-                .base()
-                .children[TEXT]
+            let head = crate::area(root, "tile").and_then(|tile| tile.base().slotted(HEAD));
+            head.and_then(|head| head.base().slotted(TEXT))
+                .expect("the text run")
                 .base()
                 .bounds
                 .loc
@@ -254,5 +278,46 @@ mod tests {
             "no pip, no icon: the title starts at the edge"
         );
         assert!(title_x(&with_icon) > 0.0, "an icon pushes it along");
+    }
+
+    /// **A part a caller named keeps its name, and the tile still finds it by its slot** — the
+    /// slot is the holder's name, written beside the author's, never over it.
+    #[test]
+    fn a_named_part_keeps_its_name_and_is_found_by_its_slot() {
+        let tile = Tile::new().title(Label::new("Neovim").area("mine").key("title.mine"));
+        let head = tile.base().slotted(HEAD).expect("the head");
+        let text = head.base().slotted(TEXT).expect("the text run");
+        let title = text.base().slotted(TITLE).expect("the title, by its slot");
+        assert_eq!(title.base().grid_area.as_deref(), Some("mine"));
+        assert_eq!(title.base().key.as_deref(), Some("title.mine"));
+        assert_eq!(title.text_summary().as_deref(), Some("Neovim"));
+    }
+
+    /// **A hidden part in a slot takes no room** — no box and no gap, as an absent one.
+    #[test]
+    fn a_hidden_part_in_a_slot_takes_no_room() {
+        let mut bare = Flex::column()
+            .width(300.0)
+            .child(Tile::new().title(Label::new("x").area("title")));
+        let mut hidden = Flex::column().width(300.0).child(
+            Tile::new()
+                .icon(Visibility::new().visible(false).child(Label::new("I")))
+                .title(Label::new("x").area("title")),
+        );
+        LayoutEngine::new().compute(&mut bare, Size::new(300.0, 400.0));
+        LayoutEngine::new().compute(&mut hidden, Size::new(300.0, 400.0));
+        let x = |root: &Flex| {
+            crate::area(root, "title")
+                .expect("the title")
+                .base()
+                .bounds
+                .loc
+                .x
+        };
+        assert_eq!(
+            x(&hidden),
+            x(&bare),
+            "a hidden icon leaves the title where it was"
+        );
     }
 }

@@ -86,7 +86,7 @@ pub struct Input {
     anchor: Option<usize>,
     /// When the current caret-blink cycle started. The caret is driven by real
     /// elapsed time (not the frame `dt`) so it blinks at a steady rate regardless of
-    /// how sparsely the host redraws — see [`next_redraw`](Input::next_redraw).
+    /// how sparsely the host redraws — see [`next_redraw`](crate::FrameWalk::next_redraw).
     blink_origin: Instant,
     /// Caret visibility at the last paint, so `tick` damages the field only when the
     /// caret actually toggles (not every frame).

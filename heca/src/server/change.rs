@@ -31,7 +31,7 @@ pub(crate) enum Change {
     /// A pane now floats in workspace `workspace`. `rect` is where the window that asked drew it,
     /// in that window's area; the window places and focuses it, and any other window falls back to
     /// its own centred default. Floating content is the same in every window; where it is drawn and
-    /// which window has it active are per window (F012, decision 463ccd07).
+    /// which window has it active are per window.
     Floated {
         pane: heca_core::layout::PaneId,
         workspace: usize,
@@ -131,7 +131,7 @@ mod tests {
     };
 
     /// Serialize, deserialize, and assert the change is unchanged — the connection
-    /// carries `Change`s (F012, P099/T543), so each variant must survive the trip.
+    /// carries `Change`s, so each variant must survive the trip.
     fn roundtrip(change: Change) {
         let json = serde_json::to_string(&change).expect("serialize");
         let back: Change = serde_json::from_str(&json).expect("deserialize");

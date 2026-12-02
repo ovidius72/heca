@@ -4,10 +4,10 @@ use super::*;
 /// height on a wrapped paragraph.
 pub(super) fn build(_cx: &DemoCx<'_>) -> Flex {
     Flex::column()
-        .gap(Spacing::Md)
+        .gap(Spacing::S3)
         .child(
             Flex::row()
-                .gap(Spacing::Lg)
+                .gap(Spacing::S4)
                 .align("center")
                 .child(Label::new("Regular"))
                 .child(Label::new("Medium").font_weight(FontWeight::Medium))
@@ -19,7 +19,7 @@ pub(super) fn build(_cx: &DemoCx<'_>) -> Flex {
         )
         .child(
             Flex::row()
-                .gap(Spacing::Lg)
+                .gap(Spacing::S4)
                 .align("center")
                 .child(Label::new("tight spacing").letter_spacing(LetterSpacing::Tight))
                 .child(Label::new("wide spacing").letter_spacing(LetterSpacing::Wide))
@@ -37,7 +37,7 @@ pub(super) fn build(_cx: &DemoCx<'_>) -> Flex {
         .child(
             Grid::new()
                 .template_column("1fr 1fr")
-                .gap(Spacing::Lg)
+                .gap(Spacing::S4)
                 .child([
                     Label::new("Normal line height: the workspace keeps every pane you opened.")
                         .wrap(true),

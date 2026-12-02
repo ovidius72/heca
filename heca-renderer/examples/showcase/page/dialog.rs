@@ -5,7 +5,7 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
     let dialog_open = cx.dialog_open;
 
     Flex::row()
-        .gap(12.0)
+        .gap(Spacing::S3)
         .align("center")
         .child(
             Button::destructive("DELETE PANE (DIALOG)…").on_click(move |_| dialog_open.set(true)),

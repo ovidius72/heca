@@ -1,8 +1,7 @@
 //! One column, reduced to the plain data its shell renders from.
 //!
 //! Nothing here knows about `AppState`, a window or a GPU: [`super`] gathers these from the session
-//! and hands them down, which is what lets every component below be tested headless (AGENTS.md
-//! § 0b-bis rule 4).
+//! and hands them down, which is what lets every component below be tested headless.
 
 use heca_core::layout::{ColumnId, PaneId};
 
@@ -10,7 +9,7 @@ use heca_core::layout::{ColumnId, PaneId};
 ///
 /// The rect is **given**, never computed — `heca-core`'s scrolling engine places columns and this
 /// only reflects the result. A component that computed its own geometry would be taking over the
-/// layout engine's job (AGENTS.md § 0b).
+/// layout engine's job.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ColumnShellModel {
     /// The column's own identity — stable across a split, which is what a key is built from.

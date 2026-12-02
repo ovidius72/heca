@@ -42,11 +42,11 @@ mod component;
 // surface follows, whoever built it.
 
 /// Inner padding of a dialog panel.
-pub const DIALOG_PAD: Spacing = Spacing::Lg;
+pub const DIALOG_PAD: Spacing = Spacing::S4;
 /// Space between a dialog's title, its body, and its action row.
-pub const DIALOG_GAP: Spacing = Spacing::Md;
+pub const DIALOG_GAP: Spacing = Spacing::S3;
 /// Space between adjacent action buttons.
-pub const DIALOG_BTN_GAP: Spacing = Spacing::Sm;
+pub const DIALOG_BTN_GAP: Spacing = Spacing::S2;
 
 const TITLE_AREA: &str = "dialog-title";
 const BODY_AREA: &str = "dialog-body";
@@ -79,8 +79,8 @@ pub struct Dialog {
 /// variant, which stays on the dialog itself so the overlay and the panel inherit it, as every
 /// widget's children inherit theirs.
 impl LayoutExt for Dialog {
-    fn size(mut self, size: crate::style::WidgetSize) -> Self {
-        self.base.style.layout.set_size(size);
+    fn size(mut self, size: impl crate::builders::IntoSizeVariantValue) -> Self {
+        crate::builders::set_size_variant(&mut self, size);
         self
     }
 }

@@ -330,7 +330,7 @@ mod tests {
     fn chosen_arguments_round_trip_through_their_words() {
         let chosen = vec![
             ("name".to_string(), "my room".to_string()),
-            ("container_id".into(), "heca-pro.rooms".into()),
+            ("container_id".into(), "chat.rooms".into()),
         ];
         let InteractionIntent::View(intent) = ask_again("rename_thing", &chosen) else {
             panic!("a view intent")
@@ -345,7 +345,7 @@ mod tests {
     /// text once it reads as the argument's kind.
     #[test]
     fn each_kind_offers_what_fits_it() {
-        let docks = vec!["workspaces".to_string(), "heca-pro.rooms".to_string()];
+        let docks = vec!["workspaces".to_string(), "chat.rooms".to_string()];
         let places = Places {
             docks: docks.clone(),
             named: Vec::new(),
@@ -436,7 +436,7 @@ mod tests {
             },
             Choice {
                 value: "1".into(),
-                label: "heca-pro".into(),
+                label: "chat".into(),
                 description: None,
                 current: true,
             },

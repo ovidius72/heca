@@ -1,4 +1,3 @@
-use super::{ICON_GAP, ICON_SCALE, KEYCAP_INSET, ROW_PAD_X, ROW_PAD_Y, SHORTCUT_GAP};
 use crate::Tone;
 use crate::builders::{LayoutExt, Parent, ToneExt};
 use crate::style::{Fill, WidgetSize};
@@ -190,16 +189,18 @@ impl MenuItem {
     /// trailing edge, laid out by the engine. `chosen` says whether the menu's cursor is on it; the
     /// row wears a menu entry's look ([`CursorLook::Pill`]), reads in the danger colour when the
     /// item is destructive, and quiet when it is disabled.
-    pub(super) fn build_row(&self, font: f32, chosen: impl Fn() -> bool + 'static) -> Row {
+    pub(super) fn build_row(&self, chosen: impl Fn() -> bool + 'static) -> Row {
         let inner: crate::WidgetModel = match &self.content {
             Some(build) => build(),
             None => {
                 let mut row = crate::widgets::container()
                     .direction("row")
                     .align("center")
-                    .gap(ICON_GAP);
+                    .gap(crate::style::Space::theme("widgets.context_menu.icon_gap"));
                 if let Some(g) = self.icon {
-                    row = row.child(Icon::new(g).size(font * ICON_SCALE));
+                    row = row.child(Icon::new(g).size(crate::style::SizeToken::theme(
+                        "widgets.context_menu.icon_size",
+                    )));
                 }
                 if let Some(l) = &self.label {
                     row = row.child(Label::new(l));
@@ -211,7 +212,9 @@ impl MenuItem {
         let mut line = crate::widgets::container()
             .direction("row")
             .align("center")
-            .gap(SHORTCUT_GAP as f32)
+            .gap(crate::style::Space::theme(
+                "widgets.context_menu.shortcut_gap",
+            ))
             .grow(1.0)
             .child(crate::widgets::container().grow(1.0).child(inner));
         if let Some(shortcut) = &self.shortcut {
@@ -224,7 +227,7 @@ impl MenuItem {
                 Keycap::new(key.to_string())
                     .variant(KeycapVariant::Bordered)
                     .size(WidgetSize::Caption)
-                    .tone(quiet),
+                    .tint(quiet),
             );
         }
         // What trails the content sits close to the edge; a plain row keeps its own air.
@@ -234,10 +237,13 @@ impl MenuItem {
             .nav_selected(chosen)
             .disabled(!self.enabled)
             .content_tone(self.danger.then_some(Tone::Danger))
-            .padding_xy(ROW_PAD_X, ROW_PAD_Y)
+            .padding_xy(
+                crate::style::Space::theme("widgets.context_menu.row_padding_x"),
+                crate::style::Space::theme("widgets.context_menu.row_padding_y"),
+            )
             .padding_right(match trailing {
-                true => KEYCAP_INSET as f32,
-                false => ROW_PAD_X,
+                true => crate::style::Space::theme("widgets.context_menu.keycap_inset"),
+                false => crate::style::Space::theme("widgets.context_menu.row_padding_x"),
             })
             .child(line)
     }

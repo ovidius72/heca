@@ -15,29 +15,14 @@ use crate::builders::LayoutExt;
 use crate::component::{Base, Component, Event, GridKey, Handled, PaintCx};
 use crate::effects::Flash;
 use crate::font::{MONO_ADVANCE_RATIO, MONO_LINE_RATIO};
+use crate::layout::metrics;
 use crate::reactive::{Signal, SignalGet, SignalUpdate, signal};
 use crate::scene::{Border, Glow, TextAlign, TextStyle};
 use crate::style::Length;
+use crate::style::SpaceExt as _;
 use heca_core::layout::{Point, Rectangle, Size};
 
-/// Box side length (logical px).
-const BOX_SIZE: f64 = 22.0;
-/// Checked indicator size as a fraction of the box at full-on.
-const INNER_FRAC: f64 = 0.55;
-/// Indicator corner radius.
-const INNER_RADIUS: f32 = 2.0;
-/// Gap between the box and its label.
-const LABEL_GAP: f64 = 8.0;
-/// Label font size.
-const LABEL_FS: f32 = 14.0;
-/// Seconds for a full check/uncheck pop.
-const ANIM_DURATION: f32 = 0.10;
 // Per-widget glow, intended: this widget's own measure, still scaled by `glow_size`.
-// See docs/widgets.md → "Each widget's own glow and border".
-/// Checked-state glow spread radius (px).
-const GLOW_RADIUS: f32 = 14.0;
-/// Checked-state glow peak intensity.
-const GLOW_INTENSITY: f32 = 0.09;
 
 /// Which side of the box the [`Checkbox`] label sits on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, heca_grid_ui_macros::PropName)]
@@ -72,9 +57,7 @@ impl Checkbox {
         let mut base = Base::new();
         base.focusable = true; // keyboard-focusable when enabled (Component::focusable)
         base.one_click_target = true; // and one click target (Base::one_click_target)
-        base.style.layout.width = Length::Px(BOX_SIZE as f32);
-        base.style.layout.height = Length::Px(BOX_SIZE as f32);
-        Self {
+        let widget = Self {
             base,
             checked: signal(false),
             label: None,
@@ -82,7 +65,11 @@ impl Checkbox {
             progress: 0.0,
             flash: Flash::new(),
             on_change: None,
-        }
+        };
+        // Read from the theme at every layout, so a reloaded theme re-measures it.
+        widget
+            .width(Length::theme("widgets.checkbox.box_size"))
+            .height(Length::theme("widgets.checkbox.box_size"))
     }
 
     /// Set the initial checked state (no animation).
@@ -129,14 +116,15 @@ impl Checkbox {
     /// Box size, label gap and label font scaled by the size variant, so the whole
     /// control (and its hit boxes) grow/shrink together.
     fn box_size(&self) -> f64 {
-        BOX_SIZE * self.base.size_scale() as f64
+        f64::from(self.base.sized(&metrics().checkbox.box_size))
     }
     fn label_gap(&self) -> f64 {
-        LABEL_GAP * self.base.size_scale() as f64
+        f64::from(self.base.sized(&metrics().checkbox.label_gap))
     }
     fn label_fs(&self) -> f32 {
         // Label is text → font scale (not the tighter padding scale).
-        LABEL_FS * self.base.style.layout.size.font_scale()
+        metrics().checkbox.label_font_size.resolve(self.base.font)
+            * self.base.style.layout.size.font_scale()
     }
 
     fn remeasure(&mut self) {
@@ -213,8 +201,8 @@ impl Component for Checkbox {
                 t.colors.glow,
                 t.colors.muted,
                 t.colors.foreground,
-                t.colors.control_radius(),
-                t.colors.border_width,
+                t.control_radius(),
+                t.border_width(),
                 t.colors.interaction,
             )
         };
@@ -234,13 +222,15 @@ impl Component for Checkbox {
         let box_glow = if disabled {
             None
         } else {
-            cx.rest_glow(GLOW_RADIUS)
+            cx.rest_glow(
+                metrics().checkbox.glow_radius.resolve(self.base.font) * metrics().checkbox.glow,
+            )
         };
         cx.rect(bx, surface, Some(border), radius, box_glow);
 
         // Checked indicator: an accent square that pops in from the box center.
         if p > 0.0 {
-            let inner = bx.size.w * INNER_FRAC * p as f64;
+            let inner = bx.size.w * metrics().checkbox.inner_frac * p as f64;
             let indicator = Rectangle::new(
                 Point::new(
                     bx.loc.x + (bx.size.w - inner) / 2.0,
@@ -250,10 +240,17 @@ impl Component for Checkbox {
             );
             let glow = (!disabled).then_some(Glow {
                 color: glow_c,
-                radius: GLOW_RADIUS,
-                intensity: GLOW_INTENSITY * p,
+                radius: (metrics().checkbox.glow_radius.resolve(self.base.font)
+                    * metrics().checkbox.glow),
+                intensity: metrics().checkbox.glow_intensity * p,
             });
-            cx.rect(indicator, accent, None, INNER_RADIUS, glow);
+            cx.rect(
+                indicator,
+                accent,
+                None,
+                metrics().checkbox.inner_radius.resolve(self.base.font),
+                glow,
+            );
         }
 
         // Label text.
@@ -270,7 +267,7 @@ impl Component for Checkbox {
 
         // Press flash over the box (active widgets only).
         if !disabled {
-            cx.flash(bx, self.flash.amount() * 0.6, radius);
+            cx.flash(bx, self.flash.amount() * metrics().checkbox.flash, radius);
         }
 
         // Dim the whole control (box + label) when disabled.
@@ -327,7 +324,8 @@ impl Component for Checkbox {
         }
     }
 
-    fn tick(&mut self, dt: f32) -> bool {
+    // syntax-ok: kept until this widget follows its values through the library
+    fn advance(&mut self, dt: f32) -> bool {
         let mut animating = false;
 
         let target = if self.checked.get_untracked() {
@@ -336,7 +334,7 @@ impl Component for Checkbox {
             0.0
         };
         if (self.progress - target).abs() >= 1e-3 {
-            let step = dt / ANIM_DURATION;
+            let step = dt / metrics().checkbox.anim_duration;
             self.progress = if self.progress < target {
                 (self.progress + step).min(target)
             } else {

@@ -13,8 +13,7 @@ use heca_grid_ui::Component;
 /// Build the current surface stack (front → back) and resolve the reachable hint targets
 /// for the universal picker. **The one place hint visibility is decided.** The stack
 /// mirrors the paint order so hints match what is visually on top; adding a new surface
-/// (overlay / exposé / …) means adding a layer here, never a bespoke filter. See
-/// `docs/surface-compositor.md`.
+/// (overlay / exposé / …) means adding a layer here, never a bespoke filter.
 pub(crate) fn active_hint_targets(
     state: &crate::app_state::AppState,
     scope: Option<&str>,
@@ -110,7 +109,7 @@ fn node_at<'a>(
 ) -> Option<&'a dyn heca_grid_ui::Component> {
     let mut node = root;
     for step in path {
-        node = node.base().children.get(*step)?.as_ref();
+        node = node.base().child_on_path(*step)?.as_ref();
     }
     Some(node)
 }
@@ -224,8 +223,7 @@ fn layer_occluders(lock: bool, bounds: Rectangle) -> Vec<Rectangle> {
     if lock { vec![bounds] } else { Vec::new() }
 }
 
-/// The candidates the **one visibility rule** leaves — context activation, then geometric occlusion
-/// (`docs/surface-compositor.md` § 3), and nothing about policy.
+/// The candidates the **one visibility rule** leaves — context activation, then geometric occlusion, and nothing about policy.
 ///
 /// Split from [`active_hint_targets`] so occlusion is still decided in exactly one place while the
 /// two questions stay separate: *can you see it* is geometry, *would it do anything* is policy.

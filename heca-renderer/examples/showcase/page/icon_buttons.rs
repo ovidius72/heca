@@ -5,12 +5,12 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Surface {
 
     Surface::new()
         .background(theme.colors.surface)
-        .padding(Spacing::Xs)
+        .padding(Spacing::S1)
         .child(
             ButtonGroup::new()
                 .size(WidgetSize::Small)
                 .display(heca_grid_ui::widgets::Display::IconOnly)
-                .gap(Spacing::Xs)
+                .gap(Spacing::S0_5)
                 .child(
                     Button::new("Split")
                         .icon(Glyph::Plus)

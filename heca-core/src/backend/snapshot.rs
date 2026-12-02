@@ -297,7 +297,7 @@ impl TerminalSnapshot {
     }
 }
 
-/// **The serializable form of [`TerminalSnapshot`] for the connection** (F012, P099/T543).
+/// **The serializable form of [`TerminalSnapshot`] for the connection**.
 ///
 /// Identical to the in-memory snapshot except it drops `images`: a [`TerminalImage`]
 /// holds decoded RGBA pixels (`Arc<[u8]>`), which must never travel inline on the

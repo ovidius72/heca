@@ -7,6 +7,7 @@
 use crate::color::Color;
 use serde::{Deserialize, Serialize};
 
+mod by_size;
 mod defaults;
 mod dialog;
 mod effects;
@@ -15,13 +16,22 @@ mod input;
 mod interaction;
 mod named;
 mod spacing;
+mod tokens;
+mod widgets;
 
+pub use by_size::BySize;
 pub use dialog::DialogStyle;
 pub use effects::{FrameStyle, GlowLevel, Intensity, Shadow};
 pub use flash::FlashStyle;
 pub use input::InputStyle;
 pub use interaction::InteractionAlphas;
-pub use spacing::SpacingScale;
+pub use spacing::{Space, SpaceParseError, Spacing, SpacingScale};
+pub use tokens::{
+    BorderScale, BorderToken, BorderWidth, Container, ContainerScale, ContainerToken,
+    DEFAULT_UI_FONT, Radius, RadiusScale, RadiusToken, Scale, Size, SizeToken, TextScale, TextSize,
+    TextToken, Token, TokenParseError,
+};
+pub use widgets::*;
 
 use defaults::*;
 
@@ -67,9 +77,27 @@ pub struct Theme {
     /// The steps of space every widget is laid out with — see [`SpacingScale`].
     #[serde(default)]
     pub spacing: SpacingScale,
+    /// The steps of corner rounding — see [`RadiusScale`].
+    #[serde(default)]
+    pub radius: RadiusScale,
+    /// The steps of text size — see [`TextScale`].
+    #[serde(default)]
+    pub text: TextScale,
+    /// The steps of line width — see [`BorderScale`]. `[border_widths]` in a theme file, the
+    /// keywords of CSS `border-width`.
+    #[serde(default)]
+    pub border_widths: BorderScale,
+    /// The container widths — see [`ContainerScale`]. A size up to 384 px is a step of
+    /// [`spacing`](Self::spacing), as in Tailwind.
+    #[serde(default)]
+    pub container: ContainerScale,
     /// Shared visual feedback for state changes and plugin actions.
     #[serde(default)]
     pub flash: FlashStyle,
+    /// Every widget's own measures — paddings, glows, bar widths, durations — one group per
+    /// widget ([`WidgetMetrics`]), so no widget writes a number of its own.
+    #[serde(default)]
+    pub widgets: WidgetMetrics,
     pub name: String,
 
     // ── Core palette ──
@@ -137,10 +165,31 @@ pub struct Theme {
     pub warning: Color,
 
     // ── Chrome geometry ──
-    pub border_radius: f32,
-    pub border_width: f32,
-    #[serde(default = "default_pane_padding")]
-    pub pane_padding: f32,
+    //
+    // Each is a step of its scale (`border_radius = "md"`), resolved at the font it is drawn at.
+    // A number is pixels.
+    /// The corner of a surface — a radius step. CSS `border-radius`.
+    #[serde(default = "default_border_radius")]
+    pub border_radius: RadiusToken,
+    /// The width of a decorative edge — a line step. CSS `border-width`.
+    #[serde(default = "default_border_width")]
+    pub border_width: BorderToken,
+    /// The width of the keyboard focus ring and the selected row's outline — a line step, apart
+    /// from [`border_width`](Self::border_width) so both stay visible with edges turned off. CSS
+    /// `outline-width`.
+    #[serde(default = "default_focus_border_width")]
+    pub focus_border_width: BorderToken,
+    /// **The focus ring's share of [`focus_border_width`](Self::focus_border_width)** — the ring is
+    /// the step times this: `thin` × 1.5 is today's 1.5 px. A config `focus_border_width` is the
+    /// ring's width itself, not multiplied.
+    #[serde(default = "default_focus_border_share")]
+    pub focus_border_share: f32,
+    /// The air between a pane's edge and its content — a spacing step.
+    #[serde(
+        default = "default_pane_padding",
+        deserialize_with = "tokens::theme_value"
+    )]
+    pub pane_padding: Space,
 
     // ── Chrome background tokens ──
     #[serde(default)]
@@ -272,23 +321,19 @@ pub struct Theme {
     #[serde(default = "default_float_bg")]
     pub float_background: Color,
     /// The frame of every floating pane, active or not, so they read as their own layer.
-    /// `float_accent` is its earlier name, still read.
-    #[serde(default = "default_float_pane_border", alias = "float_accent")]
+    #[serde(default = "default_float_pane_border")]
     pub float_pane_border: Color,
     #[serde(default = "default_float_focus")]
     pub float_focus: Color,
 
     // ── Drag-and-drop colors ──
-    #[serde(default = "default_drag_ghost_bg", alias = "sidebar_drag_ghost_bg")]
+    #[serde(default = "default_drag_ghost_bg")]
     pub drag_ghost_bg: Color,
-    #[serde(default = "default_drag_ghost_fg", alias = "sidebar_drag_ghost_fg")]
+    #[serde(default = "default_drag_ghost_fg")]
     pub drag_ghost_fg: Color,
-    #[serde(default = "default_drag_source_bg", alias = "sidebar_drag_source_bg")]
+    #[serde(default = "default_drag_source_bg")]
     pub drag_source_bg: Color,
-    #[serde(
-        default = "default_drag_source_border",
-        alias = "sidebar_drag_source_border"
-    )]
+    #[serde(default = "default_drag_source_border")]
     pub drag_source_border: Color,
     #[serde(default = "default_drop_target_bg")]
     pub drop_target_bg: Color,
@@ -297,11 +342,15 @@ pub struct Theme {
     #[serde(default = "default_drop_insertion")]
     pub drop_insertion: Color,
 
-    // ── Sidebar font sizes ──
+    // ── Text sizes — text steps; a number is pixels ──
     #[serde(default = "default_sidebar_label_font_size")]
-    pub sidebar_label_font_size: f32,
+    pub sidebar_label_font_size: TextToken,
     #[serde(default = "default_sidebar_button_font_size")]
-    pub sidebar_button_font_size: f32,
+    pub sidebar_button_font_size: TextToken,
+    /// **The picker's letter size — one size for every letter in the app**, not the size of the
+    /// widget a letter sits on: a letter is chrome the picker stamps over it.
+    #[serde(default = "default_hint_font_size")]
+    pub hint_font_size: TextToken,
 
     // ── Terminal ──
     #[serde(default)]
@@ -374,10 +423,10 @@ impl Theme {
             .unwrap_or_else(|| self.surface.lerp(self.accent, WORKSPACE_PREVIOUS_LIFT))
     }
 
-    /// Corner radius for small controls — a fraction of the base
-    /// [`border_radius`](Theme::border_radius).
-    pub fn control_radius(&self) -> f32 {
-        self.border_radius * CONTROL_RADIUS_FRAC
+    /// **Corner radius for small controls, in pixels at `font_px`** — a fraction of the base
+    /// [`border_radius`](Theme::border_radius), so one radius rounds every control with it.
+    pub fn control_radius_at(&self, font_px: f32) -> f32 {
+        self.border_radius.resolve_in(font_px, self) * CONTROL_RADIUS_FRAC
     }
 
     fn derived_darker_background(&self, t: f32) -> Color {

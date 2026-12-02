@@ -1,27 +1,18 @@
 //! [`ProgressBar`] — a determinate progress track whose accent fill animates
 //! toward a `0.0..=1.0` value. A display widget: bind it to a `Signal<f32>` via
 //! [`value`](ProgressBar::value) / [`set`](ProgressBar::set); the fill eases to
-//! the target over time in [`Component::tick`].
+//! the target over time in [`FrameWalk::tick`](crate::FrameWalk::tick).
 
 use crate::builders::LayoutExt;
 use crate::component::{Base, Component, PaintCx};
+use crate::layout::metrics;
 use crate::reactive::{Signal, SignalGet, SignalUpdate, signal};
 use crate::scene::Glow;
 use crate::style::Length;
+use crate::style::SpaceExt as _;
 use heca_core::layout::{Rectangle, Size};
 
-/// Default track width (logical px).
-const DEFAULT_WIDTH: f32 = 240.0;
-/// Track height (logical px).
-const HEIGHT: f32 = 8.0;
-/// Seconds for the fill to ease a full 0→1 sweep.
-const ANIM_DURATION: f32 = 0.25;
 // Per-widget glow, intended: this widget's own measure, still scaled by `glow_size`.
-// See docs/widgets.md → "Each widget's own glow and border".
-/// Fill glow radius (px).
-const GLOW_RADIUS: f32 = 12.0;
-/// Fill glow intensity.
-const GLOW_INTENSITY: f32 = 0.12;
 
 /// A determinate progress bar.
 pub struct ProgressBar {
@@ -36,14 +27,16 @@ pub struct ProgressBar {
 impl ProgressBar {
     /// A new bar at 0.
     pub fn new() -> Self {
-        let mut base = Base::new();
-        base.style.layout.width = Length::Px(DEFAULT_WIDTH);
-        base.style.layout.height = Length::Px(HEIGHT);
-        Self {
+        let base = Base::new();
+        let widget = Self {
             base,
             value: signal(0.0),
             shown: 0.0,
-        }
+        };
+        // Read from the theme at every layout, so a reloaded theme re-measures it.
+        widget
+            .width(Length::theme("widgets.progress.default_width"))
+            .height(Length::theme("widgets.progress.height"))
     }
 
     /// Set the initial value (clamped to `0.0..=1.0`, no animation).
@@ -85,7 +78,7 @@ impl Component for ProgressBar {
                 cx.accent(),
                 t.colors.glow,
                 t.colors.muted,
-                t.colors.border_radius,
+                t.border_radius(),
             )
         };
         let b = self.base.bounds;
@@ -102,20 +95,22 @@ impl Component for ProgressBar {
             let fill = Rectangle::new(b.loc, Size::new(b.size.w * frac, b.size.h));
             let glow = Some(Glow {
                 color: glow_c,
-                radius: GLOW_RADIUS,
-                intensity: GLOW_INTENSITY,
+                radius: (metrics().progress.glow_radius.resolve(self.base.font)
+                    * metrics().progress.glow),
+                intensity: metrics().progress.glow_intensity,
             });
             cx.rect(fill, accent, None, radius, glow);
         }
     }
 
-    fn tick(&mut self, dt: f32) -> bool {
+    // syntax-ok: kept until this widget follows its values through the library
+    fn advance(&mut self, dt: f32) -> bool {
         let target = self.value.get_untracked().clamp(0.0, 1.0);
         if (self.shown - target).abs() < 1e-3 {
             self.shown = target;
             return false;
         }
-        let step = dt / ANIM_DURATION;
+        let step = dt / metrics().progress.anim_duration;
         self.shown = if self.shown < target {
             (self.shown + step).min(target)
         } else {

@@ -4,6 +4,7 @@ use super::super::testing::{laid_out_in, recording};
 use super::super::viewport::Viewport;
 use super::*;
 use heca_config::appearance::ScrollbarVisibility;
+use heca_grid_ui::FrameWalk as _;
 use heca_grid_ui::component::{Event, GridKey, Handled, WidgetIntent};
 use heca_grid_ui::event::PointerButton;
 use heca_grid_ui::scene::{DrawCommand, Scene};

@@ -323,7 +323,7 @@ fn collects_declarations_with_bounds_in_document_order() {
 
 /// **A button gets its letter for being a button — whatever it was put inside.**
 ///
-/// Where a widget sits must never decide what it can do (AGENTS § 0d). The picker used to break
+/// Where a widget sits must never decide what it can do. The picker used to break
 /// that: a container saying what picking *it* did switched off letters for everything beneath,
 /// so a button in a pane's bar had to repeat its own click as a hint to win one back, and the
 /// control the bar builds for itself had nobody to do that and silently wore none.

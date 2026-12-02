@@ -47,13 +47,18 @@ jobs:
       - name: Format
         run: cargo fmt --all -- --check
 
-      # AGENTS.md § 0 on the lines this pull request adds — see scripts/syntax-check.py.
+      # THE SYNTAX (docs/components.md) on the lines this pull request adds — see scripts/syntax-check.py.
       - name: THE SYNTAX
         if: github.event_name == 'pull_request' && runner.os == 'Linux'
         run: python3 scripts/syntax-check.py --base origin/${{ github.base_ref }}
 
       - name: Clippy
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+
+      # A doc link that names something gone or private fails here (Cargo.toml
+      # [workspace.lints.rustdoc]); without this step nothing ever ran that check.
+      - name: Docs
+        run: cargo doc --workspace --no-deps --document-private-items
 
       - name: Test
         run: cargo test --workspace --no-fail-fast

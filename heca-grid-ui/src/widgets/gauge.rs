@@ -5,19 +5,15 @@
 
 use crate::builders::LayoutExt;
 use crate::component::{Base, Component, PaintCx};
+use crate::layout::metrics;
 use crate::reactive::{Signal, SignalGet, SignalUpdate, signal};
 use crate::scene::Glow;
 use crate::style::Length;
+use crate::style::SpaceExt as _;
 use heca_core::layout::{Point, Rectangle, Size};
 
-/// Default width (logical px).
-const DEFAULT_WIDTH: f32 = 168.0;
-/// Height (logical px).
-const HEIGHT: f32 = 18.0;
 /// Number of segments.
 const SEGMENTS: usize = 12;
-/// Gap between segments (logical px).
-const SEG_GAP: f64 = 3.0;
 
 /// A segmented energy meter.
 pub struct Gauge {
@@ -29,13 +25,15 @@ pub struct Gauge {
 impl Gauge {
     /// A new gauge at 0.
     pub fn new() -> Self {
-        let mut base = Base::new();
-        base.style.layout.width = Length::Px(DEFAULT_WIDTH);
-        base.style.layout.height = Length::Px(HEIGHT);
-        Self {
+        let base = Base::new();
+        let widget = Self {
             base,
             value: signal(0.0),
-        }
+        };
+        // Read from the theme at every layout, so a reloaded theme re-measures it.
+        widget
+            .width(Length::theme("widgets.gauge.default_width"))
+            .height(Length::theme("widgets.gauge.height"))
     }
 
     /// Set the initial value (clamped to `0.0..=1.0`).
@@ -83,15 +81,20 @@ impl Component for Gauge {
         let lit = (value * SEGMENTS as f32).round() as usize;
 
         let n = SEGMENTS as f64;
-        let seg_w = ((b.size.w - (n - 1.0) * SEG_GAP) / n).max(0.0);
+        let seg_w = ((b.size.w
+            - (n - 1.0) * f64::from(metrics().gauge.segment_gap.resolve(self.base.font)))
+            / n)
+            .max(0.0);
         for i in 0..SEGMENTS {
-            let x = b.loc.x + i as f64 * (seg_w + SEG_GAP);
+            let x = b.loc.x
+                + i as f64
+                    * (seg_w + f64::from(metrics().gauge.segment_gap.resolve(self.base.font)));
             let rect = Rectangle::new(Point::new(x, b.loc.y), Size::new(seg_w, b.size.h));
             let frac = i as f32 / SEGMENTS as f32;
             // Color shifts along the bar: low=success, mid=warning, high=danger.
-            let color = if frac < 0.6 {
+            let color = if frac < metrics().gauge.warning_from {
                 success
-            } else if frac < 0.85 {
+            } else if frac < metrics().gauge.danger_from {
                 warning
             } else {
                 danger
@@ -100,9 +103,9 @@ impl Component for Gauge {
                 let glow = Some(Glow {
                     color: glow_c,
                     // Per-widget glow, intended: this widget's own measure, still scaled by `glow_size`.
-                    // See docs/widgets.md → "Each widget's own glow and border".
-                    radius: 8.0,
-                    intensity: 0.12,
+                    radius: metrics().gauge.glow_radius.resolve(self.base.font)
+                        * metrics().gauge.glow,
+                    intensity: metrics().gauge.glow_intensity,
                 });
                 cx.rect(rect, color, None, 1.0, glow);
             } else {

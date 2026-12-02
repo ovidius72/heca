@@ -61,7 +61,7 @@ impl Component for IndicatorSwatch {
             b,
             cx.theme().colors.surface,
             None,
-            cx.theme().colors.border_radius,
+            cx.theme().border_radius(),
             None,
         );
         if self.swap {
@@ -120,12 +120,16 @@ const SIZE_OPTS: [WidgetSize; 4] = [
 /// logical→physical scale, scaling the WHOLE UI uniformly (a global zoom, distinct
 /// from the per-widget `WidgetSize`). Driven by the SIZE-row select, `Ctrl +`/`-`/`0`,
 /// and `Ctrl` + mouse-wheel.
+// syntax-ok: the showcase window's zoom dial (whole-window scale), not a widget's measure
 const ZOOM_RATIO: f32 = 1.15;
 /// Neutral (`1.0×`) level — the dial is centered here.
+// syntax-ok: a position on the dial above
 const ZOOM_DEFAULT: f32 = 2.0;
 const ZOOM_MIN: f32 = 0.0;
+// syntax-ok: a position on the dial above
 const ZOOM_MAX: f32 = 5.0;
 /// Level change per keypress / wheel notch.
+// syntax-ok: a step on the dial above
 const ZOOM_STEP: f32 = 0.25;
 
 const APP_TITLE: &str = "heca-grid-ui showcase";
@@ -160,10 +164,7 @@ fn heca_theme_to_grid_ui(ht: &heca_theme::Theme) -> Theme {
         colors: ht.clone(),
         font_family: font_config.family.ui_normal().to_string(),
         font_size: font_config.size.ui,
-        // Config's own default focus-outline width.
-        focus_border_width: heca_config::appearance::DEFAULT_FOCUS_BORDER_WIDTH,
-        // The picker's own size and colour — one of each, whatever a letter sits on.
-        hint_font_size: heca_config::appearance::AppearanceConfig::default().hint_font_size,
+        // The picker's own colour — one, whatever a letter sits on.
         hint_color: ht.accent,
     }
 }
@@ -193,6 +194,7 @@ struct ThemeCtl {
 /// Recursively set the size variant on every widget, so a global control reflects
 /// across the whole showcase (in a real app you'd size widgets individually).
 fn apply_size(c: &mut dyn Component, size: WidgetSize) {
+    // syntax-ok: the showcase's SIZE dial forces every widget's variant, its own included — a demo control
     c.base_mut().style.layout.size = size;
     for child in c.base_mut().children.iter_mut() {
         apply_size(child.as_mut(), size);

@@ -1,4 +1,4 @@
-//! P103: connections, a nested tree, a growing editor and a live message feed.
+//! Connections, a nested tree, a growing editor and a live message feed.
 use super::*;
 use heca_grid_ui::scene::ArrowHeads;
 use heca_grid_ui::{Line, MapChildren, MessageList, Resizable, TreeLayout};
@@ -10,7 +10,7 @@ pub(super) fn build(theme: &Theme) -> Grid {
     let feed = messages.feed();
     let editor = Input::new()
         .multiline(true)
-        .width("100%")
+        .width(Length::FULL)
         .placeholder("Enter adds a new line… type @ to mention someone")
         // Suggestions under the caret: `@` opens these names, narrowed as you type.
         .suggest(
@@ -52,17 +52,17 @@ pub(super) fn build(theme: &Theme) -> Grid {
         })
     });
     let list = Flex::column()
-        .gap("xs")
+        .gap("1")
         .child(items.map(|item: &String| Label::new(item.clone())));
     Grid::new()
         .template_column("1fr 1fr")
         .template_row("auto auto auto")
-        .gap("lg")
-        .width("100%")
+        .gap("4")
+        .width(Length::FULL)
         .child(
             Grid::new()
                 .template_row("auto auto")
-                .gap("md")
+                .gap("3")
                 .child(Label::new("Line and arrows"))
                 .child(Line::new().start_y(0.0).end_y(1.0).arrows(ArrowHeads::Both)),
         )
@@ -75,25 +75,25 @@ pub(super) fn build(theme: &Theme) -> Grid {
         )
         .child(
             Flex::column()
-                .gap("sm")
+                .gap("2")
                 .align_self("start")
                 .child(Label::new("Multi-line Input"))
-                .child(Resizable::new(editor).width("100%"))
+                .child(Resizable::new(editor).width(Length::FULL))
                 .child(Flex::row().justify("end").child(send)),
         )
         .child(
             Grid::new()
                 .template_row("auto 1fr")
-                .gap("sm")
+                .gap("2")
                 .child(Label::new("MessageList"))
-                .child(messages),
+                .child(messages.area("messages")),
         )
         .child(
             Grid::new()
                 .template_row("auto auto auto")
-                .gap("sm")
+                .gap("2")
                 .child(Label::new("Children that follow a value"))
-                .child(Flex::row().gap("sm").child(add).child(remove))
+                .child(Flex::row().gap("2").child(add).child(remove))
                 .child(list),
         )
 }
@@ -101,6 +101,7 @@ pub(super) fn build(theme: &Theme) -> Grid {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use heca_grid_ui::FrameWalk as _;
 
     #[test]
     fn resizing_the_editor_keeps_its_top_and_the_button_gap_fixed() {

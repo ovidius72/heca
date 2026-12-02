@@ -17,7 +17,7 @@ cd "$(dirname "$0")/.."
 CMD="${1:-clippy}"
 BASE="${2:-main}"
 
-# **THE SYNTAX, before anything else.** AGENTS.md § 0 was a rule a reader had to remember, and the
+# **THE SYNTAX, before anything else.** THE SYNTAX (docs/components.md) was a rule a reader had to remember, and the
 # same breaks kept coming back in review — a style written by hand, a child found by position, an
 # effect wiring one value into another. A rule a reader has to remember is the bug; this makes the
 # gate say it. Only the lines a branch adds are checked, so old code never blocks a new change.
@@ -77,8 +77,8 @@ args=(); while read -r p; do args+=(-p "$p"); done <<< "$pkgs"
 
 # `--all-targets` covers lib, bins, tests, benches and examples -- but NOT doctests. So for years
 # this gate ran none of them: every `///` example in the workspace was unverified, including the
-# runnable native + declarative examples AGENTS.md makes mandatory for every widget. Found when a
-# broken one passed this gate four times in a row (F003/P097/T501).
+# runnable native + declarative examples docs/components.md makes mandatory for every widget. Found when a
+# broken one passed this gate four times in a row.
 #
 # Doctests need their own invocation, so `test` is two runs and the exit code is the worse of them.
 if [ "$CMD" = "test" ]; then
@@ -116,7 +116,7 @@ fi
 #
 # It used to print them and exit 0, so "clean" meant whatever the reader had grepped for — and a
 # dead constant sat in `chrome/mod.rs` through a green run because the eye that checked was looking
-# for `error`. AGENTS.md already said to grep for `warning:` as well; a rule a reader has to
+# for `error`. docs/development.md already said to grep for `warning:` as well; a rule a reader has to
 # remember is the bug. `-D warnings` makes the exit code say it.
 #
 # Nothing is allowed through: the one warning this workspace used to carry (a complex type in

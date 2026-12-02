@@ -687,7 +687,7 @@ fn managed_panes_insert_at_a_row_by_workspace_and_column_identity() {
 }
 
 /// **One conversation, one pane.** Two panes saved with the same conversation — the same harness
-/// opened twice, as the T096 session was — come back as one: the first pane continues it, the
+/// opened twice — come back as one: the first pane continues it, the
 /// second gets the user's shell and the notice says it is open in another pane. Two panes on one
 /// conversation write over each other's history.
 #[test]

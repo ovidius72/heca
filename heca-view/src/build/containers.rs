@@ -176,11 +176,18 @@ impl Parent for Tile {}
 
 impl Row {
     /// Show as the current one.
+    pub fn current(self, on: bool) -> Self {
+        self.prop("current", on)
+    }
+    /// The old name of [`current`](Self::current); `current` is the web name: ARIA `aria-current`.
+    #[deprecated(note = "renamed `current`")]
     pub fn active(self, on: bool) -> Self {
-        self.prop("active", on)
+        self.current(on)
     }
     /// Mark as the one a **back-and-forth** binding would return to — the faintest of the
     /// selection weights, under every other state.
+    ///
+    /// No DOM counterpart: ARIA has no "where you were"; the name says it.
     pub fn previous(self, on: bool) -> Self {
         self.prop("previous", on)
     }
@@ -195,6 +202,11 @@ impl Row {
     /// Show the navigation cursor on this row.
     pub fn nav_selected(self, on: bool) -> Self {
         self.prop("nav_selected", on)
+    }
+    /// **The width of the outline the selected row draws** — mirrors grid-ui `Row::border_width`:
+    /// unset, the theme's glowing ring; set, a flat line of that width. CSS `outline-width`.
+    pub fn border_width(self, px: f32) -> Self {
+        self.prop("border_width", PropValue::Float(f64::from(px)))
     }
     /// Mark the cursor with a fill alone, no outline — mirrors grid-ui `Row::cursor_fill`.
     pub fn cursor_fill(self, on: bool) -> Self {
@@ -226,14 +238,21 @@ impl Row {
 
 impl ItemGroup {
     /// Whether the group is open.
+    pub fn open(self, on: bool) -> Self {
+        self.prop("open", on)
+    }
+    /// The old name of [`open`](Self::open); `open` is the web name: HTML `<details open>`.
+    #[deprecated(note = "renamed `open`")]
     pub fn expanded(self, on: bool) -> Self {
-        self.prop("expanded", on)
+        self.open(on)
     }
 }
 
 impl DockFrame {
     /// Mark as the one a **back-and-forth** binding would return to — the faintest of the
     /// selection weights, under every other state.
+    ///
+    /// No DOM counterpart: ARIA has no "where you were"; the name says it.
     pub fn previous(self, on: bool) -> Self {
         self.prop("previous", on)
     }
@@ -246,8 +265,13 @@ impl DockFrame {
     }
 
     /// Whether the frame is open.
+    pub fn open(self, on: bool) -> Self {
+        self.prop("open", on)
+    }
+    /// The old name of [`open`](Self::open); `open` is the web name: HTML `<details open>`.
+    #[deprecated(note = "renamed `open`")]
     pub fn expanded(self, on: bool) -> Self {
-        self.prop("expanded", on)
+        self.open(on)
     }
     /// Drop the frame's own border.
     pub fn frameless(self, on: bool) -> Self {
@@ -276,8 +300,13 @@ impl DockFrame {
         self.prop("title_size", size)
     }
     /// Show as the current one.
+    pub fn current(self, on: bool) -> Self {
+        self.prop("current", on)
+    }
+    /// The old name of [`current`](Self::current); `current` is the web name: ARIA `aria-current`.
+    #[deprecated(note = "renamed `current`")]
     pub fn active(self, on: bool) -> Self {
-        self.prop("active", on)
+        self.current(on)
     }
     /// Show the navigation cursor.
     pub fn nav_selected(self, on: bool) -> Self {
@@ -295,8 +324,13 @@ impl MarkerGroup {
         self.prop("gutter", spacing)
     }
     /// Show as the current one.
+    pub fn current(self, on: bool) -> Self {
+        self.prop("current", on)
+    }
+    /// The old name of [`current`](Self::current); `current` is the web name: ARIA `aria-current`.
+    #[deprecated(note = "renamed `current`")]
     pub fn active(self, on: bool) -> Self {
-        self.prop("active", on)
+        self.current(on)
     }
     /// Show the navigation cursor.
     pub fn nav_selected(self, on: bool) -> Self {

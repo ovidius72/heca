@@ -1,4 +1,6 @@
 use super::*;
+use crate::FrameWalk as _;
+use crate::layout::metrics;
 
 /// The alignment travels as a property, so a described surface reaches it — the capability
 /// `axes` and `placeholder` both lacked for months.
@@ -230,14 +232,14 @@ fn a_wheel_gesture_ends_after_the_idle_timeout_and_not_before() {
     crate::component::dispatch(&mut r, &wheel(0.0, 1.0));
 
     assert!(
-        r.tick(WHEEL_IDLE_END / 2.0),
+        r.tick(metrics().scroll_region.wheel_idle_end / 2.0),
         "still pending: keep the frames coming"
     );
     assert!(
         !log.borrow().iter().any(|(k, _)| *k == "end"),
         "half the idle time is not the end of a gesture",
     );
-    r.tick(WHEEL_IDLE_END);
+    r.tick(metrics().scroll_region.wheel_idle_end);
     assert_eq!(log.borrow().last(), Some(&("end", false)), "settled");
     assert!(
         !r.tick(1.0),

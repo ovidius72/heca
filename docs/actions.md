@@ -84,7 +84,7 @@ one constructor for all three):
 "my_custom_action" => Some(WmAction::MyCustomAction { amount: get_usize(args, "amount")? }),
 ```
 
-**3. Classify it — `action_policy()` in `heca/src/app/interaction.rs`.** This match is **exhaustive**:
+**3. Classify it — `action_policy()` in `heca/src/app/interaction/policy.rs`.** This match is **exhaustive**:
 if you skip this step, **it will not compile.** That is deliberate — it forces you to answer "should
 this run while a floating pane owns the focus domain?"
 
@@ -289,6 +289,75 @@ owner across the plugin boundary (this is how WASM plugin actions will work).
 For how a widget or a plugin's UI fires one of these, see
 **[widgets.md → The other half of an `Intent`](widgets.md#the-other-half-of-an-intent--the-action-it-names)**.
 
+## Rules for contributors — register through the registries, never hardcode
+
+- **Every action goes through `ActionRegistry`** (`heca/src/actions/registry/mod.rs`): `registry.register(...)` +
+  `registry.execute(...)`. **Registry bypasses are bugs.** No direct state mutation from input code.
+- **Every keybinding goes through `KeymapRegistry`** (`heca/src/keymap.rs`) and is **configurable in
+  `config.toml`** — never hardcode a key→behavior mapping in handlers. heca is tmux-like: bindings
+  go through the prefix (see [keybindings.md](keybindings.md)).
+- **EVERY setting → `config.default.toml`, EVERY keybound action → `keybindings.default.toml`.**
+  These embedded files are the **single source of truth** for defaults. Adding a `SettingsConfig`
+  field (`heca-config/src/settings/`) or a bound `WmAction` but **not** writing it into the
+  matching default file is a **bug** — the default then lives only in code (`#[serde(default=…)]`),
+  invisible and undiscoverable to the user. Whenever you add/rename a setting, add it (with a
+  comment) under the right `[section]` in `config.default.toml`; whenever you add a keybound action,
+  add its default in `keybindings.default.toml`. Parameterized, non-config-bindable actions (e.g.
+  `SubmitOverlay`) are the only exception to the keybinding file. When in doubt, **audit** that every
+  `SettingsConfig` field appears in `config.default.toml` and every default binding is present.
+- Adding an action? Follow the **"Adding New Actions" checklist** (below) end to end — `WmAction`
+  variant → `action_from_name` → priority → handler → `build_registry` → default binding → descriptor
+  → **declared `args`**.
+- Rule: a capability must be reachable from **mouse + keybinding/action + RPC**, never one surface only.
+
+> If a change touches UI or input and you didn't open `docs/widgets.md`/the showcase, or didn't go
+> through the registries, stop and redo it.
+
+## Adding New Actions — the checklist
+
+1. Add variant to `WmAction` in `heca/src/input/action.rs`
+2. Add string mapping in `action_from_name()` (`heca/src/input/names.rs`) — **only if the bare name says everything.** An action
+   that needs a target does *not* belong there: it is built from its arguments in `build_action()`.
+   Putting it in `action_from_name()` with placeholder fields means the name silently resolves to
+   index 0, which is how a bare `delete_workspace` used to delete workspace 0.
+3. Add builder support in `build_action()` (`heca/src/input/build/`) when the action is parameterized
+4. Create handler in the matching file under `heca/src/handlers/` (the folder's `mod.rs` re-exports it)
+5. Register in `build_registry()` in `heca/src/app/registry/actions/mod.rs`
+6. Add default binding in `keybindings.default.toml` (the embedded default keymap). An action with a
+   **required argument gets none** — a key cannot supply a pane id.
+7. Add its descriptor to the file for its category under `heca/src/actions/builtins/` (the list order is the palette order)
+7b. **Declare its arguments** in that descriptor's `args` — name, kind, required, and for a
+   vocabulary argument the list from `EnumArg::VALUES` beside its own parser, never a copy. The field
+   has no default, so you cannot skip the question; `args: &[]` means it genuinely takes none.
+   This is what lets heca say *which* argument a caller got wrong instead of the call vanishing —
+   and the tests `every_declared_argument_is_read_by_the_action`,
+   `every_required_argument_is_actually_required` and `every_optional_argument_is_actually_optional`
+   fail if the declaration and the `build_action()` arm disagree.
+8. Nothing to add for RPC: `heca/src/rpc.rs` looks the name up in the `ActionCatalog`, so a described action is reachable by its name the moment it exists. Never add a per-command arm there.
+8b. **Classify the interaction policy** in `action_policy()` (`heca/src/app/interaction/policy.rs`) — the match is exhaustive, so a new variant **won't compile** until you do. (`Global` = always allowed incl. floating; `AlwaysAllowed` is a misnomer — blocked when floating. See [Interaction Policy](#interaction-policy).)
+8c. **If it's destructive, declare a confirm** as data on its `ActionMeta.confirm` (a `ConfirmSpec`), not at the call site — the central gate then confirms it on *every* surface. The toggle key is `ConfirmSpec.config_name` — a separate field, because one spec can govern several `WmAction` variants, though every built-in uses its own action name; users toggle it under `[confirm]`.
+9. Make sure the capability is not trapped behind one surface: route it through the action model so it can be reached from mouse/UI, keyboard/action dispatch, and RPC whenever appropriate. Metadata is discoverable via RPC introspection (`list-actions` / `describe-action <name>`, `ActionCatalog::describe_all/describe`).
+10. Document examples in `docs/keybindings.md` (and `docs/actions.md` if it changes how an action is added) and `keybindings.default.toml`
+
+> A **name-keyed** action (contributed by a provider/plugin, no `WmAction` variant) skips steps 1–3 and 7: register it at runtime with `register_dynamic(registry, catalog, meta, handler)`. Full guide with examples: [B. A name-keyed action](#b-a-name-keyed-action-provider--plugin) above, and [`widgets.md` → "Registering a custom (name-keyed) action"](widgets.md#registering-a-custom-name-keyed-action).
+
+For planned richer actions like `zoom_column`, `float_active_at`, and `spawn_pane`, prefer domain-friendly arguments over ad hoc strings. Example target shape:
+
+```rust
+WmAction::ZoomColumn
+WmAction::FloatActiveAt { width: SizeSpec, height: SizeSpec }
+WmAction::SpawnPane {
+    kind: PaneKind,
+    program: Option<String>,
+    argv: Vec<String>,
+    float: bool,
+    width: Option<SizeSpec>,
+    height: Option<SizeSpec>,
+}
+```
+
+---
+
 ## Interaction Policy
 
 Not every action is allowed in every context. heca tracks a per-workspace **focus domain** — `Tiled` (the scrolling column layout) or `Floating` (a detached floating pane is active) — and an interaction policy layer decides whether each action is allowed before it runs.
@@ -318,7 +387,129 @@ Keyboard → KeyCombo → WmAction → dispatch_action() ──[policy]──►
 
 This policy layer is why `prefix+Shift+r` (reload config) hot-applies appearance/keymap/theme changes without a restart — `reload_config` is a **global** action that stays reachable even when a floating pane is active. (This was a real bug: reload used to be silently blocked while floating, so style only applied on a full restart.)
 
-For the full policy table (all six policy categories) and how to classify a new action, see [`AGENTS.md`](../AGENTS.md) → "Interaction Policy".
+For the full policy table and how to classify a new action, see [Policy routing in detail](#policy-routing-in-detail-hecasrcappinteraction) below.
+
+## The action system in detail
+
+### Three-Layer Dispatch
+
+```
+Keyboard Input → KeyCombo → KeymapRegistry → WmAction → ActionRegistry → Handler
+     │                                                            │
+     │                                                            ├── handle_focus_pane()
+     │                                                            ├── handle_swap_pane()
+     │                                                            ├── handle_resize()
+     │                                                            └── ...
+     │
+     └── Physical key normalization
+         ├── macOS: Ctrl+letter → control char fallback
+         ├── Shift+symbol → unshifted base key
+         └── NamedKey mapping (Enter, Tab, ArrowLeft, ...)
+```
+
+### ActionRegistry (`heca/src/actions/registry/mod.rs`)
+
+The central dispatch for all WM actions:
+
+- **Register** a handler by the action's kind — no sample value: `registry.register(WmActionKind::FocusPane, handle_focus_pane)`. `WmActionKind` is derived from `WmAction` (one per variant, fields dropped).
+- **Execute** an action: `registry.execute(&action, state)` — routes to the correct handler by `action.kind()`
+- **Parameterized variants** share one handler — the handler destructures the action to get arguments
+
+**Registry bypasses are bugs.** All WM state changes must go through `registry.execute()`. Direct calls like `focus_pane_by_id(state, id)` are only allowed inside handlers (as part of their implementation).
+
+### KeymapRegistry (`heca/src/keymap.rs`)
+
+Mode-specific keymap lookup (`bind` / `resolve`, per mode).
+
+### Input Modes (`heca/src/app_state/input_mode.rs`)
+
+The modes are listed, each with what it does, in `heca/src/app_state/input_mode.rs`.
+
+**Mode triggers**: Config defines how to enter modes:
+
+```toml
+[[keys.mode]]
+name = "resize"
+trigger = "prefix+r"
+sticky = true   # true = stay until Esc/Enter; false = one-shot (chord)
+```
+
+### KeyCombo (`heca/src/keymap.rs`)
+
+```rust
+pub struct KeyCombo {
+    pub key: String,      // Normalized key name (lowercase, "enter", "arrowleft")
+    pub ctrl: bool,
+    pub shift: bool,
+    pub alt: bool,
+    pub super_: bool,
+}
+```
+
+- **Case-insensitive equality**: `"h"` matches `"H"`
+- **Shift inference**: `"{"` parses as `"["` + `shift=true`
+- **macOS physical key fallback**: When `key_text` is empty (Ctrl produces control char), physical key maps back to printable key
+- **Named keys**: `Enter`, `Tab`, `Escape`, `ArrowLeft`, etc.
+
+### Policy routing in detail (`heca/src/app/interaction/`)
+
+Every user-initiated action that changes WM state flows through `dispatch_action()` — the single chokepoint that decides **Allow vs Block** based on the active **focus domain** (`Tiled`/`Floating`), input mode, and **interaction source**. Handler-to-handler calls bypass the router (`registry.execute()` directly); only user-initiated actions are policy-routed.
+
+```
+User input → InteractionIntent → route_interaction() → RouteDecision
+                                                       ├─ Allow(intent) → registry.execute()
+                                                       └─ Block          → silently discarded (debug log)
+```
+
+**Rule: every `WmAction` variant MUST be classified in `action_policy()`.** The match is exhaustive (no wildcard) and spot-checked by the `action_policy_classifies_these_as_documented` test (`app/interaction/tests/policy.rs`). Adding a `WmAction` without classifying it = compile error.
+
+**Two axes, not one.** `ActionPolicy` says *what kind of act this is*; **`Domain`**
+says *what owns the screen right now*. The domain has **four** states, computed in `domain_for()`
+from the whole `AppState` and handed to the (still pure, still unit-tested) router:
+
+| `Domain` | when |
+| --- | --- |
+| `Tiled` | a pane has the keyboard |
+| `Floating` | a floating pane is active |
+| `Container` | a **dock** has the keyboard (keyboard/provider sources; a mouse click is judged by what it landed on) |
+| `Overlay` | a layer **covers the tiled area** — its node declares `lock` (`Base::lock`, read by `chrome/surfaces/layers/mod.rs`) |
+
+`Overlay` permits **only** `Global`, which is what stops `prefix+Enter` adding a pane behind a
+plugin's overlay — the plugin declares only that its overlay obscures the panes, never which actions
+may run. It replaced a blunt "a modal blocks everything" check that sat *outside* the policy system
+and could not see a non-modal overlay at all. `Container` permits everything `Tiled` does **plus**
+`ContainerFocused`, so a focused dock never stops `prefix+Enter` splitting the pane you last worked
+in.
+
+**The 8 `ActionPolicy` variants** (and what they mean for the Floating domain):
+
+| Policy | Tiled | Floating | Examples |
+| -------- | ------- | ---------- | ---------- |
+| `Global` | Allow | **Allow** | `ReloadConfig` — true app-level, no layout impact, must work even when floating |
+| `AlwaysAllowed` | Allow | **Block** (current sources) | `CommandPalette`, `SpawnCommand` — app-level but layout-affecting |
+| `TiledOnly` | Allow | Block | `Focus*`, `Split*`, `ZoomColumn`, `Resize*`, `Swap*`, `Move*`, `Sidebar*`, `PaneSelect/Swap/Take`, `FloatAt`, `RenameColumn`, `DeleteColumn`, collapse/expand workspace+column |
+| `FocusedPaneLocal` | Allow | **Allow** | `Float`, `ClosePane`, `ClosePaneById`, `RenamePane`, `RenameTarget`, `TerminalRun`, `TerminalKill` — operate on the focused pane in either domain |
+| `KeyboardTerminal` | Allow | **Allow** | `Scrollback*`, `Scroll*` (vertical), `Selection*` (`EnterSelectionMode`, `ClearSelection`, `CopySelection`, `PasteClipboard`, `BeginSelection`, `ToggleSelectionEndpoint`, `OpenLinkAtCaret`), `Search*`, `PaneTerminalFontZoom` — act on the terminal the keyboard is on; also allowed under an overlay when a terminal shown in it holds the keyboard |
+| `WorkspaceLevel` | Allow | Block | `WorkspaceNext/Prev`, `FocusWorkspace`, `CreateWorkspace`, `RenameWorkspace`, `DeleteWorkspace` |
+| `SourceDependent` | Allow | depends | `FocusPane` — allowed only if it targets the active floating pane |
+| `ContainerFocused` | **Block** | Block | a component's own cursor verbs (`workspaces.delete_selected`, `rename_selected`, …) — allowed **only** in `Domain::Container`. This is what keeps "delete the row my cursor is on" out of the command palette and RPC while the dock is not being driven |
+
+**Floating-domain policy:** when `FocusDomain::Floating` is active, only `FocusedPaneLocal` + `KeyboardTerminal` + `Global` actions pass from `Keyboard`/`MouseContent`/`MouseLeftSidebar`. Everything else is blocked. The only escape from floating is `prefix+f` (Float toggle) or `ClosePane`.
+
+**`Global` vs `AlwaysAllowed` — do NOT conflate.** `AlwaysAllowed` is a misnomer: the router *blocks* it when floating. `Global` is the only policy that is truly always allowed. Use `Global` for app-level actions with **zero layout impact** that must stay reachable while floating (e.g. `ReloadConfig`). The hot-reload bug (config/style only applied on full restart, not on `prefix+Shift+r`, whenever a floating pane was active) was exactly `ReloadConfig` being mis-classified as `AlwaysAllowed` — fixed by moving it to `Global`.
+
+**Interaction sources:** `Keyboard`, `MouseContent`, `MouseLeftSidebar`, `Provider` (future: `MouseRightSidebar`, `MouseTopMenu`, `MouseStatusBar`, `Rpc`). Source matters for `SourceDependent` actions and for future chrome sources that may allow `AlwaysAllowed` actions even while floating.
+
+**Adding a new action — policy step (in addition to [Creating Custom Actions](#creating-custom-actions) above):**
+
+1. Classify the variant in `action_policy()` under the right policy arm — choose carefully using the table above. When in doubt, ask: "should this work while a floating pane is active?" → if yes and it has no layout impact, `Global`; if yes and it's pane-local, `FocusedPaneLocal`; if no, `TiledOnly`/`WorkspaceLevel`/`AlwaysAllowed`.
+2. If you introduce a **new `ActionPolicy` variant**, handle it in the exhaustive `match policy` in `route_action()`.
+3. Add a spot-check assertion (`assert_eq!(action_policy(&WmAction::X), ActionPolicy::Y)`) and routing tests (tiled allows it, floating blocks/allows it as appropriate).
+
+
+The intent-routing roadmap (Phase B/C) is tracked in the planner.
+
+---
 
 ## Open a managed pane
 
@@ -426,6 +617,24 @@ args = { kind = "terminal", program = "nvim", argv = ["."], float = true, width 
 action = "zoom_column"
 keys = "z"
 ```
+
+### Rules the planned contract keeps
+
+- **Both** normal keybindings and mode bindings should support parameterized actions.
+- Size parsing contract:
+  - `800` → `800px`
+  - `800px` → explicit pixels
+  - `80%` → percentage of available content area
+- Floating spawns should open **centered by default** when no `x/y` are provided.
+- `spawn_pane` should be **future-ready by kind**:
+  - `terminal`
+  - `browser`
+  - `nvim_gui`
+  - temporary/mock fallback when a real backend is not implemented yet
+- For terminal-like panes, use structured command fields:
+  - `program = "nvim"`
+  - `argv = ["."]`
+  instead of shell-only strings.
 
 ## Float / unfloat contract
 

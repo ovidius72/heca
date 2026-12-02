@@ -12,14 +12,11 @@
 use crate::builders::{LayoutExt, Parent, StyleExt};
 use crate::color::Color;
 use crate::component::{Base, Component, PaintCx, paint_child};
+use crate::layout::metrics;
 use crate::reactive::SignalGet;
 use crate::scene::Border;
 use crate::style::Direction;
 use crate::widgets::{PanelChrome, PanelElevation, paint_panel_chrome};
-
-/// How much of the theme's corner radius an outline keeps — this widget's own measure: a frame
-/// round a few small marks reads as a rectangle, where the chips' full radius would make it a pill.
-const OUTLINE_RADIUS_SHARE: f32 = 0.5;
 
 /// A decorated container.
 pub struct Surface {
@@ -53,7 +50,7 @@ impl Surface {
     /// `.glow(..)` is kept; the fill, radius and shadow are the theme's.
     ///
     /// ```ignore
-    /// Surface::column().elevation(PanelElevation::Panel).padding(Spacing::Sm).child(field)
+    /// Surface::column().elevation(PanelElevation::Panel).padding(Spacing::S2).child(field)
     /// ```
     #[heca_grid_ui_macros::prop]
     pub fn elevation(mut self, elevation: PanelElevation) -> Self {
@@ -71,7 +68,7 @@ impl Surface {
     /// set on the surface is still painted; so is a `.glow(..)`.
     ///
     /// ```ignore
-    /// Surface::row().outlined(true).padding(Spacing::Xs).child(dots)
+    /// Surface::row().outlined(true).padding(Spacing::S1).child(dots)
     /// ```
     #[heca_grid_ui_macros::prop]
     pub fn outlined(mut self, outlined: bool) -> Self {
@@ -147,10 +144,9 @@ pub(super) fn paint_outline(
     fill: Color,
     glow: Option<crate::scene::Glow>,
 ) {
-    let theme = &cx.theme().colors;
     let (width, radius) = (
-        theme.border_width,
-        theme.border_radius * OUTLINE_RADIUS_SHARE,
+        cx.theme().border_width(),
+        cx.theme().border_radius() * metrics().surface.outline_radius_share,
     );
     cx.rect(rect, fill, Some(Border { color, width }), radius, glow);
 }

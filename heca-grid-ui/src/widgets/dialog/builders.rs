@@ -149,7 +149,7 @@ impl Dialog {
             style.flex_grow = 1.0;
         }
         if style.gap == crate::style::Space::Px(0.0) {
-            style.gap = Spacing::Md.into();
+            style.gap = Spacing::S3.into();
         }
     }
 

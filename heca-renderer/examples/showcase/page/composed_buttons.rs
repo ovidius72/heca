@@ -6,7 +6,7 @@ pub(super) fn build(_cx: &DemoCx<'_>) -> Flex {
         move |_: &mut heca_grid_ui::event::EventCx<'_>| println!("[showcase] {name} clicked")
     };
     Flex::row()
-        .gap(14.0)
+        .gap(Spacing::S3)
         .align("center")
         // Sugar: `.icon(..)` prepends an Icon child → [Icon, Label].
         .child(
@@ -27,17 +27,20 @@ pub(super) fn build(_cx: &DemoCx<'_>) -> Flex {
                 .variant(ButtonVariant::Outline)
                 .child(
                     Flex::column()
-                        .gap(2.0)
+                        .gap(Spacing::Px)
                         .align("center")
                         .child(
                             Flex::row()
-                                .gap(6.0)
+                                .gap(Spacing::S2)
                                 .align("center")
                                 .child(Icon::new(Glyph::Lightning))
                                 .child(Label::new("COMPOSED").font_weight(FontWeight::Bold)),
                         )
                         // Not styled → inherits the button's state color, like the rest.
-                        .child(Label::new("any tree, any depth").font_scale(0.75)),
+                        .child(
+                            Label::new("any tree, any depth")
+                                .font_size(heca_grid_ui::style::TextSize::Xs),
+                        ),
                 )
                 .on_click(click("COMPOSED")),
         )

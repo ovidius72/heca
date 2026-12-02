@@ -3,6 +3,17 @@
 
 use super::*;
 
+/// What [`visible_lines`](TerminalEngine::visible_lines) reads off the screen: the lines, the
+/// scrollback length, the offset it settled on, and the links, image placements and images in view.
+pub(super) type VisibleLines = (
+    Vec<TerminalLine>,
+    usize,
+    usize,
+    Vec<HyperlinkSpan>,
+    Vec<GraphicsPlacement>,
+    Vec<TerminalImage>,
+);
+
 impl TerminalEngine {
     pub(in crate::backend::terminal) fn snapshot(&self, cell_size: (f32, f32)) -> TerminalSnapshot {
         self.snapshot_at(cell_size, self.viewport_offset)
@@ -242,7 +253,6 @@ impl TerminalEngine {
             .collect()
     }
 
-    #[allow(clippy::type_complexity)]
     pub(super) fn visible_lines(
         &self,
         cols: usize,
@@ -250,14 +260,7 @@ impl TerminalEngine {
         palette: &ColorPalette,
         blank_line: &TerminalLine,
         requested_offset: usize,
-    ) -> (
-        Vec<TerminalLine>,
-        usize,
-        usize,
-        Vec<HyperlinkSpan>,
-        Vec<GraphicsPlacement>,
-        Vec<TerminalImage>,
-    ) {
+    ) -> VisibleLines {
         let screen = self.terminal.screen();
         let visible_count = rows.min(screen.physical_rows.max(1));
         let total = screen.scrollback_rows();

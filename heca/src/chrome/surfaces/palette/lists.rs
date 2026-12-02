@@ -422,7 +422,7 @@ pub(super) fn rendered(list: &str, item: PaletteItem, realize: Realize) -> Rende
             let run = run.clone();
             Rc::new(move || {
                 heca_grid_ui::widgets::Flex::row()
-                    .gap(heca_grid_ui::style::Spacing::Xs)
+                    .gap(heca_grid_ui::style::Spacing::S1)
                     .align("center")
                     .child(run().0)
                     .into()

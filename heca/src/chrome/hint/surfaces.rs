@@ -178,7 +178,7 @@ fn declared_key(state: &crate::app_state::AppState, target: &HintTarget) -> Opti
     let (root, paths) = resolve(state, target)?;
     let mut node = root;
     for step in paths.first()? {
-        node = node.base().children.get(*step)?.as_ref();
+        node = node.base().child_on_path(*step)?.as_ref();
     }
     node.base().key.clone()
 }

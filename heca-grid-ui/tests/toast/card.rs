@@ -58,7 +58,7 @@ fn toast_height_grows_with_body_then_action() {
 #[test]
 fn toast_body_wraps_instead_of_cutting_and_stops_at_the_line_cap() {
     use heca_grid_ui::Toast;
-    let path = "/Users/antonio/projects/gleam/tutorial/gleam.toml is ignored until you trust it";
+    let path = "/opt/example/projects/gleam/tutorial/gleam.toml is ignored until you trust it";
     let short = layout_toast(&mut Toast::info("Saved").body_text("ok"));
 
     let mut whole = Toast::info("Project settings not trusted").body_text(path);
@@ -76,7 +76,7 @@ fn toast_body_wraps_instead_of_cutting_and_stops_at_the_line_cap() {
         .collect::<Vec<_>>()
         .join("");
     assert!(
-        drawn.contains("/Users/") && drawn.contains("gleam.toml") && !drawn.contains('…'),
+        drawn.contains("/opt/") && drawn.contains("gleam.toml") && !drawn.contains('…'),
         "the path is shown whole, none of it cut: {drawn:?}"
     );
 

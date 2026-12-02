@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 
 use heca_core::layout::PaneId;
-use heca_grid_ui::{Component, Scene as GuiScene};
+use heca_grid_ui::{FrameWalk, Scene as GuiScene};
 use heca_renderer::terminal::TerminalStyle;
 
 use super::{FrameTerminals, FrameValues};
@@ -63,6 +63,11 @@ pub(in crate::app) fn paint_window(state: &mut AppState, v: &FrameValues) -> Gui
         let _s = crate::slow_steps::step("frame.layout_and_paint_chrome");
         crate::chrome::paint_chrome_root(&mut state.window_root, w, h, &theme)
     };
+    // **A bar that came out taller than the window was divided for** (its content needs more than
+    // its configured height) divides the next frame: the panes start where the bar ends.
+    if state.bars_laid_out.read(&state.window_root) {
+        state.mark_full_redraw();
+    }
     // **A drag draws itself.** The insertion line, the swap outline and the picture of the
     // thing under the pointer are painted by the widgets the drag passes through, inside
     // `paint_child` — so nothing opts in, and a plugin's own row gets the same feedback.

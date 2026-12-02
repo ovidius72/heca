@@ -1,5 +1,6 @@
 //! An overlay names how it arrives and leaves, and what it asks of what is behind it.
 
+use heca_grid_ui::FrameWalk as _;
 use heca_view::WidgetId;
 
 use super::*;

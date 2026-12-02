@@ -578,7 +578,7 @@ side = "end"
 [font]
 # ─────────────────────────────────────────────────────────────────────────────
 # Fonts are decoupled from the color theme (system-local), so a theme never
-# requires a specific installed font. Defaults: UI = Geist Mono 15.0, terminal =
+# requires a specific installed font. Defaults: UI = Geist Mono 16.0, terminal =
 # Maple Mono Normal NF 14.0 — both embedded, so they resolve without a system
 # install. `bold`/`italic`/`bold_italic` are optional; unset falls back to
 # `normal` and the renderer selects the face via weight/style.
@@ -594,7 +594,7 @@ side = "end"
 # italic = "..."        # optional distinct italic family
 
 [font.size]
-# ui       = 15.0
+# ui       = 16.0
 # terminal = 14.0
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -644,7 +644,9 @@ background_transparency = 0
 # thing's size or colour: an emphasized header button and a whole pane wear the
 # same letter.
 #
-# hint_font_size : size in logical px, clamped 6..=48. Raise it if the letters read
+# hint_font_size : size in logical px, clamped 6..=48. Unset → the theme's
+#                  `hint_font_size` step (a text step: `xs`, 12 at a 16 px UI font,
+#                  so it follows the font and the zoom). Raise it if the letters read
 #                  small at your font size. Lower it to fit letters into narrower
 #                  targets — a letter is dropped when its target is too small to
 #                  hold it, so a smaller letter reaches more places.
@@ -652,7 +654,7 @@ background_transparency = 0
 #                  → the theme accent. Set it here to keep one colour whatever
 #                  theme you load; set it in a theme instead to have it travel
 #                  with that palette.
-hint_font_size = 12.0
+# hint_font_size = 12.0
 # hint_color = "#ffb86c"
 
 # Effect tokens — override the theme; unset → inherit the theme value.
@@ -679,6 +681,8 @@ hint_font_size = 12.0
 # border_width  : decorative border width, px. The app-wide BORDER control. The
 #                 chrome + every surface inherit it. 0 removes borders everywhere.
 # border_radius : corner radius, px, inherited by surfaces.
+# Unset, each is the theme's step (`border_width = "thin"`, `border_radius = "md"`
+# in the theme), resolved at the UI font.
 # Border COLOURS come from the theme (`border`; for panes `pane_border`, `pane_active_border`,
 # `float_pane_border`). To change them, make a theme of your own that inherits one — see
 # docs/theming.md:
@@ -689,10 +693,11 @@ hint_font_size = 12.0
 # is on — the selected row of a list, the focused button or field of a dialog, the
 # card picked in the exposé. Not the pane frames (those are [appearance.pane]
 # border_width / active_border_width). Kept apart from border_width so that outline
-# still shows when borders are off (default 1.5).
-# focus_border_width = 1.5
+# still shows when borders are off (unset → the theme's step, `"medium"`, 2px).
+# focus_border_width = 2.0
 
-# Height of the two bars, px (clamped 16..=96). Only used while the bar is shown
+# Height of the two bars, px (clamped 16..=96): the least a bar is — it grows when its
+# content needs more, at a larger UI font. Only used while the bar is shown
 # ([settings] show_top_bar / show_bottom_bar).
 # top_bar_height    = 32.0   # the tab bar
 # bottom_bar_height = 32.0   # the status bar

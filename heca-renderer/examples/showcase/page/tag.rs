@@ -4,7 +4,7 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
     let theme = cx.theme;
 
     Flex::row()
-        .gap(12.0)
+        .gap(Spacing::S3)
         .align("center")
         // Segmented status-bar chip: path · branch · diff-stat (colored).
         .child(
@@ -17,7 +17,7 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
                 .segment(
                     Flex::row()
                         .align("center")
-                        .gap(6.0)
+                        .gap(Spacing::S2)
                         .child(
                             Icon::new(Glyph::GitBranch)
                                 .size(13.0)
@@ -26,25 +26,29 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
                         .child(
                             Label::new("main")
                                 .color(theme.colors.foreground)
-                                .font_scale(0.8),
+                                .font_size(heca_grid_ui::style::TextSize::Xs),
                         ),
                 )
                 .segment(
                     Flex::row()
                         .align("center")
-                        .gap(6.0)
+                        .gap(Spacing::S2)
                         .child(Icon::new(Glyph::File).size(13.0).color(theme.colors.muted))
                         .child(
                             Label::new("5")
                                 .color(theme.colors.foreground)
-                                .font_scale(0.8),
+                                .font_size(heca_grid_ui::style::TextSize::Xs),
                         )
                         .child(
                             Label::new("+152")
                                 .color(theme.colors.success)
-                                .font_scale(0.8),
+                                .font_size(heca_grid_ui::style::TextSize::Xs),
                         )
-                        .child(Label::new("-12").color(theme.colors.danger).font_scale(0.8)),
+                        .child(
+                            Label::new("-12")
+                                .color(theme.colors.danger)
+                                .font_size(heca_grid_ui::style::TextSize::Xs),
+                        ),
                 ),
         )
         .child(

@@ -463,7 +463,7 @@ fn the_frame_draws_the_configured_widths() {
         tree
     });
     let widths = |root: &mut heca_grid_ui::widgets::Flex| {
-        heca_grid_ui::Component::tick(root, 0.0);
+        heca_grid_ui::FrameWalk::tick(root, 0.0);
         crate::chrome::paint_chrome_root(root, 400.0, 300.0, &crate::chrome::GuiTheme::default())
             .iter()
             .filter_map(|c| match c {

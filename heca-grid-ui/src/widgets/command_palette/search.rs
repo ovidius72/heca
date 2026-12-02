@@ -185,7 +185,6 @@ impl CommandPalette {
         self.named_prefill = None;
         self.query.set(String::new());
         self.selected = 0;
-        self.was_open = false;
     }
 
     /// The user typed: reset the filter/selection, move the marks with it, and **leave the history

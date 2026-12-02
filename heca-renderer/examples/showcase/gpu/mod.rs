@@ -42,8 +42,8 @@ impl GpuState {
         text.set_font_family(&theme.font_family);
         let ctl = ThemeCtl {
             glow: signal(theme.colors.glow_size),
-            radius: signal(theme.colors.border_radius),
-            border: signal(theme.colors.border_width),
+            radius: signal(theme.border_radius()),
+            border: signal(theme.border_width()),
             font: signal(theme.font_size),
             intensity: signal(theme.colors.intensity),
             overlay_frame: signal(theme.colors.overlay_frame),

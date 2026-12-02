@@ -42,7 +42,7 @@ fn a_keycap_is_the_size_of_its_key_at_its_font() {
 fn a_shortcut_is_a_row_of_keycaps_each_drawing_its_key() {
     let theme = Theme::default();
     let mut shortcut = Flex::row()
-        .gap(Spacing::Xs)
+        .gap(Spacing::S1)
         .child([Keycap::new(NfGlyph::Command), Keycap::new("K")]);
     LayoutEngine::new()
         .theme(&theme)

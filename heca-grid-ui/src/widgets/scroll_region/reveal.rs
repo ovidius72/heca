@@ -68,6 +68,7 @@ impl ScrollRegion {
     /// `DockFrame`/group), use [`ensure_visible`](Self::ensure_visible) with the
     /// descendant's `bounds` instead. Out-of-range index is a no-op.
     pub fn scroll_to_child(&mut self, index: usize) {
+        // syntax-ok: a flat list's nth item is what this API is asked for
         if let Some(child) = self.base.children.get(index) {
             let rect = child.base().bounds;
             self.ensure_visible(rect);
@@ -88,8 +89,8 @@ impl ScrollRegion {
     pub(super) fn reserve_scrollbar_gutters(&mut self) {
         // Read the overflow flags before borrowing the layout mutably.
         let (v_overflow, h_overflow) = (self.v_overflow(), self.h_overflow());
-        // A step is a fraction of the font, and this compares against a fixed gutter — so the
-        // authored padding has to become pixels before the two can be weighed against each other.
+        // A step is the theme's, and this compares against a fixed gutter — so the authored
+        // padding has to become pixels before the two can be weighed against each other.
         let font = self.base.font;
         let layout = &mut self.base.style.layout;
         // What the other side of each axis already insets by. The bar takes the LARGER of that and
@@ -98,7 +99,7 @@ impl ScrollRegion {
         // bar genuinely needs more than is already there.
         let base_x = layout.padding_x.unwrap_or(layout.padding).resolve(font);
         let base_y = layout.padding_y.unwrap_or(layout.padding).resolve(font);
-        let gutter = SCROLLBAR_GUTTER as f32;
+        let gutter = scrollbar_gutter(font) as f32;
         // The reservation is a measured number, not an authored step — it is what the bar needs.
         let want_x = v_overflow.then(|| crate::style::Space::Px(base_x.max(gutter)));
         let want_y = h_overflow.then(|| crate::style::Space::Px(base_y.max(gutter)));

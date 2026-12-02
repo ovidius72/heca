@@ -51,10 +51,20 @@ pub trait StyleExt: Component + Sized {
         self
     }
 
-    /// Semantic font multiplier relative to the inherited base font (e.g. `2.0`
-    /// for a header, `0.8` for a caption). Scales with a global font change.
-    fn font_scale(mut self, scale: f32) -> Self {
-        self.authored_style_mut().visual.font_scale = scale;
+    /// **The font size** — a text step (`TextSize::Sm`, `"sm"`), a theme measure by name
+    /// (`TextToken::theme("widgets.card.title_size")`), or pixels. A step is a share of the window's
+    /// base UI font, so it follows `[font.size] ui` and is the same in every widget. CSS
+    /// `font-size: small`; Tailwind `text-sm`.
+    fn font_size(mut self, size: impl Into<heca_theme::TextToken>) -> Self {
+        crate::builders::set_font_size(&mut self, size);
+        self
+    }
+
+    /// Semantic font multiplier relative to the inherited base font — the form before the text
+    /// steps.
+    #[deprecated(note = "name a text step: `.font_size(TextSize::Sm)`")]
+    fn font_scale(mut self, scale: impl crate::builders::IntoNumberValue) -> Self {
+        crate::builders::set_font_scale(&mut self, scale);
         self
     }
 }

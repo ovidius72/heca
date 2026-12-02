@@ -299,7 +299,7 @@ pub fn collect_hints_by_surface_scoped(
         match groups.iter_mut().find(|g| g.path == owner) {
             Some(g) => g.targets.push((path, bounds)),
             None => {
-                let node = node_at(root, &owner);
+                let node = crate::nearest_on_path(root, &owner);
                 groups.push(SurfaceHints {
                     key: node.base().key.clone(),
                     bounds: node.base().bounds,
@@ -325,7 +325,7 @@ fn enclosing_surface(root: &dyn Component, path: &[usize]) -> Vec<usize> {
     let mut here = Vec::new();
     let mut deepest = Vec::new();
     for &step in path {
-        let Some(child) = node.base().children.get(step) else {
+        let Some(child) = node.base().child_on_path(step) else {
             break;
         };
         node = child.as_ref();
@@ -335,18 +335,6 @@ fn enclosing_surface(root: &dyn Component, path: &[usize]) -> Vec<usize> {
         }
     }
     deepest
-}
-
-/// The node `path` names, or `root` when it names nothing left.
-fn node_at<'a>(root: &'a dyn Component, path: &[usize]) -> &'a dyn Component {
-    let mut node = root;
-    for &step in path {
-        let Some(child) = node.base().children.get(step) else {
-            return node;
-        };
-        node = child.as_ref();
-    }
-    node
 }
 
 /// **Every pick target in this tree that answers to `identity`** — a pick's address across frames.
@@ -382,7 +370,7 @@ pub fn hint_targets_of(root: &dyn Component, identity: &str) -> Vec<Vec<usize>> 
 /// A widget that can be acted on gets a letter. That is all it takes, and **where it sits never
 /// enters into it**: a button in a pane's bar, in a sidebar row, in a plugin's panel or on its own
 /// is the same button, and an author never has to know which. Anything else makes placement a thing
-/// developers must think about, which is exactly what this project refuses (AGENTS § 0d).
+/// developers must think about, which is exactly what this project refuses.
 ///
 /// The one case that genuinely needs handling is a **wrapper**: a node that exists only to hold one
 /// other node. The exposé's card is wrapped by a decorator that says what picking does, and the card

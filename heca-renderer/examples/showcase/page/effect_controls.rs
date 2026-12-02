@@ -7,12 +7,12 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
     let overlay_frame_idx = cx.overlay_frame_idx;
 
     Flex::row()
-        .gap(16.0)
+        .gap(Spacing::S4)
         .align("center")
         .child(
             Label::new("INTENSITY")
                 .color(theme.colors.muted)
-                .font_scale(0.85),
+                .font_size(heca_grid_ui::style::TextSize::Xs),
         )
         .child(
             Select::new(["OFF", "LOW", "MEDIUM", "HEAVY"])
@@ -29,7 +29,7 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
         .child(
             Label::new("OVERLAY FRAME")
                 .color(theme.colors.muted)
-                .font_scale(0.85),
+                .font_size(heca_grid_ui::style::TextSize::Xs),
         )
         .child(
             Select::new(["BRACKETED", "BORDERED", "NONE"])

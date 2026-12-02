@@ -223,7 +223,7 @@ pub(crate) fn build_pane_header(
             let button = Button::new(spec.label.clone())
                 .icon(spec.glyph)
                 .variant(variant)
-                .active(spec.is_active)
+                .current(spec.is_active)
                 // **The button names its action.** An active-targeted one (zoom, float) acts on the
                 // focused pane, so it focuses this pane first — two named acts, delivered in order,
                 // so the action lands on this pane.
@@ -242,7 +242,7 @@ pub(crate) fn build_pane_header(
             // moves when the content does: zooming changes what the cluster renders, so a button's
             // name or its index among identically-named siblings shifts, and the picker can no
             // longer tell it is the same button — so its letter changes under you
-            // `docs/widgets.md` § Identity states the limit: derived identity is fine for a
+            // The limit of derived identity: it is fine for a
             // remembered letter until the label changes.
             //
             // **Nothing is declared about picking.** These buttons used to repeat their own click
@@ -293,7 +293,7 @@ pub(crate) fn build_pane_header(
         .width(Length::FULL)
         // **Air between the title and the actions**, as a token — it resolves against the inherited
         // font, so it holds at every font size and UI zoom instead of being tuned for one.
-        .gap(heca_grid_ui::Spacing::Sm)
+        .gap(heca_grid_ui::Spacing::S2)
         // **The bar's own breathing room, which is what makes the strip the height it is.** The
         // host reserves `title_bar_reserve` at the pane top — the bar's content height plus this
         // margin twice over — so carrying the margin here is what makes the bar exactly fill the
@@ -321,12 +321,10 @@ pub(crate) fn build_pane_header(
             // **The strip's own inset, on both axes.** It replaces a hand-subtracted 6px margin
             // that the host used to take off the pane width before handing the bar a budget — the
             // container holds its own padding, and nothing outside it has to know the number.
-            .padding_x(heca_grid_ui::Spacing::Xs)
-            // **A theme token, not a pixel count.** `Spacing` resolves against the inherited font
-            // at layout, so the bar's breathing room scales with the font, the size variant and UI
-            // zoom. A raw px value is tuned for one font size and wrong at every other
-            // (`docs/widgets.md` § Flex).
-            .padding_y(heca_grid_ui::Spacing::Xs)
+            .padding_x(heca_grid_ui::Spacing::S1)
+            // **A theme step, not a pixel count**: a theme retunes the bar's breathing room, and a
+            // raw px value nobody can.
+            .padding_y(heca_grid_ui::Spacing::S1)
             .child(row),
     )
 }

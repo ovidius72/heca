@@ -526,25 +526,35 @@ The workspaces dock's own keys are listed in
 
 ## Which surface answers a key
 
-A key acts on whatever is in front of you. Three surfaces, front to back, and exactly one holds the
-keyboard:
+**A key acts on the surface in front of you**. Three surfaces, front to back — a
+**layer** (the exposé, a modal, a menu, a plugin's), a focused **dock**, and `heca.panes` (the
+scrolling area) — and exactly one holds the keyboard. One resolution order, for every key:
 
-| | |
-|---|---|
-| a **layer** | the exposé, a dialog, a menu, a plugin's panel |
-| a focused **dock** | a chrome container with the focus ring |
-| `heca.panes` | the scrolling area — what is in front the rest of the time |
+> a dock's **reserved way-out key** → the focused widget and its ancestors (**the tree**) → the
+> surface's own `[[keys.surface]]` entry → the rest of its **floor** → the global `[keys]` map →
+> then swallowed (layer, dock) or sent to the pane (`heca.panes`).
 
-One resolution order, for every key:
+That is the DOM's order: a key goes to the focused widget first and bubbles up, and the surface's
+keys are its handlers on the way — they act on what the tree did not take, so a program in a docked
+terminal gets its PageUp and the sidebar's `j`/`k` (which a `Row` does not take) still reach the
+dock. The one exception is the key that leaves the dock, answered before the tree like a browser's
+reserved shortcuts, so a terminal that eats every key cannot trap you
+(`input/surface.rs::way_out_action`). A layer is in the tree and is offered the key first.
 
-> the focused surface's own `[[keys.surface]]` entry → the floor its kind is guaranteed → the global
-> `[keys]` map → then swallowed (a layer, a dock) or sent to the program in the pane (`heca.panes`).
-
-Nearest declaration wins, so a surface key shadows a global one with the same combo.
-
-**This is why `Escape` is never a global binding.** A global one outranks all three at once. The
-floors are: a layer closes itself, a dock hands the keyboard back, and `heca.panes` has none — so
-Escape reaches the program in the pane and vim still works.
+Nearest declaration wins, so a surface key shadows a global one. **Every panel always has a way
+out, and by default it is `Escape`.** The floors are the `[[keys.mode]]` blocks `layer`
+(`close_overlay`: a layer closes itself) and `focus` (`unfocus_dock`: a dock hands the keyboard
+back), each shipped bound to `Escape` in `keybindings.default.toml` and **movable**: bind the
+action to another key and give `Escape` up with `unbind = ["Escape"]` in the same block. What is
+guaranteed is that a floor is never left with no key — in the floor or behind the prefix; a
+config that does is refused for that floor, `Escape` is put back and the start-up report says so
+(`registry::floors::assert_way_out`). That is also why `Escape` must **never** be a global
+binding — a global one outranks all three at once, which is exactly how `close_overlay` came to
+eat it while a dock was focused, closing nothing because no overlay was up — and **the panes
+have no floor**, so `Escape` reaches the program in the pane and vim still works. With the dock's
+`Escape` given up it falls to whatever inside the dock holds the keyboard, like any unclaimed
+key. The rule lives in `app/input/surface.rs::surface_action` (pure, unit-tested) with
+`focused_surface` reducing `AppState` to it.
 
 ---
 
@@ -718,3 +728,74 @@ startup state, not actions. The command palette offers the new action once per r
 - [Keyboard commands](keyboard-commands.md) — the default keys, the docks' keys, scrollback and selection.
 - [Configuration](configuration.md) — the configuration reference.
 - [Actions](actions.md) — how an action is dispatched, and how to add one.
+
+---
+
+## Rules for heca's own keys (for developers)
+
+**Key rules:**
+
+- **The sidebar's own keys are SETTLED — do not casually re-decide them.**
+  - Sidebar navigation is **selection-driven**.
+  - `j`/`k` and `Up`/`Down` move the sidebar cursor **only**. Main scrolling/focus state does
+    **not** auto-follow it.
+  - `h`/`l` and `Left`/`Right` are tree-navigation keys on structural rows.
+  - Activating a pane / floating-pane leaf (`Enter`, `Right`, `l`, or a second click) focuses the
+    leaf and hands the keyboard back to it. `Space` **peeks** — it focuses the pane and keeps the
+    keyboard on the container.
+  - `Esc` exits the sidebar and focuses contextual content.
+  - Mutation keys are sidebar-only.
+  - Global prefix collapse actions act on the **active main-view state**, never on the sidebar
+    selection.
+  - A sidebar collapse is a **UI-tree** collapse, never a compositor/layout one.
+  - Expand / collapse / toggle should exist as explicit action families for RPC, even when only the
+    toggle gets a default binding.
+- Prefix mode is intentional (like tmux), NOT a bug. This avoids conflicts with hosted apps.
+- The prefix key is **configurable** via `prefix = "ctrl+b"` in config.toml.
+- All keybingings should be configurable in config.toml.
+- All actions should be registered in the action registry and accessible with keybindings and from the RPC.
+- Important app-wide rule: actions must not be trapped behind a single input surface. Design app features so they are reachable through mouse/UI, keyboard via actions/keybindings, and RPC whenever they are meaningful on those surfaces. Example: moving a container from the left sidebar to the right sidebar must be doable by mouse interaction, by keybinding via an action, and by RPC.
+- Actions can be assigned to more keys in config.toml.
+- No harcoded keybinging or color, style and theme related data must be defined in the code. They must be configurable in config.toml.
+- In Normal mode, all key events are forwarded to the focused backend (terminal/nvim).
+- Only the prefix key and explicitly bound keys trigger WM actions.
+- **Prefix timeout:** auto-exits Prefix mode after `prefix_timeout_ms` of inactivity (default 1000).
+- **Pane letter limit:** PaneSelect/Swap modes use a-z, A-Z (52 unique labels). Sessions with >52 panes/columns fall back to sidebar navigation.
+- **Actions** should not be harcode. ActionRegistry should be used to register new actions (`registry.register`) and execute them (`registry.execute`).
+
+### Prefix Mode Design Rules
+
+The project deliberately uses tmux-style prefix architecture (`Ctrl+B → key`). This is NOT a bug to be fixed. However:
+
+- ✅ Pass real modifier state (`state.modifiers.control_key()`) in prefix mode — don't hardcode `false`.
+- ✅ Keep the prefix timeout (`prefix_timeout_ms`, default 1000) so the user can't get stuck in prefix mode.
+- ✅ Make the prefix key configurable (via `prefix = "ctrl+b"` in config).
+- ✅ Forward the literal configured prefix key on double-press (e.g. `Ctrl+B Ctrl+B` → `Ctrl+B`, `Ctrl+A Ctrl+A` → `Ctrl+A`).
+- ❌ Do not eliminate prefix mode — it prevents conflicts with hosted terminal apps.
+- ❌ Do not make prefix mode modeless — that defeats the purpose.
+- ❌ Do not forget that Ctrl-modified bindings (`Ctrl+h`, `Ctrl+]`) should work after prefix.
+
+### Keybinding System Rules
+
+- `WmAction` enum: one variant per action. Add new variants as needed.
+- `action_from_name()` (`heca/src/input/names.rs`): maps config string names to actions. Keep in sync.
+- `resolve()` (`heca/src/keymap.rs`): case-insensitive key matching, modifier-exact. Physical key fallback for macOS.
+- **All WM state changes go through `registry.execute()`** — no direct `focus_pane_by_id()` calls outside handlers.
+- **No hardcoded feature keys in input handlers.** Any user-triggerable keyboard behavior must go through:
+  - `WmAction`
+  - `ActionRegistry`
+  - `KeymapRegistry`
+  - config-driven bindings (`[keys]` or `[[keys.mode.bindings]]`)
+- This includes mode-local behavior such as selection, resize, sidebar navigation, pane manipulation, and future browser / Neovim GUI interactions.
+- The only acceptable hardcoded keys in mode handlers are universal control keys:
+  - `Esc`
+  - `Enter`
+  - the configured prefix key
+  - raw text-entry primitives for explicit text-input modes
+- Do not match raw feature keys like `h/j/k/l`, arrows, `y`, `p`, etc. inside mode handlers unless they are resolved through the mode keymap and action system.
+- Important app-wide rule: design actions so they are reachable through mouse/UI, keyboard/action dispatch, and RPC whenever that capability makes sense on those surfaces.
+- Default keybindings live in `keybindings.default.toml` (embedded single source): add new bindings here.
+- **Every action without required arguments ships with a key** — a direct one or a **key sequence**
+  after the prefix (`"prefix+Ctrl+s r"`: a space means "then"). Group related actions under one
+  leading key (sessions `prefix+Ctrl+s …`) instead of hunting for free single keys. Sequences wait
+  `prefix_timeout_ms` for the next key, as neovim's `timeoutlen`; see [How a key is written](#how-a-key-is-written).

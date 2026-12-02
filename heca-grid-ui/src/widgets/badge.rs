@@ -7,22 +7,13 @@ use crate::builders::LayoutExt;
 use crate::color::Color;
 use crate::component::{Base, Component, PaintCx};
 use crate::font::{MONO_ADVANCE_RATIO, MONO_LINE_RATIO};
+use crate::layout::metrics;
 use crate::reactive::{Signal, SignalGet, signal};
 use crate::scene::{Glow, TextAlign, TextStyle};
 use crate::style::Length;
+use crate::style::SpaceExt as _;
 
-/// Horizontal padding inside the pill.
-const PAD_H: f32 = 9.0;
-/// Vertical padding inside the pill.
-const PAD_V: f32 = 4.0;
-/// Badge font multiplier — small chip text relative to the base font (≈11px @15).
-const BADGE_FONT_SCALE: f32 = 0.73;
 // Per-widget glow, intended: this widget's own measure, still scaled by `glow_size`.
-// See docs/widgets.md → "Each widget's own glow and border".
-/// Glow spread radius (px).
-const GLOW_RADIUS: f32 = 10.0;
-/// Glow intensity.
-const GLOW_INTENSITY: f32 = 0.07;
 
 /// Visual variant of a [`Badge`], mapped to theme tokens at paint time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, heca_grid_ui_macros::PropName)]
@@ -46,7 +37,6 @@ pub enum BadgeVariant {
 pub struct Badge {
     base: Base,
     label: Signal<String>,
-    seen_label: String,
     variant: Signal<BadgeVariant>,
 }
 
@@ -54,16 +44,21 @@ pub struct Badge {
 impl Badge {
     /// A new accent badge showing `label`.
     pub fn new(label: impl Into<String>) -> Self {
-        let mut base = Base::new();
-        base.style.visual.font_scale = BADGE_FONT_SCALE; // small chip text, relative to base
+        let base = Base::new();
         let mut badge = Self {
             base,
             label: signal(label.into()),
-            seen_label: String::new(),
             variant: signal(BadgeVariant::Accent),
         };
-        badge.seen_label = badge.label.get_untracked();
+        // The pill is as wide as its text: a new text is measured again (the library follows it).
+        let label = badge.label;
+        badge.base.relayout_on(label);
         badge.remeasure();
+        // Small chip text: the theme's step, read at every layout.
+        crate::builders::set_font_size(
+            &mut badge,
+            crate::style::TextToken::theme("widgets.badge.font_size"),
+        );
         badge
     }
 
@@ -93,9 +88,13 @@ impl Badge {
     /// ```ignore
     /// Badge::neutral("3").variant(move || if active.get() { BadgeVariant::Accent } else { BadgeVariant::Neutral })
     /// ```
+    ///
+    /// No DOM or Flutter word for a badge's colour family; the nearest is SwiftUI `.tint(_:)`.
     #[heca_grid_ui_macros::prop]
-    pub fn variant(self, variant: impl crate::builders::IntoBadgeVariantValue) -> Self {
-        variant.into_badge_variant_value().show_in(self.variant);
+    pub fn variant(mut self, variant: impl crate::builders::IntoBadgeVariantValue) -> Self {
+        variant
+            .into_badge_variant_value()
+            .paint_in(self.variant, &mut self.base);
         self
     }
 
@@ -123,12 +122,11 @@ impl Component for Badge {
     /// Pill size tracks the resolved font.
     fn remeasure(&mut self) {
         let label = self.label.get_untracked();
-        self.seen_label = label.clone();
         let chars = label.chars().count() as f32;
         let fs = self.base.font;
-        let s = self.base.size_scale();
-        let width = chars * fs * MONO_ADVANCE_RATIO + 2.0 * PAD_H * s;
-        let height = fs * MONO_LINE_RATIO + 2.0 * PAD_V * s;
+        let width =
+            chars * fs * MONO_ADVANCE_RATIO + 2.0 * self.base.sized(&metrics().badge.padding_x);
+        let height = fs * MONO_LINE_RATIO + 2.0 * self.base.sized(&metrics().badge.padding_y);
         // **Never narrower than tall**: a short label (a count, an initial) is a circle, the rest a
         // pill. Text grows taller than it grows wide, so at a larger font a one-letter badge used to
         // turn into an upright oval.
@@ -147,7 +145,7 @@ impl Component for Badge {
         let pill = self.base.bounds;
         // Pill widget: round harder than a box (×2), clamped to the capsule max —
         // radius:0 → square, a moderate radius → full pill.
-        let radius = (cx.theme().colors.border_radius * 2.0).min((pill.size.h / 2.0) as f32);
+        let radius = (cx.theme().border_radius() * 2.0).min((pill.size.h / 2.0) as f32);
 
         let variant = self.variant.get_untracked();
         let (fill, border_c, text_c, glow) = if variant == BadgeVariant::Outline {
@@ -163,13 +161,14 @@ impl Component for Badge {
             };
             let glow = Some(Glow {
                 color: c,
-                radius: GLOW_RADIUS,
-                intensity: GLOW_INTENSITY,
+                radius: (metrics().badge.glow_radius.resolve(self.base.font)
+                    * metrics().badge.glow),
+                intensity: metrics().badge.glow_intensity,
             });
             (
                 c.with_alpha(cx.theme().colors.interaction.badge_fill),
                 c,
-                c.lerp(foreground, 0.25),
+                c.lerp(foreground, metrics().badge.text_mix),
                 glow,
             )
         };
@@ -184,16 +183,6 @@ impl Component for Badge {
             TextAlign::Center,
             TextStyle::BOLD,
         );
-    }
-
-    fn tick(&mut self, _dt: f32) -> bool {
-        let next = self.label.get_untracked();
-        if next != self.seen_label {
-            self.seen_label = next;
-            self.remeasure();
-            self.base.mark_needs_paint();
-        }
-        false
     }
 }
 

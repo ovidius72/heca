@@ -16,8 +16,8 @@ pub(crate) mod window;
 // ── bars ──
 pub(crate) use bars::register_defaults as register_bar_defaults;
 pub use bars::{
-    BarEdit, BarHandle, BarHost, BarId, BarItem, BarPlacement, BarSide, IntoBarItems, PlaceBarItem,
-    PlacedBarItem, bars,
+    BarEdit, BarHandle, BarHost, BarId, BarItem, BarPlacement, BarSide, BarsLaidOut, IntoBarItems,
+    PlaceBarItem, PlacedBarItem, bars,
 };
 
 // ── docks ──

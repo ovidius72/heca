@@ -107,7 +107,7 @@ impl Component for Line {
             start: point(self.start_x, self.start_y),
             end: point(self.end_x, self.end_y),
             color: cx.content_color().unwrap_or_else(|| cx.accent()),
-            width: cx.theme().colors.border_width,
+            width: cx.theme().border_width(),
             arrows: self.arrows,
             arrow_size: self.base.font,
         });

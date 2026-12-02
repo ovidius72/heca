@@ -3,7 +3,7 @@
 use heca_grid_ui::image::ImageSource;
 use heca_grid_ui::prop::PropName;
 use heca_grid_ui::reactive::{SignalGet, create_memo};
-use heca_grid_ui::style::{FontWeight, Spacing, WidgetSize};
+use heca_grid_ui::style::{FontWeight, Spacing};
 use heca_grid_ui::widgets::{Flex, Glyph, Grid, Icon, Label, Visibility};
 use heca_grid_ui::{
     Image, Tone,
@@ -44,7 +44,7 @@ pub(super) fn build(cx: &LineCx) -> Visibility {
     let facts = cx.facts.clone();
     let program_glyph = move || facts().icon;
     let logo = Image::from_bytes(&[][..])
-        .source_from(move || {
+        .src(move || {
             logo_of()
                 .map(image_source)
                 .unwrap_or_else(|| ImageSource::bytes(Vec::new()))
@@ -62,7 +62,7 @@ pub(super) fn build(cx: &LineCx) -> Visibility {
         .visible(move || agent.get().is_some())
         .child(
             Flex::column()
-                .gap(Spacing::Xs)
+                .gap(Spacing::S1)
                 .padding_x(META_INDENT)
                 .child(
                     Grid::new()
@@ -70,7 +70,7 @@ pub(super) fn build(cx: &LineCx) -> Visibility {
                         .template_area(["logo primary status"])
                         .align("center")
                         // The logo sits close to the model it names.
-                        .gap(Spacing::Xs)
+                        .gap(Spacing::S1)
                         .child(Flex::row().child(logo).child(generic).area("logo"))
                         .child(primary.area("primary"))
                         .child(
@@ -147,7 +147,7 @@ pub(super) fn session_line(cx: &LineCx) -> Visibility {
         .child(
             Flex::row()
                 .align("center")
-                .gap(Spacing::Sm)
+                .gap(Spacing::S2)
                 .padding_x(META_INDENT)
                 .child(Icon::new(Glyph::ClockCounterClockwise).shrink(0.0))
                 .child(text(FontWeight::Regular).text(title)),
@@ -184,7 +184,7 @@ fn session_title(
 fn text(weight: FontWeight) -> Label {
     PaneName::new("")
         .weight(weight)
-        .font_scale(WidgetSize::Normal.font_scale())
+        .font_size(heca_grid_ui::style::TextSize::Sm)
         .build()
 }
 

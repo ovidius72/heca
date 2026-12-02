@@ -1,5 +1,6 @@
 mod common;
 
+use heca_grid_ui::FrameWalk as _;
 use heca_grid_ui::prelude::*;
 use heca_grid_ui::{DrawCommand, LayoutEngine, Size, Theme};
 

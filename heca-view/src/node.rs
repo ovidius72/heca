@@ -162,9 +162,6 @@ use crate::{DropdownItem, Events, Intent, PropMap, PropValue, ViewEvent, WidgetI
 /// **Coverage** enumerates the host's registered definitions. Live controls such as `ScrollBar`
 /// receive serialized inputs through a host adapter to their native props/signals; no signal
 /// or Rust closure crosses the description boundary.
-///
-/// > Human-facing catalog version: `docs/widgets.md` → "Declarative UI model (`ViewNode`)". Keep
-/// > both this rustdoc and that section in sync when adding a registered implementation.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ViewNode {
     /// Which registered implementation should realize this node.

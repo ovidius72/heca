@@ -15,7 +15,14 @@ fn text_region(
     } else {
         crate::ScrollRegion::new().horizontal()
     };
-    let region = region.padding_y("none");
+    // It takes the field's width and the room left in it, and grows down only as far as the field's
+    // lines allow — a value the field works out at every layout and the region follows.
+    let limit = view.clone();
+    let region = region
+        .padding_y("0")
+        .grow(1.0)
+        .width(crate::style::Length::FULL)
+        .max_height(move || limit.borrow().region_max_height);
     view.borrow_mut().offset_x = region.scroll_offset_x();
     view.borrow_mut().offset_y = region.scroll_offset();
     crate::WidgetModel::new(
@@ -108,11 +115,11 @@ impl Input {
         self
     }
 
-    /// Explicit font size — overrides the inherited theme font.
+    /// **The font size** — a text step (`TextSize::Sm`), a theme measure, or pixels; see
+    /// [`StyleExt::font_size`](crate::builders::StyleExt::font_size).
     #[heca_grid_ui_macros::prop]
-    pub fn font_size(mut self, fs: f32) -> Self {
-        self.base.style.visual.font_size = fs;
-        self.base.font = fs;
+    pub fn font_size(mut self, size: impl Into<crate::style::TextToken>) -> Self {
+        crate::builders::set_font_size(&mut self, size);
         self.remeasure();
         self
     }
@@ -157,9 +164,13 @@ impl Input {
     /// let mode = signal("Search commands".to_string());
     /// Input::new().placeholder(mode)     // later: mode.set("Search panes".into())
     /// ```
+    ///
+    /// HTML `placeholder`.
     #[heca_grid_ui_macros::prop]
-    pub fn placeholder(self, placeholder: impl crate::builders::IntoTextValue) -> Self {
-        placeholder.into_text_value().show_in(self.placeholder);
+    pub fn placeholder(mut self, placeholder: impl crate::builders::IntoTextValue) -> Self {
+        placeholder
+            .into_text_value()
+            .layout_in(self.placeholder, &mut self.base);
         self
     }
 

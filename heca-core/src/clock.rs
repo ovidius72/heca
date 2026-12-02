@@ -2,9 +2,9 @@
 //!
 //! Every widget that moves with time — a flash pulsing, a caret blinking, a double click being told
 //! from two clicks — and every layout animation — a column sliding, a pane growing — reads
-//! [`now`](crate::clock::now) and [`since`](crate::clock::since) here instead of the system's clock
+//! [`now`] and [`since`] here instead of the system's clock
 //! directly. It lives in `heca-core` so the layout and the widgets (`heca_grid_ui::clock` is this
-//! same clock) read one clock. In the app it *is* the system's clock. A test can [`hold`](crate::clock::hold) it and [`advance`](crate::clock::advance) it by hand, so it says "100 ms later"
+//! same clock) read one clock. In the app it *is* the system's clock. A test can [`hold`] it and [`advance`] it by hand, so it says "100 ms later"
 //! instead of sleeping 100 ms: the test then sees exactly the frames it asked for on any machine,
 //! however slow or busy, and runs in no time.
 //!

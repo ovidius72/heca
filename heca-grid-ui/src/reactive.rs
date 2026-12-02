@@ -14,9 +14,9 @@
 //! count.set(count.get() + 1);
 //! ```
 //!
-//! Reading a signal (`.get()`) inside a component's `paint`/`layout` subscribes
-//! that component; writing (`.set()` / `.update()`) marks subscribers dirty,
-//! which the app coalesces into a single redraw.
+//! Reading a signal inside `paint` does not by itself redraw a widget: a value handed to a
+//! widget's builder is followed by the library, which marks the widget to be laid out or drawn
+//! again when it changes and asks for a frame.
 
 pub use floem_reactive::{
     Memo, RwSignal, SignalGet, SignalWith, batch, create_effect, create_memo, untrack,

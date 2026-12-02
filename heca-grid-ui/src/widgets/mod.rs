@@ -76,7 +76,7 @@ pub use button_group::{ButtonGroup, Display};
 pub use card::Card;
 pub use card_grid::{CardGrid, GridCell};
 pub use checkbox::{Checkbox, LabelSide};
-pub use choice::{Choice, choice_at};
+pub use choice::Choice;
 pub use chrome_region::{ChromeRegion, RegionMode};
 pub use command_palette::{Command, CommandPalette};
 pub use context_menu::{ContextMenu, Menu, MenuAnchor, MenuEntry, MenuItem};
@@ -110,10 +110,13 @@ pub use line::Line;
 pub use marker_group::MarkerGroup;
 pub use message_list::{MessageFeed, MessageList};
 pub use nf_icon::{NfGlyph, NfIcon};
+// Deprecated: removed with the other old names.
+#[allow(deprecated)]
+pub use overlay::DEFAULT_ANCHOR_GAP;
 pub use overlay::{
-    AnchorSide, BesideSide, DEFAULT_ANCHOR_GAP, Overlay, OverlayPosition, PanelChrome,
-    PanelElevation, PanelGlow, PanelLook, SurfaceHandle, paint_panel_chrome, place_anchored,
-    place_anchored_on, place_at_point, place_beside,
+    AnchorSide, BesideSide, Overlay, OverlayPosition, PanelChrome, PanelElevation, PanelGlow,
+    PanelLook, SurfaceHandle, paint_panel_chrome, place_anchored, place_anchored_on,
+    place_at_point, place_beside,
 };
 pub use pane::Pane;
 pub use panel::Panel;

@@ -64,8 +64,7 @@ pub(crate) fn register_named_layer(
 
 // **There is no layout pass and no paint pass here any more.** A registered surface is a child of
 // the window root, so the one walk lays it out, paints it, delivers its pointer events and collects
-// its hint letters — which is why the toast's × works
-// (`docs/surface-compositor.md` § 0.8). What used to be `layout_layers` and `paint_layers` was the
+// its hint letters — which is why the toast's × works. What used to be `layout_layers` and `paint_layers` was the
 // registry keeping a second, parallel set of passes over trees the input walk could not reach.
 
 #[cfg(test)]

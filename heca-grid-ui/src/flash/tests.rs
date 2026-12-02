@@ -1,4 +1,5 @@
 use super::*;
+use crate::FrameWalk as _;
 use crate::{Color, Component, DrawCommand, FlashExt, LayoutEngine, Scene, Size, Theme};
 use std::{
     sync::{
@@ -18,9 +19,6 @@ impl Component for CustomWidget {
     }
     fn base_mut(&mut self) -> &mut Base {
         &mut self.base
-    }
-    fn tick(&mut self, _dt: f32) -> bool {
-        false
     }
 }
 

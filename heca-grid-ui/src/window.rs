@@ -29,6 +29,7 @@ pub struct WindowContext {
     drop: Option<crate::drag::sink::DropSink>,
     viewport: Size,
     theme: Rc<heca_theme::Theme>,
+    base_font: f32,
 }
 
 impl WindowContext {
@@ -43,6 +44,7 @@ impl WindowContext {
             drop: crate::drag::sink::drop_sink(),
             viewport,
             theme,
+            base_font: crate::layout::base_font(),
         }
     }
 
@@ -53,6 +55,7 @@ impl WindowContext {
         crate::intent::set_intent_sink(self.intent.clone());
         crate::drag::sink::set_drop_sink(self.drop.clone());
         crate::layout::set_laid_out(self.viewport, self.theme.clone());
+        crate::layout::set_base_font(self.base_font);
     }
 
     /// **The turn is over**: keep what its layout left behind (the room, the theme) for the next.
@@ -60,6 +63,7 @@ impl WindowContext {
         let (viewport, theme) = crate::layout::laid_out();
         self.viewport = viewport;
         self.theme = theme;
+        self.base_font = crate::layout::base_font();
     }
 }
 

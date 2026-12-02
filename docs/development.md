@@ -40,6 +40,106 @@ runtime results alongside automated test results.
 Cargo discovers these programs from the package manifests and example sources. When adding or
 renaming a runnable program, update this table and its linked usage guide.
 
+## Coding standard and principles
+
+Code reusability and splitting principles guide how you break software into small, independent
+pieces. The core goal is to write modular logic that is easy to maintain, test, and reuse without
+creating messy dependencies.
+
+**Core code reusability principles**
+
+- **DRY (Don't Repeat Yourself):** keep a single source of truth for every piece of knowledge or
+  logic. Avoid copying and pasting identical code blocks.
+- **Composition over inheritance:** build complex behavior by combining small, distinct objects or
+  functions rather than creating deep class hierarchies.
+
+**Code splitting and modularity principles**
+
+- **Single Responsibility Principle (SRP):** give each function, class, or module one clear job so
+  it has only one reason to change.
+- **Separation of concerns:** divide your program into distinct layers, such as user interface,
+  business logic, and data storage.
+- **Interface segregation:** create small, targeted interfaces so that components only depend on
+  the specific methods they actually use.
+
+**Strategies for effective splitting**
+
+- **Split action from context:** separate core operations from connection states, parameters, or
+  environment configurations.
+- **Split action from state:** separate functions that modify data states from functions that only
+  read or use the state.
+- **Keep boundaries clear:** modules communicate through well-defined inputs and outputs rather
+  than sharing global variables.
+
+## Commands
+
+```bash
+# Build
+cargo build
+cargo build --release
+
+# Check (no codegen, fast)
+cargo check
+
+# Run
+cargo run -p heca
+
+# Test
+cargo test
+cargo test -p heca-core
+cargo test -p heca-renderer
+
+# Lint (before committing) -- SCOPED to the crates you actually touched.
+# `--workspace` here costs 20+ minutes. EVERY AGENT: never run clippy/test/doc/build/check on the
+# whole workspace (`--workspace`, `--all`, or no `-p` at the root) — use these, or cargo with -p.
+./scripts/lint-changed.sh              # clippy the changed crates
+./scripts/lint-changed.sh test         # test the changed crates
+./scripts/lint-changed.sh clippy main  # diff against a different base
+./scripts/lint-changed.sh syntax       # THE SYNTAX on the lines your branch adds (clippy runs it first)
+DRY_RUN=1 ./scripts/lint-changed.sh    # print the crate list, run nothing
+
+# Docs -- before opening a PR: a broken or private doc link fails `cargo doc` (denied in the root
+# Cargo.toml). Private items too, so a link in a private item's comment is checked like any other.
+# CI runs it on every crate; before pushing, run it on the crates you touched.
+cargo doc -p <crate> --no-deps --document-private-items
+
+# Fix auto-fixable issues -- scoped to the crate you touched
+cargo clippy --fix -p <crate> --all-targets --all-features
+
+# Watch (auto-rebuild on changes)
+cargo watch -x check
+```
+
+### Builds are disk-bound here. Do not reach for `--workspace` by reflex
+
+Two things make this workspace slow, and neither is CPU:
+
+1. **Stale object files.** Incremental dev builds split each crate into 256
+   codegen units, and cargo never garbage-collects the objects left behind by
+   earlier builds. They had reached **946,549 `.o` files / 68 GB**, at which
+   point a scoped *no-op* `cargo check` measured `real 13.7s` against only
+   `user 1.6s / sys 2.0s` -- ten seconds of pure I/O, stat-ing a million files
+   before compiling anything. 12 cores sat idle. The root `Cargo.toml` now sets
+   `incremental = false` and `debug = "line-tables-only"` to stop the pile-up.
+   If `target/` climbs back into the tens of GB, `cargo clean` is the fix.
+
+2. **Two cargo processes on one target dir.** Cargo takes an exclusive lock on
+   `target/`. A second `cargo test --workspace` does not run in parallel -- it
+   *blocks*, silently, for as long as the first one takes. One such orphan sat
+   14 minutes at 0.3s of CPU. Before launching a long build, check nothing else
+   is already running:
+
+   ```bash
+   pgrep -fl "cargo (test|clippy|build)"
+   ```
+
+`scripts/lint-changed.sh` maps changed files to workspace members via
+`cargo metadata` and passes `-p` for only those. It escalates to the full
+workspace when `Cargo.toml`, `Cargo.lock`, or the toolchain file changes, and
+ignores paths that belong to no crate (`docs/`, `.planner/`).
+
+---
+
 ## Continuous integration
 
 Every pull request, and every push to `main`, runs [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)
@@ -48,13 +148,16 @@ on Linux, macOS and Windows. Each system runs, with the Rust version pinned in
 
 ```bash
 cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo doc --workspace --no-deps --document-private-items
 cargo test --workspace
 ```
 
 A warning fails the build. One system failing does not stop the other two. To reproduce a run
-locally, use those same two commands. They build the whole workspace and take a long time, so
+locally, use those same three commands. They build the whole workspace and take a long time, so
 day to day scope cargo to the crates you changed, for example `./scripts/lint-changed.sh` and
-`./scripts/lint-changed.sh test`.
+`./scripts/lint-changed.sh test`. An agent's cargo hook (`.claude/hooks/cargo-scope.sh`) refuses an unscoped
+run; the full one, before opening a pull request and only when Antonio asked for it, is prefixed
+with `HECA_FULL_WORKSPACE=1`.
 
 ## Releasing
 

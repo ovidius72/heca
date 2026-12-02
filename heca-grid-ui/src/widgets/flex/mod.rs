@@ -12,6 +12,10 @@ use crate::builders::{LayoutExt, Parent};
 use crate::component::{Base, Component};
 use crate::style::Direction;
 
+/// A child whose baseline is off by less than this is already in line: moving it would only blur
+/// the glyphs.
+const SETTLED: f64 = 0.01; // syntax-ok: tolerance, not appearance
+
 /// A layout-only flexible container of child components.
 pub struct Flex {
     base: Base,
@@ -138,7 +142,7 @@ impl Component for Flex {
                 continue;
             };
             let dy = deepest - own;
-            if dy.abs() > 0.01 {
+            if dy.abs() > SETTLED {
                 crate::component::shift_subtree(child.as_mut(), 0.0, dy);
             }
         }
@@ -159,6 +163,9 @@ pub fn container() -> Flex {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    mod clip;
+    mod passthrough;
 
     /// **A row aligns text runs on its line — not whole layouts that happen to contain text.**
     ///
@@ -219,6 +226,7 @@ mod tests {
     }
 
     use crate::builders::Parent;
+    use crate::style::TextSize;
     use crate::widgets::{Label, Visibility};
     use crate::{Component, LayoutEngine};
     use heca_core::layout::Size;
@@ -251,8 +259,8 @@ mod tests {
         let row = laid_out(
             Flex::row()
                 .child(Label::new("NAME").font_weight(crate::style::FontWeight::Bold))
-                .child(Label::new("(zsh)").font_scale(0.8))
-                .child(Label::new("tiny").font_scale(0.6)),
+                .child(Label::new("(zsh)").font_size(TextSize::Xs))
+                .child(Label::new("tiny").font_size(9.0)),
         );
         let mut seen = row
             .base()
@@ -281,7 +289,7 @@ mod tests {
                 .child(
                     Visibility::new()
                         .visible(true)
-                        .child(Label::new("(zsh)").font_scale(0.8)),
+                        .child(Label::new("(zsh)").font_size(TextSize::Xs)),
                 ),
         );
         let name = baseline(row.base().children[0].as_ref()).expect("the name is text");
@@ -306,7 +314,7 @@ mod tests {
         let mixed = laid_out(
             Flex::row()
                 .child(Label::new("NAME").font_weight(crate::style::FontWeight::Bold))
-                .child(Label::new("(zsh)").font_scale(0.8)),
+                .child(Label::new("(zsh)").font_size(TextSize::Xs)),
         )
         .base()
         .bounds
@@ -315,8 +323,3 @@ mod tests {
         assert_eq!(tall, mixed, "the row grew to fit a baseline shift");
     }
 }
-
-#[cfg(test)]
-mod clip;
-#[cfg(test)]
-mod passthrough;

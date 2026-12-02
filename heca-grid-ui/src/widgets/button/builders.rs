@@ -115,9 +115,17 @@ impl Button {
     /// — a pane's zoom and float buttons look identical whether they are drawn as icons or as
     /// icons with words, which is what lets a [`ButtonGroup`](crate::widgets::ButtonGroup) hold them.
     #[heca_grid_ui_macros::prop]
-    pub fn active(mut self, on: bool) -> Self {
+    pub fn current(mut self, on: bool) -> Self {
         self.active = on;
         self
+    }
+
+    /// The old name of [`current`](Self::current), kept so code and descriptions written against it
+    /// still work. `current` is the web name: ARIA `aria-current`.
+    #[deprecated(note = "renamed `current`")]
+    #[heca_grid_ui_macros::prop]
+    pub fn active(self, on: bool) -> Self {
+        self.current(on)
     }
 
     /// **Which variant this button is**, so a container can tell one that was left at the default
@@ -162,11 +170,11 @@ impl Button {
         self
     }
 
-    /// Set an explicit font size — overrides the inherited theme font + size scale.
+    /// **The font size** — a text step (`TextSize::Sm`), a theme measure, or pixels; see
+    /// [`StyleExt::font_size`](crate::builders::StyleExt::font_size).
     #[heca_grid_ui_macros::prop]
-    pub fn font_size(mut self, fs: f32) -> Self {
-        self.base.style.visual.font_size = fs;
-        self.base.font = fs;
+    pub fn font_size(mut self, size: impl Into<crate::style::TextToken>) -> Self {
+        crate::builders::set_font_size(&mut self, size);
         self.remeasure();
         self
     }

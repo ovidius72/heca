@@ -31,8 +31,7 @@
 //!
 //! # How to write one
 //!
-//! **The full recipe is `AGENTS.md` § 0b-bis, "How to structure and build a component"**, worked
-//! through the exposé (`crate::chrome::surfaces::expose`). What follows is its short form.
+//! Worked through in the exposé (`crate::chrome::surfaces::expose`).
 //!
 //! 1. **Signature: plain data plus the seams it binds** — a [`ChromeIntentEmitter`], an
 //!    [`Intent`], `&mut BuildCx` (drag ids, signals), an action **name**, a `&Theme`. **Never

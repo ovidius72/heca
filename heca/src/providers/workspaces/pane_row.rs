@@ -2,8 +2,7 @@
 //!
 //! It owns what a pane row *is*: its name and the program under it, its four states, its status
 //! dots, its cwd and git lines, its menu, its drag identity and what `prefix+/` does to it. It owns
-//! **nothing** about where it goes or how big it is — the parent gives it that (AGENTS.md § 0b-bis
-//! step 1).
+//! **nothing** about where it goes or how big it is — the parent gives it that.
 //!
 //! # The four states, and the rule that keeps them right
 //!
@@ -37,7 +36,7 @@ use std::rc::Rc;
 /// It is applied by each line to *itself*, inside its own visibility — never as a wrapper the card
 /// puts around it. A wrapper does not disappear when the line hides, so a card with nothing to say
 /// about its directory would keep an empty row and the gap above it.
-pub(super) const META_INDENT: Spacing = Spacing::Xs;
+pub(super) const META_INDENT: Spacing = Spacing::S0_5;
 
 /// A single pane **card**: a state-tinted background + radius, a leading program icon, the display
 /// name, an optional exceptional-state indicator, and cwd/git metadata when present.
@@ -66,7 +65,7 @@ impl<'a> PaneRow<'a> {
         self
     }
     /// Build the row, returning the concrete widget so the **parent** can still size it
-    /// (§ 0b-bis step 5).
+    ///.
     pub(crate) fn build(self, seams: &DockSeams<'_>, reg: &mut DockRegistries<'_>) -> Row {
         let PaneRow {
             pane,
@@ -182,7 +181,7 @@ impl<'a> PaneRow<'a> {
                 },
             )
         };
-        let content = Flex::column().gap(Spacing::Xs).child(lines);
+        let content = Flex::column().gap(Spacing::S1).child(lines);
         let content = content.grow(1.0);
         let card = Row::new()
             .flash(flash)
@@ -192,7 +191,7 @@ impl<'a> PaneRow<'a> {
             // (`active_pane`, `previous_panes`): the row reads them through its own builders, so
             // nothing hands it a signal to write, the tree does not rebuild on a focus change, and
             // nobody else has to know this row exists to keep it right.
-            .active({
+            .current({
                 let store = ws_state.clone();
                 move || store.active_pane() == Some(pane_id)
             })
@@ -207,7 +206,7 @@ impl<'a> PaneRow<'a> {
             .key(pane_key(pane_id))
             // **What a CLICK does to this row: put the container's cursor on it.** Declared
             // here, where the row already knows which row it is, instead of being recovered
-            // afterwards by hit-testing a rectangle (AGENTS.md § 0c — reach for a handler).
+            // afterwards by hit-testing a rectangle.
             //
             // Two intents, in order, because they are two acts: focus the dock, then move its
             // cursor. Events are queued and processed in order, so the dock is

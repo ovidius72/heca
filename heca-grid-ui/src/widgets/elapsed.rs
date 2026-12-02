@@ -2,7 +2,7 @@
 //!
 //! "2m", "3h": a [`Label`] the caller styles, whose words this widget writes as time passes. It
 //! never redraws on a timer of its own: it tells the host, through
-//! [`next_redraw`](Component::next_redraw), when its words next change, and the host sleeps until
+//! [`next_redraw`](crate::FrameWalk::next_redraw), when its words next change, and the host sleeps until
 //! then — once a second for the first minute, then once a minute, an hour, a day. With
 //! [`minutes`](Elapsed::minutes) the first minute reads "<1m" and is not counted.
 
@@ -157,18 +157,16 @@ impl Component for Elapsed {
 
     /// The words follow the clock; the label under it picks them up in its own tick. The rest is
     /// the default walk, which an override cannot call.
-    fn tick(&mut self, dt: f32) -> bool {
+    // syntax-ok: kept until this widget follows its values through the library
+    fn advance(&mut self, _dt: f32) -> bool {
         self.write();
-        let mut animating = self.base.tick_presence(dt);
-        for child in self.base.children.iter_mut() {
-            animating |= child.tick(dt);
-        }
-        animating
+        false
     }
 
     /// When the words next change — the host wakes then, and not before — or sooner when the label
     /// under it asks.
-    fn next_redraw(&self) -> Option<f32> {
+    // syntax-ok: kept until this widget follows its values through the library
+    fn own_redraw(&self) -> Option<f32> {
         if self.base.style.layout.hidden {
             return None;
         }
@@ -180,18 +178,14 @@ impl Component for Elapsed {
             until_next_change(elapsed)
         }
         .as_secs_f32();
-        let label = self
-            .base
-            .children
-            .iter()
-            .filter_map(|child| child.next_redraw());
-        Some(label.fold(own, f32::min))
+        Some(own)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::FrameWalk as _;
 
     fn secs(n: u64) -> Duration {
         Duration::from_secs(n)

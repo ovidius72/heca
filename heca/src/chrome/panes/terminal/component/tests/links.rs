@@ -2,6 +2,7 @@
 
 use super::*;
 use heca_core::backend::HyperlinkSpan;
+use heca_grid_ui::FrameWalk as _;
 use heca_grid_ui::Modifiers;
 
 /// A link on row 3, cells 4 up to (not including) 9 — under the point (45, 61) of the 10 × 20 grid.

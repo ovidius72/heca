@@ -16,39 +16,17 @@ use crate::builders::{LayoutExt, Parent, StyleExt};
 use crate::color::Color;
 use crate::component::{Base, Component, PaintCx};
 use crate::effects::{Attention, Flash};
+use crate::layout::metrics;
 use crate::reactive::{Signal, SignalGet, SignalUpdate, signal};
 use crate::scene::{Border, Glow};
+use crate::style::SpaceExt as _;
 use crate::style::{Align, Direction, Spacing};
 use crate::widgets::ActiveMarker;
 use heca_core::layout::{Point, Rectangle, Size};
 
-/// Inset of the active/hover selection pill from the row edges, so its rounded
-/// corners never contend with a rounded container's corners.
-const SEL_INSET: f64 = 3.0;
 /// Number of flashes a `needs attention` pulse plays.
 const ATTENTION_PULSES: u32 = 4;
 // Per-widget glow, intended: this widget's own measure, still scaled by `glow_size`.
-// See docs/widgets.md → "Each widget's own glow and border".
-/// Peak halo of the attention pulse border, as a share of the theme's glow radius.
-const ATTENTION_GLOW_SCALE: f32 = 1.2;
-/// A filled row's rest halo, as a share of the theme's glow radius.
-const REST_GLOW_SCALE: f32 = 1.0;
-/// Width of the left accent bar shown when active.
-const BAR_W: f64 = 3.0;
-/// The pill cursor's leading bar (`CursorLook::Pill`): its width, where it starts down the row and
-/// how much of the row it spans, and its corners — a menu entry's look, kept as it was drawn.
-const PILL_BAR_W: f64 = 2.5;
-const PILL_BAR_FROM: f64 = 0.2;
-const PILL_BAR_FRAC: f64 = 0.6;
-const PILL_BAR_RADIUS: f32 = 1.0;
-/// How far an idle pill-cursor row's text sits from muted towards its own colour.
-const PILL_IDLE_TEXT: f32 = 0.75;
-/// Active left bar height as a fraction of the row (centered, not full height).
-const BAR_FRAC: f64 = 0.65;
-/// Size of the [`ActiveMarker::Check`] pip (logical px).
-const CHECK_SIZE: f64 = 10.0;
-/// Left gutter the check pip centers in.
-const CHECK_GUTTER: f64 = 14.0;
 
 /// **A row's own background at rest** — a look taken from the theme, so a list of cards is written
 /// as `Row::new().variant(RowVariant::Tinted)` instead of a background, a radius and a padding at
@@ -111,8 +89,8 @@ impl RowVariant {
     fn padding(self) -> Option<Spacing> {
         match self {
             RowVariant::Plain => None,
-            RowVariant::Tinted => Some(Spacing::Sm),
-            RowVariant::Filled => Some(Spacing::Xs),
+            RowVariant::Tinted => Some(Spacing::S2),
+            RowVariant::Filled => Some(Spacing::S1),
         }
     }
 }
@@ -151,7 +129,7 @@ pub struct Row {
     reveal: Option<Signal<bool>>,
     marker: ActiveMarker,
     /// The selection outline's width, when set; `None` draws the theme's glowing ring.
-    border_width: Option<f32>,
+    border_width: Option<crate::style::BorderToken>,
     /// How the cursor is marked — see [`cursor_look`](Row::cursor_look).
     cursor_look: CursorLook,
     flash: Flash,
@@ -282,10 +260,22 @@ impl Row {
     /// ```ignore
     /// Row::new().active(move || selected.get() == Some(index))
     /// ```
+    ///
+    /// No DOM attribute; ARIA `aria-current`.
+    #[heca_grid_ui_macros::prop]
+    pub fn current(mut self, active: impl crate::builders::IntoBoolValue) -> Self {
+        active
+            .into_bool_value()
+            .paint_in(self.active, &mut self.base);
+        self
+    }
+
+    /// The old name of [`current`](Self::current), kept so code and descriptions written against it
+    /// still work. `current` is the web name: ARIA `aria-current`.
+    #[deprecated(note = "renamed `current`")]
     #[heca_grid_ui_macros::prop]
     pub fn active(self, active: impl crate::builders::IntoBoolValue) -> Self {
-        active.into_bool_value().show_in(self.active);
-        self
+        self.current(active)
     }
 
     /// How the active state is indicated (default [`ActiveMarker::Bar`]).
@@ -302,10 +292,11 @@ impl Row {
     /// from a filled "active" row beside it (the workspaces dock). Set, it is a flat line of that
     /// width over the selection's fill, with no glow — for a list where the selection is the only
     /// thing marked, so the row reads as highlighted, not boxed (the command palette:
-    /// `Row::new().border_width(1.0)`).
-    #[heca_grid_ui_macros::host_only("unsupported argument type (impl Into<Option<f32>>)")]
-    pub fn border_width(mut self, width: impl Into<Option<f32>>) -> Self {
-        self.border_width = width.into();
+    /// `Row::new().border_width(BorderWidth::Thin)`). A step, a theme measure or pixels, resolved
+    /// at every paint. CSS `outline-width`.
+    #[heca_grid_ui_macros::prop]
+    pub fn border_width(mut self, width: impl Into<crate::style::BorderToken>) -> Self {
+        self.border_width = Some(width.into());
         self
     }
 
@@ -328,9 +319,13 @@ impl Row {
     /// ```ignore
     /// Row::new().previous(move || store.is_previous_pane(id))
     /// ```
+    ///
+    /// No DOM, Flutter or SwiftUI word: heca's own mark for the one held before.
+    ///
+    /// No DOM counterpart: ARIA has no "where you were"; the name says it.
     #[heca_grid_ui_macros::prop]
-    pub fn previous(self, on: impl crate::builders::IntoBoolValue) -> Self {
-        on.into_bool_value().show_in(self.previous);
+    pub fn previous(mut self, on: impl crate::builders::IntoBoolValue) -> Self {
+        on.into_bool_value().paint_in(self.previous, &mut self.base);
         self
     }
 
@@ -374,9 +369,11 @@ impl Row {
     /// A `bool`, or a value that changes, followed in place — a list whose keyboard cursor moves
     /// hands each row `move || cursor.get() == Some(index)`, and the row draws the outline and
     /// scrolls itself into view when the cursor reaches it.
+    ///
+    /// No DOM attribute; ARIA `aria-selected`.
     #[heca_grid_ui_macros::prop]
-    pub fn nav_selected(self, on: impl crate::builders::IntoBoolValue) -> Self {
-        on.into_bool_value().show_in(self.nav);
+    pub fn nav_selected(mut self, on: impl crate::builders::IntoBoolValue) -> Self {
+        on.into_bool_value().paint_in(self.nav, &mut self.base);
         self
     }
 
@@ -439,8 +436,8 @@ impl Component for Row {
                 cx.accent(),
                 t.colors.glow,
                 t.colors.foreground,
-                t.colors.control_radius(),
-                t.focus_border_width,
+                t.control_radius(),
+                t.focus_border_width(),
                 t.colors.interaction,
                 t.colors.effective_selected_background(),
                 t.colors.effective_previous_background(),
@@ -474,7 +471,7 @@ impl Component for Row {
                 fill,
                 s.visual.border,
                 radius,
-                cx.rest_glow(cx.theme().colors.active_glow_radius * REST_GLOW_SCALE),
+                cx.rest_glow(cx.theme().colors.active_glow_radius * metrics().row.glow),
             );
         } else {
             cx.paint_base(&self.base);
@@ -483,7 +480,9 @@ impl Component for Row {
         // Selection pill: tinted when active, faint on hover. Inset so its rounded corners never
         // contend with a rounded container's — but never past this row's own padding, or the pill
         // would be shorter than the content it is highlighting (`Base::highlight_rect`).
-        let sel = self.base.highlight_rect(SEL_INSET);
+        let sel = self.base.highlight_rect(f64::from(
+            metrics().row.selection_inset.resolve(self.base.font),
+        ));
         let sel_radius = ctrl_radius.min((sel.size.h / 2.0) as f32);
         // Without an explicit override, derive the highlight from the row's own fill
         // so state-tinted rows stay in-family. With an explicit `highlight`, use the
@@ -543,7 +542,7 @@ impl Component for Row {
         // inside it drew a second, blue outline under the warning one. It comes back as soon as the
         // flash stops asking.
         if self.nav.get_untracked() && crate::flash::attention(&self.base).is_none() {
-            match self.border_width {
+            match self.border_width.map(|width| width.resolve(self.base.font)) {
                 // A menu's chosen entry: the whole row, its edge, and a short bar at the leading edge.
                 // A disabled entry cannot be chosen, so it never wears it.
                 _ if self.cursor_look == CursorLook::Pill && disabled => {}
@@ -557,12 +556,20 @@ impl Component for Row {
                         None,
                     );
                     // Per-widget border width, intended: this mark's own weight.
-                    // See docs/widgets.md → "Each widget's own glow and border".
                     let bar = Rectangle::new(
-                        Point::new(b.loc.x, b.loc.y + b.size.h * PILL_BAR_FROM),
-                        Size::new(PILL_BAR_W, b.size.h * PILL_BAR_FRAC),
+                        Point::new(b.loc.x, b.loc.y + b.size.h * metrics().row.pill_bar_from),
+                        Size::new(
+                            f64::from(metrics().row.pill_bar_width.resolve(self.base.font)),
+                            b.size.h * metrics().row.pill_bar_frac,
+                        ),
                     );
-                    cx.rect(bar, accent, None, PILL_BAR_RADIUS, None);
+                    cx.rect(
+                        bar,
+                        accent,
+                        None,
+                        metrics().row.pill_bar_radius.resolve(self.base.font),
+                        None,
+                    );
                 }
                 // The fill alone marks the cursor, at the theme's stronger `nav_fill`.
                 _ if self.cursor_look == CursorLook::Fill => cx.rect(
@@ -579,16 +586,16 @@ impl Component for Row {
                     Some(Border {
                         color: accent.with_alpha(ia.nav_outline),
                         // Per-widget border width, intended: this mark's own weight.
-                        // See docs/widgets.md → "Each widget's own glow and border".
-                        width: (sel_border_w * 1.5).max(2.0),
+                        width: (sel_border_w * metrics().row.selection_border_scale)
+                            .max(metrics().row.selection_border_floor.resolve(self.base.font)),
                     }),
                     sel_radius,
                     Some(Glow {
                         color: glow_c,
                         // Per-widget glow, intended: this widget's own measure, still scaled by `glow_size`.
-                        // See docs/widgets.md → "Each widget's own glow and border".
-                        radius: 8.0,
-                        intensity: 0.28,
+                        radius: metrics().row.selection_glow_radius.resolve(self.base.font)
+                            * metrics().row.selection_glow,
+                        intensity: metrics().row.selection_glow_intensity,
                     }),
                 ),
                 // A flat line of the given width at half the ring's strength, over the selection's
@@ -610,33 +617,49 @@ impl Component for Row {
         if active {
             match self.marker {
                 ActiveMarker::Bar => {
-                    let bar_h = b.size.h * BAR_FRAC;
+                    let bar_h = b.size.h * metrics().row.bar_frac;
                     let bar_y = b.loc.y + (b.size.h - bar_h) / 2.0;
                     // The bar (and its glow) follow the highlight hue too.
                     let bar_c = highlight_base.map(|h| h.with_alpha(255)).unwrap_or(accent);
                     let bar_glow = highlight_base.map(|h| h.with_alpha(255)).unwrap_or(glow_c);
                     cx.rect(
-                        Rectangle::new(Point::new(b.loc.x, bar_y), Size::new(BAR_W, bar_h)),
+                        Rectangle::new(
+                            Point::new(b.loc.x, bar_y),
+                            Size::new(
+                                f64::from(metrics().row.bar_width.resolve(self.base.font)),
+                                bar_h,
+                            ),
+                        ),
                         bar_c,
                         None,
-                        (BAR_W / 2.0) as f32,
+                        (f64::from(metrics().row.bar_width.resolve(self.base.font)) / 2.0) as f32,
                         Some(Glow {
                             color: bar_glow,
                             // Per-widget glow, intended: this widget's own measure, still scaled by `glow_size`.
-                            // See docs/widgets.md → "Each widget's own glow and border".
-                            radius: 8.0,
-                            intensity: 0.16,
+                            radius: metrics().row.bar_glow_radius.resolve(self.base.font)
+                                * metrics().row.bar_glow,
+                            intensity: metrics().row.bar_glow_intensity,
                         }),
                     );
                 }
                 ActiveMarker::Check => {
-                    let pip_x = b.loc.x + CHECK_GUTTER / 2.0 - CHECK_SIZE / 2.0;
-                    let pip_y = b.loc.y + (b.size.h - CHECK_SIZE) / 2.0;
+                    let pip_x = b.loc.x
+                        + f64::from(metrics().row.check_gutter.resolve(self.base.font)) / 2.0
+                        - f64::from(metrics().row.check_size.resolve(self.base.font)) / 2.0;
+                    let pip_y = b.loc.y
+                        + (b.size.h - f64::from(metrics().row.check_size.resolve(self.base.font)))
+                            / 2.0;
                     cx.rect(
-                        Rectangle::new(Point::new(pip_x, pip_y), Size::new(CHECK_SIZE, CHECK_SIZE)),
+                        Rectangle::new(
+                            Point::new(pip_x, pip_y),
+                            Size::new(
+                                f64::from(metrics().row.check_size.resolve(self.base.font)),
+                                f64::from(metrics().row.check_size.resolve(self.base.font)),
+                            ),
+                        ),
                         highlight_base.map(|h| h.with_alpha(255)).unwrap_or(accent),
                         None,
-                        (CHECK_SIZE / 2.0) as f32,
+                        (f64::from(metrics().row.check_size.resolve(self.base.font)) / 2.0) as f32,
                         None,
                     );
                 }
@@ -658,7 +681,7 @@ impl Component for Row {
                 } else if self.nav.get_untracked() {
                     own
                 } else {
-                    muted.lerp(own, PILL_IDLE_TEXT)
+                    muted.lerp(own, metrics().row.pill_idle_text)
                 }
             }
             _ => foreground,
@@ -695,15 +718,15 @@ impl Component for Row {
             let radius = ctrl_radius.min((b.size.h / 2.0) as f32);
             cx.rect(
                 b,
-                c.with_alpha((40.0 * attn) as u8),
+                c.with_alpha((metrics().row.attention_fill_alpha * attn) as u8),
                 Some(Border {
-                    color: c.with_alpha((235.0 * attn) as u8),
+                    color: c.with_alpha((metrics().row.attention_border_alpha * attn) as u8),
                     width: sel_border_w,
                 }),
                 radius,
                 Some(Glow {
                     color: c,
-                    radius: cx.theme().colors.active_glow_radius * ATTENTION_GLOW_SCALE,
+                    radius: cx.theme().colors.active_glow_radius * metrics().row.attention_glow,
                     intensity: attn,
                 }),
             );
@@ -719,7 +742,8 @@ impl Component for Row {
         true
     }
 
-    fn tick(&mut self, dt: f32) -> bool {
+    // syntax-ok: kept until this widget follows its values through the library
+    fn advance(&mut self, dt: f32) -> bool {
         // Consume a host attention request (rising edge): fire the pulse + reset
         // the signal so each `true` triggers exactly one sequence.
         if let Some(req) = self.attention_req
@@ -730,9 +754,6 @@ impl Component for Row {
         }
         let mut animating = self.flash.tick(dt);
         animating |= self.attention.tick(dt);
-        for child in self.base.children.iter_mut() {
-            animating |= child.tick(dt);
-        }
         // Damage our own rect (which contains our content) so a press flash, the
         // attention pulse, or an animating child doesn't force a full redraw.
         if animating {

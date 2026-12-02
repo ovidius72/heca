@@ -7,13 +7,8 @@
 //! not land is reported with the file it is in — and, when it is a name heca used to read, the name
 //! that replaced it.
 //!
-//! **How a key is known to have been read.** The finished [`Config`] is written back out as TOML: a
-//! key that is in a user's file but not in that written-out form found no field to land in. There is
-//! no list of the fields to keep in step — the schema is the one that reads the file.
-//!
-//! **Retired names are one table** ([`RETIRED`]): old dotted path → what replaced it. A renamed field
-//! stops reading its old name and adds a line here, so its user is told instead of silently losing
-//! the setting.
+//! The check itself is the one themes use too ([`heca_theme::unread`]); what is configuration's own is
+//! its table of retired names ([`RETIRED`]) and the tables it leaves to their owners.
 
 use super::Config;
 use std::path::Path;
@@ -22,7 +17,7 @@ use std::path::Path;
 ///
 /// A line here does not make the old name work: it says, at load, that it no longer does and what to
 /// write instead.
-pub const RETIRED: &[(&str, &str)] = &[
+pub const RETIRED: &heca_theme::unread::Retired = &[
     // Confirmation prompts moved to a table of their own, keyed by action name.
     ("settings.confirm_close_pane", "confirm.close"),
     ("settings.confirm_delete_column", "confirm.delete_column"),
@@ -148,55 +143,7 @@ pub const RETIRED: &[(&str, &str)] = &[
 /// What a retired bell key is told: the bell is now the attention feedback every pane has.
 const BELL_IS_ATTENTION: &str = "the attention feedback: a bell in a pane you are not looking at flashes its row and plays the `bell` status sound (`[settings.agents.statuses.bell]`)";
 
-/// Whether `pattern` (a [`RETIRED`] path, `*` standing for any one name) matches `key`.
-fn matches(pattern: &str, key: &str) -> bool {
-    let (mut p, mut k) = (pattern.split('.'), key.split('.'));
-    loop {
-        match (p.next(), k.next()) {
-            (None, None) => return true,
-            (Some(a), Some(b)) if a == "*" || a == b => {}
-            _ => return false,
-        }
-    }
-}
-
-/// What replaced `key`, if it is a name heca used to read.
-fn retired(key: &str) -> Option<&'static str> {
-    RETIRED
-        .iter()
-        .find(|(old, _)| matches(old, key))
-        .map(|(_, now)| *now)
-}
-
-/// One key a file set that heca did not read.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Unread {
-    /// Its dotted path, as written (`settings.confirm_close_pane`).
-    pub key: String,
-    /// What replaced it, when it is a name heca used to read.
-    pub now: Option<&'static str>,
-}
-
-impl std::fmt::Display for Unread {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self.now {
-            // A renamed key is a name to write; a setting that moved elsewhere is said in words.
-            Some(now) if now.contains(' ') => {
-                write!(f, "`{}` is no longer read — use {now} instead", self.key)
-            }
-            Some(now) => write!(
-                f,
-                "`{}` is no longer read — write `{now}` instead",
-                self.key
-            ),
-            None => write!(
-                f,
-                "`{}` is not a setting heca knows — it is ignored",
-                self.key
-            ),
-        }
-    }
-}
+pub use heca_theme::unread::Unread;
 
 /// **The keys `file` sets that did not land in `config`**, retired ones with their replacement. Keys
 /// under `[extensions.*]` belong to an extension, which reads its own table, and a binding's `args`
@@ -205,60 +152,9 @@ pub fn unread_keys(file: &toml::Value, config: &Config) -> Vec<Unread> {
     let Ok(read) = toml::Value::try_from(config) else {
         return Vec::new();
     };
-    let mut found = Vec::new();
-    walk(file, &read, "", &mut found);
-    found
-        .into_iter()
-        .map(|key| {
-            let now = retired(&key);
-            Unread { key, now }
-        })
-        .collect()
-}
-
-/// Every path in `file` with no counterpart in `read`, into `out`.
-fn walk(file: &toml::Value, read: &toml::Value, at: &str, out: &mut Vec<String>) {
-    match (file, read) {
-        (toml::Value::Table(file), toml::Value::Table(read)) => {
-            for (key, value) in file {
-                let path = if at.is_empty() {
-                    key.clone()
-                } else {
-                    format!("{at}.{key}")
-                };
-                // An extension reads its own table; an action's `args` are checked against what the
-                // action declares when the binding is loaded, with the reason.
-                if path == "extensions" || key == "args" {
-                    continue;
-                }
-                // A retired name is said even where a free-form table (`[confirm]`) took it in.
-                match read.get(key) {
-                    Some(_) if retired(&path).is_some() => out.push(path),
-                    Some(read) => walk(value, read, &path, out),
-                    None => out.push(path),
-                }
-            }
-        }
-        // An array of tables (`[[keys.mode]]`): a key is read when some element read has it. The
-        // file's elements are not matched one to one, because the final list may be merged.
-        (toml::Value::Array(file), toml::Value::Array(read)) => {
-            let read_tables: Vec<&toml::Table> =
-                read.iter().filter_map(toml::Value::as_table).collect();
-            if read_tables.is_empty() {
-                return;
-            }
-            let mut union = toml::Table::new();
-            for table in read_tables {
-                for (key, value) in table {
-                    union.entry(key.clone()).or_insert_with(|| value.clone());
-                }
-            }
-            for element in file.iter().filter(|e| e.is_table()) {
-                walk(element, &toml::Value::Table(union.clone()), at, out);
-            }
-        }
-        _ => {}
-    }
+    heca_theme::unread::unread_keys(file, &read, RETIRED, &|path, key| {
+        path == "extensions" || key == "args"
+    })
 }
 
 /// **Say every unread key of `file`, once, with the file's path** — what the loader calls for each

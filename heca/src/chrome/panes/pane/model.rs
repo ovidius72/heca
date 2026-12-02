@@ -1,8 +1,7 @@
 //! One pane, reduced to the plain data its shell renders from.
 //!
 //! Nothing here knows about `AppState`, a window or a GPU: [`super`] gathers these from the
-//! session and hands them down, which is what lets every component below be tested headless
-//! (AGENTS.md § 0b-bis rule 4).
+//! session and hands them down, which is what lets every component below be tested headless.
 
 use heca_core::layout::PaneId;
 
@@ -10,8 +9,7 @@ use heca_core::layout::PaneId;
 ///
 /// The rect is **given**, never computed: zoom, float, split and remove are performed by
 /// `heca-core`'s layout engine through `ActionRegistry` handlers, and the shell only reflects the
-/// result. A component that computed its own geometry would be taking over the layout engine's job
-/// (AGENTS.md § 0b).
+/// result. A component that computed its own geometry would be taking over the layout engine's job.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct PaneShellModel {
     pub(crate) pane_id: PaneId,

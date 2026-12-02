@@ -10,13 +10,12 @@ pub(super) fn described_tree() -> build::Panel {
     // describe — `build::Row` is the description, `Row` is the thing on screen.
     build::Panel::new()
         .title("DESCRIBED")
-        .width(240.0)
         .child(
             build::Row::new()
                 // Padding, like every other Row on this page. A row whose content reaches its own
                 // edges leaves the badge's glow halo (which paints outside its box, by design)
                 // crossing the hover pill's edge, and it reads as the badge overflowing.
-                .padding(6.0)
+                .padding("2")
                 .on_press(Intent::new("showcase.select").arg("id", PropValue::Text("nginx".into())))
                 // **A tooltip is a declaration, not a box around the row**. It is
                 // universal like `.key(..)`, so a described node says it exactly as its native twin
@@ -45,9 +44,9 @@ pub(super) fn described_tree() -> build::Panel {
         // the pictogram set has no keys whatsoever.
         .child(
             build::HStack::new()
-                .gap(8.0)
-                .child(build::Spinner::new().width(16.0).height(16.0))
-                .child(build::Progress::new().value(0.4).width(120.0))
+                .gap("2")
+                .child(build::Spinner::new())
+                .child(build::Progress::new().value(0.4))
                 .child(
                     build::NfIcon::new()
                         .glyph(heca_view::ViewNfGlyph::Command)
@@ -80,10 +79,9 @@ pub(super) fn described_tree() -> build::Panel {
 /// The same four widgets built by hand, to compare against [`described_tree`] with the eye.
 pub(super) fn native_twin(theme: &Theme) -> Panel {
     Panel::titled("NATIVE")
-        .width(240.0)
         .child(
             Row::new()
-                .padding(6.0)
+                .padding(Spacing::S2)
                 .on_click(|_| println!("[showcase] native row activated"))
                 // The native half of the pair above: one builder, on the widget.
                 .tooltip("Running · 3 days")
@@ -100,9 +98,9 @@ pub(super) fn native_twin(theme: &Theme) -> Panel {
         .child(Label::new("gone from the layout").hidden(true))
         .child(
             Flex::row()
-                .gap(8.0)
-                .child(Spinner::new().width(16.0).height(16.0))
-                .child(ProgressBar::new().value(0.4).width(120.0))
+                .gap(Spacing::S2)
+                .child(Spinner::new())
+                .child(ProgressBar::new().value(0.4))
                 .child(NfIcon::new(NfGlyph::Command).size(14.0))
                 .child(Label::new("K")),
         )
@@ -141,7 +139,7 @@ pub(super) fn described_vs_native(theme: &Theme) -> Flex {
         .expect("the compiled showcase fixture must match the library registry");
 
     Flex::row()
-        .gap(28.0)
+        .gap(Spacing::S6)
         .align("start")
         .child(described)
         .child(native_twin(theme))

@@ -1,7 +1,7 @@
 //! The layer stack's own tests: what is on screen, what is in charge, and what order they read.
 
 use super::*;
-use heca_grid_ui::Component;
+use heca_grid_ui::FrameWalk as _;
 use heca_grid_ui::animation::Animation;
 use heca_grid_ui::widgets::{Flex, Overlay};
 

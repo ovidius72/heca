@@ -31,11 +31,11 @@ fn caption_constructors_and_properties_use_the_same_composed_widget() {
         "A long deployment caption that must fit",
     ] {
         same_scene(
-            Caption::new("Initial").text(text).gap("sm").padding_x("md"),
+            Caption::new("Initial").text(text).gap("2").padding_x("3"),
             &view::Caption::new("Initial")
                 .text(text)
-                .gap("sm")
-                .padding_x("md"),
+                .gap("2")
+                .padding_x("3"),
         );
     }
     let registry = heca_view_realize::WidgetRegistry::builtins().unwrap();

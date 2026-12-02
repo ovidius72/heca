@@ -29,6 +29,7 @@ pub(super) fn target(node: &dyn Component) -> Option<Vec<usize>> {
 
 #[cfg(test)]
 mod tests {
+    use crate::FrameWalk as _;
     use crate::builders::{LayoutExt, Parent, PlaceExt, PresenceExt};
     use crate::{
         CommandPalette, Component, Flex, Input, WidgetModel, keyboard_holder, settle_focus,

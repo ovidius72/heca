@@ -5,25 +5,14 @@
 use crate::builders::LayoutExt;
 use crate::component::{Base, Component, PaintCx};
 use crate::font::MONO_LINE_RATIO;
+use crate::layout::metrics;
 use crate::reactive::{Signal, SignalGet, signal};
 use crate::scene::{Glow, TextAlign, TextStyle};
 use crate::style::Length;
+use crate::style::SpaceExt as _;
 use heca_core::layout::{Point, Rectangle, Size};
 
-/// Inner padding.
-const PAD: f64 = 14.0;
-/// Width of the colored left accent bar.
-const BAR_W: f64 = 3.0;
-/// Body text multiplier relative to the title (which uses the resolved font).
-const BODY_SCALE: f32 = 0.9;
-/// Gap between title and body.
-const GAP: f64 = 6.0;
-/// Default alert width.
-const DEFAULT_WIDTH: f32 = 360.0;
 // Per-widget glow, intended: this widget's own measure, still scaled by `glow_size`.
-// See docs/widgets.md → "Each widget's own glow and border".
-/// Rest-glow spread radius (px) — the alert's share of the theme rest halo.
-const GLOW_RADIUS: f32 = 10.0;
 
 /// Visual variant of an [`Alert`], mapped to theme tokens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, heca_grid_ui_macros::PropName)]
@@ -51,8 +40,7 @@ pub struct Alert {
 impl Alert {
     /// A new info alert with `title`. Add body text with [`body`](Alert::body).
     pub fn new(title: impl Into<String>) -> Self {
-        let mut base = Base::new();
-        base.style.layout.width = Length::Px(DEFAULT_WIDTH);
+        let base = Base::new();
         let mut alert = Self {
             base,
             title: signal(title.into()),
@@ -60,7 +48,8 @@ impl Alert {
             variant: AlertVariant::Info,
         };
         alert.remeasure();
-        alert
+        // Read from the theme at every layout, so a reloaded theme re-measures it.
+        alert.width(Length::theme("widgets.alert.default_width"))
     }
 
     /// Convenience constructors, one per variant.
@@ -105,11 +94,16 @@ impl Component for Alert {
     fn remeasure(&mut self) {
         let title_h = self.base.font as f64 * MONO_LINE_RATIO as f64;
         let body_h = if self.body.is_some() {
-            GAP + self.base.font as f64 * BODY_SCALE as f64 * MONO_LINE_RATIO as f64
+            f64::from(metrics().alert.gap.resolve(self.base.font))
+                + f64::from(metrics().alert.body_size.resolve(self.base.font))
+                    * MONO_LINE_RATIO as f64
         } else {
             0.0
         };
-        self.base.style.layout.height = Length::Px((2.0 * PAD + title_h + body_h) as f32);
+        self.base.style.layout.height = Length::Px(
+            (2.0 * f64::from(metrics().alert.padding.resolve(self.base.font)) + title_h + body_h)
+                as f32,
+        );
     }
 
     fn paint(&self, cx: &mut PaintCx) {
@@ -121,12 +115,12 @@ impl Component for Alert {
             (
                 t.colors.foreground,
                 t.colors.muted,
-                t.colors.control_radius(),
+                t.control_radius(),
                 t.colors.interaction.tag_fill,
             )
         };
         let title_fs = self.base.font;
-        let body_fs = self.base.font * BODY_SCALE;
+        let body_fs = metrics().alert.body_size.resolve(self.base.font);
         let color = match self.variant {
             AlertVariant::Info => cx.theme().colors.accent,
             AlertVariant::Success => cx.theme().colors.success,
@@ -139,11 +133,19 @@ impl Component for Alert {
         // when borders are off). Theme rest glow toned to the variant, so the
         // alert honors the `glow_size` setting at rest like every surface.
         let border = cx.border(color);
-        let glow = cx.rest_glow(GLOW_RADIUS).map(|g| Glow { color, ..g });
+        let glow = cx
+            .rest_glow(metrics().alert.glow_radius.resolve(self.base.font) * metrics().alert.glow)
+            .map(|g| Glow { color, ..g });
         cx.rect(b, color.with_alpha(tag_fill), border, radius, glow);
         // Colored left accent bar.
         cx.rect(
-            Rectangle::new(b.loc, Size::new(BAR_W, b.size.h)),
+            Rectangle::new(
+                b.loc,
+                Size::new(
+                    f64::from(metrics().alert.bar_width.resolve(self.base.font)),
+                    b.size.h,
+                ),
+            ),
             color,
             None,
             0.0,
@@ -151,12 +153,20 @@ impl Component for Alert {
         );
 
         // Title (variant-colored, bold) then optional body (muted).
-        let text_x = b.loc.x + BAR_W + PAD;
-        let text_w = (b.size.w - BAR_W - 2.0 * PAD).max(0.0);
+        let text_x = b.loc.x
+            + f64::from(metrics().alert.bar_width.resolve(self.base.font))
+            + f64::from(metrics().alert.padding.resolve(self.base.font));
+        let text_w = (b.size.w
+            - f64::from(metrics().alert.bar_width.resolve(self.base.font))
+            - 2.0 * f64::from(metrics().alert.padding.resolve(self.base.font)))
+        .max(0.0);
         let title_h = title_fs as f64 * MONO_LINE_RATIO as f64;
         cx.text(
             Rectangle::new(
-                Point::new(text_x, b.loc.y + PAD),
+                Point::new(
+                    text_x,
+                    b.loc.y + f64::from(metrics().alert.padding.resolve(self.base.font)),
+                ),
                 Size::new(text_w, title_h),
             ),
             &self.title.get_untracked(),
@@ -169,11 +179,17 @@ impl Component for Alert {
             let body_h = body_fs as f64 * MONO_LINE_RATIO as f64;
             cx.text(
                 Rectangle::new(
-                    Point::new(text_x, b.loc.y + PAD + title_h + GAP),
+                    Point::new(
+                        text_x,
+                        b.loc.y
+                            + f64::from(metrics().alert.padding.resolve(self.base.font))
+                            + title_h
+                            + f64::from(metrics().alert.gap.resolve(self.base.font)),
+                    ),
                     Size::new(text_w, body_h),
                 ),
                 body,
-                foreground.lerp(muted, 0.2),
+                foreground.lerp(muted, metrics().alert.text_mix),
                 body_fs,
                 TextAlign::Start,
                 TextStyle::REGULAR,

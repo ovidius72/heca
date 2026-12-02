@@ -66,15 +66,26 @@ impl Base {
     /// of [`focused`](Self::focused), who holds the keyboard is answered in one place. The previous
     /// holder lets go at the next settle, which the router runs before it delivers anything.
     pub fn focus(&self, visible: bool) {
-        self.focused.set(true);
+        self.set_focused(true);
         self.focus_visible.set(visible);
         self.focus_door.claim.set(Claim::Take);
     }
 
     /// **The door out.** The widget no longer holds the keyboard.
     pub fn blur(&self) {
-        self.focused.set(false);
+        self.set_focused(false);
         self.focus_visible.set(false);
+    }
+
+    /// **The one writer of [`focused`](Self::focused)**: a real change also tells whoever follows
+    /// where the keyboard is ([`keyboard_moved`](crate::focus::keyboard_moved)) — CSS
+    /// `:focus-within`, kept by the library rather than checked by each widget every frame.
+    fn set_focused(&self, focused: bool) {
+        use crate::reactive::{SignalGet, SignalUpdate};
+        if self.focused.get_untracked() != focused {
+            self.focused.set(focused);
+            super::moved::tell();
+        }
     }
 
     /// **Does this widget hold the keyboard?** The one way to ask: a widget that follows a host
@@ -132,7 +143,7 @@ impl Base {
             return;
         }
         if now {
-            self.focused.set(true);
+            self.set_focused(true);
             self.focus_visible.set(false);
             door.claim.set(Claim::Follow);
         } else {

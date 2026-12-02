@@ -1,5 +1,4 @@
-//! **The one visibility rule** (`docs/surface-compositor.md` §3), both halves of it, in the order
-//! §2 keeps them: coarse (context activation) first, then fine (geometric occlusion).
+//! **The one visibility rule**, both halves of it, in order: coarse (context activation) first, then fine (geometric occlusion).
 //!
 //! If you are special-casing a surface's hints, the surface is mis-modelled — fix the model, do not
 //! add a filter.
@@ -8,7 +7,7 @@ use super::surfaces::HintTarget;
 use heca_core::layout::Rectangle;
 
 /// One layer of the on-screen surface stack (front → back) for resolving which hint
-/// targets are reachable. See `docs/surface-compositor.md`: a surface owns its targets,
+/// targets are reachable. A surface owns its targets,
 /// the opaque region(s) it paints over lower layers (from real layout — never hardcoded),
 /// and whether it is `modal` (a blocking context that suppresses everything beneath it).
 pub(super) struct HintLayer {
@@ -17,8 +16,8 @@ pub(super) struct HintLayer {
     pub(super) modal: bool,
 }
 
-/// The single visibility rule (`docs/surface-compositor.md` §3), both halves of it, in the order
-/// §2 keeps them: **coarse first, then fine.**
+/// The single visibility rule, both halves of it, in order:
+/// **coarse first, then fine.**
 ///
 /// - **Coarse — context activation.** Walking front → back, the first **modal** layer is the active
 ///   context, and everything beneath it is dormant: the walk stops there. This is what makes
@@ -80,7 +79,7 @@ pub(super) fn resolve_hint_layers(
     kept
 }
 
-/// The coarse half of §3 — the half that was missing, and the whole of the picker defect it
+/// The coarse half of the rule — the half that was missing, and the whole of the picker defect it
 /// caused. Held here rather than in a behaviour test because the rule is a pure function of the
 /// stack, and because the failure it guards was invisible on screen: the letters were painted
 /// *under* the exposé while the targets they named answered normally.

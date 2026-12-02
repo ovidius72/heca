@@ -68,8 +68,6 @@ pub trait EventExt: Component + Sized {
     /// - The keyboard presses it with no declaration: the `activate` action (Enter and Space in
     ///   `[keys.widgets]`, config not code) presses the control that holds the keyboard.
     /// - A shortcut of its own is a key bound to the action's name in a keys file, never here.
-    ///
-    /// Full guide: `docs/widgets.md` → "`on_press(Intent)`".
     fn on_press(self, intent: heca_view::Intent) -> Self {
         let run = intent.clone();
         let mut pressed = self.on_click(move |ev| ev.dispatch(run.clone()));

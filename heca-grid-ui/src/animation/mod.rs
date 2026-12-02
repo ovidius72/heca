@@ -22,7 +22,7 @@
 //!
 //! A third party must be able to write an animation **without touching this crate**. That is the
 //! whole reason this is a trait: an enum cannot be extended without editing the host, which is
-//! precisely what a plugin author cannot do (`AGENTS.md` ⭐⭐ RULE ZERO).
+//! precisely what a plugin author cannot do.
 //!
 //! It only holds if the vocabulary is right. [`AnimationFrame`] is *everything* a surface's
 //! presentation needs — a fade sets `opacity`, a zoom sets `scale`, a slide sets `offset` — so
@@ -165,8 +165,8 @@ pub trait Animate {
 ///
 /// Every channel is a **paint** transform, never a layout number: the tree is laid out once, at
 /// life size, and this is something done *to* the picture. A surface mid-animation is still
-/// exactly where its bounds say it is, so hit-testing, focus and drag are untouched (`AGENTS.md`
-/// § 0b: sizes are shares, an animation's scale is not a size).
+/// exactly where its bounds say it is, so hit-testing, focus and drag are untouched (sizes
+/// are shares; an animation's scale is not a size).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AnimationFrame {
     /// `0.0..=1.0`, multiplied into everything the surface draws.

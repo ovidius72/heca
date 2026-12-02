@@ -22,7 +22,7 @@ use crate::providers::ProviderCx;
 
 /// Put every mounted component's declared actions into the registry and the catalog.
 ///
-/// The **host** registers them, never the provider: a provider does not mutate app state (§2.3), and
+/// The **host** registers them, never the provider: a provider does not mutate app state, and
 /// the registry/catalog are app state. Each action is registered with one shared handler
 /// ([`route_to_owner`]) rather than a closure per action — see [`Provider::perform`] for why.
 ///

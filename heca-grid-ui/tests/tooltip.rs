@@ -1,5 +1,6 @@
 mod common;
 
+use heca_grid_ui::FrameWalk as _;
 use heca_grid_ui::prelude::*;
 use heca_grid_ui::{DrawCommand, Event, LayoutEngine, PaintCx, Point, Scene, Size, Theme};
 
@@ -434,7 +435,7 @@ fn a_bubble_appearing_or_going_is_damage_with_its_whole_rect() {
 }
 
 /// **A bubble near the window's right edge stays inside the window** — shifted left along its side,
-/// as it flips between top and bottom (heca-pro: a tip on a row in the right sidebar).
+/// as it flips between top and bottom (a tip on a row in the right sidebar).
 #[test]
 fn a_bubble_by_the_right_edge_is_kept_inside_the_window() {
     let vp = Size::new(400.0, 300.0);

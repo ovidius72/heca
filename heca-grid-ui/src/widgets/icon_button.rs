@@ -13,20 +13,14 @@ use crate::builders::LayoutExt;
 use crate::color::Color;
 use crate::component::{Base, Component, PaintCx};
 use crate::effects::Flash;
+use crate::layout::metrics;
 use crate::reactive::{Signal, SignalGet};
 use crate::scene::{Border, Glow};
+use crate::style::SpaceExt as _;
 use crate::style::{Align, Direction, Justify, Length};
 use crate::widgets::Icon;
 
-/// Inset of the icon from the button edge (logical px) when not pinned to a size.
-const DEFAULT_PAD: f32 = 8.0;
-/// Seconds for a full hover transition.
-const HOVER_DURATION: f32 = 0.10;
 // Per-widget glow, intended: this widget's own measure, still scaled by `glow_size`.
-// See docs/widgets.md → "Each widget's own glow and border".
-/// Hover glow spread + peak intensity (scaled by the theme `glow_size` + hover).
-const GLOW_RADIUS: f32 = 10.0;
-const GLOW_INTENSITY: f32 = 0.18;
 
 /// A compact, clickable icon button.
 pub struct IconButton {
@@ -64,7 +58,8 @@ impl IconButton {
         base.style.layout.direction = Direction::Row;
         base.style.layout.align = Align::Center;
         base.style.layout.justify = Justify::Center;
-        base.style.layout.padding = (DEFAULT_PAD).into();
+        base.style.layout.padding =
+            crate::style::Space::theme("widgets.icon_button.default_padding");
         // **An icon is not negotiable.** The layout makes every child willing to give way once its
         // row is out of room — without that, a long title shoves a caret or a drag handle clean
         // outside its frame — and the escape clause is that a widget which must keep its size says
@@ -117,9 +112,17 @@ impl IconButton {
     /// the [`Toggle`](super::Toggle) on-state) so it reads as an active *status*
     /// rather than a passive icon. Hover/press still layer on top.
     #[heca_grid_ui_macros::prop]
-    pub fn active(mut self, on: bool) -> Self {
+    pub fn current(mut self, on: bool) -> Self {
         self.active = on;
         self
+    }
+
+    /// The old name of [`current`](Self::current), kept so code and descriptions written against it
+    /// still work. `current` is the web name: ARIA `aria-current`.
+    #[deprecated(note = "renamed `current`")]
+    #[heca_grid_ui_macros::prop]
+    pub fn active(self, on: bool) -> Self {
+        self.current(on)
     }
 
     /// The hover-state signal.
@@ -147,8 +150,10 @@ impl Component for IconButton {
     /// (see [`Layout::size_explicit`](crate::style::Layout::size_explicit)), so the whole
     /// affordance grows/shrinks together without this widget copying the variant into its child.
     fn remeasure(&mut self) {
-        let size = self.base.style.layout.size;
-        self.base.style.layout.padding = (DEFAULT_PAD * size.pad_scale()).into();
+        self.base.style.layout.padding = self
+            .base
+            .sized(&metrics().icon_button.default_padding)
+            .into();
         let len = self.cell.map(Length::Px).unwrap_or(Length::Auto);
         self.base.style.layout.width = len;
         self.base.style.layout.height = len;
@@ -163,9 +168,9 @@ impl Component for IconButton {
             let t = cx.theme();
             (
                 t.colors.glow,
-                t.colors.control_radius(),
-                t.colors.border_width,
-                t.focus_border_width,
+                t.control_radius(),
+                t.border_width(),
+                t.focus_border_width(),
                 t.colors.interaction,
             )
         };
@@ -194,8 +199,9 @@ impl Component for IconButton {
             let glow_amt = if self.active { 1.0 } else { p };
             let g = (self.show_glow).then_some(Glow {
                 color: glow_c,
-                radius: GLOW_RADIUS,
-                intensity: GLOW_INTENSITY * glow_amt,
+                radius: (metrics().icon_button.glow_radius.resolve(self.base.font)
+                    * metrics().icon_button.glow),
+                intensity: metrics().icon_button.glow_intensity * glow_amt,
             });
             // Frame line width: when `active` (a held-on *status*, i.e. a selection
             // cue) use `focus_border_width` so it stays visible even with decorative
@@ -239,11 +245,12 @@ impl Component for IconButton {
         true
     }
 
-    fn tick(&mut self, dt: f32) -> bool {
+    // syntax-ok: kept until this widget follows its values through the library
+    fn advance(&mut self, dt: f32) -> bool {
         let mut animating = false;
         let target = if self.base.hovered() { 1.0 } else { 0.0 };
         if (self.progress - target).abs() >= 1e-3 {
-            let step = dt / HOVER_DURATION;
+            let step = dt / metrics().icon_button.hover_duration;
             self.progress = if self.progress < target {
                 (self.progress + step).min(target)
             } else {
@@ -254,9 +261,6 @@ impl Component for IconButton {
             self.progress = target;
         }
         animating |= self.flash.tick(dt);
-        for child in self.base.children.iter_mut() {
-            animating |= child.tick(dt);
-        }
         // Damage our own rect (which contains the icon) so the hover/press animation
         // doesn't force a full redraw.
         if animating {

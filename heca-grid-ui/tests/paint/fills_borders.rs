@@ -39,7 +39,7 @@ fn surface_paints_styled_rect_with_border() {
 #[test]
 fn bordered_pane_border_width_follows_theme_and_vanishes_at_zero() {
     // A default `Bordered` Pane with NO explicit `.border()` derives its border
-    // from `theme.colors.border_width` (the global border control): a theme-colored
+    // from `theme.border_width()` (the global border control): a theme-colored
     // border when borders are on, and nothing at `border_width == 0`. This is the
     // consistency contract — the global control governs every container.
     use heca_grid_ui::Pane;
@@ -69,13 +69,13 @@ fn bordered_pane_border_width_follows_theme_and_vanishes_at_zero() {
     };
 
     let mut theme = Theme::default();
-    theme.colors.border_width = 2.0;
+    theme.colors.border_width = 2.0.into();
     let on = border_rects(&theme, None);
     assert!(
         on.iter().any(|r| r
             .border
             .is_some_and(|b| b.color == theme.colors.border && b.width == 2.0)),
-        "Bordered pane draws theme.colors.border at theme.colors.border_width without an explicit .border()",
+        "Bordered pane draws theme.colors.border at theme.border_width() without an explicit .border()",
     );
 
     // An explicit `.border(accent, 9.0)` keeps the COLOR but the width follows the
@@ -85,10 +85,10 @@ fn bordered_pane_border_width_follows_theme_and_vanishes_at_zero() {
         explicit.iter().any(|r| r
             .border
             .is_some_and(|b| b.color == theme.colors.accent && b.width == 2.0)),
-        "explicit .border() supplies color only; width tracks theme.colors.border_width",
+        "explicit .border() supplies color only; width tracks theme.border_width()",
     );
 
-    theme.colors.border_width = 0.0;
+    theme.colors.border_width = 0.0.into();
     assert!(
         border_rects(&theme, None).is_empty()
             && border_rects(&theme, Some((theme.colors.accent, 9.0))).is_empty(),
@@ -99,7 +99,7 @@ fn bordered_pane_border_width_follows_theme_and_vanishes_at_zero() {
 #[test]
 fn bordered_pane_border_width_override_is_independent_of_theme() {
     // `.border_width(w)` pins a Bordered pane's frame width regardless of the
-    // global `theme.colors.border_width` — the seam that lets the sidebar shell carry its
+    // global `theme.border_width()` — the seam that lets the sidebar shell carry its
     // own thickness (`[appearance] sidebar_border_width`). Color still resolves
     // from `.border(color, _)` when set, else `theme.colors.border`.
     use heca_grid_ui::{Color, Pane};
@@ -130,7 +130,7 @@ fn bordered_pane_border_width_override_is_independent_of_theme() {
     let mut theme = Theme::default();
 
     // Theme borders OFF, but the override forces a 3px frame in theme.colors.border.
-    theme.colors.border_width = 0.0;
+    theme.colors.border_width = 0.0.into();
     let forced = border_rects(&theme, Some(3.0), None);
     assert!(
         forced.iter().any(|r| r
@@ -149,7 +149,7 @@ fn bordered_pane_border_width_override_is_independent_of_theme() {
     );
 
     // override = 0 ⇒ no border, even with the global border ON.
-    theme.colors.border_width = 5.0;
+    theme.colors.border_width = 5.0.into();
     assert!(
         border_rects(&theme, Some(0.0), None).is_empty(),
         "override of 0 removes the border regardless of the global width",
@@ -160,7 +160,7 @@ fn bordered_pane_border_width_override_is_independent_of_theme() {
 /// border stroke it emitted.
 fn visible_border_widths_at_zero<C: heca_grid_ui::Component>(mut w: C) -> Vec<f32> {
     let mut theme = Theme::default();
-    theme.colors.border_width = 0.0;
+    theme.colors.border_width = 0.0.into();
     let vp = Size::new(400.0, 200.0);
     LayoutEngine::new()
         .base_font(theme.font_size)

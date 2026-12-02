@@ -192,7 +192,7 @@ impl SearchSlot {
     /// Paint every visible match as a tinted cell run, the current one bolder.
     pub(super) fn paint_highlights(&self, cx: &mut PaintCx, origin: Point, cell: (f32, f32)) {
         let accent = cx.theme().colors.accent;
-        let radius = cx.theme().colors.control_radius();
+        let radius = cx.theme().control_radius();
         let (match_alpha, current_alpha) = self.alpha.get();
         for (rect, current) in self.highlights(origin, cell) {
             let alpha = if current { current_alpha } else { match_alpha };
@@ -248,8 +248,8 @@ pub(super) fn search_bar(shared: Rc<Shared>) -> Flex {
     // Ctrl+j/k go on where they were.
     let panel = Surface::column()
         .elevation(PanelElevation::Panel)
-        .padding(Spacing::Sm)
-        .gap(Spacing::Xs)
+        .padding(Spacing::S2)
+        .gap(Spacing::S1)
         .child(
             Label::new("")
                 .text(count)
@@ -261,7 +261,7 @@ pub(super) fn search_bar(shared: Rc<Shared>) -> Flex {
         .child(
             Flex::row()
                 .align("center")
-                .gap(Spacing::Xs)
+                .gap(Spacing::S1)
                 .child(field)
                 .child(
                     IconButton::new(Icon::new(Glyph::CaretUp))
@@ -287,7 +287,7 @@ pub(super) fn search_bar(shared: Rc<Shared>) -> Flex {
     // rather than pushing it past the left edge.
     Flex::row()
         .justify("end")
-        .padding(Spacing::Sm)
+        .padding(Spacing::S2)
         .child(panel)
         .hidden(move || !open.get())
         .at_rect(

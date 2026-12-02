@@ -105,29 +105,13 @@ pub use item::{MenuEntry, MenuItem};
 pub use menu::Menu;
 pub use presenter::ContextMenu;
 
-/// Panel inner padding (around the list).
-const PAD: f32 = 4.0;
-/// Vertical / horizontal padding inside each row.
-const ROW_PAD_Y: f32 = 6.0;
-const ROW_PAD_X: f32 = 12.0;
-/// Gap between an icon and the label in a **sugar** row.
-const ICON_GAP: f32 = 10.0;
-/// Minimum gap between a row's content and its right-aligned shortcut.
-const SHORTCUT_GAP: f64 = 28.0;
-/// Content-width clamp for the panel.
-const MIN_W: f32 = 160.0;
-const MAX_W: f32 = 380.0;
-/// Inset of the anchor from the cursor so the menu doesn't sit directly under it.
-const ANCHOR_INSET: f64 = 2.0;
-/// Inset of the quick-pick keycap from the row's right edge. The chip is a [`Keycap`](crate::widgets::Keycap)
-/// at the caption size, so the menu never re-derives the chip metrics.
-const KEYCAP_INSET: f64 = 8.0;
-/// A sugar row's icon, as a share of the menu font — a touch larger than the words beside it.
-const ICON_SCALE: f32 = 1.05;
 /// **The menu's halo, as multipliers of the theme's glow** — at the default theme the 12 px, 0.3
 /// halo it has always had (the theme's glow is 10 px at 0.55). Per-widget glow, intended: see
-/// docs/widgets.md → "Each widget's own glow and border".
-const MENU_GLOW: crate::widgets::PanelGlow = crate::widgets::PanelGlow::new(1.2, 0.3 / 0.55);
+/// The menu's halo, as shares of the theme's glow — `widgets.context_menu.glow` and `glow_strength`.
+fn menu_glow() -> crate::widgets::PanelGlow {
+    let m = &crate::layout::metrics().context_menu;
+    crate::widgets::PanelGlow::new(m.glow, m.glow_strength)
+}
 /// The name the column of rows carries inside the menu's layer.
 const ROWS: &str = "menu.rows";
 

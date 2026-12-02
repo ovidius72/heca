@@ -6,18 +6,18 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
 
     let report = |a: Action| println!("[showcase] {} -> {:?}", a.name, a.data);
     Flex::row()
-        .gap(16.0)
+        .gap(Spacing::S4)
         .align("center")
         .child(
             Label::new("MODE")
                 .color(theme.colors.muted)
-                .font_scale(0.85),
+                .font_size(heca_grid_ui::style::TextSize::Xs),
         )
         .child(Select::new(["NORMAL", "PREFIX", "PASSTHROUGH"]).on_change(report))
         .child(
             Label::new("WORKSPACE")
                 .color(theme.colors.muted)
-                .font_scale(0.85),
+                .font_size(heca_grid_ui::style::TextSize::Xs),
         )
         .child(Select::new(workspaces).selected(3).on_change(report))
         // Composed options: an option is a value plus any content — here an icon and a
@@ -25,7 +25,7 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
         .child(
             Label::new("LEVEL")
                 .color(theme.colors.muted)
-                .font_scale(0.85),
+                .font_size(heca_grid_ui::style::TextSize::Xs),
         )
         .child(
             Select::empty()

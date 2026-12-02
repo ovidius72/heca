@@ -6,17 +6,11 @@
 //! must not drift apart.
 
 use crate::component::PaintCx;
+use crate::layout::metrics;
 use crate::scene::{Border, Glow, Shadow};
+use crate::style::SpaceExt as _;
 use crate::theme::FrameStyle;
 use heca_core::layout::Rectangle;
-
-/// Multiplier on the theme `shadow.blur` token — an overlay panel is large and
-/// wants a wider, softer halo than the small-surface base token. Raised from 4.0:
-/// the panel read as barely lifted off the page.
-const SHADOW_BLUR_MULT: f32 = 6.0;
-/// Downward shadow offset lifting the panel off the scrim/page. Raised from 12.0
-/// alongside the blur so the panel sits more clearly *above* what's behind it.
-const SHADOW_DROP: f32 = 16.0;
 
 /// Optional per-widget accents layered onto the shared overlay panel chrome by
 /// [`paint_panel_chrome`] — a specialization's own identity (e.g. a
@@ -63,15 +57,10 @@ pub enum PanelElevation {
     Panel,
     /// A transient surface hovering just above its target — the
     /// [`Tooltip`](crate::widgets::Tooltip) bubble. Same shadow shape at
-    /// `HOVER_SHADOW_SCALE` of the depth: enough to lift it off the page, not
+    /// `widgets.overlay.hover_shadow_scale` of the depth: enough to lift it off the page, not
     /// enough to read as a panel.
     Hover,
 }
-
-/// Fraction of the [`Panel`](PanelElevation::Panel) shadow that a
-/// [`Hover`](PanelElevation::Hover) surface casts. Blur and offset scale together,
-/// so the shadow keeps its shape and only loses depth.
-const HOVER_SHADOW_SCALE: f32 = 0.25;
 
 #[heca_grid_ui_macros::props]
 impl PanelElevation {
@@ -82,7 +71,7 @@ impl PanelElevation {
     fn shadow_scale(self) -> f32 {
         match self {
             Self::Panel => 1.0,
-            Self::Hover => HOVER_SHADOW_SCALE,
+            Self::Hover => metrics().overlay.hover_shadow_scale,
         }
     }
 }
@@ -200,10 +189,10 @@ pub fn paint_panel_chrome(cx: &mut PaintCx, rect: Rectangle, chrome: PanelChrome
             t.colors.surface,
             t.shadow_color(),
             t.colors.shadow.blur,
-            t.colors.border_radius,
+            t.border_radius(),
             t.colors.overlay_frame,
             t.colors.border,
-            t.colors.border_width,
+            t.border_width(),
         )
     };
     // One shadow shape for every overlay surface, scaled by how high it sits — so a
@@ -214,9 +203,10 @@ pub fn paint_panel_chrome(cx: &mut PaintCx, rect: Rectangle, chrome: PanelChrome
         radius,
         Shadow {
             color: shadow,
-            radius: shadow_blur * SHADOW_BLUR_MULT * depth,
+            radius: shadow_blur * metrics().overlay.shadow_blur_mult * depth,
             dx: 0.0,
-            dy: SHADOW_DROP * depth,
+            // At the window's base font: the depth belongs to the surface, not to a control's size.
+            dy: metrics().overlay.shadow_drop.resolve(cx.theme().font_size) * depth,
         },
     );
     // `overlay_frame` owns the panel's whole EDGE — so `None` really means no

@@ -228,20 +228,28 @@ fn button_sugar_desugars_into_children() {
 /// The button no longer computes its own width from a character count — it **hugs its content**
 /// and taffy measures it. The resulting box must still match the old hand-computed geometry
 /// exactly: label (`chars × font × advance`) + one character of breathing room per side + the
-/// size-scaled base padding.
+/// base padding of its size variant.
 #[test]
 fn button_hugs_its_content_at_the_historical_size() {
     use heca_grid_ui::font::{MONO_ADVANCE_RATIO, MONO_LINE_RATIO};
-    const BASE_PAD: f32 = 10.0; // Button::BASE_PAD (private)
 
-    let mut b = Button::new("DELETE").size(WidgetSize::Large); // Large ⇒ pad_scale == 1.0
+    let mut b = Button::new("DELETE").size(WidgetSize::Large);
     LayoutEngine::new().compute(&mut b, Size::new(400.0, 200.0));
     let fs = b.base().font;
     let bounds = b.base().bounds;
+    // The theme's base padding for a large button.
+    let theme = heca_grid_ui::Theme::default();
+    let base_pad = theme
+        .colors
+        .widgets
+        .button
+        .base_padding
+        .large
+        .resolve_in(fs, &theme.colors);
 
     let chars = "DELETE".chars().count() as f32;
-    let expected_w = (chars + 2.0) * fs * MONO_ADVANCE_RATIO + BASE_PAD * 2.0;
-    let expected_h = fs * MONO_LINE_RATIO + BASE_PAD * 2.0;
+    let expected_w = (chars + 2.0) * fs * MONO_ADVANCE_RATIO + base_pad * 2.0;
+    let expected_h = fs * MONO_LINE_RATIO + base_pad * 2.0;
     assert!(
         (bounds.size.w - expected_w as f64).abs() < 0.5,
         "width hugs content at the historical size: got {}, want {expected_w}",

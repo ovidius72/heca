@@ -201,7 +201,7 @@ fn active_item(root: &dyn Component, focused: Vec<usize>) -> Vec<usize> {
     let mut chain = vec![root];
     let mut node = root;
     for i in &focused {
-        let Some(child) = node.base().children.get(*i) else {
+        let Some(child) = node.base().child_on_path(*i) else {
             break;
         };
         node = child.as_ref();
@@ -244,7 +244,7 @@ fn menu_owner<'a>(root: &'a dyn Component, path: &[usize]) -> Option<&'a dyn Com
         } else if base.context_menu.is_some() {
             best = Some(node);
         }
-        let Some(child) = path.get(depth).and_then(|i| base.children.get(*i)) else {
+        let Some(child) = path.get(depth).and_then(|i| base.child_on_path(*i)) else {
             break;
         };
         node = child.as_ref();
@@ -257,7 +257,7 @@ pub(crate) fn container_path(root: &dyn Component, path: &[usize]) -> Option<usi
     let mut node = root;
     let mut owner = root.base().container_menu.then_some(0);
     for (depth, index) in path.iter().enumerate() {
-        node = node.base().children.get(*index)?.as_ref();
+        node = node.base().child_on_path(*index)?.as_ref();
         if node.base().container_menu {
             owner = Some(depth + 1);
         }
@@ -335,12 +335,5 @@ fn focused_path(root: &dyn Component) -> Option<Vec<usize>> {
 
 /// The laid-out bounds of the node `path` leads to.
 fn node_bounds(root: &dyn Component, path: &[usize]) -> Rectangle {
-    let mut node = root;
-    for i in path {
-        match node.base().children.get(*i) {
-            Some(child) => node = child.as_ref(),
-            None => break,
-        }
-    }
-    node.base().bounds
+    crate::nearest_on_path(root, path).base().bounds
 }

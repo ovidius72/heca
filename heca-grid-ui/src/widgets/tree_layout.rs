@@ -29,6 +29,9 @@ use crate::{Base, Component, Flex, Grid, LayoutExt, PaintCx, Parent, Point};
 /// ```
 pub struct TreeLayout {
     base: Base,
+    /// The space between the parent and its branches: the tree's own gap, or none while it has no
+    /// branches. The grid holding them follows it.
+    level_gap: std::rc::Rc<std::cell::Cell<crate::style::Space>>,
 }
 
 /// The tree's own parts, found by name: the grid, the parent above, and the row of branches.
@@ -40,7 +43,12 @@ const BRANCHES_AREA: &str = "branches";
 impl TreeLayout {
     /// Place `parent` above an initially empty row of branches. Content supplies its own controls.
     pub fn new(parent: impl IntoComponent) -> Self {
+        let level_gap = std::rc::Rc::new(std::cell::Cell::new(crate::style::Space::Step(
+            crate::style::Spacing::S0,
+        )));
+        let spaced = level_gap.clone();
         let grid = Grid::new()
+            .gap(move || spaced.get())
             .template_row("auto auto")
             .template_column("1fr")
             .child(
@@ -49,12 +57,12 @@ impl TreeLayout {
                     .child(parent.into_component())
                     .area(PARENT_AREA),
             )
-            .child(Flex::row().gap("md").align("start").area(BRANCHES_AREA))
+            .child(Flex::row().gap("3").align("start").area(BRANCHES_AREA))
             .area(GRID_AREA);
         let mut base = Base::container();
         base.style.layout.gap = "lg".into();
         base.children.push(crate::WidgetModel::new(grid));
-        Self { base }
+        Self { base, level_gap }
     }
 
     /// Append an equally weighted branch. No application-specific node or identifier is required.
@@ -96,12 +104,15 @@ impl Component for TreeLayout {
         &mut self.base
     }
     fn remeasure(&mut self) {
-        let gap = self.base.style.layout.gap;
-        let Some(grid) = self.grid_mut() else { return };
-        let no_branches = grid
-            .child_area(BRANCHES_AREA)
+        let no_branches = self
+            .grid()
+            .and_then(|grid| grid.child_area(BRANCHES_AREA))
             .is_none_or(|branches| branches.base().children.is_empty());
-        grid.style.layout.gap = if no_branches { "none".into() } else { gap };
+        self.level_gap.set(if no_branches {
+            "none".into()
+        } else {
+            self.base.style.layout.gap
+        });
     }
     fn paint(&self, cx: &mut PaintCx) {
         for child in &self.base.children {
@@ -133,7 +144,7 @@ impl Component for TreeLayout {
                     start: pair[0],
                     end: pair[1],
                     color: cx.content_color().unwrap_or_else(|| cx.accent()),
-                    width: cx.theme().colors.border_width,
+                    width: cx.theme().border_width(),
                     arrows: ArrowHeads::None,
                     arrow_size: self.base.font,
                 });

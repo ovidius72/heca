@@ -20,6 +20,9 @@ impl MessageFeed {
     }
 }
 
+/// The list's scrolling part, found by name: it holds the entries.
+const SCROLL_AREA: &str = "scroll";
+
 /// A scrollable list of entries, initially following its bottom. Scrolling up pauses following.
 /// Give the list a bounded height; each entry keeps its natural height.
 ///
@@ -45,13 +48,13 @@ impl MessageFeed {
 ///     .prop("visible_lines", PropValue::Int(6))
 ///     .child(ViewNode::new(WidgetId::Label).text("First entry"));
 /// ```
-/// The list's scrolling part, found by name: it holds the entries.
-const SCROLL_AREA: &str = "scroll";
-
 pub struct MessageList {
     base: Base,
     feed: MessageFeed,
     visible_lines: Option<usize>,
+    /// The list's own gap (`.gap(..)` on the list), which the messages are spaced by: the scrolling
+    /// part they sit in follows it.
+    gap: Rc<std::cell::Cell<crate::style::Space>>,
 }
 
 #[heca_grid_ui_macros::props]
@@ -60,17 +63,21 @@ impl MessageList {
     pub fn new() -> Self {
         let mut base = Base::container();
         base.style.layout.gap = "sm".into();
+        let gap = Rc::new(std::cell::Cell::new(base.style.layout.gap));
+        let spaced = gap.clone();
         base.children.push(crate::WidgetModel::new(
             ScrollRegion::new()
                 .follow_bottom(true)
-                .width("100%")
-                .height("100%")
+                .width(crate::Length::FULL)
+                .height(crate::Length::FULL)
+                .gap(move || spaced.get())
                 .area(SCROLL_AREA),
         ));
         Self {
             base,
             feed: MessageFeed(Rc::default()),
             visible_lines: None,
+            gap,
         }
     }
     /// Append a wrapped text entry (also the `message` property for a described list).
@@ -122,19 +129,13 @@ impl Component for MessageList {
         layout.to_taffy(self.base.font)
     }
     fn remeasure(&mut self) {
-        let gap = self.base.style.layout.gap;
-        if let Some(scroll) = self.base.child_in_area(SCROLL_AREA) {
-            scroll.base_mut().style.layout.gap = gap;
-        }
+        self.gap.set(self.base.style.layout.gap);
         self.append_pending();
     }
-    fn tick(&mut self, dt: f32) -> bool {
+    // syntax-ok: kept until this widget follows its values through the library
+    fn advance(&mut self, _dt: f32) -> bool {
         self.append_pending();
-        let mut moving = self.base.tick_presence(dt);
-        for child in &mut self.base.children {
-            moving |= child.tick(dt);
-        }
-        moving
+        false
     }
     fn paint(&self, cx: &mut PaintCx) {
         cx.paint_base(&self.base);

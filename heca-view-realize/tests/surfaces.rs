@@ -1,4 +1,5 @@
 //! Stateful descriptions drive the existing native controls and props seam.
+use heca_grid_ui::FrameWalk as _;
 use heca_grid_ui::{
     Component, Dialog, Event, Handled, Label, LayoutEngine, LayoutExt, PaintCx, Scene, Size, Theme,
     WidgetIntent,

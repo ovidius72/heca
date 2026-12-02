@@ -18,7 +18,7 @@
 //!   for the items in view and a few beyond each edge; scrolling builds the ones coming into view and
 //!   drops the ones leaving it. An item equal to one already built keeps its widget.
 //! - **The list draws the selection and the hover** round what `render_item` returned (a
-//!   [`Row`](crate::widgets::Row)), so every item reads the same when selected and `render_item`
+//!   [`Row`]), so every item reads the same when selected and `render_item`
 //!   draws only the item.
 //! - **`selected`** is the selected position, held in a signal: yours, or the list's own. The arrows
 //!   and `Ctrl+j`/`Ctrl+k` (`menu_down` / `menu_up` in `[keys.widgets]`) move it and bring it into
@@ -58,7 +58,7 @@ pub struct List<T: Clone + PartialEq + 'static> {
     item_menu: Option<ItemMenu<T>>,
     selected: Signal<Option<usize>>,
     on_choose: Option<Rc<dyn Fn(usize)>>,
-    border_width: Option<f32>,
+    border_width: Option<crate::style::BorderToken>,
     /// Whether the inside has been built — on the first layout, once every builder has run.
     built: bool,
     /// The items built, `start..end`.
@@ -79,8 +79,6 @@ pub struct List<T: Clone + PartialEq + 'static> {
     by_keyboard: Signal<bool>,
     /// Set by a row the pointer moved onto, as it selects itself.
     pointed: Rc<Cell<bool>>,
-    /// The selection the list last acted on.
-    seen: Option<usize>,
     /// The identity of the row built for each item index — what [`selected_item`](List::selected_item)
     /// reads. A row built again for an index replaces the entry.
     row_ids: Rc<std::cell::RefCell<std::collections::HashMap<usize, u64>>>,
@@ -113,7 +111,6 @@ impl<T: Clone + PartialEq + 'static> List<T> {
             visible: None,
             by_keyboard: signal(false),
             pointed: Rc::new(Cell::new(false)),
-            seen: None,
             row_ids: Rc::default(),
         }
     }
@@ -173,8 +170,8 @@ impl<T: Clone + PartialEq + 'static> List<T> {
 
     /// **The width of the selected row's outline** — the same builder
     /// [`Row::border_width`](crate::widgets::Row::border_width) is. Unset, the theme's ring.
-    pub fn border_width(mut self, width: f32) -> Self {
-        self.border_width = Some(width);
+    pub fn border_width(mut self, width: impl Into<crate::style::BorderToken>) -> Self {
+        self.border_width = Some(width.into());
         self
     }
 
@@ -182,13 +179,15 @@ impl<T: Clone + PartialEq + 'static> List<T> {
     /// measured, so a list of rows of any height shows exactly that many. A count, or a value that
     /// changes (a `Signal<usize>`, a function reading signals). Unset, it is as tall as its
     /// container lets it be.
+    ///
+    /// HTML `<select size>`: how many rows show.
     pub fn visible_items(mut self, count: impl crate::builders::IntoCountValue) -> Self {
         let count = count.into_count_value();
         if count.changes() {
+            // The height is that many items: a new count is a new layout.
             let watched = count.clone();
-            crate::reactive::create_effect(move |_| {
+            self.base.relayout_on(move || {
                 watched.now();
-                crate::component::request_frame();
             });
         }
         self.visible = Some(count);
@@ -231,8 +230,8 @@ impl<T: Clone + PartialEq + 'static> List<T> {
                 let pointed = pointed.clone();
                 let choose = choose.clone();
                 let mut row = Row::new()
-                    .padding_x(Spacing::Md)
-                    .padding_y(Spacing::Sm)
+                    .padding_x(Spacing::S3)
+                    .padding_y(Spacing::S2)
                     .nav_selected(move || selected.get() == Some(index))
                     .reveal_when(by_keyboard)
                     .on(EventKind::PointerEnter, move |_| {

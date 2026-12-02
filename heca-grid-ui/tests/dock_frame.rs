@@ -34,7 +34,7 @@ fn workspace_state_backgrounds_are_off_by_default() {
     for active in [true, false] {
         let mut dock = DockFrame::new("Workspace")
             .frameless(true)
-            .active(active)
+            .current(active)
             .previous(!active)
             .child(Label::new("Session"));
         LayoutEngine::new()
@@ -57,7 +57,7 @@ fn workspace_wash_opacity_affects_only_the_background() {
     theme.colors.workspace_active_background = Some(Color::new(11, 22, 33, 128));
     let mut dock = DockFrame::new("Workspace")
         .frameless(true)
-        .active(true)
+        .current(true)
         .child(Label::new("Session"));
     LayoutEngine::new()
         .theme(&theme)
@@ -325,7 +325,7 @@ fn collapsed_dock_body_is_not_painted() {
     );
 
     let mut collapsed = DockFrame::new("FILES")
-        .expanded(false)
+        .open(false)
         .child(Item::new("SECRET.rs"));
     assert!(
         collect_labels(&mut collapsed)
@@ -657,7 +657,7 @@ fn a_header_survives_a_later_variant_and_is_wrapped_once() {
 fn a_frame_that_does_not_collapse_ignores_the_click_and_shows_no_chevron() {
     use heca_grid_ui::DockFrame;
     let mut dock = DockFrame::new("FILES")
-        .expanded(false)
+        .open(false)
         .collapsible(false)
         .child(fixed_box(100.0, 40.0));
     LayoutEngine::new().compute(&mut dock, Size::new(300.0, 400.0));
@@ -817,4 +817,43 @@ fn the_grip_shows_the_glyph_it_is_given() {
         kept.iter().any(|t| t == "⠿"),
         "None keeps the glyph it has: {kept:?}"
     );
+}
+
+/// **What sits beside the title takes the title's size** — a count in `header_actions` under a
+/// caption title is a caption badge, with no size of its own at the call site.
+#[test]
+fn a_header_action_takes_the_title_size() {
+    use heca_grid_ui::style::WidgetSize;
+    use heca_grid_ui::widgets::Flex;
+    use heca_grid_ui::{Badge, Component, DockFrame};
+    let theme = Theme::default();
+    // The badge's text size and the height of its pill: the smallest rect around its "3".
+    let badge = |root: &mut dyn Component| {
+        LayoutEngine::new()
+            .theme(&theme)
+            .compute(root, Size::new(320.0, 240.0));
+        let scene = common::paint(root, &theme);
+        let text = common::texts(&scene)
+            .into_iter()
+            .find(|t| t.text == "3")
+            .expect("the count is drawn");
+        let pill = common::rects(&scene)
+            .into_iter()
+            .filter(|r| r.fill.a > 0 && r.rect.contains_rect(text.rect))
+            .map(|r| r.rect.size.h)
+            .fold(f64::INFINITY, f64::min);
+        (text.size, pill)
+    };
+    let in_header = badge(
+        &mut DockFrame::new("Workspace")
+            .title_size(WidgetSize::Caption)
+            .header_actions(Badge::new("3")),
+    );
+    let caption = badge(&mut Flex::row().child(Badge::new("3").size(WidgetSize::Caption)));
+    let normal = badge(&mut Flex::row().child(Badge::new("3")));
+    assert!(
+        caption.1 < normal.1,
+        "a caption badge is smaller: {caption:?} vs {normal:?}"
+    );
+    assert_eq!(in_header, caption, "the header's badge is a caption badge");
 }

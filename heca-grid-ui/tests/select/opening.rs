@@ -185,3 +185,30 @@ fn select_sugar_builds_choice_children_and_composed_options_carry_their_content(
         "…and still shows its icon, not just the word: {in_trigger:?}",
     );
 }
+
+/// **Opening a list does not move the page under it.** The row chosen inside the open list asks to
+/// be kept in view; the list draws over the page, so its own scrolling answers — the page stays
+/// where the reader left it, as a native `<select>` does.
+#[test]
+fn opening_a_select_low_on_the_page_does_not_scroll_the_page() {
+    let options: Vec<String> = (1..=20).map(|n| format!("WORKSPACE {n:02}")).collect();
+    let mut page = ScrollRegion::new()
+        .width(Length::FULL)
+        .height(Length::FULL)
+        .child(Flex::column().height(800.0).shrink(0.0))
+        .child(Select::new(options).selected(3).area("choice"))
+        .child(Flex::column().height(3000.0).shrink(0.0));
+    let viewport = Size::new(600.0, 900.0);
+    LayoutEngine::new().compute(&mut page, viewport);
+    let before = page.scroll_offset().get_untracked();
+    fn select(page: &ScrollRegion) -> &dyn Component {
+        heca_grid_ui::area(page, "choice").expect("the select")
+    }
+    let trigger = select(&page).base().bounds;
+    let mut focus = FocusManager::new();
+    let at = Point::new(trigger.loc.x + 5.0, trigger.loc.y + 5.0);
+    focus.dispatch(&mut page, &Event::pointer_pressed(at, PointerButton::Left));
+    LayoutEngine::new().compute(&mut page, viewport);
+    assert!(select(&page).overlay_active(), "the press opened the list");
+    assert_eq!(page.scroll_offset().get_untracked(), before);
+}

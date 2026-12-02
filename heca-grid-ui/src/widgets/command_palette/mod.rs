@@ -1,7 +1,7 @@
 //! [`CommandPalette`] — a fuzzy command launcher with named search modes.
 //!
 //! [`Command`] supplies each row's data and callback. [`SearchModel`] owns matching,
-//! ranking and per-scope history; the query is an [`Input`], and row text uses [`Label`]
+//! ranking and per-scope history; the query is an [`Input`](crate::widgets::Input), and row text uses [`Label`](crate::widgets::Label)
 //! children. Navigation comes from configurable [`WidgetIntent`] events.
 //!
 //! Declare a mode and its rows once; named prefills and typed sigils share that declaration:
@@ -28,10 +28,9 @@
 //! ```
 //!
 //! There is no serialized `CommandPalette` widget kind. A described button emits that
-//! action as an `Intent`; the native host supplies live rows and callbacks. The complete
-//! native and declarative examples and API tables are in `docs/widgets.md`.
+//! action as an `Intent`; the native host supplies live rows and callbacks.
 //!
-//! **It is composed, not drawn**: an [`Overlay`] holds the query field over a scrolling list of
+//! **It is composed, not drawn**: an [`Overlay`](crate::widgets::Overlay) holds the query field over a scrolling list of
 //! rows that follow the ranked results — see `view`. Nothing in the palette positions, measures or
 //! hit-tests; mode declarations and named prefill live in `modes`.
 
@@ -68,7 +67,7 @@ pub struct CommandPalette {
     /// Builder input kept until a named mode can be resolved. The query field
     /// remains the sole mode selector; editing or replacing it clears this input.
     named_prefill: Option<(String, String)>,
-    /// The value of the query [`Input`].
+    /// The value of the query [`Input`](crate::widgets::Input).
     query: Signal<String>,
     /// A typed edit asks the palette to reset ranking/history before its next read or action.
     query_changed: Signal<bool>,
@@ -83,8 +82,6 @@ pub struct CommandPalette {
     /// `[settings] command_palette_size`; the panel's body and list read it for their own size.
     panel_size: Signal<WidgetSize>,
     open: Signal<bool>,
-    /// Whether it was open at the last tick, so closing — by any path — resets it once.
-    was_open: bool,
     on_dismiss: Option<Box<dyn Fn()>>,
     /// What each row shows, by command index — read by the view to build a row.
     rows: Rc<RefCell<Vec<view::RowData>>>,
@@ -97,7 +94,7 @@ pub struct CommandPalette {
     /// The selected row by position — the list's selection, which the pointer moves too.
     list_selected: Signal<Option<usize>>,
     /// What a pointer did to a row since the last tick.
-    picks: Rc<Cell<Option<view::Pick>>>,
+    picks: Signal<Option<view::Pick>>,
     /// Matching, ranking by past use, and the query history — **embedded, not implemented**. Every
     /// call below delegates; this widget owns no matcher and walks no history.
     search: SearchModel,
@@ -139,14 +136,14 @@ impl CommandPalette {
         let shown = signal(Vec::new());
         let selected_command = signal(None);
         let list_selected = signal(None);
-        let picks = Rc::new(Cell::new(None));
+        let picks = signal(None);
         let panel_size = signal(WidgetSize::Normal);
         let view = view::ViewState {
             rows: rows.clone(),
             results: shown,
             selected: selected_command,
             list_selected,
-            picks: picks.clone(),
+            picks,
             size: panel_size,
             open,
             query,
@@ -156,6 +153,7 @@ impl CommandPalette {
         };
         let view = Rc::new(RefCell::new(view));
         Self::attach_panel(&mut base, &view);
+        Self::act_on_changes(&mut base, open, query_changed, list_selected, picks);
         Self {
             base,
             commands: Vec::new(),
@@ -169,7 +167,6 @@ impl CommandPalette {
             menu_tip,
             panel_size,
             open,
-            was_open: false,
             on_dismiss: None,
             rows,
             shown,
@@ -245,18 +242,24 @@ impl CommandPalette {
 
     /// **The tooltip of a row's ⋯ button** when it opens the row's menu (a row with one entry names
     /// that entry instead) — a fixed text, or one that changes. Default: `"Open context menu"`.
+    ///
+    /// HTML `title` on the ⋯ button.
     #[heca_grid_ui_macros::prop]
-    pub fn menu_tip(self, text: impl crate::builders::IntoTextValue) -> Self {
-        text.into_text_value().show_in(self.menu_tip);
+    pub fn menu_tip(mut self, text: impl crate::builders::IntoTextValue) -> Self {
+        text.into_text_value()
+            .layout_in(self.menu_tip, &mut self.base);
         self
     }
 
     /// **The empty-query placeholder** — a fixed text, or one that changes (a `Signal<String>`, a
     /// function reading signals), which the query field follows with nothing rebuilt: a palette
     /// whose hint names the list it is in changes the hint, not the field.
+    ///
+    /// HTML `placeholder`.
     #[heca_grid_ui_macros::prop]
-    pub fn placeholder(self, text: impl crate::builders::IntoTextValue) -> Self {
-        text.into_text_value().show_in(self.placeholder);
+    pub fn placeholder(mut self, text: impl crate::builders::IntoTextValue) -> Self {
+        text.into_text_value()
+            .layout_in(self.placeholder, &mut self.base);
         self
     }
 
@@ -369,15 +372,68 @@ impl CommandPalette {
         self.base.children.iter().any(|panel| panel.is_shown())
     }
 
-    /// The current query text (read from the [`Input`]).
+    /// The current query text (read from the [`Input`](crate::widgets::Input)).
     fn query_text(&self) -> String {
         self.query.get_untracked()
     }
 }
 
 impl CommandPalette {
+    /// **What the palette does as its values change** — each once, after the change, never checked
+    /// every frame: typing filters, the pointer moving the list's selection moves the palette's, a
+    /// row chosen (a click, or Enter in the list) runs it, and closing resets it.
+    fn act_on_changes(
+        base: &mut Base,
+        open: Signal<bool>,
+        query_changed: Signal<bool>,
+        list_selected: Signal<Option<usize>>,
+        picks: Signal<Option<view::Pick>>,
+    ) {
+        Self::reset_on_close(base, open);
+        base.on_change(
+            move || query_changed.get(),
+            |palette: &mut Self, _| {
+                if palette.is_open() {
+                    palette.sync_query();
+                }
+            },
+        );
+        base.on_change(
+            move || list_selected.get(),
+            |palette: &mut Self, _| {
+                if palette.is_open() {
+                    palette.follow_pointed();
+                }
+            },
+        );
+        base.on_change(
+            move || picks.get(),
+            |palette: &mut Self, _| {
+                if palette.is_open() {
+                    palette.take_pick();
+                }
+            },
+        );
+    }
+
+    /// **Closing resets it, whichever way it closed** — its dismiss key, a choice, a click outside,
+    /// a host writing the signal: one change, so no path forgets the reset.
+    fn reset_on_close(base: &mut Base, open: Signal<bool>) {
+        base.on_change(
+            move || open.get(),
+            |palette: &mut Self, open| {
+                if !open {
+                    palette.reset();
+                }
+            },
+        );
+    }
+
     /// Follow `open`: the panel is built on it, so it is up exactly while it is true.
     fn follow_open(mut self, open: Signal<bool>) -> Self {
+        if open != self.open {
+            Self::reset_on_close(&mut self.base, open);
+        }
         self.open = open;
         self.base.open = open;
         self.view.borrow_mut().open = open;

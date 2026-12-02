@@ -10,9 +10,6 @@ use crate::scene::Border;
 use crate::style::Direction;
 use crate::widgets::Label;
 
-/// Title text multiplier relative to the inherited base font (small header).
-const TITLE_SCALE: f32 = 0.85;
-
 /// A titled, padded surface card.
 pub struct Card {
     base: Base,
@@ -23,10 +20,10 @@ impl Card {
     pub fn new(title: impl Into<String>) -> Self {
         let mut base = Base::new();
         base.style.layout.direction = Direction::Column;
-        base.style.layout.padding = (18.0).into();
-        base.style.layout.gap = (10.0).into();
+        base.style.layout.padding = crate::style::Space::theme("widgets.card.padding");
+        base.style.layout.gap = crate::style::Space::theme("widgets.card.gap");
         base.children.push(crate::WidgetModel::new(
-            Label::new(title).font_scale(TITLE_SCALE),
+            Label::new(title).font_size(crate::style::TextToken::theme("widgets.card.title_size")),
         ));
         Self { base }
     }
@@ -48,7 +45,7 @@ impl Component for Card {
         }
         let (radius, bw) = {
             let t = cx.theme();
-            (t.colors.border_radius, t.colors.border_width)
+            (t.border_radius(), t.border_width())
         };
         let s = &self.base.style;
         // Keep the styled border color, but take its width from the theme.

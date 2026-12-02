@@ -2,7 +2,7 @@ use super::*;
 
 pub(super) fn build(_cx: &DemoCx<'_>) -> Flex {
     Flex::row()
-        .gap(8.0)
+        .gap(Spacing::S2)
         .align("center")
         .child(Tooltip::new(
             Button::secondary("TOP").on_click(|_| {}),

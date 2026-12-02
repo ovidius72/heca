@@ -103,13 +103,10 @@ impl Component for Overlay {
     /// or the only way the keyboard is placed.
     ///
     /// (It named `Component::set_open` before, which does not exist and never has.)
-    fn tick(&mut self, dt: f32) -> bool {
+    // syntax-ok: kept until this widget follows its values through the library
+    fn advance(&mut self, _dt: f32) -> bool {
         self.settle();
-        let mut animating = self.base.tick_presence(dt);
-        for child in self.base.children.iter_mut() {
-            animating |= child.tick(dt);
-        }
-        animating
+        false
     }
 
     /// The overlay's **input** surface: nothing at all while closed (the panel is still in the

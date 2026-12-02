@@ -1,12 +1,12 @@
 //! The **contribution model** — the semantic units a provider hands the
-//! [`ChromeHost`](super::host::ChromeHost), per contract §3.1.1/§3.2. A
+//! [`ChromeHost`](super::host::ChromeHost). A
 //! contribution is never raw pixels; it is one of five typed units. For the
 //! sidebars the important one is the **mounted container**; the bars take
 //! toolbar groups and status segments; overlay requests are region-agnostic and
 //! forwarded to the (future) overlay host.
 //!
 //! All geometry here uses the canonical `heca-core::layout` types
-//! (`Rectangle`/`Point`/`Size`) per §5.7 — never the (already-removed) legacy
+//! (`Rectangle`/`Point`/`Size`) — never the (already-removed) legacy
 //! `Rect`.
 
 // The contribution types are the vocabulary providers and the planned plugin bridge speak, so some
@@ -22,7 +22,7 @@ use crate::providers::{ChromeCtx, Provider};
 pub type ContainerId = String;
 
 /// A built container body — a host-understood `heca-grid-ui` widget subtree. The
-/// host owns render/focus/clip/overlays (§2.6); the provider only *builds* this
+/// host owns render/focus/clip/overlays; the provider only *builds* this
 /// model on (re)mount.
 pub type WidgetModel = heca_grid_ui::WidgetModel;
 
@@ -147,8 +147,8 @@ impl std::fmt::Debug for RegionSet {
     }
 }
 
-/// One semantic unit a provider contributes to a region (§3.2). The per-region
-/// allow-list (§3.1.1) is enforced by the host, not the type system: sidebars
+/// One semantic unit a provider contributes to a region. The per-region
+/// allow-list is enforced by the host, not the type system: sidebars
 /// take `Container`/`Panel`; bars take `ToolbarGroup`/`StatusSegment`;
 /// `OverlayRequest` is region-agnostic.
 pub enum Contribution {
@@ -160,7 +160,7 @@ pub enum Contribution {
     StatusSegment(StatusSegment),
     /// A fixed, non-movable panel (sidebars). Placeholder until a consumer exists.
     Panel(PanelContribution),
-    /// A request to open an overlay — forwarded to the overlay host (§2.7.1).
+    /// A request to open an overlay — forwarded to the overlay host.
     OverlayRequest(OverlaySpec),
 }
 
@@ -275,7 +275,7 @@ pub struct PanelContribution {
 }
 
 /// Placeholder overlay request. The real `ModalSpec`/`DropdownSpec` + async
-/// result contract (contract §2.7.1) are not built; this stub shows the geometry rule (§5.7) — anchors are
+/// result contract are not built; this stub shows the geometry rule — anchors are
 /// `heca-core` `Rectangle`.
 #[derive(Clone, Debug)]
 pub enum OverlaySpec {

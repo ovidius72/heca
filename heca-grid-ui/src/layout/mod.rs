@@ -17,6 +17,7 @@
 //! [`Style`]: crate::style::Style
 
 use crate::component::Component;
+use crate::style::SpaceExt as _;
 use crate::style::WidgetSize;
 use heca_core::layout::{Point, Rectangle, Size};
 use measure::measure_content;
@@ -32,6 +33,18 @@ thread_local! {
     /// small tree of its own) leaves it as it was.
     static THEME: std::cell::RefCell<std::rc::Rc<heca_theme::Theme>> =
         std::cell::RefCell::new(std::rc::Rc::new(heca_theme::Theme::default()));
+    /// The base UI font of that layout — what a theme text step resolves at, so a widget drawn at a
+    /// smaller font takes the same text size as every other.
+    static BASE_FONT: std::cell::Cell<f32> = const { std::cell::Cell::new(DEFAULT_BASE_FONT) };
+}
+
+/// **The base UI font of the window laid out last** (`[font.size] ui`, with the app zoom) — what a
+/// theme text step is a share of.
+pub(crate) fn base_font() -> f32 {
+    BASE_FONT.with(std::cell::Cell::get)
+}
+pub(crate) fn set_base_font(font: f32) {
+    BASE_FONT.with(|f| f.set(font));
 }
 
 /// **The theme's number of this name**, from the theme the window is laid out with —
@@ -41,17 +54,28 @@ pub fn theme_number(name: &str) -> Option<f32> {
     THEME.with(|theme| theme.borrow().number_named(name))
 }
 
+/// **The measures every widget is drawn with**, from the theme the window is laid out with — a
+/// widget reads its own group (`(metrics().badge.glow_radius.resolve(self.base.font) * metrics().badge.glow)`) instead of writing a number.
+pub(crate) fn metrics() -> Metrics {
+    THEME.with(|theme| Metrics(theme.borrow().clone()))
+}
+
+/// The theme's [`WidgetMetrics`](heca_theme::WidgetMetrics), held for as long as a widget reads it.
+pub(crate) struct Metrics(std::rc::Rc<heca_theme::Theme>);
+
+impl std::ops::Deref for Metrics {
+    type Target = heca_theme::WidgetMetrics;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0.widgets
+    }
+}
+
 /// **The theme's count of this name** — [`Theme::count_named`](heca_theme::Theme::count_named),
 /// from the theme the window is laid out with. What [`Count::theme`](crate::style::Count::theme)
 /// resolves through.
 pub fn theme_count(name: &str) -> Option<usize> {
     THEME.with(|theme| theme.borrow().count_named(name))
-}
-
-/// **The theme's rhythm** — how much air each step of space is, from the theme the window is laid
-/// out with. What [`Spacing`](crate::style::Spacing) resolves through.
-pub(crate) fn spacing() -> heca_theme::SpacingScale {
-    THEME.with(|theme| theme.borrow().spacing)
 }
 
 /// **Tell every widget its place is final** — [`Component::on_placed`], parent before children,
@@ -88,7 +112,7 @@ pub(crate) fn set_laid_out(viewport: Size, theme: std::rc::Rc<heca_theme::Theme>
 
 /// Default base font (logical px) when the host doesn't set one — matches the
 /// default theme's `font_size`.
-pub(crate) const DEFAULT_BASE_FONT: f32 = 15.0;
+pub(crate) const DEFAULT_BASE_FONT: f32 = heca_theme::DEFAULT_UI_FONT;
 
 /// Text whose **height depends on the width the engine offers it** — a wrapping label.
 ///
@@ -225,6 +249,7 @@ impl LayoutEngine {
         VIEWPORT.with(|viewport| viewport.set(available));
         if let Some(theme) = &self.theme {
             THEME.with(|laid| *laid.borrow_mut() = theme.clone());
+            set_base_font(self.base_font);
         }
         let retained = root
             .base()
@@ -343,12 +368,9 @@ impl LayoutEngine {
         let style = &root.base().style.layout;
         // A **percentage** margin resolves against the parent box, and a root has none — so on the
         // root it can only mean a fraction of the space the root was given.
-        let root_margin = |side: Option<crate::style::Length>, uniform: f32, space: f64| match side
-        {
-            Some(crate::style::Length::Px(px)) => px as f64,
-            Some(crate::style::Length::Em(em)) => (em * root.base().font) as f64,
-            Some(crate::style::Length::Percent(f)) => f as f64 * space,
-            Some(crate::style::Length::Auto) | None => uniform as f64,
+        let root_margin = |side: Option<crate::style::Length>, uniform: f32, space: f64| {
+            side.and_then(|side| side.resolve(root.base().font, space as f32))
+                .unwrap_or(uniform) as f64
         };
         let root_font = root.base().font;
         let uniform_margin = style.margin.resolve(root_font);

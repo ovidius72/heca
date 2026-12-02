@@ -1,25 +1,19 @@
 //! [`Spinner`] — an indeterminate loading indicator. A display widget animated
-//! via [`Component::tick`]. The scene has no rotation primitive, so the spinner
+//! via [`FrameWalk::tick`](crate::FrameWalk::tick). The scene has no rotation primitive, so the spinner
 //! is a **ring of dots** (placed with sin/cos) whose brightness sweeps around
 //! the circle — a rotating glow without rotating any geometry.
 
 use crate::builders::LayoutExt;
 use crate::component::{Base, Component, PaintCx};
+use crate::layout::metrics;
 use crate::reactive::SignalGet;
 use crate::scene::Glow;
 use crate::style::Length;
+use crate::style::SpaceExt as _;
 use heca_core::layout::{Point, Rectangle, Size};
 
-/// Default diameter (logical px).
-const SIZE: f32 = 28.0;
 /// Number of dots in the ring.
 const DOTS: usize = 8;
-/// Seconds for one full revolution of the brightness sweep.
-const PERIOD: f32 = 0.9;
-/// Dot radius as a fraction of the ring radius.
-const DOT_FRAC: f64 = 0.16;
-/// Minimum dot alpha (so trailing dots stay faintly visible).
-const MIN_ALPHA: f32 = 0.18;
 
 /// An indeterminate spinner.
 pub struct Spinner {
@@ -31,10 +25,12 @@ pub struct Spinner {
 impl Spinner {
     /// A new spinner at the default size.
     pub fn new() -> Self {
-        let mut base = Base::new();
-        base.style.layout.width = Length::Px(SIZE);
-        base.style.layout.height = Length::Px(SIZE);
-        Self { base, phase: 0.0 }
+        let base = Base::new();
+        let widget = Self { base, phase: 0.0 };
+        // Read from the theme at every layout, so a reloaded theme re-measures it.
+        widget
+            .width(Length::theme("widgets.spinner.size"))
+            .height(Length::theme("widgets.spinner.size"))
     }
 }
 
@@ -54,8 +50,8 @@ impl Component for Spinner {
         let b = self.base.bounds;
         let cx_pt = b.loc.x + b.size.w / 2.0;
         let cy_pt = b.loc.y + b.size.h / 2.0;
-        let ring_r = (b.size.w.min(b.size.h) / 2.0) * (1.0 - DOT_FRAC);
-        let dot_r = ring_r * DOT_FRAC * 2.0;
+        let ring_r = (b.size.w.min(b.size.h) / 2.0) * (1.0 - metrics().spinner.dot_frac);
+        let dot_r = ring_r * metrics().spinner.dot_frac * 2.0;
 
         for i in 0..DOTS {
             let frac = i as f32 / DOTS as f32;
@@ -66,7 +62,8 @@ impl Component for Spinner {
             // Brightness sweeps around: the dot nearest the phase is brightest.
             let mut t = self.phase - frac;
             t -= t.floor();
-            let brightness = MIN_ALPHA + (1.0 - MIN_ALPHA) * (1.0 - t);
+            let brightness =
+                metrics().spinner.min_alpha + (1.0 - metrics().spinner.min_alpha) * (1.0 - t);
             let alpha = (brightness.clamp(0.0, 1.0) * 255.0).round() as u8;
 
             let dot = Rectangle::new(
@@ -76,9 +73,9 @@ impl Component for Spinner {
             let glow = Some(Glow {
                 color: accent,
                 // Per-widget glow, intended: this widget's own measure, still scaled by `glow_size`.
-                // See docs/widgets.md → "Each widget's own glow and border".
-                radius: 6.0,
-                intensity: 0.12 * brightness,
+                radius: metrics().spinner.glow_radius.resolve(self.base.font)
+                    * metrics().spinner.glow,
+                intensity: metrics().spinner.glow_intensity * brightness,
             });
             cx.rect(
                 dot,
@@ -90,11 +87,12 @@ impl Component for Spinner {
         }
     }
 
-    fn tick(&mut self, dt: f32) -> bool {
+    // syntax-ok: kept until this widget follows its values through the library
+    fn advance(&mut self, dt: f32) -> bool {
         if !self.base.visible.get_untracked() {
             return false;
         }
-        self.phase = (self.phase + dt / PERIOD).rem_euclid(1.0);
+        self.phase = (self.phase + dt / metrics().spinner.period).rem_euclid(1.0);
         // Damage just the spinner's own rect each frame, so its animation doesn't
         // force a whole-scene redraw.
         self.base.mark_needs_paint();

@@ -5,6 +5,7 @@ use super::super::*;
 #[test]
 fn the_look_values_that_were_app_constants_default_to_what_they_were() {
     let cfg = AppearanceConfig::default();
+    // The bars: on the grid, tall enough for a line of text at the default UI font and its padding.
     assert_eq!(cfg.effective_top_bar_height(), 32.0);
     assert_eq!(cfg.effective_bottom_bar_height(), 32.0);
     // A big pane: a quarter of the shorter side, capped at 72. A small one: floored at 24.

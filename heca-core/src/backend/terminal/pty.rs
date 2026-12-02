@@ -806,7 +806,7 @@ mod tests {
         #[test]
         fn a_program_started_again_runs_through_the_users_shell_as_if_typed() {
             let run = crate::backend::ProcessLaunch {
-                executable: "/Users/me/.local/bin/claude".into(),
+                executable: "/opt/tools/claude".into(),
                 arguments: vec!["--resume".into(), "a b".into()],
                 cwd: Some("/work".into()),
             };
@@ -819,7 +819,7 @@ mod tests {
             assert!(args.contains(&"-ic".to_string()), "{args:?}");
             assert_eq!(
                 args.last().map(String::as_str),
-                Some("exec '/Users/me/.local/bin/claude' '--resume' 'a b'"),
+                Some("exec '/opt/tools/claude' '--resume' 'a b'"),
                 "{args:?}"
             );
             assert_eq!(

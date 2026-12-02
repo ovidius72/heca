@@ -81,14 +81,15 @@ impl WorkspaceRow<'_> {
         // a real box rather than a wrapper for its own sake: the floats are positioned against it,
         // and centring it is what puts a short workspace in the middle of the map instead of
         // against the left edge.
+        let allotment = screen_h + self.gap;
         let mut strip = Flex::row()
-            .width(Length::Percent((extent / self.widest) as f32))
+            .width(Length::percent_of(extent, self.widest))
             // **The row reserves its own air.** Its allotment includes the gap (see `ExposeGrid`),
             // and the strip takes the screen's share of that, centred — so half a gap sits above
             // and half below, and between two rows they meet as one. Expressed this way the gap is
             // a share like everything else and stays a tenth of a screen at every window size,
             // rather than a token tuned to text.
-            .height(Length::Percent((screen_h / (screen_h + self.gap)) as f32));
+            .height(Length::percent_of(screen_h, allotment));
 
         for col in &ws.columns {
             let (column, cells) = ColumnCard {
@@ -105,7 +106,7 @@ impl WorkspaceRow<'_> {
             // container and two of them would spread across the whole strip and look like six.
             // That is what flex-grow means and is not a bug to fix: a share of a fixed denominator
             // is a percentage.
-            strip = strip.child(column.width(Length::Percent((col.width / extent) as f32)));
+            strip = strip.child(column.width(Length::percent_of(col.width, extent)));
         }
 
         // **A floating pane is drawn over the strip, where it actually sits.** It belongs to no
@@ -132,10 +133,10 @@ impl WorkspaceRow<'_> {
             .build();
             float_cells.push(cell);
             strip = strip.child(card.at_rect(
-                Length::Percent((float.x / extent) as f32),
-                Length::Percent((float.y / screen_h) as f32),
-                Length::Percent((float.w / extent) as f32),
-                Length::Percent((float.h / screen_h) as f32),
+                Length::percent_of(float.x, extent),
+                Length::percent_of(float.y, screen_h),
+                Length::percent_of(float.w, extent),
+                Length::percent_of(float.h, screen_h),
             ));
         }
         // **A float is a card like any other, so the cursor must reach it.** The floats become one
@@ -235,10 +236,14 @@ mod tests {
             (wide.size.w / narrow.size.w - 2.0).abs() < 0.15,
             "twice the width is drawn twice as wide: {wide:?} vs {narrow:?}",
         );
-        // …and the pair of them take half the map, because the map is twice this row's extent.
+        // …and the pair of them take half the map, because the map is twice this row's extent —
+        // less the column's own side padding (step `"1"`) at each outer edge.
+        use heca_grid_ui::style::{Space, SpaceExt as _, Spacing};
+        let air = 2.0
+            * f64::from(Space::Step(Spacing::S1).resolve(heca_grid_ui::Theme::default().font_size));
         let spanned = (narrow.loc.x + narrow.size.w) - wide.loc.x;
         assert!(
-            (spanned - 600.0).abs() < 8.0,
+            (spanned - (600.0 - air)).abs() < 1.0,
             "a 600-wide strip in a 1200-wide map takes half of it, got {spanned}",
         );
     }

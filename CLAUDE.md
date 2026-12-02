@@ -45,6 +45,10 @@ f639e662; the contract is P054(F006)'s "Pane runtime state", section 0.1.)
 
 ## Read these before writing any code
 
+0. **The project skill `heca-develop`** (`.agents/skills/heca-develop/`, also reachable as
+   `/heca-develop`) — how to work on heca. Read it and its examples before any work on UI,
+   components, widgets, state, actions or extensions, and before proposing any API.
+
 1. **[`AGENTS.md`](AGENTS.md)** — in full. It is the operating guide for every agent on this
    project, not just Claude: the pre-flight, the widget/component rule, the DOM-shaped event
    system, and Rule Zero. § 0 is the part that gets ignored and the part that gets work rejected.
@@ -56,15 +60,3 @@ f639e662; the contract is P054(F006)'s "Pane runtime state", section 0.1.)
 
 The planner is the single source of truth for what is being worked on. Load it with
 `/planner load` when you need it.
-
-## graphify
-
-This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.
-
-**graphify-out/ is NOT versioned** — it is a generated artifact (derived from the code's AST) and is git-ignored. On a fresh clone it does not exist, so generate it once with `graphify update .` before the query commands below will work.
-
-Rules:
-- For codebase questions, first run `graphify query "<question>"` when graphify-out/graph.json exists. Use `graphify path "<A>" "<B>"` for relationships and `graphify explain "<concept>"` for focused concepts. These return a scoped subgraph, usually much smaller than GRAPH_REPORT.md or raw grep output.
-- If graphify-out/wiki/index.md exists, use it for broad navigation instead of raw source browsing.
-- Read graphify-out/GRAPH_REPORT.md only for broad architecture review or when query/path/explain do not surface enough context.
-- After modifying code, run `graphify update .` to keep the graph current (AST-only, no API cost).

@@ -68,7 +68,7 @@ fn item_label_color_tracks_selected_state() {
 
     let mut plain = Item::new("PROGRAMS");
     LayoutEngine::new().compute(&mut plain, Size::new(260.0, 40.0));
-    let mut sel = Item::new("DASHBOARD").active(true);
+    let mut sel = Item::new("DASHBOARD").current(true);
     LayoutEngine::new().compute(&mut sel, Size::new(260.0, 40.0));
 
     assert_eq!(
@@ -137,7 +137,7 @@ fn pane_draws_rounded_accent_border_no_brackets() {
     let theme = Theme::default();
     let mut pane = Pane::new()
         .background(theme.colors.surface)
-        .border(theme.colors.accent, theme.colors.border_width)
+        .border(theme.colors.accent, theme.border_width())
         .child(Label::new("X"));
     LayoutEngine::new().compute(&mut pane, Size::new(200.0, 300.0));
 
@@ -158,7 +158,7 @@ fn pane_draws_rounded_accent_border_no_brackets() {
         matches!(
             c,
             DrawCommand::Rect(r)
-                if r.border.is_some() && r.radius == theme.colors.border_radius
+                if r.border.is_some() && r.radius == theme.border_radius()
         )
     });
     assert!(
@@ -269,7 +269,7 @@ fn row_without_on_activate_is_not_focusable() {
 #[test]
 fn a_selected_row_keeps_text_readable_inside_a_quiet_outline() {
     let theme = Theme::default();
-    let mut row = Row::new().active(true).child(Label::new("Session"));
+    let mut row = Row::new().current(true).child(Label::new("Session"));
     LayoutEngine::new()
         .theme(&theme)
         .compute(&mut row, Size::new(320.0, 60.0));
@@ -280,7 +280,7 @@ fn a_selected_row_keeps_text_readable_inside_a_quiet_outline() {
         if rect.fill.a == theme.colors.interaction.row_active_fill
             && rect.border.is_some_and(|border|
                 border.color == theme.colors.accent.with_alpha(theme.colors.interaction.row_active_border)
-                    && border.width == theme.focus_border_width)
+                    && border.width == theme.focus_border_width())
             && rect.glow.is_none())));
     row.nav_state().set(true);
     let scene = common::paint(&row, &theme);

@@ -53,8 +53,8 @@ pub trait Style: Sized {
     ///
     /// ```ignore
     /// VStack::new().gap(8)                 // eight pixels
-    /// VStack::new().gap(ViewSpacing::Sm)   // a step of the rhythm
-    /// VStack::new().gap("sm")              // the same step, said as JSON would
+    /// VStack::new().gap(ViewSpacing::S2)   // a step of the rhythm
+    /// VStack::new().gap("2")              // the same step, said as JSON would
     /// ```
     ///
     /// **Prefer the step.** It is resolved from the inherited font at layout, so a described tree
@@ -600,11 +600,13 @@ pub trait Style: Sized {
     fn radius(self, px: f32) -> Self {
         self.prop("radius", px)
     }
-    /// Font size in px, overriding the theme's.
-    fn font_size(self, px: f32) -> Self {
-        self.prop("font_size", px)
+    /// **The font size** — a text step (`ViewTextSize::Sm`), which follows the user's UI font, or
+    /// pixels.
+    fn font_size(self, size: impl Into<crate::ViewFontSize>) -> Self {
+        self.prop("font_size", size.into())
     }
-    /// Font size as a multiple of the inherited one.
+    /// Font size as a multiple of the inherited one — the form before the text steps.
+    #[deprecated(note = "name a text step: `.font_size(ViewTextSize::Sm)`")]
     fn font_scale(self, factor: f32) -> Self {
         self.prop("font_scale", factor)
     }

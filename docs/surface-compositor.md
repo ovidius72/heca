@@ -13,6 +13,42 @@ that has sixteen paths, not the picker.
 
 ## 0. Surfaces and input — read this first
 
+### ⭐ The first rule — a component owns its own input
+
+**Put it anywhere. Handle nothing.**
+
+A widget or component handles its own mouse, hover, selection, scrolling and keys **internally**.
+Whoever places it constructs it, puts it in the tree, and writes no routing, no hit-testing, no
+surface registration and no ordering.
+
+```rust
+let demo = heca::extension("demo");   // the program says who it is, once
+Overlay::new().blocking(false).child(
+    Pane::new("editor").child(demo.terminal("shell"))
+)
+```
+
+That must work — in a dock, in an overlay, in a plugin's panel — with the terminal still selecting
+text, reporting mouse to its PTY, scrolling its scrollback and answering `prefix+/`. **If placing a
+component requires the host to teach it anything, the component is not finished.**
+
+Every widget and component, present and future. It is not advice.
+
+**The three questions, and they are always the same three:**
+
+1. *"How do I put this on screen?"* → Place it in the tree. Do not register it.
+2. *"How do I make it receive clicks?"* → You don't. The tree walk delivers them.
+3. *"How do I stop clicks reaching what's behind?"* → `blocking(true)` swallows; `blocking(false)`
+   lets presses beside it fall through. A property, not a mechanism you build.
+
+If your answer to any of them involves the host, a registry, an id you keep, or a function added
+beside an existing one — **stop.** You are about to build the second path this project forbids.
+
+Every surface is now a node of the one tree (§ 0.1), so input reaches it with nothing registered.
+What is still left beside the tree — a `LayerRegistry` that keeps ids, order and show/hide — is
+listed in [`ui-model.md` § 2](ui-model.md) with what replaces it. **Do not add a per-surface
+dispatch function.**
+
 ### 0.1 The short version
 
 **Everything on screen should be a node in one tree.** Chrome, panes, overlays, toasts, the exposé, a
@@ -62,7 +98,7 @@ and should not — and asks you three questions before you can put a box on scre
 removed. Do not add to it.**
 
 **2. "How do I make it receive clicks?" — You don't.** A node in the tree receives pointer events
-from the same capture → target → bubble walk every widget uses (AGENTS.md § 0c). If your component
+from the same capture → target → bubble walk every widget uses (docs/widget-architecture.md § 11). If your component
 is in the tree and not receiving events, that is a bug in the walk, not something to work around.
 
 **Do not write a dispatch function for your surface.** There are 16 already — 8 chrome, 4 pane
@@ -147,7 +183,9 @@ hiding a surface leaves its node in the tree, and that is the one thing the tree
 **How to put a surface on screen:** `chrome::place_surface(&mut state.window_root, key, boxed)`. It
 positions the surface out of the flow at the full viewport, so it takes no space from the chrome
 beside it, and re-placing under the same key replaces it. `chrome::remove_surface` is the
-counterpart. Registry-owned surfaces are keyed `chrome::surface_slot(id)` → `"surface:<n>"` and found
+counterpart. The seat is the surface's `Base::slot` (HTML's `slot`, the field a widget's parts use
+too), read back with `Base::surface_seat`, so the surface's own `key` stays its author's.
+Registry-owned surfaces are seated `chrome::surface_slot(id)` → `"surface:<n>"` and found
 with `chrome::surface_node(_mut)`; a surface that has left the registry declares its own name (the
 toast stack is `heca.notifications`).
 
@@ -252,8 +290,7 @@ its own child overlays. "Which button is reachable right now" depends on this la
 
 We do **not** solve this per-feature. A new surface (a modal, an exposé, a new widget with
 buttons) must slot into the model and get correct behaviour **for free** — no bespoke
-visibility patch. This is a hard project rule (see AGENTS.md and
-`always-generic-never-patch-narrow-problem`).
+visibility patch. This is a hard project rule (see the pre-flight's rule 2 in AGENTS.md: the fix is always centralized).
 
 ---
 
@@ -392,8 +429,8 @@ stay. A floating pane behaves identically (it is simply higher-z than the tiled 
        .on_click(/* the intent */)
        .on_hint(/* what prefix+/ does to it — usually the same intent */);
    ```
-   (Tooltip + shortcut come automatically — see AGENTS.md "Chrome buttons → action,
-   tooltip, KeyHint".)
+   (Tooltip + shortcut come automatically — see [hint-architecture.md § 10](hint-architecture.md), \"Chrome buttons → action,
+   tooltip, KeyHint\".)
 3. **Do not** set any layer/z on the button. It inherits its layer from the surface it
    lives in. If it needs `FocusPaneThenAction` (active-targeted, like zoom/float), that is the
    intent you attach — same as pane-header buttons.

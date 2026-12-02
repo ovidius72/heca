@@ -12,16 +12,19 @@ mod dispatch;
 mod model;
 mod paint_cx;
 mod paint_walk;
+mod reaction;
 #[cfg(test)]
 mod tests;
 mod tree;
 
 pub use base::Base;
-pub use behavior::Component;
+pub use behavior::{Component, FrameWalk};
 pub use dispatch::*;
 pub use model::WidgetModel;
 pub use paint_cx::PaintCx;
 pub use paint_walk::*;
+pub use reaction::AsAny;
+pub(crate) use reaction::Reaction;
 pub use tree::*;
 
 use crate::color::Color;

@@ -49,7 +49,8 @@ pub(crate) fn layout_options_from(
         gaps: app_config
             .config
             .appearance
-            .effective_pane_gap(&app_config.theme) as f64,
+            .effective_pane_gap(&app_config.theme, app_config.config.font.size.ui)
+            as f64,
         always_center_single_column: app_config.config.settings.always_center_single_column,
         column_focus: match app_config.config.settings.column_focus {
             heca_config::settings::ColumnFocus::Last => heca_core::layout::types::ColumnFocus::Last,
@@ -453,6 +454,7 @@ pub(crate) async fn init_state(
         layers: crate::chrome::LayerRegistry::default(),
         added_layers: crate::entry::AddedLayers::default(),
         pane_buttons: crate::chrome::PaneButtons::from_startup(),
+        bars_laid_out: crate::chrome::BarsLaidOut::default(),
         pane_chips: crate::chrome::PaneChips::from_startup(),
         pane_lines: crate::chrome::PaneRowLines::from_startup(),
         overlays: crate::chrome::OverlayHost::default(),

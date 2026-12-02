@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 # Deliberately dependency-free apart from serde: this crate is the one a plugin depends on to
-# describe UI, so it must not drag in the widget library, the renderer or taffy (F003/P017/T009).
+# describe UI, so it must not drag in the widget library, the renderer or taffy.
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 

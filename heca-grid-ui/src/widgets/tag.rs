@@ -12,32 +12,15 @@
 use crate::builders::{LayoutExt, Parent, PlaceExt};
 use crate::color::Color;
 use crate::component::{Base, Component, PaintCx};
+use crate::layout::metrics;
 use crate::reactive::{Signal, SignalGet};
 use crate::scene::{Border, Glow};
+use crate::style::SpaceExt as _;
 use crate::style::{Align, Direction, Justify};
 use crate::widgets::{Flex, Label};
 use heca_core::layout::{Point, Rectangle, Size};
 
-/// Horizontal inner padding — generous, so the chip has breathing room.
-const PAD_X: f32 = 12.0;
-/// Vertical inner padding — tight, to keep the pill slim.
-const PAD_Y: f32 = 4.0;
-/// Gap between segments (holds the divider).
-const SEG_GAP: f32 = 12.0;
 // Per-widget glow, intended: this widget's own measure, still scaled by `glow_size`.
-// See docs/widgets.md → "Each widget's own glow and border".
-/// Rest-glow spread radius (px) — the pill's share of the theme rest halo.
-const GLOW_RADIUS: f32 = 8.0;
-/// Gap between a leading slot and its label, within a segment.
-const SLOT_GAP: f32 = 6.0;
-/// Chip text size relative to the base font.
-const FONT_SCALE: f32 = 0.8;
-/// Vertical inset of a segment divider as a fraction of the chip height.
-const DIVIDER_INSET_FRAC: f64 = 0.18;
-/// `Theme.radius` multiplier for the chip corners, clamped to a capsule — so the
-/// corner radius follows the theme, never hardcoded. A modest, rounded-rect look
-/// (not a full capsule).
-const RADIUS_MUL: f32 = 1.0;
 
 /// The first segment, found by name — the one [`Tag::leading`] puts its slot in.
 const FIRST_SEGMENT_AREA: &str = "first";
@@ -52,7 +35,9 @@ pub struct Tag {
 
 /// Build an empty segment container (a centered row of slots).
 fn segment() -> Flex {
-    Flex::row().align("center").gap(SLOT_GAP)
+    Flex::row()
+        .align("center")
+        .gap(crate::style::Space::theme("widgets.tag.slot_gap"))
 }
 
 #[heca_grid_ui_macros::props]
@@ -70,10 +55,10 @@ impl Tag {
         base.style.layout.direction = Direction::Row;
         base.style.layout.align = Align::Center;
         base.style.layout.justify = Justify::Center;
-        base.style.layout.padding_x = Some((PAD_X).into());
-        base.style.layout.padding_y = Some((PAD_Y).into());
-        base.style.layout.gap = (SEG_GAP).into();
-        let label = label.font_scale(FONT_SCALE);
+        base.style.layout.padding_x = Some(crate::style::Space::theme("widgets.tag.padding_x"));
+        base.style.layout.padding_y = Some(crate::style::Space::theme("widgets.tag.padding_y"));
+        base.style.layout.gap = crate::style::Space::theme("widgets.tag.segment_gap");
+        let label = label.font_size(crate::style::TextToken::theme("widgets.tag.font_size"));
         let label_signal = label.text_signal();
         // A segment cut by a narrow chip offers its whole text on hover: its label does that.
         base.children.push(crate::WidgetModel::new(
@@ -108,8 +93,10 @@ impl Tag {
     /// keep their natural width while path or description segments absorb the squeeze.
     #[heca_grid_ui_macros::prop]
     pub fn segment_shrink(mut self, shrink: bool) -> Self {
-        if let Some(segment) = self.base.children.last_mut() {
-            segment.base_mut().style.layout.flex_shrink = Some(if shrink { 1.0 } else { 0.0 });
+        // The segment this builder follows — the one just added — given its share as any child is.
+        if let Some(segment) = self.base.children.pop() {
+            let share = if shrink { 1.0 } else { 0.0 };
+            self.base.children.push(segment.shrink(share));
         }
         self
     }
@@ -119,6 +106,7 @@ impl Tag {
     /// Out-of-range `idx` is a no-op.
     #[heca_grid_ui_macros::host_only("composed content — a description uses `children`")]
     pub fn append_to_segment(mut self, idx: usize, c: impl crate::builders::IntoComponent) -> Self {
+        // syntax-ok: segments are a list, and this API names one by its place
         if let Some(seg) = self.base.children.get_mut(idx) {
             seg.base_mut().children.push(c.into_component());
         }
@@ -175,9 +163,13 @@ impl Tag {
     /// ```ignore
     /// Tag::new("").label(move || format!("{}/{}", at.get(), total.get()))
     /// ```
+    ///
+    /// HTML `<label>`.
     #[heca_grid_ui_macros::prop]
-    pub fn label(self, label: impl crate::builders::IntoTextValue) -> Self {
-        label.into_text_value().show_in(self.label);
+    pub fn label(mut self, label: impl crate::builders::IntoTextValue) -> Self {
+        label
+            .into_text_value()
+            .layout_in(self.label, &mut self.base);
         self
     }
 
@@ -189,7 +181,7 @@ impl Tag {
 
 impl Tag {
     fn label_segment(self, label: Label, leading: Option<crate::WidgetModel>) -> Self {
-        let label = label.font_scale(FONT_SCALE);
+        let label = label.font_size(crate::style::TextToken::theme("widgets.tag.font_size"));
         let mut seg = segment().child(label);
         if let Some(icon) = leading {
             seg.base_mut().children.insert(0, icon);
@@ -252,18 +244,20 @@ impl Component for Tag {
             let t = cx.theme();
             (
                 t.colors.muted,
-                t.colors.border_radius,
-                t.colors.border_width,
+                t.border_radius(),
+                t.border_width(),
                 t.colors.interaction,
             )
         };
         let c = self.color.unwrap_or(muted);
         let pill = self.base.bounds;
         // Radius from the theme (rounder than a box), clamped to a capsule.
-        let radius = (radius_tok * RADIUS_MUL).min((pill.size.h / 2.0) as f32);
+        let radius = (radius_tok * metrics().tag.radius_mul).min((pill.size.h / 2.0) as f32);
         // Theme rest glow (`PaintCx::rest_glow`), toned to the tag color, so the
         // pill honors the `glow_size` setting at rest like every surface.
-        let glow = cx.rest_glow(GLOW_RADIUS).map(|g| Glow { color: c, ..g });
+        let glow = cx
+            .rest_glow(metrics().tag.glow_radius.resolve(self.base.font) * metrics().tag.glow)
+            .map(|g| Glow { color: c, ..g });
         cx.rect(
             pill,
             c.with_alpha(ia.tag_fill),
@@ -280,10 +274,9 @@ impl Component for Tag {
         cx.with_clip(pill, |cx| {
             // Thin dividers in the gap between consecutive segments.
             let divider = c.with_alpha(ia.tag_border);
-            let inset = pill.size.h * DIVIDER_INSET_FRAC;
-            for i in 1..self.base.children.len() {
-                let prev = self.base.children[i - 1].base().bounds;
-                let cur = self.base.children[i].base().bounds;
+            let inset = pill.size.h * metrics().tag.divider_inset_frac;
+            for pair in self.base.children.windows(2) {
+                let (prev, cur) = (pair[0].base().bounds, pair[1].base().bounds);
                 let x = (prev.loc.x + prev.size.w + cur.loc.x) / 2.0;
                 cx.rect(
                     Rectangle::new(

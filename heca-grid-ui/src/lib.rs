@@ -22,8 +22,6 @@
 //!     .child(Label::new("STATUS"))
 //!     .child(Label::new("ONLINE"));
 //! ```
-//!
-//! The widget catalog is `docs/widgets.md`; outstanding work is in the planner.
 
 // So the generated `impl ::heca_grid_ui::SetProp` from `#[props]` resolves inside this crate too,
 // not only in downstream ones. Without it the macro would need a different path when used here.
@@ -78,10 +76,11 @@ pub use builders::{
 };
 pub use color::Color;
 pub use component::{
-    Base, Component, Event, FrameWake, GridKey, Handled, Modifiers, PaintCx, WidgetIntent,
-    WidgetModel, area, area_slot, click, collect_damage, deliver, dispatch, frame_served,
-    frame_waker, holds_keyboard, install_frame_request, needs_layout, overlay_occluded_at,
-    paint_child, place_floating, request_frame, shift_subtree, unmount_child,
+    Base, Component, Event, FrameWake, FrameWalk, GridKey, Handled, Modifiers, PaintCx,
+    WidgetIntent, WidgetModel, area, area_slot, click, collect_damage, deliver, dispatch,
+    frame_served, frame_waker, holds_keyboard, install_frame_request, nearest_on_path,
+    needs_layout, node_at, node_at_mut, nodes_on_path, overlay_occluded_at, paint_child,
+    place_floating, request_frame, shift_subtree, slot_in, unmount_child,
 };
 pub use cursor::{Cursor, cursor_at};
 pub use drag::{DropAction, DropHit, DropSide, Flow, resolve_at, source_at};
@@ -169,7 +168,7 @@ pub mod prelude {
     pub use crate::scene::{TextAlign, TextStyle};
     pub use crate::style::{
         Align, Direction, Fill, FontWeight, GridCell, Justify, Length, LetterSpacing, LineHeight,
-        Spacing, TextTransform, ThemeFill, Track, WidgetSize,
+        SpaceExt as _, Spacing, TextTransform, ThemeFill, Track, WidgetSize,
     };
     pub use crate::theme::{FrameStyle, GlowLevel, Intensity, Theme};
     pub use crate::tone::Tone;

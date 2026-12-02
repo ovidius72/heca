@@ -32,12 +32,8 @@ pub(crate) fn app_theme_to_gui_theme(
         colors: theme.clone(),
         font_family: font_config.family.ui_normal().to_string(),
         font_size: font_config.size.ui,
-        // Overwritten at the chokepoint below from `[appearance] focus_border_width`; this is what a
-        // theme built outside it (tests, the showcase) gets — config's own default.
-        focus_border_width: heca_config::appearance::DEFAULT_FOCUS_BORDER_WIDTH,
-        // Overwritten at the chokepoint below from `[appearance] hint_font_size` and the app's own
-        // accent; these are what a theme built outside it (tests, the showcase) gets.
-        hint_font_size: 12.0,
+        // Overwritten at the chokepoint below from `[appearance] hint_color`; this is what a theme
+        // built outside it (tests, the showcase) gets.
         hint_color: theme.accent,
     }
 }
@@ -93,25 +89,36 @@ pub(crate) struct SidebarLook {
 impl SidebarLook {
     pub(crate) fn left(state: &crate::app_state::AppState) -> Self {
         let background = left_sidebar_shell_background_color(state);
-        Self::from_config(&state.appearance, &state.theme, background)
+        Self::from_config(
+            &state.appearance,
+            &state.theme,
+            background,
+            state.app_ui_font_size(),
+        )
     }
 
     pub(crate) fn right(state: &crate::app_state::AppState) -> Self {
         let background = right_sidebar_shell_background_color(state);
-        Self::from_config(&state.appearance, &state.theme, background)
+        Self::from_config(
+            &state.appearance,
+            &state.theme,
+            background,
+            state.app_ui_font_size(),
+        )
     }
 
     pub(crate) fn from_config(
         appearance: &heca_config::appearance::AppearanceConfig,
         theme: &heca_config::theme::Theme,
         background: Color,
+        font_px: f32,
     ) -> Self {
         Self {
             background,
             gap: appearance.effective_sidebar_gap(theme),
             border_style: appearance.effective_sidebar_border_style(),
-            border_width: appearance.effective_sidebar_border_width(theme),
-            border_radius: appearance.effective_sidebar_border_radius(theme),
+            border_width: appearance.effective_sidebar_border_width(theme, font_px),
+            border_radius: appearance.effective_sidebar_border_radius(theme, font_px),
             border_color: appearance.sidebar.border_color,
         }
     }
@@ -163,7 +170,11 @@ pub(crate) fn chrome_gui_theme(state: &crate::app_state::AppState) -> GuiTheme {
     // chokepoint, and carried unchanged into a pane's derived theme (which replaces only its accent,
     // border and background), so a letter looks the same on the active pane, an inactive one, a
     // header button and a sidebar row.
-    theme.hint_font_size = state.appearance.hint_font_size.clamp(6.0, 48.0);
+    let font = theme.font_size;
+    theme.colors.hint_font_size = state
+        .appearance
+        .effective_hint_font_size(&state.theme, font)
+        .into();
     theme.hint_color = state.appearance.effective_hint_color(&state.theme);
     theme.colors.glow_size = state.appearance.effective_glow_size(&state.theme);
     theme.colors.intensity = state.appearance.effective_intensity(&state.theme);
@@ -180,11 +191,17 @@ pub(crate) fn chrome_gui_theme(state: &crate::app_state::AppState) -> GuiTheme {
     // Global decorative border width (config `border_width`, theme fallback) — the
     // app-wide BORDER control. Read at paint time, so it live-reloads. Drives the
     // chrome + sidebar frame width.
-    theme.colors.border_width = state.appearance.effective_border_width(&state.theme);
+    theme.colors.border_width = state
+        .appearance
+        .effective_border_width(&state.theme, font)
+        .into();
     // Affordance outlines (focus ring + selection) get their own configurable
     // width, independent of the decorative border so they stay visible at
     // `border_width = 0`.
-    theme.focus_border_width = state.appearance.effective_focus_border_width();
+    theme.colors.focus_border_width = state
+        .appearance
+        .effective_focus_border_width(&state.theme, font)
+        .into();
     theme
 }
 

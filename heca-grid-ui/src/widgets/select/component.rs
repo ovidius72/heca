@@ -6,9 +6,10 @@ use super::*;
 use crate::action::SignalData;
 use crate::component::{Component, Event, GridKey, Handled, PaintCx, WidgetIntent};
 use crate::font::MONO_LINE_RATIO;
+use crate::layout::metrics;
 use crate::scene::Border;
+use crate::style::SpaceExt as _;
 use crate::style::{Align, Length};
-use crate::widgets::choice;
 use heca_core::layout::{Point, Rectangle};
 
 impl Select {
@@ -18,7 +19,7 @@ impl Select {
             .get(i)
             .copied()
             .filter(|h| *h > 0.0)
-            .unwrap_or(self.base.font as f64 * ROW_H_RATIO)
+            .unwrap_or(self.base.font as f64 * metrics().select.row_height_ratio)
     }
 
     /// The tallest row — what the fit/flip decision reserves per row, so a mixed-height list is
@@ -27,22 +28,23 @@ impl Select {
         (0..self.count())
             .map(|i| self.row_h(i))
             .fold(0.0_f64, f64::max)
-            .max(self.base.font as f64 * ROW_H_RATIO)
+            .max(self.base.font as f64 * metrics().select.row_height_ratio)
     }
 
     /// Padding / chevron width scaled by the size variant (the font already is), so the control and
     /// its panel grow/shrink as a unit.
     fn pad_h(&self) -> f64 {
-        PAD_H * self.base.size_scale() as f64
+        f64::from(self.base.sized(&metrics().select.padding_x))
     }
     fn pad_v(&self) -> f64 {
-        PAD_V * self.base.size_scale() as f64
+        f64::from(self.base.sized(&metrics().select.padding_y))
     }
     /// Room reserved on the right of the rows: the trigger's chevron, and the panel's scrollbar
     /// lane. Applied as a margin on the rows, so it widens the control (taffy sizes it to the
     /// widest option *plus* this) and keeps the option content clear of both.
     fn gutter(&self) -> f64 {
-        CHEVRON_W * self.base.size_scale() as f64 + SCROLLBAR_W
+        f64::from(self.base.sized(&metrics().select.chevron_width))
+            + f64::from(metrics().select.scrollbar_width.resolve(self.base.font))
     }
 
     /// The open list's rect — where the engine laid it out, moved to its panel place.
@@ -88,10 +90,20 @@ impl Select {
             _ => f64::MAX,
         };
         let b = self.base.bounds;
-        let space_below = (vp - (b.loc.y + b.size.h) - 2.0 * PANEL_GAP).max(0.0);
-        let space_above = (b.loc.y - 2.0 * PANEL_GAP).max(0.0);
+        let space_below = (vp
+            - (b.loc.y + b.size.h)
+            - 2.0 * f64::from(metrics().select.panel_gap.resolve(self.base.font)))
+        .max(0.0);
+        let space_above = (b.loc.y
+            - 2.0 * f64::from(metrics().select.panel_gap.resolve(self.base.font)))
+        .max(0.0);
         let row_h = self.max_row_h();
-        let rows_in = |space: f64| ((space - 2.0 * PANEL_PAD) / row_h).floor().max(0.0) as usize;
+        let rows_in = |space: f64| {
+            ((space - 2.0 * f64::from(metrics().select.panel_padding.resolve(self.base.font)))
+                / row_h)
+                .floor()
+                .max(0.0) as usize
+        };
         let want = self.count().min(MAX_VISIBLE);
         let fit_below = rows_in(space_below);
         let fit_above = rows_in(space_above);
@@ -199,7 +211,7 @@ impl Component for Select {
         let tallest = self.natural_h.iter().copied().fold(0.0_f64, f64::max) as f32;
         self.base.style.layout.height = Length::Px(line_h.max(tallest));
         self.base.style.layout.width = if self.count() == 0 {
-            Length::Px(EMPTY_W * self.base.size_scale())
+            Length::Px(self.base.sized(&metrics().select.empty_width))
         } else {
             Length::Auto
         };
@@ -207,8 +219,8 @@ impl Component for Select {
         // The row's *box* spans the whole list, so its pill, its hover tint and its hit rect reach
         // the edges; its *content* starts on the trigger label's inset and stops short of the
         // chevron and the scrollbar lane — padding, not margin, for exactly that split.
-        let inset = PAD_H as f32 * self.base.size_scale();
-        let gutter = self.gutter() as f32 + choice::BASE_PAD * self.base.size_scale();
+        let inset = self.base.sized(&metrics().select.padding_x);
+        let gutter = self.gutter() as f32 + self.base.sized(&metrics().choice.base_padding);
         let Some(list) = self.list_mut() else {
             return;
         };
@@ -250,8 +262,8 @@ impl Component for Select {
                 cx.accent(),
                 t.colors.muted,
                 t.colors.foreground,
-                t.colors.control_radius(),
-                t.colors.border_width,
+                t.control_radius(),
+                t.border_width(),
                 t.colors.interaction,
             )
         };
@@ -271,7 +283,9 @@ impl Component for Select {
         let glow = if disabled {
             None
         } else {
-            cx.rest_glow(GLOW_RADIUS)
+            cx.rest_glow(
+                metrics().select.glow_radius.resolve(self.base.font) * metrics().select.glow,
+            )
         };
         cx.rect(b, surface, Some(border), radius, glow);
 
@@ -311,15 +325,21 @@ impl Component for Select {
 
         // Down-chevron on the right, built from stacked rects (a small triangle).
         let chev_color = muted.lerp(accent, p);
-        let cw = 9.0_f64;
+        let m = &metrics().select;
+        let font = self.base.font;
+        let cw = f64::from(m.chevron_mark.resolve(font) * m.chevron_mark_share);
+        let stroke = f64::from(m.chevron_stroke.resolve(font) * m.chevron_stroke_share);
+        let step = f64::from(m.chevron_step.resolve(font));
         let cx0 = b.loc.x + b.size.w - self.pad_h() - cw;
-        let cy0 = b.loc.y + b.size.h / 2.0 - 2.0;
-        for k in 0..3 {
-            let inset = k as f64 * (cw / 2.0) / 3.0;
+        let cy0 = b.loc.y + b.size.h / 2.0 - step;
+        // Three strokes, each shorter by a third of the half-width on both sides: a small triangle.
+        const STROKES: usize = 3;
+        for k in 0..STROKES {
+            let inset = k as f64 * (cw / 2.0) / STROKES as f64;
             cx.rect(
                 Rectangle::new(
-                    Point::new(cx0 + inset, cy0 + k as f64 * 2.0),
-                    Size::new(cw - 2.0 * inset, 1.5),
+                    Point::new(cx0 + inset, cy0 + k as f64 * step),
+                    Size::new(cw - 2.0 * inset, stroke),
                 ),
                 chev_color,
                 None,

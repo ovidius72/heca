@@ -81,3 +81,84 @@ fn the_baseline_follows_the_inherited_size_variant() {
         );
     }
 }
+
+/// **A dialog opened in a window lands centred, on both axes** — laid out closed first, as a
+/// window holds it until something opens it, then opened by its handle and stepped and laid out as
+/// a frame does.
+#[test]
+fn a_dialog_opened_in_a_window_lands_centred() {
+    use crate::FrameWalk as _;
+    let viewport = Size::new(1600.0, 900.0);
+    let mut dialog = Dialog::new("Rename Pane")
+        .body(Input::new())
+        .action(Button::new("Cancel"))
+        .action(Button::new("Rename"));
+    let mut engine = crate::LayoutEngine::new();
+    engine.compute(&mut dialog, viewport);
+    dialog.handle().show();
+    for _ in 0..3 {
+        dialog.tick(0.016);
+        engine.compute(&mut dialog, viewport);
+    }
+    let panel = dialog.panel_bounds();
+    let (cx, cy) = (
+        panel.loc.x + panel.size.w / 2.0,
+        panel.loc.y + panel.size.h / 2.0,
+    );
+    assert!(
+        panel.size.w > 0.0 && panel.size.h > 0.0,
+        "the panel is laid out: {panel:?}"
+    );
+    assert!(
+        (cx - viewport.w / 2.0).abs() < 1.0,
+        "centred across: {panel:?}"
+    );
+    assert!(
+        (cy - viewport.h / 2.0).abs() < 1.0,
+        "centred down: {panel:?}"
+    );
+}
+
+/// **A dialog seated in a window as a surface lands centred** — the seat is the window's, written
+/// on the dialog's own box; written through the dialog's builders it styled the panel instead and
+/// put it in the window's top-left corner.
+#[test]
+fn a_dialog_seated_as_a_surface_lands_centred() {
+    use crate::FrameWalk as _;
+    use crate::builders::LayoutExt as _;
+    let viewport = Size::new(1600.0, 900.0);
+    let dialog = Dialog::new("Rename Pane")
+        .body(Input::new())
+        .action(Button::new("Rename"));
+    let handle = dialog.handle();
+    let mut window = crate::widgets::Flex::column()
+        .width(Length::FULL)
+        .height(Length::FULL);
+    window
+        .base_mut()
+        .seat_surface("rename", crate::WidgetModel::new(dialog));
+    let mut engine = crate::LayoutEngine::new();
+    engine.compute(&mut window, viewport);
+    handle.show();
+    for _ in 0..3 {
+        window.tick(0.016);
+        engine.compute(&mut window, viewport);
+    }
+    let panel = crate::component::area(&window, crate::widgets::overlay::PANEL_AREA)
+        .expect("the dialog's panel")
+        .base()
+        .bounds;
+    let (cx, cy) = (
+        panel.loc.x + panel.size.w / 2.0,
+        panel.loc.y + panel.size.h / 2.0,
+    );
+    assert!(panel.size.w > 0.0, "the panel is laid out: {panel:?}");
+    assert!(
+        (cx - viewport.w / 2.0).abs() < 1.0,
+        "centred across: {panel:?}"
+    );
+    assert!(
+        (cy - viewport.h / 2.0).abs() < 1.0,
+        "centred down: {panel:?}"
+    );
+}

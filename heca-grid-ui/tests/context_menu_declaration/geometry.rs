@@ -234,13 +234,20 @@ fn a_menu_mounted_in_a_holder_lands_at_its_anchor() {
         .align("center")
         .child(menu);
     LayoutEngine::new().compute(&mut holder, viewport);
-    // Its top-left at the anchor, the inset the menu keeps from the point (`ANCHOR_INSET`) away.
-    let at = heca_grid_ui::area(&holder, ContextMenu::PANEL)
-        .expect("the menu's panel")
-        .base()
-        .bounds
-        .loc;
-    let anchor = heca_core::layout::Point::new(anchor.x + 2.0, anchor.y + 2.0);
+    // Its top-left at the anchor, the inset the menu keeps from the point (the theme's
+    // `widgets.context_menu.anchor_inset`, at the menu's font) away.
+    let panel = heca_grid_ui::area(&holder, ContextMenu::PANEL).expect("the menu's panel");
+    let at = panel.base().bounds.loc;
+    let theme = heca_grid_ui::Theme::default();
+    let inset = f64::from(
+        theme
+            .colors
+            .widgets
+            .context_menu
+            .anchor_inset
+            .resolve_in(panel.base().font, &theme.colors),
+    );
+    let anchor = heca_core::layout::Point::new(anchor.x + inset, anchor.y + inset);
     assert!(
         (at.x - anchor.x).abs() < 0.5 && (at.y - anchor.y).abs() < 0.5,
         "the menu opens where it was asked for, not where its holder put it: {at:?}",

@@ -35,6 +35,15 @@ impl TextValue {
         }
     }
 
+    /// **Show it in `target`, and measure and draw the widget again whenever the text changes** —
+    /// a text decides its widget's size. What every text builder of a widget that shows the text
+    /// calls.
+    pub(crate) fn layout_in(self, target: Signal<String>, base: &mut crate::component::Base) {
+        use crate::reactive::SignalWith as _;
+        base.relayout_on(move || target.with(|_| ()));
+        self.show_in(target);
+    }
+
     /// **Bind it to `target`, both ways where it can be** — an input field: the caller's
     /// `Signal<String>` and the widget's own stay equal, each written when the other changes, so
     /// what is typed reaches the caller and what the caller writes is shown. The widget keeps its

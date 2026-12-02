@@ -22,7 +22,9 @@
 
 use crate::builders::{EventExt, LayoutExt, PlaceExt, StyleExt, TooltipExt};
 use crate::component::{Base, Component, PaintCx, paint_child};
+use crate::layout::metrics;
 use crate::reactive::SignalGet;
+use crate::style::SpaceExt as _;
 use crate::style::{Align, Direction, Justify};
 use crate::widgets::button::ButtonVariant;
 use crate::widgets::{Button, ContextMenu, Glyph, Menu, MenuItem};
@@ -55,10 +57,6 @@ pub enum Display {
     /// Always words. The group will collapse into the menu sooner, because each button is wider.
     Full,
 }
-
-/// Extra room a button must have before the group takes it back — hysteresis, so the two
-/// thresholds cannot meet and dragging across one width cannot strobe.
-const STICKY_MARGIN: f64 = 12.0;
 
 /// What the ⋮ is called — on hover, and as the title of the menu it opens.
 const OVERFLOW_LABEL: &str = "More actions";
@@ -158,7 +156,7 @@ impl ButtonGroup {
         // neighbour, and a pixel of air did not read by eye) yet still belong together. A caller
         // changes it the way it changes any gap: `.gap(..)`. It is a step, so it scales with the
         // font and UI zoom; it is not a pixel count written here.
-        base.style.layout.gap = crate::style::Space::Step(crate::style::Spacing::Xs);
+        base.style.layout.gap = crate::style::Space::Step(crate::style::Spacing::S1);
         let mut g = Self {
             base,
             display: Display::default(),
@@ -202,21 +200,13 @@ impl ButtonGroup {
         }
         // Before the ⋮, which is always the last child.
         let at = self.entries.len().saturating_sub(1);
-        self.strip_mut()
-            .base_mut()
-            .children
-            .insert(at, crate::WidgetModel::new(button));
         // **Built in the mode it will be shown in.** Otherwise the first layout is of buttons with
         // their words, whatever the mode says, and the first decision is made from an arrangement
         // that was never going to be drawn — which is how a group pinned to icons collapsed itself
         // on the strength of widths it would never have.
-        let icons = !self.words.get();
-        // **The button just added — not the last child**, which is the ⋮ and always will be. Aimed
-        // at the wrong one, every button kept its words whatever the mode said, and the first
-        // decision was then made from widths that were never going to be drawn.
-        if let Some(added) = self.strip_mut().base_mut().children.get_mut(at) {
-            added.set_icon_only(icons);
-        }
+        let mut button = crate::WidgetModel::new(button);
+        button.set_icon_only(!self.words.get());
+        self.strip_mut().base_mut().children.insert(at, button);
         self
     }
 
@@ -277,15 +267,12 @@ impl Component for ButtonGroup {
 
     /// Press the button a menu row chose, as a click on the button itself — the same click the
     /// mouse and Enter deliver, so a collapsed button does exactly what it does on screen.
-    fn tick(&mut self, dt: f32) -> bool {
+    // syntax-ok: kept until this widget follows its values through the library
+    fn advance(&mut self, _dt: f32) -> bool {
         if let Some(index) = self.chosen.take() {
             let _ = crate::component::click(self.strip_mut(), &[index]);
         }
-        let mut animating = self.base.tick_presence(dt);
-        for child in self.base.children.iter_mut() {
-            animating |= child.tick(dt);
-        }
-        animating
+        false
     }
     fn base_mut(&mut self) -> &mut Base {
         &mut self.base
@@ -441,7 +428,11 @@ impl Component for ButtonGroup {
                 .filter(|c| !c.base().style.layout.hidden)
                 .map(|c| c.base().bounds.size.w)
                 .fold(0.0_f64, f64::max);
-            if widest > 0.0 && slack > widest + STICKY_MARGIN {
+            if widest > 0.0
+                && slack
+                    > widest
+                        + f64::from(metrics().button_group.sticky_margin.resolve(self.base.font))
+            {
                 fits += 1;
             }
         }
@@ -462,6 +453,7 @@ impl Component for ButtonGroup {
 
 /// Half a pixel: a right edge exactly on the boundary is inside it, and rounding must not read as
 /// overflow.
+// syntax-ok: a rounding tolerance, not a size
 const EPS: f64 = 0.5;
 
 impl ButtonGroup {
@@ -492,10 +484,15 @@ impl ButtonGroup {
             // would leave an empty box.
             Display::Auto => shown == count && self.entries.iter().all(|e| e.glyph.is_some()),
         };
-        for i in 0..count {
-            let Some(child) = self.strip_mut().base_mut().children.get_mut(i) else {
-                continue;
-            };
+        // The buttons, in order: the ⋮ after them is not one.
+        for (i, child) in self
+            .strip_mut()
+            .base_mut()
+            .children
+            .iter_mut()
+            .take(count)
+            .enumerate()
+        {
             // A collapsed button is `hidden`, not merely invisible: the layout must give it no
             // space at all, or the row it left would still be as wide as it was.
             child.base_mut().set_hidden(i >= shown);
@@ -509,10 +506,7 @@ impl ButtonGroup {
     /// which is not a number this widget should be computing.
     fn set_words(&mut self, words: bool) {
         let count = self.entries.len();
-        for i in 0..count {
-            let Some(child) = self.strip_mut().base_mut().children.get_mut(i) else {
-                continue;
-            };
+        for child in self.strip_mut().base_mut().children.iter_mut().take(count) {
             child.set_icon_only(!words);
         }
     }

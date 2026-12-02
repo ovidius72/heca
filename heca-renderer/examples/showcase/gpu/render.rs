@@ -1,4 +1,5 @@
 use super::*;
+use heca_grid_ui::FrameWalk as _;
 
 impl GpuState {
     pub(crate) fn render(&mut self) {
@@ -34,8 +35,8 @@ impl GpuState {
             self.theme = load_grid_theme(THEME_NAMES[theme_idx]);
             // Reset control signals to match the new theme's baked-in values.
             self.ctl.glow.set(self.theme.colors.glow_size);
-            self.ctl.radius.set(self.theme.colors.border_radius);
-            self.ctl.border.set(self.theme.colors.border_width);
+            self.ctl.radius.set(self.theme.border_radius());
+            self.ctl.border.set(self.theme.border_width());
             self.ctl.font.set(self.theme.font_size);
             self.ctl.intensity.set(self.theme.colors.intensity);
             self.ctl.overlay_frame.set(self.theme.colors.overlay_frame);
@@ -75,8 +76,8 @@ impl GpuState {
 
         // Fold live theme controls in (paint-only except font, which reflows layout).
         self.theme.colors.glow_size = self.ctl.glow.get_untracked();
-        self.theme.colors.border_radius = self.ctl.radius.get_untracked();
-        self.theme.colors.border_width = self.ctl.border.get_untracked();
+        self.theme.colors.border_radius = self.ctl.radius.get_untracked().into();
+        self.theme.colors.border_width = self.ctl.border.get_untracked().into();
         self.theme.colors.intensity = self.ctl.intensity.get_untracked();
         self.theme.colors.overlay_frame = self.ctl.overlay_frame.get_untracked();
         let font = self.ctl.font.get_untracked();
@@ -123,8 +124,6 @@ impl GpuState {
             );
             // The overlay layer lays out at the viewport size, independent of the
             // page scroll — a Dialog taffy-centers on the real window (BUG B).
-            self.overlays.base_mut().style.layout.width = Length::Px(w);
-            self.overlays.base_mut().style.layout.height = Length::Px(h);
             LayoutEngine::new()
                 .theme(&self.theme)
                 .compute(&mut self.overlays, Size::new(w as f64, h as f64));
@@ -264,8 +263,6 @@ fn layout_page(
     viewport: Size,
     restore_scroll: Option<(f32, f32)>,
 ) {
-    ui.base_mut().style.layout.width = Length::Px(viewport.w as f32);
-    ui.base_mut().style.layout.height = Length::Px(viewport.h as f32);
     LayoutEngine::new().theme(theme).compute(ui, viewport);
     // The replacement tree now has measured scroll limits. Restore the reader's position
     // after its initial reveal, using the viewport's own clamping and follow-pause behavior.
@@ -284,8 +281,8 @@ mod tests {
         let mut theme = Theme::default();
         let ctl = ThemeCtl {
             glow: signal(theme.colors.glow_size),
-            radius: signal(theme.colors.border_radius),
-            border: signal(theme.colors.border_width),
+            radius: signal(theme.border_radius()),
+            border: signal(theme.border_width()),
             font: signal(theme.font_size),
             intensity: signal(theme.colors.intensity),
             overlay_frame: signal(theme.colors.overlay_frame),

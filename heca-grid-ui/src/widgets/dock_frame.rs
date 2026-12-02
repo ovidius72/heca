@@ -16,7 +16,7 @@
 //! its grip and nowhere else ([`DragExt::drag_by_handle`]),
 //! so its title row still folds on a click and its body keeps its own presses. A frame that is not
 //! draggable leaves the grip doing nothing: it never reaches past the frame to pick up what holds
-//! it. heca's workspace rows and heca-pro's rooms are frames dragged this way; heca's docks are
+//! it. heca's workspace rows are frames dragged this way; heca's docks are
 //! moved by the host, which makes the seat around every dock draggable with the window's move key.
 //!
 //! **Rail mode (built).** A Dock hosted in a
@@ -31,8 +31,10 @@
 use crate::action::{Action, SignalData};
 use crate::builders::{DragExt, EventExt, LayoutExt, Parent, PlaceExt, StyleExt};
 use crate::component::{Base, Component, Event, Handled, PaintCx, paint_child};
+use crate::layout::metrics;
 use crate::reactive::{Signal, SignalGet, SignalUpdate, signal};
 use crate::scene::{Border, Glow};
+use crate::style::SpaceExt as _;
 use crate::style::{Spacing, Track};
 use crate::widgets::{Flex, Glyph, Grid, Icon, Item, Label, RegionMode};
 
@@ -44,26 +46,21 @@ const CHEVRON_CLOSED: &str = "▸";
 /// way. Another one is set with [`DockFrame::grip_glyph`].
 const GRIP: &str = "⠿";
 /// Gap between the grip and the chevron in the header's leading slot.
-const LEADING_GAP: Spacing = Spacing::Sm;
+const LEADING_GAP: Spacing = Spacing::S2;
 // Per-widget glow, intended: this widget's own measure, still scaled by `glow_size`.
-// See docs/widgets.md → "Each widget's own glow and border".
-/// The frame's rest halo, as a share of the theme's glow radius (`active_glow_radius`).
-const GLOW_SCALE: f32 = 1.2;
 /// Inset of the header + body from the bracket frame, so content (title, the
 /// header-actions slot, body rows) never collides with the corner brackets.
-const CONTENT_PAD: Spacing = Spacing::Sm;
+const CONTENT_PAD: Spacing = Spacing::S2;
 /// Tighter inset used in [`RegionMode::CollapsedRail`] so the centered icon fits
 /// a thin rail without colliding with the brackets.
-const RAIL_PAD: Spacing = Spacing::Xs;
+const RAIL_PAD: Spacing = Spacing::S1;
 /// Inset used when [`frameless`](DockFrame::frameless): no brackets to clear, so the
 /// content can sit tight against the (host-provided) outer frame.
-const FRAMELESS_PAD: Spacing = Spacing::Hairline;
+const FRAMELESS_PAD: Spacing = Spacing::Px;
 /// Gap between the title bar and the body.
-const HEADER_BODY_GAP: Spacing = Spacing::Sm;
+const HEADER_BODY_GAP: Spacing = Spacing::S2;
 /// Gap between body rows.
-const BODY_GAP: Spacing = Spacing::Xs;
-/// Size (logical px) of the centered glyph shown in [`RegionMode::CollapsedRail`].
-const RAIL_ICON_SIZE: f32 = 22.0;
+const BODY_GAP: Spacing = Spacing::S1;
 
 /// **The frame's parts, named.** Each says which one it is
 /// ([`PlaceExt::area`]) and the frame asks by name within its own template — never
@@ -82,8 +79,9 @@ pub const RAIL_AREA: &str = "rail";
 pub const TOGGLE_AREA: &str = "toggle";
 /// The title row's slot for a caller's own affordances.
 pub const HEADER_ACTIONS_AREA: &str = "header_actions";
-/// The place before the title — an avatar, an icon ([`leading`](DockFrame::leading)).
-pub const LEADING_AREA: &str = "leading";
+/// The slot of the part before the title — an avatar, an icon ([`leading`](DockFrame::leading)),
+/// stamped on the caller's part ([`Base::slot`]) wherever the variant puts it.
+const LEADING_SLOT: &str = "dock.leading";
 /// The fold chevron, wherever the variant puts it.
 const CHEVRON_AREA: &str = "dock.chevron";
 /// A header written by the caller ([`header`](DockFrame::header)), inside the fold toggle.
@@ -138,8 +136,10 @@ pub struct DockFrame {
     /// [`grid_template`](Component::grid_template) hands out a borrow of it.
     areas: Vec<String>,
     /// The part before the title ([`leading`](DockFrame::leading)), waiting for the title row to
-    /// be made with it. Once made, it lives in the row and is taken back from there by name.
+    /// be made with it. Once made, it lives in the row and is taken back from there by its slot.
     leading: Option<crate::WidgetModel>,
+    /// A caller gave a part before the title — so a remade title row takes one back.
+    holds_leading: bool,
     /// How the title row is laid out.
     variant: DockFrameVariant,
     /// The title the default toggle shows.
@@ -148,10 +148,11 @@ pub struct DockFrame {
     grip: bool,
     /// The glyph the grip shows ([`grip_glyph`](Self::grip_glyph)); [`GRIP`] unless set.
     grip_glyph: String,
-    /// The size of the title row alone ([`title_size`](Self::title_size)); `None` follows the frame.
-    title_size: Option<crate::style::WidgetSize>,
     /// Whether the header folds the body; `false` hides the chevron and keeps the body open.
     collapsible: Signal<bool>,
+    /// The size of the title row ([`title_size`](Self::title_size)), which the whole header row
+    /// follows; `None` takes the frame's.
+    title_size: Signal<Option<crate::style::WidgetSize>>,
     /// The fold letter's tone ([`fold_hint_tone`](DockFrame::fold_hint_tone)), kept so a toggle
     /// made again keeps it.
     fold_tone: Option<crate::Tone>,
@@ -169,12 +170,15 @@ impl DockFrame {
     pub fn new(title: impl Into<String>) -> Self {
         let expanded = signal(true);
         let chevron = signal(CHEVRON_OPEN.to_string());
+        let title_size = signal(None);
         // The toggle takes remaining width; header actions keep their natural width and own input. The
         // toggle itself is made by `build_toggle`, from the variant and what the caller gave.
         let header = Grid::new()
             .template_column("1fr auto")
             .template_area(&format!("{TOGGLE_AREA} {HEADER_ACTIONS_AREA}"))
             .align("center")
+            // The title and the actions beside it are one size: the title row's.
+            .size(title_size)
             .child(Flex::empty().area(TOGGLE_AREA))
             .child(Flex::empty().area(HEADER_ACTIONS_AREA))
             .area(HEADER_AREA);
@@ -201,12 +205,13 @@ impl DockFrame {
             frameless: false,
             areas: vec![HEADER_AREA.to_string(), BODY_AREA.to_string()],
             leading: None,
+            holds_leading: false,
             variant: DockFrameVariant::Dock,
             title: title.into(),
             grip: true,
             grip_glyph: GRIP.to_owned(),
-            title_size: None,
             collapsible: signal(true),
+            title_size,
             fold_tone: None,
         };
         frame.build_toggle();
@@ -230,29 +235,42 @@ impl DockFrame {
         };
         let chevron_text = self.chevron;
         let chevron = move || Label::new("").text(chevron_text).area(CHEVRON_AREA);
-        let mut take = |name: &str| {
-            self.part_mut(TOGGLE_AREA)
-                .and_then(|toggle| crate::component::area_slot(toggle.base_mut(), name))
-                .map(|slot| std::mem::replace(slot, crate::WidgetModel::new(Flex::empty())))
-        };
-        let custom = take(CUSTOM_AREA);
-        let kept_leading = take(LEADING_AREA);
-        let leading_part = self.leading.take().or(kept_leading);
+        let empty = || crate::WidgetModel::new(Flex::empty());
+        let custom = self
+            .part_mut(TOGGLE_AREA)
+            .and_then(|toggle| crate::component::area_slot(toggle.base_mut(), CUSTOM_AREA))
+            .map(|slot| std::mem::replace(slot, empty()));
+        // The caller's leading part, back from the row it was put in: in its own slot when this
+        // frame placed it, in the row's leading slot when the row did (a `Section`).
+        let kept_leading = self.holds_leading.then(|| {
+            let toggle = self.part_mut(TOGGLE_AREA)?.base_mut();
+            let found = crate::component::slot_in(toggle, LEADING_SLOT).is_some();
+            let slot = if found {
+                LEADING_SLOT
+            } else {
+                crate::widgets::item::LEADING
+            };
+            crate::component::slot_in(toggle, slot).map(|part| std::mem::replace(part, empty()))
+        });
+        let leading_part = self.leading.take().or(kept_leading.flatten());
         // Picked up only by the grip while the title row shows one.
         self.base.drag_by_handle =
             self.grip && custom.is_none() && self.variant == DockFrameVariant::Dock;
-        let (toggle, corner): (crate::WidgetModel, _) = match (custom, self.variant) {
-            (Some(content), _) => (
-                crate::WidgetModel::new(
-                    crate::widgets::Row::new()
+        let tone = self.fold_tone;
+        let toggle = match (custom, self.variant) {
+            (Some(content), _) => title_row(
+                {
+                    let mut row = crate::widgets::Row::new()
                         .on_click(move |_| fold())
                         .gap(LEADING_GAP)
-                        .padding_y(crate::widgets::item::ROW_PAD_Y)
-                        .child(leading_part)
-                        .child(content)
-                        .child(chevron()),
-                ),
+                        .padding_y(crate::widgets::item::ROW_PAD_Y);
+                    if let Some(part) = leading_part {
+                        row.base_mut().fill_slot(LEADING_SLOT, part);
+                    }
+                    row.child(content).child(chevron())
+                },
                 crate::widgets::HintPlacement::TopRight,
+                tone,
             ),
             (None, DockFrameVariant::Dock) => {
                 let mut leading = Flex::row().align("center").gap(LEADING_GAP);
@@ -261,13 +279,16 @@ impl DockFrame {
                     // by it, and nowhere else, so its content keeps its own clicks.
                     leading = leading.child(Label::new(self.grip_glyph.clone()).drag_handle());
                 }
-                (
-                    crate::WidgetModel::new(
-                        Item::new(self.title.clone())
-                            .leading(leading.child(chevron()).child(leading_part))
-                            .on_click(move |_| fold()),
-                    ),
+                leading = leading.child(chevron());
+                if let Some(part) = leading_part {
+                    leading.base_mut().fill_slot(LEADING_SLOT, part);
+                }
+                title_row(
+                    Item::new(self.title.clone())
+                        .leading(leading)
+                        .on_click(move |_| fold()),
                     crate::widgets::HintPlacement::TopLeft,
+                    tone,
                 )
             }
             (None, DockFrameVariant::Section) => {
@@ -278,20 +299,9 @@ impl DockFrame {
                     Some(part) => item.leading(part),
                     None => item,
                 };
-                (
-                    crate::WidgetModel::new(item),
-                    crate::widgets::HintPlacement::TopRight,
-                )
+                title_row(item, crate::widgets::HintPlacement::TopRight, tone)
             }
         };
-        let mut toggle = toggle;
-        if let Some(size) = self.title_size {
-            // Explicit on the title row, so it reaches the row's own parts and nothing below it.
-            toggle.as_mut().authored_style_mut().layout.set_size(size);
-        }
-        toggle.base_mut().grid_area = Some(TOGGLE_AREA.to_string());
-        toggle.base_mut().hint_style.placement = corner;
-        toggle.base_mut().hint_style.tone = self.fold_tone;
         if let Some(slot) = self.part_mut(TOGGLE_AREA) {
             *slot = toggle;
         }
@@ -321,12 +331,8 @@ impl DockFrame {
     /// [`Dock`](DockFrameVariant::Dock), before a [`header`](Self::header) of the caller's own.
     #[heca_grid_ui_macros::host_only("composed content — a description uses `children`")]
     pub fn leading(mut self, c: impl crate::builders::IntoComponent) -> Self {
-        self.leading = Some(crate::WidgetModel::new(
-            Flex::row()
-                .align("center")
-                .area(LEADING_AREA)
-                .child(c.into_component()),
-        ));
+        self.leading = Some(c.into_component());
+        self.holds_leading = true;
         self.build_toggle();
         self
     }
@@ -336,7 +342,7 @@ impl DockFrame {
     /// (unless [`collapsible(false)`](Self::collapsible)). Controls inside it keep their own input.
     ///
     /// ```ignore
-    /// DockFrame::new("Development").header(Flex::row().gap(Spacing::Xs).child([avatar, title, count]))
+    /// DockFrame::new("Development").header(Flex::row().gap(Spacing::S1).child([avatar, title, count]))
     /// ```
     #[heca_grid_ui_macros::host_only("composed content — a description uses `children`")]
     pub fn header(mut self, c: impl crate::builders::IntoComponent) -> Self {
@@ -399,17 +405,17 @@ impl DockFrame {
         self
     }
 
-    /// **The size of the title row alone** — its text and, because spacing follows the font, its
-    /// padding. The body keeps its own size: a list of rows nested in a dock reads smaller than the
-    /// dock's own header without shrinking what each row holds.
+    /// **The size of the title row alone** — its text, its padding and everything in
+    /// [`header_actions`](Self::header_actions): a count beside a caption title is a caption badge,
+    /// whoever gives it. The body keeps its own size: a list of rows nested in a dock reads smaller
+    /// than the dock's own header without shrinking what each row holds.
     ///
     /// ```ignore
-    /// DockFrame::new("ws1").title_size(WidgetSize::Caption).child(panes)
+    /// DockFrame::new("ws1").title_size(WidgetSize::Caption).header_actions(count).child(panes)
     /// ```
     #[heca_grid_ui_macros::prop]
-    pub fn title_size(mut self, size: crate::style::WidgetSize) -> Self {
-        self.title_size = Some(size);
-        self.build_toggle();
+    pub fn title_size(self, size: crate::style::WidgetSize) -> Self {
+        self.title_size.set(Some(size));
         self
     }
 
@@ -424,15 +430,26 @@ impl DockFrame {
     }
 
     /// Set the initial expanded state.
+    ///
+    /// HTML `<details open>`.
     #[heca_grid_ui_macros::prop]
-    pub fn expanded(self, open: impl crate::builders::IntoBoolValue) -> Self {
-        open.into_bool_value().show_in(self.expanded);
+    pub fn open(mut self, open: impl crate::builders::IntoBoolValue) -> Self {
+        open.into_bool_value()
+            .layout_in(self.expanded, &mut self.base);
         let expanded = self.expanded;
         crate::builders::LiveValue::live(move || {
             chevron_for(crate::reactive::SignalGet::get(&expanded)).to_string()
         })
         .show_in(self.chevron);
         self
+    }
+
+    /// The old name of [`open`](Self::open), kept so code and descriptions written against it
+    /// still work. `open` is the web name: HTML `<details open>`.
+    #[deprecated(note = "renamed `open`")]
+    #[heca_grid_ui_macros::prop]
+    pub fn expanded(self, open: impl crate::builders::IntoBoolValue) -> Self {
+        self.open(open)
     }
 
     /// Report toggles. Receives `Action::value("dock-toggle", Bool(expanded))`.
@@ -504,18 +521,34 @@ impl DockFrame {
 
     /// Mark the frame active (the current one). A state background is painted only when the
     /// theme enables `active_wash_alpha`; it is off by default. Defaults to inactive.
+    ///
+    /// No DOM attribute; ARIA `aria-current`.
+    #[heca_grid_ui_macros::prop]
+    pub fn current(mut self, active: impl crate::builders::IntoBoolValue) -> Self {
+        active
+            .into_bool_value()
+            .paint_in(self.active, &mut self.base);
+        self
+    }
+
+    /// The old name of [`current`](Self::current), kept so code and descriptions written against it
+    /// still work. `current` is the web name: ARIA `aria-current`.
+    #[deprecated(note = "renamed `current`")]
     #[heca_grid_ui_macros::prop]
     pub fn active(self, active: impl crate::builders::IntoBoolValue) -> Self {
-        active.into_bool_value().show_in(self.active);
-        self
+        self.current(active)
     }
 
     /// Mark this frame as the workspace a **back-and-forth** binding would return to
     /// (`prefix+Shift+l`). The faintest wash of the selection colour, under the active one, so a
     /// frame that is both reads as active — you are there now, which outranks where you were.
+    ///
+    /// No DOM, Flutter or SwiftUI word: heca's own mark for the one held before.
+    ///
+    /// No DOM counterpart: ARIA has no "where you were"; the name says it.
     #[heca_grid_ui_macros::prop]
-    pub fn previous(self, on: impl crate::builders::IntoBoolValue) -> Self {
-        on.into_bool_value().show_in(self.previous);
+    pub fn previous(mut self, on: impl crate::builders::IntoBoolValue) -> Self {
+        on.into_bool_value().paint_in(self.previous, &mut self.base);
         self
     }
 
@@ -532,9 +565,11 @@ impl DockFrame {
 
     /// Mark the frame as the sidebar-nav **cursor** — a hollow accent border,
     /// shown distinctly from the active wash. Defaults to off.
+    ///
+    /// No DOM attribute; ARIA `aria-selected`.
     #[heca_grid_ui_macros::prop]
-    pub fn nav_selected(self, on: impl crate::builders::IntoBoolValue) -> Self {
-        on.into_bool_value().show_in(self.nav);
+    pub fn nav_selected(mut self, on: impl crate::builders::IntoBoolValue) -> Self {
+        on.into_bool_value().paint_in(self.nav, &mut self.base);
         self
     }
 
@@ -559,9 +594,9 @@ impl DockFrame {
     pub fn rail(mut self, mode: Signal<RegionMode>, glyph: Glyph) -> Self {
         self.rail_mode = Some(mode);
         // Stretch the wrapper across the rail's width and center the glyph in it.
-        let icon = Flex::row()
-            .justify("center")
-            .child(Icon::new(glyph).size(RAIL_ICON_SIZE));
+        let icon = Flex::row().justify("center").child(Icon::new(glyph).size(
+            crate::style::SizeToken::theme("widgets.dock_frame.rail_icon_size"),
+        ));
         // The rail replaces everything, so it covers both tracks. It is not in the template's
         // areas — it is not a third part beside the other two, it is what is there instead of
         // them — so it says where it sits itself.
@@ -690,7 +725,7 @@ impl Component for DockFrame {
         if !self.base.visible.get_untracked() {
             return;
         }
-        let radius = cx.theme().colors.border_radius;
+        let radius = cx.theme().border_radius();
         let b = self.base.bounds;
         let fill = self.base.style.visual.fill_in(cx.theme());
 
@@ -698,12 +733,9 @@ impl Component for DockFrame {
         // (StyleExt) wins; otherwise the theme rest glow gives the frame the
         // shared neon identity at rest, scaled by `glow_size`.
         if let Some(f) = fill {
-            let glow = self
-                .base
-                .style
-                .visual
-                .glow
-                .or_else(|| cx.rest_glow(cx.theme().colors.active_glow_radius * GLOW_SCALE));
+            let glow = self.base.style.visual.glow.or_else(|| {
+                cx.rest_glow(cx.theme().colors.active_glow_radius * metrics().dock_frame.glow)
+            });
             cx.rect(b, f, None, radius, glow);
         }
 
@@ -745,7 +777,7 @@ impl Component for DockFrame {
                 (
                     cx.accent(),
                     t.colors.glow,
-                    t.focus_border_width,
+                    t.focus_border_width(),
                     t.colors.interaction.nav_wash,
                     t.colors.interaction.nav_outline,
                 )
@@ -755,15 +787,21 @@ impl Component for DockFrame {
                 cursor_c.with_alpha(nav_wash),
                 Some(Border {
                     color: cursor_c.with_alpha(nav_outline),
-                    width: (border_w * 2.0).max(2.5),
+                    width: (border_w * 2.0).max(
+                        metrics()
+                            .dock_frame
+                            .nav_border_floor
+                            .resolve(self.base.font)
+                            * metrics().dock_frame.nav_border_share,
+                    ),
                 }),
                 radius,
                 Some(Glow {
                     color: glow,
                     // Per-widget glow, intended: this widget's own measure, still scaled by `glow_size`.
-                    // See docs/widgets.md → "Each widget's own glow and border".
-                    radius: 8.0,
-                    intensity: 0.25,
+                    radius: metrics().dock_frame.nav_glow_radius.resolve(self.base.font)
+                        * metrics().dock_frame.nav_glow,
+                    intensity: metrics().dock_frame.nav_glow_intensity,
                 }),
             );
         }
@@ -814,4 +852,20 @@ impl Parent for DockFrame {
     fn child(self, children: impl crate::builders::IntoChildren) -> Self {
         DockFrame::child(self, children)
     }
+}
+
+/// **The title row, in its place and with its letter** — one chain for every kind of row the frame
+/// builds: the frame's own title size (explicit, so it reaches the row's own parts and nothing
+/// below it), the toggle's area, and where and how its fold letter shows.
+fn title_row<W: Component + LayoutExt + crate::builders::HintExt + 'static>(
+    row: W,
+    corner: crate::widgets::HintPlacement,
+    tone: Option<crate::Tone>,
+) -> crate::WidgetModel {
+    // Its size is the header row's, which `title_size` sets for the title and the actions alike.
+    let row = row.area(TOGGLE_AREA).hint_placement(corner);
+    crate::WidgetModel::new(match tone {
+        Some(tone) => row.hint_tone(tone),
+        None => row,
+    })
 }

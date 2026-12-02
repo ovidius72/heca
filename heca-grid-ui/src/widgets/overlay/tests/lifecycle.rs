@@ -1,4 +1,5 @@
 use super::*;
+use crate::FrameWalk as _;
 
 #[test]
 fn a_signal_driven_animated_surface_can_open_and_close_repeatedly() {

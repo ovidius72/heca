@@ -108,7 +108,7 @@ impl Suggest {
             Row::new()
                 .nav_selected(chosen)
                 .cursor_fill(true)
-                .padding_x(Spacing::Sm)
+                .padding_x(Spacing::S2)
                 .on_click(move |_| picked.set(Some(pick.clone())))
                 .child((candidate.row)())
         });
@@ -119,7 +119,7 @@ impl Suggest {
             .open(up)
             .panel(
                 Flex::column()
-                    .padding(Spacing::Xs)
+                    .padding(Spacing::S1)
                     // The narrowest it is, said by the theme (`[input] suggestions_width`).
                     .min_width(Length::theme("input.suggestions_width"))
                     .child(rows),

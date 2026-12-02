@@ -99,7 +99,7 @@ pub(crate) fn placement_for(
 /// Whether a region currently draws the containers seated in it.
 ///
 /// Only the two sidebars host containers today: `build_chrome_root` builds region content for those,
-/// and the bars take toolbar groups / status segments instead (§3.1.1). So a container seated in a
+/// and the bars take toolbar groups / status segments instead. So a container seated in a
 /// bar is deliberately reported as not on screen rather than optimistically offered a letter.
 pub(crate) fn region_on_screen(state: &crate::app_state::AppState, region: RegionId) -> bool {
     match region {

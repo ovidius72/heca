@@ -1,5 +1,5 @@
-use super::{ANCHOR_INSET, MAX_W, MENU_GLOW, MIN_W, PAD, ROWS};
 use super::{Menu, MenuAnchor};
+use super::{ROWS, menu_glow};
 use crate::builders::{LayoutExt, Parent, PlaceExt};
 use crate::component::{Base, Component, Event, GridKey, Handled, WidgetIntent};
 use crate::reactive::{Signal, SignalGet, SignalUpdate, signal};
@@ -184,7 +184,6 @@ impl ContextMenu {
     /// ([`CursorLook::Pill`](crate::widgets::CursorLook::Pill)).
     fn realize(&mut self) {
         self.assign_quick_picks();
-        let font = self.base.font;
         let selected = self.selected;
         let rows: Vec<crate::WidgetModel> = self
             .menu
@@ -193,21 +192,25 @@ impl ContextMenu {
             .enumerate()
             .map(|(i, item)| {
                 let chosen = move || selected.get() == i;
-                crate::WidgetModel::new(item.build_row(font, chosen))
+                crate::WidgetModel::new(item.build_row(chosen))
             })
             .collect();
         let column = Flex::column()
-            .padding(PAD)
-            .min_width(MIN_W)
-            .max_width(MAX_W)
+            .padding(crate::style::Space::theme("widgets.context_menu.padding"))
+            .min_width(crate::Length::theme("widgets.context_menu.min_width"))
+            .max_width(crate::Length::theme("widgets.context_menu.max_width"))
             .area(ROWS)
             .child(rows);
         let layer = Overlay::new()
             .blocking(false)
             .keyboard(false)
-            .at_point_to(self.anchor, ANCHOR_INSET, self.centered)
+            .at_point_to(
+                self.anchor,
+                crate::style::Space::theme("widgets.context_menu.anchor_inset"),
+                self.centered,
+            )
             .panel_edge(Fill::theme("accent").alpha("panel_border"))
-            .panel_glow(MENU_GLOW)
+            .panel_glow(menu_glow())
             .open(self.open)
             // The layer names its panel; the column inside keeps the menu's own name.
             .panel(Flex::column().child(column));

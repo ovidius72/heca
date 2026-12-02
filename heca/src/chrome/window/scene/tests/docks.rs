@@ -305,6 +305,7 @@ fn the_sidebar_border_colour_from_config_reaches_the_frame() {
             &appearance,
             &heca_config::theme::Theme::default(),
             theme.colors.background,
+            theme.font_size,
         );
         let mut shell = super::build_sidebar_shell(
             crate::chrome::RegionId::LeftSidebar,

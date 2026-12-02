@@ -56,7 +56,7 @@ fn focus_and_pick(
     // written, a plugin's included. It bubbles: a click on a row runs the row's handler first and
     // then this one, and a click on the container's padding reaches only this one — which is the
     // rule "clicking a container's padding is not a request to move the cursor", free, instead of
-    // read off a second geometric hit-test (AGENTS.md § 0c).
+    // read off a second geometric hit-test.
     //
     // No guard: `FocusDock` only focuses, and focusing the dock that already has the keyboard is a
     // no-op. `ToggleDock` carries the toggle.
@@ -117,7 +117,7 @@ fn focus_and_pick(
 /// For each mounted container, in the host's order: ask its provider for a
 /// [`Contribution`] and call the container's `build` seam. The other contribution kinds
 /// belong to other hosts (bars take `ToolbarGroup`/`StatusSegment`, overlays go to the
-/// overlay host, §3.1.1), so a region ignores them rather than guessing.
+/// overlay host), so a region ignores them rather than guessing.
 ///
 /// `None` — not an empty widget — when nothing is mounted, so the shell can tell "no
 /// provider here" from "a provider that built an empty body".
@@ -226,7 +226,7 @@ pub(in crate::chrome) fn build_region_content(
                 .layout(region)
                 .gap
                 .unwrap_or(heca_grid_ui::style::Space::Step(
-                    heca_grid_ui::style::Spacing::Sm,
+                    heca_grid_ui::style::Spacing::S2,
                 ));
             // No gap on the column itself: the space between two docks is a widget of its own, so a
             // dock dropped there has somewhere to land (after the dock above). It is the same space
@@ -253,7 +253,7 @@ pub(in crate::chrome) fn build_region_content(
 fn with_header(body: WidgetModel, id: &str, title: &str, folded: bool, parts: f32) -> WidgetModel {
     let mut body = body;
     if folded {
-        body.base_mut().style.layout.hidden = true;
+        body.base_mut().set_hidden(true);
     }
     let fold = Intent::new("chrome.container.toggle_collapsed")
         .arg("container_id", PropValue::Text(id.to_string()));
@@ -271,7 +271,7 @@ fn with_header(body: WidgetModel, id: &str, title: &str, folded: bool, parts: f3
         .on_press(fold)
         // The parts straight in the row, so its own air is the only air: grip, name, caret.
         .align("center")
-        .gap(heca_grid_ui::style::Spacing::Sm)
+        .gap(heca_grid_ui::style::Spacing::S2)
         .child(Label::new(DockFrame::GRIP).drag_handle())
         .child(Label::new(title).grow(1.0))
         .child(Icon::new(caret));
@@ -339,8 +339,7 @@ fn dock_gap(
 /// Build a sidebar **SHELL** — a full-height, bracket-framed, frosted panel filling a
 /// sidebar column. This is **one component, two instances**: the left and right
 /// sidebars are the same shell differing only by width/position and the `content`
-/// mounted inside. Per the chrome plan (`pluggable-chrome-plugin-plan.md` §2.1 / §2.8,
-/// `docs/chrome-and-ui.md` § 2.5) the sidebar is a *shell* that hosts a Provider's
+/// mounted inside. The sidebar is a *shell* that hosts a Provider's
 /// content — and that is now literally true: `content` is whatever
 /// [`ChromeHost::contributions`] seats in the region (see [`build_region_content`]), so
 /// the shell knows nothing about workspaces. A region with no provider mounted passes
@@ -367,8 +366,8 @@ pub(super) fn build_sidebar_shell(
         .radius(look.border_radius)
         .width(inner_w)
         .height(inner_h)
-        .padding(Spacing::Md)
-        .gap(Spacing::Sm)
+        .padding(Spacing::S3)
+        .gap(Spacing::S2)
         .background(look.background)
         // The sidebar's own colour, when it has one; otherwise the frame's default.
         .border_color(look.border_color);
@@ -496,8 +495,7 @@ pub(crate) fn build_chrome_root(
         crate::app::interaction::InteractionSource::MouseLeftSidebar,
     );
 
-    // Expanded ⇄ Hidden: width is 0 when the region is Hidden (no icon rail — see
-    // `docs/chrome-and-ui.md` § 2.5), so a positive width means Expanded.
+    // Expanded ⇄ Hidden: width is 0 when the region is Hidden (there is no icon rail), so a positive width means Expanded.
     // Left and right are two instances of the SAME `build_sidebar_shell` (one
     // component), differing only by width and mounted content: the left hosts the
     // `WorkspacesContainer`, the right is an empty placeholder until it gains a Provider.
@@ -557,21 +555,30 @@ pub(crate) fn build_chrome_root(
     // The two bars: whatever items each holds, in the parts they were placed in. A bar that is not
     // shown (its height is zero) is not built. The toggles that bring a hidden sidebar back are
     // items like any other, so they are in the top bar whenever it is.
-    let bar = |id: BarId, height: f32| {
-        (height > 0.0).then(|| {
+    // A bar is at least its configured height and as tall as its content needs past that.
+    let bar = |id: BarId, shown: f32, min_height: f32| {
+        (shown > 0.0).then(|| {
             BarShell {
                 bar: id,
                 host: &state.bars,
                 ctx: &ctx,
                 width: w,
-                height,
+                min_height,
                 fill: side_bg,
             }
             .build()
         })
     };
-    let top_bar = bar(BarId::Top, chrome.tab_bar_height);
-    let bottom_bar = bar(BarId::Bottom, chrome.status_bar_height);
+    let top_bar = bar(
+        BarId::Top,
+        chrome.tab_bar_height,
+        state.appearance.effective_top_bar_height(),
+    );
+    let bottom_bar = bar(
+        BarId::Bottom,
+        chrome.status_bar_height,
+        state.appearance.effective_bottom_bar_height(),
+    );
 
     let root = chrome_root(
         &ChromeFrame {

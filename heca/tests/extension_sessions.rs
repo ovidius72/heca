@@ -1,5 +1,5 @@
 //! What an extension built on heca writes to group sessions by project and show a folder — using
-//! only heca's public API, the way heca-pro does.
+//! only heca's public API.
 
 use heca::{
     ActionResult, FolderLine, ProjectCx, Projection, ServerEvent, Service, ServiceCx,
@@ -83,7 +83,7 @@ fn an_extension_places_the_folder_line_and_updates_it_in_place() {
     let line = FolderLine::new()
         .path("~/projects/heca")
         .size(WidgetSize::Caption)
-        .indent(Spacing::Sm);
+        .indent(Spacing::S2);
     let path = line.path_signal();
     let mut card = Flex::column().child(Label::new("member")).child(line);
     LayoutEngine::new()

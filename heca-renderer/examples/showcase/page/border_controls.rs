@@ -10,12 +10,12 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
     let border_idx = cx.border_idx;
 
     Flex::row()
-        .gap(16.0)
+        .gap(Spacing::S4)
         .align("center")
         .child(
             Label::new("GLOW")
                 .color(theme.colors.muted)
-                .font_scale(0.85),
+                .font_size(heca_grid_ui::style::TextSize::Xs),
         )
         .child(
             Select::new(GlowLevel::ALL.map(|g| g.label()))
@@ -30,7 +30,7 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
         .child(
             Label::new("RADIUS")
                 .color(theme.colors.muted)
-                .font_scale(0.85),
+                .font_size(heca_grid_ui::style::TextSize::Xs),
         )
         .child(
             Select::new(["0", "4", "8", "16"])
@@ -44,7 +44,7 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
         .child(
             Label::new("BORDER")
                 .color(theme.colors.muted)
-                .font_scale(0.85),
+                .font_size(heca_grid_ui::style::TextSize::Xs),
         )
         .child(
             Select::new(["0", "1", "2", "3"])

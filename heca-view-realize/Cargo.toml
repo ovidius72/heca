@@ -7,7 +7,7 @@ description = "Turns heca-view's declarative widget tree into live heca-grid-ui 
 
 # This is the half of the declarative path that needs the widget library, which is exactly why it
 # is not in `heca-view`: that crate stays dependency-free so a plugin can describe UI without
-# compiling anything that draws it (F003/P017/T009).
+# compiling anything that draws it.
 [dependencies]
 heca-view = { path = "../heca-view" }
 heca-grid-ui = { path = "../heca-grid-ui" }

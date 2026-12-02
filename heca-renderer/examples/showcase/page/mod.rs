@@ -174,7 +174,7 @@ pub(super) fn build_ui(theme: &Theme, ctl: ThemeCtl) -> BuiltUi {
                     MenuItem::new()
                         .child(|| {
                             Flex::row()
-                                .gap(10.0)
+                                .gap(Spacing::S3)
                                 .align("center")
                                 .child(Icon::new(Glyph::FolderSimpleMinus))
                                 .child(Label::new("Close"))
@@ -224,15 +224,13 @@ pub(super) fn build_ui(theme: &Theme, ctl: ThemeCtl) -> BuiltUi {
 
     let card = |title: &str, value: &str| {
         Card::new(title)
-            .width(220.0)
-            .height(140.0)
             .background(theme.colors.surface)
-            .border(theme.colors.border, theme.colors.border_width)
+            .border(theme.colors.border, theme.border_width())
             .glow(theme.colors.glow)
             .child(
                 Label::new(value)
                     .color(theme.colors.foreground)
-                    .font_scale(2.0),
+                    .font_size(heca_grid_ui::style::TextSize::Xl3),
             )
     };
 
@@ -244,7 +242,7 @@ pub(super) fn build_ui(theme: &Theme, ctl: ThemeCtl) -> BuiltUi {
     let caption = |name: &str| {
         Label::new(name)
             .color(theme.colors.accent)
-            .font_scale(0.72)
+            .font_size(heca_grid_ui::style::TextSize::Xs2)
             .font_weight(FontWeight::Bold)
     };
 
@@ -271,16 +269,14 @@ pub(super) fn build_ui(theme: &Theme, ctl: ThemeCtl) -> BuiltUi {
     // Drive it to see the three things tests cannot check: that the movement reads as one gesture,
     // that nothing flashes at the end of the exit, and that the surface is gone the frame it
     // finishes rather than lingering faintly.
-    let animated = Overlay::new()
-        .animation(Animation::ZoomFade)
-        .panel_size(Length::Px(420.0), Length::Px(220.0));
+    let animated = Overlay::new().animation(Animation::ZoomFade);
     let animated_open = animated.open_signal();
     let (open_it, dismiss_it) = (animated_open, animated_open);
     let animated = animated
         .panel(
             Flex::column()
-                .gap(10.0)
-                .padding(20.0)
+                .gap(Spacing::S3)
+                .padding(Spacing::S4)
                 .child(Label::new("ANIMATED SURFACE"))
                 .child(Label::new(
                     "Zoom in; on the way out the dissolve rides the shrink.",
@@ -300,35 +296,28 @@ pub(super) fn build_ui(theme: &Theme, ctl: ThemeCtl) -> BuiltUi {
         // A RICH body — not just a message, but a Column holding a warning Label + real
         // form fields (Input + Select + Checkbox), proving the body is arbitrary composed
         // content. In `heca` any named value node in a `ViewNode` body
-        // (Input/Toggle/Checkbox/Select) marshals its value into `ModalResult::Action.data`
-        // (see docs/widgets.md §Dialog). The Select is an OVERLAY-IN-OVERLAY:
+        // (Input/Toggle/Checkbox/Select) marshals its value into `ModalResult::Action.data`. The Select is an OVERLAY-IN-OVERLAY:
         // its open list must composite ABOVE the dialog's action buttons (a deeper scene
         // segment) and capture hover/wheel/keys over them — not show through or fall through.
-        // SIZED panel + SCROLLABLE body: Common width/height bound the visible panel, which is what
-        // lets the `ScrollRegion` around the body actually overflow and scroll. The
-        // title and the action row stay put — only the body scrolls, because only the
-        // body is inside the region. The nested Select above still has to composite
-        // ABOVE the buttons even while the body is scrolled.
-        // SIZED panel: Common width/height bound the visible panel so the scrollable list below has
-        // something to overflow. A `Percent` tracks the window; `Px` would pin it.
-        // A bounded panel (fixed px — a dialog is not viewport-proportional) so the
-        // scrollable body has something to overflow. Note what the caller does NOT
-        // have to say: the body fills the panel width and takes the leftover height
-        // on its own, so the title and the action row stay put while it scrolls.
-        .width(560.0)
-        .height(420.0)
+        // SCROLLABLE body: the panel takes the dialog's own size from the theme, and the body
+        // holds more than the window can show, so the `ScrollRegion` around it overflows and
+        // scrolls. Note what the caller does NOT have to say: the body fills the panel width and
+        // takes the leftover height on its own, so the title and the action row stay put while it
+        // scrolls. The nested Select above still has to composite ABOVE the buttons even while
+        // the body is scrolled.
         .body(
             ScrollRegion::new()
-                .child(Label::new("This action cannot be undone."))
+                .area("dialog-scroll")
+                .child(Label::new("This action cannot be undone.").area("dialog-first"))
                 .child(
                     Flex::column()
-                        .gap(Spacing::Xs)
+                        .gap(Spacing::S1)
                         .child(caption("Confirm name"))
                         .child(Input::new().value("pane-1").on_change(report)),
                 )
                 .child(
                     Flex::column()
-                        .gap(Spacing::Xs)
+                        .gap(Spacing::S1)
                         .child(caption("Archive target"))
                         .child(
                             Select::new(["SCRATCHPAD", "WORKSPACE 01", "TRASH"])
@@ -342,16 +331,39 @@ pub(super) fn build_ui(theme: &Theme, ctl: ThemeCtl) -> BuiltUi {
                         .on_change(report),
                 )
                 .child(caption("Affected panes"))
-                .child(Label::new("· pane-1  (zsh)"))
-                .child(Label::new("· pane-2  (nvim)"))
-                .child(Label::new("· pane-3  (cargo watch)"))
-                .child(Label::new("· pane-4  (lazygit)"))
-                .child(Label::new("· pane-5  (htop)"))
-                .child(Label::new("· pane-6  (docker logs)"))
-                .child(Label::new("· pane-7  (tail -f)"))
-                .child(Label::new("· pane-8  (psql)"))
-                .child(Label::new("· pane-9  (redis-cli)"))
-                .child(Label::new("· pane-10 (k9s)")),
+                // Longer than any window: the body scrolls because of what it holds.
+                .child(
+                    [
+                        "zsh",
+                        "nvim",
+                        "cargo watch",
+                        "lazygit",
+                        "htop",
+                        "docker logs",
+                        "tail -f",
+                        "psql",
+                        "redis-cli",
+                        "k9s",
+                        "make",
+                        "python",
+                        "node",
+                        "ssh",
+                        "less",
+                        "man",
+                        "git log",
+                        "top",
+                        "watch",
+                        "fzf",
+                        "ranger",
+                        "btop",
+                        "journalctl",
+                        "irb",
+                    ]
+                    .iter()
+                    .enumerate()
+                    .map(|(n, program)| Label::new(format!("· pane-{}  ({program})", n + 1)))
+                    .collect::<Vec<_>>(),
+                ),
         )
         .action(Button::secondary("Cancel").on_click(move |_| {
             println!("[showcase] dialog cancelled");
@@ -386,14 +398,14 @@ pub(super) fn build_ui(theme: &Theme, ctl: ThemeCtl) -> BuiltUi {
         workspaces: workspaces.clone(),
     };
     let page = Flex::column()
-        .min_width("100%")
-        .padding(40.0)
-        .gap(28.0)
+        .min_width(Length::FULL)
+        .padding(Spacing::S6)
+        .gap(Spacing::S6)
         .align("center")
         .child(caption("Card"))
         .child(
             Flex::row()
-                .gap(28.0)
+                .gap(Spacing::S6)
                 .child(card("UPLINK", "ONLINE"))
                 .child(card("POWER", "98%"))
                 .child(card("GRID NODES", "1024")),
@@ -431,7 +443,7 @@ pub(super) fn build_ui(theme: &Theme, ctl: ThemeCtl) -> BuiltUi {
         .child(caption("Input"))
         .child(
             Flex::row()
-                .gap(20.0)
+                .gap(Spacing::S4)
                 .align("center")
                 .child(Input::new().placeholder("CALLSIGN").on_change(report))
                 .child(Input::new().value("GRID-7").on_change(report))
@@ -474,7 +486,7 @@ pub(super) fn build_ui(theme: &Theme, ctl: ThemeCtl) -> BuiltUi {
         .child(caption("Spinner · Alert"))
         .child(
             Flex::row()
-                .gap(20.0)
+                .gap(Spacing::S4)
                 .align("center")
                 .child(Spinner::new())
                 .child(Alert::warning("LINK UNSTABLE").body("retrying handshake...")),
@@ -490,9 +502,9 @@ pub(super) fn build_ui(theme: &Theme, ctl: ThemeCtl) -> BuiltUi {
         .child(caption("ProgressBar · Gauge"))
         .child(
             Flex::row()
-                .gap(24.0)
+                .gap(Spacing::S6)
                 .align("center")
-                .child(Label::new("POWER").color(theme.colors.muted).font_scale(0.85))
+                .child(Label::new("POWER").color(theme.colors.muted).font_size(heca_grid_ui::style::TextSize::Xs))
                 .child(ProgressBar::new().value(0.72))
                 .child(Gauge::new().value(0.85)),
         )
@@ -626,15 +638,22 @@ pub(super) fn build_ui(theme: &Theme, ctl: ThemeCtl) -> BuiltUi {
 
     // The text demo uses the window width. Oversized catalog recipes have their own
     // horizontal viewport, so they cannot enlarge a wrapping editor or message list.
+    // The page IS the window: the whole of it, whatever size it is laid out at.
     let ui = ScrollRegion::new()
-        .child(images::build(theme).padding("lg"))
-        .child(connections_and_text::build(theme).padding("lg"))
+        .width(Length::FULL)
+        .height(Length::FULL)
+        .child(images::build(theme).padding("4").area("images"))
         .child(
-            Flex::column().width("100%").child(
+            connections_and_text::build(theme)
+                .padding("4")
+                .area("text-demo"),
+        )
+        .child(
+            Flex::column().width(Length::FULL).area("catalog").child(
                 ScrollRegion::new()
                     .horizontal()
                     .align("start")
-                    .width("100%")
+                    .width(Length::FULL)
                     .child(page),
             ),
         );
@@ -644,7 +663,9 @@ pub(super) fn build_ui(theme: &Theme, ctl: ThemeCtl) -> BuiltUi {
     // anchor to the viewport, toasts corner-anchor. Input is offered to this tree
     // first; everything here paints after (= over) the page.
     let overlays = Flex::column()
-        .child(dialog)
+        .width(Length::FULL)
+        .height(Length::FULL)
+        .child(dialog.area("dialog"))
         .child(animated)
         // The right-click context menu overlays at the cursor when open.
         .child(menu)

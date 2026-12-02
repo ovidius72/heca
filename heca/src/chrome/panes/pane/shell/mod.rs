@@ -19,7 +19,7 @@ use heca_grid_ui::{
 use super::model::PaneShellModel;
 
 /// The app seams the shell binds, travelling as **one group** rather than one argument at a time
-/// (AGENTS.md § 0b-bis rule 3) — so a test can hand it the app's edges and nothing else.
+/// — so a test can hand it the app's edges and nothing else.
 #[derive(Clone)]
 pub(crate) struct PaneCallbacks {
     /// What picking this pane does: focus it. Emitted as an `InteractionIntent`, never performed
@@ -29,8 +29,7 @@ pub(crate) struct PaneCallbacks {
     pub(crate) active_pane: heca_grid_ui::reactive::Signal<Option<PaneId>>,
 }
 
-/// The pane shell component. Properties are struct fields and the constructor is a struct literal
-/// (AGENTS.md § 0b-bis rule 2), so a call site reads without counting arguments.
+/// The pane shell component. Properties are struct fields and the constructor is a struct literal, so a call site reads without counting arguments.
 pub(crate) struct PaneShell<'a, C> {
     pub(crate) model: &'a PaneShellModel,
     pub(crate) cb: &'a PaneCallbacks,
@@ -86,7 +85,7 @@ impl<C: heca_grid_ui::builders::IntoChildren> PaneShell<'_, C> {
             .active_border_color(active_border_color)
             .active_border_width(active_border_width)
             .active_glow(active_glow.0, active_glow.1)
-            .active(move || active_pane.get() == Some(pane_id))
+            .current(move || active_pane.get() == Some(pane_id))
             .radius(border_radius)
             .hint_tone(heca_grid_ui::Tone::Accent)
             // What it holds is cut to its round corners, wherever it is drawn — in its column, or

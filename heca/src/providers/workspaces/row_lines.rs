@@ -111,7 +111,7 @@ fn git_line(cx: &LineCx) -> Visibility {
             Visibility::new().visible(move || value().is_some()).child(
                 Flex::row()
                     .align("center")
-                    .gap(Spacing::Xs)
+                    .gap(Spacing::S0_5)
                     .shrink(0.0)
                     .content_tone(tone)
                     .child(Icon::new(glyph))
@@ -128,7 +128,7 @@ fn git_line(cx: &LineCx) -> Visibility {
             Flex::row()
                 .align("center")
                 .size(WidgetSize::Caption)
-                .gap(Spacing::Sm)
+                .gap(Spacing::S1_5)
                 .padding_x(META_INDENT)
                 // Never wider than the card: the row is as wide as its content up to the card, and then
                 // the branch — the one child that can — takes the squeeze.
@@ -167,7 +167,7 @@ pub(crate) fn text_line(produce: Rc<ProduceLine>) -> Rc<BuildLine> {
                     Flex::row()
                         .align("center")
                         .size(WidgetSize::Caption)
-                        .gap(Spacing::Sm)
+                        .gap(Spacing::S1_5)
                         .padding_x(META_INDENT)
                         .child(
                             Icon::new(Glyph::Circle)

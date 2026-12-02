@@ -4,6 +4,7 @@
 
 mod common;
 
+use heca_grid_ui::FrameWalk as _;
 use heca_grid_ui::font::MONO_ADVANCE_RATIO;
 use heca_grid_ui::prelude::*;
 use heca_grid_ui::{LayoutEngine, Size, Theme};

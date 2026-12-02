@@ -277,7 +277,11 @@ fn route_move(root: &mut dyn Component, raw: &RawPointer) -> Handled {
     let target = retarget_hover(root, raw);
     let capture = capture_path(root);
     if let Some(path) = &capture {
-        node_at(root, path).base().pointer.held_at.set(Some(*raw));
+        crate::nearest_on_path(root, path)
+            .base()
+            .pointer
+            .held_at
+            .set(Some(*raw));
     }
     let mut handled = Handled::No;
     // A gesture in flight owns the pointer: it hears the move wherever the cursor went. Otherwise
@@ -320,7 +324,9 @@ fn route_press(root: &mut dyn Component, raw: &RawPointer) -> Handled {
         && raw.modifiers.shift
         && let Some(depth) = crate::menu::container_path(root, &path)
     {
-        let pane = node_at(root, &path[..depth]).base().focus_id();
+        let pane = crate::nearest_on_path(root, &path[..depth])
+            .base()
+            .focus_id();
         root.base().pointer.container_menu_press.set(Some(pane));
         return Handled::Yes;
     }
@@ -329,7 +335,7 @@ fn route_press(root: &mut dyn Component, raw: &RawPointer) -> Handled {
     // never a double click however quickly they follow each other.
     let count =
         {
-            let node = node_at(root, &path);
+            let node = crate::nearest_on_path(root, &path);
             let base = node.base();
             let now = crate::clock::now();
             let continues =
@@ -358,7 +364,11 @@ fn route_press(root: &mut dyn Component, raw: &RawPointer) -> Handled {
     }
     // Taken, or held without taking it (`EventCx::capture_pointer`): remember where it began.
     if let Some(held) = capture_path(root) {
-        node_at(root, &held).base().pointer.held_at.set(Some(*raw));
+        crate::nearest_on_path(root, &held)
+            .base()
+            .pointer
+            .held_at
+            .set(Some(*raw));
     }
     handled
 }
@@ -372,12 +382,15 @@ fn route_release(root: &mut dyn Component, raw: &RawPointer) -> Handled {
     {
         if let Some(path) = target.as_deref()
             && let Some(depth) = crate::menu::container_path(root, path)
-            && node_at(root, &path[..depth]).base().focus_id() == pressed
+            && crate::nearest_on_path(root, &path[..depth])
+                .base()
+                .focus_id()
+                == pressed
         {
             let path = &path[..depth];
             deliver_targeted(root, path, Event::RightClick(pointer_event(raw, 1)));
             crate::menu::open_container_menu(
-                node_at(root, path),
+                crate::nearest_on_path(root, path),
                 crate::widgets::MenuAnchor::At(raw.pos),
             );
         }
@@ -402,7 +415,7 @@ fn route_release(root: &mut dyn Component, raw: &RawPointer) -> Handled {
         // stops being something each control has to arrange by taking events away from itself.
         let same = target.as_ref() == Some(&path);
         let path = capture.clone().unwrap_or(path);
-        let count = node_at(root, &path)
+        let count = crate::nearest_on_path(root, &path)
             .base()
             .pointer
             .run
@@ -498,7 +511,11 @@ fn cancel(root: &mut dyn Component, raw: &RawPointer) {
             });
             let _ = deliver_path(root, &path, &ev);
         }
-        node_at(root, &path).base().pointer.dragging.set(false);
+        crate::nearest_on_path(root, &path)
+            .base()
+            .pointer
+            .dragging
+            .set(false);
     }
     clear_press(root);
     clear_capture(root);
@@ -534,7 +551,7 @@ pub fn edge_scroll(root: &mut dyn Component, dt: f32, setting: EdgeScroll) -> bo
     let Some(path) = capture_path(root) else {
         return false;
     };
-    let node = node_at(root, &path);
+    let node = crate::nearest_on_path(root, &path);
     let Some(raw) = node.base().pointer.held_at.get() else {
         return false;
     };
@@ -678,13 +695,11 @@ fn hover_walk(node: &mut dyn Component, target: Option<&[usize]>, e: &PointerEve
         deliver_self(node, &ev);
     }
     let next = target.and_then(|p| p.split_first());
-    let n = node.base().children.len();
-    for i in 0..n {
+    for (i, child) in node.base_mut().children.iter_mut().enumerate() {
         let sub = match next {
             Some((head, rest)) if *head == i => Some(rest),
             _ => None,
         };
-        let child = &mut node.base_mut().children[i];
         hover_walk(child.as_mut(), sub, e);
     }
 }
@@ -722,22 +737,12 @@ fn find(node: &dyn Component, f: &dyn Fn(&dyn Component) -> bool) -> Option<Path
     None
 }
 
-/// The node `path` leads to. The path came from a walk of this same tree, so a missing step can
-/// only mean the tree changed underneath it — in which case the nearest node standing is the
-/// honest answer.
-fn node_at<'a>(root: &'a dyn Component, path: &[usize]) -> &'a dyn Component {
-    let mut node = root;
-    for i in path {
-        match node.base().children.get(*i) {
-            Some(child) => node = child.as_ref(),
-            None => break,
-        }
-    }
-    node
-}
-
 fn set_capture(root: &dyn Component, path: &[usize]) {
-    node_at(root, path).base().pointer.capture.set(true);
+    crate::nearest_on_path(root, path)
+        .base()
+        .pointer
+        .capture
+        .set(true);
 }
 
 fn clear_capture(root: &dyn Component) {
@@ -811,9 +816,7 @@ fn mount_walk(node: &mut dyn Component, above: Option<crate::intent::DispatchHan
         let _ = node.base_mut().run_handlers(&ev);
         let _ = crate::component::own_event(node, &ev);
     }
-    let n = node.base().children.len();
-    for i in 0..n {
-        let child = &mut node.base_mut().children[i];
+    for child in node.base_mut().children.iter_mut() {
         mount_walk(child.as_mut(), route.clone());
     }
 }

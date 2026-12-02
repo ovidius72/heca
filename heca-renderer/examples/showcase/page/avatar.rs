@@ -6,20 +6,20 @@ use super::*;
 pub(super) fn build(_cx: &DemoCx<'_>) -> Flex {
     let row = |size: WidgetSize| {
         Flex::row()
-            .gap(12.0)
+            .gap(Spacing::S3)
             .align("center")
             .child(Avatar::new("ada").size(size))
             .child(Avatar::new("pi").tone(Tone::Success).size(size))
-            .child(Avatar::new("bob").ring(Tone::Warning).size(size))
+            .child(Avatar::new("bob").outline(Tone::Warning).size(size))
             .child(
                 Avatar::new("dee")
                     .tone(Tone::Muted)
-                    .ring(Tone::Accent)
+                    .outline(Tone::Accent)
                     .size(size),
             )
     };
     Flex::column()
-        .gap(8.0)
+        .gap(Spacing::S2)
         .child(row(WidgetSize::Caption))
         .child(row(WidgetSize::Normal))
 }

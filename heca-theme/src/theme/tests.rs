@@ -40,7 +40,32 @@ fn workspace_washes_are_optional_in_bundled_and_custom_themes() {
 #[test]
 fn control_radius_is_half_of_radius() {
     let theme = Theme::grid_tron();
-    assert!((theme.control_radius() - 2.0).abs() < f32::EPSILON);
+    let font = 15.0;
+    let radius = theme.border_radius.resolve_in(font, &theme);
+    assert!((theme.control_radius_at(font) - radius / 2.0).abs() < f32::EPSILON);
+}
+
+/// **A number in a theme is still read as pixels** — the old form of a measure — and a name
+/// as the step it names.
+#[test]
+fn a_measure_reads_pixels_or_a_step() {
+    let base = toml::to_string(&Theme::grid_tron()).expect("a theme serializes");
+    let with = |line: &str| -> Theme {
+        let text = base
+            .lines()
+            .filter(|l| !l.starts_with("border_radius"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        toml::from_str(&format!("{line}\n{text}")).expect("the theme parses")
+    };
+    assert_eq!(
+        with("border_radius = 7.0").border_radius,
+        RadiusToken::Px(7.0)
+    );
+    assert_eq!(
+        with("border_radius = \"lg\"").border_radius,
+        RadiusToken::Step(Radius::Lg)
+    );
 }
 
 /// **The picker's letters follow the theme, and a theme may pin them**.
@@ -273,7 +298,7 @@ fn the_card_previous_mark_is_neutral_not_the_accent() {
 
 /// **A pane's frames are their own colours**: unset, the resting frame is the theme's `muted` grey
 /// and the active one its `accent` — and set, they change the panes alone, leaving `border` and
-/// `accent` to everything else. `float_accent`, the floating frame's earlier name, is still read.
+/// `accent` to everything else.
 #[test]
 fn pane_frames_fall_back_to_muted_and_accent_and_change_alone() {
     let mocha = crate::load_theme("mocha");
@@ -290,12 +315,6 @@ fn pane_frames_fall_back_to_muted_and_accent_and_change_alone() {
         (mocha.border, mocha.accent),
         "the rest keeps its colours"
     );
-
-    let old: Theme = toml::from_str(
-        "name = \"old\"\nbackground = \"#000000\"\nforeground = \"#ffffff\"\nborder = \"#111111\"\naccent = \"#222222\"\nborder_radius = 4.0\nborder_width = 1.0\nfloat_accent = \"#fede5d\"\n",
-    )
-    .expect("a theme written with the earlier name");
-    assert_eq!(old.float_pane_border, Color::rgb(254, 222, 93));
 }
 
 /// **The resting pane frame stands out from the background on every bundled theme.** The fallback
@@ -326,4 +345,243 @@ fn the_resting_pane_frame_stands_out_on_every_bundled_theme() {
             "{name}: the resting frame is {contrast:.2}:1 on the background"
         );
     }
+}
+
+/// **A theme key heca no longer reads is said at load, with what to write instead** — an old name
+/// at the top (`float_accent`, `[line]`) and inside a widget's table (`glow_scale`) alike; the theme
+/// still loads, and a misspelt key is said as unknown.
+#[test]
+fn an_old_theme_key_is_said_with_its_replacement() {
+    let dir = tempfile::tempdir().expect("a folder");
+    std::fs::write(
+        dir.path().join("old.toml"),
+        "inherit = \"mocha\"\nfloat_accent = \"#fede5d\"\n[line]\nthin = \"1px\"\n[widgets.dock_frame]\nglow_scale = 2.5\n[widgets.row]\nglwo = 1.0\n",
+    )
+    .expect("written");
+    let (theme, problems) =
+        crate::loader::load_theme_checked_in(&[dir.path().to_path_buf()], "old");
+    assert_eq!(
+        theme.float_pane_border,
+        crate::load_theme("mocha").float_pane_border
+    );
+    for (old, now) in [
+        ("float_accent", "write `float_pane_border` instead"),
+        ("line", "write `border_widths` instead"),
+        (
+            "widgets.dock_frame.glow_scale",
+            "write `widgets.dock_frame.glow` instead",
+        ),
+        ("widgets.row.glwo", "not a setting heca knows"),
+    ] {
+        assert!(
+            problems
+                .iter()
+                .any(|p| p.contains(&format!("`{old}`")) && p.contains(now)),
+            "{old}: {problems:?}"
+        );
+    }
+}
+
+/// **Every bundled theme sets only keys heca reads.**
+#[test]
+fn every_bundled_theme_key_is_read() {
+    for name in crate::loader::bundled_themes().into_keys() {
+        let (_, problems) = crate::loader::load_theme_checked_in(&[], name);
+        assert!(problems.is_empty(), "{name}: {problems:?}");
+    }
+}
+
+/// **Every paint share a widget used to write by hand keeps its value in the default theme** —
+/// the mixes, opacities, strengths and flashes that moved from the paint code into `widgets.*`.
+#[test]
+fn every_paint_share_is_todays() {
+    let w = Theme::default().widgets;
+    let table = [
+        ("alert.text_mix", w.alert.text_mix, 0.2),
+        ("badge.text_mix", w.badge.text_mix, 0.25),
+        ("badge_button.text_mix", w.badge_button.text_mix, 0.25),
+        (
+            "badge_button.hover_text_mix",
+            w.badge_button.hover_text_mix,
+            0.15,
+        ),
+        (
+            "badge_button.pulse_border_mix",
+            w.badge_button.pulse_border_mix,
+            0.15,
+        ),
+        (
+            "badge_button.pulse_fill_mix",
+            w.badge_button.pulse_fill_mix,
+            0.08,
+        ),
+        (
+            "badge_button.pulse_text_mix",
+            w.badge_button.pulse_text_mix,
+            0.10,
+        ),
+        (
+            "button.secondary_border_mix",
+            w.button.secondary_border_mix,
+            0.4,
+        ),
+        (
+            "button.outline_fill_alpha",
+            w.button.outline_fill_alpha,
+            0.1,
+        ),
+        ("button.outline_glow", w.button.outline_glow, 0.8),
+        (
+            "button.outline_glow_intensity",
+            w.button.outline_glow_intensity,
+            0.6,
+        ),
+        ("button.link_flash_mix", w.button.link_flash_mix, 0.7),
+        ("button.filled_flash", w.button.filled_flash, 0.95),
+        ("button.flash", w.button.flash, 0.6),
+        ("checkbox.flash", w.checkbox.flash, 0.6),
+        ("toggle.flash", w.toggle.flash, 0.6),
+        ("toggle.knob_glow", w.toggle.knob_glow, 0.6),
+        (
+            "toggle.knob_glow_intensity",
+            w.toggle.knob_glow_intensity,
+            1.5,
+        ),
+        ("toast.flash", w.toast.flash, 0.4),
+        (
+            "dock_frame.nav_glow_intensity",
+            w.dock_frame.nav_glow_intensity,
+            0.25,
+        ),
+        (
+            "row.selection_glow_intensity",
+            w.row.selection_glow_intensity,
+            0.28,
+        ),
+        ("row.bar_glow_intensity", w.row.bar_glow_intensity, 0.16),
+        ("row.attention_fill_alpha", w.row.attention_fill_alpha, 40.0),
+        (
+            "row.attention_border_alpha",
+            w.row.attention_border_alpha,
+            235.0,
+        ),
+        ("gauge.warning_from", w.gauge.warning_from, 0.6),
+        ("gauge.danger_from", w.gauge.danger_from, 0.85),
+        ("gauge.glow_intensity", w.gauge.glow_intensity, 0.12),
+        ("spinner.glow_intensity", w.spinner.glow_intensity, 0.12),
+        ("context_menu.glow", w.context_menu.glow, 1.2),
+        (
+            "context_menu.glow_strength",
+            w.context_menu.glow_strength,
+            0.3 / 0.55,
+        ),
+        ("select.list_glow", w.select.list_glow, 1.6),
+        (
+            "select.list_glow_strength",
+            w.select.list_glow_strength,
+            0.1 / 0.55,
+        ),
+        (
+            "landing_slot.letter_box_em",
+            w.landing_slot.letter_box_em,
+            1.6,
+        ),
+        (
+            "landing_slot.letter_line_em",
+            w.landing_slot.letter_line_em,
+            1.4,
+        ),
+        (
+            "scroll_region.keep_in_view",
+            w.scroll_region.keep_in_view,
+            0.25,
+        ),
+    ];
+    let wrong: Vec<_> = table
+        .iter()
+        .filter(|(_, now, today)| now != today)
+        .map(|(name, now, today)| format!("{name}: {today} → {now}"))
+        .collect();
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// **Every measure of the theme has its entry in `docs/design-system.md`** — each scale's steps
+/// under that scale's table, each widget's measures under `widgets.<widget>`, and the measures the
+/// whole window shares. A key added to the theme and not to the page fails here; the widget tables
+/// are written by `scripts/design-system.py`.
+#[test]
+fn every_theme_measure_is_in_the_design_system_page() {
+    let page = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../docs/design-system.md"
+    ));
+    // The text of the section under the heading that contains `marker`, up to the next heading of
+    // that level or above.
+    let section = |marker: &str| -> &str {
+        let start = page
+            .lines()
+            .position(|line| line.starts_with('#') && line.contains(marker))
+            .unwrap_or_else(|| panic!("no section for {marker} in docs/design-system.md"));
+        let level = page
+            .lines()
+            .nth(start)
+            .map_or(0, |l| l.chars().take_while(|c| *c == '#').count());
+        let mut out_start = 0;
+        let mut out_end = page.len();
+        let mut offset = 0;
+        for (n, line) in page.lines().enumerate() {
+            if n == start {
+                out_start = offset;
+            } else if n > start
+                && line.starts_with('#')
+                && line.chars().take_while(|c| *c == '#').count() <= level
+            {
+                out_end = offset;
+                break;
+            }
+            offset += line.len() + 1;
+        }
+        &page[out_start..out_end]
+    };
+    let mut missing = Vec::new();
+    let toml::Value::Table(theme) = toml::Value::try_from(Theme::default()).expect("serializes")
+    else {
+        panic!("a theme is a table");
+    };
+    for table in ["spacing", "container", "radius", "border_widths", "text"] {
+        let text = section(&format!("`[{table}]`"));
+        for step in theme[table].as_table().expect("a scale is a table").keys() {
+            if !text.contains(&format!("| `{step}` |")) {
+                missing.push(format!("[{table}] {step}"));
+            }
+        }
+    }
+    for (group, fields) in theme["widgets"].as_table().expect("widgets is a table") {
+        let text = section(&format!("`widgets.{group}`"));
+        for field in fields.as_table().expect("a widget group is a table").keys() {
+            if !text.contains(&format!("| `{field}` |")) {
+                missing.push(format!("widgets.{group}.{field}"));
+            }
+        }
+    }
+    let shared = section("Measures the whole window shares");
+    for key in [
+        "border_radius",
+        "border_width",
+        "focus_border_width",
+        "focus_border_share",
+        "pane_padding",
+        "hint_font_size",
+        "sidebar_label_font_size",
+        "sidebar_button_font_size",
+    ] {
+        assert!(theme.contains_key(key), "{key} is a theme key");
+        if !shared.contains(&format!("| `{key}` |")) {
+            missing.push(key.to_owned());
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "no entry in docs/design-system.md: {missing:#?}"
+    );
 }

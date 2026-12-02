@@ -301,8 +301,7 @@ fn a_pane_can_be_resized_from_either_of_its_edges() {
 }
 
 /// A window keeps its focus on a pane by the pane's **id**, so swapping panes in a column carries
-/// the focus with the pane — the per-window replacement for the old shared active index (F012,
-/// decision 463ccd07). An index would now point at the other pane.
+/// the focus with the pane — the per-window replacement for the old shared active index. An index would now point at the other pane.
 #[test]
 fn a_swap_carries_the_window_focus_with_the_pane() {
     let mut space = test_scrolling_space();

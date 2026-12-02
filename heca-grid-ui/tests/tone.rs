@@ -70,7 +70,7 @@ fn a_control_outside_a_publishing_container_is_unchanged() {
     use heca_grid_ui::{Glyph, Icon, IconButton, LayoutExt, Length};
 
     let mut b = IconButton::new(Icon::new(Glyph::Close))
-        .active(true) // a held-on frame, so it draws chrome at rest
+        .current(true) // a held-on frame, so it draws chrome at rest
         .width(Length::Px(28.0))
         .height(Length::Px(28.0));
     LayoutEngine::new().compute(&mut b, Size::new(60.0, 60.0));
@@ -96,7 +96,7 @@ fn an_explicit_tone_wins_over_the_container() {
     let own = Color::rgb(10, 200, 120);
     let mut b = IconButton::new(Icon::new(Glyph::Close))
         .accent(own)
-        .active(true)
+        .current(true)
         .width(Length::Px(28.0))
         .height(Length::Px(28.0));
     LayoutEngine::new().compute(&mut b, Size::new(60.0, 60.0));

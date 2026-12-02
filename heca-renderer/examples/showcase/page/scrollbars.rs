@@ -1,15 +1,19 @@
 use super::*;
 
 pub(super) fn build(_cx: &DemoCx<'_>) -> Flex {
-    Flex::column().gap(8.0).child({
-        let bar = ScrollBar::new().height(180.0);
-        bar.content_extent_signal().set(240.0);
-        bar.viewport_extent_signal().set(48.0);
-        bar.offset_signal().set(96.0);
+    Flex::column().gap(Spacing::S2).child({
+        // The bar stands beside the lines it scrolls and is as tall as they are.
+        let bar = ScrollBar::new()
+            .scroll_height(240.0)
+            .client_height(48.0)
+            .scroll_top(96.0);
+        let lines = (97..=102).fold(Flex::column(), |lines, n| {
+            lines.child(Label::new(format!("line {n}")))
+        });
         Flex::row()
-            .align("center")
-            .gap(14.0)
+            .gap(Spacing::S3)
             .child(bar)
-            .child(BadgeButton::accent("144 lines above"))
+            .child(lines)
+            .child(BadgeButton::accent("96 lines above"))
     })
 }

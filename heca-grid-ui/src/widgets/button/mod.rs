@@ -11,7 +11,7 @@
 //! | Ghost | no border/bg at rest → **opaque bg + border fade in**, glowing with the fade |
 //! | Link | text only → **underline** appears |
 //!
-//! Hover progress animates over time via [`Component::tick`](crate::component::Component::tick). Glow and border
+//! Hover progress animates over time via [`FrameWalk::tick`](crate::FrameWalk::tick). Glow and border
 //! are toggleable (`.glow(bool)`, `.bordered(bool)`).
 //!
 //! **Rest glow.** Every bordered variant (Primary / Secondary / Destructive / Outline)
@@ -23,7 +23,7 @@
 //!
 //! **Disabled look.** When `disabled`, a button drops its vivid accent/danger chrome to the
 //! theme `muted` tone and draws its label in `muted` at a reduced alpha
-//! (`DISABLED_CONTENT_ALPHA`). This reads clearly as inactive on **every** variant —
+//! (`widgets.button.disabled_content_alpha`). This reads clearly as inactive on **every** variant —
 //! including the transparent Ghost/Link, where a background scrim would be invisible — and is
 //! fully theme-driven (no hardcoded colours). Disabled buttons are also inert and unfocusable.
 
@@ -35,32 +35,14 @@ use crate::widgets::Glyph;
 mod builders;
 mod component;
 
-/// Seconds for a full hover transition.
-const HOVER_DURATION: f32 = 0.10;
 // Per-widget glow, intended: this widget's own measure, still scaled by `glow_size`.
-// See docs/widgets.md → "Each widget's own glow and border".
-/// Hover glow spread radius (px) — how far the halo reaches (bigger = wider).
-/// Matches the other controls' hover halos (Select/Toggle 16, Checkbox 14);
-/// the previous 30 made a hovered button visibly out of family (user-reported).
-const GLOW_RADIUS: f32 = 16.0;
-/// Hover glow peak intensity — how bright (smaller = thinner/fainter).
-const GLOW_INTENSITY: f32 = 0.12;
-/// REST glow spread radius (px) — deliberately much tighter than the hover halo
-/// so a resting button reads like every other control (Input/Select ≈ 12), not
-/// like a hovered one.
-const REST_GLOW_RADIUS: f32 = 12.0;
 /// Opacity of the `Secondary` variant's **fill** — a faint `theme.muted` tint. Using `muted`
 /// (a foreground-family token that always contrasts the surface and never equals it) instead of
 /// `theme.surface` gives Secondary a consistent "subtly filled" identity on **every** theme:
 /// `surface` sits near `background` on some themes (fill vanishes) and can even equal `theme.border`
-/// on others (border vanishes). A widget-level constant like `DISABLED_CONTENT_ALPHA`; promote to a
+/// on others (border vanishes). A widget-level constant like `widgets.button.disabled_content_alpha`; promote to a
 /// theme token if it needs per-theme tuning.
 const SECONDARY_FILL_ALPHA: u8 = 36;
-/// Opacity of a **disabled** button's label. It is drawn in the theme `muted` tone at this
-/// reduced alpha so the disabled state reads clearly on every variant — including the
-/// transparent Ghost/Link, whose *enabled* rest label is already `muted` (so only the lowered
-/// alpha distinguishes disabled from a normal low-emphasis button).
-const DISABLED_CONTENT_ALPHA: f32 = 0.38;
 
 /// Visual variant of a [`Button`] (GridCN/shadcn set).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, heca_grid_ui_macros::PropName)]
@@ -79,20 +61,6 @@ pub enum ButtonVariant {
     /// Text only; underline appears on hover.
     Link,
 }
-
-/// Reference padding (logical px) at [`WidgetSize::Large`](crate::style::WidgetSize::Large); smaller sizes scale it
-/// down by [`WidgetSize::pad_scale`](crate::style::WidgetSize::pad_scale) (tighter than the font at `Small`). The font
-/// scales centrally, so the box stays balanced at every size.
-const BASE_PAD: f32 = 10.0;
-/// Gap between composed content items (icon ↔ label …), as a fraction of the resolved font, so the
-/// cluster breathes proportionally at every size instead of at a fixed px.
-///
-/// `0.5` = **half a character** at the button's own font: the text advance is
-/// [`MONO_ADVANCE_RATIO`](crate::font::MONO_ADVANCE_RATIO) (`0.6`) of the font size, so this is a hair under one character width —
-/// the same optical spacing a space would give between an icon and the word after it, without the
-/// pair drifting apart. It also keeps the gap consistent with the horizontal padding, which adds
-/// exactly one character per side.
-const GAP_RATIO: f32 = 0.5;
 
 fn alpha(p: f32) -> u8 {
     (p.clamp(0.0, 1.0) * 255.0).round() as u8
@@ -140,7 +108,7 @@ fn alpha(p: f32) -> u8 {
 /// contains. An interactive child would render but never receive its own clicks or focus.
 ///
 /// **Disabled look.** When `disabled`, the chrome drops to the theme `muted` tone and the content
-/// color fades to `muted` at `DISABLED_CONTENT_ALPHA`, which reads on every variant — including
+/// color fades to `muted` at `widgets.button.disabled_content_alpha`, which reads on every variant — including
 /// the transparent Ghost/Link, where a background scrim would be invisible.
 pub struct Button {
     base: Base,

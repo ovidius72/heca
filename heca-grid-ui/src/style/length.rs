@@ -40,6 +40,9 @@ pub enum Length {
     /// That is the mismatch the name has to survive, which is why it is spelled out rather than
     /// abbreviated — an author who reads `Percent` asks what the number means, and this answers.
     Percent(f32),
+    /// **One of the theme's measures, by name** (`"widgets.toast.width"`) — a step or a number,
+    /// resolved at every layout, so it follows a theme reload. Made with [`Length::theme`]. CSS `var(--toast-width)`.
+    Theme(&'static str),
 }
 
 impl crate::prop::PropName for Length {
@@ -89,6 +92,10 @@ impl std::str::FromStr for Length {
         let t = t.trim();
         if t.eq_ignore_ascii_case("auto") {
             return Ok(Length::Auto);
+        }
+        // One of the theme's widget measures by name — what `Length::theme` writes, read back.
+        if let Some(name) = heca_theme::WidgetMetrics::measure_name(t) {
+            return Ok(Length::Theme(name));
         }
         if let Some(pct) = t.strip_suffix('%') {
             return pct
@@ -153,6 +160,7 @@ impl Serialize for Length {
             Length::Px(v) => s.serialize_f32(v),
             Length::Em(v) => s.serialize_str(&format!("{v}em")),
             Length::Percent(v) => s.serialize_str(&format!("{}%", v * 100.0)),
+            Length::Theme(name) => s.serialize_str(name),
         }
     }
 }
@@ -187,6 +195,33 @@ impl Length {
     /// A quarter of the parent.
     pub const QUARTER: Length = Length::Percent(0.25);
 
+    /// **`part` of `whole`, as a share of the parent** — a CSS `<percentage>` worked out from two
+    /// measures (`calc(part / whole * 100%)`), Flutter's `FractionallySizedBox` factor. A column of
+    /// the model's width in a strip of the workspace's width:
+    ///
+    /// ```ignore
+    /// column.width(Length::percent_of(col.width, extent))
+    /// ```
+    ///
+    /// Nothing of a `whole` that is not a size (zero, or not finite) is nothing: `Percent(0.0)`.
+    pub fn percent_of(part: f64, whole: f64) -> Length {
+        let share = part / whole;
+        Length::Percent(if share.is_finite() { share as f32 } else { 0.0 })
+    }
+
+    /// **This length in pixels**, at the widget's font `font_px`, a percentage taken of `whole` —
+    /// `None` for `Auto`, which has no size of its own. The one place a length becomes pixels
+    /// outside the layout engine.
+    pub fn resolve(self, font_px: f32, whole: f32) -> Option<f32> {
+        match self {
+            Length::Auto => None,
+            Length::Px(v) => Some(v),
+            Length::Em(v) => Some(v * font_px),
+            Length::Percent(fraction) => Some(fraction * whole),
+            Length::Theme(name) => Some(theme_px(name, font_px)),
+        }
+    }
+
     pub(super) fn to_taffy(self, font_px: f32) -> taffy::Dimension {
         use taffy::prelude::*;
         match self {
@@ -194,6 +229,7 @@ impl Length {
             Length::Px(v) => length(v),
             Length::Em(v) => length(v * font_px),
             Length::Percent(p) => percent(p),
+            Length::Theme(name) => length(theme_px(name, font_px)),
         }
     }
 
@@ -206,8 +242,19 @@ impl Length {
             Length::Px(v) => length(v),
             Length::Em(v) => length(v * font_px),
             Length::Percent(p) => percent(p),
+            Length::Theme(name) => length(theme_px(name, font_px)),
         }
     }
+}
+
+/// **A theme measure in pixels at `font_px`**, in the theme the window is laid out with. A name the
+/// theme does not have stops a debug build and every test, naming it.
+fn theme_px(name: &str, font_px: f32) -> f32 {
+    let (_, theme) = crate::layout::laid_out();
+    theme.px_named(name, font_px).unwrap_or_else(|| {
+        debug_assert!(false, "the theme has no measure named {name:?}");
+        0.0
+    })
 }
 
 /// **A rect a node is placed at inside its parent**, taking it out of the flow — CSS
@@ -397,19 +444,43 @@ impl Length {
     /// Flex::column().min_width(Length::theme("input.suggestions_width"))
     /// ```
     ///
-    /// A name the theme does not have leaves the size automatic.
-    pub const fn theme(name: &'static str) -> ThemeLength {
-        ThemeLength(name)
+    /// A name the theme does not have stops a debug build and every test, naming it; a release
+    /// build leaves the size automatic.
+    pub const fn theme(name: &'static str) -> Length {
+        Length::Theme(name)
     }
 }
 
-/// **A theme measure named by a builder** — made with [`Length::theme`], resolved at layout.
+/// **A theme measure named by a builder** — what [`Length::theme`] used to make; it makes a
+/// [`Length::Theme`] now, which every size builder takes.
+#[deprecated(note = "`Length::theme(..)` is a `Length` now")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ThemeLength(pub(crate) &'static str);
 
 /// **A count of the theme's, by name** — made with [`Count::theme`], resolved when it is read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ThemeCount(pub(crate) &'static str);
+
+/// **A number of the theme's, by name** — made with [`Number::theme`], resolved at layout.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ThemeNumber(pub(crate) &'static str);
+
+/// **A number said by the theme** — the counterpart of [`Length::theme`] for a builder that takes a
+/// plain number, such as a share of the font:
+///
+/// ```ignore
+/// Label::new("Title").font_scale(Number::theme("widgets.card.title_scale"))
+/// ```
+pub struct Number;
+
+impl Number {
+    /// One of the theme's numbers (see [`Theme::number_named`](heca_theme::Theme::number_named)),
+    /// read at every layout, so a reloaded theme changes it. A name the theme does not have stops a
+    /// debug build and every test, naming it; a release build reads it as `0`.
+    pub const fn theme(name: &'static str) -> ThemeNumber {
+        ThemeNumber(name)
+    }
+}
 
 /// **How many, said by the theme** — the counterpart of [`Length::theme`] for a builder that takes
 /// a count (`List::visible_items`, `ScrollRegion::visible_children`).

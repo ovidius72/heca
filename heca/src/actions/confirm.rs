@@ -176,7 +176,7 @@ impl ConfirmSpec {
 /// destructive actions — close pane, delete column/workspace and terminate/delete session — get a
 /// `[Cancel] [<verb>]` forced prompt.
 ///
-/// Note the `close` row: `ClosePane` and `ClosePaneById` both resolve to this **one** spec (§5.1),
+/// Note the `close` row: `ClosePane` and `ClosePaneById` both resolve to this **one** spec,
 /// which is what `config_name` is for — it stays a separate field so a spec can be toggled under a
 /// name of its own. No built-in uses that freedom: every one of these is toggled by its own action
 /// name, so `[confirm] close = false` disables the pane prompt.
@@ -210,7 +210,7 @@ mod tests {
     fn builtin_confirm_specs_are_declared_for_the_destructive_actions() {
         let catalog = ActionCatalog::with_builtins();
         // The confirm spec lives ON the owner action's meta (action-task-C), keyed by ACTION name
-        // — not a parallel index keyed by toggle key. `config_name` stays a separate field (§5.1),
+        // — not a parallel index keyed by toggle key. `config_name` stays a separate field,
         // but every built-in is toggled under its own name, so the two agree here.
         for (owner, toggle_key) in [
             ("close", "close"),

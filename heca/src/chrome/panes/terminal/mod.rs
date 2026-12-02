@@ -16,14 +16,14 @@
 //!   ends it.
 //! - **A pane's terminal** is started by the **server** when the pane is made, from the pane's own
 //!   description, and the pane's `Terminal` component then shows it. Deliberately not the
-//!   component: the server holds the panes (F012), so a pane's shell has to run with no window
+//!   component: the server holds the panes, so a pane's shell has to run with no window
 //!   drawing it — a pane made by `heca rpc` with no window open, a restored session, an agent in a
 //!   pane on a workspace nobody is looking at.
 //!
 //! Either way it is the same door and the same description, so RPC, plugins and restore start a
 //! terminal the same way.
 //!
-//! This file is the only one in the folder that may touch `AppState` (AGENTS.md § 0b-bis rule 4);
+//! This file is the only one in the folder that may touch `AppState`;
 //! everything below it takes plain data and is testable headless.
 
 mod component;

@@ -164,7 +164,7 @@ pub struct AppState {
     pub status_note: Option<String>,
     pub focused_pane: Option<PaneId>,
     pub input_mode: InputMode,
-    /// **The window root — the one retained tree** (`docs/surface-compositor.md` § 0.8).
+    /// **The window root — the one retained tree**.
     ///
     /// Everything on screen hangs from here: the chrome subtree is child 0, and a surface — an
     /// overlay, a modal, a toast stack, a plugin's panel — is a positioned child beside it. One root
@@ -200,7 +200,7 @@ pub struct AppState {
     /// Dynamically registered overlay/panel layers (an on-demand exposé, a plugin panel).
     /// The built-in surfaces (panes, sidebar, current overlays) are derived from their own
     /// trees; this holds runtime-added layers that join the same surface stack. See
-    /// [`crate::chrome::LayerRegistry`] and `docs/surface-compositor.md` §9.
+    /// [`crate::chrome::LayerRegistry`].
     pub layers: crate::chrome::LayerRegistry,
     /// How to build each layer another crate added with an extension's `.layer(..)`, kept so it is built afresh
     /// each time it is asked for. Client state: it is about what a window draws.
@@ -208,6 +208,10 @@ pub struct AppState {
     /// Every pane header button there is, by name — heca's own and the ones other crates added.
     /// Client state: it is about what a window draws.
     pub(crate) pane_buttons: crate::chrome::PaneButtons,
+    /// **How tall each bar's content was when last laid out** — what a bar needs beyond its
+    /// configured height (a larger UI font). The bar heights the window is divided by take it
+    /// ([`tab_bar_height`](Self::tab_bar_height)). Client state: it is about what a window draws.
+    pub(crate) bars_laid_out: crate::chrome::BarsLaidOut,
     /// Every pane header chip there is, by name. Client state, like the buttons.
     pub(crate) pane_chips: crate::chrome::PaneChips,
     /// Every sidebar pane-row line there is, by name. Client state, like the buttons and chips.
@@ -215,8 +219,7 @@ pub struct AppState {
     /// Host-owned overlay stack: pending modal completions + action metadata keyed by
     /// [`OverlayId`](crate::chrome::OverlayId). The overlays' *visual* trees live in
     /// [`layers`](AppState::layers) (Modal band); this holds only the result callbacks the
-    /// overlay-control actions (`SubmitOverlay`/`CloseOverlay`) resolve. See `chrome::surfaces::overlay`
-    /// and `pluggable-chrome-plugin-plan.md` §2.7.1/§2.7.2.
+    /// overlay-control actions (`SubmitOverlay`/`CloseOverlay`) resolve. See `chrome::surfaces::overlay`.
     pub overlays: crate::chrome::OverlayHost,
     /// Display shortcuts for every bound action, keyed by config name, resolved from
     /// config at load/reload (so tooltips/hints show the user's real, rebindable
@@ -236,7 +239,7 @@ pub struct AppState {
     /// Owns region visibility/width (migrated from the old `SidebarState`); collapse,
     /// selection, targeting candidates, and scroll migrate onto it next.
     pub chrome_state: crate::chrome::SharedChromeState,
-    /// Host runtime for pluggable chrome regions (contract §3.1.1): owns container
+    /// Host runtime for pluggable chrome regions: owns container
     /// placement/ordering per region and host-level moves.
     pub chrome_host: crate::chrome::ChromeHost,
     /// The items the top and bottom bars hold, and where each one sits. Docks and bar items are
@@ -251,7 +254,7 @@ pub struct AppState {
     ///
     /// Some behaviour is due at a *time*: a tooltip revealing once the pointer has rested, a caret
     /// blinking. A resting pointer produces no events, so the frame that would draw it never
-    /// happens on its own. The widget says how long it needs (`Component::next_redraw`, folded down
+    /// happens on its own. The widget says how long it needs (`FrameWalk::next_redraw`, folded down
     /// a whole tree), the loop sleeps until then, and **this is what makes the loop actually draw
     /// when it gets there** — without it, waking finds every reason-to-draw false and goes straight
     /// back to sleep, which is a tooltip that appears only when you nudge the mouse.

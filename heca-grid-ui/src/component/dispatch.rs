@@ -13,8 +13,8 @@ pub fn soonest_redraw(a: Option<f32>, b: Option<f32>) -> Option<f32> {
 }
 
 /// **The timed redraws a widget's own feedback and its children ask for** — its tooltip, its press
-/// flash, and each child's [`next_redraw`](crate::Component::next_redraw). What
-/// [`Component::next_redraw`](crate::Component::next_redraw) does by default; a widget that has a
+/// flash, and each child's [`next_redraw`](crate::FrameWalk::next_redraw). What
+/// [`FrameWalk::next_redraw`] does by default; a widget that has a
 /// timed redraw of its own adds it to this instead of walking the children again.
 pub fn subtree_next_redraw(base: &crate::Base) -> Option<f32> {
     let mut soonest = soonest_redraw(
@@ -141,7 +141,7 @@ pub fn click(root: &mut dyn Component, path: &[usize]) -> Handled {
 
 fn click_at(root: &mut dyn Component, path: &[usize]) -> Handled {
     new_click();
-    let Some(target) = node_at(root, path) else {
+    let Some(target) = super::node_at(root, path) else {
         return Handled::No;
     };
     let base = target.base();
@@ -155,12 +155,6 @@ fn click_at(root: &mut dyn Component, path: &[usize]) -> Handled {
     // click does, but the key that became it is spent — it must not also reach a dialog's primary.
     let _ = deliver_to_path(root, path, &ev);
     Handled::Yes
-}
-
-fn node_at<'a>(root: &'a dyn Component, path: &[usize]) -> Option<&'a dyn Component> {
-    path.iter().try_fold(root, |node, step| {
-        node.base().children.get(*step).map(AsRef::as_ref)
-    })
 }
 
 /// Events that follow keyboard focus rather than the whole tree.
@@ -375,28 +369,23 @@ fn broadcast(node: &mut dyn Component, ev: &Event) -> Handled {
     react(node, ev)
 }
 
-/// The bounds of the first descendant (or `node` itself) asking to be kept in view, in tree order.
-///
-/// Depth-first so the innermost claim wins: a focused row inside a marked group is the thing to
-/// reveal, not the group.
-pub(crate) fn reveal_target(node: &dyn Component) -> Option<Rectangle> {
-    for child in &node.base().children {
-        if let Some(found) = reveal_target(child.as_ref()) {
-            return Some(found);
-        }
-    }
-    node.wants_visible().then(|| node.base().bounds)
-}
-
-/// [`reveal_target`] over a child list — what a container scans, since it never reveals *itself*.
+/// The first request in [`reveal_requests_in`] — the one a scroll region brings into view.
 pub(crate) fn reveal_target_in(children: &[crate::WidgetModel]) -> Option<Rectangle> {
-    children.iter().find_map(|c| reveal_target(c.as_ref()))
+    reveal_requests_in(children).first().map(|(_, rect)| *rect)
 }
 
-/// All outstanding requests, deepest first. A lower-priority request remains the same request
-/// when the one before it lets go, so a scroll region must remember it too.
+/// All outstanding requests to be kept in view, deepest first, in tree order: a focused row inside
+/// a marked group is the thing to reveal, not the group. A lower-priority request remains the same
+/// request when the one before it lets go, so a scroll region must remember it too.
+///
+/// **An open layer is not looked into.** A `Select`'s list, a dialog, a menu draw over the page,
+/// so the row chosen inside one is brought into view by the layer's own scrolling — the page under
+/// it does not move to it (`position: fixed` content does not scroll the page in a browser either).
 pub(crate) fn reveal_requests_in(children: &[crate::WidgetModel]) -> Vec<(u64, Rectangle)> {
     fn collect(node: &dyn Component, requests: &mut Vec<(u64, Rectangle)>) {
+        if node.overlay_active() {
+            return;
+        }
         for child in &node.base().children {
             collect(child.as_ref(), requests);
         }

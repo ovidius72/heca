@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# AGENTS.md "Lint (before committing)" — cargo is scoped to the crates that changed.
+# docs/development.md § Commands — cargo is scoped to the crates that changed.
 #
 # The rule is written down, and it still gets broken: the full-workspace command is the one that
 # comes to mind, and the section that says not to use it is not open at the time. This stops the
@@ -8,7 +8,7 @@
 # Blocks clippy, test, doc, build and check when they would run on the whole workspace: `--workspace`
 # / `--all`, or no `-p` / `--package` / `--manifest-path` at the workspace root (the root manifest is
 # a virtual one, so a bare `cargo test` there is every crate). `./scripts/lint-changed.sh` is the
-# way in; it passes `-p` itself. The full-workspace run AGENTS.md keeps for "before opening a PR"
+# way in; it passes `-p` itself. The full-workspace run docs/development.md keeps for "before opening a PR"
 # is prefixed with `HECA_FULL_WORKSPACE=1`, and only when Antonio has asked for that PR.
 set -euo pipefail
 
@@ -27,7 +27,7 @@ deny() {
     hookSpecificOutput: {
       hookEventName: "PreToolUse",
       permissionDecision: "deny",
-      permissionDecisionReason: ("AGENTS.md \"Lint (before committing)\": " + $why + "\n" +
+      permissionDecisionReason: ("docs/development.md § Commands: " + $why + "\n" +
         "Use ./scripts/lint-changed.sh (clippy), ./scripts/lint-changed.sh test, or cargo with -p <crate>.\n" +
         "The full workspace is only for before opening a PR, on Antonio'"'"'s word: prefix HECA_FULL_WORKSPACE=1.")
     }

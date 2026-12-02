@@ -9,23 +9,14 @@
 use crate::action::{Action, SignalData};
 use crate::builders::LayoutExt;
 use crate::component::{Base, Component, Event, Handled, PaintCx};
+use crate::layout::metrics;
 use crate::reactive::{Signal, SignalGet, SignalUpdate, signal};
 use crate::scene::Glow;
+use crate::style::SpaceExt as _;
 use crate::style::{Direction, Length};
 use heca_core::layout::{Point, Rectangle, Size};
 
-/// Visible thumb width (logical px).
-const THUMB_W: f64 = 3.0;
-/// Offset from the right edge so the thumb sits just inside the pane border.
-const THUMB_RIGHT_INSET: f64 = 1.5;
-/// Minimum thumb height so long histories stay grabbable.
-const MIN_THUMB: f64 = 24.0;
 // Per-widget glow, intended: this widget's own measure, still scaled by `glow_size`.
-// See docs/widgets.md → "Each widget's own glow and border".
-/// Glow intensity at rest.
-const GLOW_REST_INTENSITY: f32 = 0.015;
-/// Glow intensity while hovered/dragging.
-const GLOW_ACTIVE_INTENSITY: f32 = 0.035;
 
 /// Standalone vertical scrollbar: content extent, viewport extent, and offset.
 pub struct ScrollBar {
@@ -48,15 +39,51 @@ impl ScrollBar {
     pub fn new() -> Self {
         let mut base = Base::new();
         base.style.layout.direction = Direction::Column;
-        base.style.layout.width = Length::Px(8.0);
-        Self {
+        let widget = Self {
             base,
             content_extent: signal(0.0),
             viewport_extent: signal(0.0),
             offset: signal(0.0),
             drag_grab: None,
             on_change: None,
-        }
+        };
+        // Read from the theme at every layout, so a reloaded theme re-measures it.
+        widget.width(Length::theme("widgets.scroll_bar.width"))
+    }
+
+    /// **How long the content is**, in any unit (rows, px, items) — fixed, or a value that changes,
+    /// followed in place. The DOM's `scrollHeight` of the content this bar scrolls.
+    ///
+    /// ```ignore
+    /// ScrollBar::new().scroll_height(240.0).client_height(48.0).scroll_top(move || offset.get())
+    /// ```
+    #[heca_grid_ui_macros::prop]
+    pub fn scroll_height(mut self, extent: impl crate::builders::IntoNumberValue) -> Self {
+        extent
+            .into_number_value()
+            .paint_in(self.content_extent, &mut self.base);
+        self
+    }
+
+    /// **How much of the content is in view**, in the same unit — fixed or changing. The DOM's
+    /// `clientHeight`.
+    #[heca_grid_ui_macros::prop]
+    pub fn client_height(mut self, extent: impl crate::builders::IntoNumberValue) -> Self {
+        extent
+            .into_number_value()
+            .paint_in(self.viewport_extent, &mut self.base);
+        self
+    }
+
+    /// **How far down the view is**, from the top of the content — fixed or changing. The DOM's
+    /// `scrollTop`. A drag on the bar reports the new offset through
+    /// [`on_change`](Self::on_change).
+    #[heca_grid_ui_macros::prop]
+    pub fn scroll_top(mut self, offset: impl crate::builders::IntoNumberValue) -> Self {
+        offset
+            .into_number_value()
+            .paint_in(self.offset, &mut self.base);
+        self
     }
 
     /// Total content extent in abstract units (rows, px, items).
@@ -106,7 +133,9 @@ impl ScrollBar {
         let content = self.content_extent.get_untracked() as f64;
         let viewport = self.viewport_extent.get_untracked() as f64;
         let thumb_h = ((viewport / content) * track.size.h)
-            .max(MIN_THUMB)
+            .max(f64::from(
+                metrics().scroll_bar.min_thumb.resolve(self.base.font),
+            ))
             .min(track.size.h.max(0.0));
         let max_off = self.max_offset();
         let frac = if max_off > 0.0 {
@@ -115,10 +144,20 @@ impl ScrollBar {
             0.0
         };
         let thumb_y = track.loc.y + (track.size.h - thumb_h) * frac;
-        let thumb_x = track.loc.x + track.size.w - THUMB_W - THUMB_RIGHT_INSET;
+        let thumb_x = track.loc.x + track.size.w
+            - f64::from(metrics().scroll_bar.thumb_width.resolve(self.base.font))
+            - f64::from(
+                metrics()
+                    .scroll_bar
+                    .thumb_right_inset
+                    .resolve(self.base.font),
+            );
         Some(Rectangle::new(
             Point::new(thumb_x, thumb_y),
-            Size::new(THUMB_W, thumb_h),
+            Size::new(
+                f64::from(metrics().scroll_bar.thumb_width.resolve(self.base.font)),
+                thumb_h,
+            ),
         ))
     }
 
@@ -174,12 +213,12 @@ impl Component for ScrollBar {
         let glow = Some(Glow {
             color: accent,
             // Per-widget glow, intended: this widget's own measure, still scaled by `glow_size`.
-            // See docs/widgets.md → "Each widget's own glow and border".
-            radius: 10.0,
+            radius: metrics().scroll_bar.glow_radius.resolve(self.base.font)
+                * metrics().scroll_bar.glow,
             intensity: if active {
-                GLOW_ACTIVE_INTENSITY
+                metrics().scroll_bar.glow_active_intensity
             } else {
-                GLOW_REST_INTENSITY
+                metrics().scroll_bar.glow_rest_intensity
             },
         });
         cx.rect(
@@ -190,7 +229,7 @@ impl Component for ScrollBar {
                 cx.theme().colors.interaction.thumb_rest
             }),
             None,
-            cx.theme().colors.control_radius(),
+            cx.theme().control_radius(),
             glow,
         );
     }
@@ -254,17 +293,18 @@ mod tests {
 
     #[test]
     fn thumb_scales_with_visible_fraction() {
-        let s = scrollbar(200.0, 50.0, 0.0);
+        // Half the content in view: a thumb of half the track, above the theme's least thumb.
+        let s = scrollbar(200.0, 100.0, 0.0);
         let t = s.thumb_rect().expect("scrollable -> thumb");
-        assert!((t.size.h - 25.0).abs() < 1e-6);
+        assert!((t.size.h - 50.0).abs() < 1e-6);
         assert!((t.loc.y - 0.0).abs() < 1e-6);
     }
 
     #[test]
     fn thumb_reaches_bottom_at_max_offset() {
-        let s = scrollbar(200.0, 50.0, 150.0);
+        let s = scrollbar(200.0, 100.0, 100.0);
         let t = s.thumb_rect().expect("scrollable -> thumb");
-        assert!((t.loc.y - 75.0).abs() < 1e-6);
+        assert!((t.loc.y - 50.0).abs() < 1e-6);
     }
 
     #[test]

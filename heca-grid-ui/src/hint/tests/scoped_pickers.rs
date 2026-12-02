@@ -4,6 +4,7 @@
 //! their ⊠ icons mean *remove that*. One picker over both hands out twice the letters, and half of
 //! them delete what you meant to jump to.
 
+use crate::FrameWalk as _;
 use crate::builders::EventExt;
 
 use crate::builders::{HintExt, Parent};

@@ -1,4 +1,5 @@
 use super::*;
+use heca_grid_ui::FrameWalk as _;
 
 #[test]
 fn tabs_menu_nav_and_click_change_selection() {
@@ -140,4 +141,43 @@ fn tabs_sugar_builds_choice_children_and_composed_tabs_carry_their_content() {
         issues_color, theme.colors.accent,
         "the selected tab's content is accent-tinted",
     );
+}
+
+/// The middle of child `i` of the strip.
+fn tab_centre(tabs: &Tabs, i: usize) -> Point {
+    let b = tabs.base().children[i].base().bounds;
+    Point::new(b.loc.x + b.size.w / 2.0, b.loc.y + b.size.h / 2.0)
+}
+
+#[test]
+fn a_tab_selects_itself_when_it_is_clicked() {
+    let mut tabs = Tabs::new(["ALPHA", "BETA", "GAMMA"]);
+    LayoutEngine::new().compute(&mut tabs, Size::new(600.0, 60.0));
+    let at = tab_centre(&tabs, 2);
+    click_at(&mut tabs, at, PointerButton::Left);
+    assert_eq!(tabs.index(), 2, "the clicked tab is the selected one");
+}
+
+#[test]
+fn only_the_tab_under_the_pointer_is_hovered() {
+    let (a, b) = (Choice::labeled("a", "ALPHA"), Choice::labeled("b", "BETA"));
+    let (a_hover, b_hover) = (a.hovered(), b.hovered());
+    let mut tabs = Tabs::empty().tab(a).tab(b);
+    LayoutEngine::new().compute(&mut tabs, Size::new(600.0, 60.0));
+    let at = tab_centre(&tabs, 1);
+    heca_grid_ui::dispatch(&mut tabs, &Event::pointer_moved(at));
+    assert!(
+        b_hover.get_untracked() && !a_hover.get_untracked(),
+        "the library hovers the tab the pointer is on, and only that one"
+    );
+}
+
+#[test]
+fn a_disabled_strip_ignores_a_click_on_a_tab() {
+    let mut tabs = Tabs::new(["ALPHA", "BETA"]);
+    tabs.base().disabled.set(true);
+    LayoutEngine::new().compute(&mut tabs, Size::new(600.0, 60.0));
+    let at = tab_centre(&tabs, 1);
+    click_at(&mut tabs, at, PointerButton::Left);
+    assert_eq!(tabs.index(), 0, "a disabled strip keeps its selection");
 }

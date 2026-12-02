@@ -1,6 +1,7 @@
 //! Appearance is overridable; the theme is the default.
 
 use heca_grid_ui::Flex;
+use heca_grid_ui::style::SpaceExt as _;
 use heca_view::WidgetId;
 
 use super::*;
@@ -251,7 +252,9 @@ fn a_described_node_stretches_to_its_parent_like_css() {
             .last()
             .map(|c| c.base().bounds.size.w)
             .unwrap_or_default();
-        (child.base().bounds.size.w, inner)
+        // The child plus the node's own padding a side — the theme's, at the node's font.
+        let padding = f64::from(child.base().style.layout.padding.resolve(child.base().font));
+        (child.base().bounds.size.w, inner + 2.0 * padding)
     };
 
     let panel = |b: build::Panel| {
@@ -259,11 +262,11 @@ fn a_described_node_stretches_to_its_parent_like_css() {
             .into_node()
     };
 
-    // No width: full parent width, and the row inside fills the panel's content box (600 less
-    // the panel's 10px padding a side).
+    // No width: full parent width, and the row inside fills the panel's content box (the width
+    // less the panel's padding a side).
     assert_eq!(
         mounted(panel(build::Panel::new().title("P"))),
-        (600.0, 580.0),
+        (600.0, 600.0),
         "an unsized node fills its parent, and its child fills it in turn",
     );
 
@@ -285,7 +288,7 @@ fn a_described_node_stretches_to_its_parent_like_css() {
     // panels side by side instead of splitting the row.
     assert_eq!(
         mounted(panel(build::Panel::new().title("P").width(240.0))),
-        (240.0, 220.0),
+        (240.0, 240.0),
         "an explicit width is honoured, padding still taken off the child",
     );
 }
@@ -321,5 +324,38 @@ fn a_described_surface_reaches_the_panel_look() {
     assert!(
         rects.iter().any(|r| r.fill == theme.colors.surface),
         "the theme's surface fill: {rects:?}"
+    );
+}
+
+/// **Every widget's style reads back as it is written.** A description's style properties are
+/// merged through the written form of the widget's own style; one field that could not be read
+/// back lost the whole merge, silently — a described panel whose padding was a theme measure
+/// ignored its `width_pct(0.5)` and filled its parent.
+#[test]
+fn every_widgets_style_reads_back_as_it_is_written() {
+    let theme = Theme::default();
+    let mut unreadable = Vec::new();
+    for kind in registered_ids() {
+        let realized = realize(
+            &sample_node(kind.clone()),
+            &theme,
+            &noop_emitter(),
+            &mut FormBindings::default(),
+        )
+        .expect("valid described test widget");
+        let (layout, visual) = (&realized.base().style.layout, &realized.base().style.visual);
+        let layout = serde_json::to_value(layout).expect("a layout is written");
+        if let Err(error) = serde_json::from_value::<heca_grid_ui::style::Layout>(layout) {
+            unreadable.push(format!("{kind:?} layout: {error}"));
+        }
+        let visual = serde_json::to_value(visual).expect("a visual is written");
+        if let Err(error) = serde_json::from_value::<heca_grid_ui::style::Visual>(visual) {
+            unreadable.push(format!("{kind:?} visual: {error}"));
+        }
+    }
+    assert!(
+        unreadable.is_empty(),
+        "these styles cannot be read back:\n{}",
+        unreadable.join("\n")
     );
 }

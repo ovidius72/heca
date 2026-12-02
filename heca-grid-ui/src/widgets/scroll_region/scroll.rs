@@ -1,6 +1,7 @@
 //! Scroll for ScrollRegion.
 
 use super::*;
+use crate::layout::metrics;
 
 impl ScrollRegion {
     /// The reactive vertical scroll offset (content px). Read or drive it from the
@@ -94,7 +95,8 @@ impl ScrollRegion {
             self.fire(self.on_scroll_start.as_deref(), cause);
         }
         // A gesture with a release ends on that release; a wheel ends on silence.
-        self.wheel_idle = matches!(cause, Some(Event::Scroll(_)) | None).then_some(WHEEL_IDLE_END);
+        self.wheel_idle = matches!(cause, Some(Event::Scroll(_)) | None)
+            .then_some(metrics().scroll_region.wheel_idle_end);
         self.fire(self.on_scroll.as_deref(), cause);
     }
     /// Act on a keyboard scroll intent, or decline it.
@@ -107,11 +109,13 @@ impl ScrollRegion {
         let (vertical, target) = match intent {
             WidgetIntent::ScrollPageUp => (
                 true,
-                self.scroll_offset.get_untracked() as f64 - PAGE_STEP_FRAC * vp.size.h,
+                self.scroll_offset.get_untracked() as f64
+                    - metrics().scroll_region.page_step_frac * vp.size.h,
             ),
             WidgetIntent::ScrollPageDown => (
                 true,
-                self.scroll_offset.get_untracked() as f64 + PAGE_STEP_FRAC * vp.size.h,
+                self.scroll_offset.get_untracked() as f64
+                    + metrics().scroll_region.page_step_frac * vp.size.h,
             ),
             WidgetIntent::ScrollToTop => (true, 0.0),
             // Past the end on purpose: `set_offset_y` clamps, so this lands exactly on the last
@@ -119,11 +123,13 @@ impl ScrollRegion {
             WidgetIntent::ScrollToBottom => (true, f64::MAX),
             WidgetIntent::ScrollPageLeft => (
                 false,
-                self.scroll_offset_x.get_untracked() as f64 - PAGE_STEP_FRAC * vp.size.w,
+                self.scroll_offset_x.get_untracked() as f64
+                    - metrics().scroll_region.page_step_frac * vp.size.w,
             ),
             WidgetIntent::ScrollPageRight => (
                 false,
-                self.scroll_offset_x.get_untracked() as f64 + PAGE_STEP_FRAC * vp.size.w,
+                self.scroll_offset_x.get_untracked() as f64
+                    + metrics().scroll_region.page_step_frac * vp.size.w,
             ),
             WidgetIntent::ScrollToLeftEdge => (false, 0.0),
             WidgetIntent::ScrollToRightEdge => (false, f64::MAX),

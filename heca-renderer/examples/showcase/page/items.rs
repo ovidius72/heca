@@ -16,14 +16,13 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Pane {
         })
     };
     Pane::new()
-        .width(320.0)
-        .gap(2.0)
+        .gap(Spacing::Px)
         .background(theme.colors.surface)
         .child(select(
             0,
             Item::new("DASHBOARD")
                 .leading(StatusDot::online())
-                .active(true)
+                .current(true)
                 .marker(ActiveMarker::Bar),
         ))
         .child(select(

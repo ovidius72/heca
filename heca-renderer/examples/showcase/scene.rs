@@ -44,9 +44,9 @@ pub(super) fn build_scene(
                 theme.colors.surface,
                 Some(heca_grid_ui::scene::Border {
                     color: theme.colors.accent,
-                    width: theme.colors.border_width,
+                    width: theme.border_width(),
                 }),
-                theme.colors.border_radius,
+                theme.border_radius(),
                 None,
             );
             // Title sits above the clipped region (not clipped).

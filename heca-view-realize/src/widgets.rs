@@ -218,7 +218,7 @@ pub(crate) fn realize_card_grid(
         // **A card never has to be named** — `key` is optional everywhere in this library, so it is
         // optional here. Gating on it is the mistake `.draggable()` made: silently dead on every
         // widget nobody had reason to name, and an internal rule an author had to learn before
-        // anything worked (AGENTS.md § 0a).
+        // anything worked.
         //
         // The fallback is not a rule this file invents. `Component::text_summary` IS the library's
         // accessible-name algorithm — the same one [`nav::identity_of`] reads at its second level —

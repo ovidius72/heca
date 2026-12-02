@@ -58,12 +58,27 @@ builder!(
 );
 
 impl ScrollBar {
+    /// How long the content is, in any unit. DOM `scrollHeight`.
+    pub fn scroll_height(self, value: f32) -> Self {
+        self.prop("scroll_height", value)
+    }
+    /// How much of the content is in view, in the same unit. DOM `clientHeight`.
+    pub fn client_height(self, value: f32) -> Self {
+        self.prop("client_height", value)
+    }
+    /// How far down the view is, from the top of the content. DOM `scrollTop`.
+    pub fn scroll_top(self, value: f32) -> Self {
+        self.prop("scroll_top", value)
+    }
+    #[deprecated(note = "use `scroll_height` (DOM `scrollHeight`)")]
     pub fn content_extent(self, value: f32) -> Self {
         self.prop("content_extent", value)
     }
+    #[deprecated(note = "use `client_height` (DOM `clientHeight`)")]
     pub fn viewport_extent(self, value: f32) -> Self {
         self.prop("viewport_extent", value)
     }
+    #[deprecated(note = "use `scroll_top` (DOM `scrollTop`)")]
     pub fn offset(self, value: f32) -> Self {
         self.prop("offset", value)
     }
@@ -116,8 +131,13 @@ impl Button {
     /// **Held on** — a toggled status rather than a transient hover, painted as a persistent
     /// tone-tinted wash and a firm border under whatever the variant draws. The same state, and the
     /// same look, as an icon button's.
+    pub fn current(self, on: bool) -> Self {
+        self.prop("current", on)
+    }
+    /// The old name of [`current`](Self::current); `current` is the web name: ARIA `aria-current`.
+    #[deprecated(note = "renamed `current`")]
     pub fn active(self, on: bool) -> Self {
-        self.prop("active", on)
+        self.current(on)
     }
     /// **Show only the icon, keeping the words** — the label is not drawn and takes no space, and
     /// the button becomes square, since the horizontal room a button reserves exists for text. The
@@ -138,8 +158,13 @@ impl IconButton {
         self.prop("glow", on)
     }
     /// Show as the current one.
+    pub fn current(self, on: bool) -> Self {
+        self.prop("current", on)
+    }
+    /// The old name of [`current`](Self::current); `current` is the web name: ARIA `aria-current`.
+    #[deprecated(note = "renamed `current`")]
     pub fn active(self, on: bool) -> Self {
-        self.prop("active", on)
+        self.current(on)
     }
 }
 
@@ -245,8 +270,13 @@ impl ButtonGroup {
 
 impl Item {
     /// Show as the current one.
+    pub fn current(self, on: bool) -> Self {
+        self.prop("current", on)
+    }
+    /// The old name of [`current`](Self::current); `current` is the web name: ARIA `aria-current`.
+    #[deprecated(note = "renamed `current`")]
     pub fn active(self, on: bool) -> Self {
-        self.prop("active", on)
+        self.current(on)
     }
     /// How the active state is shown.
     pub fn marker(self, m: ViewMarker) -> Self {
@@ -272,8 +302,13 @@ impl RailCell {
         self.prop("cell_size", px)
     }
     /// Show as the current one.
+    pub fn current(self, on: bool) -> Self {
+        self.prop("current", on)
+    }
+    /// The old name of [`current`](Self::current); `current` is the web name: ARIA `aria-current`.
+    #[deprecated(note = "renamed `current`")]
     pub fn active(self, on: bool) -> Self {
-        self.prop("active", on)
+        self.current(on)
     }
 }
 

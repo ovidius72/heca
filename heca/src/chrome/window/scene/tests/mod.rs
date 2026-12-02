@@ -22,7 +22,7 @@ pub(super) fn built_bar(bar: BarId, chrome: &SharedChromeState, theme: &GuiTheme
         host: &host,
         ctx: &ctx,
         width: 800.0,
-        height: 32.0,
+        min_height: 32.0,
         fill: theme.colors.background,
     }
     .build();
@@ -114,20 +114,29 @@ fn the_bottom_bar_shows_the_status_segments_and_follows_them() {
     );
 }
 
-/// **A bar never exceeds its box, and the chips in it do not overlap.**
+/// **A bar holds everything in it, and the chips in it do not overlap.**
 ///
-/// Laid out at several widths, every box a bar holds — its parts, its chips, the strip of dots — is
-/// inside the bar, and no two chips on the same bar overlap each other.
+/// Laid out at several widths and UI fonts, every box a bar holds — its parts, its chips, the strip
+/// of dots — is inside the bar, and no two chips on the same bar overlap each other. A bar is at
+/// least its configured height and grows past it only when its content needs more (CSS
+/// `min-height`): at a 15 px UI font it is exactly the default 32.
 #[test]
-fn a_bar_never_exceeds_its_box_and_its_chips_do_not_overlap() {
+fn a_bar_holds_its_content_at_every_font_and_its_chips_do_not_overlap() {
+    for ui_font in [15.0, GuiTheme::default().font_size, 20.0] {
+        a_bar_fits_at(ui_font);
+    }
+}
+
+fn a_bar_fits_at(ui_font: f32) {
     use heca_grid_ui::{Component, LayoutEngine};
-    let theme = GuiTheme::default();
+    let theme = GuiTheme {
+        font_size: ui_font,
+        ..GuiTheme::default()
+    };
     let chrome = SharedChromeState::new(280.0, 260.0);
-    chrome.bars.set_status(vec![
-        "12 panes".into(),
-        "heca-pro-dev".into(),
-        "NORMAL".into(),
-    ]);
+    chrome
+        .bars
+        .set_status(vec!["12 panes".into(), "chat-dev".into(), "NORMAL".into()]);
     chrome
         .bars
         .set_workspace_name(Some("A workspace with a long name".into()));
@@ -140,6 +149,8 @@ fn a_bar_never_exceeds_its_box_and_its_chips_do_not_overlap() {
     );
     let catalog = crate::actions::ActionCatalog::with_builtins();
     let ctx = crate::providers::ChromeCtx::for_build(&chrome, &theme, &emit, &catalog);
+    // The bar's default height: what a user who set none gets.
+    let least = heca_config::appearance::AppearanceConfig::default().effective_top_bar_height();
     for bar in BarId::ALL {
         for width in [1280.0_f32, 800.0, 640.0] {
             let shell = BarShell {
@@ -147,14 +158,14 @@ fn a_bar_never_exceeds_its_box_and_its_chips_do_not_overlap() {
                 host: &host,
                 ctx: &ctx,
                 width,
-                height: 32.0,
+                min_height: least,
                 fill: theme.colors.background,
             }
             .build();
-            let mut root = Flex::column().width(width).height(32.0).child(shell);
+            let mut root = Flex::column().width(width).child(shell);
             LayoutEngine::new().theme(&theme).compute(
                 &mut root,
-                heca_core::layout::Size::new(f64::from(width), 32.0),
+                heca_core::layout::Size::new(f64::from(width), 400.0),
             );
             // Every node's box, in the bar's own coordinates.
             fn boxes(
@@ -168,14 +179,28 @@ fn a_bar_never_exceeds_its_box_and_its_chips_do_not_overlap() {
             }
             let mut all = Vec::new();
             boxes(&root, &mut all);
-            let bar_box = root.base().bounds;
+            let bar_box = heca_grid_ui::component::area(&root, bar.as_str())
+                .expect("the bar is named after itself")
+                .base()
+                .bounds;
+            assert!(
+                bar_box.size.h >= f64::from(least),
+                "{bar} at ui {ui_font}: never shorter than its configured height"
+            );
+            if ui_font == 15.0 {
+                assert_eq!(
+                    bar_box.size.h,
+                    f64::from(least),
+                    "{bar}: exactly 32 at ui 15"
+                );
+            }
             for (key, rect) in &all {
                 assert!(
                     rect.loc.x >= bar_box.loc.x - 0.5
                         && rect.loc.x + rect.size.w <= bar_box.loc.x + bar_box.size.w + 0.5
                         && rect.loc.y >= bar_box.loc.y - 0.5
                         && rect.loc.y + rect.size.h <= bar_box.loc.y + bar_box.size.h + 0.5,
-                    "{bar} at {width}: {key:?} at {rect:?} is outside the bar {bar_box:?}"
+                    "{bar} at {width}, ui {ui_font}: {key:?} at {rect:?} is outside the bar {bar_box:?}"
                 );
             }
             // The chips (the keyed items) sit side by side.
@@ -201,7 +226,7 @@ fn a_bar_never_exceeds_its_box_and_its_chips_do_not_overlap() {
 #[test]
 fn a_chip_sits_a_step_from_the_top_and_bottom_of_its_bar_and_two_from_the_sides() {
     use heca_grid_ui::DrawCommand;
-    use heca_grid_ui::style::{Space, Spacing};
+    use heca_grid_ui::style::{Space, SpaceExt as _, Spacing};
     let theme = GuiTheme::default();
     let chrome = SharedChromeState::new(280.0, 260.0);
     let mut bar = built_bar(BarId::Bottom, &chrome, &theme);
@@ -216,16 +241,17 @@ fn a_chip_sits_a_step_from_the_top_and_bottom_of_its_bar_and_two_from_the_sides(
         .min_by(|a, b| a.loc.x.total_cmp(&b.loc.x))
         .expect("the status chip");
     let step = |step| f64::from(Space::Step(step).resolve(theme.font_size));
-    let (vertical, sides) = (step(Spacing::Xs), step(Spacing::Sm));
+    let (vertical, sides) = (step(Spacing::S1), step(Spacing::S2));
+    // The bar is given its height here, so a chip shorter than it is centred in it: at least a
+    // step of air above and below, and the same on both sides.
+    let (above, below) = (chip.loc.y, 32.0 - (chip.loc.y + chip.size.h));
     assert!(
-        (chip.loc.y - vertical).abs() <= 1.0,
-        "above: {} against a step of {vertical}",
-        chip.loc.y
+        above >= vertical - 1.0 && below >= vertical - 1.0,
+        "above {above}, below {below}, against a step of {vertical}"
     );
     assert!(
-        (32.0 - (chip.loc.y + chip.size.h) - vertical).abs() <= 1.0,
-        "below: {} against a step of {vertical}",
-        32.0 - (chip.loc.y + chip.size.h)
+        (above - below).abs() <= 1.0,
+        "centred: {above} above, {below} below"
     );
     assert!(
         (chip.loc.x - sides).abs() <= 1.0,

@@ -5,8 +5,8 @@ use super::*;
 /// A component's style: two peer halves, [`layout`](Self::layout) and [`visual`](Self::visual).
 ///
 /// The split says what a value **means**, not what may set it — a distinction the library lived by
-/// before plugins existed, since `AGENTS.md` requires every widget to read colours, fonts and radii
-/// from the [`Theme`](crate::theme::Theme) and hardcode nothing.
+/// before plugins existed: every widget reads colours, fonts and radii from the
+/// [`Theme`](crate::theme::Theme) and hardcodes nothing.
 ///
 /// - [`Layout`] — arrangement plus the semantic [`size`](Layout::size) variant.
 /// - [`Visual`] — appearance: what the theme decides unless someone says otherwise.
@@ -59,9 +59,8 @@ pub struct Layout {
     /// **Grid only** — horizontal placement of **this** item inside its own cell, overriding the
     /// parent's [`justify_items`](Self::justify_items) for it alone (CSS `justify-self`).
     pub justify_self: Option<Align>,
-    /// Space between children — a number of pixels or a step of the theme's rhythm. **Prefer the
-    /// step**: it is resolved from the inherited font at layout, so it scales with the font, the
-    /// size variant and UI zoom.
+    /// Space between children — a number of pixels or a step of the theme's 4 px grid. **Name the
+    /// step**: a theme retunes it, and a number written in a widget nobody can.
     pub gap: Space,
     /// Uniform outer margin (all sides), unless overridden per side by
     /// [`margin_left`](Self::margin_left) / [`margin_right`](Self::margin_right)
@@ -238,7 +237,7 @@ impl Layout {
 
     /// **Say how many parts of its parent this child takes** — the one place
     /// [`flex`](Self::flex) is written, for [`LayoutExt::flex`](crate::builders::LayoutExt::flex)
-    /// on a widget and [`WidgetModel::flex`](crate::WidgetModel::flex) on one already built.
+    /// on a widget or on a [`WidgetModel`](crate::WidgetModel) already built.
     pub fn set_flex(&mut self, parts: f32) {
         self.flex = Some(parts);
     }

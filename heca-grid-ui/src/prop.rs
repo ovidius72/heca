@@ -2,7 +2,7 @@
 //!
 //! This is how a description reaches a widget **without the library ever learning that
 //! descriptions exist**. `heca-grid-ui` depends on nothing above it — not `ViewNode`, not
-//! `PropValue`, not the app — and that direction is settled (`AGENTS.md`: `heca` → `heca-grid-ui`,
+//! `PropValue`, not the app — and that direction is settled (`heca` → `heca-grid-ui`,
 //! never the reverse). So the library defines a plain scalar carrier, and the app converts its own
 //! model into it at the boundary.
 //!
@@ -98,6 +98,11 @@ pub trait SetProp: Sized {
     /// value cannot come from static data. Recorded so the guard can tell a considered omission
     /// from an oversight.
     const HOST_ONLY_BUILDERS: &'static [&'static str];
+    /// **Old names kept beside their new ones** — `active` beside `current`. A description
+    /// written against one still works: it is applied and checked like a property, before the
+    /// properties, so the new name wins when a description says both. Not in
+    /// [`PROP_NAMES`](Self::PROP_NAMES), so nothing new is written with it.
+    const DEPRECATED_PROPS: &'static [&'static str] = &[];
 
     /// Apply a property. Unknown key or unusable value ⇒ unchanged.
     fn set_prop(self, key: &str, value: &PropInput) -> Self;
@@ -119,7 +124,7 @@ pub trait SetProp: Sized {
     /// `get` is asked for each property in turn and returns `None` for ones the caller lacks.
     fn apply_props(self, get: impl Fn(&str) -> Option<PropInput>) -> Self {
         let mut widget = self;
-        for key in Self::PROP_NAMES {
+        for key in Self::DEPRECATED_PROPS.iter().chain(Self::PROP_NAMES) {
             if let Some(value) = get(key) {
                 widget = widget.set_prop(key, &value);
             }
@@ -148,6 +153,38 @@ mod tests {
         assert!(Input::PROP_NAMES.contains(&"placeholder"));
         assert!(Input::PROP_NAMES.contains(&"value"));
         assert!(ScrollRegion::PROP_NAMES.contains(&"axes"));
+    }
+
+    /// **A renamed property keeps its old name working**: the old name is still applied
+    /// and checked, but only the new one is a property, so nothing new is written with the old.
+    #[test]
+    fn a_renamed_property_keeps_its_old_name_beside_the_new() {
+        use crate::widgets::{Avatar, DockFrame, Keycap, Row};
+        for (props, deprecated, new, old) in [
+            (Row::PROP_NAMES, Row::DEPRECATED_PROPS, "current", "active"),
+            (
+                DockFrame::PROP_NAMES,
+                DockFrame::DEPRECATED_PROPS,
+                "open",
+                "expanded",
+            ),
+            (
+                Avatar::PROP_NAMES,
+                Avatar::DEPRECATED_PROPS,
+                "src",
+                "picture",
+            ),
+            (
+                Avatar::PROP_NAMES,
+                Avatar::DEPRECATED_PROPS,
+                "outline",
+                "ring",
+            ),
+            (Keycap::PROP_NAMES, Keycap::DEPRECATED_PROPS, "tint", "tone"),
+        ] {
+            assert!(props.contains(&new) && !props.contains(&old), "{new}");
+            assert!(deprecated.contains(&old), "{old}");
+        }
     }
 
     /// Builders that cannot come from static data are excluded automatically, by not being

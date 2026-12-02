@@ -20,7 +20,7 @@ pub(super) fn build(theme: &Theme) -> Flex {
     let described = heca_view_realize::realize(&described, theme, &emit, &mut Default::default())
         .expect("the compiled image fixture must match the library registry");
     Flex::column()
-        .gap("sm")
+        .gap("2")
         .child(
             Label::new("Image — SVG / PNG / JPEG · shared loader and layout")
                 .font_weight(FontWeight::Bold),
@@ -28,14 +28,14 @@ pub(super) fn build(theme: &Theme) -> Flex {
         .child(
             Grid::new()
                 .template_column("1fr 1fr 1fr 1fr")
-                .gap("md")
+                .gap("3")
                 .child(
                     Flex::column()
-                        .gap("sm")
+                        .gap("2")
                         .child(Label::new("Inline SVG · contain"))
                         .child(
                             Svg::new(svg)
-                                .width("100%")
+                                .width(Length::FULL)
                                 .aspect_ratio(1.0)
                                 .fit(ImageFit::Contain)
                                 .alt("Inline vector"),
@@ -43,12 +43,12 @@ pub(super) fn build(theme: &Theme) -> Flex {
                 )
                 .child(
                     Flex::column()
-                        .gap("sm")
+                        .gap("2")
                         .child(Label::new("PNG · cover"))
                         .child(
                             Image::load("image.png")
                                 .asset_root(root.clone())
-                                .width("100%")
+                                .width(Length::FULL)
                                 .aspect_ratio(1.0)
                                 .fit(ImageFit::Cover)
                                 .alt("PNG cover"),
@@ -56,12 +56,12 @@ pub(super) fn build(theme: &Theme) -> Flex {
                 )
                 .child(
                     Flex::column()
-                        .gap("sm")
+                        .gap("2")
                         .child(Label::new("JPEG · stretch"))
                         .child(
                             Image::load("image.jpg")
                                 .asset_root(root)
-                                .width("100%")
+                                .width(Length::FULL)
                                 .aspect_ratio(1.0)
                                 .fit(ImageFit::Stretch)
                                 .alt("JPEG stretch"),
@@ -69,7 +69,7 @@ pub(super) fn build(theme: &Theme) -> Flex {
                 )
                 .child(
                     Flex::column()
-                        .gap("sm")
+                        .gap("2")
                         .child(Label::new("Described SVG · cover"))
                         .child(described),
                 ),

@@ -5,7 +5,7 @@ in a phase handoff, so it survives independently of the planner's lifecycle.*
 
 Hint is the keyboard-first primitive: **give an element a one-keystroke address so the keyboard can
 reach it without arrow-walking.** Vimium's link hints, easymotion. It binds no app concept — a
-`Button` declaring a hint says nothing about workspaces, panes or terminals — so by AGENTS.md § 0b it
+`Button` declaring a hint says nothing about workspaces, panes or terminals — so by docs/components.md it
 lives in `heca-grid-ui`, not in `chrome/`.
 
 ---
@@ -559,3 +559,101 @@ widget's own `nav_key`, which already serializes; and they react to the picker t
 RULE ZERO is written in three places, was read three times in one day, and a host-side paint fix was
 still written. **Encode a rule as a failing test, not a prose section.** §4's guard test is that
 rule applied to this feature.
+
+---
+
+## 10. Chrome buttons → action, tooltip, KeyHint (centralized — do NOT hand-roll)
+
+Every clickable chrome button is tied to the **`WmAction` it triggers**, and both
+its tooltip and its `prefix+/` hint are derived **from that action** — a caller (or
+plugin) never picks a shortcut string, hardcodes the leader symbol, or hand-builds a
+tip. This is the one pattern; follow it for any new button.
+
+> **Which hints are actually shown** is decided by the layered **surface compositor**, not
+> per-feature: a button inherits its layer from the surface it lives in, and one uniform
+> rule (context activation + geometric occlusion, no hardcoded z) picks the visible set.
+> **Read [`docs/surface-compositor.md`](surface-compositor.md) before adding any new
+> layer, surface, overlay/modal, or a button on a new surface.** Never add a bespoke
+> visibility filter — model the surface instead.
+
+**1. Tooltip with the live keybinding — `action_tooltip(...)`** (`heca/src/chrome/panes/pane_header/shortcuts.rs`):
+
+```rust
+row = row.child(action_tooltip(button, action_name, label, &state.action_shortcuts));
+```
+
+- `action_name` is the action's **config name** (`"close"`, `"sidebar_left"`, …) — the
+  canonical identity. The emitted `WmAction` may be a button-only variant
+  (`ClosePaneById`, `AddPaneToColumn`) that isn't itself bound, so the *name* is the key.
+- `ActionShortcuts` (on `AppState`, built at load **and** reload by `ActionShortcuts::from_index` from the
+  resolved binding index — `[keys]`, every `[[keys.mode]]`, every component layer and any key a plugin
+  registered) resolves the shortcut once per config. That reads the **user's real
+  binding when overridden** (falling back to the bundled default only when the user
+  hasn't rebound it), supports **multiple** bindings (joined ` / `), and renders the
+  leader through `shortcut::PREFIX_SYMBOL` (`λ`) — **never** a literal symbol, never
+  the macOS `⌃⌥⇧⌘` form. Rebinding in `config.toml` + reload updates every tooltip.
+- Result: `tip = "<label>  <shortcut(s)>"`, or the label alone when unbound.
+
+**2. The pick (vimium-style `prefix+/`)** — declare **what a pick does** on the widget
+itself. One line, no id, no registry, **no wrapper**:
+
+```rust
+let fire = crate::chrome::fires(pane_row_press(pane_id), emit);   // the click
+let hint = crate::chrome::fires(row_hint(pane_key(pane_id)), emit); // the pick
+Row::new().on_click(move |_| fire()).on_hint(hint)
+```
+
+Inside a seated dock it is shorter still: name the action, and heca addresses it to the dock
+(`EventExt::on_dispatch` on the wrapper round every dock) —
+`Row::new().on_press(pane_row_press(pane_id)).on_hint(row_hint(pane_key(pane_id)))`. The
+`Intent` goes out exactly as `fires` / `picks` would send it; a plugin writes the same line.
+
+⛔ **Do not wrap it in `KeyHint` to do this.** A wrapper round a widget that is already
+actionable is a **second pick target**: the wrapper declares, the widget inside is
+actionable, so a picker offers two letters where the author wrote one. It also hides the
+widget's `key` one level in, so anything looking the widget up by name finds an anonymous
+wrapper — which is how every pane came to be rebuilt every frame. `KeyHint` is only for a
+region that is **not** a widget you can put a builder on, such as a boxed `WidgetModel`
+whose type is unknown. Which to reach for, with a symptom→cause table:
+[§ 5a](#5a--which-one-do-i-reach-for).
+
+The slot is `Base::hint`, universal, and so is the **builder**: `on_hint` is on
+`HintExt`, so every widget takes one and `KeyHint` stays what it
+always was — an optional decorator for a region that is not a widget you can put a
+builder on. Being pickable is **not** what it turns on: anything actionable already
+wears a letter, and this says a pick does something *other* than a click.
+The framework collects the declarations out of the laid-out tree
+(`heca_grid_ui::collect_hints`) and runs one (`fire_hint`). Nothing is registered, so
+nothing has to be un-registered when a tree rebuilds; a candidate is a
+`chrome::HintTarget` (which tree + the path in it), valid for exactly as long as the
+letters are up. The pick path is `handle_hint_pick` → `chrome::active_hint_targets`
+(eligibility, once). The candidates come from the one tree every surface is a child of
+([`surface-compositor.md` § 0.1](surface-compositor.md#01-the-short-version)); which picker
+lettered which target, and takes it back, is `heca/src/chrome/hint/letters.rs`.
+
+- **A pick is not a click.** They are different gestures and a region may answer them
+  differently: a sidebar row activates the pane and *leaves* on a click, and stays in the
+  dock on a hint (`workspaces.peek_selected`, aimed at a row by its `key` argument).
+  Pointing one intent at both is what made `prefix+/` walk out of the sidebar. Declare
+  the same closure for both only when they genuinely are the same act (a header button).
+- **Active-targeted buttons must focus first.** A pane button whose action acts on the
+  *focused* pane (zoom/float — no pane id in the `WmAction`) emits a `FocusPane` before
+  its action — the events are queued and processed in order, so it lands on this pane.
+  Pane-parameterized actions (close/move/split carry the pane) just use `ActivateAction`.
+- **The declarative half is the same declaration.** A described node binds a `hint`
+  event to an `Intent` (`ViewNode::on_hint`), defaulting to its `press` — so every
+  actionable described node is reachable by letter with nothing written, and a plugin's
+  row gets the identical picker. On **every** kind.
+- **A surface owns a picker with one string, described or not**.
+  `KeyHintGroup::open("mypanel.pick")` natively, `"props": {"open": …}` in a
+  described tree, and `[[keys.surface]] pick = "s"` binds the key to that name. The
+  widget owns its open signal and the keyboard it holds; a caller that assembles those
+  by hand owns a rule it can get half right. `on_action(name, intent)` is on the SDK's
+  shared builder trait for the same reason it is on `EventExt`: **any** node may
+  declare a verb, and whichever one is on screen answers it.
+- **The button set is a dynamic vector, never a hardcoded switch.** Pane-header buttons
+  come from `pane_header_buttons(content, ctx) -> Vec<PaneHeaderButton>` (config's
+  `[pane] title_actions` today; the documented **plugin seam** appends there later). The
+  build loop only reads the descriptor fields (glyph / action name / `WmAction` / focus),
+  so config-added, config-hidden, and future plugin-added buttons are tooltip'd + hinted
+  automatically. Do **not** re-introduce a per-action `match` in the render loop.

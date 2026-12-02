@@ -1,6 +1,7 @@
 //! Geometry for ScrollRegion.
 
 use super::*;
+use crate::layout::metrics;
 
 impl ScrollRegion {
     /// Total content extent along the scroll axis (max child **natural** bottom
@@ -14,7 +15,7 @@ impl ScrollRegion {
 
     /// The content children — what scrolls.
     pub(super) fn content(&self) -> &[crate::WidgetModel] {
-        &self.base.children[..self.content_len()]
+        self.base.children.split_at(self.content_len()).0
     }
 
     pub(super) fn content_extent(&self) -> f64 {
@@ -177,7 +178,7 @@ impl ScrollRegion {
             return 0.0;
         }
         let reserve = if self.scrollbars && self.h_overflow() {
-            SCROLLBAR_GUTTER
+            scrollbar_gutter(self.base.font)
         } else {
             0.0
         };
@@ -207,7 +208,7 @@ impl ScrollRegion {
             return 0.0;
         }
         let reserve = if self.scrollbars && self.v_overflow() {
-            SCROLLBAR_GUTTER
+            scrollbar_gutter(self.base.font)
         } else {
             0.0
         };
@@ -236,12 +237,14 @@ impl ScrollRegion {
         let content_h = self.content_extent();
         let track_h = vp.size.h
             - if self.h_overflow() {
-                SCROLLBAR_GUTTER
+                scrollbar_gutter(self.base.font)
             } else {
                 0.0
             };
         let thumb_h = ((vp.size.h / content_h) * track_h)
-            .max(MIN_THUMB)
+            .max(f64::from(
+                metrics().scroll_region.min_thumb.resolve(self.base.font),
+            ))
             .min(track_h);
         let max_off = self.max_offset();
         let frac = if max_off > 0.0 {
@@ -250,23 +253,52 @@ impl ScrollRegion {
             0.0
         };
         let thumb_y = vp.loc.y + (track_h - thumb_h) * frac;
-        let thumb_x = vp.loc.x + vp.size.w - SCROLLBAR_W - SCROLLBAR_EDGE_INSET;
+        let thumb_x = vp.loc.x + vp.size.w
+            - f64::from(
+                metrics()
+                    .scroll_region
+                    .scrollbar_width
+                    .resolve(self.base.font),
+            )
+            - SCROLLBAR_EDGE_INSET;
         Some(Rectangle::new(
             Point::new(thumb_x, thumb_y),
-            Size::new(SCROLLBAR_W, thumb_h),
+            Size::new(
+                f64::from(
+                    metrics()
+                        .scroll_region
+                        .scrollbar_width
+                        .resolve(self.base.font),
+                ),
+                thumb_h,
+            ),
         ))
     }
     /// The thumb's **grab lane** — the visible 8px thumb centered inside a wider
-    /// `THUMB_HIT_W` click/hover target at the right edge (at the thumb's y), so a
+    /// `widgets.scroll_region.thumb_hit_width` click/hover target at the right edge (at the thumb's y), so a
     /// thin thumb is still easy to grab. `None` when not scrollable. Used for
     /// press/hover hit-testing; [`thumb_rect`](Self::thumb_rect) is the painted
     /// (thin) thumb.
     pub(super) fn thumb_hit_rect(&self) -> Option<Rectangle> {
         let t = self.thumb_rect()?;
-        let lane_x = self.base.bounds.loc.x + self.base.bounds.size.w - THUMB_HIT_W;
+        let lane_x = self.base.bounds.loc.x + self.base.bounds.size.w
+            - f64::from(
+                metrics()
+                    .scroll_region
+                    .thumb_hit_width
+                    .resolve(self.base.font),
+            );
         Some(Rectangle::new(
             Point::new(lane_x, t.loc.y),
-            Size::new(THUMB_HIT_W, t.size.h),
+            Size::new(
+                f64::from(
+                    metrics()
+                        .scroll_region
+                        .thumb_hit_width
+                        .resolve(self.base.font),
+                ),
+                t.size.h,
+            ),
         ))
     }
     /// The **horizontal** scrollbar thumb rect (bottom edge, viewport space), or
@@ -279,12 +311,14 @@ impl ScrollRegion {
         let content_w = self.content_extent_x();
         let track_w = vp.size.w
             - if self.v_overflow() {
-                SCROLLBAR_GUTTER
+                scrollbar_gutter(self.base.font)
             } else {
                 0.0
             };
         let thumb_w = ((vp.size.w / content_w) * track_w)
-            .max(MIN_THUMB)
+            .max(f64::from(
+                metrics().scroll_region.min_thumb.resolve(self.base.font),
+            ))
             .min(track_w);
         let max_off = self.max_offset_x();
         let frac = if max_off > 0.0 {
@@ -293,20 +327,49 @@ impl ScrollRegion {
             0.0
         };
         let thumb_x = vp.loc.x + (track_w - thumb_w) * frac;
-        let thumb_y = vp.loc.y + vp.size.h - SCROLLBAR_W - SCROLLBAR_EDGE_INSET;
+        let thumb_y = vp.loc.y + vp.size.h
+            - f64::from(
+                metrics()
+                    .scroll_region
+                    .scrollbar_width
+                    .resolve(self.base.font),
+            )
+            - SCROLLBAR_EDGE_INSET;
         Some(Rectangle::new(
             Point::new(thumb_x, thumb_y),
-            Size::new(thumb_w, SCROLLBAR_W),
+            Size::new(
+                thumb_w,
+                f64::from(
+                    metrics()
+                        .scroll_region
+                        .scrollbar_width
+                        .resolve(self.base.font),
+                ),
+            ),
         ))
     }
-    /// The horizontal thumb's **grab lane** (a wider `THUMB_HIT_W`-tall target at
+    /// The horizontal thumb's **grab lane** (a wider `widgets.scroll_region.thumb_hit_width`-tall target at
     /// the bottom edge). `None` when not scrollable horizontally.
     pub(super) fn h_thumb_hit_rect(&self) -> Option<Rectangle> {
         let t = self.h_thumb_rect()?;
-        let lane_y = self.base.bounds.loc.y + self.base.bounds.size.h - THUMB_HIT_W;
+        let lane_y = self.base.bounds.loc.y + self.base.bounds.size.h
+            - f64::from(
+                metrics()
+                    .scroll_region
+                    .thumb_hit_width
+                    .resolve(self.base.font),
+            );
         Some(Rectangle::new(
             Point::new(t.loc.x, lane_y),
-            Size::new(t.size.w, THUMB_HIT_W),
+            Size::new(
+                t.size.w,
+                f64::from(
+                    metrics()
+                        .scroll_region
+                        .thumb_hit_width
+                        .resolve(self.base.font),
+                ),
+            ),
         ))
     }
     /// Is `pos` over a scrollbar lane — thumb or track — of an axis that actually scrolls?
@@ -317,9 +380,24 @@ impl ScrollRegion {
         if !vp.contains(pos) {
             return false;
         }
-        let vertical = self.thumb_rect().is_some() && pos.x >= vp.loc.x + vp.size.w - THUMB_HIT_W;
-        let horizontal =
-            self.h_thumb_rect().is_some() && pos.y >= vp.loc.y + vp.size.h - THUMB_HIT_W;
+        let vertical = self.thumb_rect().is_some()
+            && pos.x
+                >= vp.loc.x + vp.size.w
+                    - f64::from(
+                        metrics()
+                            .scroll_region
+                            .thumb_hit_width
+                            .resolve(self.base.font),
+                    );
+        let horizontal = self.h_thumb_rect().is_some()
+            && pos.y
+                >= vp.loc.y + vp.size.h
+                    - f64::from(
+                        metrics()
+                            .scroll_region
+                            .thumb_hit_width
+                            .resolve(self.base.font),
+                    );
         vertical || horizontal
     }
     /// A press, before the children: end any stale gesture, then try the scrollbar lanes.
@@ -364,25 +442,37 @@ impl ScrollRegion {
             // above already returned for a hit on the thumb itself, so reaching
             // here means the empty track.
             if self.thumb_rect().is_some() {
-                let lane_x = vp.loc.x + vp.size.w - THUMB_HIT_W;
+                let lane_x = vp.loc.x + vp.size.w
+                    - f64::from(
+                        metrics()
+                            .scroll_region
+                            .thumb_hit_width
+                            .resolve(self.base.font),
+                    );
                 if pos.x >= lane_x && vp.contains(*pos) {
                     self.page_toward(false, *pos, Some(cause));
                     self.track_repeat = Some(TrackRepeat {
                         horizontal: false,
                         pos: *pos,
-                        next_in: TRACK_REPEAT_DELAY,
+                        next_in: metrics().scroll_region.track_repeat_delay,
                     });
                     return Handled::Yes;
                 }
             }
             if self.h_thumb_rect().is_some() {
-                let lane_y = vp.loc.y + vp.size.h - THUMB_HIT_W;
+                let lane_y = vp.loc.y + vp.size.h
+                    - f64::from(
+                        metrics()
+                            .scroll_region
+                            .thumb_hit_width
+                            .resolve(self.base.font),
+                    );
                 if pos.y >= lane_y && vp.contains(*pos) {
                     self.page_toward(true, *pos, Some(cause));
                     self.track_repeat = Some(TrackRepeat {
                         horizontal: true,
                         pos: *pos,
-                        next_in: TRACK_REPEAT_DELAY,
+                        next_in: metrics().scroll_region.track_repeat_delay,
                     });
                     return Handled::Yes;
                 }
@@ -413,7 +503,9 @@ impl ScrollRegion {
                 let content_h = self.content_extent();
                 let max_off = (content_h - vp.size.h).max(0.0);
                 let track_h = vp.size.h;
-                let thumb_h = ((vp.size.h / content_h) * track_h).max(MIN_THUMB);
+                let thumb_h = ((vp.size.h / content_h) * track_h).max(f64::from(
+                    metrics().scroll_region.min_thumb.resolve(self.base.font),
+                ));
                 let thumb_top = pos.y - grab;
                 let frac = if track_h - thumb_h > 0.0 {
                     ((thumb_top - vp.loc.y) / (track_h - thumb_h)).clamp(0.0, 1.0)
@@ -426,7 +518,9 @@ impl ScrollRegion {
                 let content_w = self.content_extent_x();
                 let max_off = (content_w - vp.size.w).max(0.0);
                 let track_w = vp.size.w;
-                let thumb_w = ((vp.size.w / content_w) * track_w).max(MIN_THUMB);
+                let thumb_w = ((vp.size.w / content_w) * track_w).max(f64::from(
+                    metrics().scroll_region.min_thumb.resolve(self.base.font),
+                ));
                 let thumb_left = pos.x - grab;
                 let frac = if track_w - thumb_w > 0.0 {
                     ((thumb_left - vp.loc.x) / (track_w - thumb_w)).clamp(0.0, 1.0)

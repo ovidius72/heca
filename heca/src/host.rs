@@ -1,6 +1,5 @@
 //! First-party **host API** facade — the seam first-party providers (and the
-//! future WASM plugin bridge) use to observe and read app state, mirroring §3.5 of
-//! `pluggable-chrome-plugin-plan.md`:
+//! future WASM plugin bridge) use to observe and read app state:
 //!
 //! - [`App::on`] — `app.on(event, handler)`: subscribe to a typed [`ChromeEvent`]
 //!   by string name (or `"*"` for all), getting an RAII subscription back.
@@ -11,7 +10,7 @@
 //! store). The same surface is what the WASM bridge will marshal across
 //! the host boundary later, so plugins never touch the internal `floem_reactive`
 //! signals directly — they react via events and read via these selectors. The
-//! remaining host-API namespaces from §3.5 (`app.actions`, `app.overlay`,
+//! remaining host-API namespaces (`app.actions`, `app.overlay`,
 //! `app.regions`) are not built.
 
 // The host API is the seam first-party providers and the planned plugin bridge read through. Some
@@ -250,7 +249,7 @@ impl<'a> StateView<'a> {
         self.state.workspaces.tree().selection_of(&key)
     }
 
-    /// The **workspaces container's** namespaced state (§2.4) — active pane, collapsed
+    /// The **workspaces container's** namespaced state — active pane, collapsed
     /// workspaces, pending pick. The selectors above read
     /// individual values out of it; a container that projects the *whole* tree in one
     /// build (the `workspaces` provider) borrows it directly instead of re-reading a

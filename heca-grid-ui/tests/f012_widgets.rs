@@ -1,4 +1,5 @@
 mod common;
+use heca_grid_ui::FrameWalk as _;
 use heca_grid_ui::prelude::*;
 use heca_grid_ui::scene::ArrowHeads;
 use heca_grid_ui::{
@@ -24,7 +25,15 @@ fn multiline_grows_to_its_limit_and_preserves_committed_text_and_selection() {
     assert!(input.base().bounds.size.h > empty_height);
     assert!(
         input.base().bounds.size.h
-            <= theme.font_size as f64 * 1.4 * 2.0 + theme.colors.input.padding as f64 * 2.0 + 1.0
+            <= theme.font_size as f64 * 1.4 * 2.0
+                + theme
+                    .colors
+                    .input
+                    .padding
+                    .normal
+                    .resolve_in(theme.font_size, &theme.colors) as f64
+                    * 2.0
+                + 1.0
     );
     let viewport = input.base().children[0].base().bounds;
     let caret = input.base().children[0].base().children[0].base().children[1]
@@ -138,9 +147,9 @@ fn a_message_lists_gap_spaces_its_entries() {
         let (a, b) = (entries[0].base().bounds, entries[1].base().bounds);
         b.loc.y - (a.loc.y + a.size.h)
     };
-    assert!(space_between("none").abs() < 0.5, "no gap: entries touch");
+    assert!(space_between("0").abs() < 0.5, "no gap: entries touch");
     assert!(
-        space_between("lg") > space_between("sm"),
+        space_between("4") > space_between("2"),
         "a larger gap spaces them further"
     );
 }
@@ -205,7 +214,7 @@ fn input_metrics_reflow_when_the_layout_theme_changes() {
     layout(&mut input, &theme);
     let initial = input.base().bounds.size.h;
     theme.colors.input.max_lines = 1;
-    theme.colors.input.padding = 4.0;
+    theme.colors.input.padding = heca_theme::BySize::all(heca_theme::Space::Px(4.0));
     theme.font_size = 20.0;
     layout(&mut input, &theme);
     assert!(input.base().bounds.size.h < initial);
@@ -241,7 +250,7 @@ fn lines_follow_scale_opacity_and_nested_clipping() {
         })
         .unwrap();
     assert_eq!(command.end.x, 200.0);
-    assert_eq!(command.width, theme.colors.border_width * 2.0);
+    assert_eq!(command.width, theme.border_width() * 2.0);
     assert_eq!(command.arrows, ArrowHeads::Both);
     assert!(command.color.a < theme.colors.accent.a);
     assert!(

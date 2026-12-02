@@ -24,7 +24,7 @@ impl Overlay {
     /// a caller says [`show`](Overlay::show), or the open flag is simply set — by
     /// [`SurfaceHandle`], by [`open`](Overlay::open), by a host binding its own state.
     /// Reacting in the verb alone is what left the second way half-done: the arrival played,
-    /// because [`tick`](Component::tick) follows the flag every frame, but the keyboard was never
+    /// because [`tick`](crate::FrameWalk::tick) follows the flag every frame, but the keyboard was never
     /// put where the surface said, because that lived in `show` and nothing else called it. A
     /// surface raised by a signal came up with the keyboard nowhere.
     ///

@@ -58,7 +58,7 @@ impl<C: 'static> ServiceState<C> {
     /// dropped.
     ///
     /// ```ignore
-    /// Flex::column().gap(Spacing::Sm).child(shown.map(|view| &view.rooms, RoomRow::new))
+    /// Flex::column().gap(Spacing::S2).child(shown.map(|view| &view.rooms, RoomRow::new))
     /// ```
     pub fn map<T, W>(
         &self,

@@ -1,5 +1,5 @@
 //! Shared fixtures for the pane surface's tests, so each test reads as its assertion rather than
-//! its setup (AGENTS.md § 0b-bis rule 7).
+//! its setup.
 
 use heca_core::layout::PaneId;
 

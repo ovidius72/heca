@@ -113,7 +113,12 @@ fn marker_group_node_realizes_its_rows_and_flags() {
         &mut FormBindings::default(),
     )
     .expect("valid described test widget");
-    assert_eq!(markers.base().children.len(), 2, "the two realized rows");
+    // The group's own grip comes first (its gutter, a child the library hovers), then the rows.
+    assert_eq!(
+        markers.base().children.len(),
+        3,
+        "the grip and the two realized rows"
+    );
     assert!(
         hints(markers.as_ref()).is_empty(),
         "an indicator is not a pick target"

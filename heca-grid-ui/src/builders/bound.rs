@@ -10,7 +10,7 @@
 //!
 //! ```ignore
 //! let rooms = signal(vec![Room::new("lobby")]);
-//! Flex::column().gap(Spacing::Sm).child(rooms.map(RoomRow::new))
+//! Flex::column().gap(Spacing::S2).child(rooms.map(RoomRow::new))
 //! ```
 //!
 //! **An item is its own identity**: an item equal to one already shown keeps that child wherever it

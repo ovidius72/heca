@@ -1,61 +1,63 @@
 use super::*;
 
-pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
+pub(super) fn build(cx: &DemoCx<'_>) -> Grid {
     let theme = cx.theme;
 
-    Flex::row()
-        .gap(8.0)
-        .align("center")
+    // Five frames sharing the row equally; each is as tall as its label and its padding.
+    Grid::new()
+        .template_column("1fr 1fr 1fr 1fr 1fr")
+        .gap(Spacing::S2)
         .child(
             Pane::new()
                 .frameless()
-                .width(100.0)
-                .height(80.0)
+                .padding(Spacing::S4)
                 .background(theme.colors.surface)
-                .child(Label::new("None").font_size(12.0).color(theme.colors.muted)),
+                .child(
+                    Label::new("None")
+                        .size(WidgetSize::Small)
+                        .color(theme.colors.muted),
+                ),
         )
         .child(
             Pane::new()
                 .bordered()
-                .width(100.0)
-                .height(80.0)
+                .padding(Spacing::S4)
                 .background(theme.colors.surface)
-                .border(theme.colors.border, theme.colors.border_width)
+                .border(theme.colors.border, theme.border_width())
                 .child(
                     Label::new("Bordered")
-                        .font_size(12.0)
+                        .size(WidgetSize::Small)
                         .color(theme.colors.accent),
                 ),
         )
         .child(
             // Bracketed: the self-contained corner reticle (driven by
-            // `theme.colors.border_width`); no `.border()` — that would compete.
+            // `theme.border_width()`); no `.border()` — that would compete.
             Pane::new()
                 .bracketed()
-                .width(100.0)
-                .height(80.0)
+                .padding(Spacing::S4)
                 .background(theme.colors.surface)
                 .child(
                     Label::new("Bracketed")
-                        .font_size(12.0)
+                        .size(WidgetSize::Small)
                         .color(theme.colors.accent),
                 ),
         )
         .child(
             // Bordered with a per-pane width override: independent of the
-            // global BORDER control (`theme.colors.border_width`). Used by the
-            // self-themed sidebar shell (`[appearance] sidebar_border_width`).
+            // global BORDER control (`theme.border_width()`). Used by the
+            // self-themed sidebar shell (`[appearance] sidebar_border_width`). The
+            // override is itself a theme value: the focus ring's width, a control's radius.
             Pane::new()
                 .bordered()
-                .border_width(3.0)
-                .radius(10.0)
-                .width(100.0)
-                .height(80.0)
+                .border_width(theme.focus_border_width())
+                .radius(theme.control_radius())
+                .padding(Spacing::S4)
                 .background(theme.colors.surface)
                 .border(theme.colors.accent, 0.0)
                 .child(
-                    Label::new("Border 3px")
-                        .font_size(12.0)
+                    Label::new("Own border")
+                        .size(WidgetSize::Small)
                         .color(theme.colors.accent),
                 ),
         )
@@ -65,12 +67,11 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
             Pane::new()
                 .bracketed()
                 .border_color(theme.colors.danger)
-                .width(100.0)
-                .height(80.0)
+                .padding(Spacing::S4)
                 .background(theme.colors.surface)
                 .child(
                     Label::new("Own colour")
-                        .font_size(12.0)
+                        .size(WidgetSize::Small)
                         .color(theme.colors.danger),
                 ),
         )

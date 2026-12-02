@@ -2,6 +2,7 @@
 
 mod common;
 
+use heca_grid_ui::FrameWalk as _;
 use heca_grid_ui::prelude::*;
 use heca_grid_ui::widgets::{Label, List};
 use heca_grid_ui::{Event, LayoutEngine, Size, Theme, WidgetIntent};

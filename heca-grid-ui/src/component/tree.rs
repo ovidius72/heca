@@ -140,6 +140,61 @@ pub fn area_slot<'a>(base: &'a mut Base, name: &str) -> Option<&'a mut crate::Wi
     None
 }
 
+/// **The node a path of child indices leads to** — a path a walk of this same tree recorded (the
+/// keyboard's holder, the node under the pointer, a hint's target). `None` when a step is missing:
+/// the tree changed under the path. The one way to follow a path, so no walker keeps its own copy.
+pub fn node_at<'a>(root: &'a dyn Component, path: &[usize]) -> Option<&'a dyn Component> {
+    path.iter().try_fold(root, |node, &step| {
+        node.base().child_on_path(step).map(AsRef::as_ref)
+    })
+}
+
+/// [`node_at`], answering **the nearest node still standing** when a step is missing — for a
+/// caller that acts on what is there (the bounds under the pointer) rather than refusing.
+pub fn nearest_on_path<'a>(root: &'a dyn Component, path: &'a [usize]) -> &'a dyn Component {
+    nodes_on_path(root, path).last().unwrap_or(root)
+}
+
+/// [`node_at`], for a caller that must change the node it reaches.
+pub fn node_at_mut<'a>(
+    root: &'a mut dyn Component,
+    path: &[usize],
+) -> Option<&'a mut dyn Component> {
+    let mut node = root;
+    for &step in path {
+        node = node.base_mut().child_on_path_mut(step)?.as_mut();
+    }
+    Some(node)
+}
+
+/// **Every node a path passes through**, the root first and the node it leads to last — for a walk
+/// that reads something along the way (the region it is in, whether it is inside a surface). It
+/// stops where a step is missing, so its last node is the nearest one still standing.
+pub fn nodes_on_path<'a>(
+    root: &'a dyn Component,
+    path: &'a [usize],
+) -> impl Iterator<Item = &'a dyn Component> + 'a {
+    let mut steps = path.iter();
+    std::iter::successors(Some(root), move |node| {
+        node.base().child_on_path(*steps.next()?).map(AsRef::as_ref)
+    })
+}
+
+/// [`area_slot`] by the holder's [`slot`](Base::slot) name rather than the author's area — for a
+/// widget that finds a part it placed somewhere inside its own template.
+pub fn slot_in<'a>(base: &'a mut Base, name: &str) -> Option<&'a mut crate::WidgetModel> {
+    for child in base.children.iter_mut() {
+        if child.base().slot.as_deref() == Some(name) {
+            return Some(child);
+        }
+        let found = slot_in(child.base_mut(), name).is_some();
+        if found {
+            return slot_in(child.base_mut(), name);
+        }
+    }
+    None
+}
+
 pub fn needs_layout(root: &dyn Component) -> bool {
     fn walk(c: &dyn Component, found: &mut bool) {
         let b = c.base();

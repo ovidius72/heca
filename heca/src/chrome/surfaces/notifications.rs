@@ -10,12 +10,11 @@
 //! The stack is **a child of the window root**, like any widget. That is the whole of how it gets
 //! on screen, and it is why its × and its action buttons work at all: the one capture → target →
 //! bubble walk delivers pointer events to every node in the tree, so a surface that is *in* the
-//! tree needs no dispatch function, no registration and no id (`docs/surface-compositor.md` § 0.3).
+//! tree needs no dispatch function, no registration and no id.
 //!
 //! It used to be a `LayerKind::Persistent` entry in the layer registry, and the registry has no
 //! input pass — so the stack was laid out, painted, and **received nothing**: clicking the × did
-//! nothing, and hovering a toast highlighted the pane behind it. That defect is what
-//! `docs/surface-compositor.md` § 0.2 is written about.
+//! nothing, and hovering a toast highlighted the pane behind it.
 //!
 //! Two declarations that were load-bearing as registry flags are simply gone, because in a tree
 //! nobody asks them: it never captured the keyboard (`modal: false`) and it never obscured the

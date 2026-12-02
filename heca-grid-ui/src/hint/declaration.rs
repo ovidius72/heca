@@ -16,8 +16,7 @@
 /// refuses a `FocusPane` that does not target the active float. A picker offering letters that do
 /// nothing is a broken picker.
 ///
-/// **The library stores it and never reads it.** Which targets are excluded is the app's judgement
-/// (`docs/hint-architecture.md` § 6); the framework's half is carrying the declaration, exactly as
+/// **The library stores it and never reads it.** Which targets are excluded is the app's judgement; the framework's half is carrying the declaration, exactly as
 /// it carries the closure.
 ///
 /// Both authoring paths converge here — one door, so there is no second path to drift:

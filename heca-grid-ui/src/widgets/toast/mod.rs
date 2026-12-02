@@ -39,27 +39,17 @@ use crate::animation::Animation;
 use crate::builders::{EventExt, LayoutExt, Parent, PlaceExt};
 use crate::component::{Base, Component, PaintCx};
 use crate::effects::Flash;
+use crate::layout::metrics;
 use crate::reactive::{Signal, SignalGet, SignalUpdate, signal};
 use crate::scene::TextAlign;
+use crate::style::SpaceExt as _;
 use crate::style::{Align, Direction, Length, Space, Spacing, WidgetSize};
 use crate::widgets::{Flex, Glyph, Icon, IconButton, Label};
 use heca_core::layout::{Point, Rectangle, Size};
 use std::rc::Rc;
 use std::time::Duration;
 
-/// Leading-icon size as a multiple of the resolved font (sits on the title line).
-const ICON_SCALE: f32 = 1.1;
 // Per-widget glow, intended: this widget's own measure, still scaled by `glow_size`.
-// See docs/widgets.md → "Each widget's own glow and border".
-/// Rest-glow spread radius (px) — the card's share of the theme rest halo. A
-/// touch wider than the small controls (12): the toast is a card-sized surface
-/// and a tight halo read visibly weaker beside them (user-reported).
-const GLOW_RADIUS: f32 = 14.0;
-/// Default card width.
-const DEFAULT_WIDTH: f32 = 320.0;
-/// Countdown bar thickness (logical px). A hairline the card owns, like its bracket frame — thin
-/// enough to read as a timer rather than a second control.
-const PROGRESS_HEIGHT: f32 = 3.0;
 
 /// The card's parts, found by name: the leading icon, the text column and the × — and, within the
 /// column, the title, the body and the actions.
@@ -86,11 +76,6 @@ fn set_part(base: &mut Base, area: &str, part: crate::WidgetModel) {
 const TITLE_AREA: &str = "title";
 const BODY_AREA: &str = "body";
 const ACTION_AREA: &str = "action";
-
-/// **How many visible steps the countdown bar empties in.** Each step is one timed wake, so a toast
-/// costs this many frames over its whole life instead of one every refresh; at a hairline's width
-/// the steps read as a steady drain.
-const COUNTDOWN_STEPS: f32 = 24.0;
 
 /// A compact notification card. Presentation only — the host owns lifecycle.
 pub struct Toast {
@@ -139,22 +124,20 @@ impl Toast {
     /// constructors, and wire dismissal with [`on_dismiss`](Toast::on_dismiss).
     pub fn new(title: impl Into<String>) -> Self {
         let mut base = Base::new();
-        base.style.layout.width = Length::Px(DEFAULT_WIDTH);
         base.style.layout.direction = Direction::Row;
         // Centre the row's items vertically: the leading icon, the text column and the × line up on
         // their shared middle, so a one-line card reads centred instead of pinned to the top when
         // the × (a larger control) makes the row taller than the text.
         base.style.layout.align = Align::Center;
-        // The card's air is steps of the theme's rhythm, so it scales with the font and a theme can
-        // retune it: the padding is a roomy step, the gap between the icon and the text another.
-        base.style.layout.padding = Space::Step(Spacing::Md);
-        base.style.layout.gap = Space::Step(Spacing::Md);
+        // The card's air is steps of the theme's rhythm, so a theme can retune it: the padding is a roomy step, the gap between the icon and the text another.
+        base.style.layout.padding = Space::Step(Spacing::S3);
+        base.style.layout.gap = Space::Step(Spacing::S3);
 
         // The title is a real child, so the card composes like every other widget: the engine
         // lays the three columns out, each paints itself, and the text can be cut by the label's
         // own ellipsis instead of being drawn wherever a computed origin happened to land.
         // **It wraps, never cuts**: a notification is read once and gone, so a path or an error
-        // shown as `/Users/antonio/projects/gleam/tu…` has failed at its one job. The title and the
+        // shown as `/opt/example/projects/gleam/tu…` has failed at its one job. The title and the
         // body share one line cap, so a card cannot grow without bound.
         let max_lines = signal(None);
         let title = Label::new(title)
@@ -164,7 +147,7 @@ impl Toast {
         let title_signal = title.text_signal();
         let column = Flex::column()
             .grow(1.0)
-            .gap(Spacing::Sm)
+            .gap(Spacing::S2)
             .child(title.area(TITLE_AREA))
             .child(empty_slot(BODY_AREA))
             .child(empty_slot(ACTION_AREA))
@@ -205,7 +188,8 @@ impl Toast {
         toast.sync_icon();
         toast.sync_dismiss();
         toast.remeasure();
-        toast
+        // Read from the theme at every layout, so a reloaded theme re-measures it.
+        toast.width(Length::theme("widgets.toast.default_width"))
     }
 
     /// Convenience constructors, one per severity.
@@ -294,7 +278,7 @@ impl Toast {
             self.has_actions = true;
             let row = crate::WidgetModel::new(
                 Flex::row()
-                    .gap(Spacing::Sm)
+                    .gap(Spacing::S1_5)
                     // The row hugs its buttons — a column would otherwise stretch it edge to edge
                     // and the actions would read as a banner rather than as things to press.
                     .align_self("start")
@@ -304,7 +288,7 @@ impl Toast {
                     // **One more gap above the actions than between the text lines.** The title and
                     // the body are one block of prose; the buttons are a different kind of thing,
                     // and sharing the prose spacing read as a third line of text.
-                    .padding_top(Spacing::Sm)
+                    .padding_top(Spacing::S1_5)
                     // **A notification's actions are compact controls.** Declared on the row, not on
                     // the button, because the size variant cascades: a caller who sizes their own
                     // button still wins, which is what keeps the choice theirs.
@@ -524,11 +508,9 @@ impl Toast {
     fn sync_icon(&mut self) {
         let glyph = self.icon.unwrap_or_else(|| self.severity.default_glyph());
         let icon = if self.show_icon {
-            // A share of the card's font, not a px: the icon then tracks a font or size-variant
-            // change with nothing to keep in step by hand.
-            let mut icon = Icon::new(glyph);
-            icon.base_mut().style.visual.font_scale = ICON_SCALE;
-            crate::WidgetModel::new(icon)
+            crate::WidgetModel::new(
+                Icon::new(glyph).size(crate::style::SizeToken::theme("widgets.toast.icon_size")),
+            )
         } else {
             empty_slot(ICON_AREA)
         };
@@ -591,7 +573,7 @@ impl Component for Toast {
             (
                 t.colors.surface,
                 t.colors.muted,
-                t.colors.border_radius,
+                t.border_radius(),
                 t.colors.interaction.toast_tint,
             )
         };
@@ -606,7 +588,8 @@ impl Component for Toast {
         // — in the THEME glow color, not the severity tone: the bracket
         // frame is always accent, and a danger-red halo under a blue frame blends
         // to a muddy purple fringe (user-reported).
-        let glow = cx.rest_glow(GLOW_RADIUS);
+        let glow = cx
+            .rest_glow(metrics().toast.glow_radius.resolve(self.base.font) * metrics().toast.glow);
         // Everything the card draws goes through the arrival/exit frame, so a fade or a zoom takes
         // the whole card — chrome and content — rather than half of it.
         let frame = self.base.presence.frame();
@@ -645,12 +628,12 @@ impl Component for Toast {
             // as part of the toast's content, not a strip laid over its border. A pill (fully
             // rounded ends); the fill's leading edge is the countdown's front.
             if let Some(frac) = self.countdown_fraction() {
-                let h = PROGRESS_HEIGHT as f64;
+                let h = metrics().toast.progress_height.resolve(self.base.font) as f64;
                 let m = card_radius as f64;
                 let x = b.loc.x + m;
                 let full = (b.size.w - m * 2.0).max(0.0);
                 let y = b.loc.y + b.size.h - m - h;
-                let r = PROGRESS_HEIGHT / 2.0;
+                let r = metrics().toast.progress_height.resolve(self.base.font) / 2.0;
                 let bar = |cx: &mut PaintCx, w: f64, c: crate::color::Color| {
                     cx.rect(
                         Rectangle::new(Point::new(x, y), Size::new(w, h)),
@@ -670,7 +653,7 @@ impl Component for Toast {
             // themselves, so this is never their press.
             let amount = self.flash.amount();
             if amount > 0.0 {
-                cx.flash(b, amount * 0.4, card_radius);
+                cx.flash(b, amount * metrics().toast.flash, card_radius);
             }
             // Focus ring when clickable + focused (theme-aware shift of the toast tone).
             if self.focusable()
@@ -701,26 +684,26 @@ impl Component for Toast {
     }
 
     /// The bar's next step, as a timed wake, beside what the card's own feedback and children ask.
-    fn next_redraw(&self) -> Option<f32> {
-        let own = self.countdown_running().then(|| {
+    // syntax-ok: kept until this widget follows its values through the library
+    fn own_redraw(&self) -> Option<f32> {
+        self.countdown_running().then(|| {
             let total = self.countdown_secs.unwrap_or_default();
             let left = (total - self.countdown_elapsed).max(0.0);
-            (total / COUNTDOWN_STEPS).min(left).max(f32::EPSILON)
-        });
-        crate::component::soonest_redraw(crate::component::subtree_next_redraw(&self.base), own)
+            (total / metrics().toast.countdown_steps)
+                .min(left)
+                .max(f32::EPSILON)
+        })
     }
 
-    fn tick(&mut self, dt: f32) -> bool {
+    // syntax-ok: kept until this widget follows its values through the library
+    fn advance(&mut self, dt: f32) -> bool {
         // A bound signal is as good as a call: one flip of it is an arrival or a dismissal, and
         // neither may be the only way the animation starts.
         self.base.presence.follow(self.base.open.get_untracked());
-        let mut animating = self.base.tick_presence(dt);
+        let mut animating = false;
         animating |= self.flash.tick(dt);
-        for child in self.base.children.iter_mut() {
-            animating |= child.tick(dt);
-        }
         // Drain the countdown bar, unless it is held still under the pointer. **It does not keep
-        // the frame loop going**: the bar moves in [`COUNTDOWN_STEPS`] steps, each on a timed wake
+        // the frame loop going**: the bar moves in `widgets.toast.countdown_steps` steps, each on a timed wake
         // (`next_redraw`) — a few frames a second instead of every frame. Fifty toasts used to
         // hold the whole window at 60 frames a second until the last bar emptied.
         if self.countdown_running() {
@@ -743,7 +726,7 @@ impl LayoutExt for Toast {}
 #[cfg(test)]
 mod countdown_tests {
     use super::*;
-    use crate::component::Component;
+    use crate::component::FrameWalk as _;
     use crate::reactive::signal;
 
     #[test]
@@ -784,7 +767,7 @@ mod countdown_tests {
         assert!(!t.tick(0.016), "draining is not a continuous animation");
         let step = t.next_redraw().expect("a timed wake while it drains");
         assert!(
-            step > 0.05 && step <= 4.0 / COUNTDOWN_STEPS + 1e-3,
+            step > 0.05 && step <= 4.0 / metrics().toast.countdown_steps + 1e-3,
             "a step away: {step}"
         );
         paused.set(true);

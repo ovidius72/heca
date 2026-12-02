@@ -33,12 +33,12 @@ fn each_variant_paints_its_theme_look_and_plain_paints_none() {
                 .colors
                 .foreground
                 .with_alpha_f32(theme.colors.card_background_alpha),
-            theme.colors.control_radius()
+            theme.control_radius()
         )),
     );
     assert_eq!(
         background(Row::new().variant(RowVariant::Filled).child(label())),
-        Some((theme.colors.surface, theme.colors.control_radius())),
+        Some((theme.colors.surface, theme.control_radius())),
     );
 }
 
@@ -86,7 +86,7 @@ fn a_variant_brings_its_air_and_a_later_padding_wins() {
     let overridden = width(
         Row::new()
             .variant(RowVariant::Tinted)
-            .padding(Spacing::Xs)
+            .padding(Spacing::S1)
             .child(Label::new("zsh")),
     );
     assert_eq!(overridden, filled, "a padding set after the variant wins");
@@ -97,7 +97,7 @@ fn a_variant_brings_its_air_and_a_later_padding_wins() {
 #[test]
 fn a_row_follows_a_live_active_value() {
     let selected = signal(Some(1usize));
-    let row = |index: usize| Row::new().active(move || selected.get() == Some(index));
+    let row = |index: usize| Row::new().current(move || selected.get() == Some(index));
     let (first, second) = (row(0), row(1));
     assert!(!first.state().get_untracked());
     assert!(second.state().get_untracked());

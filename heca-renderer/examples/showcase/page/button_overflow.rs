@@ -5,12 +5,12 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Surface {
 
     Surface::new()
         .background(theme.colors.surface)
-        .padding(Spacing::Xs)
+        .padding(Spacing::S1)
         .width(Length::HALF)
         .child(
             ButtonGroup::new()
                 .size(WidgetSize::Small)
-                .gap(Spacing::Xs)
+                .gap(Spacing::S0_5)
                 .child(
                     Button::new("Split")
                         .icon(Glyph::Plus)

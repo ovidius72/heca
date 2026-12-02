@@ -28,9 +28,9 @@
 //!
 //! > **bounds === what is drawn === what is clickable.**
 //!
-//! Hit-testing goes through [`choice_at`](crate::widgets::choice::choice_at), which reads the rows' real bounds — never row
-//! arithmetic — so what the user clicks and what they see can never disagree, whatever the rows
-//! contain and however tall they are.
+//! The row a press picks is the row the library marks hovered — the list never measures where the
+//! pointer is, and never does row arithmetic — so what the user clicks and what they see can never
+//! disagree, whatever the rows contain and however tall they are.
 //!
 //! Selecting emits `Action::value("select-change", SignalData::Usize(index))`. Honors
 //! [`Base::disabled`](crate::component::Base).
@@ -52,36 +52,20 @@ use heca_core::layout::Size;
 mod builders;
 mod component;
 
-/// Inner horizontal padding of the trigger — the inset of its label. The option rows are margined
-/// so their content lands on this same inset, so the label doesn't jump when the list opens.
-const PAD_H: f64 = 12.0;
-/// Inner vertical padding (trigger).
-const PAD_V: f64 = 8.0;
-/// Fallback option-row height as a multiple of the resolved font, used only before the first
-/// layout pass has measured the rows (they are `Choice` children and hug their own content).
-const ROW_H_RATIO: f64 = 2.0;
-/// Padding around the option list inside the panel.
-const PANEL_PAD: f64 = 4.0;
-/// Gap between the trigger and the panel.
-const PANEL_GAP: f64 = 4.0;
 /// The trigger's resting halo radius.
 // Per-widget glow, intended: this widget's own measure, still scaled by `glow_size`.
-// See docs/widgets.md → "Each widget's own glow and border".
-const GLOW_RADIUS: f32 = 16.0;
 /// **The open list's halo, as multipliers of the theme's glow** — at the default theme the 16 px,
 /// 0.1 halo it has always had (the theme's glow is 10 px at 0.55). Per-widget glow, intended.
-const LIST_GLOW: crate::widgets::PanelGlow = crate::widgets::PanelGlow::new(1.6, 0.1 / 0.55);
+/// The open list's halo, as shares of the theme's glow — `widgets.select.list_glow` and
+/// `list_glow_strength`.
+fn list_glow() -> crate::widgets::PanelGlow {
+    let m = &crate::layout::metrics().select;
+    crate::widgets::PanelGlow::new(m.list_glow, m.list_glow_strength)
+}
 /// Max option rows shown at once; longer lists scroll with a scrollbar.
 const MAX_VISIBLE: usize = 6;
-/// Scrollbar track width (logical px) — the lane the rows leave clear on their right.
-const SCROLLBAR_W: f64 = 4.0;
 /// The open list's name among the control's parts.
 const LIST_AREA: &str = "list";
-/// Horizontal room reserved for the down-chevron (+ gap).
-const CHEVRON_W: f64 = 22.0;
-/// Trigger width when there are no options to hug (a select is sized by its widest option, and an
-/// empty one would otherwise measure to nothing).
-const EMPTY_W: f32 = 120.0;
 
 /// A single-select dropdown over [`Choice`](crate::widgets::Choice) options.
 ///

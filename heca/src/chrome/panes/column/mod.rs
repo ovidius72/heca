@@ -1,7 +1,7 @@
 //! **The column** — a column in the scrolling area, built from a [`ColumnShellModel`] and held by
 //! the workspace.
 //!
-//! This file is one of the few in the folder that may touch `AppState` (AGENTS.md § 0b-bis rule 4):
+//! This file is one of the few in the folder that may touch `AppState`:
 //! it answers the questions about the session that a column's model is made from, so every
 //! component below is testable headless.
 
@@ -30,8 +30,7 @@ pub(crate) fn focus_pane_of(
     }
 }
 
-/// The app's edges, gathered once. A test calls this to get exactly the seams and nothing else
-/// (AGENTS.md § 0b-bis rule 3).
+/// The app's edges, gathered once. A test calls this to get exactly the seams and nothing else.
 pub(crate) fn callbacks(state: &crate::app_state::AppState) -> ColumnCallbacks {
     ColumnCallbacks {
         tint: crate::chrome::chrome_gui_theme(state).colors.success,

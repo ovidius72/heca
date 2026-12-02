@@ -1,6 +1,7 @@
 mod common;
 
 use common::{click_at, give_keyboard, type_text};
+use heca_grid_ui::FrameWalk as _;
 use heca_grid_ui::prelude::*;
 use heca_grid_ui::{DrawCommand, Event, LayoutEngine, Point, Size, Theme};
 
@@ -807,7 +808,7 @@ fn a_sized_inputs_text_is_drawn_at_the_inputs_font() {
 /// around the text, a click just inside the text's first character puts the caret before it.
 #[test]
 fn a_click_is_read_from_where_the_text_starts() {
-    let mut input = Input::new().value("abcdef").padding("xl");
+    let mut input = Input::new().value("abcdef").padding("5");
     give_keyboard(&mut input);
     LayoutEngine::new().compute(&mut input, Size::new(300.0, 80.0));
     let text = input.base().children[0].base().bounds;

@@ -5,14 +5,14 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
 
     let toggle_row = |toggle: Toggle, label: &str, color: Color| {
         Flex::row()
-            .gap(16.0)
+            .gap(Spacing::S4)
             .align("center")
             .child(toggle)
             .child(Label::new(label).color(color))
     };
     let report = |a: Action| println!("[showcase] {} -> {:?}", a.name, a.data);
     Flex::column()
-        .gap(16.0)
+        .gap(Spacing::S4)
         .child(toggle_row(
             Toggle::new().on(true).on_change(report),
             "GRID UPLINK",

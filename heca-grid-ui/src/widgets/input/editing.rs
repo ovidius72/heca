@@ -19,7 +19,7 @@ impl Input {
 
     /// Inner padding scaled by the size variant (matches `remeasure` + paint).
     pub(super) fn pad(&self) -> f64 {
-        self.base.input_style.padding as f64 * self.base.size_scale() as f64
+        f64::from(self.base.sized(&self.base.input_style.padding))
     }
 
     /// Remove the selected range (if any) from `chars`, moving the caret to its

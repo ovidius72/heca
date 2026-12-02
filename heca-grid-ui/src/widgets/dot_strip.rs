@@ -10,19 +10,14 @@
 
 use crate::builders::LayoutExt;
 use crate::component::{Base, Component, PaintCx};
+use crate::layout::metrics;
 use crate::reactive::{Signal, SignalGet, signal};
 use crate::style::Spacing;
+use crate::style::{Space, SpaceExt as _};
 use heca_core::layout::{Point, Rectangle, Size};
 
 use super::status_dot::{DotStatus, paint_dot};
 use super::surface::paint_outline;
-
-/// A dot's diameter, as a share of the font — a little more than a [`StatusDot`](super::StatusDot)'s,
-/// since a strip's dots are the whole of what it says.
-const DOT_EM: f32 = 0.8;
-/// How many dots fit across the widget. A strip longer than that shows its middle and cuts the
-/// ends, which are the items furthest from what is in view.
-const CAPACITY: f32 = 9.0;
 
 /// **What a [`DotStrip`] shows**: the items, and which stretch of them is in view.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -60,9 +55,15 @@ impl DotStrip {
     /// ```ignore
     /// DotStrip::new().state(cx.state().column_dots())
     /// ```
+    ///
+    /// No DOM, Flutter or SwiftUI word for it.
+    ///
+    /// No DOM counterpart: the name says it.
     #[heca_grid_ui_macros::host_only("a value that changes, which static data cannot drive")]
-    pub fn state(self, state: impl crate::builders::IntoDotStripValue) -> Self {
-        state.into_dot_strip_value().show_in(self.state);
+    pub fn state(mut self, state: impl crate::builders::IntoDotStripValue) -> Self {
+        state
+            .into_dot_strip_value()
+            .layout_in(self.state, &mut self.base);
         self
     }
 
@@ -86,9 +87,9 @@ impl DotStrip {
     /// more. Read by the widget's size and by its painting, so the two cannot disagree.
     fn metrics(&self) -> (f64, f64, f64) {
         let font = self.base.font;
-        let dot = f64::from(font * DOT_EM);
-        let gap = f64::from(font * Spacing::Sm.scale());
-        let pad = f64::from(font * Spacing::Xs.scale());
+        let dot = f64::from(font * metrics().dot_strip.dot_em);
+        let gap = f64::from(Space::Step(Spacing::S2).resolve(font));
+        let pad = f64::from(Space::Step(Spacing::S1).resolve(font));
         (dot, dot + gap, pad)
     }
 }
@@ -101,10 +102,13 @@ impl Component for DotStrip {
         &mut self.base
     }
 
-    /// Room for `CAPACITY` dots and the air above and below them.
+    /// Room for `widgets.dot_strip.capacity` dots and the air above and below them.
     fn intrinsic_size(&self) -> Option<Size> {
         let (dot, pitch, pad) = self.metrics();
-        Some(Size::new(f64::from(CAPACITY) * pitch, dot + 2.0 * pad))
+        Some(Size::new(
+            f64::from(metrics().dot_strip.capacity) * pitch,
+            dot + 2.0 * pad,
+        ))
     }
 
     fn paint(&self, cx: &mut PaintCx) {

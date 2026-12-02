@@ -88,6 +88,17 @@ impl WidgetSize {
         }
     }
 
+    /// **This variant's measure** out of one per variant.
+    pub fn pick<T: Copy>(self, by: &heca_theme::BySize<T>) -> T {
+        match self {
+            WidgetSize::Caption => by.caption,
+            WidgetSize::Small => by.small,
+            WidgetSize::Normal => by.normal,
+            WidgetSize::Large => by.large,
+            WidgetSize::Header => by.header,
+        }
+    }
+
     /// Multiplier for a widget's intrinsic **padding / fixed dimensions** (track,
     /// box, chevron…). Tighter than the font at `Small` so compact controls aren't
     /// dominated by their padding — the height of a `Small` button is mostly
@@ -95,6 +106,9 @@ impl WidgetSize {
     /// match the font scale (no change to them). `Header` deliberately keeps a *snug*
     /// padding (below `Small`) so an emphasized header icon stays large while the
     /// button cluster reads as one tight group, not a row of chunky boxes.
+    #[deprecated(
+        note = "give the measure one step per variant (`BySize`) and read it with `WidgetSize::pick`"
+    )]
     pub fn pad_scale(self) -> f32 {
         match self {
             WidgetSize::Caption | WidgetSize::Small => 0.5,

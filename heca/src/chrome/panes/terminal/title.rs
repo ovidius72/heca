@@ -267,10 +267,12 @@ mod tests {
             })
             .expect("the caption interrupts one upper-edge line, not a field or a second frame");
         assert!(edge.rect.loc.x >= text.rect.loc.x + text.rect.size.w);
+        // Within half a pixel: a one-pixel line on whole pixels beside a caption of an even height
+        // sits half a pixel above its middle.
         assert!(
             (edge.rect.loc.y + edge.rect.size.h / 2.0 - (text.rect.loc.y + text.rect.size.h / 2.0))
                 .abs()
-                < 0.01,
+                <= 0.5,
             "edge={:?}, text={:?}",
             edge.rect,
             text.rect

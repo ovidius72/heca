@@ -180,6 +180,7 @@ pub(crate) fn apply_common_props(
     //
     // Both halves: the theme is the default, not a wall. `Visual` used to be
     // unserializable precisely so appearance could not be reached — that is the rule this replaced.
+    // syntax-ok: this is the description's builder — every style property, by name, for every kind
     let style = realized.authored_style_mut();
     if let Some(merged) = merge_style_half(node, theme, style.layout) {
         style.layout = merged;
@@ -190,7 +191,7 @@ pub(crate) fn apply_common_props(
     // Presence collapses the authored component as a whole, including a modal root.
     // Its visible panel may own dimensions, but cannot keep intercepting a hidden surface.
     if let Some(hidden) = node.props.get("hidden").and_then(PropValue::as_bool) {
-        realized.base_mut().style.layout.hidden = hidden;
+        realized.base_mut().set_hidden(hidden);
     }
     // **The menu this node opens**, read once here for every kind — like style and like the hint
     // below it.

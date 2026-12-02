@@ -11,7 +11,7 @@ impl ScrollRegion {
         // tmux-style, so plain keys belong to the underlying app (terminal/editor).
         // Keyboard scrolling is driven by the HOST through prefix-gated, configurable
         // scroll actions that call `scroll_to`/`scroll_by`/`ensure_visible` — never by
-        // the widget swallowing raw keys. See docs/overlay-design.md (scroll actions).
+        // the widget swallowing raw keys.
         base.style.layout.direction = Direction::Column;
         // A scroll viewport must be allowed to be SMALLER than its content — that
         // is the whole point of it. Flexbox defaults fight this twice: a flex item's
@@ -29,8 +29,8 @@ impl ScrollRegion {
         // scan. Both are theme SPACING TOKENS, not literals, so they scale with the
         // font, the size variant and UI zoom (a px value tuned at one font size is
         // wrong at every other). A caller can still override either.
-        base.style.layout.padding_y = Some(Spacing::Sm.into());
-        base.style.layout.gap = Spacing::Md.into();
+        base.style.layout.padding_y = Some(Spacing::S2.into());
+        base.style.layout.gap = Spacing::S3.into();
         Self {
             base,
             pinned: 0,
@@ -80,9 +80,9 @@ impl ScrollRegion {
     /// ```
     #[heca_grid_ui_macros::host_only("a child: use `children`")]
     pub fn pinned(mut self, child: impl crate::builders::IntoComponent) -> Self {
-        let mut child = child.into_component();
-        child.authored_style_mut().layout.placement = Some(crate::style::Placement::FILL);
-        self.base.children.push(child);
+        self.base
+            .children
+            .push(child.into_component().fill_parent());
         self.pinned += 1;
         self
     }
@@ -113,7 +113,7 @@ impl ScrollRegion {
         self
     }
     /// Called when scrolling **settles**: the release that ends a thumb drag or a held track press,
-    /// or `WHEEL_IDLE_END` seconds after the last wheel movement.
+    /// or `widgets.scroll_region.wheel_idle_end` seconds after the last wheel movement.
     ///
     /// A wheel gesture has no release — the browsers' `scrollend` waits for a pause for the same
     /// reason — so this one is a timer, and the region keeps asking for frames until it fires.

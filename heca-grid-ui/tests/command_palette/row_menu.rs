@@ -64,7 +64,7 @@ fn laid_out(mut p: CommandPalette) -> CommandPalette {
     heca_grid_ui::settle_focus(&mut p);
     LayoutEngine::new().compute(&mut p, viewport);
     // One frame, as the window gives it: the palette ranks and selects its first row.
-    heca_grid_ui::Component::tick(&mut p, 0.016);
+    heca_grid_ui::FrameWalk::tick(&mut p, 0.016);
     LayoutEngine::new().compute(&mut p, viewport);
     p
 }
@@ -126,7 +126,7 @@ fn the_more_button_of_a_row_with_one_action_runs_it_and_not_the_row() {
     );
     common::click_at(&mut p, centre, PointerButton::Left);
     // A row's choice is run on the palette's next look; give it one.
-    heca_grid_ui::Component::tick(&mut p, 0.016);
+    heca_grid_ui::FrameWalk::tick(&mut p, 0.016);
     assert_eq!(*log.borrow(), ["Delete work"], "its one action ran");
     assert!(opened.borrow().is_empty(), "no menu for a single choice");
     assert!(!ran.get(), "the row itself was not chosen");
@@ -176,7 +176,7 @@ fn the_more_button_shows_on_the_selected_row_which_follows_the_pointer() {
         &Event::Raw(RawPointer::new(RawPointerKind::Moved, at)),
     );
     // The list selects the row the pointer moved onto; the palette follows on its next frame.
-    heca_grid_ui::Component::tick(&mut p, 0.016);
+    heca_grid_ui::FrameWalk::tick(&mut p, 0.016);
     LayoutEngine::new().compute(&mut p, Size::new(1200.0, 800.0));
     assert!(shown(&p, 2), "the row under the pointer");
     assert!(!shown(&p, 0) && !shown(&p, 1), "the others not");

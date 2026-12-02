@@ -123,7 +123,7 @@ impl<'a> PaintCx<'a> {
     /// a stroke, so they all honor the token (and disappear together at width 0). The single
     /// chokepoint that keeps border width theme-driven across the widget set.
     pub fn border(&self, color: Color) -> Option<Border> {
-        let w = self.theme.colors.border_width;
+        let w = self.theme.border_width();
         (w > 0.0).then_some(Border { color, width: w })
     }
 
@@ -156,7 +156,7 @@ impl<'a> PaintCx<'a> {
         );
         let border = Border {
             color,
-            width: self.theme.focus_border_width,
+            width: self.theme.focus_border_width(),
         };
         // `rect` runs the glow through `scaled_glow`, so this halo tracks `glow_size`
         // (and vanishes at `none`) exactly like every other glow in the library.

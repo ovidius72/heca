@@ -14,8 +14,7 @@ use crate::input::WmAction;
 /// A `view::Intent` carries an action *name* (the same identifier config keys and RPC use)
 /// plus optional args.
 ///
-/// **This is the one front door** (`pluggable-chrome-plugin-plan.md` §2.7.2: "No parallel dispatch
-/// path"). A name resolves down one of two back ends, and both are policy-routed:
+/// **This is the one front door** — there is no parallel dispatch path. A name resolves down one of two back ends, and both are policy-routed:
 ///
 /// 1. **Built-in** — [`resolve_action`](crate::input::resolve_action) maps it to a [`WmAction`],
 ///    which goes through [`dispatch_action`] exactly like a keypress. Policy comes from

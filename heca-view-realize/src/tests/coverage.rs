@@ -18,7 +18,7 @@ use super::*;
 /// - a **declaration** on any node rather than a thing you place (a tooltip, a menu, a hint
 ///   letter, visibility) — the wrapper survives for regions that are not widgets, but nobody
 ///   needs to name it to get the behaviour;
-/// - **an adapter still pending in T398**, recorded explicitly until implemented.
+/// - **an adapter still pending**, recorded explicitly until implemented.
 ///
 /// Anything else is a widget a description cannot ask for, and this says so by name.
 #[test]
@@ -92,7 +92,7 @@ fn every_library_widget_is_describable_or_deliberately_not() {
         ),
         // ── Opened through the host API, not placed in a tree ──
         //
-        // `docs/chrome-and-ui.md` § 3.5 is the agreed plugin contract: a plugin opens these
+        // The plugin contract: a plugin opens these
         // with `app.overlay.openModal(..)` / `openDropdown(..)` and fires actions with
         // `app.actions.dispatch(..)`. They are not kinds a plugin constructs — it would then
         // own the scrim, the open state and the dismissal, and get the chosen button back
@@ -115,7 +115,10 @@ fn every_library_widget_is_describable_or_deliberately_not() {
                 .map(str::to_string)
                 .collect::<Vec<_>>()
         })
-        .filter(|n| n.chars().next().is_some_and(char::is_uppercase))
+        // A type is `UpperCamel`; a constant (`DEFAULT_ANCHOR_GAP`) has no lower-case letter.
+        .filter(|n| {
+            n.chars().next().is_some_and(char::is_uppercase) && n.chars().any(char::is_lowercase)
+        })
         .collect();
     assert!(
         published.len() > 30,

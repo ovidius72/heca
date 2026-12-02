@@ -464,7 +464,7 @@ let shown = rooms.client(RoomsView::default(), |view, update| view.apply(update)
 // In a component: a list in it is children that follow it — the rows of the rooms still there are
 // kept, new ones made, gone ones dropped. A single fact is a widget bound to it. Reading it once while
 // a dock is built shows what it was then, and nothing rebuilds that dock when it changes.
-Flex::column().gap(Spacing::Sm).child(shown.map(|view| &view.rooms, RoomRow::new))
+Flex::column().gap(Spacing::S2).child(shown.map(|view| &view.rooms, RoomRow::new))
 ```
 
 `Rooms` implements `Service`:
@@ -721,7 +721,7 @@ cx.forget(Scope::Session, "room-color", &room_id)?;           // one entry per r
       .grip(true)
       .child(
           Flex::column()
-              .gap(Spacing::Sm)
+              .gap(Spacing::S2)
               .child(shown.map(|view| &view.rooms, |room| {         // the order the projection read
                   RoomRow::new(room)
                       .draggable()
@@ -818,7 +818,7 @@ the front so the end survives, the whole path on hover. Place it like any widget
 signal, and an empty path hides the line and its gap:
 
 ```rust
-let line = heca::FolderLine::new().path("~/projects/heca").size(WidgetSize::Caption).indent(Spacing::Sm);
+let line = heca::FolderLine::new().path("~/projects/heca").size(WidgetSize::Caption).indent(Spacing::S2);
 let path = line.path_signal();
 let card = Flex::column().child(Label::new(member)).child(line);
 path.set(new_folder);           // in place, no rebuild

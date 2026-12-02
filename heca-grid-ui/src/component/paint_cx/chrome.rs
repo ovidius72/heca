@@ -30,10 +30,7 @@ impl<'a> PaintCx<'a> {
     /// as [`swap_indicator`](Self::swap_indicator) — so the cursor-following chip tells
     /// the user this drag is an **exchange**, not a move (there is no OS "swap" cursor).
     pub fn drag_ghost(&mut self, rect: Rectangle, text: &str, swap: bool) {
-        let (bg, radius) = (
-            self.theme.colors.background,
-            self.theme.colors.border_radius,
-        );
+        let (bg, radius) = (self.theme.colors.background, self.theme.border_radius());
         let font = (rect.size.h as f32 * 0.55).clamp(10.0, 15.0);
         self.with_overlay(|cx| {
             let accent = cx.accent();
@@ -44,7 +41,6 @@ impl<'a> PaintCx<'a> {
                 Some(Border {
                     color: accent,
                     // Per-widget border width, intended: this mark's own weight.
-                    // See docs/widgets.md → "Each widget's own glow and border".
                     width: 1.5,
                 }),
                 radius,
@@ -65,7 +61,6 @@ impl<'a> PaintCx<'a> {
                     Some(Border {
                         color: bg.with_alpha(180),
                         // Per-widget border width, intended: this mark's own weight.
-                        // See docs/widgets.md → "Each widget's own glow and border".
                         width: 1.0,
                     }),
                     (radius - inset as f32).max(0.0),
@@ -90,7 +85,7 @@ impl<'a> PaintCx<'a> {
                     bounds,
                     accent.with_alpha(45),
                     None,
-                    self.theme.colors.border_radius,
+                    self.theme.border_radius(),
                     None,
                 );
                 self.rect(
@@ -99,10 +94,9 @@ impl<'a> PaintCx<'a> {
                     Some(Border {
                         color: accent,
                         // Per-widget border width, intended: this mark's own weight.
-                        // See docs/widgets.md → "Each widget's own glow and border".
                         width: 1.5,
                     }),
-                    self.theme.colors.border_radius,
+                    self.theme.border_radius(),
                     None,
                 );
             }
@@ -150,10 +144,10 @@ impl<'a> PaintCx<'a> {
     /// Theme-driven (derives from `accent` / `radius` / `border_width`).
     pub fn swap_indicator(&mut self, bounds: Rectangle) {
         let accent = self.accent();
-        let radius = self.theme.colors.border_radius;
+        let radius = self.theme.border_radius();
         // Faint wash + bold outer frame.
         self.rect(bounds, accent.with_alpha(28), None, radius, None);
-        let outer_w = (self.theme.colors.border_width * 2.0).max(2.5);
+        let outer_w = (self.theme.border_width() * 2.0).max(2.5);
         self.rect(
             bounds,
             Color::TRANSPARENT,
@@ -180,7 +174,6 @@ impl<'a> PaintCx<'a> {
             Some(Border {
                 color: accent.with_alpha(120),
                 // Per-widget border width, intended: this mark's own weight.
-                // See docs/widgets.md → "Each widget's own glow and border".
                 width: 1.0,
             }),
             (radius - inset as f32).max(0.0),
@@ -210,16 +203,13 @@ impl<'a> PaintCx<'a> {
     /// each edge) layered on top — the Tron reticle. DRY: the frame is defined
     /// once here instead of per-widget.
     ///
-    /// Width/radius come from `theme.colors.border_width`/`theme.colors.border_radius`: at
+    /// Width/radius come from `theme.border_width()`/`theme.border_radius()`: at
     /// `border_width == 0` the frame draws **nothing** (no border anywhere),
     /// consistent with every other widget's border gate. For a surface that
     /// carries its own width/radius (e.g. a self-themed sidebar shell), use
     /// [`bracket_frame_with`](Self::bracket_frame_with).
     pub fn bracket_frame(&mut self, rect: Rectangle) {
-        let (radius, border_width) = (
-            self.theme.colors.border_radius,
-            self.theme.colors.border_width,
-        );
+        let (radius, border_width) = (self.theme.border_radius(), self.theme.border_width());
         let accent = self.accent();
         self.bracket_frame_with(rect, accent, border_width, radius);
     }
@@ -327,7 +317,6 @@ impl<'a> PaintCx<'a> {
     /// **What it scales is each widget's own measure**, and those numbers are intended: one halo
     /// does not suit every surface (a dialog's would swallow a status dot), so a widget keeps its
     /// own radius and strength, marked `// Per-widget glow, intended` where it is written — see
-    /// docs/widgets.md → "Each widget's own glow and border".
     pub(super) fn scaled_glow(&self, glow: Option<Glow>) -> Option<Glow> {
         // `GlowLevel` (theme/config `glow_size`) owns BOTH dimensions of glow:
         // `radius_scale` (halo size) and `strength_scale` (alpha). Apply both here —

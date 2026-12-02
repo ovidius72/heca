@@ -492,7 +492,7 @@ fn a_second_placement_of_a_container_is_its_own_letter_target() {
     );
 }
 
-/// **A dock is carried by the window's move key and lands beside another** (P079). Every seat says
+/// **A dock is carried by the window's move key and lands beside another**. Every seat says
 /// it is a dock and takes docks beside it; the space between two docks takes one too, named after
 /// the dock above; an empty sidebar takes one, named by the region.
 #[test]

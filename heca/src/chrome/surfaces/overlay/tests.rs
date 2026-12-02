@@ -1,4 +1,5 @@
 use heca_grid_ui::Component;
+use heca_grid_ui::FrameWalk as _;
 use heca_view::{PropValue, WidgetId};
 
 use super::modal::build_modal_root;
@@ -131,7 +132,7 @@ fn a_long_confirmation_message_wraps_and_preserves_the_complete_warning() {
         DrawCommand, Flex, Length,
         builders::{LayoutExt, Parent},
     };
-    let message = "Trust /Users/example/projects/really-long-worktree/target/p102/harness-icons-preview/.heca/config.toml? It can bind keys to commands, so only trust a project you know.";
+    let message = "Trust /opt/example/projects/really-long-worktree/target/p102/harness-icons-preview/.heca/config.toml? It can bind keys to commands, so only trust a project you know.";
     let theme = heca_grid_ui::Theme::default();
     for width in [360.0, 640.0, 2000.0] {
         let spec = ModalSpec::message("Trust project settings", message)
@@ -261,7 +262,7 @@ fn each_action_button_declares_the_submit_its_click_would_fire() {
     assert_eq!(actions.base().children.len(), 2, "two buttons");
 }
 
-/// **A modal's action button is one pick target, not two** (docs/hint-architecture.md § 5a).
+/// **A modal's action button is one pick target, not two**.
 ///
 /// `on_hint` is on `HintExt`, so the `Button` already answers for itself — wrapping it in
 /// a `KeyHint` used to add a second pick target on top of the button's own actionability, the

@@ -1,4 +1,5 @@
 use super::*;
+use heca_grid_ui::FrameWalk as _;
 
 #[test]
 fn a_collapsed_group_keeps_the_parent_gap_clear_beside_a_segmented_title() {
@@ -11,7 +12,7 @@ fn a_collapsed_group_keeps_the_parent_gap_clear_beside_a_segmented_title() {
         .child(Button::new("Close").icon(Glyph::Minus));
     let mut parent = Flex::row()
         .width("100%")
-        .gap(Spacing::Sm)
+        .gap(Spacing::S2)
         .align("center")
         .child(
             Tag::new("/a/very/long/path")

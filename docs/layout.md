@@ -139,7 +139,7 @@ Grid::new()
     .template_row("auto auto")
     .template_area(["dot title tag",
                     ".   sub   ."])
-    .gap("xs")
+    .gap("1")
     .child([
         Icon::new(Glyph::Terminal).area("dot"),
         Label::new("nvim").area("title"),
@@ -191,8 +191,8 @@ A row or a column of **like things**. Reach for it when the children are interch
 buttons, a column of rows — and for anything else reach for [`Grid`](#grid).
 
 ```rust
-Flex::row().gap("sm").align("center").child(icon).child(Label::new("nvim"))
-Flex::column().gap("xs").child(rows)
+Flex::row().gap("2").align("center").child(icon).child(Label::new("nvim"))
+Flex::column().gap("1").child(rows)
 ```
 
 - `Flex::row()` / `Flex::column()` — the direction, chosen at construction.
@@ -217,7 +217,7 @@ Surface::new()
     .background(theme.colors.panel)
     .border(theme.colors.border, 1.0)
     .radius(6.0)
-    .padding("sm")
+    .padding("2")
     .child(Grid::new().template_row("auto 1fr").child([header, body]))
 ```
 
@@ -290,9 +290,9 @@ the box must still shrink below its baseline.
 One property, every spelling:
 
 ```rust
-.gap("sm")      .gap(8)      .gap("8px")
-.padding("md")  .padding_x("sm")  .padding_top("xs")
-.margin("lg")   .margin_y("sm")
+.gap("2")      .gap(8)      .gap("8px")
+.padding("3")  .padding_x("2")  .padding_top("1")
+.margin("4")   .margin_y("2")
 ```
 
 | spelling | means |

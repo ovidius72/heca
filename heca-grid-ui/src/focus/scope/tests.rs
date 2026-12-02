@@ -156,7 +156,8 @@ fn a_surface_above_the_page_does_not_move_the_page_scope() {
     let open = signal(false);
     let mut dialog = Control::new();
     dialog.base_mut().follow_focus_modal(open);
-    dialog.base_mut().surface_slot = Some("dialog".into());
+    dialog.base_mut().surface = true;
+    dialog.base_mut().slot = Some("dialog".into());
     let mut root = Flex::row().child(dock("a")).child(dialog);
 
     focus_scope(&mut root, "a");
@@ -183,7 +184,8 @@ fn a_surface_that_took_the_keyboard_from_nothing_has_no_page_scope() {
     let open = signal(false);
     let mut dialog = Control::new();
     dialog.base_mut().follow_focus_modal(open);
-    dialog.base_mut().surface_slot = Some("dialog".into());
+    dialog.base_mut().surface = true;
+    dialog.base_mut().slot = Some("dialog".into());
     let mut root = Flex::row().child(dock("a")).child(dialog);
 
     open.set(true);
@@ -294,7 +296,8 @@ fn a_surface_holding_the_keyboard_is_where_the_keys_go() {
     let open = signal(false);
     let mut dialog = Control::new();
     dialog.base_mut().follow_focus_modal(open);
-    dialog.base_mut().surface_slot = Some("dialog".into());
+    dialog.base_mut().surface = true;
+    dialog.base_mut().slot = Some("dialog".into());
     let mut root = Flex::row().child(dock("a")).child(dialog);
 
     focus_scope(&mut root, "a");
@@ -318,7 +321,8 @@ fn a_surface_holding_the_keyboard_is_where_the_keys_go() {
 #[test]
 fn the_nearest_named_area_wins() {
     let mut surface = Flex::row().child(dock("inner"));
-    surface.base_mut().surface_slot = Some("popup".into());
+    surface.base_mut().surface = true;
+    surface.base_mut().slot = Some("popup".into());
     let mut root = Flex::row().child(surface);
     assert!(focus_scope(&mut root, "inner"));
     assert_eq!(

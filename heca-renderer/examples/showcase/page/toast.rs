@@ -6,7 +6,7 @@ pub(super) fn build(_cx: &DemoCx<'_>) -> Flex {
         move |_: &mut heca_grid_ui::event::EventCx<'_>| println!("[showcase] {name} clicked")
     };
     Flex::column()
-        .gap(10.0)
+        .gap(Spacing::S3)
         .child(Toast::success("Build succeeded").body_text("12 crates compiled in 4.2s"))
         .child(
             Toast::danger("Connection lost")
@@ -25,9 +25,12 @@ pub(super) fn build(_cx: &DemoCx<'_>) -> Flex {
             Toast::warning("Build finished with warnings")
                 .body(
                     Flex::column()
-                        .gap(2.0)
+                        .gap(Spacing::Px)
                         .child(Label::new("3 warnings in heca-grid-ui"))
-                        .child(Label::new("cargo check exited 0").font_scale(0.85)),
+                        .child(
+                            Label::new("cargo check exited 0")
+                                .font_size(heca_grid_ui::style::TextSize::Xs),
+                        ),
                 )
                 .action(Button::new("Open log").on_click(click("toast-log")))
                 .action(Button::ghost("Ignore").on_click(click("toast-ignore"))),

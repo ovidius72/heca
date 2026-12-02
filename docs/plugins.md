@@ -198,7 +198,7 @@ keymap can bind it without running anything.
 ## 0. What all of this is for — read this before the rules
 
 **heca is meant to be extended by other people.** The target, stated by Antonio and written as
-⭐⭐ RULE ZERO in `AGENTS.md`, is that someone writing a plugin — or contributing to the project —
+⭐⭐ RULE ZERO in [`widget-architecture.md` § 8](widget-architecture.md), is that someone writing a plugin — or contributing to the project —
 authors UI the way they would in **Flutter or SwiftUI**:
 
 - a **declarative tree** of typed widgets, composed to any depth;
@@ -502,7 +502,7 @@ Scroll::new().axes(ScrollAxes::Both).child(
         .child(Separator::horizontal())
         // Each body row IS clickable and selectable, so it is a `Row`.
         .child(Row::new().gap(12)
-            .active(selected == id)
+            .current(selected == id)
             .on_press(intent("plugin.docker.select", { "id": id }))
             .child(Label::new(name))
             .child(Badge::new(status))

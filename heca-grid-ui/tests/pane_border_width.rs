@@ -40,7 +40,7 @@ fn a_bracketed_pane_draws_its_line_at_the_width_it_names() {
 
 #[test]
 fn a_pane_that_names_no_width_follows_the_theme() {
-    let theme = Theme::default().colors.border_width;
+    let theme = Theme::default().border_width();
     assert_eq!(border_widths(Pane::new().bordered()), vec![theme]);
 }
 
@@ -58,7 +58,7 @@ fn an_active_pane_draws_its_active_width_and_colour_and_glows() {
         .active_border_color(LIT)
         .active_border_width(4.0)
         .active_glow(10.0, 0.5)
-        .active(active)
+        .current(active)
         // What it holds is tinted with its colour: a frame inside that names none takes it.
         .child(Pane::new().bracketed().width(80.0).height(40.0));
     let tinted = |pane: &mut Pane| {

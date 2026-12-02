@@ -1,4 +1,5 @@
 use super::*;
+use heca_grid_ui::FrameWalk as _;
 
 /// **Collapsing a dock or a group asks for the layout pass that re-places its rows.**
 ///
@@ -62,7 +63,7 @@ fn collapsing_a_dock_or_a_group_asks_for_a_layout() {
 /// they used to be.
 #[test]
 fn revealing_a_hidden_child_asks_for_the_layout_that_moves_its_siblings() {
-    use heca_grid_ui::{Component, Label, Visibility};
+    use heca_grid_ui::{Label, Visibility};
 
     let row = Visibility::new()
         .visible(false)
@@ -86,5 +87,32 @@ fn revealing_a_hidden_child_asks_for_the_layout_that_moves_its_siblings() {
     assert!(
         heca_grid_ui::needs_layout(&page),
         "a row appeared and nobody asked for a layout — it stays collapsed until something else does",
+    );
+}
+
+/// **A label whose text changes is measured again, with no frame stepped and nothing checking it.**
+/// The label declares that its size follows its text; writing the text is enough for the library
+/// to ask for the layout that gives it its new width.
+#[test]
+fn a_new_text_asks_for_the_layout_that_gives_the_label_its_width() {
+    use heca_grid_ui::Label;
+    use heca_grid_ui::reactive::signal;
+
+    let words = signal(String::from("zsh"));
+    let mut label = Label::new("").text(words);
+    let mut engine = LayoutEngine::new().base_font(14.0);
+    engine.compute(&mut label, Size::new(600.0, 200.0));
+    let _ = heca_grid_ui::needs_layout(&label);
+    let before = label.base().bounds.size.w;
+
+    words.set(String::from("~/projects/heca, a longer folder"));
+    assert!(
+        heca_grid_ui::needs_layout(&label),
+        "the text changed and nobody asked for a layout — the label keeps its old width",
+    );
+    engine.compute(&mut label, Size::new(600.0, 200.0));
+    assert!(
+        label.base().bounds.size.w > before,
+        "and once laid out it is as wide as its new text"
     );
 }

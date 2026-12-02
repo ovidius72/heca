@@ -20,8 +20,8 @@ fn a_described_tree_spaces_itself_from_the_theme() {
 
     let (emit, _fired) = recording_emitter();
     let node: ViewNode = build::Surface::new()
-        .padding(ViewSpacing::Md)
-        .gap(ViewSpacing::Xs)
+        .padding(ViewSpacing::S3)
+        .gap(ViewSpacing::S1)
         .into();
     let w = realize(
         &node,
@@ -34,10 +34,10 @@ fn a_described_tree_spaces_itself_from_the_theme() {
     use heca_grid_ui::style::Space;
     assert_eq!(
         layout.padding,
-        Space::Step(Spacing::Md),
+        Space::Step(Spacing::S3),
         "padding is a step"
     );
-    assert_eq!(layout.gap, Space::Step(Spacing::Xs), "and so is the gap");
+    assert_eq!(layout.gap, Space::Step(Spacing::S1), "and so is the gap");
 }
 
 /// **A tree written against the old property names still works.**
@@ -52,9 +52,9 @@ fn the_retired_spacing_names_still_reach_the_setting_that_replaced_them() {
     use heca_grid_ui::style::{Space, Spacing};
 
     let node = ViewNode::new(WidgetId::VStack)
-        .prop("gap_spacing", PropValue::Text("xs".into()))
-        .prop("pad_spacing_x", PropValue::Text("md".into()))
-        .prop("pad_spacing_y", PropValue::Text("lg".into()));
+        .prop("gap_spacing", PropValue::Text("1".into()))
+        .prop("pad_spacing_x", PropValue::Text("3".into()))
+        .prop("pad_spacing_y", PropValue::Text("4".into()));
 
     let w = realize(
         &node,
@@ -66,11 +66,11 @@ fn the_retired_spacing_names_still_reach_the_setting_that_replaced_them() {
     let l = w.base().style.layout;
     assert_eq!(
         l.gap,
-        Space::Step(Spacing::Xs),
+        Space::Step(Spacing::S1),
         "gap_spacing still means the gap"
     );
-    assert_eq!(l.padding_x, Some(Space::Step(Spacing::Md)));
-    assert_eq!(l.padding_y, Some(Space::Step(Spacing::Lg)));
+    assert_eq!(l.padding_x, Some(Space::Step(Spacing::S3)));
+    assert_eq!(l.padding_y, Some(Space::Step(Spacing::S4)));
 }
 
 /// **The surviving name takes either spelling** — which is the whole point of merging them.
@@ -94,8 +94,8 @@ fn one_described_name_reads_a_number_and_a_step() {
     };
     assert_eq!(of(PropValue::Int(8)), Space::Px(8.0), "a number is pixels");
     assert_eq!(
-        of(PropValue::Text("sm".into())),
-        Space::Step(Spacing::Sm),
+        of(PropValue::Text("2".into())),
+        Space::Step(Spacing::S2),
         "and a step name is a step — the thing the wire could not say before",
     );
     assert_eq!(
@@ -248,4 +248,47 @@ fn a_quick_tooltip_declared_on_any_kind_takes_the_librarys_quick_delay() {
         }
     }
     assert!(wrong.is_empty(), "tooltip_quick was ignored on: {wrong:#?}");
+}
+
+/// **The SDK's steps are the library's, name for name** — a step a plugin can write is one the
+/// widgets read, and a step added to the theme is one a plugin can write.
+#[test]
+fn the_sdk_names_every_spacing_and_text_step_the_theme_has() {
+    use heca_grid_ui::style::{Scale, Spacing, TextSize};
+    fn names<S: Scale>() -> Vec<&'static str> {
+        S::NAMES.iter().map(|(name, _)| *name).collect()
+    }
+    let spacing: Vec<_> = heca_view::ViewSpacing::ALL
+        .iter()
+        .map(|s| s.name())
+        .collect();
+    let text: Vec<_> = heca_view::ViewTextSize::ALL
+        .iter()
+        .map(|s| s.name())
+        .collect();
+    assert_eq!(spacing, names::<Spacing>());
+    assert_eq!(text, names::<TextSize>());
+}
+
+/// **A described font size is a text step**: it reaches the label as the step, so the label
+/// follows the user's UI font.
+#[test]
+fn a_described_font_size_arrives_as_a_text_step() {
+    use heca_view::build::{self, Style as _};
+    let (emit, _fired) = recording_emitter();
+    let node: ViewNode = build::Label::new("caption")
+        .font_size(heca_view::ViewTextSize::Sm)
+        .into();
+    let w = realize(
+        &node,
+        &Theme::default(),
+        &emit,
+        &mut FormBindings::default(),
+    )
+    .expect("a described label");
+    use heca_grid_ui::style::{TextSize, TextToken};
+    assert_eq!(
+        w.base().style.visual.text_size,
+        Some(TextToken::Step(TextSize::Sm))
+    );
 }

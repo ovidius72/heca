@@ -25,16 +25,11 @@
 
 use crate::builders::{LayoutExt, Parent, StyleExt};
 use crate::component::{Base, Component};
+use crate::layout::metrics;
 use crate::reactive::{Signal, SignalGet, SignalUpdate, signal};
+use crate::style::SpaceExt as _;
 use crate::style::{Direction, Length};
 use crate::widgets::Orientation;
-
-/// Default expanded extent along the collapsing (cross) axis — sidebar width /
-/// bar height (logical px). Configurable via [`ChromeRegion::expanded_size`].
-const DEFAULT_EXPANDED: f32 = 240.0;
-/// Default collapsed icon-rail extent (logical px). Configurable via
-/// [`ChromeRegion::rail_size`].
-const DEFAULT_RAIL: f32 = 48.0;
 
 /// Display mode of a [`ChromeRegion`]. Read via a signal so children/hosts can
 /// adapt (e.g. a Dock renders its [`DockFrame`](super::DockFrame) icon-only in
@@ -56,10 +51,12 @@ pub struct ChromeRegion {
     base: Base,
     orientation: Orientation,
     mode: Signal<RegionMode>,
-    /// Extent along the collapsing (cross) axis when [`RegionMode::Expanded`].
-    expanded_px: f32,
-    /// Extent along the collapsing (cross) axis when [`RegionMode::CollapsedRail`].
-    rail_px: f32,
+    /// Extent along the collapsing (cross) axis when [`RegionMode::Expanded`] — unset, the theme's
+    /// `widgets.chrome_region.default_expanded`, read at every layout.
+    expanded_px: Option<f32>,
+    /// Extent along the collapsing (cross) axis when [`RegionMode::CollapsedRail`] — unset, the
+    /// theme's `widgets.chrome_region.default_rail`.
+    rail_px: Option<f32>,
 }
 
 #[heca_grid_ui_macros::props]
@@ -76,8 +73,8 @@ impl ChromeRegion {
             base,
             orientation,
             mode: signal(RegionMode::Expanded),
-            expanded_px: DEFAULT_EXPANDED,
-            rail_px: DEFAULT_RAIL,
+            expanded_px: None,
+            rail_px: None,
         }
     }
 
@@ -113,14 +110,14 @@ impl ChromeRegion {
     /// Expanded extent along the collapsing axis (sidebar width / bar height, px).
     #[heca_grid_ui_macros::prop]
     pub fn expanded_size(mut self, px: f32) -> Self {
-        self.expanded_px = px;
+        self.expanded_px = Some(px);
         self
     }
 
     /// Collapsed icon-rail extent along the collapsing axis (px).
     #[heca_grid_ui_macros::prop]
     pub fn rail_size(mut self, px: f32) -> Self {
-        self.rail_px = px;
+        self.rail_px = Some(px);
         self
     }
 
@@ -154,9 +151,16 @@ impl ChromeRegion {
         let mode = self.mode.get_untracked();
         self.base.set_hidden(mode == RegionMode::Hidden);
         let extent = match mode {
-            RegionMode::Expanded => self.expanded_px,
+            RegionMode::Expanded => self.expanded_px.unwrap_or(
+                metrics()
+                    .chrome_region
+                    .default_expanded
+                    .resolve(self.base.font),
+            ),
             // The rail extent also stands in while hidden (size is then moot).
-            RegionMode::CollapsedRail | RegionMode::Hidden => self.rail_px,
+            RegionMode::CollapsedRail | RegionMode::Hidden => self
+                .rail_px
+                .unwrap_or(metrics().chrome_region.default_rail.resolve(self.base.font)),
         };
         // Only the collapsing (cross) axis is pinned; the long axis stretches to
         // fill the region's slot in the chrome.

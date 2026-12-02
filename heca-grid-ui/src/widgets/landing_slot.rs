@@ -9,13 +9,13 @@
 use crate::builders::{EventExt, LayoutExt};
 use crate::color::Color;
 use crate::component::{Base, Component, PaintCx};
+use crate::layout::metrics;
 use crate::reactive::{SignalGet, SignalUpdate};
 use crate::scene::{Border, TextAlign, TextStyle};
+use crate::style::SpaceExt as _;
 use crate::style::{Length, Space, Spacing};
 use heca_core::layout::{Point, Rectangle, Size};
 
-/// How much bigger than the base font the letter is drawn.
-const LETTER_SCALE: f32 = 1.4;
 /// Alpha of the wash over an empty placeholder.
 const WASH: u8 = 28;
 
@@ -54,7 +54,7 @@ impl LandingSlot {
             label: None,
             filled: false,
             edge: false,
-            reach: Spacing::Xl.into(),
+            reach: Spacing::S6.into(),
             line: None,
         }
     }
@@ -150,7 +150,7 @@ impl LandingSlot {
             cx.rect(line, color, None, (thickness / 2.0) as f32, None);
         });
         if let Some(letter) = &self.label {
-            let side = f64::from(self.base.font) * 1.6;
+            let side = f64::from(self.base.font * metrics().landing_slot.letter_box_em);
             let (cx_, cy_) = (
                 line.loc.x + line.size.w / 2.0,
                 line.loc.y + line.size.h / 2.0,
@@ -161,7 +161,7 @@ impl LandingSlot {
             );
             let bg = cx.theme().colors.background;
             cx.with_overlay(|cx| {
-                cx.rect(chip, color, None, cx.theme().colors.border_radius, None);
+                cx.rect(chip, color, None, cx.theme().border_radius(), None);
                 cx.text(
                     chip,
                     letter,
@@ -275,14 +275,17 @@ impl Component for LandingSlot {
             wash,
             Some(Border {
                 color: accent,
-                width: cx.theme().colors.border_width.max(1.5),
+                width: cx.theme().border_width().max(
+                    metrics().landing_slot.edge_floor.resolve(self.base.font)
+                        * metrics().landing_slot.edge_share,
+                ),
             }),
-            cx.theme().colors.border_radius,
+            cx.theme().border_radius(),
             None,
         );
         if let Some(letter) = &self.label {
-            let size = self.base.font * LETTER_SCALE;
-            let line = f64::from(size) * 1.4;
+            let size = metrics().landing_slot.letter_size.resolve(self.base.font);
+            let line = f64::from(size * metrics().landing_slot.letter_line_em);
             let rect = Rectangle::new(
                 Point::new(bounds.loc.x, bounds.loc.y + (bounds.size.h - line) / 2.0),
                 Size::new(bounds.size.w, line),

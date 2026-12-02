@@ -18,20 +18,25 @@ fn native_properties(directory: &Path, properties: &mut BTreeMap<String, BTreeSe
         let source = std::fs::read_to_string(path).unwrap();
         let mut owner = "";
         let mut property = false;
+        // An old name kept beside its new one is applied but is not one of the properties.
+        let mut deprecated = false;
         for line in source.lines().map(str::trim) {
             if let Some(implementation) = line.strip_prefix("impl ") {
                 owner = implementation.split([' ', '<', '{']).next().unwrap_or("");
             }
             if line == "#[heca_grid_ui_macros::prop]" {
                 property = true;
+            } else if line.starts_with("#[deprecated") {
+                deprecated = true;
             } else if let Some(method) = line.strip_prefix("pub fn ") {
-                if property {
+                if property && !deprecated {
                     properties
                         .entry(owner.to_string())
                         .or_default()
                         .insert(method.split(['(', '<']).next().unwrap().to_string());
                 }
                 property = false;
+                deprecated = false;
             }
         }
     }

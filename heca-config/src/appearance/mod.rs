@@ -37,10 +37,6 @@ fn default_tooltip_delay_ms() -> u32 {
     500
 }
 
-fn default_hint_font_size() -> f32 {
-    12.0
-}
-
 fn default_vibrancy() -> Vibrancy {
     Vibrancy::None
 }
@@ -81,7 +77,12 @@ const DEFAULT_DRAG_LABEL_MAX_SIZE: f32 = 72.0;
 
 /// Default width of affordance outlines (focus ring + selection) when
 /// `focus_border_width` is unset — kept visible regardless of the global border.
+#[deprecated(
+    note = "the default is the theme's `focus_border_width` step: `effective_focus_border_width`"
+)]
 pub const DEFAULT_FOCUS_BORDER_WIDTH: f32 = 1.5;
+const MIN_HINT_FONT_SIZE: f32 = 6.0;
+const MAX_HINT_FONT_SIZE: f32 = 48.0;
 /// The widest any border may be set, in logical px — panes, sidebars and the focus outline alike.
 const MAX_BORDER_WIDTH: f32 = 10.0;
 /// The roundest a pane's corners may be, in logical px.
@@ -141,14 +142,16 @@ pub struct AppearanceConfig {
     #[serde(default = "default_tooltip_delay_ms")]
     pub tooltip_delay_ms: u32,
 
-    /// **The `prefix+/` picker's letter size, in logical px.** One size for every letter in the app.
+    /// **The `prefix+/` picker's letter size, in logical px — an override.** One size for every letter in the app.
     ///
     /// Fixed rather than derived from whatever a letter sits on: a size variant scales what a widget
     /// draws as its own content, and a letter is chrome the framework stamps *over* a target — so
     /// taking the target's size gave an emphasized header button a letter a quarter larger than the
     /// pane's own, in the same picker.
-    #[serde(default = "default_hint_font_size")]
-    pub hint_font_size: f32,
+    ///
+    /// Unset, the theme's `hint_font_size` step decides, at the UI font.
+    #[serde(default)]
+    pub hint_font_size: Option<f32>,
     /// Picker letter **colour** override. `None` → inherits the theme's `hint_color`, which itself
     /// falls back to the accent. Set in `config.toml` to pin one colour whatever theme is loaded.
     ///
@@ -228,11 +231,13 @@ pub struct AppearanceConfig {
     #[serde(default)]
     pub focus_border_width: Option<f32>,
 
-    /// Height of the top bar — the tab bar — in logical px. `None` → 32; clamped `[16, 96]`.
+    /// Height of the top bar — the tab bar — in logical px: the least it is, growing when its content
+    /// needs more (CSS `min-height`). `None` → 32; clamped `[16, 96]`.
     /// Only used while the bar is shown (`[settings] show_top_bar`).
     #[serde(default)]
     pub top_bar_height: Option<f32>,
-    /// Height of the bottom bar — the status bar — in logical px. `None` → 24; clamped `[16, 96]`.
+    /// Height of the bottom bar — the status bar — in logical px: the least it is, growing when its
+    /// content needs more (CSS `min-height`). `None` → 32; clamped `[16, 96]`.
     /// Only used while the bar is shown (`[settings] show_bottom_bar`).
     #[serde(default)]
     pub bottom_bar_height: Option<f32>,
@@ -268,7 +273,7 @@ impl Default for AppearanceConfig {
             blur: default_blur(),
             vibrancy: default_vibrancy(),
             tooltip_delay_ms: default_tooltip_delay_ms(),
-            hint_font_size: default_hint_font_size(),
+            hint_font_size: None,
             background_gradient_top: None,
             background_gradient_bottom: None,
             background_blur: default_background_blur(),

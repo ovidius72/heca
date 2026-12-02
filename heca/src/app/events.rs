@@ -483,7 +483,7 @@ pub(crate) fn handle_window_event(
 ///
 /// The one question the key path needs before it hands a raw key to the tree, and it is asked of
 /// the same rule everything else asks — [`focused_surface`](crate::app::input::focused_surface),
-/// which AGENTS.md § Keybinding Style states as *a key acts on the surface in front of you*.
+/// whose rule is *a key acts on the surface in front of you*.
 ///
 /// **A dock is deliberately not included.** A focused container answers keys through the actions it
 /// declared: the key resolves in its own `[[keys.surface]]` map and arrives

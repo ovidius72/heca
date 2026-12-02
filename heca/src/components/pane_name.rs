@@ -22,13 +22,13 @@ use heca_grid_ui::widgets::{Ellipsis, Label};
 /// shrink to nothing *does*, and a `Card`'s title vanished entirely. Cutting belongs to the kinds
 /// of text that are shown in boxes they do not control — a name is one — not to every label.
 ///
-/// Written in THE SYNTAX — `PaneName::new(name).weight(..).font_scale(..)` — and bold, inheriting
+/// Written in THE SYNTAX — `PaneName::new(name).weight(..).font_size(..)` — and bold, inheriting
 /// its colour, unless told otherwise.
 pub(crate) struct PaneName {
     text: String,
     color: Option<Color>,
     weight: FontWeight,
-    font_scale: f32,
+    font_size: Option<heca_grid_ui::style::TextToken>,
 }
 
 impl PaneName {
@@ -38,7 +38,7 @@ impl PaneName {
             text: text.into(),
             color: None,
             weight: FontWeight::Bold,
-            font_scale: 1.0,
+            font_size: None,
         }
     }
 
@@ -61,9 +61,9 @@ impl PaneName {
         self
     }
 
-    /// Its size relative to the surrounding text. `1.0` is the surface's own size.
-    pub(crate) fn font_scale(mut self, scale: f32) -> Self {
-        self.font_scale = scale;
+    /// Its text step (`TextSize::Xs`). Without one it is the surface's own size.
+    pub(crate) fn font_size(mut self, size: impl Into<heca_grid_ui::style::TextToken>) -> Self {
+        self.font_size = Some(size.into());
         self
     }
 
@@ -85,8 +85,8 @@ impl PaneName {
             // centres this, kept drawing a full name out of a card far too narrow for it. CSS's
             // `max-width: 100%`, said once here rather than at each surface.
             .max_width(Length::FULL);
-        if (self.font_scale - 1.0).abs() > f32::EPSILON {
-            widget = widget.font_scale(self.font_scale);
+        if let Some(size) = self.font_size {
+            widget = widget.font_size(size);
         }
         widget
     }

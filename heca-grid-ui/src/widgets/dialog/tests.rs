@@ -1,4 +1,5 @@
 use super::*;
+use crate::FrameWalk as _;
 use crate::builders::{EventExt, IdentityExt};
 use crate::event::PointerButton;
 use crate::widgets::{Button, Label};

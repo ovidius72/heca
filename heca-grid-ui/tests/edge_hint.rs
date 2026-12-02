@@ -4,6 +4,7 @@
 #[path = "common/mod.rs"]
 mod common;
 
+use heca_grid_ui::FrameWalk as _;
 use heca_grid_ui::prelude::*;
 use heca_grid_ui::widgets::{EdgeHint, Row, ScrollRegion};
 use heca_grid_ui::{DrawCommand, Event, FlashHandle, LayoutEngine, PointerButton, Size, Theme};

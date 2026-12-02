@@ -1,7 +1,7 @@
 //! Chrome **providers** — the built-in (later WASM-backed) contributors of chrome
-//! content, per contract §3.4.1.
+//! content.
 //!
-//! A provider never mutates app state directly (§2.3): it reads through
+//! A provider never mutates app state directly: it reads through
 //! [`ChromeCtx`] selectors, reacts to events, and dispatches actions. It declares placement metadata and builds a
 //! [`Contribution`] model; the
 //! [`ChromeHost`](crate::chrome::ChromeHost) owns mounting, ordering, and moves.
@@ -35,7 +35,7 @@
 //!
 //! Acting on a dock from elsewhere goes through its id — the `chrome.container.*` actions, the
 //! actions it declared, `regions(..).remove(id)` — or through a signal its author kept. A handle to
-//! an added dock is planned (F013).
+//! an added dock is planned.
 
 // The provider trait and facade are the seam first-party providers and the planned plugin bridge
 // implement; parts have no caller in the app yet.
@@ -114,7 +114,7 @@ pub trait Provider {
     /// Collapsible within its region shell?
     ///
     /// (How much of its region a container takes is not asked here. The container says it on the
-    /// body it builds, with `.flex(n)` like any widget — see `docs/layout.md` → Shares.)
+    /// body it builds, with `.flex(n)` like any widget.)
     fn collapsible(&self) -> bool {
         true
     }
@@ -217,7 +217,7 @@ pub trait Provider {
     /// - `&self` is available, because the host is calling **into** the component; a closure
     ///   registered at mount outlives `actions()` and has to hoist everything it needs into `Rc`s;
     /// - a raw `DynHandler` is `Fn(&mut AppState, …)` — full mutable
-    ///   app state, which §2.3 forbids a provider. [`ProviderCx`] is read + emit, so the contract is
+    ///   app state, which a provider must never do. [`ProviderCx`] is read + emit, so the contract is
     ///   enforced by the type rather than by discipline;
     /// - "which placement?" is answered once, by the host, instead of captured per closure.
     ///
@@ -264,7 +264,7 @@ impl ProviderHandles {
 /// The context a component gets while its [`perform`](Provider::perform) runs: **read the store,
 /// emit intents** — and nothing else.
 ///
-/// This is §2.3 written as a type. A provider must not mutate app state directly, so it never sees
+/// This is that rule written as a type. A provider must not mutate app state directly, so it never sees
 /// `&mut AppState`; what it can do instead is ask the store questions and *ask the host* to do
 /// things, which the host applies after `perform` returns.
 ///
@@ -319,7 +319,7 @@ impl<'a> ProviderCx<'a> {
     /// `key`": that would impose one notion of next on components it means nothing to.
     ///
     /// Writing goes to the **store**, not to app state — read-via-signals / write-via-actions, so
-    /// the row outlines follow with no rebuild and §2.3 still holds.
+    /// the row outlines follow with no rebuild and the provider still mutates nothing.
     pub fn set_selected(&self, key: Option<String>) {
         self.store.set_container_cursor(self.mount, key);
     }
@@ -383,7 +383,7 @@ struct RenderInputs<'a> {
 /// Everything reachable here is **read-only**: a provider projects app state into
 /// widgets and reports user actions as
 /// `InteractionIntent`s through
-/// [`emit_intent`](ChromeCtx::emit_intent) — it never mutates app state (§2.3). The
+/// [`emit_intent`](ChromeCtx::emit_intent) — it never mutates app state. The
 /// registries a build *does* mutate are the separate, explicit
 /// [`BuildCx`](crate::chrome::BuildCx).
 pub struct ChromeCtx<'a> {

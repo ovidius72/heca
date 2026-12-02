@@ -42,12 +42,22 @@ impl Avatar {
         self.prop("tone", PropValue::Text(tone.to_string()))
     }
     /// A ring round the tile, in a tone (the same names). Default: none.
+    pub fn outline(self, tone: &str) -> Self {
+        self.prop("outline", PropValue::Text(tone.to_string()))
+    }
+    /// The old name of [`outline`](Self::outline); `outline` is the web name: CSS `outline`.
+    #[deprecated(note = "renamed `outline`")]
     pub fn ring(self, tone: &str) -> Self {
-        self.prop("ring", PropValue::Text(tone.to_string()))
+        self.outline(tone)
     }
     /// A picture instead of the letter: an image file. Default: the letter.
+    pub fn src(self, path: &str) -> Self {
+        self.prop("src", PropValue::Text(path.to_string()))
+    }
+    /// The old name of [`src`](Self::src); `src` is the web name: HTML `<img src>`.
+    #[deprecated(note = "renamed `src`")]
     pub fn picture(self, path: &str) -> Self {
-        self.prop("picture", PropValue::Text(path.to_string()))
+        self.src(path)
     }
 }
 
@@ -71,9 +81,14 @@ impl Keycap {
         self.prop("variant", variant)
     }
     /// The chip's hue: `accent` (the default), `muted` for a key that cannot be used right now,
-    /// `warning`, `success` or `danger`.
+    /// `warning`, `success` or `danger`. The colour it is drawn in — CSS has no one word; `tint`.
+    pub fn tint(self, tone: &str) -> Self {
+        self.prop("tint", PropValue::Text(tone.to_string()))
+    }
+    /// The old name of [`tint`](Self::tint).
+    #[deprecated(note = "renamed `tint`")]
     pub fn tone(self, tone: &str) -> Self {
-        self.prop("tone", PropValue::Text(tone.to_string()))
+        self.tint(tone)
     }
 }
 
@@ -81,6 +96,8 @@ builder!(
     /// **How many rows wanting attention are out of sight**, on the edges of a `Scroll` it is
     /// pinned in — `Scroll::new().pinned(EdgeHint::new())`. A click reveals and activates the
     /// nearest one.
+    ///
+    /// No DOM counterpart: a status pip has no web element; the name says it.
     EdgeHint => EdgeHint
 );
 impl StatusDot {
@@ -243,6 +260,8 @@ impl Tag {
 
 impl Icon {
     /// Which icon.
+    ///
+    /// No DOM counterpart: an icon font has no attribute for which glyph; Flutter `Icon(icon)`.
     pub fn glyph(self, glyph: ViewGlyph) -> Self {
         self.prop("glyph", glyph)
     }
@@ -273,6 +292,8 @@ impl Gauge {
 
 impl NfIcon {
     /// Which key this glyph is.
+    ///
+    /// No DOM counterpart: an icon font has no attribute for which glyph; Flutter `Icon(icon)`.
     pub fn glyph(self, glyph: crate::ViewNfGlyph) -> Self {
         self.prop("glyph", glyph)
     }
