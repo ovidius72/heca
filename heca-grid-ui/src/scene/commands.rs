@@ -162,15 +162,52 @@ pub struct Shadow {
     pub dy: f32,
 }
 
-/// A rectangle outline.
+/// **A line round a rectangle** — inside its edge, as a CSS `border` is (part of the box), or just
+/// outside it, as a CSS `outline` is (a focus ring, a selection edge, a drag's mark).
 ///
 /// Serializable so a description can override it. Its `color` is a
 /// [`Color`], whose serde form is a hex string, so a border crosses as
-/// `{"color": "#rrggbbaa", "width": 1.0}`.
+/// `{"color": "#rrggbbaa", "width": 1.0}` — a box's border, inside it, unless it says
+/// `"placement": "outside"`.
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Border {
     pub color: Color,
     pub width: f32,
+    /// Which side of the rectangle's edge the line is drawn on.
+    #[serde(default)]
+    pub placement: BorderPlacement,
+}
+
+/// **Which side of a rectangle's edge a [`Border`] is drawn on.**
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BorderPlacement {
+    /// Inside the edge, part of the box — CSS `border` with `box-sizing: border-box`.
+    #[default]
+    Inside,
+    /// Just outside the edge, taking no layout space — CSS `outline`.
+    Outside,
+}
+
+impl Border {
+    /// **The box's own border** — drawn inside its edge, part of the box (CSS `border`).
+    pub const fn inside(color: Color, width: f32) -> Self {
+        Self {
+            color,
+            width,
+            placement: BorderPlacement::Inside,
+        }
+    }
+
+    /// **An outline** — drawn just outside the edge, taking no layout space (CSS `outline`): a focus
+    /// ring, a selection edge, a drag's mark.
+    pub const fn outside(color: Color, width: f32) -> Self {
+        Self {
+            color,
+            width,
+            placement: BorderPlacement::Outside,
+        }
+    }
 }
 
 /// An additive neon glow halo around a shape.
@@ -271,17 +308,6 @@ impl TextStyle {
     pub const fn weight(mut self, weight: FontWeight) -> Self {
         self.weight = weight;
         self
-    }
-
-    /// The old on/off weight: `true` is [`FontWeight::Bold`], `false` is
-    /// [`FontWeight::Regular`].
-    #[deprecated(note = "use `weight(FontWeight::Bold)`, which carries every weight")]
-    pub const fn bold(self, bold: bool) -> Self {
-        self.weight(if bold {
-            FontWeight::Bold
-        } else {
-            FontWeight::Regular
-        })
     }
 
     /// Set the slant.

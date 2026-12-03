@@ -39,6 +39,20 @@ CONTAINER = {"Xs3": ("3xs", 256), "Xs2": ("2xs", 288), "Xs": ("xs", 320), "Sm": 
              "Xl7": ("7xl", 1280)}
 BORDER = {"Thin": 1, "Medium": 2, "Thick": 3, "Heavy": 5}
 RADIUS = {"Xs": 2, "Sm": 4, "Md": 6, "Lg": 8, "Xl": 12, "Xl2": 16, "Full": None}
+MOTION_RS = ROOT / "heca-theme/src/theme/motion.rs"
+
+
+def motion_steps():
+    """The motion scale's default milliseconds, read from `impl Default for MotionScale` — so the
+    page shows what the theme ships, never a copy of it."""
+    text = MOTION_RS.read_text()
+    body = text[text.index("impl Default for MotionScale"):]
+    body = body[:body.index("\n}\n")]
+    steps = dict(re.findall(r"(\w+): Duration::from_millis\((\d+)\)", body))
+    return {name.capitalize(): (name, int(ms)) for name, ms in steps.items()}
+
+
+MOTION = motion_steps()
 TEXT = {"Xs3": 0.5, "Xs2": 0.625, "Xs": 0.75, "Sm": 0.875, "Base": 1.0, "Lg": 1.125, "Xl": 1.25,
         "Xl2": 1.5, "Xl3": 1.875, "Xl4": 2.25, "Xl5": 3.0}
 UI_FONT = 16
@@ -61,7 +75,7 @@ def token(text):
         return f"`\"{name}\"` ({px} px)"
     if m := re.fullmatch(r"SizeToken::Step\(Size::Container\(Container::(\w+)\)\)", text):
         name, px = CONTAINER[m[1]]
-        return f"container `{name}` ({px} px)"
+        return f"container `{name}` ({px / 16:g}rem, {px} px at 16)"
     if m := re.fullmatch(r"BorderToken::Step\(BorderWidth::(\w+)\)", text):
         return f"`{m[1].lower()}` ({BORDER[m[1]]} px)"
     if m := re.fullmatch(r"RadiusToken::Step\(Radius::(\w+)\)", text):
@@ -71,6 +85,13 @@ def token(text):
     if m := re.fullmatch(r"TextToken::Step\(TextSize::(\w+)\)", text):
         name = re.sub(r"^(Xl|Xs)(\d)$", lambda n: n[2] + n[1].lower(), m[1]).lower()
         return f"`{name}` ({TEXT[m[1]] * UI_FONT:g} px at 16)"
+    if m := re.fullmatch(r"Motion::Step\(Speed::(\w+)\)", text):
+        name, ms = MOTION[m[1]]
+        return f"`\"{name}\"` ({ms} ms)"
+    if m := re.fullmatch(r"Motion::Time\(Duration::from_millis\((\d+)\)\)", text):
+        return f"`\"{m[1]}ms\"`"
+    if m := re.fullmatch(r"\w+::Em\(([^)]+)\)", text):
+        return f"`\"{num(m[1])}em\"` (a share of the widget's own font)"
     if m := re.fullmatch(r"\w+::Px\(([^)]+)\)", text):
         return f"{num(m[1])} px"
     if m := re.fullmatch(r"BySize::each\((.*)\)", text, re.S):
@@ -88,8 +109,11 @@ def kind(ty):
         "BorderToken": "line width",
         "RadiusToken": "radius",
         "TextToken": "text step",
+        "Em": "share of the font",
+        "Motion": "motion",
         "f32": "number",
         "f64": "number",
+        "usize": "count",
     }.get(re.sub(r"BySize<(\w+)>", r"\1", ty), ty) + (" per size" if ty.startswith("BySize") else "")
 
 

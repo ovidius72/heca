@@ -1,10 +1,10 @@
 //! Built-in components. Every widget embeds [`Base`](crate::component::Base)
 //! and implements [`Component`](crate::component::Component).
 //!
-//! Phase A ships the foundational primitives: [`Flex`] (the flexible box,
-//! aliased as [`Container`]) and [`Label`]. Interactive and Tron-flavored
-//! widgets (Button, Card, Hud, Gauge, Sidebar, Pane, …) arrive in Phase C.
+//! The foundational primitives are [`Flex`] (the flexible box) and [`Label`]; every other widget
+//! is built on them.
 
+mod active_marker;
 mod alert;
 mod avatar;
 mod badge;
@@ -30,7 +30,6 @@ mod icon;
 mod icon_button;
 mod image;
 mod input;
-mod item;
 mod item_group;
 pub(crate) mod key_hint;
 mod key_hint_group;
@@ -61,13 +60,13 @@ mod surface;
 mod svg;
 mod tabs;
 mod tag;
-mod tile;
 mod toast;
 mod toggle;
 pub mod tooltip;
 mod tree_layout;
 mod visibility;
 
+pub use active_marker::ActiveMarker;
 pub use alert::{Alert, AlertVariant};
 pub use badge::{Badge, BadgeVariant};
 pub use badge_button::BadgeButton;
@@ -82,7 +81,7 @@ pub use command_palette::{Command, CommandPalette};
 pub use context_menu::{ContextMenu, Menu, MenuAnchor, MenuEntry, MenuItem};
 pub use dialog::{DIALOG_BTN_GAP, DIALOG_GAP, DIALOG_PAD, Dialog};
 pub use dock_frame::{DockFrame, DockFrameVariant};
-pub use flex::{Container, Flex, container};
+pub use flex::Flex;
 pub use focus_scope::FocusScope;
 pub use gauge::Gauge;
 pub use grid::Grid;
@@ -90,7 +89,6 @@ pub use icon::{Glyph, Icon};
 pub use icon_button::IconButton;
 pub use image::{Image, ImageFit, ImageState};
 pub use input::Input;
-pub use item::{ActiveMarker, Item};
 pub use item_group::ItemGroup;
 pub use key_hint::{
     HintPlacement, HintStyle, KeyCap, KeyHint, KeycapVariant, keycap_size, keycap_size_nf,
@@ -110,9 +108,6 @@ pub use line::Line;
 pub use marker_group::MarkerGroup;
 pub use message_list::{MessageFeed, MessageList};
 pub use nf_icon::{NfGlyph, NfIcon};
-// Deprecated: removed with the other old names.
-#[allow(deprecated)]
-pub use overlay::DEFAULT_ANCHOR_GAP;
 pub use overlay::{
     AnchorSide, BesideSide, Overlay, OverlayPosition, PanelChrome, PanelElevation, PanelGlow,
     PanelLook, SurfaceHandle, paint_panel_chrome, place_anchored, place_anchored_on,
@@ -125,7 +120,7 @@ pub use rail_cell::RailCell;
 pub use resizable::Resizable;
 pub use row::{CursorLook, Row, RowVariant};
 pub use scroll_bar::ScrollBar;
-pub use scroll_region::{RevealAlign, ScrollAxes, ScrollInfo, ScrollRegion};
+pub use scroll_region::{RevealAlign, ScrollInfo, ScrollRegion};
 mod edge_hint;
 pub use avatar::Avatar;
 pub use dot_strip::{DotStrip, DotStripState};
@@ -138,7 +133,6 @@ pub use status_dot::{DotStatus, StatusDot};
 pub use surface::Surface;
 pub use tabs::Tabs;
 pub use tag::Tag;
-pub use tile::Tile;
 pub use toast::{Toast, ToastAction, ToastPosition, ToastSeverity, ToastSpec, ToastStack};
 pub use toggle::Toggle;
 pub use tooltip::{Tip, Tooltip, TooltipSide};

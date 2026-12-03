@@ -122,6 +122,9 @@ pub struct Layout {
     pub max_height: Option<Length>,
     /// Preferred width / height. Used when a dimension is automatic; fixed dimensions win.
     pub aspect_ratio: Option<f32>,
+    /// **Never narrower than tall** — see
+    /// [`LayoutExt::min_width_to_height`](crate::builders::LayoutExt::min_width_to_height).
+    pub min_width_to_height: bool,
     pub flex_grow: f32,
 
     /// **CSS `flex: <n>`** — take `n` parts of the room the parent has to give. Set it with
@@ -179,8 +182,7 @@ pub struct Layout {
     /// answer to anything that measures the container's content.
     pub flex_basis: Option<Length>,
 
-    /// Overall size variant — scales font + intrinsic padding together. Composes
-    /// with [`Visual::font_scale`] (both multiply the base font).
+    /// Overall size variant — scales font + intrinsic padding together.
     ///
     /// **Inherited down the tree** (like the base font): a node that never called
     /// [`LayoutExt::size`](crate::builders::LayoutExt::size) adopts its parent's variant during
@@ -218,9 +220,24 @@ pub struct Layout {
     /// the node out of its parent's flow, so it neither takes space from its siblings nor is moved
     /// by them.
     pub placement: Option<Placement>,
+    /// What it does with what it holds past its box across (CSS `overflow-x`) — see [`Overflow`].
+    pub overflow_x: Overflow,
+    /// What it does with what it holds past its box down (CSS `overflow-y`) — see [`Overflow`].
+    pub overflow_y: Overflow,
 }
 
 impl Layout {
+    /// **Whether what it holds is cut on either axis** — the one question the walks ask before
+    /// asking where ([`Base::cut_open_where_uncut`](crate::Base::cut_open_where_uncut)).
+    pub fn cuts(&self) -> bool {
+        self.overflow_x.cuts() || self.overflow_y.cuts()
+    }
+
+    /// **Whether it is a scroll container on either axis** — its content keeps its own size.
+    pub fn keeps_content_size(&self) -> bool {
+        self.overflow_x.keeps_content_size() || self.overflow_y.keeps_content_size()
+    }
+
     /// Choose the [size variant](Self::size) **explicitly**, marking it as the caller's choice.
     ///
     /// This is the single place explicitness is recorded: layout then leaves this node's variant
@@ -280,6 +297,7 @@ impl Default for Layout {
             max_width: None,
             max_height: None,
             aspect_ratio: None,
+            min_width_to_height: false,
             flex_grow: 0.0,
             flex: None,
             order: None,
@@ -292,6 +310,8 @@ impl Default for Layout {
             wrap: false,
             grid_cell: None,
             placement: None,
+            overflow_x: Overflow::Visible,
+            overflow_y: Overflow::Visible,
         }
     }
 }
@@ -307,28 +327,28 @@ impl Layout {
     pub fn pad_left(&self, font_px: f32) -> f32 {
         self.padding_left
             .unwrap_or_else(|| self.padding_x.unwrap_or(self.padding))
-            .resolve(font_px)
+            .resolve_at(font_px, self.size)
     }
 
     /// Effective right padding in px — see [`pad_left`](Self::pad_left).
     pub fn pad_right(&self, font_px: f32) -> f32 {
         self.padding_right
             .unwrap_or_else(|| self.padding_x.unwrap_or(self.padding))
-            .resolve(font_px)
+            .resolve_at(font_px, self.size)
     }
 
     /// Effective top padding in px — see [`pad_left`](Self::pad_left).
     pub fn pad_top(&self, font_px: f32) -> f32 {
         self.padding_top
             .unwrap_or_else(|| self.padding_y.unwrap_or(self.padding))
-            .resolve(font_px)
+            .resolve_at(font_px, self.size)
     }
 
     /// Effective bottom padding in px — see [`pad_left`](Self::pad_left).
     pub fn pad_bottom(&self, font_px: f32) -> f32 {
         self.padding_bottom
             .unwrap_or_else(|| self.padding_y.unwrap_or(self.padding))
-            .resolve(font_px)
+            .resolve_at(font_px, self.size)
     }
 
     /// Map the layout fields onto a `taffy::Style` for the layout engine.
@@ -351,15 +371,19 @@ impl Layout {
             flex_direction: match self.direction {
                 Direction::Row => FlexDirection::Row,
                 Direction::Column => FlexDirection::Column,
+                Direction::RowReverse => FlexDirection::RowReverse,
+                Direction::ColumnReverse => FlexDirection::ColumnReverse,
             },
-            justify_content: Some(self.justify.to_taffy()),
-            align_items: Some(self.align.to_taffy()),
+            justify_content: self.justify.to_taffy(),
+            align_items: self.align.to_taffy(),
             align_self: self.align_self.map(|a| a.to_taffy()),
             // Grid-only (taffy ignores them on a flex container).
-            justify_items: self.justify_items.map(|a| a.to_taffy()),
+            justify_items: self
+                .justify_items
+                .map_or_else(taffy::AlignItems::default, |a| a.to_taffy()),
             justify_self: self.justify_self.map(|a| a.to_taffy()),
             gap: {
-                let g = self.gap.resolve(font_px);
+                let g = self.gap.resolve_at(font_px, self.size);
                 Size {
                     width: length(g),
                     height: length(g),
@@ -368,13 +392,19 @@ impl Layout {
             margin: {
                 // Most specific wins: a side, else its axis, else the uniform value — the same
                 // cascade padding has.
-                let mx = self.margin_x.unwrap_or(self.margin).resolve(font_px);
-                let my = self.margin_y.unwrap_or(self.margin).resolve(font_px);
+                let mx = self
+                    .margin_x
+                    .unwrap_or(self.margin)
+                    .resolve_at(font_px, self.size);
+                let my = self
+                    .margin_y
+                    .unwrap_or(self.margin)
+                    .resolve_at(font_px, self.size);
                 // A side may be a **percentage** of the parent, which is what lets a caller place
                 // a box at a proportional position — a floating pane in the exposé sits at
                 // `x / strip_width` of its row, with no pixel scale anywhere.
                 let side = |v: Option<Length>, axis: f32| {
-                    v.map_or_else(|| length(axis), |v| v.to_taffy_inset(font_px))
+                    v.map_or_else(|| length(axis), |v| v.to_taffy(font_px, self.size))
                 };
                 Rect {
                     left: side(self.margin_left, mx),
@@ -406,8 +436,8 @@ impl Layout {
             // clicked in both became the window.
             size: {
                 let axis = |placed: Length, own: Length| match placed {
-                    Length::Auto => own.to_taffy(font_px),
-                    other => other.to_taffy(font_px),
+                    Length::Auto => own.to_taffy(font_px, self.size),
+                    other => other.to_taffy(font_px, self.size),
                 };
                 match self.placement {
                     Some(p) => Size {
@@ -417,25 +447,28 @@ impl Layout {
                     None => {
                         let constrained =
                             |value: Length, min: Option<Length>, max: Option<Length>| {
-                                let value = value.to_taffy(font_px);
+                                let value: Dimension = value.to_taffy(font_px, self.size);
                                 if self.aspect_ratio.is_none() {
                                     return value;
                                 }
-                                match value {
-                                    Dimension::Length(mut value) => {
-                                        if let Some(Dimension::Length(max)) =
-                                            max.map(|v| v.to_taffy(font_px))
-                                        {
+                                use taffy::ExpandedDimension;
+                                let px = |v: Option<Length>| match v
+                                    .map(|v| v.to_taffy::<Dimension>(font_px, self.size).expand())
+                                {
+                                    Some(ExpandedDimension::Length(px)) => Some(px),
+                                    _ => None,
+                                };
+                                match value.expand() {
+                                    ExpandedDimension::Length(mut value) => {
+                                        if let Some(max) = px(max) {
                                             value = value.min(max);
                                         }
-                                        if let Some(Dimension::Length(min)) =
-                                            min.map(|v| v.to_taffy(font_px))
-                                        {
+                                        if let Some(min) = px(min) {
                                             value = value.max(min);
                                         }
-                                        Dimension::Length(value)
+                                        Dimension::length(value)
                                     }
-                                    other => other,
+                                    _ => value,
                                 }
                             };
                         Size {
@@ -455,29 +488,37 @@ impl Layout {
             },
             inset: match self.placement {
                 Some(p) => Rect {
-                    left: p.left.to_taffy_inset(font_px),
-                    top: p.top.to_taffy_inset(font_px),
+                    left: p.left.to_taffy(font_px, self.size),
+                    top: p.top.to_taffy(font_px, self.size),
                     // The size is given, so the far edges must stay free: pinning all four would
                     // make taffy stretch the box between them and ignore the width and height.
-                    right: taffy::LengthPercentageAuto::Auto,
-                    bottom: taffy::LengthPercentageAuto::Auto,
+                    right: taffy::LengthPercentageAuto::auto(),
+                    bottom: taffy::LengthPercentageAuto::auto(),
                 },
                 None => Rect {
-                    left: taffy::LengthPercentageAuto::Auto,
-                    right: taffy::LengthPercentageAuto::Auto,
-                    top: taffy::LengthPercentageAuto::Auto,
-                    bottom: taffy::LengthPercentageAuto::Auto,
+                    left: taffy::LengthPercentageAuto::auto(),
+                    right: taffy::LengthPercentageAuto::auto(),
+                    top: taffy::LengthPercentageAuto::auto(),
+                    bottom: taffy::LengthPercentageAuto::auto(),
                 },
             },
             // `None` leaves taffy's default (`auto`), which for a flex item is its
             // content size — the reason an unset region refuses to shrink.
             min_size: Size {
-                width: self.min_width.map_or_else(auto, |v| v.to_taffy(font_px)),
-                height: self.min_height.map_or_else(auto, |v| v.to_taffy(font_px)),
+                width: self
+                    .min_width
+                    .map_or_else(auto, |v| v.to_taffy(font_px, self.size)),
+                height: self
+                    .min_height
+                    .map_or_else(auto, |v| v.to_taffy(font_px, self.size)),
             },
             max_size: Size {
-                width: self.max_width.map_or_else(auto, |v| v.to_taffy(font_px)),
-                height: self.max_height.map_or_else(auto, |v| v.to_taffy(font_px)),
+                width: self
+                    .max_width
+                    .map_or_else(auto, |v| v.to_taffy(font_px, self.size)),
+                height: self
+                    .max_height
+                    .map_or_else(auto, |v| v.to_taffy(font_px, self.size)),
             },
             flex_wrap: if self.wrap {
                 taffy::FlexWrap::Wrap
@@ -488,7 +529,9 @@ impl Layout {
             // `auto` unless the author said otherwise, exactly as flexbox has it.
             flex_basis: self
                 .flex_basis
-                .map_or(taffy::style::Dimension::Auto, |b| b.to_taffy(font_px)),
+                .map_or(taffy::style::Dimension::auto(), |b| {
+                    b.to_taffy(font_px, self.size)
+                }),
             // Widgets use explicit Px sizes; never let a flex container squish them
             // — unless the widget opts in (a scroll viewport must absorb the squeeze).
             flex_shrink: self.flex_shrink.unwrap_or(1.0),
@@ -510,8 +553,8 @@ impl Layout {
             return s;
         }
         s.display = taffy::Display::Grid;
-        s.grid_template_columns = columns.iter().map(|t| t.to_taffy()).collect();
-        s.grid_template_rows = rows.iter().map(|t| t.to_taffy()).collect();
+        s.grid_template_columns = columns.iter().map(|t| t.to_taffy().into()).collect();
+        s.grid_template_rows = rows.iter().map(|t| t.to_taffy().into()).collect();
         // **A track nobody wrote still fills the box.**
         //
         // Say only `template_row("auto 1fr")` and the COLUMN is implicit — and an implicit track is
@@ -535,7 +578,9 @@ impl Layout {
 }
 
 /// Map a 1-based `(start, span)` to a taffy grid line, or `Auto` when `None`.
-fn grid_line(cell: Option<(u16, u16)>) -> taffy::geometry::Line<taffy::style::GridPlacement> {
+pub(crate) fn grid_line(
+    cell: Option<(u16, u16)>,
+) -> taffy::geometry::Line<taffy::style::GridPlacement> {
     use taffy::prelude::{line, span};
     match cell {
         // `line(n)` → start at grid line n; `span(k)` → end as a k-track span.

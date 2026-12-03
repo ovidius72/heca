@@ -30,6 +30,18 @@ impl<'a> PaintCx<'a> {
         self.scene.end_outline();
     }
 
+    /// **[`outline`](Self::outline) for a widget's own frame** — a border drawn outside `around`
+    /// (its box), a glow — reaching `reach` logical px past it. No container that holds the widget
+    /// cuts the frame there, on any side where the box lies inside the container: a pane resting
+    /// against the edge of the area that clips it keeps its whole border. A side where the box
+    /// already crosses the container's edge (scrolled half out of view) is cut as its content is.
+    pub fn frame(&mut self, around: Rectangle, reach: f32, f: impl FnOnce(&mut PaintCx<'a>)) {
+        let around = self.scaled_rect(self.placed(around));
+        self.scene.begin_frame(Some((around, reach * self.scale)));
+        f(self);
+        self.scene.end_outline();
+    }
+
     /// Run `f` with all its draws **clipped** to `rect` (logical px). Content that
     /// falls outside is scissored away by the renderer — the primitive a scrolling
     /// viewport uses so partial rows/glyphs are cut at the panel edge instead of
@@ -137,7 +149,7 @@ impl<'a> PaintCx<'a> {
     /// accent and nothing else. A composition that has a hue of its own needs both: a
     /// notification card is severity-toned, and a `Retry` inside a *danger* card cannot be blue.
     ///
-    /// **Why a second channel rather than widening the first**: `Item`, `Row`, `Choice`,
+    /// **Why a second channel rather than widening the first**: `Row`, `Choice`,
     /// `ContextMenu`, `CommandPalette` and `Select` all publish a content colour today, and every
     /// button composed inside one would have silently restyled. This one starts empty — nothing
     /// publishes it — so a control looks exactly as it did unless a container asks otherwise.

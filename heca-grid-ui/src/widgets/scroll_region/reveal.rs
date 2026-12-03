@@ -51,12 +51,12 @@ impl ScrollRegion {
     pub fn center_on(&mut self, visual_rect: Rectangle) {
         self.sync_shift();
         let vp = self.base.bounds;
-        if self.axes.is_vertical() {
+        if self.scrolls_y() {
             let natural_top = visual_rect.loc.y + self.applied_offset;
             let mid = natural_top + visual_rect.size.h / 2.0;
             self.set_offset_y((mid - vp.loc.y - vp.size.h / 2.0) as f32, None);
         }
-        if self.axes.is_horizontal() {
+        if self.scrolls_x() {
             let natural_left = visual_rect.loc.x + self.applied_offset_x;
             let mid = natural_left + visual_rect.size.w / 2.0;
             self.set_offset_x((mid - vp.loc.x - vp.size.w / 2.0) as f32, None);
@@ -64,7 +64,7 @@ impl ScrollRegion {
     }
     /// Convenience: scroll so the direct child at `index` is fully visible. Use
     /// this for a list whose selectable units are direct children (e.g. a flat
-    /// list of `Item`s). For a nested selectable unit (a sidebar row inside a
+    /// list of `Row`s). For a nested selectable unit (a sidebar row inside a
     /// `DockFrame`/group), use [`ensure_visible`](Self::ensure_visible) with the
     /// descendant's `bounds` instead. Out-of-range index is a no-op.
     pub fn scroll_to_child(&mut self, index: usize) {
@@ -126,7 +126,9 @@ impl ScrollRegion {
     ///
     /// [`reveal_align`](Self::reveal_align) decides *where* it lands: minimally in view, or centred.
     pub(super) fn follow_revealed(&mut self) {
-        let requests = crate::component::reveal_requests_in(&self.base.children);
+        // Only the content can be brought into view: a pinned child sits over the viewport and
+        // never scrolls, so a reveal it asked for would mean nothing.
+        let requests = crate::component::reveal_requests_in(self.content());
         let next: Vec<_> = requests
             .iter()
             .map(|(id, rect)| {

@@ -36,7 +36,7 @@ pub(crate) const CHROME_KEY: &str = "heca.chrome";
 /// **The keyboard stays in the dock that had it.** A rebuild — a workspace switch from the dock's
 /// own `j`/`k` among them — makes every dock anew, and the one holding the keyboard takes it back
 /// in the new tree ([`heca_grid_ui::replace_child`]), so no dock and no action has to put it back.
-pub(crate) fn seat_chrome(root: &mut Flex, chrome: Flex) {
+pub(crate) fn seat_chrome(root: &mut Flex, chrome: impl Component + 'static) {
     let chrome = heca_grid_ui::WidgetModel::new(chrome.key(CHROME_KEY));
     let seated = root
         .base()

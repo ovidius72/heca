@@ -18,7 +18,7 @@
 use super::door::Claim;
 use super::{at, at_mut, blur_widget, focus_widget};
 use crate::component::Component;
-use crate::reactive::SignalGet;
+use heca_reactive::SignalGet;
 
 /// A node that has something to say to the next settle.
 struct Seen {
@@ -246,7 +246,7 @@ pub(crate) fn settle(root: &mut dyn Component) {
 /// a closed overlay must not pull the keyboard into something nobody can see.
 pub(crate) fn holder_path(node: &dyn Component) -> Option<Vec<usize>> {
     node.base().sync_focus_follow();
-    for (i, child) in node.base().children.iter().enumerate().rev() {
+    for (i, child) in crate::component::stacking_order(&node.base().children).rev() {
         if !child.is_shown() {
             continue;
         }

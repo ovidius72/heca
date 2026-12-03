@@ -1,20 +1,38 @@
 //! Editable text is a Label; selection and caret are its chrome. ScrollRegion moves all of it.
 
+use super::caret::Caret;
 use super::*;
-use crate::builders::PlaceExt;
+use crate::builders::{PlaceExt, PresenceExt as _, ToneExt as _};
 use crate::{Grid, Label, Parent};
+use heca_reactive::SignalWith as _;
 use std::{cell::RefCell, ops::Range, rc::Rc};
+
+/// **The ordered selected range** `(start, end)` between a selection's fixed end and the caret, if
+/// any — the one reading the field and its caret and highlight share.
+pub(super) fn selection_between(anchor: Option<usize>, cursor: usize) -> Option<(usize, usize)> {
+    match anchor {
+        Some(a) if a != cursor => Some((a.min(cursor), a.max(cursor))),
+        _ => None,
+    }
+}
 
 pub(super) struct View {
     pub text: Signal<String>,
-    pub cursor: usize,
-    pub selection: Option<(usize, usize)>,
-    pub focused: bool,
-    pub caret: bool,
+    /// The caret, as a char index — the field's own, written where it moves.
+    pub cursor: Signal<usize>,
+    /// The fixed end of a selection — the field's own.
+    pub anchor: Signal<Option<usize>>,
+    /// The field's own focus — its base's, followed where it is read.
+    pub focused: Signal<bool>,
+    /// Whether the blinking caret is on now — written when it flips.
+    pub caret: Signal<bool>,
     pub multiline: bool,
     /// The field's placeholder text — its own label shows it, following it as it changes.
     pub placeholder: Signal<String>,
-    pub placeholder_on_focus: bool,
+    /// Keep the placeholder while the empty field is focused.
+    pub placeholder_on_focus: Signal<bool>,
+    /// How wide the text is laid out — the text part's own laid-out width, which its label wraps
+    /// to, so the rows the caret and the selection follow are the rows painted.
     pub width: f64,
     pub font: f32,
     pub caret_width: f32,
@@ -26,28 +44,37 @@ pub(super) struct View {
     pub region_max_height: crate::style::Length,
 }
 impl View {
-    pub fn new(text: Signal<String>, placeholder: Signal<String>) -> Self {
+    pub fn new(
+        text: Signal<String>,
+        placeholder: Signal<String>,
+        focused: Signal<bool>,
+        placeholder_on_focus: Signal<bool>,
+    ) -> Self {
         Self {
             text,
-            cursor: 0,
-            selection: None,
-            focused: false,
-            caret: false,
+            cursor: signal(0),
+            anchor: signal(None),
+            focused,
+            caret: signal(false),
             multiline: false,
             placeholder,
-            placeholder_on_focus: false,
+            placeholder_on_focus,
             width: 0.0,
             offset_x: signal(0.0),
             offset_y: signal(0.0),
-            font: crate::Theme::default().font_size,
+            font: crate::Theme::default().font_size(),
             caret_width: heca_theme::InputStyle::default().caret_width,
             region_max_height: crate::style::Length::Auto,
         }
     }
+    /// The selected range now — see [`selection_between`].
+    pub fn selection(&self) -> Option<(usize, usize)> {
+        selection_between(self.anchor.get_untracked(), self.cursor.get_untracked())
+    }
     pub fn rows(&self) -> Vec<Range<usize>> {
         let cell = (self.font * MONO_ADVANCE_RATIO) as f64;
         let cells = if self.multiline {
-            crate::font::mono_cells((self.width - self.caret_width as f64).max(0.0), cell).max(1)
+            crate::font::mono_cells(self.width, cell).max(1)
         } else {
             usize::MAX
         };
@@ -93,29 +120,46 @@ pub(super) struct Content {
 }
 impl Content {
     pub fn new(view: Rc<RefCell<View>>) -> Self {
-        let label = Label::new("")
-            .text(view.borrow().text)
+        // **The placeholder shows while the field is empty** — and unfocused, unless it keeps it on
+        // focus. Followed: the value and the placeholder trade places, and the words take the
+        // muted tone, the moment any of the three changes — nothing decided where it is painted.
+        let (text, focused, on_focus) = {
+            let view = view.borrow();
+            (view.text, view.focused, view.placeholder_on_focus)
+        };
+        let showing = heca_reactive::create_memo(move |_| {
+            text.with(String::is_empty) && (!focused.get() || on_focus.get())
+        });
+        let label = Label::new(view.borrow().text)
             .wrap(true)
             .preserve_whitespace(true)
             .truncate(crate::Ellipsis::None);
         let wrap = label.wrap_signal();
-        let mut base = Base::container();
-        let placeholder = Label::new("").text(view.borrow().placeholder);
+        let base = Base::container();
+        let placeholder = Label::new(view.borrow().placeholder);
         let grid = Grid::new()
             .template_row("auto")
             .template_column("1fr")
-            .child(label.row(1).column(1).area(VALUE_AREA))
-            .child(placeholder.row(1).column(1).area(PLACEHOLDER_AREA))
+            .child(
+                label
+                    .row(1)
+                    .column(1)
+                    .area(VALUE_AREA)
+                    .visible(move || !showing.get()),
+            )
+            .child(
+                placeholder
+                    .row(1)
+                    .column(1)
+                    .area(PLACEHOLDER_AREA)
+                    .visible(showing),
+            )
             .area(TEXT_AREA);
-        base.children.push(crate::WidgetModel::new(grid));
-        base.children.push(crate::WidgetModel::new(
-            Caret {
-                base: Base::new(),
-                view: view.clone(),
-            }
-            .area(CARET_AREA),
-        ));
-        Self { base, view, wrap }
+        let base = base.child([
+            crate::WidgetModel::new(grid),
+            crate::WidgetModel::new(Caret::new(view.clone()).area(CARET_AREA)),
+        ]);
+        Self { base, view, wrap }.content_tone(move || showing.get().then_some(crate::Tone::Muted))
     }
 }
 impl Component for Content {
@@ -127,8 +171,6 @@ impl Component for Content {
     }
     fn remeasure(&mut self) {
         let view = self.view.borrow();
-        let text = view.text.get_untracked();
-        let placeholder = text.is_empty() && (!view.focused || view.placeholder_on_focus);
         self.base.style.layout.min_width = Some(Length::Percent(1.0));
         self.base.style.layout.width = if view.multiline {
             Length::Percent(1.0)
@@ -136,24 +178,20 @@ impl Component for Content {
             Length::Auto
         };
         self.base.style.layout.padding_right = Some(crate::style::Space::Px(view.caret_width));
-        self.base.style.visual.content_tone = placeholder.then_some(crate::Tone::Muted);
         if self.wrap.get_untracked() != view.multiline {
             self.wrap.set(view.multiline);
-        }
-        let labels = self
-            .base
-            .child_in_area(TEXT_AREA)
-            .map(|text| &mut text.base_mut().children);
-        for label in labels.into_iter().flatten() {
-            // Explicit font sizes are already resolved; applying the size variant again
-            // makes the glyphs disagree with the caret and selection geometry.
-            label.base_mut().style.visual.font_size = view.font;
         }
     }
     fn on_layout(&mut self) {
         let mut view = self.view.borrow_mut();
-        view.width = self.base.bounds.size.w;
-        let (row, column) = view.position(view.cursor);
+        // The text part's laid-out width — the one its label wraps to — never this box less the
+        // caret, worked out again here: half a pixel of rounding between the two wrapped a row
+        // one character earlier under the caret and the selection than on screen.
+        view.width = self
+            .base
+            .child_area(TEXT_AREA)
+            .map_or(0.0, |text| text.base().content_rect().size.w);
+        let (row, column) = view.position(view.cursor.get_untracked());
         let cell = (view.font * MONO_ADVANCE_RATIO) as f64;
         let line = (view.font * MONO_LINE_RATIO) as f64;
         let at = Rectangle::new(
@@ -169,7 +207,7 @@ impl Component for Content {
     }
     fn paint(&self, cx: &mut PaintCx) {
         let view = self.view.borrow();
-        if let Some((start, end)) = view.selection {
+        if let Some((start, end)) = view.selection() {
             let line = (view.font * MONO_LINE_RATIO) as f64;
             let cell = (view.font * MONO_ADVANCE_RATIO) as f64;
             for (index, row) in view.rows().iter().enumerate() {
@@ -192,42 +230,6 @@ impl Component for Content {
                     );
                 }
             }
-        }
-        let placeholder =
-            view.text.get_untracked().is_empty() && (!view.focused || view.placeholder_on_focus);
-        if let Some(text) = self.base.child_area(TEXT_AREA) {
-            let text = text.base();
-            for (area, shown) in [(VALUE_AREA, !placeholder), (PLACEHOLDER_AREA, placeholder)] {
-                if let Some(part) = text.child_area(area) {
-                    part.base().visible.set(shown);
-                }
-            }
-        }
-        drop(view);
-        for child in &self.base.children {
-            crate::component::paint_child(child.as_ref(), cx);
-        }
-    }
-}
-
-struct Caret {
-    base: Base,
-    view: Rc<RefCell<View>>,
-}
-impl Component for Caret {
-    fn base(&self) -> &Base {
-        &self.base
-    }
-    fn base_mut(&mut self) -> &mut Base {
-        &mut self.base
-    }
-    fn wants_visible(&self) -> bool {
-        self.view.borrow().focused
-    }
-    fn paint(&self, cx: &mut PaintCx) {
-        let view = self.view.borrow();
-        if view.focused && view.caret && view.selection.is_none() {
-            cx.rect(self.base.bounds, cx.accent(), None, 0.0, None);
         }
     }
 }

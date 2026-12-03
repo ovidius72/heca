@@ -50,13 +50,13 @@ fn a_pane_is_inserted_at_its_row_or_at_the_bottom() {
 fn an_inserted_pane_is_given_room_in_a_column_that_was_full() {
     let mut space = bare(1);
     space.insert_pane(0, None, Pane::new(PaneId(2), ""), HEIGHT);
-    let gaps = space.options.gaps;
+    let gaps = space.options.gap_between();
     space.columns[0].set_pane_height(0, HEIGHT, HEIGHT, gaps);
 
     space.insert_pane(0, None, Pane::new(PaneId(3), ""), HEIGHT);
 
     let heights = space.columns[0].pane_heights(HEIGHT, gaps);
-    let room = HEIGHT - gaps * (heights.len() as f64 + 1.0);
+    let room = HEIGHT - gaps * (heights.len() as f64 - 1.0);
     assert!(
         (heights.iter().sum::<f64>() - room).abs() < 0.5,
         "heights {heights:?} vs room {room}"

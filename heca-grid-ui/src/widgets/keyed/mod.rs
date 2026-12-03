@@ -28,7 +28,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use crate::builders::LayoutExt;
-use crate::component::{Base, Component, PaintCx};
+use crate::component::{Base, Component};
 use crate::style::{Direction, Length};
 
 /// What a [`Keyed`] and every node placed for it share.
@@ -129,12 +129,6 @@ impl Component for Keyed {
             for (key, text) in self.state.texts.borrow().iter() {
                 crate::hint::set_text_by_key(&*self, key, text);
             }
-        }
-    }
-
-    fn paint(&self, cx: &mut PaintCx) {
-        for child in &self.base.children {
-            crate::component::paint_child(child.as_ref(), cx);
         }
     }
 }

@@ -139,6 +139,7 @@ value_set! {
         Plain => "plain",
         Tinted => "tinted",
         Filled => "filled",
+        List => "list",
     }
 }
 
@@ -164,7 +165,7 @@ value_set! {
 }
 
 value_set! {
-    /// How a selected row shows it — mirrors grid-ui `ActiveMarker` (`Row`, `Item`).
+    /// How a selected row shows it — mirrors grid-ui `ActiveMarker` (`Row`).
     pub enum ViewMarker {
         None => "none",
         Bar => "bar",

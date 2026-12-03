@@ -11,10 +11,9 @@
 
 use crate::builders::{LayoutExt, Parent, StyleExt};
 use crate::color::Color;
-use crate::component::{Base, Component, PaintCx, paint_child};
+use crate::component::{Base, Component, PaintCx};
+use crate::component::{Edge, Outline};
 use crate::layout::metrics;
-use crate::reactive::SignalGet;
-use crate::scene::Border;
 use crate::style::Direction;
 use crate::widgets::{PanelChrome, PanelElevation, paint_panel_chrome};
 
@@ -55,6 +54,7 @@ impl Surface {
     #[heca_grid_ui_macros::prop]
     pub fn elevation(mut self, elevation: PanelElevation) -> Self {
         self.elevation = Some(elevation);
+        self.base.outline = Outline::of(Edge::Panel);
         self
     }
 
@@ -73,6 +73,12 @@ impl Surface {
     #[heca_grid_ui_macros::prop]
     pub fn outlined(mut self, outlined: bool) -> Self {
         self.outlined = outlined;
+        if self.elevation.is_none() {
+            self.base.outline = match outlined {
+                true => Outline::of(Edge::Theme),
+                false => Outline::default(),
+            };
+        }
         self
     }
 
@@ -103,23 +109,21 @@ impl Component for Surface {
         &mut self.base
     }
     fn paint(&self, cx: &mut PaintCx) {
-        if !self.base.visible.get_untracked() {
-            return;
-        }
         match self.elevation {
             Some(elevation) => {
                 let visual = &self.base.style.visual;
                 let chrome = PanelChrome {
-                    border: visual.border,
+                    edge: visual.border.map(|border| border.color),
                     glow: visual.glow,
                     elevation,
                 };
-                paint_panel_chrome(cx, self.base.bounds, chrome);
+                paint_panel_chrome(cx, &self.base, self.base.bounds, chrome);
             }
             None if self.outlined => {
                 let visual = &self.base.style.visual;
                 paint_outline(
                     cx,
+                    &self.base,
                     self.base.bounds,
                     cx.theme().colors.border,
                     visual.fill_in(cx.theme()).unwrap_or(Color::TRANSPARENT),
@@ -127,9 +131,6 @@ impl Component for Surface {
                 );
             }
             None => cx.paint_base(&self.base),
-        }
-        for child in &self.base.children {
-            paint_child(child.as_ref(), cx);
         }
     }
 }
@@ -139,16 +140,15 @@ impl Component for Surface {
 /// own frame ([`DotStrip`](super::DotStrip)), so a frame looks the same in both.
 pub(super) fn paint_outline(
     cx: &mut PaintCx,
+    base: &Base,
     rect: heca_core::layout::Rectangle,
     color: Color,
     fill: Color,
     glow: Option<crate::scene::Glow>,
 ) {
-    let (width, radius) = (
-        cx.theme().border_width(),
-        cx.theme().border_radius() * metrics().surface.outline_radius_share,
-    );
-    cx.rect(rect, fill, Some(Border { color, width }), radius, glow);
+    let radius = cx.theme().border_radius() * metrics().surface.outline_radius_share;
+    let edge = cx.edge(base, Edge::Theme, color);
+    cx.rect(rect, fill, edge, radius, glow);
 }
 
 impl LayoutExt for Surface {}

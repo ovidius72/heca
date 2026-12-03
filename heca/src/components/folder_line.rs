@@ -1,10 +1,10 @@
 //! [`FolderLine`] — a working directory, as a line of metadata under a name.
 
 use heca_grid_ui::builders::{LayoutExt, Parent, PresenceExt};
-use heca_grid_ui::component::{Base, Component, PaintCx};
-use heca_grid_ui::reactive::{Signal, SignalWith, signal};
+use heca_grid_ui::component::{Base, Component};
 use heca_grid_ui::style::{Length, Spacing, WidgetSize};
 use heca_grid_ui::widgets::{Ellipsis, Flex, Glyph, Icon, Label};
+use heca_reactive::{Signal, SignalWith, signal};
 
 /// **Where something is** — a folder glyph and a path beside it, cut from the front so the end of
 /// the path survives, with the whole path on hover.
@@ -60,8 +60,8 @@ impl FolderLine {
     /// The path to show, as the user should read it (heca shows a pane's directory home-relative)
     /// — fixed, or a value that changes (a signal, or a function reading signals), followed in
     /// place. Default: empty, which hides the line.
-    pub fn path(self, path: impl heca_grid_ui::builders::IntoTextValue) -> Self {
-        path.into_text_value().show_in(self.path);
+    pub fn path(self, path: impl heca_grid_ui::builders::IntoLive<String>) -> Self {
+        path.into_live().show_in(self.path, &self.base);
         self
     }
 
@@ -89,8 +89,7 @@ impl FolderLine {
     /// The glyph and the path, built once, the first time the line is laid out — after every builder
     /// has spoken.
     fn line(&self) -> Flex {
-        let label = Label::new("")
-            .text(self.path)
+        let label = Label::new(self.path)
             // **Cut from the FRONT, so the tail survives**: `…/projects/heca` says more than
             // `~/projects/he…`, and a path's last components are the ones that tell two apart.
             .truncate(Ellipsis::Start);
@@ -138,16 +137,9 @@ impl Component for FolderLine {
         // The line hides with this widget (see `new`).
         let hidden = self.base.style.layout.hidden;
         for child in self.base.children.iter_mut() {
+            // syntax-ok: a transparent wrapper hiding what it wraps, the same copy `Visibility`
+            // writes; it goes when the library hides a hidden wrapper's child by itself.
             child.base_mut().set_hidden(hidden);
-        }
-    }
-
-    fn paint(&self, cx: &mut PaintCx) {
-        if self.base.style.layout.hidden {
-            return;
-        }
-        for child in &self.base.children {
-            heca_grid_ui::component::paint_child(child.as_ref(), cx);
         }
     }
 }
@@ -157,7 +149,7 @@ mod tests {
     use super::*;
     use heca_grid_ui::FrameWalk as _;
     use heca_grid_ui::LayoutEngine;
-    use heca_grid_ui::reactive::{SignalGet, SignalUpdate};
+    use heca_reactive::{SignalGet, SignalUpdate};
 
     fn line(path: &str) -> FolderLine {
         FolderLine::new().path(path)
@@ -209,9 +201,11 @@ mod tests {
                 .base_font(15.0)
                 .compute(&mut root, heca_grid_ui::Size::new(f64::from(width), 200.0));
             let label = &root.base().children[0].base().children[0].base().children[1];
-            (label.base().tooltip.as_ref().map(|tip| tip.text), path)
+            let tip = label.base().tooltip.as_ref().map(|tip| tip.text);
+            // The tree is returned with what it fed: what follows a value lives with its widget.
+            (tip, path, root)
         };
-        let (tip, path) = path_tip(80.0);
+        let (tip, path, _alive) = path_tip(80.0);
         let tip = tip.expect("cut, the path offers itself whole");
         assert_eq!(tip.get_untracked(), "~/projects/a/long/folder");
         path.set("~/projects/another/folder".into());
@@ -284,7 +278,10 @@ mod tests {
             let mut theme = heca_grid_ui::Theme::default();
             theme.colors.foreground = foreground;
             let mut scene = heca_grid_ui::Scene::new();
-            heca_grid_ui::paint_child(&widget, &mut PaintCx::new(&mut scene, &theme));
+            heca_grid_ui::paint_widget(
+                &widget,
+                &mut heca_grid_ui::PaintCx::new(&mut scene, &theme),
+            );
             scene.iter().find_map(|c| match c {
                 heca_grid_ui::DrawCommand::Text(t) if t.text.contains("heca") => Some(t.color),
                 _ => None,

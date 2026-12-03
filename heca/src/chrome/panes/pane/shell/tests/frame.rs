@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::chrome::panes::terminal::content::{HEADER_AREA, compose, give_facts};
-use heca_grid_ui::reactive::SignalUpdate as _;
+use heca_reactive::SignalUpdate as _;
 
 #[test]
 fn the_frame_accepts_ordinary_multiple_children_without_header_roles() {
@@ -266,7 +266,7 @@ fn the_shell_never_exceeds_the_box_it_is_given() {
 #[test]
 fn a_focused_pane_still_glows() {
     use heca_grid_ui::Component;
-    use heca_grid_ui::reactive::{SignalGet as _, SignalUpdate as _};
+    use heca_reactive::{SignalGet as _, SignalUpdate as _};
 
     let (cb, _) = crate::chrome::panes::pane::testing::recording_callbacks();
     let m = model(3);
@@ -442,16 +442,15 @@ fn what_a_pane_holds_is_drawn_under_the_panes_round_corners() {
     );
 }
 
-/// **The frame is as thick as `[appearance.pane] border_width` says, and the active pane as
-/// thick as `active_border_width` says.** The shell used to hand the width to `.border(color,
-/// width)`, whose width a pane does not use, so the setting did nothing.
+/// **The frame is as thick as `[appearance.pane] border_width` says, active or not** — the active
+/// pane is told apart by colour and glow, never by width. The shell used to hand the width to
+/// `.border(color, width)`, whose width a pane does not use, so the setting did nothing.
 #[test]
-fn the_frame_draws_the_configured_widths() {
-    use heca_grid_ui::reactive::SignalUpdate as _;
+fn the_frame_draws_the_configured_width_active_or_not() {
+    use heca_reactive::SignalUpdate as _;
     let (cb, _) = recording_callbacks();
     let mut m = model(4);
     m.border_width = 3.0;
-    m.active_border_width = 5.0;
     let mut root = heca_grid_ui::widgets::Flex::row().child({
         let mut tree = PaneShell {
             model: &m,
@@ -474,5 +473,5 @@ fn the_frame_draws_the_configured_widths() {
     };
     assert_eq!(widths(&mut root), vec![3.0], "at rest");
     cb.active_pane.set(Some(m.pane_id));
-    assert_eq!(widths(&mut root), vec![5.0], "active");
+    assert_eq!(widths(&mut root), vec![3.0], "active: the same width");
 }

@@ -3,43 +3,34 @@ use super::*;
 pub(super) fn build(cx: &DemoCx<'_>) -> Pane {
     let theme = cx.theme;
 
+    // The clicked row is current (accent bar), the rest are not: each row follows `selected`.
     let selected = signal(0usize);
-    let states: Rc<RefCell<Vec<Signal<bool>>>> = Rc::new(RefCell::new(Vec::new()));
-    let select = move |i: usize, item: Item| -> Item {
-        states.borrow_mut().push(item.state());
-        let states = states.clone();
-        item.on_click(move |_| {
-            selected.set(i);
-            for (j, s) in states.borrow().iter().enumerate() {
-                s.set(j == i);
-            }
-        })
+    let row = move |i: usize, name: &str| {
+        Row::new()
+            .variant(RowVariant::List)
+            .marker(ActiveMarker::Bar)
+            .current(move || selected.get() == i)
+            .on_click(move |_| selected.set(i))
+            .child(Label::new(name).grow(1.0))
     };
     Pane::new()
         .gap(Spacing::Px)
         .background(theme.colors.surface)
-        .child(select(
-            0,
-            Item::new("DASHBOARD")
-                .leading(StatusDot::online())
-                .current(true)
-                .marker(ActiveMarker::Bar),
-        ))
-        .child(select(
-            1,
-            Item::new("VIEW PROFILE")
-                .marker(ActiveMarker::Bar)
-                .trailing(Tag::new("CMD P")),
-        ))
-        .child(select(
-            2,
-            Item::new("SETTINGS")
-                .marker(ActiveMarker::Bar)
-                .trailing(Tag::new("CMD ,")),
-        ))
         .child(
-            Item::new("SYSTEM")
-                .muted(true)
-                .trailing(Label::new(">").color(theme.colors.muted)),
+            Row::new()
+                .variant(RowVariant::List)
+                .marker(ActiveMarker::Bar)
+                .current(move || selected.get() == 0)
+                .on_click(move |_| selected.set(0))
+                .child(StatusDot::online())
+                .child(Label::new("DASHBOARD").grow(1.0)),
+        )
+        .child(row(1, "VIEW PROFILE").child(Tag::new("CMD P")))
+        .child(row(2, "SETTINGS").child(Tag::new("CMD ,")))
+        .child(
+            Row::new()
+                .variant(RowVariant::List)
+                .child(Label::new("SYSTEM").muted(true).grow(1.0))
+                .child(Label::new(">").color(theme.colors.muted)),
         )
 }

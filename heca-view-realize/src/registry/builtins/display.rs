@@ -172,31 +172,6 @@ pub(super) fn avatar(
     )))
 }
 
-pub(super) fn tile(
-    node: &ViewNode,
-    cx: &mut RealizeCx<'_>,
-) -> Result<heca_grid_ui::WidgetModel, RealizeError> {
-    let theme = cx.theme;
-    Ok({
-        let mut tile = with_props(heca_grid_ui::widgets::Tile::new(), node, theme);
-        for (index, child) in node.children.iter().enumerate() {
-            let realized = cx.child(node, index)?;
-            tile = match slot_of(child) {
-                Some("status") => tile.status(realized),
-                Some("icon") => tile.icon(realized),
-                Some("title") => tile.title(realized),
-                Some("suffix") => tile.suffix(realized),
-                None => tile.line(realized),
-                other => {
-                    warn_unknown_slot(node, child, other, &["status", "icon", "title", "suffix"]);
-                    tile.line(realized)
-                }
-            };
-        }
-        heca_grid_ui::WidgetModel::new(tile)
-    })
-}
-
 pub(super) fn nf_glyph(node: &ViewNode) -> Result<NfGlyph, RealizeError> {
     node.props
         .get("glyph")
@@ -263,20 +238,13 @@ pub(super) fn image(
 }
 
 /// The described scrollbar's values, by the native builders' names (DOM `scrollHeight`,
-/// `clientHeight`, `scrollTop`). The older names are still accepted until they are removed with the
-/// other old names; when a description gives both, the new name wins.
+/// `clientHeight`, `scrollTop`).
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub(super) struct ScrollBarState {
     scroll_height: Option<f32>,
     client_height: Option<f32>,
     scroll_top: Option<f32>,
-    /// Deprecated: `scroll_height`.
-    content_extent: Option<f32>,
-    /// Deprecated: `client_height`.
-    viewport_extent: Option<f32>,
-    /// Deprecated: `scroll_top`.
-    offset: Option<f32>,
 }
 
 pub(super) fn scroll_bar(
@@ -288,10 +256,9 @@ pub(super) fn scroll_bar(
     let viewport = bar.viewport_extent_signal();
     let offset = bar.offset_signal();
     bar = bar.on_props(move |state: &ScrollBarState, _base| {
-        let given = |new: Option<f32>, old: Option<f32>| new.or(old).unwrap_or_default();
-        content.set(given(state.scroll_height, state.content_extent));
-        viewport.set(given(state.client_height, state.viewport_extent));
-        offset.set(given(state.scroll_top, state.offset));
+        content.set(state.scroll_height.unwrap_or_default());
+        viewport.set(state.client_height.unwrap_or_default());
+        offset.set(state.scroll_top.unwrap_or_default());
     });
     if let Some(name) = name_prop(node) {
         cx.forms.bind(

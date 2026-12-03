@@ -15,11 +15,13 @@ mod styles;
 mod terminal;
 #[cfg(test)]
 mod tests;
+mod workspace;
 
 pub use pane::{PaneAppearance, default_pane_title_actions, default_pane_title_segments};
 pub use sidebar::{AgentSessionLine, PaneView, SidebarAppearance, default_view_lines};
 pub use styles::{BorderStyle, HyperlinkStyle, ScrollbarVisibility, Vibrancy};
-pub use terminal::{TerminalAppearance, TerminalPadding};
+pub use terminal::TerminalAppearance;
+pub use workspace::WorkspaceAppearance;
 
 use crate::color::Color;
 use crate::theme::{FrameStyle, GlowLevel, Intensity, Theme};
@@ -33,8 +35,8 @@ fn default_blur() -> u8 {
     0
 }
 
-fn default_tooltip_delay_ms() -> u32 {
-    500
+fn default_tooltip_delay() -> heca_theme::Motion {
+    heca_theme::Motion::Time(std::time::Duration::from_millis(500))
 }
 
 fn default_vibrancy() -> Vibrancy {
@@ -75,12 +77,6 @@ const DEFAULT_DRAG_LABEL_SIZE_FACTOR: f32 = 0.25;
 const DEFAULT_DRAG_LABEL_MIN_SIZE: f32 = 24.0;
 const DEFAULT_DRAG_LABEL_MAX_SIZE: f32 = 72.0;
 
-/// Default width of affordance outlines (focus ring + selection) when
-/// `focus_border_width` is unset — kept visible regardless of the global border.
-#[deprecated(
-    note = "the default is the theme's `focus_border_width` step: `effective_focus_border_width`"
-)]
-pub const DEFAULT_FOCUS_BORDER_WIDTH: f32 = 1.5;
 const MIN_HINT_FONT_SIZE: f32 = 6.0;
 const MAX_HINT_FONT_SIZE: f32 = 48.0;
 /// The widest any border may be set, in logical px — panes, sidebars and the focus outline alike.
@@ -88,7 +84,6 @@ const MAX_BORDER_WIDTH: f32 = 10.0;
 /// The roundest a pane's corners may be, in logical px.
 const MAX_PANE_RADIUS: f32 = 20.0;
 /// The most padding a pane may keep inside its border, in logical px.
-const MAX_PANE_PADDING: f32 = 20.0;
 /// The roundest the sidebar's corners may be, in logical px.
 const MAX_SIDEBAR_RADIUS: f32 = 40.0;
 /// The space between panes when `[appearance.pane] gap` is unset, in logical px.
@@ -136,11 +131,12 @@ pub struct AppearanceConfig {
     #[serde(default = "default_vibrancy")]
     pub vibrancy: Vibrancy,
 
-    /// How long the pointer must rest on a widget before its tooltip appears, in milliseconds.
-    /// One value for every tooltip; a "quick" tooltip (a label showing its whole cut text) waits
-    /// half of it, and a tooltip that sets its own delay in code keeps it.
-    #[serde(default = "default_tooltip_delay_ms")]
-    pub tooltip_delay_ms: u32,
+    /// How long the pointer must rest on a widget before its tooltip appears: a motion step
+    /// (`"fast"`) or a time with its unit (`"500ms"`). One value for every tooltip; a "quick"
+    /// tooltip (a label showing its whole cut text) waits half of it, and a tooltip that sets its
+    /// own delay in code keeps it.
+    #[serde(default = "default_tooltip_delay")]
+    pub tooltip_delay: heca_theme::Motion,
 
     /// **The `prefix+/` picker's letter size, in logical px — an override.** One size for every letter in the app.
     ///
@@ -248,6 +244,9 @@ pub struct AppearanceConfig {
     /// Pane frame + info-bar appearance (`[appearance.pane]`).
     #[serde(default)]
     pub pane: PaneAppearance,
+    /// The scrolling area holding the columns (`[appearance.workspace]`): its gap and padding.
+    #[serde(default)]
+    pub workspace: WorkspaceAppearance,
     /// Sidebar shell appearance (`[appearance.sidebar]`).
     #[serde(default)]
     pub sidebar: SidebarAppearance,
@@ -272,7 +271,7 @@ impl Default for AppearanceConfig {
             transparency: default_transparency(),
             blur: default_blur(),
             vibrancy: default_vibrancy(),
-            tooltip_delay_ms: default_tooltip_delay_ms(),
+            tooltip_delay: default_tooltip_delay(),
             hint_font_size: None,
             background_gradient_top: None,
             background_gradient_bottom: None,
@@ -290,6 +289,7 @@ impl Default for AppearanceConfig {
             bottom_bar_height: None,
             terminal: TerminalAppearance::default(),
             pane: PaneAppearance::default(),
+            workspace: WorkspaceAppearance::default(),
             sidebar: SidebarAppearance::default(),
             expose: ExposeAppearance::default(),
         }

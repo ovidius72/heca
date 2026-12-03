@@ -141,6 +141,7 @@ impl UiImages {
                 fill: [0.0; 4],
                 border: [0.0; 4],
                 border_width: 0.0,
+                border_inside: false,
                 radius: rounded.radius,
                 glow: [0.0; 4],
                 glow_radius: 0.0,

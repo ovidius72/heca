@@ -1,6 +1,7 @@
 //! Registered containers factories.
 
 use super::*;
+use heca_grid_ui::builders::Parent as _;
 
 pub(super) fn v_stack(
     node: &ViewNode,
@@ -150,10 +151,14 @@ pub(super) fn item_group(
     Ok({
         // `expanded` arrives through the surface; the widget already defaults to expanded.
         let mut group = with_props(ItemGroup::new(text_of(node)), node, theme);
-        if let Some(on_toggle) = toggle_change(node, emit) {
-            group = group.on_toggle(on_toggle);
+        // A fold sends the bound action with the new state; it is delivered through the
+        // surface's emitter like every other action the surface sends.
+        if let Some(intent) = toggle_intent(node) {
+            let emit = emit.clone();
+            group = group
+                .on_toggle(intent)
+                .on_dispatch(move |intent| emit(intent));
         }
-        // The group's own header is `children[0]`; the realized rows follow it.
         attach_children(heca_grid_ui::WidgetModel::new(group), node, cx)?
     })
 }
@@ -194,22 +199,26 @@ pub(super) fn dock_frame(
         // Everything DockFrame exposes arrives through the surface, at the widget's own
         // defaults when unset.
         let mut dock = with_props(DockFrame::new(text_of(node)), node, theme);
-        if let Some(on_toggle) = toggle_change(node, emit) {
-            dock = dock.on_toggle(on_toggle);
+        // A fold sends the bound action with the new state; it is delivered through the
+        // surface's emitter like every other action the surface sends.
+        if let Some(intent) = toggle_intent(node) {
+            let emit = emit.clone();
+            dock = dock
+                .on_toggle(intent)
+                .on_dispatch(move |intent| emit(intent));
         }
         // Slots, named as the native builders: `header` is a title row of the plugin's own
         // (the frame still folds), `header_actions` the slot at its right (a search field, a count),
-        // `leading` the part before the title; everything else is body content — the body is
-        // the **default slot**, so an unslotted child lands there.
+        // everything else is body content — the body is the **default slot**, so an unslotted
+        // child lands there.
         for (index, child) in node.children.iter().enumerate() {
             let realized = cx.child(node, index)?;
             match slot_of(child) {
                 Some("header") => dock = dock.header(realized),
                 Some("header_actions") => dock = dock.header_actions(realized),
-                Some("leading") => dock = dock.leading(realized),
                 None => dock = dock.child(realized),
                 other => {
-                    warn_unknown_slot(node, child, other, &["header", "header_actions", "leading"]);
+                    warn_unknown_slot(node, child, other, &["header", "header_actions"]);
                     dock = dock.child(realized);
                 }
             }
@@ -228,8 +237,8 @@ pub(super) fn list(
     node: &ViewNode,
     cx: &mut RealizeCx<'_>,
 ) -> Result<heca_grid_ui::WidgetModel, RealizeError> {
-    use heca_grid_ui::reactive::{SignalGet, SignalUpdate, create_effect, signal};
     use heca_grid_ui::widgets::List;
+    use heca_reactive::{SignalGet, SignalUpdate, create_effect, signal};
 
     let items: Vec<ViewNode> = node.children.clone();
     let positions = signal((0..items.len()).collect::<Vec<usize>>());

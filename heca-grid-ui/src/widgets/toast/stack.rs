@@ -4,7 +4,7 @@
 //! **Presentation only**, like every grid-ui widget: it does *not* own the
 //! notification queue, lifetimes, auto-dismiss timers, or dedup — that business
 //! logic is the **host application's** job. The host owns a
-//! [`Signal<Vec<ToastSpec>>`](crate::reactive::Signal) (its render list); the
+//! [`Signal<Vec<ToastSpec>>`](heca_reactive::Signal) (its render list); the
 //! stack reflects it, **reconciling its cards by id** (so each keeps its hover,
 //! flash and focus state and is never rebuilt), and reports interactions back via
 //! [`on_dismiss(id)`](ToastStack::on_dismiss) / [`on_action(id)`](ToastStack::on_action).
@@ -33,13 +33,14 @@
 //! move, because a card occludes the points it covers — and passes everything else through
 //! (`Handled::No`), so cards block only the strip of UI they actually cover.
 
+use crate::builders::IntoChildren as _;
 use crate::builders::{EventExt, LayoutExt, Parent, PlaceExt};
 use crate::component::{Base, Component, Event, Handled};
-use crate::reactive::{Signal, SignalGet, SignalUpdate};
 use crate::style::SpaceExt as _;
 use crate::style::{Align, Justify, Length};
 use crate::widgets::{Button, Toast, ToastPosition, ToastSpec};
 use heca_core::layout::{Point, Rectangle, Size};
+use heca_reactive::{Signal, SignalGet, SignalUpdate};
 use std::rc::Rc;
 
 /// One card's bookkeeping — its identity, and whether it is on its way out.
@@ -120,15 +121,15 @@ impl ToastStack {
             base,
             items,
             position: ToastPosition::default(),
-            gap: crate::style::Space::theme("widgets.toast.default_gap"),
-            margin: crate::style::Space::theme("widgets.toast.default_margin"),
+            gap: crate::style::Space::theme(crate::measure!(widgets.toast.default_gap)),
+            margin: crate::style::Space::theme(crate::measure!(widgets.toast.default_margin)),
             on_dismiss: None,
             on_action: None,
             hovered: None,
             max_lines: None,
             room: None,
             slots: Vec::new(),
-            showing: crate::reactive::signal(false),
+            showing: heca_reactive::signal(false),
         }
     }
 
@@ -253,7 +254,7 @@ impl ToastStack {
             // The panel is named by the layer, so the column it holds carries the stack's own name.
             .panel(crate::widgets::Flex::column().child(column.area(Self::CARDS)))
             .area(LAYER_AREA);
-        self.base.children.push(crate::WidgetModel::new(layer));
+        crate::WidgetModel::new(layer).attach(&mut self.base);
     }
 
     /// The name the column of cards carries — what finds it inside a tree.

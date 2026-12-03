@@ -19,7 +19,10 @@ fn ids(host: &ChromeHost, r: RegionId) -> Vec<String> {
 
 /// Apply the queue, against a store of its own — what startup does with the app's.
 fn mount(host: &mut ChromeHost) {
-    let store = crate::chrome::SharedChromeState::new(300.0, 300.0);
+    let store = crate::chrome::SharedChromeState::new(
+        heca_grid_ui::Length::Px(300.0),
+        heca_grid_ui::Length::Px(300.0),
+    );
     host.mount_pending(&ChromeCtx::new(&store), &[]);
 }
 
@@ -139,7 +142,10 @@ fn a_change_made_while_the_app_runs_is_applied() {
     mount(&mut host);
 
     regions("sidebar.left").append(ws("late"));
-    let store = crate::chrome::SharedChromeState::new(300.0, 300.0);
+    let store = crate::chrome::SharedChromeState::new(
+        heca_grid_ui::Length::Px(300.0),
+        heca_grid_ui::Length::Px(300.0),
+    );
     assert!(
         host.apply_pending(&ChromeCtx::new(&store)),
         "something was applied"
@@ -215,7 +221,10 @@ fn a_placed_dock_is_started_and_hears_events_while_it_is_seated() {
     });
     regions("sidebar.left").remove("removed");
 
-    let store = crate::chrome::SharedChromeState::new(300.0, 300.0);
+    let store = crate::chrome::SharedChromeState::new(
+        heca_grid_ui::Length::Px(300.0),
+        heca_grid_ui::Length::Px(300.0),
+    );
     host.mount_pending(&ChromeCtx::new(&store), &[]);
     store.events().emit(ChromeEvent::ContainerPlacementChanged {
         container_id: "kept".to_string(),
@@ -246,7 +255,10 @@ fn entries(docks: &[(&str, &str)]) -> Vec<heca_config::docks::DockEntry> {
 
 /// Apply the queue with `[[docks]]`, as startup does with the user's config.
 fn mount_with(host: &mut ChromeHost, docks: &[(&str, &str)]) {
-    let store = crate::chrome::SharedChromeState::new(300.0, 300.0);
+    let store = crate::chrome::SharedChromeState::new(
+        heca_grid_ui::Length::Px(300.0),
+        heca_grid_ui::Length::Px(300.0),
+    );
     host.mount_pending(&ChromeCtx::new(&store), &entries(docks));
 }
 
@@ -288,7 +300,10 @@ fn an_unknown_region_in_the_config_keeps_the_codes_region() {
 
 /// Reload with new `[[docks]]`, as `prefix+Shift+r` does.
 fn reload_with(host: &mut ChromeHost, docks: &[(&str, &str)]) {
-    let store = crate::chrome::SharedChromeState::new(300.0, 300.0);
+    let store = crate::chrome::SharedChromeState::new(
+        heca_grid_ui::Length::Px(300.0),
+        heca_grid_ui::Length::Px(300.0),
+    );
     host.reload_docks(&ChromeCtx::new(&store), &entries(docks));
 }
 
@@ -302,7 +317,10 @@ fn remove_finds_a_dock_by_id_wherever_it_is() {
     assert_eq!(ids(&host, RegionId::RightSidebar), ["rooms"]);
 
     regions("sidebar.left").remove("rooms");
-    let store = crate::chrome::SharedChromeState::new(300.0, 300.0);
+    let store = crate::chrome::SharedChromeState::new(
+        heca_grid_ui::Length::Px(300.0),
+        heca_grid_ui::Length::Px(300.0),
+    );
     host.apply_pending(&ChromeCtx::new(&store));
     assert!(ids(&host, RegionId::RightSidebar).is_empty());
     assert_eq!(host.placement("rooms"), None);
@@ -393,7 +411,10 @@ fn shown_order(host: &ChromeHost, r: RegionId) -> Vec<String> {
 fn the_config_order_puts_a_dock_first() {
     let mut host = fresh();
     regions("sidebar.left").append([ws("x"), ws("y")]);
-    let store = crate::chrome::SharedChromeState::new(300.0, 300.0);
+    let store = crate::chrome::SharedChromeState::new(
+        heca_grid_ui::Length::Px(300.0),
+        heca_grid_ui::Length::Px(300.0),
+    );
     let docks = vec![heca_config::docks::DockEntry {
         name: "workspaces".into(),
         id: Some("y".into()),
@@ -414,7 +435,10 @@ fn the_config_order_puts_a_dock_first() {
 fn an_entry_for_the_kind_places_every_dock_of_it_and_an_id_wins() {
     let mut host = fresh();
     regions("sidebar.left").append([ws("a"), ws("b")]);
-    let store = crate::chrome::SharedChromeState::new(300.0, 300.0);
+    let store = crate::chrome::SharedChromeState::new(
+        heca_grid_ui::Length::Px(300.0),
+        heca_grid_ui::Length::Px(300.0),
+    );
     let docks = vec![
         heca_config::docks::DockEntry {
             name: "workspaces".into(),
@@ -442,7 +466,10 @@ fn an_entry_for_the_kind_places_every_dock_of_it_and_an_id_wins() {
 fn a_dock_entry_naming_a_bar_leaves_the_dock_where_its_program_put_it() {
     let mut host = fresh();
     regions("sidebar.left").append([ws("a")]);
-    let store = crate::chrome::SharedChromeState::new(300.0, 300.0);
+    let store = crate::chrome::SharedChromeState::new(
+        heca_grid_ui::Length::Px(300.0),
+        heca_grid_ui::Length::Px(300.0),
+    );
     let docks = vec![heca_config::docks::DockEntry {
         name: "workspaces".into(),
         id: Some("a".into()),
@@ -460,7 +487,10 @@ fn a_dock_entry_naming_a_bar_leaves_the_dock_where_its_program_put_it() {
 fn an_entry_for_a_kind_that_cannot_make_another_does_nothing() {
     let mut host = fresh();
     regions("sidebar.left").append(ws("workspaces"));
-    let store = crate::chrome::SharedChromeState::new(300.0, 300.0);
+    let store = crate::chrome::SharedChromeState::new(
+        heca_grid_ui::Length::Px(300.0),
+        heca_grid_ui::Length::Px(300.0),
+    );
     let docks = vec![heca_config::docks::DockEntry {
         name: "notes".into(),
         id: Some("notes.2".into()),
@@ -494,7 +524,10 @@ fn entry(
 fn the_config_adds_a_second_dock_of_a_kind_and_a_reload_takes_it_out_and_back() {
     let mut host = fresh();
     regions("sidebar.left").append(|| ws("workspaces"));
-    let store = crate::chrome::SharedChromeState::new(300.0, 300.0);
+    let store = crate::chrome::SharedChromeState::new(
+        heca_grid_ui::Length::Px(300.0),
+        heca_grid_ui::Length::Px(300.0),
+    );
     let two = vec![
         entry("workspaces", "sidebar.left", Some(0), None),
         entry("workspaces.2", "sidebar.left", Some(1), Some(2.0)),
@@ -531,7 +564,10 @@ fn the_config_adds_a_second_dock_of_a_kind_and_a_reload_takes_it_out_and_back() 
 fn a_reload_that_changes_flex_resizes_the_dock() {
     let mut host = fresh();
     regions("sidebar.left").append([ws("a"), ws("b")]);
-    let store = crate::chrome::SharedChromeState::new(300.0, 300.0);
+    let store = crate::chrome::SharedChromeState::new(
+        heca_grid_ui::Length::Px(300.0),
+        heca_grid_ui::Length::Px(300.0),
+    );
     host.mount_pending(&ChromeCtx::new(&store), &[]);
     host.reload_docks(
         &ChromeCtx::new(&store),

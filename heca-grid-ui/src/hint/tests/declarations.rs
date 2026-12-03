@@ -1,10 +1,10 @@
 use crate::builders::{EventExt as _, HintExt as _};
 use crate::component::Component;
 use crate::hint::*;
-use crate::reactive::SignalUpdate;
 use crate::widgets::{Flex, KeyHint, Surface};
 use heca_core::layout::Rectangle;
 use heca_core::layout::{Point, Size};
+use heca_reactive::SignalUpdate;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -35,7 +35,7 @@ fn hint_at(
 #[test]
 fn a_declaration_outranks_mere_actionability_when_offering_by_key() {
     use crate::builders::{EventExt, HintExt, IdentityExt};
-    use crate::reactive::SignalGet;
+    use heca_reactive::SignalGet;
 
     let inner = Surface::new().key("pane:7").on_click(|_| {});
     let wrapper = KeyHint::new(inner).on_hint(|| {});
@@ -67,7 +67,7 @@ fn a_declaration_outranks_mere_actionability_when_offering_by_key() {
 #[test]
 fn a_declaration_inside_the_named_node_still_wins() {
     use crate::builders::{HintExt, IdentityExt};
-    use crate::reactive::SignalGet;
+    use heca_reactive::SignalGet;
 
     let declaring = KeyHint::new(Surface::new()).on_hint(|| {});
     let mut named = Flex::column().key("workspaces");
@@ -105,7 +105,7 @@ fn a_declaration_inside_the_named_node_still_wins() {
 #[test]
 fn a_letter_never_crosses_into_something_that_names_itself() {
     use crate::builders::{EventExt, HintExt, IdentityExt};
-    use crate::reactive::SignalGet;
+    use heca_reactive::SignalGet;
 
     // A workspace that names itself, declares its pick on the wrapper AROUND it, and holds a
     // pane row that names itself and declares its own pick.
@@ -204,7 +204,7 @@ fn a_real_container_keeps_its_letter_however_many_children_it_holds() {
 #[test]
 fn a_scoped_target_is_still_reachable_when_it_is_named() {
     use crate::builders::{EventExt, HintExt, IdentityExt};
-    use crate::reactive::SignalGet;
+    use heca_reactive::SignalGet;
 
     let dock = Surface::new()
         .key("workspaces")
@@ -262,7 +262,7 @@ fn a_transparent_wrapper_does_not_spend_a_letter_of_its_own() {
 #[test]
 fn a_nested_identity_still_gets_the_letter_that_is_its_own() {
     use crate::builders::{EventExt, HintExt, IdentityExt};
-    use crate::reactive::SignalGet;
+    use heca_reactive::SignalGet;
 
     let row = KeyHint::new(Surface::new().key("pane:7").on_click(|_| {})).on_hint(|| {});
     let mut workspace = Flex::column().key("ws:1");

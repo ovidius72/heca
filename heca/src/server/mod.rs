@@ -173,7 +173,7 @@ impl ServerState {
         let changes = match handlers::handler_for(action.kind()) {
             Some(handler) => handler(&mut cx, action),
             None => {
-                debug_assert!(false, "{action:?} is not a server action");
+                heca_grid_ui::defect(format_args!("{action:?} is not a server action"));
                 Vec::new()
             }
         };

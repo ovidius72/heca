@@ -1,9 +1,9 @@
 use super::*;
 use crate::builders::{IdentityExt, Parent};
 use crate::layout::LayoutEngine;
-use crate::reactive::{Signal, SignalGet};
 use crate::widgets::{Flex, Label};
 use heca_core::layout::Size;
+use heca_reactive::{Signal, SignalGet};
 
 /// Content the way a caller builds it: a strip holding a label addressed by its `key`.
 fn content() -> (crate::WidgetModel, Signal<String>) {

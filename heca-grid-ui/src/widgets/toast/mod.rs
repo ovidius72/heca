@@ -36,16 +36,18 @@ pub use spec::{ToastAction, ToastSpec};
 pub use stack::ToastStack;
 
 use crate::animation::Animation;
+use crate::builders::ToneExt as _;
 use crate::builders::{EventExt, LayoutExt, Parent, PlaceExt};
 use crate::component::{Base, Component, PaintCx};
-use crate::effects::Flash;
+use crate::component::{Edge, Outline};
 use crate::layout::metrics;
-use crate::reactive::{Signal, SignalGet, SignalUpdate, signal};
 use crate::scene::TextAlign;
 use crate::style::SpaceExt as _;
 use crate::style::{Align, Direction, Length, Space, Spacing, WidgetSize};
+use crate::theme::FrameStyle;
 use crate::widgets::{Flex, Glyph, Icon, IconButton, Label};
 use heca_core::layout::{Point, Rectangle, Size};
+use heca_reactive::{Signal, SignalGet, SignalUpdate, signal};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -56,14 +58,6 @@ use std::time::Duration;
 const ICON_AREA: &str = "icon";
 const COLUMN_AREA: &str = "column";
 const DISMISS_AREA: &str = "dismiss";
-/// **An unfilled slot is removed from layout, not merely empty.** A zero-sized placeholder still
-/// costs the row's gap, which is how a card with no leading icon started its text a gap further in
-/// than a card with one. `hidden` is the engine's `display: none`.
-fn empty_slot(area: &str) -> crate::WidgetModel {
-    let mut slot = Flex::empty();
-    slot.base_mut().set_hidden(true);
-    crate::WidgetModel::new(slot.area(area))
-}
 
 /// Put `part` in the slot named `area` of `base`, keeping the name.
 fn set_part(base: &mut Base, area: &str, part: crate::WidgetModel) {
@@ -95,9 +89,6 @@ pub struct Toast {
     /// Whether the × dismiss affordance is shown (default `true`).
     dismissible: bool,
     on_dismiss: Option<Rc<dyn Fn()>>,
-    /// The whole-card press flash. The actions and the × are real controls that flash themselves,
-    /// so this is only ever the card's own press.
-    flash: Flash,
     /// **Show a countdown bar that depletes over the toast's lifetime** (default off). Opt-in, per
     /// [`progress`](Toast::progress): the card draws a hairline that empties as the timer runs down,
     /// so a timed toast shows how long it has left. A sticky toast sets no `countdown` and shows
@@ -122,8 +113,16 @@ impl Toast {
     /// A new info toast showing `title`. Add body text with [`body`](Toast::body),
     /// an action with [`action`](Toast::action), severity via the convenience
     /// constructors, and wire dismissal with [`on_dismiss`](Toast::on_dismiss).
-    pub fn new(title: impl Into<String>) -> Self {
-        let mut base = Base::new();
+    /// The text is fixed or one that changes — the values [`Label::new`](crate::widgets::Label::new) takes.
+    pub fn new(title: impl crate::builders::IntoLive<String>) -> Self {
+        let mut base = Base::new()
+            .outline(Outline::of(Edge::Theme).style(FrameStyle::Bracketed))
+            // A card: the surfaces' corner, not a control's.
+            .radius(heca_theme::RadiusToken::theme(crate::measure!(
+                border_radius
+            )))
+            // Its press — a click on the card, or the keyboard's — flashes at its own strength.
+            .press_strength(Some(|theme| theme.colors.widgets.toast.flash));
         base.style.layout.direction = Direction::Row;
         // Centre the row's items vertically: the leading icon, the text column and the × line up on
         // their shared middle, so a one-line card reads centred instead of pinned to the top when
@@ -149,13 +148,15 @@ impl Toast {
             .grow(1.0)
             .gap(Spacing::S2)
             .child(title.area(TITLE_AREA))
-            .child(empty_slot(BODY_AREA))
-            .child(empty_slot(ACTION_AREA))
+            .child(Flex::empty().area(BODY_AREA))
+            .child(Flex::empty().area(ACTION_AREA))
             .area(COLUMN_AREA);
 
-        base.children.push(empty_slot(ICON_AREA));
-        base.children.push(crate::WidgetModel::new(column));
-        base.children.push(empty_slot(DISMISS_AREA));
+        let base = base.child([
+            crate::WidgetModel::new(Flex::empty().area(ICON_AREA)),
+            crate::WidgetModel::new(column),
+            crate::WidgetModel::new(Flex::empty().area(DISMISS_AREA)),
+        ]);
 
         let mut toast = Self {
             base,
@@ -168,7 +169,6 @@ impl Toast {
             has_actions: false,
             dismissible: true,
             on_dismiss: None,
-            flash: Flash::new(),
             progress: false,
             countdown_secs: None,
             countdown_elapsed: 0.0,
@@ -184,25 +184,26 @@ impl Toast {
         // it lives now rather than in a field of this widget's own.
         toast.base.presence.set_animation(Animation::Slide.build());
         toast.base.presence.assume_open(true);
-        crate::reactive::SignalUpdate::set(&toast.base.open, true);
+        heca_reactive::SignalUpdate::set(&toast.base.open, true);
         toast.sync_icon();
+        let mut toast = toast.declare_severity();
         toast.sync_dismiss();
         toast.remeasure();
         // Read from the theme at every layout, so a reloaded theme re-measures it.
-        toast.width(Length::theme("widgets.toast.default_width"))
+        toast.width(Length::theme(crate::measure!(widgets.toast.default_width)))
     }
 
     /// Convenience constructors, one per severity.
-    pub fn info(title: impl Into<String>) -> Self {
+    pub fn info(title: impl crate::builders::IntoLive<String>) -> Self {
         Self::new(title)
     }
-    pub fn success(title: impl Into<String>) -> Self {
+    pub fn success(title: impl crate::builders::IntoLive<String>) -> Self {
         Self::new(title).severity(ToastSeverity::Success)
     }
-    pub fn warning(title: impl Into<String>) -> Self {
+    pub fn warning(title: impl crate::builders::IntoLive<String>) -> Self {
         Self::new(title).severity(ToastSeverity::Warning)
     }
-    pub fn danger(title: impl Into<String>) -> Self {
+    pub fn danger(title: impl crate::builders::IntoLive<String>) -> Self {
         Self::new(title).severity(ToastSeverity::Danger)
     }
 
@@ -211,7 +212,7 @@ impl Toast {
     pub fn severity(mut self, severity: ToastSeverity) -> Self {
         self.severity = severity;
         self.sync_icon();
-        self
+        self.declare_severity()
     }
 
     /// Override the leading glyph (default: the severity glyph).
@@ -241,10 +242,14 @@ impl Toast {
     /// the same way a `.badge-danger` stays red inside a coloured parent.
     #[heca_grid_ui_macros::host_only("composed content — a description uses `children`")]
     pub fn body(mut self, body: impl crate::builders::IntoComponent) -> Self {
-        let body = body.into_component();
+        // The slot reads as secondary (CSS `color` on the slot): unstyled text inside inherits the
+        // muted token, and a body that says its own colour keeps it.
+        let body = Flex::column()
+            .content_tone(crate::Tone::Muted)
+            .child(body.into_component());
         self.has_body = true;
         if let Some(column) = self.column_mut() {
-            set_part(column, BODY_AREA, body);
+            set_part(column, BODY_AREA, crate::WidgetModel::new(body));
         }
         self
     }
@@ -252,8 +257,9 @@ impl Toast {
     /// Sugar for the common body: small text that wraps onto as many lines as it needs, up to the
     /// card's [`max_lines`](Toast::max_lines). It builds the `Label` the caller would have built,
     /// so there is one code path and not two.
+    /// The text is fixed or one that changes — the values [`Label::new`](crate::widgets::Label::new) takes.
     #[heca_grid_ui_macros::prop]
-    pub fn body_text(self, body: impl Into<String>) -> Self {
+    pub fn body_text(self, body: impl crate::builders::IntoLive<String>) -> Self {
         let label = Label::new(body)
             .align(TextAlign::Start)
             .wrap(true)
@@ -440,12 +446,11 @@ impl Toast {
         self
     }
 
-    /// **Put it on screen.** With an animation declared it plays; already up, or still on its way
-    /// out, and nothing happens.
+    /// **Put it on screen.** With an animation declared it plays; already up, nothing happens; on
+    /// its way out, it turns back from where it is.
     pub fn show(&mut self) {
-        if self.base.presence.enter() {
-            self.base.open.set(true);
-        }
+        self.base.presence.enter();
+        self.base.open.set(true);
     }
 
     /// **Dismiss it.** With an animation the card stays laid out, inert, until the gesture has
@@ -469,38 +474,9 @@ impl Toast {
         self.base.presence.is_open() || self.base.presence.is_leaving()
     }
 
-    /// Paint the text column one slot at a time, each under the colour that slot means: the title
-    /// carries the severity, the body is secondary text, the actions are controls that tone
-    /// themselves from what the card published. The card built both levels, so it addresses them
-    /// the way `Item` addresses its slots.
-    fn paint_column(
-        &self,
-        cx: &mut PaintCx,
-        tone: crate::color::Color,
-        muted: crate::color::Color,
-    ) {
-        let Some(column) = self.column() else {
-            return;
-        };
-        let paint = |cx: &mut PaintCx, area: &str, colour: crate::color::Color| {
-            if let Some(child) = column.child_area(area) {
-                cx.with_content_color(colour, |cx| {
-                    crate::component::paint_child(child.as_ref(), cx);
-                });
-            }
-        };
-        paint(cx, TITLE_AREA, tone);
-        paint(cx, BODY_AREA, muted);
-        paint(cx, ACTION_AREA, tone);
-    }
-
     /// The text column, by name.
     fn column_mut(&mut self) -> Option<&mut Base> {
         self.base.child_in_area(COLUMN_AREA).map(|c| c.base_mut())
-    }
-
-    fn column(&self) -> Option<&Base> {
-        self.base.child_area(COLUMN_AREA).map(|c| c.base())
     }
 
     /// Rebuild the leading icon slot. The glyph is the card's own or the severity's; hiding it
@@ -508,11 +484,11 @@ impl Toast {
     fn sync_icon(&mut self) {
         let glyph = self.icon.unwrap_or_else(|| self.severity.default_glyph());
         let icon = if self.show_icon {
-            crate::WidgetModel::new(
-                Icon::new(glyph).size(crate::style::SizeToken::theme("widgets.toast.icon_size")),
-            )
+            crate::WidgetModel::new(Icon::new(glyph).size(crate::style::SizeToken::theme(
+                crate::measure!(widgets.toast.icon_size),
+            )))
         } else {
-            empty_slot(ICON_AREA)
+            crate::WidgetModel::new(Flex::empty())
         };
         set_part(&mut self.base, ICON_AREA, icon);
     }
@@ -523,13 +499,18 @@ impl Toast {
     fn sync_dismiss(&mut self) {
         let dismiss_part = if self.dismissible {
             let dismiss = self.on_dismiss.clone();
-            crate::WidgetModel::new(IconButton::new(Icon::new(Glyph::Close)).on_click(move |_| {
-                if let Some(f) = &dismiss {
-                    f();
-                }
-            }))
+            // The × rests quiet in the muted token and lights up on its own.
+            crate::WidgetModel::new(
+                IconButton::new(Icon::new(Glyph::Close))
+                    .content_tone(crate::Tone::Muted)
+                    .on_click(move |_| {
+                        if let Some(f) = &dismiss {
+                            f();
+                        }
+                    }),
+            )
         } else {
-            empty_slot(DISMISS_AREA)
+            crate::WidgetModel::new(Flex::empty())
         };
         set_part(&mut self.base, DISMISS_AREA, dismiss_part);
     }
@@ -564,22 +545,21 @@ impl Component for Toast {
         Toast::close(self);
     }
 
-    fn paint(&self, cx: &mut PaintCx) {
-        if !self.base.visible.get_untracked() {
-            return;
-        }
+    /// **The card and what it holds, through the arrival/exit frame together** — so a fade or a
+    /// zoom takes the whole card, chrome and content, rather than half of it.
+    fn around_children(&self, cx: &mut PaintCx, children: &mut dyn FnMut(&mut PaintCx)) {
         let (surface, muted, card_radius, toast_tint) = {
             let t = cx.theme();
             (
                 t.colors.surface,
                 t.colors.muted,
-                t.border_radius(),
+                self.base.corner(t),
                 t.colors.interaction.toast_tint,
             )
         };
         // The severity says which token; the token is read from the theme in front of us, so a
         // reload re-tones a card that is already on screen.
-        let tone = self.severity.tone(cx.theme());
+        let tone = self.severity.as_tone().resolve(cx.theme());
         let b = self.base.bounds;
 
         // Surface: severity-tinted fill + the shared Pane/DockFrame corner-bracket
@@ -590,8 +570,6 @@ impl Component for Toast {
         // to a muddy purple fringe (user-reported).
         let glow = cx
             .rest_glow(metrics().toast.glow_radius.resolve(self.base.font) * metrics().toast.glow);
-        // Everything the card draws goes through the arrival/exit frame, so a fade or a zoom takes
-        // the whole card — chrome and content — rather than half of it.
         let frame = self.base.presence.frame();
         frame.apply(cx, b.loc, |cx| {
             cx.rect(
@@ -601,26 +579,14 @@ impl Component for Toast {
                 card_radius,
                 glow,
             );
-            cx.bracket_frame(b);
+            cx.bracket_frame(&self.base, b);
 
             // **Everything else is published, not painted.** The severity reaches the content as an
             // inherited colour and the controls as an inherited tone, so the icon, the title, the
             // actions and the × all take the card's hue without the card drawing any of them — and a
-            // control's hover, press and focus ring are its own, which is what they are for.
-            cx.with_accent(tone, |cx| {
-                cx.with_content_color(tone, |cx| {
-                    if let Some(icon) = self.base.child_area(ICON_AREA) {
-                        crate::component::paint_child(icon.as_ref(), cx);
-                    }
-                });
-                self.paint_column(cx, tone, muted);
-                // The × rests quiet in the muted token and lights up on its own.
-                cx.with_content_color(muted, |cx| {
-                    if let Some(dismiss) = self.base.child_area(DISMISS_AREA) {
-                        crate::component::paint_child(dismiss.as_ref(), cx);
-                    }
-                });
-            });
+            // control's hover, press and focus ring are its own, which is what they are for. The
+            // body's slot and the × say they are secondary themselves.
+            cx.with_accent(tone, |cx| cx.with_content_color(tone, children));
 
             // Countdown bar: a thin capsule **inside** the card, near the bottom, that empties as
             // the timer runs down. It floats within the card's padding — inset from the rounded
@@ -648,21 +614,6 @@ impl Component for Toast {
                     bar(cx, full * frac as f64, tone);
                 }
             }
-
-            // The card's own press — `on_click` or the keyboard. The actions and the × flash
-            // themselves, so this is never their press.
-            let amount = self.flash.amount();
-            if amount > 0.0 {
-                cx.flash(b, amount * metrics().toast.flash, card_radius);
-            }
-            // Focus ring when clickable + focused (theme-aware shift of the toast tone).
-            if self.focusable()
-                && self.base.shows_focus_ring()
-                && cx.theme().colors.show_focus_border
-            {
-                let ring = cx.theme().colors.focus_ring_tone(tone);
-                cx.focus_ring(b, ring, card_radius);
-            }
         });
     }
 
@@ -676,11 +627,6 @@ impl Component for Toast {
     /// press.
     fn takes_whole_press(&self) -> bool {
         false
-    }
-
-    /// Used: the press flash, shown only when this control is the one that used the event.
-    fn show_press(&mut self) {
-        self.flash.trigger();
     }
 
     /// The bar's next step, as a timed wake, beside what the card's own feedback and children ask.
@@ -697,11 +643,6 @@ impl Component for Toast {
 
     // syntax-ok: kept until this widget follows its values through the library
     fn advance(&mut self, dt: f32) -> bool {
-        // A bound signal is as good as a call: one flip of it is an arrival or a dismissal, and
-        // neither may be the only way the animation starts.
-        self.base.presence.follow(self.base.open.get_untracked());
-        let mut animating = false;
-        animating |= self.flash.tick(dt);
         // Drain the countdown bar, unless it is held still under the pointer. **It does not keep
         // the frame loop going**: the bar moves in `widgets.toast.countdown_steps` steps, each on a timed wake
         // (`next_redraw`) — a few frames a second instead of every frame. Fifty toasts used to
@@ -711,13 +652,16 @@ impl Component for Toast {
             self.countdown_elapsed = (self.countdown_elapsed + dt).min(total);
             self.base.mark_needs_paint();
         }
-        // When used inline (in-tree), damage just our own rect on a press flash. In a
-        // `ToastStack` the toast paints on the overlay layer and the stack owns the
-        // damage region, so this mark is simply unobserved there.
-        if animating {
-            self.base.mark_needs_paint();
-        }
-        animating
+        false
+    }
+}
+
+impl Toast {
+    /// **What its severity declares on its base**: the tone of its focus ring, so the ring is the
+    /// card's hue shifted for contrast, as its frame and content are.
+    fn declare_severity(mut self) -> Self {
+        self.base = self.base.focus_ring_tone(Some(self.severity.as_tone()));
+        self
     }
 }
 
@@ -727,7 +671,7 @@ impl LayoutExt for Toast {}
 mod countdown_tests {
     use super::*;
     use crate::component::FrameWalk as _;
-    use crate::reactive::signal;
+    use heca_reactive::signal;
 
     #[test]
     fn a_timed_toast_depletes_its_bar_and_a_sticky_one_shows_none() {
@@ -794,6 +738,36 @@ mod countdown_tests {
         assert!(
             t.countdown_fraction().unwrap() < before,
             "resumes draining after release"
+        );
+    }
+}
+
+#[cfg(test)]
+mod open_signal_tests {
+    use super::*;
+    use crate::component::FrameWalk as _;
+
+    /// **A host flipping the open signal dismisses and brings back the card**, as `close` and
+    /// `show` do — in the frame after the flip, with no step reading the signal in between.
+    #[test]
+    fn the_open_signal_is_as_good_as_a_call() {
+        let mut toast = Toast::info("saved").animation(crate::animation::Animation::None);
+        let open = toast.open_signal();
+        // Nothing follows its flag before it is laid out: a card on screen has been.
+        crate::layout::LayoutEngine::new()
+            .compute(&mut toast, heca_core::layout::Size::new(400.0, 200.0));
+        toast.tick(0.0);
+        open.set(false);
+        toast.tick(0.0);
+        assert!(
+            !toast.base().presence.is_open(),
+            "a host's false dismisses it"
+        );
+        open.set(true);
+        toast.tick(0.0);
+        assert!(
+            toast.base().presence.is_open(),
+            "and its true brings it back"
         );
     }
 }

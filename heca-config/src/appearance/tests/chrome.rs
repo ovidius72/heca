@@ -14,7 +14,10 @@ fn floating_terminal_knobs_are_independent_of_tiled() {
     };
     assert!((cfg.terminal_opacity() - 0.05).abs() < 1e-6);
     assert!((cfg.terminal_floating_opacity() - 1.0).abs() < f32::EPSILON);
-    assert!((cfg.terminal_floating_blur_radius()).abs() < f32::EPSILON);
+    assert_eq!(
+        cfg.terminal_floating_blur_radius(),
+        heca_theme::theme::Space::Px(0.0)
+    );
 
     // Floating knobs can be set independently of the tiled ones.
     let cfg = AppearanceConfig {
@@ -26,7 +29,11 @@ fn floating_terminal_knobs_are_independent_of_tiled() {
         ..Default::default()
     };
     assert!((cfg.terminal_floating_opacity() - 0.5).abs() < 1e-6);
-    assert!((cfg.terminal_floating_blur_radius() - 12.0).abs() < 1e-6); // 25% of 48px
+    // 25% of 48px.
+    assert_eq!(
+        cfg.terminal_floating_blur_radius(),
+        heca_theme::theme::Space::Px(12.0)
+    );
 }
 
 /// The overlay-panel frame is a config/theme decision, never hardcoded: an
@@ -91,8 +98,8 @@ fn sidebar_border_width_resolves_config_then_global_then_theme() {
     // Unset → falls back to the global border_width (here the theme value).
     let dflt = AppearanceConfig::default();
     assert_eq!(
-        dflt.effective_sidebar_border_width(&mocha, FONT),
-        dflt.effective_border_width(&mocha, FONT)
+        dflt.effective_sidebar_border_width(&mocha),
+        dflt.effective_border_width(&mocha)
     );
 
     // Global border_width set, sidebar unset → sidebar inherits the global.
@@ -100,7 +107,7 @@ fn sidebar_border_width_resolves_config_then_global_then_theme() {
         border_width: Some(4.0),
         ..Default::default()
     };
-    assert_eq!(cfg.effective_sidebar_border_width(&mocha, FONT), 4.0);
+    assert_eq!(cfg.effective_sidebar_border_width(&mocha), 4.0);
 
     // Sidebar-specific override wins over the global, and is clamped to [0, 10].
     let cfg = AppearanceConfig {
@@ -111,7 +118,7 @@ fn sidebar_border_width_resolves_config_then_global_then_theme() {
         },
         ..Default::default()
     };
-    assert_eq!(cfg.effective_sidebar_border_width(&mocha, FONT), 10.0);
+    assert_eq!(cfg.effective_sidebar_border_width(&mocha), 10.0);
 }
 
 #[test]
@@ -126,7 +133,7 @@ fn sidebar_background_and_radius_resolve_config_then_fallback() {
         theme_surface
     );
     assert_eq!(
-        dflt.effective_sidebar_border_radius(&mocha, FONT),
+        dflt.effective_sidebar_border_radius(&mocha),
         mocha.border_radius.resolve_in(FONT, &mocha)
     );
 
@@ -143,7 +150,7 @@ fn sidebar_background_and_radius_resolve_config_then_fallback() {
         cfg.effective_sidebar_background_color(theme_surface),
         Color::new(1, 2, 3, 255)
     );
-    assert_eq!(cfg.effective_sidebar_border_radius(&mocha, FONT), 40.0);
+    assert_eq!(cfg.effective_sidebar_border_radius(&mocha), 40.0);
 }
 
 #[test]
@@ -152,11 +159,11 @@ fn global_border_width_drives_chrome_and_pane_fallback() {
     // Unset: global + pane both fall back to the theme width.
     let dflt = AppearanceConfig::default();
     assert_eq!(
-        dflt.effective_border_width(&theme, FONT),
+        dflt.effective_border_width(&theme),
         theme.border_width.resolve_in(FONT, &theme)
     );
     assert_eq!(
-        dflt.effective_pane_border_width(&theme, FONT),
+        dflt.effective_pane_border_width(&theme),
         theme.border_width.resolve_in(FONT, &theme)
     );
 
@@ -165,8 +172,8 @@ fn global_border_width_drives_chrome_and_pane_fallback() {
         border_width: Some(3.0),
         ..Default::default()
     };
-    assert_eq!(g.effective_border_width(&theme, FONT), 3.0);
-    assert_eq!(g.effective_pane_border_width(&theme, FONT), 3.0);
+    assert_eq!(g.effective_border_width(&theme), 3.0);
+    assert_eq!(g.effective_pane_border_width(&theme), 3.0);
 
     // pane.border_width overrides the global for panes only.
     let p = AppearanceConfig {
@@ -177,8 +184,8 @@ fn global_border_width_drives_chrome_and_pane_fallback() {
         },
         ..Default::default()
     };
-    assert_eq!(p.effective_border_width(&theme, FONT), 3.0);
-    assert_eq!(p.effective_pane_border_width(&theme, FONT), 1.0);
+    assert_eq!(p.effective_border_width(&theme), 3.0);
+    assert_eq!(p.effective_pane_border_width(&theme), 1.0);
 }
 
 #[test]
@@ -187,7 +194,7 @@ fn focus_border_width_resolves_and_clamps() {
     // Unset: the theme's step (visible regardless of the decorative border).
     let dflt = AppearanceConfig::default();
     assert_eq!(
-        dflt.effective_focus_border_width(&theme, FONT),
+        dflt.effective_focus_border_width(&theme),
         1.5,
         "today's ring: thin × its share"
     );
@@ -197,7 +204,7 @@ fn focus_border_width_resolves_and_clamps() {
         focus_border_width: Some(99.0),
         ..Default::default()
     };
-    assert_eq!(cfg.effective_focus_border_width(&theme, FONT), 10.0);
+    assert_eq!(cfg.effective_focus_border_width(&theme), 10.0);
 }
 
 /// **Each level beats the next**: the config's value, else the theme's step at the font — and a
@@ -207,12 +214,12 @@ fn the_hint_size_is_the_configs_then_the_themes_step() {
     let mut theme = crate::theme::Theme::default();
     let dflt = AppearanceConfig::default();
     assert_eq!(
-        dflt.effective_hint_font_size(&theme, FONT),
+        dflt.effective_hint_font_size(&theme),
         theme.hint_font_size.resolve_in(FONT, &theme)
     );
     theme.hint_font_size = heca_theme::TextToken::Step(heca_theme::TextSize::Xl);
     assert_eq!(
-        dflt.effective_hint_font_size(&theme, FONT),
+        dflt.effective_hint_font_size(&theme),
         (FONT * theme.text.xl).clamp(6.0, 48.0),
         "a reloaded theme's step"
     );
@@ -221,7 +228,7 @@ fn the_hint_size_is_the_configs_then_the_themes_step() {
         ..Default::default()
     };
     assert_eq!(
-        set.effective_hint_font_size(&theme, FONT),
+        set.effective_hint_font_size(&theme),
         20.0,
         "the config wins"
     );
@@ -234,17 +241,18 @@ fn radius_edge_and_focus_stay_while_text_grows_with_the_font() {
     let theme = crate::theme::Theme::default();
     let dflt = AppearanceConfig::default();
     let fixed = |font| {
+        let theme = theme.clone().with_root_font(font);
         (
-            dflt.effective_border_radius(&theme, font),
-            dflt.effective_border_width(&theme, font),
-            dflt.effective_focus_border_width(&theme, font),
+            dflt.effective_border_radius(&theme),
+            dflt.effective_border_width(&theme),
+            dflt.effective_focus_border_width(&theme),
         )
     };
     assert_eq!(fixed(FONT), fixed(2.0 * FONT), "fixed pixels");
     assert!(
-        dflt.effective_hint_font_size(&theme, 2.0 * FONT)
-            > dflt.effective_hint_font_size(&theme, FONT),
-        "text grows"
+        dflt.effective_hint_font_size(&theme.clone().with_root_font(2.0 * FONT))
+            > dflt.effective_hint_font_size(&theme),
+        "text grows with the theme's UI font"
     );
 }
 
@@ -254,10 +262,10 @@ fn radius_edge_and_focus_stay_while_text_grows_with_the_font() {
 fn the_default_config_is_todays() {
     let theme = crate::theme::Theme::default();
     let dflt = AppearanceConfig::default();
-    assert_eq!(dflt.effective_border_radius(&theme, FONT), 4.0);
-    assert_eq!(dflt.effective_border_width(&theme, FONT), 2.0);
-    assert_eq!(dflt.effective_focus_border_width(&theme, FONT), 1.5);
-    assert!((dflt.effective_hint_font_size(&theme, FONT) - 12.0).abs() < 1e-4);
+    assert_eq!(dflt.effective_border_radius(&theme), 4.0);
+    assert_eq!(dflt.effective_border_width(&theme), 2.0);
+    assert_eq!(dflt.effective_focus_border_width(&theme), 1.5);
+    assert!((dflt.effective_hint_font_size(&theme) - 12.0).abs() < 1e-4);
 }
 
 /// **Every fixed step is the user's**: a theme's `[radius]` and `[border_widths]` steps and its
@@ -267,26 +275,22 @@ fn radius_border_and_focus_are_set_by_theme_and_config() {
     let dflt = AppearanceConfig::default();
     let mut theme = crate::theme::Theme::default();
     theme.radius.sm = 9.0;
-    assert_eq!(
-        dflt.effective_border_radius(&theme, FONT),
-        9.0,
-        "[radius] sm"
-    );
+    assert_eq!(dflt.effective_border_radius(&theme), 9.0, "[radius] sm");
     theme.border_width = heca_theme::BorderToken::Step(heca_theme::BorderWidth::Thin);
     theme.border_widths.thin = 2.0;
     assert_eq!(
-        dflt.effective_border_width(&theme, FONT),
+        dflt.effective_border_width(&theme),
         2.0,
         "[border_widths] thin"
     );
     assert_eq!(
-        dflt.effective_focus_border_width(&theme, FONT),
+        dflt.effective_focus_border_width(&theme),
         3.0,
         "the ring follows thin"
     );
     theme.focus_border_share = 1.0;
     assert_eq!(
-        dflt.effective_focus_border_width(&theme, FONT),
+        dflt.effective_focus_border_width(&theme),
         2.0,
         "the ring's share"
     );
@@ -296,9 +300,9 @@ fn radius_border_and_focus_are_set_by_theme_and_config() {
         focus_border_width: Some(5.0),
         ..Default::default()
     };
-    assert_eq!(set.effective_border_radius(&theme, FONT), 3.0);
-    assert_eq!(set.effective_border_width(&theme, FONT), 4.0);
-    assert_eq!(set.effective_focus_border_width(&theme, FONT), 5.0);
+    assert_eq!(set.effective_border_radius(&theme), 3.0);
+    assert_eq!(set.effective_border_width(&theme), 4.0);
+    assert_eq!(set.effective_focus_border_width(&theme), 5.0);
 }
 
 #[test]
@@ -310,42 +314,34 @@ fn pane_chrome_values_are_clamped_to_safe_ranges() {
         pane: PaneAppearance {
             border_width: Some(999.0),
             border_radius: Some(88.0),
-            padding: Some(999.0),
             ..Default::default()
         },
         ..Default::default()
     };
-    assert_eq!(over.effective_pane_border_width(&theme, FONT), 10.0);
-    assert_eq!(over.effective_pane_border_radius(&theme, FONT), 20.0);
-    assert_eq!(over.effective_pane_padding(&theme, FONT), 20.0);
+    assert_eq!(over.effective_pane_border_width(&theme), 10.0);
+    assert_eq!(over.effective_pane_border_radius(&theme), 20.0);
 
     // Negative values clamp to the lower bound (0).
     let under = AppearanceConfig {
         pane: PaneAppearance {
             border_width: Some(-5.0),
             border_radius: Some(-2.0),
-            padding: Some(-1.0),
             ..Default::default()
         },
         ..Default::default()
     };
-    assert_eq!(under.effective_pane_border_width(&theme, FONT), 0.0);
-    assert_eq!(under.effective_pane_border_radius(&theme, FONT), 0.0);
-    assert_eq!(under.effective_pane_padding(&theme, FONT), 0.0);
+    assert_eq!(under.effective_pane_border_width(&theme), 0.0);
+    assert_eq!(under.effective_pane_border_radius(&theme), 0.0);
 
     // Defaults (None) fall back to the theme's steps then clamp — already in range.
     let dflt = AppearanceConfig::default();
     assert_eq!(
-        dflt.effective_pane_border_width(&theme, FONT),
+        dflt.effective_pane_border_width(&theme),
         theme.border_width.resolve_in(FONT, &theme)
     );
     assert_eq!(
-        dflt.effective_pane_border_radius(&theme, FONT),
+        dflt.effective_pane_border_radius(&theme),
         theme.border_radius.resolve_in(FONT, &theme)
-    );
-    assert_eq!(
-        dflt.effective_pane_padding(&theme, FONT),
-        theme.pane_padding.resolve_in(FONT, &theme)
     );
 
     // In-range values pass through unchanged.
@@ -353,52 +349,57 @@ fn pane_chrome_values_are_clamped_to_safe_ranges() {
         pane: PaneAppearance {
             border_width: Some(4.0),
             border_radius: Some(15.0),
-            padding: Some(8.0),
             ..Default::default()
         },
         ..Default::default()
     };
-    assert_eq!(mid.effective_pane_border_width(&theme, FONT), 4.0);
-    assert_eq!(mid.effective_pane_border_radius(&theme, FONT), 15.0);
-    assert_eq!(mid.effective_pane_padding(&theme, FONT), 8.0);
+    assert_eq!(mid.effective_pane_border_width(&theme), 4.0);
+    assert_eq!(mid.effective_pane_border_radius(&theme), 15.0);
 }
 
+/// **The gap is the one written** — keeping two framed panes one frame apart is the pane layout's
+/// rule (it is given the frame's reach), so the setting is never widened here.
 #[test]
-fn pane_gap_floored_at_border_width_only_when_borders_visible() {
-    let theme = crate::theme::Theme::default();
-
-    // Borders ON (default style "bordered"): gap 0 floors up to the border
-    // width so the two adjacent pane borders don't overlap on the shared edge.
-    let zero = AppearanceConfig {
-        pane: PaneAppearance {
-            gap: Some(0.0),
-            border_width: Some(3.0),
+fn the_workspace_gap_is_the_one_written() {
+    for gap in [0.0, 2.0, 12.0] {
+        let config = AppearanceConfig {
+            workspace: WorkspaceAppearance {
+                gap: Some(gap),
+                ..Default::default()
+            },
+            pane: PaneAppearance {
+                border_width: Some(3.0),
+                ..Default::default()
+            },
             ..Default::default()
-        },
-        ..Default::default()
-    };
-    assert_eq!(zero.effective_pane_gap(&theme, FONT), 3.0);
+        };
+        assert_eq!(config.effective_workspace_gap(), gap);
+    }
+}
 
-    // A gap wider than the border is left untouched.
-    let wide = AppearanceConfig {
-        pane: PaneAppearance {
-            gap: Some(12.0),
-            border_width: Some(3.0),
-            ..Default::default()
-        },
-        ..Default::default()
+/// **`[appearance.workspace] padding` follows CSS** — the shorthand for every side, a longhand
+/// winning for its own side, a longhand alone leaving the others at none; unset is none.
+#[test]
+fn workspace_padding_is_a_css_shorthand_with_longhands() {
+    let sides = |file: &str| {
+        let cfg: AppearanceConfig = toml::from_str(file).expect("workspace toml");
+        let s = cfg.workspace.effective_padding();
+        [s.left, s.right, s.top, s.bottom]
     };
-    assert_eq!(wide.effective_pane_gap(&theme, FONT), 12.0);
-
-    // border_style = "none": no border is drawn, so gap 0 stays truly flush.
-    let flush = AppearanceConfig {
-        pane: PaneAppearance {
-            gap: Some(0.0),
-            border_style: Some(BorderStyle::None),
-            border_width: Some(3.0),
-            ..Default::default()
-        },
-        ..Default::default()
-    };
-    assert_eq!(flush.effective_pane_gap(&theme, FONT), 0.0);
+    assert_eq!(sides(""), [0.0; 4], "unset: none");
+    assert_eq!(
+        sides("[workspace]\npadding = 6\n"),
+        [6.0; 4],
+        "shorthand only"
+    );
+    assert_eq!(
+        sides("[workspace]\npadding = 6\npadding_left = 16\n"),
+        [16.0, 6.0, 6.0, 6.0],
+        "shorthand plus one longhand"
+    );
+    assert_eq!(
+        sides("[workspace]\npadding_right = 9\n"),
+        [0.0, 9.0, 0.0, 0.0],
+        "longhand only"
+    );
 }

@@ -7,7 +7,7 @@ use heca_config::appearance::BorderStyle;
 fn shell_look(border_style: BorderStyle, border_width: f32, background: Color) -> SidebarLook {
     SidebarLook {
         background,
-        gap: 8.0,
+        gap: heca_grid_ui::style::Space::Px(8.0),
         border_style,
         border_width,
         border_radius: 12.0,
@@ -21,7 +21,10 @@ fn sidebar_shell_hosts_the_provider_mounted_container() {
 
     let tree = one_pane_tree(1);
     let theme = GuiTheme::default();
-    let chrome = SharedChromeState::new(280.0, 260.0);
+    let chrome = SharedChromeState::new(
+        heca_grid_ui::Length::Px(280.0),
+        heca_grid_ui::Length::Px(260.0),
+    );
     chrome
         .workspaces
         .set_active_pane(Some(heca_core::layout::PaneId(1)));
@@ -41,8 +44,8 @@ fn sidebar_shell_hosts_the_provider_mounted_container() {
     );
     let shell = super::build_sidebar_shell(
         crate::chrome::RegionId::LeftSidebar,
-        280.0,
-        600.0,
+        heca_grid_ui::Length::Px(280.0),
+        false,
         &shell_look(BorderStyle::Bracketed, 1.0, theme.colors.background),
         content,
     );
@@ -86,7 +89,10 @@ fn bordered_sidebar_paints_border_color_at_configured_width() {
     theme.colors.border = Color::new(0x40, 0xe0, 0xff, 0xff);
     let border_w = 4.0_f32;
 
-    let chrome = SharedChromeState::new(280.0, 260.0);
+    let chrome = SharedChromeState::new(
+        heca_grid_ui::Length::Px(280.0),
+        heca_grid_ui::Length::Px(260.0),
+    );
     let content = region_body(
         &tree,
         &theme,
@@ -96,8 +102,8 @@ fn bordered_sidebar_paints_border_color_at_configured_width() {
     );
     let mut shell = super::build_sidebar_shell(
         crate::chrome::RegionId::LeftSidebar,
-        280.0,
-        600.0,
+        heca_grid_ui::Length::Px(280.0),
+        false,
         &shell_look(BorderStyle::Bordered, border_w, theme.colors.background),
         content,
     );
@@ -129,7 +135,10 @@ fn the_focused_dock_is_outlined_and_follows_the_store() {
 
     let tree = one_pane_tree(1);
     let theme = GuiTheme::default();
-    let chrome = SharedChromeState::new(280.0, 260.0);
+    let chrome = SharedChromeState::new(
+        heca_grid_ui::Length::Px(280.0),
+        heca_grid_ui::Length::Px(260.0),
+    );
     let content = region_body(
         &tree,
         &theme,
@@ -139,8 +148,8 @@ fn the_focused_dock_is_outlined_and_follows_the_store() {
     );
     let mut shell = super::build_sidebar_shell(
         crate::chrome::RegionId::LeftSidebar,
-        280.0,
-        600.0,
+        heca_grid_ui::Length::Px(280.0),
+        false,
         &shell_look(BorderStyle::Bracketed, 1.0, theme.colors.background),
         content,
     );
@@ -184,7 +193,10 @@ fn the_focused_dock_is_outlined_and_follows_the_store() {
 fn a_mounted_dock_is_not_a_target_of_the_ordinary_picker() {
     let tree = one_pane_tree(1);
     let theme = GuiTheme::default();
-    let chrome = SharedChromeState::new(280.0, 260.0);
+    let chrome = SharedChromeState::new(
+        heca_grid_ui::Length::Px(280.0),
+        heca_grid_ui::Length::Px(260.0),
+    );
     let mut signals = super::ChromeSignals::default();
     let content = region_body(
         &tree,
@@ -195,8 +207,8 @@ fn a_mounted_dock_is_not_a_target_of_the_ordinary_picker() {
     );
     let shell = super::build_sidebar_shell(
         crate::chrome::RegionId::LeftSidebar,
-        280.0,
-        600.0,
+        heca_grid_ui::Length::Px(280.0),
+        false,
         &shell_look(BorderStyle::Bracketed, 1.0, theme.colors.background),
         content,
     );
@@ -224,7 +236,10 @@ fn a_docks_pick_letter_is_stamped_over_it() {
 
     let tree = one_pane_tree(1);
     let theme = GuiTheme::default();
-    let chrome = SharedChromeState::new(280.0, 260.0);
+    let chrome = SharedChromeState::new(
+        heca_grid_ui::Length::Px(280.0),
+        heca_grid_ui::Length::Px(260.0),
+    );
     let mut signals = super::ChromeSignals::default();
     let content = region_body(
         &tree,
@@ -235,8 +250,8 @@ fn a_docks_pick_letter_is_stamped_over_it() {
     );
     let mut shell = super::build_sidebar_shell(
         crate::chrome::RegionId::LeftSidebar,
-        280.0,
-        600.0,
+        heca_grid_ui::Length::Px(280.0),
+        false,
         &shell_look(BorderStyle::Bracketed, 1.0, theme.colors.background),
         content,
     );
@@ -269,7 +284,10 @@ fn a_docks_pick_letter_is_stamped_over_it() {
 fn drag_registry_captures_pane_column_and_workspace() {
     let tree = one_pane_tree(7);
     let theme = GuiTheme::default();
-    let chrome = SharedChromeState::new(280.0, 260.0);
+    let chrome = SharedChromeState::new(
+        heca_grid_ui::Length::Px(280.0),
+        heca_grid_ui::Length::Px(260.0),
+    );
     let mut drag = super::DragItemRegistry::default();
     // Drag items are registered while the region's mounted container builds its body,
     // so go through the host path and inspect what landed in the registry.
@@ -305,12 +323,11 @@ fn the_sidebar_border_colour_from_config_reaches_the_frame() {
             &appearance,
             &heca_config::theme::Theme::default(),
             theme.colors.background,
-            theme.font_size,
         );
         let mut shell = super::build_sidebar_shell(
             crate::chrome::RegionId::LeftSidebar,
-            280.0,
-            600.0,
+            heca_grid_ui::Length::Px(280.0),
+            false,
             &look,
             None,
         );

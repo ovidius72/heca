@@ -6,7 +6,6 @@
 
 use super::surfaces::{HintSurface, HintTarget, hint_surface_root};
 use super::visibility::{HintLayer, resolve_hint_layers};
-use crate::chrome::ChromeConfig;
 use heca_core::layout::{Point, Rectangle, Size};
 use heca_grid_ui::Component;
 
@@ -234,10 +233,9 @@ fn visible_hint_targets(
     state: &crate::app_state::AppState,
     scope: Option<&str>,
 ) -> Vec<(HintTarget, Rectangle)> {
-    let chrome = ChromeConfig::of(state);
-    let (vw, vh) = (chrome.window().w, chrome.window().h);
-    let viewport = Rectangle::new(Point::new(0.0, 0.0), Size::new(vw, vh));
-    let content = chrome.content_rect();
+    let viewport = Rectangle::new(Point::new(0.0, 0.0), state.window_size());
+    let (vw, vh) = (viewport.size.w, viewport.size.h);
+    let content = state.pane_area();
 
     let mut layers: Vec<HintLayer> = Vec::new();
 
@@ -275,7 +273,7 @@ fn visible_hint_targets(
 
         // **The page is not a surface, and says so structurally** — an empty path, never a matched
         // name. What the page hides is the chrome frame AROUND the content: the bars and the
-        // sidebars, taken from `content_rect` and never from constants.
+        // sidebars, taken from the panes cell and never from constants.
         let (occluders, modal) = if group.path.is_empty() {
             let (cl, ct) = (content.loc.x, content.loc.y);
             let (cr, cb) = (

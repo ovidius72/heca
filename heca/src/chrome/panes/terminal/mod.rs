@@ -64,7 +64,7 @@ use crate::app_state::AppState;
 pub(crate) fn view_of(state: &mut AppState, pane_id: PaneId) -> TerminalRef {
     let id = state.client.backends.id_for(pane_id);
     let proxy = state.event_proxy.clone();
-    let p = state.appearance.terminal.effective_terminal_padding();
+    let p = configured_padding(state);
     kept(
         &mut state.terminals,
         id,
@@ -120,7 +120,7 @@ pub(crate) fn start_declared(state: &mut AppState) {
         }
         terminal.attach(id);
         terminal.bind(seams(state.event_proxy.clone(), None, id));
-        let p = state.appearance.terminal.effective_terminal_padding();
+        let p = configured_padding(state);
         terminal.set_content_padding(p.top, p.bottom, p.left, p.right);
         state.terminals.insert(id, terminal);
     }
@@ -250,11 +250,20 @@ pub(crate) fn full_box_of(
     state.terminals.get(&id)?.full_box()
 }
 
+/// **The terminal's padding as configured** — `[appearance.terminal] padding*`, or the theme's
+/// `widgets.terminal.padding` where it says nothing.
+fn configured_padding(state: &AppState) -> heca_config::theme::Padding {
+    state
+        .appearance
+        .terminal
+        .effective_terminal_padding(&state.theme, state.app_ui_font_size())
+}
+
 /// **Say the configured terminal padding to every terminal** — each new one (a pane's, a dock's, an
 /// extension's) and, on `prefix+Shift+r`, every running one, so a reload looks the same as a
 /// restart. Reads `[appearance.terminal] padding*` once; the components apply it at layout.
 pub(crate) fn apply_configured_padding(state: &mut AppState) {
-    let p = state.appearance.terminal.effective_terminal_padding();
+    let p = configured_padding(state);
     for terminal in state.terminals.values() {
         terminal.set_content_padding(p.top, p.bottom, p.left, p.right);
     }

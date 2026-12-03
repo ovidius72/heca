@@ -1,10 +1,14 @@
 //! **The hue a widget reads in**, for itself and what it holds.
 
+use super::layout::LayoutTarget;
 use crate::color::Color;
 use crate::component::Component;
 
 /// **The hue a widget reads in** — its accent, and the colour of the text inside it.
-pub trait ToneExt: Component + Sized {
+///
+/// A child handed over as a [`WidgetModel`](crate::WidgetModel) takes them too:
+/// `body.content_tone(Tone::Muted)`.
+pub trait ToneExt: LayoutTarget + Sized {
     /// **Override the accent — for this widget and everything inside it.**
     ///
     /// ```ignore
@@ -45,7 +49,7 @@ pub trait ToneExt: Component + Sized {
     /// Read back with [`PaintCx::accent`](crate::component::PaintCx::accent), which applies the
     /// whole order above. Applied to the subtree by `paint_child`, so nothing opts in.
     fn accent(mut self, c: Color) -> Self {
-        self.base_mut().style.visual.accent = Some(c);
+        self.layout_target().base_mut().style.visual.accent = Some(c);
         self
     }
 
@@ -56,7 +60,7 @@ pub trait ToneExt: Component + Sized {
     /// ```
     ///
     /// Every text or glyph inside without a colour of its own follows it; a control that colours
-    /// its own content keeps it. See [`Visual::content_tone`](crate::style::Visual::content_tone).
+    /// its own content keeps it. See [`Base`](crate::Base)'s `content_tone`.
     ///
     /// Takes a tone or an `Option` of one: `None` keeps the surrounding content colour, so a part
     /// whose tone may be missing (a status with none configured) is written in one line. **The tone
@@ -66,25 +70,48 @@ pub trait ToneExt: Component + Sized {
     /// ```ignore
     /// Flex::row().content_tone(move || status.get().tone)
     /// ```
-    fn content_tone(mut self, tone: impl super::IntoToneValue) -> Self {
-        let tone = tone.into_tone_value();
-        if tone.changes() {
-            let followed = crate::reactive::signal(tone.now_untracked());
-            tone.show_in(followed);
-            self.base_mut().style.visual.content_tone = None;
-            self.base_mut().content_tone = Some(followed);
-        } else {
-            self.base_mut().content_tone = None;
-            self.base_mut().style.visual.content_tone = tone.now_untracked();
-        }
+    fn content_tone(mut self, tone: impl super::IntoLive<Option<crate::Tone>>) -> Self {
+        let base = self.layout_target().base_mut();
+        // Set again, the last value wins: `show_in` replaces what it followed there.
+        let held = base.content_tone_target();
+        tone.into_live().show_in(held, base);
         self
-    }
-
-    /// Follow a live semantic tone without rebuilding the widget or its children.
-    #[deprecated(note = "`content_tone` takes a value that changes: `.content_tone(signal)`")]
-    fn content_tone_signal(self, tone: crate::reactive::Signal<Option<crate::Tone>>) -> Self {
-        self.content_tone(tone)
     }
 }
 
 impl<T: Component + Sized> ToneExt for T {}
+
+impl ToneExt for crate::WidgetModel {}
+
+#[cfg(test)]
+mod tests {
+    use super::ToneExt as _;
+    use crate::component::{Component, FrameWalk};
+    use crate::widgets::Flex;
+    use heca_reactive::{SignalUpdate, signal};
+
+    /// **A tone that changes draws the widget again the moment it changes** — no frame step is
+    /// needed to notice it — and at rest a step reads nothing and redraws nothing.
+    #[test]
+    fn a_changing_tone_repaints_without_a_step() {
+        let frames = crate::testing::Frames::count();
+        let tone = signal(None);
+        let mut row = Flex::row().content_tone(tone);
+        crate::layout::LayoutEngine::new()
+            .compute(&mut row, heca_core::layout::Size::new(100.0, 20.0));
+        row.tick(0.0);
+        row.base().clear_needs_paint();
+        frames.served();
+
+        tone.set(Some(crate::Tone::Danger));
+        assert!(
+            row.base().needs_paint(),
+            "the change itself asks for the paint"
+        );
+        assert_eq!(frames.asked(), 1, "and for the frame that shows it");
+
+        row.base().clear_needs_paint();
+        assert!(!row.tick(0.1), "at rest nothing moves");
+        assert!(!row.base().needs_paint(), "and a step redraws nothing");
+    }
+}

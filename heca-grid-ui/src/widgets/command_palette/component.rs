@@ -25,36 +25,8 @@ impl Component for CommandPalette {
     }
     /// **Its arrival and exit are its panel's** — the palette itself has no animation, so a host
     /// asking whether it is still leaving (to keep its layer drawn) is answered by the panel that is.
-    ///
-    /// Before its panel is built (it is, the first time it is needed), the palette's own.
-    fn presence(&self) -> Option<&crate::animation::Presence> {
-        self.base
-            .children
-            .iter()
-            .find_map(|panel| panel.presence())
-            .or(Some(&self.base.presence))
-    }
-
-    fn presence_mut(&mut self) -> Option<&mut crate::animation::Presence> {
-        if self.base.children.is_empty() {
-            return Some(&mut self.base.presence);
-        }
-        self.base
-            .children
-            .iter_mut()
-            .find_map(|panel| panel.presence_mut())
-    }
-
-    /// **Closing starts the panel's exit, now** — a host closes a surface and asks at once whether
-    /// it is still leaving; the panel must already be on its way out by then, or the layer is
-    /// dropped mid-dissolve and the palette vanishes with a cut.
-    fn close(&mut self) {
-        self.open.set(false);
-        // Its own state too: before the panel is built, that is the palette's arrival and exit.
-        self.base.presence.leave();
-        for panel in self.base.children.iter_mut() {
-            panel.close();
-        }
+    fn wraps_surface(&self) -> bool {
+        true
     }
 
     fn overlay_occludes(&self, _pos: heca_core::layout::Point) -> bool {

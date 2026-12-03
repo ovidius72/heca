@@ -21,6 +21,8 @@ unicode-properties = { version = "0.1", default-features = false, features = ["e
 bytemuck = { version = "1", features = ["derive"] }
 
 [dev-dependencies]
+# The showcase follows live values, as every heca window does.
+heca-reactive = { path = "../heca-reactive" }
 # Only the showcase reads the user's configuration; the renderer itself stays config-free.
 heca-config = { path = "../heca-config" }
 heca-theme = { path = "../heca-theme" }

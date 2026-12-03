@@ -269,8 +269,7 @@ impl LayerRegistry {
             (
                 l.visible,
                 l.doomed,
-                crate::chrome::surface_node_mut(window, id)
-                    .and_then(|n| n.presence_mut().map(std::mem::take)),
+                crate::chrome::surface_node_mut(window, id).and_then(|n| n.take_presence()),
             )
         });
         if let Some(at) = previous {
@@ -294,18 +293,11 @@ impl LayerRegistry {
             // the whole `Presence` carries the animation *in flight* as well as the fact that
             // it is open, so a rebuild mid-arrival continues rather than restarting or
             // snapping.
-            if let (Some(carried), Some(fresh)) = (
-                presence,
-                crate::chrome::surface_node_mut(window, id).and_then(|n| n.presence_mut()),
-            ) {
-                *fresh = carried;
-            }
-            if visible {
-                // The same call the stack makes to raise it, and it replays nothing: the
-                // carried presence already says the surface is up, or that it is leaving.
-                if let Some(node) = crate::chrome::surface_node_mut(window, id) {
-                    node.show();
-                }
+            // Handed over, never shown: showing would turn a surface on its way out back.
+            if let (Some(carried), Some(node)) =
+                (presence, crate::chrome::surface_node_mut(window, id))
+            {
+                node.carry_presence(carried);
             }
         }
         // `add` pushed it last; put it back where the old one stood.

@@ -17,6 +17,18 @@ pub struct HandlerOutcome {
     pub default_prevented: bool,
     /// A handler called [`EventCx::capture_pointer`].
     pub captures_pointer: bool,
+    /// The part a handler asked to click, by its area — [`EventCx::click_part`].
+    pub clicks_part: Option<&'static str>,
+}
+
+impl HandlerOutcome {
+    /// Nothing was said: no handler took the event, prevented its default or asked for anything.
+    pub const NOTHING: Self = Self {
+        handled: Handled::No,
+        default_prevented: false,
+        captures_pointer: false,
+        clicks_part: None,
+    };
 }
 
 /// What a [`Base`](crate::component::Base) handler is given: the event, and the one lever it has
@@ -30,6 +42,7 @@ pub struct EventCx<'a> {
     stop: bool,
     prevented: bool,
     capture: bool,
+    part: Option<&'static str>,
 }
 
 impl<'a> EventCx<'a> {
@@ -40,6 +53,7 @@ impl<'a> EventCx<'a> {
             stop: false,
             prevented: false,
             capture: false,
+            part: None,
         }
     }
 
@@ -147,6 +161,30 @@ impl<'a> EventCx<'a> {
     pub fn default_prevented(&self) -> bool {
         self.prevented
     }
+
+    /// **Click this widget's part `name`, as a click on it would** — the DOM's
+    /// `label.control.click()`, what a `<label>` does for the input it names. The part is the child
+    /// placed in the area `name` ([`area`](crate::builders::PlaceExt::area)), found by that name and
+    /// never by its position; after this widget's handlers have run, the library clicks it through
+    /// the one programmatic click ([`click`](crate::component::click)) — so the part is used exactly
+    /// as the mouse would use it: refused while disabled, flashed, bubbled — and it takes the
+    /// keyboard, not visibly, as a clicked label focuses its input.
+    ///
+    /// **Nothing happens when a control already used this click** — a click on the part itself,
+    /// rising through this widget, or the forwarded click coming back up — the DOM's rule that a
+    /// label does not re-click the control the click came from, so nothing is used twice and
+    /// nothing loops. A name with no part is a defect, said loudly: it stops a debug build and every
+    /// test, and a release build says so on standard error.
+    ///
+    /// ```ignore
+    /// // a checkbox: its box is the control, and a click on its label clicks the box
+    /// Flex::row()
+    ///     .child([box_part.area("box"), Label::new("Wrap lines")])
+    ///     .on_click(|ev| ev.click_part("box"))
+    /// ```
+    pub fn click_part(&mut self, name: &'static str) {
+        self.part = Some(name);
+    }
 }
 
 /// One registered handler: a callback that may take the event.
@@ -193,6 +231,7 @@ impl Handlers {
             },
             default_prevented: cx.default_prevented(),
             captures_pointer: cx.capture,
+            clicks_part: cx.part,
         }
     }
 }

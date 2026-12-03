@@ -14,17 +14,18 @@ pub use heca_theme::{
 pub trait SpaceExt {
     /// The pixels this token is at `font_px` — see [`Token::resolve_in`].
     fn resolve(self, font_px: f32) -> f32;
+    /// **The pixels this token is for a widget of `size` at `font_px`** — the same as
+    /// [`resolve`](Self::resolve), except that a theme measure written per size gives that size's
+    /// value. What the layout reads a widget's padding, gap and margins with.
+    fn resolve_at(self, font_px: f32, size: crate::style::WidgetSize) -> f32;
 }
 
 impl<S: heca_theme::Scale> SpaceExt for Token<S> {
     fn resolve(self, font_px: f32) -> f32 {
-        let (_, theme) = crate::layout::laid_out();
-        let font = if S::AT_BASE_FONT {
-            crate::layout::base_font()
-        } else {
-            font_px
-        };
-        self.resolve_in(font, &theme)
+        self.resolve_in(font_px, &crate::layout::laid_out().1)
+    }
+    fn resolve_at(self, font_px: f32, size: crate::style::WidgetSize) -> f32 {
+        size.pick(&self.resolve_by_size(font_px, &crate::layout::laid_out().1))
     }
 }
 
@@ -63,12 +64,19 @@ mod one_spacing_builder {
         );
     }
 
-    /// **A space nobody can read is none, not a panic** — these arrive from `config.toml` and from
-    /// a plugin's description as well as from Rust, the same rule the grid's tracks follow.
+    /// **A space nobody can read is told, never a silent zero** — reading it says what is wrong,
+    /// and writing it in code stops a debug build and every test, naming it.
     #[test]
-    fn an_unreadable_space_is_no_space() {
-        assert_eq!(Space::from("roomy"), Space::Px(0.0));
-        assert_eq!(Space::from(""), Space::Px(0.0));
+    fn an_unreadable_space_is_told() {
+        assert!("roomy".parse::<Space>().is_err());
+        assert!("".parse::<Space>().is_err());
+    }
+
+    /// Written in code, an unreadable spelling stops the test that wrote it.
+    #[test]
+    #[should_panic(expected = "is no step, theme measure or length")]
+    fn an_unreadable_space_written_in_code_stops_the_build() {
+        let _ = Space::from("roomy");
     }
 }
 
@@ -85,7 +93,7 @@ mod theme_rhythm_tests {
     fn a_gap_follows_the_themes_rhythm() {
         let gap_with = |sm: f32| {
             let mut theme = crate::Theme::default();
-            theme.colors.spacing.set(Spacing::S2, sm);
+            theme.colors.spacing.set_px(Spacing::S2, sm);
             let mut row = Flex::row()
                 .gap(Spacing::S2)
                 .child(Label::new("a"))
@@ -112,27 +120,31 @@ mod theme_rhythm_tests {
 mod text_steps_follow_the_base_font {
     use super::*;
 
-    /// **A text step is a share of the window's base UI font, not of the widget's**: a label in a
-    /// small widget is as big as every other and grows with `[font.size] ui`. A space step is
-    /// fixed pixels on the grid.
+    /// **A text step and a space step are shares of the window's base UI font, not of the
+    /// widget's** — Tailwind's rem: a label in a small widget is as big as every other, its gap is
+    /// every gap, and both grow with `[font.size] ui`.
     #[test]
-    fn a_text_step_reads_the_base_font_and_a_space_step_the_widgets() {
-        crate::layout::set_base_font(16.0);
+    fn text_and_space_steps_read_the_base_font() {
+        let at = |font: f32| {
+            let theme = heca_theme::Theme::default().with_root_font(font);
+            crate::layout::set_laid_out(crate::layout::viewport(), std::rc::Rc::new(theme));
+        };
         let label = TextToken::Step(TextSize::Sm);
+        at(16.0);
         assert!(
             (label.resolve(9.0) - 14.0).abs() < 1e-4,
             "14 at the default 16"
         );
-        crate::layout::set_base_font(32.0);
+        at(32.0);
         assert!(
             (label.resolve(9.0) - 28.0).abs() < 1e-4,
             "grows with the UI font"
         );
         assert_eq!(
             Space::Step(Spacing::S2).resolve(10.0),
-            8.0,
-            "a space is fixed pixels"
+            16.0,
+            "a space is half the UI font, whatever the widget's"
         );
-        crate::layout::set_base_font(crate::layout::DEFAULT_BASE_FONT);
+        at(heca_theme::DEFAULT_UI_FONT);
     }
 }

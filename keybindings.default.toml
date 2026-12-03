@@ -230,7 +230,9 @@ move_workspace_up   = "prefix+Ctrl+Shift+p"
 move_workspace_down = "prefix+Ctrl+Shift+n"
 
 # ── System ──
-command_palette = "prefix+p"        # Open command palette (actions)
+# Open the command palette (actions): Super+P (macOS Cmd+P), Ctrl+Shift+P (Linux/Windows) — direct,
+# as every editor opens its own — plus the prefix combo.
+command_palette = ["Super+p", "Ctrl+Shift+p", "prefix+p"]
 reload_config   = "prefix+Shift+r"  # Reload config at runtime
 new_window      = ["prefix+Ctrl+w", "prefix+Ctrl+s w"]  # Another window on the same server, with its own view
 

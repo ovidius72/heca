@@ -231,7 +231,7 @@ fn paint_keycap_content(
                     radius: metrics()
                         .key_hint
                         .keycap_glow_radius
-                        .resolve(cx.theme().font_size)
+                        .resolve(cx.theme().font_size())
                         * metrics().key_hint.keycap_glow_share,
                     intensity: metrics().key_hint.keycap_glow,
                 }),
@@ -250,8 +250,10 @@ fn paint_keycap_content(
             // (the `keycap_c` colour at full alpha, so it reads as the theme accent — not a washed
             // tint), no glow, accent glyph. Matches the showcase KeyHint (no background). For
             // keycaps on an already-dark owned surface (a menu panel).
-            let border = cx.border(keycap_c);
-            cx.rect(cap, Color::TRANSPARENT, border, radius, None);
+            // A hint's chip floats over what it names and takes no room of its own: its edge is the
+            // theme's line, drawn round the chip.
+            let width = crate::theme::edge_width(&cx.theme().colors);
+            cx.outlined(cap, Color::TRANSPARENT, keycap_c, width, radius, None);
             content.paint(cx, cap, keycap_c, font);
         }
     }

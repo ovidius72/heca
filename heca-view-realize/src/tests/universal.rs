@@ -104,7 +104,7 @@ fn every_universal_capability_is_reachable_from_the_sdk() {
 /// So this asks both, on every kind, and asks that each leaves the *other* alone.
 #[test]
 fn hiding_the_ink_and_collapsing_the_box_are_separately_declarable_on_any_kind() {
-    use heca_grid_ui::reactive::SignalGet as _;
+    use heca_reactive::SignalGet as _;
 
     let mut wrong: Vec<String> = Vec::new();
     for kind in registered_ids() {
@@ -222,13 +222,14 @@ fn where_a_letter_sits_is_declarable_on_any_kind() {
         let node = sample_node(kind.clone())
             .prop("hint_placement", PropValue::Text("center_right".into()))
             .prop("hint_size", PropValue::Int(18))
-            .prop("hint_offset_y", PropValue::Float(4.0))
+            .prop("hint_offset_y", PropValue::Text("1".into()))
             .prop("hint_outside", PropValue::Bool(true))
+            .prop("hint_anchor", PropValue::Text("header".into()))
             .prop("hint_color", PropValue::Color("danger".into()));
         let theme = Theme::default();
         let widget = realize(&node, &theme, &emit, &mut FormBindings::default())
             .expect("valid described test widget");
-        let style = widget.base().hint_style;
+        let style = widget.base().hint_style.clone();
         if style.placement != heca_grid_ui::widgets::HintPlacement::CenterRight {
             missing.push(format!("{kind:?} (placement ignored)"));
         }
@@ -236,8 +237,11 @@ fn where_a_letter_sits_is_declarable_on_any_kind() {
         if style.size != Some(18.0) {
             missing.push(format!("{kind:?} (size ignored: {:?})", style.size));
         }
-        if (style.offset_y - 4.0).abs() > f64::EPSILON {
-            missing.push(format!("{kind:?} (offset ignored: {})", style.offset_y));
+        if style.offset_y != heca_grid_ui::style::Space::Step(heca_grid_ui::style::Spacing::S1) {
+            missing.push(format!("{kind:?} (offset ignored: {:?})", style.offset_y));
+        }
+        if style.anchor.as_deref() != Some("header") {
+            missing.push(format!("{kind:?} (anchor ignored: {:?})", style.anchor));
         }
         if style.outside != Some(true) {
             missing.push(format!("{kind:?} (outside ignored: {:?})", style.outside));

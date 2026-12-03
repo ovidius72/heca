@@ -13,20 +13,29 @@
 //! Split out of `chrome/mod.rs`. Nothing here is new; the passes are unchanged.
 
 mod bar;
+mod chrome_root;
+mod dock_gap;
+mod sidebar_shell;
 
 use crate::chrome::*;
 use bar::BarShell;
+use chrome_root::{ChromeFrame, chrome_root};
+use dock_gap::dock_gap;
 use heca_grid_ui::builders::DragExt;
-use heca_grid_ui::widgets::DockFrame;
+use heca_grid_ui::builders::PlaceExt as _;
+use heca_grid_ui::builders::PresenceExt as _;
+use heca_grid_ui::style::Overflow;
+use heca_grid_ui::widgets::{DockFrame, Grid};
+pub(super) use sidebar_shell::build_sidebar_shell;
 
 /// Wrap a container body in the two things the **host** owns about it: the region it names itself
 /// as (so the keyboard can be given to it, and a press inside it resolves back to it), and its
 /// letter while a dock pick is open.
 ///
 /// Both are host state, not container state — a container cannot know which letter it was given
-/// among its siblings — so they are applied here rather than left to each provider to remember. Both
-/// wrappers are transparent: they hug the body and route events, focus and drag straight through, so
-/// the container behaves exactly as it does unwrapped.
+/// among its siblings — so they are applied here rather than left to each provider to remember.
+/// Both wrappers are transparent: they hug the body and route events, focus and drag straight
+/// through, so the container behaves exactly as it does unwrapped.
 ///
 /// The focus ring is not wired: the region draws it itself while the keyboard is anywhere inside it
 /// (`FocusScope`), so the ring and the keys can never disagree about which dock has focus.
@@ -41,12 +50,6 @@ fn focus_and_pick(
     let move_key = ctx
         .move_key()
         .unwrap_or(heca_config::theme::ModifierKey::Super);
-    let picked = KeyHint::new(body)
-        // Top-centre over a tall dock.
-        .placement(HintPlacement::TopCenter)
-        // The `warning` tone, so a dock letter reads distinctly from a pane pick (accent) and a
-        // column pick (success) — a meaning, resolved against the theme when the letter is drawn.
-        .hint_tone(heca_grid_ui::Tone::Warning);
     // Stamp the placement id on the outermost wrapper, so a press anywhere inside — including on a
     // widget that consumes it — resolves back to this container (`nav::scope_at`).
     // It goes here because this is the one place the host already wraps every
@@ -71,7 +74,7 @@ fn focus_and_pick(
             let route = emit.clone();
             let id = container.to_string();
             let seat = id.clone();
-            FocusScope::new(picked)
+            FocusScope::new(body)
                 .on_click(move |_| {
                     focus.fire(crate::app::interaction::InteractionIntent::ActivateAction(
                         crate::input::WmAction::FocusDock {
@@ -83,7 +86,7 @@ fn focus_and_pick(
                     route.fire_intent(crate::chrome::input::emitter::seated(&seat, intent))
                 })
         }
-        None => FocusScope::new(picked),
+        None => FocusScope::new(body),
     };
     heca_grid_ui::WidgetModel::new(
         focus_scope
@@ -92,6 +95,11 @@ fn focus_and_pick(
             // lettered — but that is a keyboard destination `prefix+Shift+e` already offers, so in
             // `prefix+/` it was a letter per placement pointing at something with its own key.
             .hint_scope([crate::chrome::DOCK_PICK_SCOPE])
+            // Top-centre over a tall dock, in the `warning` tone, so a dock letter reads distinctly
+            // from a pane pick (accent) and a column pick (success) — a meaning, resolved against
+            // the theme when the letter is drawn.
+            .hint_placement(HintPlacement::TopCenter)
+            .hint_tone(heca_grid_ui::Tone::Warning)
             // **A dock with its own cursor keeps the keyboard itself**, so `Enter` and `j`/`k` act
             // on its cursor, never on whichever row was clicked last.
             .keeps_keyboard(has_cursor)
@@ -203,7 +211,8 @@ pub(in crate::chrome) fn build_region_content(
                 // The part goes on the OUTERMOST node, so it is said after the wrappers: a part set
                 // only on the body would leave the wrapper content-sized and divide nothing.
                 focus_and_pick(body, &dock.id, dock.navigable, dock.movable, headed, ctx)
-                    .flex(parts),
+                    .flex(parts)
+                    .overflow_y(Overflow::Hidden),
             )
         })
         .collect::<Vec<_>>();
@@ -240,7 +249,11 @@ pub(in crate::chrome) fn build_region_content(
                 .flat_map(|(pair, body)| [dock_gap(&pair[0], &pair[1], gap, drag, ctx), body])
                 .collect();
             Some(heca_grid_ui::WidgetModel::new(
-                Flex::column().flex(1.0).child(first).child(rest),
+                Flex::column()
+                    .flex(1.0)
+                    .overflow_y(Overflow::Hidden)
+                    .child(first)
+                    .child(rest),
             ))
         }
     }
@@ -251,10 +264,12 @@ pub(in crate::chrome) fn build_region_content(
 /// cursor can stand on) holding the small widgets, at the region's normal size; the rows inside a
 /// dock are smaller.
 fn with_header(body: WidgetModel, id: &str, title: &str, folded: bool, parts: f32) -> WidgetModel {
-    let mut body = body;
-    if folded {
-        body.base_mut().set_hidden(true);
-    }
+    // A folded dock is its header alone: the body is not shown.
+    let body = WidgetModel::new(
+        heca_grid_ui::widgets::Visibility::new()
+            .visible(!folded)
+            .child(body),
+    );
     let fold = Intent::new("chrome.container.toggle_collapsed")
         .arg("container_id", PropValue::Text(id.to_string()));
     let caret = match folded {
@@ -278,180 +293,26 @@ fn with_header(body: WidgetModel, id: &str, title: &str, folded: bool, parts: f3
     // With a share, the body fills what is left under the header and the column fills the dock's
     // slot; with none ("size me to my content") neither grows — a zero base size inside a
     // content-sized parent would collapse it to nothing.
-    let fills = |model: WidgetModel| if parts > 0.0 { model.flex(1.0) } else { model };
+    let fills = |model: WidgetModel| match parts > 0.0 {
+        true => model.flex(1.0).overflow_y(Overflow::Hidden),
+        false => model,
+    };
     fills(WidgetModel::new(
         Flex::column().child(header).child(fills(body)),
     ))
 }
 
-/// **The space between two docks**: the rule that tells them apart, with the region's gap above and
-/// below it — a place a dock dropped there lands, after the dock above (`after`) — and **the edge
-/// that resizes them**: dragged, it sends `chrome.container.resize` for the dock above, the same
-/// action a key and a script send.
+/// **Lay the whole window tree out at `size`** — the one way the window is laid out, by the frame's
+/// first pass and by the paint alike. Returns how many nodes the pass changed.
 ///
-/// A rule rather than a gap alone, so two docks read as two things rather than one long list. It is
-/// a sibling, not part of a dock: it asks for no part, so it keeps its natural size and the docks
-/// divide what is left exactly as they asked. Its colour comes from the theme's border token, so it
-/// follows a reload.
-fn dock_gap(
-    after: &str,
-    before: &str,
-    gap: heca_grid_ui::style::Space,
-    drag: &mut DragItemRegistry,
-    ctx: &crate::providers::ChromeCtx<'_>,
-) -> WidgetModel {
-    let key = format!("dock-gap:{after}");
-    drag.register(
-        key.clone(),
-        ChromeDragItem::DockGap {
-            after: after.to_string(),
-        },
-    );
-    WidgetModel::new(
-        Flex::column()
-            .key(key)
-            .padding_y(gap)
-            .accepts([crate::chrome::DOCK_DRAG_KIND])
-            // Either neighbour dropped here stays where it is, so neither is offered the place.
-            .accepts_when({
-                let (above, below) = (after.to_string(), before.to_string());
-                move |source| source != above && source != below
-            })
-            .child(
-                heca_grid_ui::widgets::Splitter::horizontal()
-                    .line(true)
-                    .on_resize({
-                        let (emit, dock) = (ctx.emit_intent().cloned(), after.to_string());
-                        move |by| {
-                            if let Some(emit) = &emit {
-                                emit.fire_intent(
-                                    Intent::new("chrome.container.resize")
-                                        .arg("container_id", PropValue::Text(dock.clone()))
-                                        .arg("by", PropValue::Float(f64::from(by))),
-                                );
-                            }
-                        }
-                    }),
-            ),
-    )
-}
-
-/// Build a sidebar **SHELL** — a full-height, bracket-framed, frosted panel filling a
-/// sidebar column. This is **one component, two instances**: the left and right
-/// sidebars are the same shell differing only by width/position and the `content`
-/// mounted inside. The sidebar is a *shell* that hosts a Provider's
-/// content — and that is now literally true: `content` is whatever
-/// [`ChromeHost::contributions`] seats in the region (see [`build_region_content`]), so
-/// the shell knows nothing about workspaces. A region with no provider mounted passes
-/// `None` and renders as an empty frame.
-///
-/// The body is a [`heca_grid_ui::WidgetModel`](heca_grid_ui::Component) — a provider's render
-/// seam returns a built subtree, not a concrete widget type — which is why it is mounted
-/// as a boxed child rather than through `Parent::child`.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn build_sidebar_shell(
-    region: RegionId,
-    region_w: f32,
-    sidebar_h: f32,
-    look: &SidebarLook,
-    content: Option<WidgetModel>,
-) -> Flex {
-    let inner_w = (region_w - look.gap * 2.0).max(0.0);
-    let inner_h = (sidebar_h - look.gap * 2.0).max(0.0);
-    // The collapse toggle lives in the always-visible top bar (sidebar-fu-14), so the
-    // shell has no header row — the mounted content (if any) fills the body.
-    let body = Pane::new()
-        .border_style(look.border_style.into())
-        .border_width(look.border_width)
-        .radius(look.border_radius)
-        .width(inner_w)
-        .height(inner_h)
-        .padding(Spacing::S3)
-        .gap(Spacing::S2)
-        .background(look.background)
-        // The sidebar's own colour, when it has one; otherwise the frame's default.
-        .border_color(look.border_color);
-    // **An empty sidebar is still somewhere to put a dock.** Its whole body takes one, named by the
-    // region — the name `regions("sidebar.left")` takes — so the drop moves the dock into it
-    // (`chrome::dock_drop_action`).
-    let place = content.is_none().then(|| {
-        Flex::column()
-            .grow(1.0)
-            .key(region.as_str())
-            .accepts([crate::chrome::DOCK_DRAG_KIND])
-    });
-    // The content is mounted directly: **the shell does not scroll**.
-    //
-    // Scrolling is per container. Each one nests its own scroll area and scrolls its own content,
-    // which is what makes two of them in a sidebar independent. A scroll viewport around the whole
-    // stack would defeat that twice over: it takes the wheel for the sidebar instead of the
-    // container under the cursor, and — because a viewport measures its content at its natural
-    // height, which is the whole point of one — it leaves the containers content-sized, so a
-    // fractional share has no height to divide and they bunch at the top.
-    //
-    // The shell's job is to give containers bounds. It hands them the region's height, they take
-    // their shares of it, and each scrolls inside what it got.
-    let body = body.child(content).child(place);
-    Flex::column().width(region_w).height(sidebar_h).child(
-        Surface::column()
-            .width(region_w)
-            .height(sidebar_h)
-            .background(look.background)
-            .padding(look.gap)
-            .child(body),
-    )
-}
-
-/// The chrome frame's geometry — grouped so the assembly helpers stay under clippy's
-/// argument-count lint.
-#[derive(Clone, Copy)]
-pub(super) struct ChromeFrame {
-    pub(super) w: f32,
-    pub(super) h: f32,
-    pub(super) tab_bar_height: f32,
-    pub(super) status_bar_height: f32,
-}
-
-/// Assemble the chrome root widget tree (no layout/paint): the top bar, a middle row hosting the
-/// (optional) full-height sidebar shell + a transparent content spacer, and the bottom bar. A bar
-/// is built by the caller, so a bar that is not shown is simply absent. Returns the concrete
-/// [`Flex`] so it can be **retained** across frames (see [`RetainedChrome`]).
-fn chrome_root(
-    frame: &ChromeFrame,
-    left_sidebar: Option<Flex>,
-    right_sidebar: Option<Flex>,
-    top_bar: Option<Surface>,
-    bottom_bar: Option<Surface>,
-) -> Flex {
-    let ChromeFrame {
-        w,
-        h,
-        tab_bar_height,
-        status_bar_height,
-    } = *frame;
-    let middle_h = (h - tab_bar_height - status_bar_height).max(0.0);
-
-    // Middle row: the full-height sidebar shell (when expanded) + a transparent
-    // spacer over the content area (panes are drawn by the hand-drawn path under
-    // this scene). The shell sizes its own width/height.
-    let mut middle = Flex::row().width(w).height(middle_h);
-    if let Some(shell) = left_sidebar {
-        middle = middle.child(shell);
-    }
-    middle = middle.child(Flex::row().grow(1.0));
-    if let Some(shell) = right_sidebar {
-        middle = middle.child(shell);
-    }
-
-    let mut root = Flex::column().width(w).height(h);
-    if let Some(bar) = top_bar {
-        root = root.child(bar);
-    }
-    root = root.child(middle);
-    if let Some(bar) = bottom_bar {
-        root = root.child(bar);
-    }
-    root
+/// Always the whole tree from its root: the layout is kept on the root between passes, so a second
+/// pass in the same frame answers from it and redoes only what changed in between. Laying a part
+/// of the tree out on its own would keep a second copy over the same nodes, and the two would undo
+/// each other on every pass — each frame paying for two full layouts.
+pub(crate) fn lay_out_window(root: &mut Flex, size: Size, theme: &GuiTheme) -> usize {
+    let mut engine = LayoutEngine::new().theme(theme);
+    engine.compute(root, size);
+    engine.updated_nodes()
 }
 
 /// Layout + paint a (retained) chrome root tree into a [`Scene`] at the window size.
@@ -460,9 +321,7 @@ pub(crate) fn paint_chrome_root(root: &mut Flex, w: f32, h: f32, theme: &GuiThem
     let mut scene = Scene::new();
     {
         let _s = crate::slow_steps::step("frame.chrome_layout");
-        LayoutEngine::new()
-            .theme(theme)
-            .compute(root, Size::new(w as f64, h as f64));
+        lay_out_window(root, Size::new(w as f64, h as f64), theme);
     }
     {
         let _s = crate::slow_steps::step("frame.chrome_paint");
@@ -473,19 +332,14 @@ pub(crate) fn paint_chrome_root(root: &mut Flex, w: f32, h: f32, theme: &GuiThem
 }
 
 /// Build the chrome root tree from app state (the expensive part — creates the
-/// widget tree and its signals). Call only when [`chrome_signature`] changes.
+/// widget tree and its signals). Call only when [`ChromeShape::signature`] changes.
 pub(crate) fn build_chrome_root(
     state: &crate::app_state::AppState,
-    chrome: ChromeConfig,
 ) -> (
-    Flex,
+    Grid,
     DragItemRegistry,
     crate::app::interaction::InteractionSource,
 ) {
-    let phys = state.window.inner_size();
-    let scale = state.scale_factor as f32;
-    let w = phys.width as f32 / scale;
-    let h = phys.height as f32 / scale;
     let (side_bg, _sidebar_bg) = chrome_colors(state);
     let theme = chrome_gui_theme(state);
     let mut signals = ChromeSignals::default();
@@ -495,12 +349,9 @@ pub(crate) fn build_chrome_root(
         crate::app::interaction::InteractionSource::MouseLeftSidebar,
     );
 
-    // Expanded ⇄ Hidden: width is 0 when the region is Hidden (there is no icon rail), so a positive width means Expanded.
     // Left and right are two instances of the SAME `build_sidebar_shell` (one
-    // component), differing only by width and mounted content: the left hosts the
+    // component), differing only by side and mounted content: the left hosts the
     // `WorkspacesContainer`, the right is an empty placeholder until it gains a Provider.
-    let sidebar_h = (h - chrome.tab_bar_height - chrome.status_bar_height).max(0.0);
-
     // The region body is whatever the `ChromeHost` has seated in that region — the app
     // no longer knows that the left sidebar happens to hold the workspace tree. Moving
     // the `workspaces` container to the right region (`ChromeHost::move_container`) moves
@@ -517,80 +368,52 @@ pub(crate) fn build_chrome_root(
     )
     .with_move_key(state.settings.interactive_move_modifier);
 
-    let left_w = chrome.left_sidebar_width;
-    let left_sidebar = (left_w > 0.0).then(|| {
+    // Each sidebar follows its own width and whether it is shown, so both are built always: a
+    // hidden one takes no room, and a toggle or a new width rebuilds nothing.
+    let mut sidebar = |region: RegionId, width, look: &SidebarLook| {
         let content = build_region_content(
             &state.chrome_host,
-            RegionId::LeftSidebar,
+            region,
             &ctx,
             &mut signals,
             &mut drag_items,
         );
-        build_sidebar_shell(
-            RegionId::LeftSidebar,
-            left_w,
-            sidebar_h,
-            &SidebarLook::left(state),
-            content,
-        )
-    });
-    let right_w = chrome.right_sidebar_width;
-    let right_sidebar = (right_w > 0.0).then(|| {
-        let content = build_region_content(
-            &state.chrome_host,
-            RegionId::RightSidebar,
-            &ctx,
-            &mut signals,
-            &mut drag_items,
-        );
-        build_sidebar_shell(
-            RegionId::RightSidebar,
-            right_w,
-            sidebar_h,
-            &SidebarLook::right(state),
-            content,
-        )
-    });
-
-    // The two bars: whatever items each holds, in the parts they were placed in. A bar that is not
-    // shown (its height is zero) is not built. The toggles that bring a hidden sidebar back are
-    // items like any other, so they are in the top bar whenever it is.
-    // A bar is at least its configured height and as tall as its content needs past that.
-    let bar = |id: BarId, shown: f32, min_height: f32| {
-        (shown > 0.0).then(|| {
-            BarShell {
-                bar: id,
-                host: &state.bars,
-                ctx: &ctx,
-                width: w,
-                min_height,
-                fill: side_bg,
-            }
-            .build()
-        })
+        let shown = state.chrome_state.shown(region);
+        build_sidebar_shell(region, width, move || !shown.get(), look, content)
     };
-    let top_bar = bar(
-        BarId::Top,
-        chrome.tab_bar_height,
-        state.appearance.effective_top_bar_height(),
+    let left_sidebar = sidebar(
+        RegionId::LeftSidebar,
+        state.chrome_state.left.size,
+        &SidebarLook::left(state),
     );
-    let bottom_bar = bar(
-        BarId::Bottom,
-        chrome.status_bar_height,
-        state.appearance.effective_bottom_bar_height(),
+    let right_sidebar = sidebar(
+        RegionId::RightSidebar,
+        state.chrome_state.right.size,
+        &SidebarLook::right(state),
     );
 
+    // The two bars: whatever items each holds, in the parts they were placed in, each at least its
+    // least height and hidden while it is not shown. The toggles that bring a hidden sidebar back
+    // are items like any other, so they are in the top bar whenever it is.
+    let bar = |id: BarId| {
+        BarShell {
+            bar: id,
+            host: &state.bars,
+            ctx: &ctx,
+            fill: side_bg,
+            least: state.bar_least_height(id),
+            shown: state.bar_shown(id),
+        }
+        .build()
+    };
     let root = chrome_root(
-        &ChromeFrame {
-            w,
-            h,
-            tab_bar_height: chrome.tab_bar_height,
-            status_bar_height: chrome.status_bar_height,
+        ChromeFrame {
+            top_bar: bar(BarId::Top),
+            bottom_bar: bar(BarId::Bottom),
+            sidebar_gap: state.appearance.effective_sidebar_gap(),
         },
         left_sidebar,
         right_sidebar,
-        top_bar,
-        bottom_bar,
     );
     // The identity rule's warning half: a collection of ours whose items were
     // never keyed loses its cursor position and its hint letters on the next rebuild, and nothing

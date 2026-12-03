@@ -60,9 +60,9 @@ impl ScrollingRef<'_> {
                     target_x - source_x + target_w
                 } else {
                     source_x - target_x + source_w
-                } + self.space.options.gaps * 2.0;
+                };
 
-                if total_width <= self.view.area.size.w {
+                if total_width <= self.area().size.w {
                     self.compute_view_offset_fit(idx)
                 } else {
                     self.compute_view_offset_centered(idx)
@@ -85,12 +85,9 @@ impl ScrollingRef<'_> {
             return 0.0;
         }
 
-        let (area, padding) = if mode.is_maximized() {
-            // Maximzed uses full viewport, no padding
-            (self.view.area, 0.0)
-        } else {
-            (self.view.area, self.space.options.gaps)
-        };
+        // The area is already inside its padding, so a column brought into view may touch its
+        // edge: the space kept at the edges is the padding, never the gap between columns.
+        let area = self.area();
 
         // Use the stored seed: target_view_pos itself derives this fit for a fresh view.
         compute_new_view_offset(
@@ -98,7 +95,6 @@ impl ScrollingRef<'_> {
             area.size.w,
             col_x,
             col_w,
-            padding,
         ) - area.loc.x
     }
 
@@ -114,7 +110,7 @@ impl ScrollingRef<'_> {
             return self.compute_view_offset_fit(idx);
         }
 
-        let area = self.view.area;
+        let area = self.area();
 
         // Columns wider than view are left-aligned.
         if area.size.w <= col_w {
@@ -157,17 +153,18 @@ impl ScrollingMut<'_> {
         if self.space.columns.is_empty() {
             return;
         }
-        let vw = self.view.area.size.w;
+        let area = self.area();
         let last = self.space.columns.len() - 1;
         let first_left = self.reader().column_x(0);
         let last_right = self.reader().column_x(last) + self.reader().column_width(last);
         // Everything fits → nothing to scroll.
-        if last_right - first_left <= vw {
+        if last_right - first_left <= area.size.w {
             return;
         }
-        // view_pos() is the left edge of the viewport in column space.
-        let min_view = first_left; // column 0 left-aligned
-        let max_view = last_right - vw; // last column right-aligned
+        // view_pos() is where the panes area's left edge falls in column space; the area the
+        // columns are laid out in starts `area.loc.x` (its padding) further right.
+        let min_view = first_left - area.loc.x; // column 0 at the area's left edge
+        let max_view = last_right - area.loc.x - area.size.w; // last column at its right edge
         let new_view = (self.reader().view_pos() + delta).clamp(min_view, max_view);
         let new_offset = new_view - self.reader().column_x(self.view.active_column);
         self.view.offset = ViewOffset::Static(new_offset);
@@ -178,18 +175,17 @@ impl ScrollingMut<'_> {
     /// meets the right edge of the area (plus a gap of padding) — a drag has to be able to reach
     /// any column to drop on it.
     pub fn edge_scroll(&mut self, delta: f64) {
-        let columns = &self.space.columns;
-        let gaps = self.space.options.gaps;
-        let active = self.view.active_column;
-        let total_w: f64 = (0..self.space.columns.len())
-            .map(|i| self.reader().column_width(i))
-            .sum();
-        let content_w = total_w + gaps * columns.len().max(1) as f64;
-        let before_w: f64 = (0..active).map(|i| self.reader().column_width(i)).sum();
-        // Left extent: reveal all columns before the active one.
-        let min_view = -(before_w + active as f64 * gaps + gaps);
-        // Right extent: the last content edge aligns with the right edge of the area.
-        let max_view = (content_w - self.view.area.size.w + gaps).max(min_view);
+        if self.space.columns.is_empty() {
+            return;
+        }
+        let area = self.area();
+        let last = self.space.columns.len() - 1;
+        let active_x = self.reader().column_x(self.view.active_column);
+        let last_right = self.reader().column_x(last) + self.reader().column_width(last);
+        // As offsets from the active column: from the first column at the area's left edge…
+        let min_view = -active_x - area.loc.x;
+        // …to the last column at its right edge.
+        let max_view = (last_right - area.loc.x - area.size.w - active_x).max(min_view);
         let current = self.view.offset.current();
         let new_off = (current + delta).clamp(min_view, max_view);
         self.view.offset.offset(new_off - current);
@@ -202,13 +198,25 @@ impl ScrollingMut<'_> {
     }
 
     /// Update the working area (e.g., on resize).
+    ///
+    /// The view is fitted to the new area at once when it rests, and a slide under way is sent on to
+    /// where the active column sits in the new area — a slide aimed while the area was another size
+    /// would otherwise come to rest with the column partly outside (a sidebar shown while a new
+    /// column slides in left it under the sidebar).
     pub fn update_working_area(&mut self, working_area: Rectangle) {
         self.view.area = working_area;
-        if !self.space.columns.is_empty() && self.view.offset.is_static() {
-            let offset = self
-                .reader()
-                .compute_view_offset_for_column(self.view.active_column, None);
-            self.view.offset = ViewOffset::Static(offset);
+        if self.space.columns.is_empty() {
+            return;
+        }
+        match &self.view.offset {
+            ViewOffset::Static(_) => {
+                let offset = self
+                    .reader()
+                    .compute_view_offset_for_column(self.view.active_column, None);
+                self.view.offset = ViewOffset::Static(offset);
+            }
+            ViewOffset::Animation(_) => self.view.align_to_active(&*self.space),
+            ViewOffset::Gesture(_) => {}
         }
     }
 

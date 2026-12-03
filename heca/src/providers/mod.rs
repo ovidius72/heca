@@ -307,7 +307,7 @@ impl<'a> ProviderCx<'a> {
     /// have two cursors, so "the selection" is only ever a question about *one* seating. `None`
     /// means nothing is selected, which is the ordinary reason a `perform` declines.
     pub fn selected(&self) -> Option<String> {
-        use heca_grid_ui::reactive::SignalGet as _;
+        use heca_reactive::SignalGet as _;
         self.store.container_cursor(self.mount).get()
     }
 
@@ -602,7 +602,10 @@ mod tests {
     }
 
     fn store() -> SharedChromeState {
-        SharedChromeState::new(240.0, 240.0)
+        SharedChromeState::new(
+            heca_grid_ui::Length::Px(240.0),
+            heca_grid_ui::Length::Px(240.0),
+        )
     }
 
     #[test]

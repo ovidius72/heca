@@ -8,7 +8,7 @@
 //! Use `Flex` to *group and position*; reach for a surface when you want
 //! something actually drawn. Builders come from [`LayoutExt`] and [`Parent`].
 
-use crate::builders::{LayoutExt, Parent};
+use crate::builders::{LayoutExt, Parent, PresenceExt};
 use crate::component::{Base, Component};
 use crate::style::Direction;
 
@@ -32,12 +32,19 @@ impl Flex {
         Self::with_direction(Direction::Column)
     }
 
-    /// A zero-size placeholder — an empty slot that takes no layout space. Used
-    /// to fill an optional slot (e.g. an [`Item`](super::Item) leading/trailing
-    /// slot, or a [`DockFrame`](super::DockFrame) header-actions slot) until a
-    /// real component replaces it.
+    /// **A slot with nothing in it** — CSS `display: none`: it takes no room and no gap, as an
+    /// absent element does, so a row without its leading part starts its text where every other
+    /// row does. It holds an optional part's place (a [`DockFrame`](super::DockFrame)'s header actions, a
+    /// [`Toast`](super::Toast)'s body) until the holder puts the real part there.
+    ///
+    /// ```ignore
+    /// base.fill_slot(LEADING, Flex::empty().into());
+    /// ```
+    ///
+    /// **Never a sized box or a spacer**: a box with a size is `Flex::row().width(..)`, and a gap
+    /// between parts is the holder's `gap` or a named grid area.
     pub fn empty() -> Self {
-        Self::row().width(0.0).height(0.0)
+        Self::row().hidden(true)
     }
 
     fn with_direction(direction: Direction) -> Self {
@@ -152,14 +159,6 @@ impl Component for Flex {
 impl LayoutExt for Flex {}
 impl Parent for Flex {}
 
-/// A vertical container — a [`Flex`] column. Convenience alias for readability.
-pub type Container = Flex;
-
-/// Construct a vertical container.
-pub fn container() -> Flex {
-    Flex::column()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -260,7 +259,7 @@ mod tests {
             Flex::row()
                 .child(Label::new("NAME").font_weight(crate::style::FontWeight::Bold))
                 .child(Label::new("(zsh)").font_size(TextSize::Xs))
-                .child(Label::new("tiny").font_size(9.0)),
+                .child(Label::new("large").font_size(TextSize::Lg)),
         );
         let mut seen = row
             .base()

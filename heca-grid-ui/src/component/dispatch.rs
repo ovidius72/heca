@@ -111,10 +111,10 @@ pub fn deliver(node: &mut dyn Component, ev: &Event) -> Handled {
     broadcast(node, ev)
 }
 
-/// Whether `node` is a control a press can use: it listens to clicks and is not disabled.
+/// Whether `node` is a control a press can use: it listens to clicks and a use reaches it.
 fn is_pressable(node: &dyn Component) -> bool {
     let base = node.base();
-    node.is_control() && base.activatable && !base.disabled.get_untracked()
+    node.is_control() && base.activatable && base.usable()
 }
 
 /// Press `node`: a real click at its centre, through the same rules a mouse click goes through.
@@ -145,7 +145,7 @@ fn click_at(root: &mut dyn Component, path: &[usize]) -> Handled {
         return Handled::No;
     };
     let base = target.base();
-    if !base.activatable || base.disabled.get_untracked() {
+    if !base.activatable || !base.usable() {
         return Handled::No;
     }
     let b = base.bounds;
@@ -270,7 +270,7 @@ pub(crate) fn run_pick(node: &mut dyn Component) {
         crate::intent::dispatching_to(node.base().dispatch_to.clone(), || hint.run());
         // A picked control shows it was pressed, as a click on it does.
         if node.is_control() {
-            node.show_press();
+            node.base_mut().press.trigger();
         }
         return;
     }
@@ -289,6 +289,25 @@ thread_local! {
     /// kind, not a yes/no: the second click of a pair arrives as a `Click` and then a
     /// `DoubleClick` in one dispatch, and each is used once.
     static CLICK_TAKEN: std::cell::Cell<Option<crate::event::EventKind>> = const { std::cell::Cell::new(None) };
+    /// Whether a part is being clicked for a widget that asked to — see [`click_part`]. A click it
+    /// forwards that rises back into a widget asking again is refused, never forwarded twice.
+    static FORWARDING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// While alive, a forwarded click is under way; it ends when this drops, however the click ended.
+struct Forwarding;
+
+impl Forwarding {
+    fn start() -> Self {
+        FORWARDING.with(|f| f.set(true));
+        Self
+    }
+}
+
+impl Drop for Forwarding {
+    fn drop(&mut self) {
+        FORWARDING.with(|f| f.set(false));
+    }
 }
 
 /// A new click is about to be delivered: nothing has used it yet.
@@ -308,19 +327,60 @@ pub(crate) fn react(node: &mut dyn Component, ev: &Event) -> Handled {
     let kind = ev.kind();
     let used = kind.uses_widget()
         && node.is_control()
-        && !node.base().disabled.get_untracked()
+        && node.base().usable()
         && node.base().handlers.as_ref().is_some_and(|h| h.has(kind));
     if used {
         if CLICK_TAKEN.with(std::cell::Cell::get) == Some(kind) {
             return Handled::No;
         }
         CLICK_TAKEN.with(|c| c.set(Some(kind)));
-        node.show_press();
+        node.base_mut().press.trigger();
     }
-    if node.base_mut().run_handlers(ev).handled == Handled::Yes {
+    let said = node.base_mut().run_handlers(ev);
+    if let Some(part) = said.clicks_part {
+        click_part(node, part);
+    }
+    if said.handled == Handled::Yes {
         return Handled::Yes;
     }
     own_event(node, ev)
+}
+
+/// **Click `node`'s part `name`**, as [`EventCx::click_part`](crate::event::EventCx::click_part)
+/// asked: found by its area, clicked through the one programmatic click, given the keyboard — unless
+/// a control already used this click.
+fn click_part(node: &mut dyn Component, name: &str) {
+    if CLICK_TAKEN.with(std::cell::Cell::get).is_some() {
+        return;
+    }
+    // The click being forwarded came back up to a widget forwarding again: the used-click rule
+    // above should have stopped it, so it is a defect — said, and refused, never a loop.
+    if FORWARDING.with(std::cell::Cell::get) {
+        let key = node.base().key.clone().unwrap_or_default();
+        crate::defect(format_args!(
+            "a forwarded click came back to a widget (key `{key}`) asking to click its part `{name}`"
+        ));
+        return;
+    }
+    let Some(at) = node
+        .base()
+        .children
+        .iter()
+        .position(|child| child.base().grid_area.as_deref() == Some(name))
+    else {
+        let key = node.base().key.clone().unwrap_or_default();
+        crate::defect(format_args!(
+            "a widget (key `{key}`) has no part in the area `{name}` to click"
+        ));
+        return;
+    };
+    if let Some(part) = node.base().children.get(at)
+        && part.focusable()
+    {
+        part.base().focus(false);
+    }
+    let _forwarding = Forwarding::start();
+    let _ = click(node, &[at]);
 }
 
 /// **What the widget makes of its subtree's answer, as that widget** — a container reporting
@@ -370,7 +430,9 @@ fn broadcast(node: &mut dyn Component, ev: &Event) -> Handled {
 }
 
 /// The first request in [`reveal_requests_in`] — the one a scroll region brings into view.
-pub(crate) fn reveal_target_in(children: &[crate::WidgetModel]) -> Option<Rectangle> {
+pub(crate) fn reveal_target_in<'a>(
+    children: impl IntoIterator<Item = &'a crate::WidgetModel>,
+) -> Option<Rectangle> {
     reveal_requests_in(children).first().map(|(_, rect)| *rect)
 }
 
@@ -381,7 +443,9 @@ pub(crate) fn reveal_target_in(children: &[crate::WidgetModel]) -> Option<Rectan
 /// **An open layer is not looked into.** A `Select`'s list, a dialog, a menu draw over the page,
 /// so the row chosen inside one is brought into view by the layer's own scrolling — the page under
 /// it does not move to it (`position: fixed` content does not scroll the page in a browser either).
-pub(crate) fn reveal_requests_in(children: &[crate::WidgetModel]) -> Vec<(u64, Rectangle)> {
+pub(crate) fn reveal_requests_in<'a>(
+    children: impl IntoIterator<Item = &'a crate::WidgetModel>,
+) -> Vec<(u64, Rectangle)> {
     fn collect(node: &dyn Component, requests: &mut Vec<(u64, Rectangle)>) {
         if node.overlay_active() {
             return;

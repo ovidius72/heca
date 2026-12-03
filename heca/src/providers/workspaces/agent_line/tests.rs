@@ -9,7 +9,6 @@ use heca_core::{
     layout::PaneId,
     runtime::PaneRuntime,
 };
-use heca_grid_ui::reactive::{SignalGet, SignalUpdate, signal};
 use heca_grid_ui::style::Length;
 use heca_grid_ui::theme::Theme;
 use heca_grid_ui::widgets::Flex;
@@ -17,12 +16,13 @@ use heca_grid_ui::{
     Component, DrawCommand,
     builders::{LayoutExt, Parent},
 };
+use heca_reactive::{SignalGet, SignalUpdate, signal};
 
 use crate::chrome::{PaneFacts, panes::pane_items::LineCx};
 
 /// Every tooltip's words in the tree under `node` — where a status's label now lives.
 fn tooltips(node: &dyn heca_grid_ui::Component) -> Vec<String> {
-    use heca_grid_ui::reactive::SignalGet;
+    use heca_reactive::SignalGet;
     let mut found: Vec<String> = node
         .base()
         .tooltip
@@ -345,10 +345,7 @@ fn the_identity_is_the_model_else_the_name_and_the_session_line_follows_its_sett
 fn arbitrary_driver_artwork_uses_the_shared_image_widget_and_clears_in_place() {
     use heca_core::agent::AgentIcon;
     use heca_grid_ui::scene::{HostDraw, Scene};
-    let theme = Theme {
-        font_size: 22.0,
-        ..Default::default()
-    };
+    let theme = Theme::default().with_font_size(22.0);
     let mut report = AgentState::new("external-example", "External", AgentStatus::new("working"));
     report.session_title = Some("Session title".into());
     report.icon = Some(AgentIcon::svg(include_str!(

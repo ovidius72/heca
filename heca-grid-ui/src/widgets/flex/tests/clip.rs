@@ -1,22 +1,22 @@
 //! What a widget that clips its children does.
 use super::Flex;
-use crate::builders::{EventExt, LayoutExt, Parent, PresenceExt};
-use crate::component::Component as _;
+use crate::builders::{EventExt, LayoutExt, Parent};
+use crate::component::Component;
 use crate::component::{PaintCx, paint_child};
 use crate::scene::{DrawCommand, Scene};
 use crate::theme::Theme;
 use crate::{LayoutEngine, Point, Size, hit_test};
 
 /// A box 100 × 100 holding a child placed 300 × 300 — hanging out of it, as a placed child can.
-fn holding_a_big_child(clip: bool) -> Flex {
+fn holding_a_big_child(overflow: crate::Overflow) -> Flex {
     Flex::column()
         .width(100.0)
         .height(100.0)
-        .clip_children(clip)
+        .overflow(overflow)
         .child(Flex::row().at_rect(0.0, 0.0, 300.0, 300.0).on_click(|_| {}))
 }
 
-fn painted(root: &Flex) -> Scene {
+fn painted(root: &impl Component) -> Scene {
     let theme = Theme::default();
     let mut scene = Scene::new();
     paint_child(root, &mut PaintCx::new(&mut scene, &theme));
@@ -27,7 +27,7 @@ fn painted(root: &Flex) -> Scene {
 /// `overflow: hidden`, said on any widget, not only on a scroll region.
 #[test]
 fn a_widget_that_clips_hides_and_ignores_what_hangs_past_its_edge() {
-    let mut clipping = holding_a_big_child(true);
+    let mut clipping = holding_a_big_child(crate::Overflow::Clip);
     LayoutEngine::new().compute(&mut clipping, Size::new(400.0, 400.0));
     assert_eq!(
         clipping.base().children[0].base().bounds.size.w,
@@ -49,7 +49,7 @@ fn a_widget_that_clips_hides_and_ignores_what_hangs_past_its_edge() {
         "inside it is"
     );
 
-    let mut open = holding_a_big_child(false);
+    let mut open = holding_a_big_child(crate::Overflow::Visible);
     LayoutEngine::new().compute(&mut open, Size::new(400.0, 400.0));
     assert!(
         !painted(&open)
@@ -58,11 +58,11 @@ fn a_widget_that_clips_hides_and_ignores_what_hangs_past_its_edge() {
     );
 }
 
-/// **The cut holds however a widget draws its children** — here one that draws them itself, under
-/// a colour of its own, as a button or a row does. It writes nothing about clipping; the framework
-/// cuts each child it draws to the widget's box and round corners.
+/// **The cut holds however a widget draws its children** — here under a colour of its own, as a
+/// button or a row does. It writes nothing about clipping; the framework cuts each child it draws
+/// to the widget's box and round corners.
 #[test]
-fn a_widget_that_draws_its_own_children_is_still_cut() {
+fn a_widget_that_draws_its_children_inside_something_is_still_cut() {
     use crate::component::{Base, Component};
     use crate::scene::{HostCmd, HostDraw, Rounded};
 
@@ -76,12 +76,8 @@ fn a_widget_that_draws_its_own_children_is_still_cut() {
         fn base_mut(&mut self) -> &mut Base {
             &mut self.base
         }
-        fn paint(&self, cx: &mut PaintCx) {
-            cx.with_content_color(crate::color::Color::rgb(1, 2, 3), |cx| {
-                for child in &self.base.children {
-                    paint_child(child.as_ref(), cx);
-                }
-            });
+        fn around_children(&self, cx: &mut PaintCx, children: &mut dyn FnMut(&mut PaintCx)) {
+            cx.with_content_color(crate::color::Color::rgb(1, 2, 3), children);
         }
     }
     struct Screen {
@@ -101,8 +97,9 @@ fn a_widget_that_draws_its_own_children_is_still_cut() {
     let mut own = Own { base: Base::new() };
     own.base.style.layout.width = crate::Length::Px(100.0);
     own.base.style.layout.height = crate::Length::Px(100.0);
-    own.base.style.visual.radius = 6.0;
-    own.base.clip_children = true;
+    own.base.style.visual.radius = crate::RadiusToken::from(6.0);
+    own.base.style.layout.overflow_x = crate::Overflow::Clip;
+    own.base.style.layout.overflow_y = crate::Overflow::Clip;
     let mut screen = Screen { base: Base::new() };
     screen.base.style.layout.width = crate::Length::Px(300.0);
     screen.base.style.layout.height = crate::Length::Px(300.0);
@@ -137,5 +134,51 @@ fn a_widget_that_draws_its_own_children_is_still_cut() {
         surface.rounded.map(|r: Rounded| r.radius),
         Some(6.0),
         "and under the widget's round corners"
+    );
+}
+
+/// **`Clip` cuts what it holds and lets it size as usual** (CSS `overflow: clip`) — a chip too
+/// narrow for its path: the segment shrinks with the chip, its label is cut by the label itself
+/// (and says so), and nothing of it is drawn past the segment's box.
+#[test]
+fn a_clipping_box_lets_its_children_shrink_and_cuts_them() {
+    use crate::widgets::Tag;
+    let mut tag = Tag::new("/a/very/long/path/to/the/project/directory").width(80.0);
+    LayoutEngine::new().compute(&mut tag, Size::new(400.0, 60.0));
+    let chip = tag.base().bounds;
+    let segment = tag.base().children[0].base();
+    let label = segment.children[0].base().bounds;
+    assert!(
+        label.loc.x + label.size.w <= chip.loc.x + chip.size.w + 0.5,
+        "the label shrinks into the chip ({label:?} in {chip:?})"
+    );
+    assert!(
+        painted(&tag)
+            .iter()
+            .any(|c| matches!(c, DrawCommand::PushClip(r) if *r == segment.bounds)),
+        "and is drawn inside a clip of its segment"
+    );
+}
+
+/// **`Scroll` cuts what it holds and lets it keep its own size** (CSS `overflow: scroll`) — a
+/// 300px column in a 100px box stays 300, cut to the box, with something left to scroll.
+#[test]
+fn a_scrolling_box_lets_its_children_keep_their_size_and_cuts_them() {
+    let mut viewport = Flex::column()
+        .width(100.0)
+        .height(100.0)
+        .overflow(crate::Overflow::Scroll)
+        .child(Flex::column().height(300.0));
+    LayoutEngine::new().compute(&mut viewport, Size::new(400.0, 400.0));
+    assert_eq!(
+        viewport.base().children[0].base().bounds.size.h,
+        300.0,
+        "the content keeps its size"
+    );
+    assert!(
+        painted(&viewport).iter().any(
+            |c| matches!(c, DrawCommand::PushClip(r) if r.size.w == 100.0 && r.size.h == 100.0)
+        ),
+        "and is drawn inside a clip of the box"
     );
 }

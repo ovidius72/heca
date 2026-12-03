@@ -5,17 +5,17 @@
 //! its segments (and, later, `ContextMenu` / `CommandPalette` as their entries) — so the *look* of an option
 //! is written once, here, and its *content* is whatever the caller composes.
 //!
-//! # `Choice` vs [`Item`](super::Item)
+//! # `Choice` vs a list [`Row`](super::Row)
 //! Both are selectable, both compose their content, both are a single Tab stop. They differ in
 //! shape and purpose:
 //!
-//! | | [`Item`](super::Item) | [`Choice`] |
+//! | | [`Row`](super::Row) (`RowVariant::List`) | [`Choice`] |
 //! |---|---|---|
-//! | Shape | a **row**: leading slot · label · trailing slot, fixed row height | **any content**, hugging it |
+//! | Shape | a **row** of its own children | **any content**, hugging it |
 //! | Carries | a label | a **value** — the thing chosen |
 //! | Use for | sidebar / menu lists that look like rows | choosing among **alternatives** (`Select`, `Tabs`) |
 //!
-//! Rule of thumb: if you're building a list of rows, use `Item`; if the user is **picking one of
+//! Rule of thumb: if you're building a list of rows, use a list `Row`; if the user is **picking one of
 //! several**, use `Choice`.
 //!
 //! # Content is children
@@ -28,11 +28,9 @@
 
 use crate::builders::{LayoutExt, Parent};
 use crate::component::{Base, Component, PaintCx};
-use crate::effects::Flash;
-use crate::layout::metrics;
-use crate::reactive::{Signal, SignalGet, signal};
-use crate::style::{Align, Direction, Justify, Length};
+use crate::style::{Align, Direction, Justify, Space};
 use crate::widgets::Label;
+use heca_reactive::{Signal, SignalGet, signal};
 
 /// A selectable option: **a value plus composed content**.
 ///
@@ -71,7 +69,6 @@ pub struct Choice {
     /// `false` while the pointer did — what you point at is already visible, and scrolling it would
     /// move it out from under the mouse (the same rule as [`Row::reveal_when`](super::Row)).
     reveal: Signal<bool>,
-    flash: Flash,
 }
 
 #[heca_grid_ui_macros::props]
@@ -79,31 +76,36 @@ impl Choice {
     /// A new option standing for `value`, with **no content** — compose it with
     /// [`child`](Parent::child).
     pub fn new(value: impl Into<String>) -> Self {
-        let mut base = Base::new();
-        // Content is laid out as a centered row; padding/gap derive from the size variant in
-        // `remeasure`, and the variant itself cascades to the content during layout.
-        base.style.layout.direction = Direction::Row;
-        base.style.layout.align = Align::Center;
-        base.style.layout.justify = Justify::Start;
+        let mut base = Base::new()
+            .radius(heca_theme::RadiusToken::CONTROL)
+            .dims_when_disabled(true);
         // One option = one Tab stop: focus never descends into the composed content.
         base.focus_barrier = true;
-        let mut choice = Self {
+        // Content is laid out as a centered row. Padding and gap are the theme's, read at the
+        // option's own size and font at every layout; the size cascades to the content.
+        Self {
             base,
             value: value.into(),
             selected: signal(false),
             cursor: signal(false),
             reveal: signal(true),
-            flash: Flash::new(),
-        };
-        choice.remeasure();
-        choice
+        }
+        .direction(Direction::Row)
+        .align(Align::Center)
+        .justify(Justify::Start)
+        .padding(Space::Theme(crate::measure!(widgets.choice.base_padding)))
+        .gap(Space::Theme(crate::measure!(widgets.choice.gap)))
     }
 
     /// Sugar for the common case: an option standing for `value`, showing `label`.
     ///
     /// Builds exactly the child a caller would compose by hand (`Choice::new(v).child(Label::new(l))`)
     /// — there is one content model, not a "simple mode".
-    pub fn labeled(value: impl Into<String>, label: impl Into<String>) -> Self {
+    /// The text is fixed or one that changes — the values [`Label::new`](crate::widgets::Label::new) takes.
+    pub fn labeled(
+        value: impl Into<String>,
+        label: impl crate::builders::IntoLive<String>,
+    ) -> Self {
         Self::new(value).child(Label::new(label))
     }
 
@@ -116,10 +118,8 @@ impl Choice {
     ///
     /// HTML `<option selected>`.
     #[heca_grid_ui_macros::prop]
-    pub fn selected(mut self, selected: impl crate::builders::IntoBoolValue) -> Self {
-        selected
-            .into_bool_value()
-            .paint_in(self.selected, &mut self.base);
+    pub fn selected(mut self, selected: impl crate::builders::IntoLive<bool>) -> Self {
+        selected.into_live().paint_in(self.selected, &mut self.base);
         self
     }
 
@@ -132,10 +132,6 @@ impl Choice {
     /// The hover-state signal.
     pub fn hovered(&self) -> Signal<bool> {
         self.base.pointer.hovered
-    }
-
-    fn interactive(&self) -> bool {
-        self.base.activatable
     }
 }
 
@@ -162,31 +158,12 @@ impl Component for Choice {
         &mut self.base
     }
 
-    /// The option **hugs its content**: `Auto` in both axes, so the engine measures whatever tree it
-    /// holds (a label, an icon + label, a two-line column). Only padding and gap are its own, and
-    /// both derive from the resolved font + size variant, so the whole affordance scales together.
-    fn remeasure(&mut self) {
-        let pad = self.base.sized(&metrics().choice.base_padding);
-        self.base.style.layout.padding = (pad).into();
-        self.base.style.layout.gap = (self.base.font * metrics().choice.gap_ratio).into();
-        self.base.style.layout.width = Length::Auto;
-        self.base.style.layout.height = Length::Auto;
-    }
-
     fn paint(&self, cx: &mut PaintCx) {
-        if !self.base.visible.get_untracked() {
-            return;
-        }
-        let disabled = self.base.disabled.get_untracked();
         let selected = self.selected.get_untracked();
-        let (accent, foreground, radius, ia) = {
+        let radius = self.base.corner(cx.theme());
+        let (accent, foreground, ia) = {
             let t = cx.theme();
-            (
-                cx.accent(),
-                t.colors.foreground,
-                t.control_radius(),
-                t.colors.interaction,
-            )
+            (cx.accent(), t.colors.foreground, t.colors.interaction)
         };
         let b = self.base.bounds;
 
@@ -196,7 +173,7 @@ impl Component for Choice {
             cx.rect(b, accent.with_alpha(ia.hilite), None, radius, None);
         }
         // Chrome: a tinted pill when chosen, a faint one on hover. Same interaction tokens as
-        // `Item`, so an option and a list row read as the same family.
+        // a list `Row`, so an option and a list row read as the same family.
         if selected {
             cx.rect(b, accent.with_alpha(ia.row_active_fill), None, radius, None);
         } else if self.base.hovered() {
@@ -208,36 +185,18 @@ impl Component for Choice {
                 None,
             );
         }
-
-        // The composed content paints itself, under the option's state color: chosen → accent,
-        // otherwise the foreground. Unstyled `Label`/`Icon` children inherit it (a child with its
-        // own color keeps that), which is what makes an icon+label option tint as one thing.
-        let content_color = if selected { accent } else { foreground };
-        cx.with_content_color(content_color, |cx| {
-            for child in &self.base.children {
-                crate::component::paint_child(child.as_ref(), cx);
-            }
-        });
-
-        if self.interactive() && !disabled {
-            cx.flash(b, self.flash.amount() * 0.5, radius);
-        }
-        if disabled {
-            cx.dim(b, radius);
-        }
-        if self.interactive()
-            && !disabled
-            && self.base.shows_focus_ring()
-            && cx.theme().colors.show_focus_border
-        {
-            let ring = cx.theme().colors.effective_focus_ring();
-            cx.focus_ring(b, ring, radius);
-        }
     }
 
-    /// Used: the press flash, shown only when this control is the one that used the event.
-    fn show_press(&mut self) {
-        self.flash.trigger();
+    /// The composed content paints itself, under the option's state color: chosen → accent,
+    /// otherwise the foreground. Unstyled `Label`/`Icon` children inherit it (a child with its own
+    /// color keeps that), which is what makes an icon+label option tint as one thing.
+    fn around_children(&self, cx: &mut PaintCx, children: &mut dyn FnMut(&mut PaintCx)) {
+        let content_color = if self.selected.get_untracked() {
+            cx.accent()
+        } else {
+            cx.theme().colors.foreground
+        };
+        cx.with_content_color(content_color, children);
     }
 
     fn is_control(&self) -> bool {
@@ -249,15 +208,6 @@ impl Component for Choice {
     fn wants_visible(&self) -> bool {
         let cursor = self.cursor.get_untracked() || self.base.focused_by_keyboard();
         cursor && self.reveal.get_untracked()
-    }
-
-    // syntax-ok: kept until this widget follows its values through the library
-    fn advance(&mut self, dt: f32) -> bool {
-        let animating = self.flash.tick(dt);
-        if animating {
-            self.base.mark_needs_paint();
-        }
-        animating
     }
 }
 

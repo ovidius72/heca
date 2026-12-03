@@ -36,19 +36,9 @@ pub struct PaneAppearance {
     /// Border width (logical px). `None` → global `border_width` → theme. Clamped `[0, 10]`.
     #[serde(default)]
     pub border_width: Option<f32>,
-    /// Border width of the **active** pane (logical px). `None` → `border_width`. Clamped `[0, 10]`.
-    #[serde(default)]
-    pub active_border_width: Option<f32>,
     /// Corner radius (logical px). `None` → global `border_radius` → theme. Clamped `[0, 20]`.
     #[serde(default)]
     pub border_radius: Option<f32>,
-    /// Gap between tiled panes (logical px). `None` → 8.0.
-    #[serde(default)]
-    pub gap: Option<f32>,
-    /// Internal padding (content inset from the border, logical px). `None` → theme
-    /// `pane_padding`. Clamped `[0, 20]`.
-    #[serde(default)]
-    pub padding: Option<f32>,
     /// The pane name drawn over a pane while it is dragged: its size as a share of the pane's
     /// shorter side. `None` → 0.25.
     #[serde(default)]
@@ -75,10 +65,7 @@ impl Default for PaneAppearance {
         Self {
             border_style: None,
             border_width: None,
-            active_border_width: None,
             border_radius: None,
-            gap: None,
-            padding: None,
             drag_label_size_factor: None,
             drag_label_min_size: None,
             drag_label_max_size: None,

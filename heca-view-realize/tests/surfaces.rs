@@ -1,5 +1,6 @@
 //! Stateful descriptions drive the existing native controls and props seam.
 use heca_grid_ui::FrameWalk as _;
+use heca_grid_ui::builders::Parent as _;
 use heca_grid_ui::{
     Component, Dialog, Event, Handled, Label, LayoutEngine, LayoutExt, PaintCx, Scene, Size, Theme,
     WidgetIntent,
@@ -23,7 +24,10 @@ fn emitter() -> (IntentEmitter, Rc<RefCell<Vec<Intent>>>) {
 fn layout(widget: &mut dyn Component, size: Size) {
     widget.tick(0.3);
     LayoutEngine::new().compute(widget, size);
-    widget.paint(&mut PaintCx::new(&mut Scene::new(), &Theme::default()));
+    heca_grid_ui::paint_widget(
+        widget,
+        &mut PaintCx::new(&mut Scene::new(), &Theme::default()),
+    );
 }
 
 #[test]
@@ -173,7 +177,7 @@ fn described_palette_modes_keycaps_and_prefill_paint_like_native() {
     fn scene(widget: &mut dyn Component) -> Vec<heca_grid_ui::DrawCommand> {
         layout(widget, Size::new(800.0, 600.0));
         let mut scene = Scene::new();
-        widget.paint(&mut PaintCx::new(&mut scene, &Theme::default()));
+        heca_grid_ui::paint_widget(widget, &mut PaintCx::new(&mut scene, &Theme::default()));
         scene.iter().cloned().collect()
     }
     assert_eq!(scene(&mut native), scene(widget.as_mut()));

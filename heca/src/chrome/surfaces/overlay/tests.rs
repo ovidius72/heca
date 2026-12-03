@@ -170,7 +170,7 @@ fn a_long_confirmation_message_wraps_and_preserves_the_complete_warning() {
         }
         assert!(
             panel.base().bounds.size.w
-                <= f64::from(theme.font_size * theme.colors.dialog.max_width_em) + 1.0
+                <= f64::from(theme.font_size() * theme.colors.dialog.max_width_em) + 1.0
         );
         let body = heca_grid_ui::area(dialog.as_ref(), "dialog-body")
             .expect("dialog body")
@@ -356,13 +356,9 @@ fn the_close_gesture_targets_its_own_overlay() {
 /// soon as something is typed, with nothing rebuilt.
 #[test]
 fn a_required_fields_button_is_off_while_the_field_is_blank() {
-    use heca_grid_ui::reactive::{SignalGet, SignalUpdate};
+    use heca_reactive::{SignalGet, SignalUpdate};
     // Every widget that reads "OK" — the button, and what it holds.
-    fn disabled_flags(
-        c: &dyn Component,
-        words: &str,
-        out: &mut Vec<heca_grid_ui::reactive::Signal<bool>>,
-    ) {
+    fn disabled_flags(c: &dyn Component, words: &str, out: &mut Vec<heca_reactive::Signal<bool>>) {
         if c.text_summary().as_deref() == Some(words) {
             out.push(c.base().disabled);
         }

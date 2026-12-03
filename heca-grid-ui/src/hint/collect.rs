@@ -14,12 +14,12 @@ pub(crate) fn skip(c: &dyn Component) -> bool {
 }
 
 /// **What a picker can still see, walking down** — the clip an ancestor imposes on everything
-/// beneath it, narrowed at each [`clips_children`](Component::clips_children) widget on the way.
+/// beneath it, narrowed at each widget that [cuts](crate::Base::cuts_children) what it holds on the way.
 ///
 /// A row scrolled out of a [`ScrollRegion`](crate::widgets::ScrollRegion) has **real bounds** and
 /// simply is not drawn, so nothing above the tree can tell: the app asks whether a target is in the
 /// **window**, and a row hidden by the sidebar's own fold is inside the window. The tree is where
-/// the answer is, and the framework already has a name for it — paint honours `clips_children`,
+/// the answer is, and the framework already has a name for it — paint honours [`cuts_children`](crate::Base::cuts_children),
 /// input honours it (`pointer::hit_test`), and the picker was the one walk that never asked. Three
 /// letters were handed to rows past the fold and their keycaps painted over the top bar and the
 /// status bar.
@@ -28,7 +28,7 @@ pub(crate) fn skip(c: &dyn Component) -> bool {
 /// dropdown panel extending past a scroll region — is judged by the clip like anything else. When
 /// that needs to change it changes for input too, in both walks, and not by a special case here.
 pub(crate) fn narrowed(clip: Option<Rectangle>, node: &dyn Component) -> Option<Rectangle> {
-    if !node.clips_children() {
+    if !node.base().cuts_children() {
         return clip;
     }
     let own = node.base().bounds;
@@ -40,6 +40,8 @@ pub(crate) fn narrowed(clip: Option<Rectangle>, node: &dyn Component) -> Option<
     if own.size.w <= 0.0 || own.size.h <= 0.0 {
         return clip;
     }
+    // Cut only on the axes it cuts; an open axis keeps what is outside.
+    let own = node.base().cut_open_where_uncut(own, clip);
     match clip {
         // Two clips that do not meet leave nothing visible: an empty box, which every candidate
         // then falls outside of — rather than `None`, which means "nothing clips this".
@@ -93,8 +95,7 @@ pub(crate) fn unseen(node: &dyn Component, clip: Option<Rectangle>) -> bool {
 /// says "do something to me".
 ///
 /// **It reads one flag and not the handler list**, because the answer is not in the handler list:
-/// eight widgets — `Button`, `IconButton`, `BadgeButton`, `Toast`, `Choice`, `RailCell`, `Item`,
-/// `Row` — keep their action in a private field of their own, so `Handlers::has(Click)` is `false`
+/// seven widgets — `Button`, `IconButton`, `BadgeButton`, `Toast`, `Choice`, `RailCell`, `Row` — keep their action in a private field of their own, so `Handlers::has(Click)` is `false`
 /// for a `Button`. Two red tests said so before this was written. And the two spellings
 /// (`on_click`, `on_activate`) mean the same thing, so no set of `EventKind`s names it either.
 /// [`Base::activatable`](crate::component::Base::activatable) is set wherever the action is wired,

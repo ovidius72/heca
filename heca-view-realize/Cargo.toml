@@ -10,7 +10,9 @@ description = "Turns heca-view's declarative widget tree into live heca-grid-ui 
 # compiling anything that draws it.
 [dependencies]
 heca-view = { path = "../heca-view" }
+heca-theme = { path = "../heca-theme" }
 heca-grid-ui = { path = "../heca-grid-ui" }
+heca-reactive = { path = "../heca-reactive" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

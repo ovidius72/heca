@@ -1,4 +1,5 @@
 use super::*;
+use heca_reactive::{SignalGet as _, SignalUpdate as _};
 
 #[test]
 fn keyboard_menus_are_centered_on_the_component_that_declares_them() {

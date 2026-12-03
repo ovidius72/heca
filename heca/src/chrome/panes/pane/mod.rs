@@ -35,18 +35,8 @@ pub(crate) fn pane_models(state: &crate::app_state::AppState) -> Vec<PaneShellMo
     let border = state.theme.effective_pane_border();
     let active_border = state.theme.effective_pane_active_border();
     let floating_border = state.theme.float_pane_border;
-    // The theme's steps are resolved at the UI font, as the chrome around the panes is.
-    let font = state.app_ui_font_size();
-    let border_width = state
-        .appearance
-        .effective_pane_border_width(&state.theme, font);
-    let active_border_width = state
-        .appearance
-        .effective_pane_active_border_width(&state.theme, font);
-    let border_radius = state
-        .appearance
-        .effective_pane_border_radius(&state.theme, font);
-    let content_inset = state.appearance.effective_pane_padding(&state.theme, font);
+    let border_width = state.appearance.effective_pane_border_width(&state.theme);
+    let border_radius = state.appearance.effective_pane_border_radius(&state.theme);
     let active_glow = (
         state.theme.active_glow_radius,
         state.theme.active_glow_strength,
@@ -54,13 +44,12 @@ pub(crate) fn pane_models(state: &crate::app_state::AppState) -> Vec<PaneShellMo
 
     // A float covers what is under it: it fills itself, or frosts what lies beneath when the
     // config asks for a see-through float with a blur.
-    let float_look = crate::chrome::panes::pane::FloatLook {
-        background: state.theme.float_background,
-        frost: if state.terminal_floating_surface_opacity() < 1.0 {
-            state.appearance.terminal_floating_blur_radius()
-        } else {
-            0.0
-        },
+    let float_look = if state.terminal_floating_surface_opacity() < 1.0 {
+        crate::chrome::panes::pane::FloatLook::Frosted(
+            state.appearance.terminal_floating_blur_radius(),
+        )
+    } else {
+        crate::chrome::panes::pane::FloatLook::Solid(state.theme.float_background)
     };
     let floating: std::collections::HashSet<PaneId> = state
         .layout()
@@ -86,9 +75,7 @@ pub(crate) fn pane_models(state: &crate::app_state::AppState) -> Vec<PaneShellMo
                 border_color,
                 active_border_color: active_border,
                 border_width,
-                active_border_width,
                 border_radius,
-                content_inset,
                 active_glow,
                 float: floating.contains(&pane_id).then_some(float_look),
                 move_modifier: state.settings.interactive_move_modifier,

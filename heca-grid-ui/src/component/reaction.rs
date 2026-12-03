@@ -44,7 +44,7 @@ impl Reaction {
         let due: Rc<RefCell<Option<DueAction>>> = Rc::default();
         let act = Rc::new(act);
         let pending = due.clone();
-        crate::reactive::create_effect(move |seen: Option<T>| {
+        heca_reactive::create_effect(move |seen: Option<T>| {
             let value = read();
             // The first run only learns the value: a reaction is to a change.
             if seen.as_ref().is_some_and(|seen| *seen != value) {
@@ -67,8 +67,9 @@ impl Reaction {
     }
 }
 
-/// **Run every reaction due on `widget`** — the frame walk's, once a frame per widget, before it
-/// steps anything else, so the frame a value changed in also shows what its action did.
+/// **Run every reaction due on `widget`** — the frame walk's, before it steps anything else and
+/// again once the values it moves have stepped, so the frame a value changed in, from outside or
+/// by a run, also shows what its action did.
 pub(crate) fn run_due<C: super::Component + ?Sized>(widget: &mut C) {
     let due: Vec<_> = widget
         .base()

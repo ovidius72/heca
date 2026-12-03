@@ -173,7 +173,10 @@ fn a_standalone_window_still_registers_and_runs_the_plain_actions_after_the_serv
     }
     let out = registry.execute_server_dynamic(
         "demo.plain",
-        SharedChromeState::new(240.0, 240.0),
+        SharedChromeState::new(
+            heca_grid_ui::Length::Px(240.0),
+            heca_grid_ui::Length::Px(240.0),
+        ),
         &Intent::new("demo.plain"),
     );
     assert!(out.is_some());

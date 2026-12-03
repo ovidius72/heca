@@ -37,7 +37,7 @@ impl GpuState {
             self.ctl.glow.set(self.theme.colors.glow_size);
             self.ctl.radius.set(self.theme.border_radius());
             self.ctl.border.set(self.theme.border_width());
-            self.ctl.font.set(self.theme.font_size);
+            self.ctl.font.set(self.theme.font_size());
             self.ctl.intensity.set(self.theme.colors.intensity);
             self.ctl.overlay_frame.set(self.theme.colors.overlay_frame);
 
@@ -81,8 +81,8 @@ impl GpuState {
         self.theme.colors.intensity = self.ctl.intensity.get_untracked();
         self.theme.colors.overlay_frame = self.ctl.overlay_frame.get_untracked();
         let font = self.ctl.font.get_untracked();
-        if (font - self.theme.font_size).abs() > f32::EPSILON {
-            self.theme.font_size = font;
+        if (font - self.theme.font_size()).abs() > f32::EPSILON {
+            self.theme = std::mem::take(&mut self.theme).with_font_size(font);
             self.layout_dirty = true;
         }
         // Global SIZE control: push the chosen variant onto every widget + reflow.
@@ -108,7 +108,9 @@ impl GpuState {
         // about pixels; this is about position — a stacked toast that finished leaving is gone
         // from the tree, and the cards below it are still laid out around the hole. Asked BEFORE
         // the layout block so the pass runs on this frame, not the next input event.
-        if heca_grid_ui::needs_layout(&self.ui) | heca_grid_ui::needs_layout(&self.overlays) {
+        if heca_grid_ui::take_needs_layout(&self.ui)
+            | heca_grid_ui::take_needs_layout(&self.overlays)
+        {
             self.layout_dirty = true;
         }
 
@@ -283,7 +285,7 @@ mod tests {
             glow: signal(theme.colors.glow_size),
             radius: signal(theme.border_radius()),
             border: signal(theme.border_width()),
-            font: signal(theme.font_size),
+            font: signal(theme.font_size()),
             intensity: signal(theme.colors.intensity),
             overlay_frame: signal(theme.colors.overlay_frame),
             size: signal(WidgetSize::Normal),
@@ -295,7 +297,8 @@ mod tests {
         layout_page(&mut built.ui, &theme, viewport, None);
         for y in [0.0, 900.0, 2400.0] {
             let position = (built.ui.scroll_to_x(50.0), built.ui.scroll_to(y));
-            theme.font_size += 1.0;
+            let font = theme.font_size() + 1.0;
+            theme = theme.with_font_size(font);
             let mut replacement = build_ui(&theme, ctl);
             layout_page(&mut replacement.ui, &theme, viewport, Some(position));
             assert_eq!(

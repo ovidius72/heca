@@ -1,10 +1,7 @@
 //! [`Slide`] — a surface travelling in from an edge, and going back out the way it came.
 
-use super::{Animate, AnimationFrame, smoothstep};
-
-/// How long a slide takes when nobody says otherwise. Shorter than a zoom: a travel reads as
-/// movement immediately, where a scale needs a moment to be legible as one.
-const DEFAULT_DURATION: f32 = 0.18;
+use super::{Animate, AnimationFrame, countdown::Countdown, smoothstep};
+use heca_theme::{Speed, Timing};
 /// How far it travels when nobody says otherwise — about a notification card's width, which is the
 /// surface this gesture was added for. A surface of a very different size sets its own.
 const DEFAULT_DISTANCE: f64 = 320.0;
@@ -42,7 +39,7 @@ impl SlideFrom {
 /// ```ignore
 /// Toast::new("Saved").animation(Animation::Slide)                          // in from the right
 /// Toast::new("Saved").animation(Animation::of(Slide::new().from(SlideFrom::Bottom)))
-/// Toast::new("Saved").animation(Animation::of(Slide::new().distance(48.0).seconds(0.12)))
+/// Toast::new("Saved").animation(Animation::of(Slide::new().distance(48.0).duration(Speed::Fast)))
 /// ```
 ///
 /// What a fade cannot express: a surface that arrives by *travelling* says "this came from over
@@ -56,10 +53,9 @@ impl SlideFrom {
 /// clicked.
 #[derive(Debug, Clone, Copy)]
 pub struct Slide {
-    /// Seconds left, or `None` at rest.
-    left: Option<f32>,
+    /// The run.
+    clock: Countdown,
     leaving: bool,
-    duration: f32,
     /// Which edge the journey runs to and from.
     from: SlideFrom,
     /// How far the journey is, in logical pixels.
@@ -67,12 +63,11 @@ pub struct Slide {
 }
 
 impl Slide {
-    /// A slide over `DEFAULT_DURATION`, in from the right by `DEFAULT_DISTANCE`.
+    /// A slide at the theme's normal step, in from the right by `DEFAULT_DISTANCE`.
     pub fn new() -> Self {
         Self {
-            left: None,
+            clock: Countdown::new(Speed::Normal),
             leaving: false,
-            duration: DEFAULT_DURATION,
             from: SlideFrom::default(),
             distance: DEFAULT_DISTANCE,
         }
@@ -90,9 +85,9 @@ impl Slide {
         self
     }
 
-    /// How long the slide takes. Zero means a cut.
-    pub fn seconds(mut self, seconds: f32) -> Self {
-        self.duration = seconds.max(0.0);
+    /// How long the slide takes: a step, a time with its unit, or a theme field. No time is a cut.
+    pub fn duration(mut self, timing: impl Into<Timing>) -> Self {
+        self.clock.set_timing(timing);
         self
     }
 
@@ -102,7 +97,7 @@ impl Slide {
     /// Eased with the library's own [`smoothstep`], so a slide does not read as a linear drift
     /// while everything beside it accelerates.
     pub fn travelled(&self) -> f64 {
-        let Some(left) = self.left else {
+        let Some(progress) = self.clock.progress() else {
             // **A finished exit rests away, not back home.** The offset is where the surface *is*,
             // and one that has slid out has not come back — the same rule `Zoom` learned when a
             // finished exit snapping to life size read as a flash right before it vanished.
@@ -111,11 +106,8 @@ impl Slide {
                 false => 0.0,
             };
         };
-        if self.duration <= 0.0 {
-            return 0.0;
-        }
         // 0 → 1 through the animation, whichever way it is going.
-        let eased = smoothstep(1.0 - (left / self.duration).clamp(0.0, 1.0)) as f64;
+        let eased = smoothstep(progress) as f64;
         // Arriving walks `distance → 0`; leaving walks `0 → distance`.
         match self.leaving {
             true => self.distance * eased,
@@ -125,7 +117,7 @@ impl Slide {
 
     /// Is a slide in progress, either way?
     pub fn is_running(&self) -> bool {
-        self.left.is_some()
+        self.clock.is_running()
     }
 }
 
@@ -138,32 +130,26 @@ impl Default for Slide {
 impl Animate for Slide {
     fn enter(&mut self) {
         self.leaving = false;
-        self.left = (self.duration > 0.0).then_some(self.duration);
+        self.clock.start();
     }
 
     fn leave(&mut self) {
         self.leaving = true;
-        self.left = (self.duration > 0.0).then_some(self.duration);
+        self.clock.start();
     }
 
     fn cancel(&mut self) {
-        self.left = None;
+        self.clock.cancel();
         self.leaving = false;
     }
 
+    fn turn_back(&mut self) {
+        self.leaving = false;
+        self.clock.turn_back();
+    }
+
     fn tick(&mut self, dt: f32) -> bool {
-        let Some(left) = self.left else { return false };
-        let left = left - dt;
-        match left > 0.0 {
-            true => {
-                self.left = Some(left);
-                true
-            }
-            false => {
-                self.left = None;
-                false
-            }
-        }
+        self.clock.tick(dt)
     }
 
     fn is_leaving(&self) -> bool {
@@ -177,7 +163,7 @@ impl Animate for Slide {
     }
 
     fn duration(&self) -> f32 {
-        self.duration
+        self.clock.seconds()
     }
 }
 
@@ -189,7 +175,9 @@ mod tests {
     /// cut — so "no animation" needs no special case at any call site.
     #[test]
     fn a_slide_walks_between_its_edge_and_home() {
-        let mut s = Slide::new().distance(100.0).seconds(1.0);
+        let mut s = Slide::new()
+            .distance(100.0)
+            .duration(crate::animation::millis(1000));
         assert_eq!(s.travelled(), 0.0, "at rest it is home");
         assert!(!s.is_running());
 
@@ -221,7 +209,7 @@ mod tests {
         assert_eq!(s.travelled(), 0.0);
         assert!(!s.is_running());
 
-        let mut cut = Slide::new().seconds(0.0);
+        let mut cut = Slide::new().duration(crate::animation::millis(0));
         cut.enter();
         assert!(!cut.is_running(), "a duration of zero is a cut");
         assert_eq!(cut.travelled(), 0.0);
@@ -238,7 +226,10 @@ mod tests {
             (SlideFrom::Bottom, (0.0, 50.0)),
         ];
         for (edge, want) in cases {
-            let mut s = Slide::new().from(edge).distance(50.0).seconds(1.0);
+            let mut s = Slide::new()
+                .from(edge)
+                .distance(50.0)
+                .duration(crate::animation::millis(1000));
             s.enter();
             let got = s.frame().offset;
             assert!(
@@ -252,13 +243,15 @@ mod tests {
     /// would put the card under the pointer again for the last frames of its own exit.
     #[test]
     fn a_finished_leave_rests_away_not_back_home() {
-        let mut s = Slide::new().distance(80.0).seconds(0.2);
+        let mut s = Slide::new()
+            .distance(80.0)
+            .duration(crate::animation::millis(200));
         s.enter();
-        while s.tick(0.05) {}
+        crate::testing::settle(|| s.tick(0.05));
         assert_eq!(s.travelled(), 0.0, "arrived: home");
 
         s.leave();
-        while s.tick(0.05) {}
+        crate::testing::settle(|| s.tick(0.05));
         assert_eq!(s.travelled(), 80.0, "left: still away, not snapped back");
 
         s.cancel();

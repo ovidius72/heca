@@ -12,10 +12,10 @@ use crate::vocab::severity_prop;
 ///
 /// `DockFrame` has a **default** slot (the body), so an unslotted child lands there.
 /// **A `pinned` child of a `scroll` stays over the content** — the described form of
-/// `ScrollRegion::pinned`, written as a plugin would: it comes last, after the content children,
-/// whichever order the description lists them in.
+/// `ScrollRegion::pinned`, written as a plugin would: it is placed out of the flow, so it is drawn
+/// above the content children, whichever order the description lists them in.
 #[test]
-fn a_pinned_child_of_a_scroll_stays_after_the_content_whatever_its_order() {
+fn a_pinned_child_of_a_scroll_stays_over_the_content_whatever_its_order() {
     let node = ViewNode::new(WidgetId::Scroll)
         .child(ViewNode::new(WidgetId::EdgeHint).prop("slot", PropValue::Text("pinned".into())))
         .child(ViewNode::new(WidgetId::Label).text("row a"))
@@ -27,13 +27,23 @@ fn a_pinned_child_of_a_scroll_stays_after_the_content_whatever_its_order() {
         &mut FormBindings::default(),
     )
     .expect("valid described scroll");
-    let children = &region.base().children;
-    assert_eq!(children.len(), 3);
-    assert_eq!(children[0].text_summary().as_deref(), Some("row a"));
-    assert_eq!(children[1].text_summary().as_deref(), Some("row b"));
+    let stacked: Vec<_> = heca_grid_ui::component::stacking_order(&region.base().children)
+        .map(|(_, child)| child)
+        .collect();
+    let content: Vec<_> = stacked
+        .iter()
+        .filter(|child| heca_grid_ui::component::is_in_flow(child.as_ref()))
+        .map(|child| child.text_summary())
+        .collect();
+    assert_eq!(
+        content,
+        [Some("row a".to_string()), Some("row b".to_string())],
+        "the content, in its order"
+    );
+    let top = stacked.last().expect("children");
     assert!(
-        children[2].base().style.layout.placement.is_some(),
-        "the pinned child is out of the flow, last"
+        heca_grid_ui::component::is_positioned(top.as_ref()),
+        "the pinned child is out of the flow, drawn over the content"
     );
 }
 
@@ -47,8 +57,16 @@ fn dock_frame_routes_its_header_actions_slot_and_defaults_the_rest_to_the_body()
                 .text("3")
                 .prop("slot", PropValue::Text("header_actions".into())),
         )
-        .child(ViewNode::new(WidgetId::Item).text("src"))
-        .child(ViewNode::new(WidgetId::Item).text("tests"));
+        .child(
+            ViewNode::new(WidgetId::Row)
+                .prop("variant", PropValue::Text("list".into()))
+                .child(ViewNode::new(WidgetId::Label).text("src")),
+        )
+        .child(
+            ViewNode::new(WidgetId::Row)
+                .prop("variant", PropValue::Text("list".into()))
+                .child(ViewNode::new(WidgetId::Label).text("tests")),
+        );
 
     let dock = realize(
         &node,
@@ -73,7 +91,7 @@ fn dock_frame_routes_its_header_actions_slot_and_defaults_the_rest_to_the_body()
 
 #[test]
 fn legacy_dock_header_slots_match_the_native_named_area_layout() {
-    use heca_grid_ui::{Badge, DockFrame, Item, LayoutEngine, Parent, Size};
+    use heca_grid_ui::{Badge, DockFrame, Label, LayoutEngine, Parent, Row, RowVariant, Size};
 
     let node = ViewNode::new(WidgetId::DockFrame)
         .text("EXPLORER")
@@ -83,8 +101,16 @@ fn legacy_dock_header_slots_match_the_native_named_area_layout() {
                 .text("3")
                 .prop("slot", PropValue::Text("header_actions".into())),
         )
-        .child(ViewNode::new(WidgetId::Item).text("src"))
-        .child(ViewNode::new(WidgetId::Item).text("tests"));
+        .child(
+            ViewNode::new(WidgetId::Row)
+                .prop("variant", PropValue::Text("list".into()))
+                .child(ViewNode::new(WidgetId::Label).text("src")),
+        )
+        .child(
+            ViewNode::new(WidgetId::Row)
+                .prop("variant", PropValue::Text("list".into()))
+                .child(ViewNode::new(WidgetId::Label).text("tests")),
+        );
     let mut described = realize(
         &node,
         &Theme::default(),
@@ -96,7 +122,14 @@ fn legacy_dock_header_slots_match_the_native_named_area_layout() {
         DockFrame::new("EXPLORER")
             .frameless(true)
             .header_actions(Badge::new("3")),
-        [Item::new("src"), Item::new("tests")],
+        [
+            Row::new()
+                .variant(RowVariant::List)
+                .child(Label::new("src")),
+            Row::new()
+                .variant(RowVariant::List)
+                .child(Label::new("tests")),
+        ],
     );
     for size in [Size::new(180.0, 220.0), Size::new(700.0, 500.0)] {
         LayoutEngine::new().compute(&mut native, size);
@@ -113,92 +146,6 @@ fn legacy_dock_header_slots_match_the_native_named_area_layout() {
             assert_eq!(a, b, "wire slot and native composition agree for {name}");
         }
     }
-}
-
-/// `Item` has **no default slot** — its middle is the label, which comes from `text` — so a child
-/// naming no slot (or an unknown one) is ignored rather than dropped somewhere it doesn't belong.
-/// Either way: no panic. Realize stays total for untrusted input.
-/// A described tile places each part by its `slot`, and a child with none becomes a line.
-#[test]
-fn tile_routes_each_part_by_its_slot_and_the_rest_become_lines() {
-    let slot = |s: &str| PropValue::Text(s.into());
-    let node = ViewNode::new(WidgetId::Tile)
-        .child(
-            ViewNode::new(WidgetId::Label)
-                .text("T")
-                .prop("slot", slot("title")),
-        )
-        .child(ViewNode::new(WidgetId::Label).text("line one"))
-        .child(ViewNode::new(WidgetId::StatusDot).prop("slot", slot("status")))
-        .child(ViewNode::new(WidgetId::Label).text("line two"));
-    let w = realize(
-        &node,
-        &Theme::default(),
-        &noop_emitter(),
-        &mut FormBindings::default(),
-    )
-    .expect("valid described test widget");
-    let parts = &w.base().children;
-    assert_eq!(parts.len(), 3, "the head and two lines");
-    assert_eq!(parts[1].text_summary().as_deref(), Some("line one"));
-    assert_eq!(parts[2].text_summary().as_deref(), Some("line two"));
-    let head = &parts[0].base().children;
-    assert!(
-        !head[0].base().style.layout.hidden,
-        "the status slot is filled"
-    );
-    assert!(
-        head[1].base().style.layout.hidden,
-        "no icon was given, so none is shown"
-    );
-    assert_eq!(
-        head[2].text_summary().as_deref(),
-        Some("T"),
-        "the title sits in the text run"
-    );
-}
-
-#[test]
-fn item_routes_leading_and_trailing_slots_and_ignores_the_rest() {
-    let node = ViewNode::new(WidgetId::Item)
-        .text("main.rs")
-        .child(ViewNode::new(WidgetId::StatusDot).prop("slot", PropValue::Text("leading".into())))
-        .child(
-            ViewNode::new(WidgetId::Badge)
-                .text("M")
-                .prop("slot", PropValue::Text("trailing".into())),
-        )
-        .child(ViewNode::new(WidgetId::Label).text("nowhere")) // no slot → ignored
-        .child(
-            ViewNode::new(WidgetId::Label)
-                .text("also nowhere")
-                .prop("slot", PropValue::Text("bogus".into())), // unknown → ignored
-        );
-
-    let item = realize(
-        &node,
-        &Theme::default(),
-        &noop_emitter(),
-        &mut FormBindings::default(),
-    )
-    .expect("valid described test widget");
-    // The widget's own shape: [LEADING, LABEL, TRAILING].
-    let slots = &item.base().children;
-    assert_eq!(
-        slots.len(),
-        3,
-        "the row keeps its three slots — nothing appended"
-    );
-    assert_eq!(
-        slots[2].text_summary().as_deref(),
-        Some("M"),
-        "the trailing slot holds the badge",
-    );
-    assert_eq!(
-        slots[1].text_summary().as_deref(),
-        Some("main.rs"),
-        "the label is still the middle — an unslotted child did not overwrite it",
-    );
 }
 
 /// The card's props and its three intents still work — the plain-data path a `ToastSpec` uses.
@@ -389,8 +336,8 @@ fn a_described_toasts_unknown_slot_falls_back_to_the_body() {
 fn avatar_shows_the_first_letter_from_its_text() {
     let node = ViewNode::new(WidgetId::Avatar)
         .text("bob")
-        .prop("tone", PropValue::Text("muted".into()))
-        .prop("ring", PropValue::Text("warning".into()));
+        .prop("tint", PropValue::Text("muted".into()))
+        .prop("outline", PropValue::Text("warning".into()));
     let w = realize(
         &node,
         &Theme::default(),

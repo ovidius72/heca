@@ -19,9 +19,9 @@ use std::rc::Rc;
 use crate::FlashHandle;
 use crate::component::{Base, Component};
 use crate::prelude::*;
-use crate::reactive::{Signal, SignalGet, SignalUpdate, signal};
 use crate::style::Length;
 use crate::widgets::{Button, Flex, Glyph, Grid, Label};
+use heca_reactive::{Signal, SignalGet, SignalUpdate, signal};
 
 /// What a [`ScrollRegion`] tells the widgets pinned in it, each frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -88,6 +88,10 @@ impl Count {
     }
 }
 
+/// The pills' places: the top and the bottom rows of the hint's grid, the free row between them.
+const ABOVE_AREA: &str = "above";
+const BELOW_AREA: &str = "below";
+
 impl EdgeHint {
     pub fn new() -> Self {
         let (above, below) = (Count::new(), Count::new());
@@ -99,7 +103,7 @@ impl EdgeHint {
                     .size(WidgetSize::Small)
                     .icon(glyph)
                     .flash(count.flash)
-                    .child(Label::new("").text(count.text))
+                    .child(Label::new(count.text))
                     .on_click(move |_| {
                         request.set(Some(edge));
                         crate::request_frame();
@@ -110,16 +114,15 @@ impl EdgeHint {
         let mut base = Base::new();
         // **Passes the pointer through where it draws nothing**, so the rows under it stay clickable.
         base.surface = true;
-        base.children.push(
+        let base = base.child(
             Grid::new()
                 .template_row("auto 1fr auto")
+                .template_area([ABOVE_AREA, ".", BELOW_AREA])
                 .width(Length::FULL)
                 .height(Length::FULL)
                 .padding(Spacing::S1)
-                .child(pill(above, RevealEdge::Above, Glyph::CaretUp))
-                .child(Flex::empty())
-                .child(pill(below, RevealEdge::Below, Glyph::CaretDown))
-                .into(),
+                .child(pill(above, RevealEdge::Above, Glyph::CaretUp).area(ABOVE_AREA))
+                .child(pill(below, RevealEdge::Below, Glyph::CaretDown).area(BELOW_AREA)),
         );
         Self {
             base,
@@ -142,11 +145,6 @@ impl Component for EdgeHint {
     }
     fn base_mut(&mut self) -> &mut Base {
         &mut self.base
-    }
-    fn paint(&self, cx: &mut crate::PaintCx) {
-        for child in &self.base.children {
-            crate::component::paint_child(child.as_ref(), cx);
-        }
     }
     fn scroll_facts(&mut self, facts: ScrollFacts) {
         self.above.set(facts.attention_above, facts.tone_above);

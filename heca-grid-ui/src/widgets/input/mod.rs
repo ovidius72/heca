@@ -23,16 +23,16 @@ use crate::action::{Action, SignalData};
 use crate::builders::LayoutExt;
 use crate::component::{Base, Component, Event, GridKey, Handled, PaintCx, WidgetIntent};
 use crate::font::{MONO_ADVANCE_RATIO, MONO_LINE_RATIO};
-use crate::reactive::{Signal, SignalGet, SignalUpdate, signal};
-use crate::scene::Border;
 use crate::style::Length;
 use heca_core::layout::{Point, Rectangle, Size};
+use heca_reactive::{Signal, SignalGet, SignalUpdate, signal};
 use std::time::Instant;
 
 mod builders;
 mod editing;
 mod navigation;
 use navigation::{Granularity, next_word_boundary, prev_word_boundary, word_bounds};
+mod caret;
 mod component;
 mod content;
 mod suggest;
@@ -76,21 +76,22 @@ pub struct Input {
     /// Shown (muted) when empty and unfocused — a value that may change, which the field's own
     /// placeholder label follows (see [`placeholder`](Input::placeholder)).
     placeholder: Signal<String>,
-    placeholder_on_focus: bool,
+    /// Keep an empty field's placeholder while focused — followed by the field's words.
+    placeholder_on_focus: Signal<bool>,
     seen_text: String,
     /// Caret position as a char index in `0..=text.chars().count()` (the moving
     /// head of a selection).
-    cursor: usize,
+    cursor: Signal<usize>,
     /// The fixed end of an active selection. The selection spans `anchor..cursor`
     /// (ordered); `None` (or `anchor == cursor`) means no selection.
-    anchor: Option<usize>,
+    anchor: Signal<Option<usize>>,
     /// When the current caret-blink cycle started. The caret is driven by real
     /// elapsed time (not the frame `dt`) so it blinks at a steady rate regardless of
     /// how sparsely the host redraws — see [`next_redraw`](crate::FrameWalk::next_redraw).
     blink_origin: Instant,
-    /// Caret visibility at the last paint, so `tick` damages the field only when the
-    /// caret actually toggles (not every frame).
-    last_caret: std::cell::Cell<bool>,
+    /// Whether the caret is on now — shared with the view, written when it flips, and followed
+    /// so the field is drawn again only then (not every frame).
+    caret: Signal<bool>,
     multiline: bool,
     max_lines: Option<usize>,
     view: std::rc::Rc<std::cell::RefCell<content::View>>,

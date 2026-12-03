@@ -86,7 +86,7 @@ impl Terminal {
             controls: RefCell::default(),
             declared: RefCell::new(None),
             mouse_grabbed: Cell::new(false),
-            title: heca_grid_ui::reactive::signal(String::new()),
+            title: heca_reactive::signal(String::new()),
             custom_title: RefCell::new(None),
             rename: RefCell::new(super::title::RenamePresentation::default()),
             search: SearchSlot::default(),
@@ -101,7 +101,10 @@ impl Terminal {
     fn of(shared: Rc<Shared>) -> Self {
         #[cfg(test)]
         NODES_BUILT.with(|built| built.set(built.get() + 1));
-        let mut base = Base::new();
+        // Its cursor and its pane's frame show it has the keyboard, not a ring round the picture.
+        // **It takes the keyboard when it is clicked**, like any Tab stop — and says nothing else:
+        // no host wiring teaches it that.
+        let mut base = Base::new().focus_ring(false).tab_stop(true);
         // It fills its parent, and says nothing more: a share of the box it is given, never a
         // measure of its own. Unset already stretches, but a leaf has no content to size it, so it
         // asks for the whole of the cell it sits in.
@@ -111,9 +114,6 @@ impl Terminal {
         base.style.layout.direction = heca_grid_ui::style::Direction::Row;
         base.style.layout.justify = "end".into();
         base.style.layout.align = "start".into();
-        // **It takes the keyboard when it is clicked**, like any focusable — and says nothing else:
-        // no host wiring teaches it that.
-        base.focusable = true;
         // **The scrollback controls are part of the terminal**, drawn over its picture by the same
         // walk, so placing a terminal anywhere places them with it.
         let (controls, layers) = Controls::build(&shared.intents);
@@ -264,9 +264,6 @@ impl Component for Terminal {
             self.shared.content_bounds().loc,
             self.shared.cell.get(),
         );
-        for child in &self.base.children {
-            heca_grid_ui::paint_child(child.as_ref(), cx);
-        }
     }
 
     /// **What the user does to it while it holds the keyboard.**

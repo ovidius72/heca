@@ -13,7 +13,7 @@ use super::door::Claim;
 use super::settle::{follow, holder_path, settle};
 use super::{at, at_mut, blur_widget};
 use crate::component::Component;
-use crate::reactive::SignalGet;
+use heca_reactive::SignalGet;
 
 /// The path to the first shown region that named itself `name`, or `None`.
 fn scope_path(root: &dyn Component, name: &str) -> Option<Vec<usize>> {

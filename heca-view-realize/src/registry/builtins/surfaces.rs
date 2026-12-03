@@ -1,8 +1,8 @@
 //! Stateful surfaces use native widgets, native signals and the shared typed props seam.
 use super::*;
-use heca_grid_ui::builders::IdentityExt;
-use heca_grid_ui::reactive::signal;
+use heca_grid_ui::builders::{IdentityExt, Parent as _};
 use heca_grid_ui::{Command, CommandPalette, Dialog, PropName, ToastAction, ToastSpec, ToastStack};
+use heca_reactive::signal;
 use serde::{Deserialize, Serialize};
 
 #[derive(Default, Serialize, Deserialize)]

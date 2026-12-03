@@ -83,8 +83,13 @@ pub trait DragExt: Component + Sized {
     ///
     /// With [`draggable_when`](Self::draggable_when) as well, it is both: its handle picks it up
     /// with no key, and the key held picks it up from anywhere in it.
-    fn drag_by_handle(mut self, on: bool) -> Self {
-        self.base_mut().drag_by_handle = on;
+    ///
+    /// **It may change** — a `Signal`, a `Memo` or a function reading values is followed: a frame
+    /// whose grip shows only sometimes is picked up by it only while it shows.
+    fn drag_by_handle(mut self, on: impl crate::builders::IntoLive<bool>) -> Self {
+        let base = self.base_mut();
+        let target = base.drag_by_handle;
+        on.into_live().show_in(target, base);
         self
     }
 

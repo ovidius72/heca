@@ -3,61 +3,49 @@
 use super::*;
 
 impl AppState {
-    /// Effective tab-bar (top bar) height: its configured height, or what its content needs when
-    /// that is more (a larger UI font) — CSS `min-height`; `0.0` when hidden (`[settings]
-    /// show_top_bar` is where it starts). Chrome layout/hit-testing read this so a hidden bar
-    /// reclaims its space everywhere consistently.
-    pub fn tab_bar_height(&self) -> f32 {
-        if self
-            .chrome_state
-            .is_visible(crate::chrome::RegionId::TopBar)
-        {
-            self.appearance
-                .effective_top_bar_height()
-                .max(self.bars_laid_out.height(crate::chrome::BarId::Top))
-        } else {
-            0.0
+    /// **The window's size in logical pixels** — what the window frame is laid out at, and the one
+    /// place the window's physical size is turned into it (`inner_size()` ÷ `scale_factor`).
+    pub(crate) fn window_size(&self) -> heca_core::layout::types::Size {
+        let phys = self.window.inner_size();
+        let scale = self.scale_factor;
+        heca_core::layout::types::Size::new(
+            f64::from(phys.width) / scale,
+            f64::from(phys.height) / scale,
+        )
+    }
+
+    /// **Where the panes are laid out** — the panes cell of the window as last laid out.
+    ///
+    /// Before the first frame there is no layout yet, and the answer is the whole window: a stand-in
+    /// that the first frame replaces before it draws anything, by laying the window's frame out
+    /// before the workspace is placed.
+    pub(crate) fn pane_area(&self) -> heca_core::layout::types::Rectangle {
+        crate::chrome::panes_box_in(&self.window_root).unwrap_or_else(|| {
+            heca_core::layout::types::Rectangle::new(
+                heca_core::layout::types::Point::default(),
+                self.window_size(),
+            )
+        })
+    }
+
+    /// **The least height `bar` takes** — the user's setting, as the measure the bar's own
+    /// `min_height` is given; past it the bar is as tall as its content.
+    pub fn bar_least_height(&self, bar: crate::chrome::BarId) -> heca_grid_ui::style::Space {
+        match bar {
+            crate::chrome::BarId::Top => self.appearance.effective_top_bar_height(),
+            crate::chrome::BarId::Bottom => self.appearance.effective_bottom_bar_height(),
         }
     }
 
-    /// Effective status-bar (bottom bar) height: as [`tab_bar_height`](Self::tab_bar_height), for
-    /// the bottom bar (`[settings] show_bottom_bar`).
-    pub fn status_bar_height(&self) -> f32 {
-        if self
-            .chrome_state
-            .is_visible(crate::chrome::RegionId::BottomBar)
-        {
-            self.appearance
-                .effective_bottom_bar_height()
-                .max(self.bars_laid_out.height(crate::chrome::BarId::Bottom))
-        } else {
-            0.0
-        }
-    }
-
-    /// Effective left-sidebar width for layout/hit-testing: `0.0` while the region is hidden,
-    /// otherwise the (resizable) width. There is no icon rail.
-    pub fn left_sidebar_width(&self) -> f32 {
-        if self
-            .chrome_state
-            .is_visible(crate::chrome::RegionId::LeftSidebar)
-        {
-            self.chrome_state.left_size()
-        } else {
-            0.0
-        }
-    }
-
-    /// Effective right-sidebar width for layout/hit-testing: `0.0` while the region is hidden.
-    pub fn right_sidebar_width(&self) -> f32 {
-        if self
-            .chrome_state
-            .is_visible(crate::chrome::RegionId::RightSidebar)
-        {
-            self.chrome_state.right_size()
-        } else {
-            0.0
-        }
+    /// **Whether `bar` is shown** — a bar that is not is hidden in the window frame, and its row
+    /// takes no room.
+    pub fn bar_shown(&self, bar: crate::chrome::BarId) -> bool {
+        use crate::chrome::{BarId, RegionId};
+        let region = match bar {
+            BarId::Top => RegionId::TopBar,
+            BarId::Bottom => RegionId::BottomBar,
+        };
+        self.chrome_state.is_visible(region)
     }
 }
 

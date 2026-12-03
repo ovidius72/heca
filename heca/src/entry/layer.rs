@@ -322,7 +322,10 @@ mod tests {
             crate::app::interaction::InteractionSource::Keyboard,
             |_, _| {},
         );
-        let store = crate::chrome::SharedChromeState::new(240.0, 240.0);
+        let store = crate::chrome::SharedChromeState::new(
+            heca_grid_ui::Length::Px(240.0),
+            heca_grid_ui::Length::Px(240.0),
+        );
         let cx = LayerCx {
             theme: &theme,
             emit: &emit,
@@ -390,7 +393,10 @@ mod tests {
             crate::app::interaction::InteractionSource::Keyboard,
             |_, _| {},
         );
-        let store = crate::chrome::SharedChromeState::new(240.0, 240.0);
+        let store = crate::chrome::SharedChromeState::new(
+            heca_grid_ui::Length::Px(240.0),
+            heca_grid_ui::Length::Px(240.0),
+        );
         let arguments = given(&[("room", "auth")]);
         let built = build(&LayerCx {
             theme: &theme,

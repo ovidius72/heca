@@ -13,7 +13,7 @@ use heca_core::layout::PaneId;
 /// **Where the layout's own coordinates start on the window** — the content area plus the
 /// workspace's offset. The one place that shift is worked out, for columns, panes and places alike.
 pub(crate) fn layout_origin(state: &AppState) -> (f64, f64) {
-    let pane_area = crate::chrome::ChromeConfig::of(state).content_rect();
+    let pane_area = state.pane_area();
     let offset = state
         .layout()
         .workspace_geometries()
@@ -53,7 +53,7 @@ pub(crate) fn column_frames(state: &AppState) -> Vec<heca_core::layout::LaidOutC
 /// position the in-pane info bar without a GPU borrow (render's `scene_view` holds
 /// `state.compositor`). Returns `(pane_id, x, y, w, h)` in logical px.
 pub(crate) fn pane_outer_frames(state: &AppState) -> Vec<(PaneId, f32, f32, f32, f32)> {
-    let pane_area = crate::chrome::ChromeConfig::of(state).content_rect();
+    let pane_area = state.pane_area();
     let ws_offset = state
         .layout()
         .workspace_geometries()

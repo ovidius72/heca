@@ -39,15 +39,12 @@
 //! scrollbar color token and `PageUp`/`PageDown` (app actions) are future work.
 
 use crate::builders::{LayoutExt, Parent, StyleExt};
-use crate::component::{
-    Base, Component, Event, Handled, PaintCx, WidgetIntent, paint_child, shift_subtree,
-};
-use crate::effects::Eased;
+use crate::component::{Base, Component, Event, Handled, PaintCx, WidgetIntent, shift_subtree};
 use crate::layout::metrics;
-use crate::reactive::{Signal, SignalGet, SignalUpdate, signal};
 use crate::style::SpaceExt as _;
 use crate::style::{Direction, Length, Spacing};
 use heca_core::layout::{Point, Rectangle, Size};
+use heca_reactive::{Signal, SignalGet, SignalUpdate, signal};
 
 /// Gap between the scrollbar and the region's own **outer edge**.
 ///
@@ -94,31 +91,6 @@ struct TrackRepeat {
     pos: Point,
     /// Seconds until the next repeat fires (counts down in `tick`).
     next_in: f32,
-}
-
-/// Which axes a [`ScrollRegion`] scrolls. Default [`Vertical`](ScrollAxes::Vertical)
-/// keeps every existing caller unchanged; opt into horizontal with
-/// [`horizontal`](ScrollRegion::horizontal) / [`both`](ScrollRegion::both).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, heca_grid_ui_macros::PropName)]
-pub enum ScrollAxes {
-    /// Vertical only (the historical default).
-    #[default]
-    Vertical,
-    /// Horizontal only.
-    Horizontal,
-    /// Both axes.
-    Both,
-}
-
-impl ScrollAxes {
-    /// Does this configuration scroll vertically?
-    pub fn is_vertical(self) -> bool {
-        matches!(self, Self::Vertical | Self::Both)
-    }
-    /// Does this configuration scroll horizontally?
-    pub fn is_horizontal(self) -> bool {
-        matches!(self, Self::Horizontal | Self::Both)
-    }
 }
 
 /// Where a [`ScrollRegion`] puts the descendant it is following.
@@ -189,10 +161,13 @@ pub struct ScrollInfo<'a> {
 /// [`scroll_to_x`](ScrollRegion::scroll_to_x) (horizontal). A scrollbar appears
 /// automatically on each axis whose content overflows the viewport.
 ///
-/// **Axes.** Vertical by default (back-compat). [`horizontal`](Self::horizontal)
-/// or [`both`](Self::both) opt into horizontal scrolling; the wheel scrolls the
-/// vertical axis, `Shift`+wheel the horizontal one, and a 2-D trackpad delta
-/// drives both. Only enabled axes shift/clip/scrollbar.
+/// **Axes are its overflow** (CSS `overflow-x` / `overflow-y`). Down by default:
+/// `overflow_y: Scroll`, `overflow_x: Clip`. [`horizontal`](Self::horizontal),
+/// [`vertical`](Self::vertical) and [`both`](Self::both) say it in one word; an axis
+/// that is `Scroll` is moved by the user and shows a scrollbar, one that is `Hidden`
+/// is moved by code only (an anchor, a reveal) and shows none. The wheel scrolls the
+/// vertical axis, `Shift`+wheel the horizontal one, and a 2-D trackpad delta drives
+/// both.
 ///
 /// **Scrollable surface.** `ScrollRegion` implements [`StyleExt`], so a plain one
 /// is frameless while `.background(..).border(..).radius(..)` makes it a framed,
@@ -208,11 +183,6 @@ pub struct ScrollInfo<'a> {
 /// descendant consumed the event.
 pub struct ScrollRegion {
     base: Base,
-    /// How many of the **last** children are pinned ([`pinned`](Self::pinned)): drawn over the
-    /// content, out of its flow, and never scrolled.
-    pinned: usize,
-    /// Which axes scroll (default [`ScrollAxes::Vertical`]).
-    axes: ScrollAxes,
     /// Follow new content only when the viewport was at its previous bottom.
     follow_bottom: bool,
     /// Previous layout's maximum vertical offset, compared in signal precision.
@@ -223,19 +193,24 @@ pub struct ScrollRegion {
     overscroll: bool,
     /// Whether a scrollbar may appear at all. See [`scrollbars`](Self::scrollbars).
     scrollbars: bool,
-    /// The gliding shift, one [`Eased`] per axis, or `None` for an instant jump (the default, and
-    /// every caller's behaviour before this existed). See [`smooth_scroll`](Self::smooth_scroll).
-    ///
-    /// Two independent values rather than one 2-D one: they share a time constant but not a
-    /// distance, so a long horizontal move must not drag the short vertical one out with it.
-    eased: Option<(Eased, Eased)>,
-    /// Whether the pair above has been seeded from the first real layout yet. The first sync
-    /// **snaps** — a surface opens where it belongs rather than gliding in from the corner.
-    eased_seeded: bool,
+    /// **Where the content wants to sit**, as a shift: the scroll offset less the centring pad,
+    /// kept on screen. Written from plain values each time either moves; [`shift`](Self::shift)
+    /// follows it.
+    aim: Signal<Point>,
+    /// **Where the content sits now** — [`aim`](Self::aim), settled toward by the library's glide
+    /// (`widgets.scroll_region.glide`). A region that is not [smooth](Self::smooth_scroll) lands
+    /// it at once.
+    shift: crate::animation::Gliding<Point>,
+    /// Whether a move the region makes on its own glides. See
+    /// [`smooth_scroll`](Self::smooth_scroll).
+    glides: bool,
+    /// Whether the shift has landed once. The first one **snaps** — a surface opens where it
+    /// belongs rather than gliding in from the corner.
+    landed: bool,
     /// Vertical scroll offset (content px shifted up). 0 = top.
     scroll_offset: Signal<f32>,
-    /// Horizontal scroll offset (content px shifted left). 0 = left. Inert unless
-    /// [`axes`](Self::axes) includes horizontal.
+    /// Horizontal scroll offset (content px shifted left). 0 = left. Inert unless the
+    /// horizontal overflow scrolls.
     scroll_offset_x: Signal<f32>,
     /// The vertical shift currently baked into the children's bounds (=
     /// `scroll_offset` at the last [`sync_shift`](Self::sync_shift)). Bounds hold
@@ -297,6 +272,9 @@ pub struct ScrollRegion {
     wheel_idle: Option<f32>,
     /// Show this many content children before scrolling ([`visible_children`](Self::visible_children)).
     visible_children: Option<crate::builders::LiveValue<usize>>,
+    /// **The share of the content held at the middle of the viewport**, on each axis that scrolls
+    /// — see [`scroll_anchor`](Self::scroll_anchor). `None`: the offset says where it is.
+    anchor: Option<crate::builders::LiveValue<f32>>,
 }
 
 /// A position listener. The higher-ranked bound is what lets [`ScrollInfo`] borrow the event that
@@ -317,17 +295,10 @@ impl Default for ScrollRegion {
 }
 impl LayoutExt for ScrollRegion {}
 impl StyleExt for ScrollRegion {}
-impl Parent for ScrollRegion {
-    /// Content goes **before** the pinned children, whatever order the builders were called in —
-    /// so `.pinned(hint).child(rows)` and `.child(rows).pinned(hint)` are the same region.
-    fn child(mut self, c: impl crate::builders::IntoChildren) -> Self {
-        let at = self.base.children.len() - self.pinned;
-        let pinned: Vec<_> = self.base.children.drain(at..).collect();
-        c.attach(&mut self.base);
-        self.base.children.extend(pinned);
-        self
-    }
-}
+/// A pinned child is placed over the content, so it is drawn above it and is not content whatever
+/// order the builders were called in: `.pinned(hint).child(rows)` and `.child(rows).pinned(hint)`
+/// are the same region.
+impl Parent for ScrollRegion {}
 
 #[cfg(test)]
 mod tests;

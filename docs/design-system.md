@@ -7,18 +7,20 @@ window shares, and each widget's own measures. Other pages link here; none repea
 
 **Widget code names a step, never a number.** A padding is `Spacing::S3`, a corner `Radius::Sm`, a
 label `TextSize::Sm`, a widget's own measure `metrics().badge.padding_x` or
-`Space::theme("widgets.panel.padding")`. A number written in a widget is a measure nobody can
+`Space::theme(measure!(widgets.panel.padding))`. A number written in a widget is a measure nobody can
 retune; the syntax check (`scripts/syntax-check.py`) refuses one.
 
 ## The standards
 
-- **Space and size follow Tailwind's spacing scale** (`0`, `px`, `0.5`, `1` … `96`: a quarter of
-  the name in rem, 4 px for `1`), in fixed pixels: a gap is the same whatever the text size, so a
-  larger font does not spread the layout. Padding, margin, gap and sizes up to 384 px use this one
-  scale; a wider box uses Tailwind's container widths (`3xs` 256 … `7xl` 1280).
+- **Space and size follow Tailwind's spacing scale, in rem** (`0`, `px`, `0.5`, `1` … `96`: a
+  quarter of the name in UI fonts, 4 px for `1` at the default 16 px): a larger UI font, or a zoom,
+  spaces everything at once and keeps its proportions, and a widget's own font never changes a
+  gap. `px` is one pixel at every font. Padding, margin, gap and sizes up to 384 px (at 16 px) use
+  this one scale; a wider box uses Tailwind's container widths, in rem too (`3xs` 16rem …
+  `7xl` 80rem).
 - **Radius follows Tailwind's scale** (2, 4, 6, 8, 12, 16 px and a pill).
-- **Text follows Tailwind's ratios to the base UI font** (0.5, 0.625, 0.75, 0.875, 1, 1.125, 1.25, 1.5, 1.875, 2.25, 3). Text is
-  the one thing that follows the user's font, `[font.size] ui` in `config.toml`.
+- **Text follows Tailwind's ratios to the base UI font** (0.5, 0.625, 0.75, 0.875, 1, 1.125, 1.25, 1.5, 1.875, 2.25, 3). Text,
+  space and size follow the user's font, `[font.size] ui` in `config.toml`, with the app's zoom.
 - **The default UI font is 16 px**, so the text steps land on whole pixels: 8, 10, 12, 14, 16, 18, 20, 24, 30, 36, 48.
 - **A line width is fixed pixels**, so a hairline stays one crisp pixel.
 
@@ -30,7 +32,8 @@ retune; the syntax check (`scripts/syntax-check.py`) refuses one.
 
   ```toml
   [spacing]
-  "3" = "10px"              # every step-3 gap, padding and size
+  "3" = "0.625rem"          # every step-3 gap, padding and size, still following the font
+  "4" = "14px"              # or pixels, which no longer follow it
 
   [widgets.button]
   base_padding = "2"        # one widget's measure, as a step
@@ -49,10 +52,9 @@ retune; the syntax check (`scripts/syntax-check.py`) refuses one.
   | measure | lookup order |
   | --- | --- |
   | edge width | `[appearance.pane] border_width` / `[appearance.sidebar] border_width` → `[appearance] border_width` → theme `border_width` |
-  | active pane edge | `[appearance.pane] active_border_width` → the pane edge above |
   | corner radius | `[appearance.pane] border_radius` / `[appearance.sidebar] border_radius` → `[appearance] border_radius` → theme `border_radius` |
   | focus ring | `[appearance] focus_border_width` → theme `focus_border_width` × `focus_border_share` |
-  | pane padding | `[appearance.pane] padding` → theme `pane_padding` |
+  | terminal padding | `[appearance.terminal] padding` → theme `widgets.terminal.padding` (a pane has none of its own) |
   | picker letters | `[appearance] hint_font_size` → theme `hint_font_size` |
   | glow | `[appearance] glow_size` → theme `glow_size` |
 
@@ -60,11 +62,13 @@ retune; the syntax check (`scripts/syntax-check.py`) refuses one.
 
 ### Spacing — `[spacing]`
 
-Tailwind's spacing scale, in fixed pixels. One scale for padding, margin, gap and every size up to
-384 px. `Spacing::S2_5` in code (`S` and the number, `_` for the point; `Spacing::Px` for `px`),
+Tailwind's spacing scale, in rem: a quarter of the UI font per step. One scale for padding, margin,
+gap and every size up to 24 UI fonts (384 px at the default 16). The table shows each step in pixels
+at the default UI font; at another font, or zoomed, every step scales with it — `px` alone stays
+one pixel. `Spacing::S2_5` in code (`S` and the number, `_` for the point; `Spacing::Px` for `px`),
 `"2.5"` in a theme file or a description (a string: see [How to change a value](#how-to-change-a-value)); a size names the same step, `Size::S6`.
 
-| step | in code | default | for |
+| step | in code | at a 16 px UI font | for |
 | --- | --- | --- | --- |
 | `0` | `Spacing::S0` | 0 px | no space |
 | `px` | `Spacing::Px` | 1 px | lines that belong to one block |
@@ -102,7 +106,9 @@ Tailwind's spacing scale, in fixed pixels. One scale for padding, margin, gap an
 | `80` | `Spacing::S80` | 320 px | — |
 | `96` | `Spacing::S96` | 384 px | a wide column: an alert, a menu at its widest |
 
-A theme retunes a step with its pixels: `[spacing] "3" = "10px"`.
+A theme retunes a step in rem, which keeps following the font, or in pixels, which do not:
+`[spacing] "3" = "0.625rem"`, `[spacing] "4" = "14px"`. A bare number is an error that says to
+write either.
 
 **Old names.** The steps were once words: `none` `hairline` `xs` `sm` `md` `lg` `xl` `2xl` `3xl`
 `4xl` `5xl`, now `0` `px` `1` `2` `3` `4` `5` `6` `8` `10` `12`. They are no longer read: a theme
@@ -110,25 +116,28 @@ that still writes one is told at load which key or value is wrong and what the s
 
 ### Container — `[container]`
 
-Fixed pixels, Tailwind's container scale (`max-w-xl`): the widths of boxes wider than the spacing
-scale reaches (384 px). `Container::<Step>` in code, `Size::Container(..)` where a size is taken.
-A theme retunes a step with its pixels: `[container] xl = "600px"`.
+In rem, Tailwind's container scale (`max-w-xl` is `36rem`): the widths of boxes wider than the
+spacing scale reaches (`96`, 24rem). Each step is a share of the window's base UI font, as the
+spacing steps are, so a panel grows with the UI font as the text inside it does; at the UI font
+of 14 the command palette's three widths are 504, 588 and 896 px. `Container::<Step>` in code,
+`Size::Container(..)` where a size is taken. A theme retunes a step with its share of the UI font:
+`[container] xl = 38` (38rem).
 
-| step | in code | default | for |
+| step | in code | default (rem, px at 16) | for |
 | --- | --- | --- | --- |
-| `3xs` | `Container::Xs3` | 256 px | — |
-| `2xs` | `Container::Xs2` | 288 px | — |
-| `xs` | `Container::Xs` | 320 px | — |
-| `sm` | `Container::Sm` | 384 px | — |
-| `md` | `Container::Md` | 448 px | — |
-| `lg` | `Container::Lg` | 512 px | — |
-| `xl` | `Container::Xl` | 576 px | the command palette at its smallest |
-| `2xl` | `Container::Xl2` | 672 px | the command palette at its default size |
-| `3xl` | `Container::Xl3` | 768 px | — |
-| `4xl` | `Container::Xl4` | 896 px | — |
-| `5xl` | `Container::Xl5` | 1024 px | the command palette at its largest |
-| `6xl` | `Container::Xl6` | 1152 px | — |
-| `7xl` | `Container::Xl7` | 1280 px | — |
+| `3xs` | `Container::Xs3` | 16rem, 256 px | — |
+| `2xs` | `Container::Xs2` | 18rem, 288 px | — |
+| `xs` | `Container::Xs` | 20rem, 320 px | — |
+| `sm` | `Container::Sm` | 24rem, 384 px | — |
+| `md` | `Container::Md` | 28rem, 448 px | — |
+| `lg` | `Container::Lg` | 32rem, 512 px | — |
+| `xl` | `Container::Xl` | 36rem, 576 px | the command palette at its smallest |
+| `2xl` | `Container::Xl2` | 42rem, 672 px | the command palette at its default size |
+| `3xl` | `Container::Xl3` | 48rem, 768 px | — |
+| `4xl` | `Container::Xl4` | 56rem, 896 px | — |
+| `5xl` | `Container::Xl5` | 64rem, 1024 px | the command palette at its largest |
+| `6xl` | `Container::Xl6` | 72rem, 1152 px | — |
+| `7xl` | `Container::Xl7` | 80rem, 1280 px | — |
 
 ### Radius — `[radius]`
 
@@ -144,7 +153,10 @@ Fixed pixels, Tailwind's scale. `Radius::<Step>` in code.
 | `2xl` | 16 px | a sheet's corner |
 | `full` | half the box | a pill, whatever the box |
 
-A control's corner is half the theme's `border_radius`.
+A control's corner is half the theme's `border_radius` (`control_radius`). A round widget — a
+toggle's track, a badge — takes the theme's `border_radius` times `round_radius_share` (twice by
+default, `round_radius`), held to half its box: a capsule on a rounded theme, square on a square
+one. The true pill, whatever the theme, is the step `full`.
 
 ### Line width — `[border_widths]`
 
@@ -206,7 +218,7 @@ every other label. `TextSize::<Step>` in code, `.font_size(TextSize::Sm)` on any
 | `border_width` | grid_tron `medium`, mocha and latte `thin` | the edge of panes and docks | `[appearance] border_width` |
 | `focus_border_width` | `thin` | the focus ring's line step | `[appearance] focus_border_width` |
 | `focus_border_share` | 1.5 | the focus ring's share of its step | — |
-| `pane_padding` | `"1"` (4 px) | between a pane's frame and its content | `[appearance.pane] padding` |
+| `round_radius_share` | 2 | a round widget's corner, as a share of `border_radius` (held to half its box) | — |
 | `hint_font_size` | `xs` (12 px at 16) | the picker's letters | `[appearance] hint_font_size` |
 | `sidebar_label_font_size` | `sm` (14 px at 16) | a sidebar's labels | — |
 | `sidebar_button_font_size` | `xs` (12 px at 16) | a sidebar's buttons | — |
@@ -229,8 +241,9 @@ Widget code reads the one for its own size with `self.base.sized(&metrics().butt
 
 `[widgets.<widget>]` in a theme, `metrics().<widget>.<key>` in the widget's code, and
 `"widgets.<widget>.<key>"` where a builder takes a theme value by name. A space or a size is a
-step in a string (`"2.5"`) or pixels with their unit (`"10px"`); a line width or a radius is a step
-name or pixels; a plain number is a share, an opacity or a duration.
+step in a string (`"2.5"`), a share of the widget's own font in `em` (`"0.5em"`, CSS `em`) or pixels
+with their unit (`"10px"`); a line width or a radius is a step name or pixels; a plain number is a
+share, an opacity or a duration.
 
 <!-- widgets:begin — written by scripts/design-system.py; do not edit by hand -->
 
@@ -255,9 +268,8 @@ The measures of the `Badge` widget.
 
 | key | default | kind | what it controls |
 | --- | --- | --- | --- |
-| `padding_x` | caption `"1"` (4 px) · small `"1"` (4 px) · normal `"2"` (8 px) · large `"2"` (8 px) · header `"1"` (4 px) | space step per size | Horizontal padding inside the pill. |
-| `padding_y` | caption `"0.5"` (2 px) · small `"0.5"` (2 px) · normal `"1"` (4 px) · large `"1"` (4 px) · header `"0.5"` (2 px) | space step per size | Vertical padding inside the pill. |
-| `font_size` | `2xs` (10 px at 16) | text step | The chip's text step. |
+| `padding_x` | `"0.5em"` (a share of the widget's own font) | space step | Horizontal padding inside the pill, in `em` of the text it holds — the text takes the font of what holds the pill, so the pill grows with it. |
+| `padding_y` | `"0.125em"` (a share of the widget's own font) | space step | Vertical padding inside the pill, in `em` of its text. |
 | `glow_radius` | `"3"` (12 px) | space step | Glow spread radius. |
 | `glow` | 0.833 | number | **This widget's own adaptation of the glow** — a share of `glow_radius`, the step it is drawn at; the theme's `glow_size` still scales it. Chosen so the glow is today's 10 px, where `md` is 12 px. |
 | `glow_intensity` | 0.07 | number | Glow intensity. |
@@ -269,9 +281,8 @@ The measures of the `BadgeButton` widget.
 
 | key | default | kind | what it controls |
 | --- | --- | --- | --- |
-| `padding_x` | caption `"1"` (4 px) · small `"1"` (4 px) · normal `"2"` (8 px) · large `"2"` (8 px) · header `"1"` (4 px) | space step per size | Horizontal padding inside the pill. |
-| `padding_y` | caption `"0.5"` (2 px) · small `"0.5"` (2 px) · normal `"1"` (4 px) · large `"1"` (4 px) · header `"0.5"` (2 px) | space step per size | Vertical padding inside the pill. |
-| `font_size` | `2xs` (10 px at 16) | text step | The chip's text step. |
+| `padding_x` | `"0.5em"` (a share of the widget's own font) | space step | Horizontal padding inside the pill, in `em` of the text it holds — the text takes the font of what holds the pill, so the pill grows with it. |
+| `padding_y` | `"0.125em"` (a share of the widget's own font) | space step | Vertical padding inside the pill, in `em` of its text. |
 | `glow_radius` | `"3"` (12 px) | space step | Glow spread radius. |
 | `glow` | 0.833 | number | **This widget's own adaptation of the glow** — a share of `glow_radius`, the step it is drawn at; the theme's `glow_size` still scales it. Chosen so the glow is today's 10 px, where `md` is 12 px. |
 | `glow_intensity` | 0.07 | number | Resting glow intensity. |
@@ -282,22 +293,33 @@ The measures of the `BadgeButton` widget.
 | `pulse_fill_mix` | 0.08 | number | How far the pulse lifts the fill, at its peak. |
 | `pulse_text_mix` | 0.1 | number | How far the pulse lifts the label, at its peak. |
 
+### `widgets.bar`
+
+The measures of the window's top and bottom bars — the bar's own air, so an item sets none of it: the same distance from the top as from the bottom, whatever it is.
+
+| key | default | kind | what it controls |
+| --- | --- | --- | --- |
+| `padding_y` | `"0.5"` (2 px) | space step | Above and below the bar's content: with a chip's frame round it, a bar at a 15 px UI font is its default 32 px. |
+| `padding_x` | `"2"` (8 px) | space step | At the bar's sides. |
+| `gap` | `"2"` (8 px) | space step | Between the items of one side. |
+
 ### `widgets.button`
 
 The measures of the `Button` widget.
 
 | key | default | kind | what it controls |
 | --- | --- | --- | --- |
-| `hover_duration` | 0.1 | number | Seconds for a full hover transition. |
+| `hover_duration` | `"fast"` (100 ms) | motion | A full hover transition. A step of `[motion]`, or a time with its unit. |
 | `glow_radius` | `"4"` (16 px) | space step | Hover glow spread radius — how far the halo reaches (bigger = wider). Matches the other controls' hover halos (Select/Toggle 16, Checkbox 14); the previous 30 made a hovered button visibly out of family (user-reported). |
 | `glow` | 1 | number | **This widget's own adaptation of the glow** — a share of `glow_radius`, the step it is drawn at; the theme's `glow_size` still scales it. Chosen so the glow is today's 16 px, where `hairline` is 1 px. |
 | `glow_intensity` | 0.12 | number | Hover glow peak intensity — how bright (smaller = thinner/fainter). |
 | `rest_glow_radius` | `"3"` (12 px) | space step | REST glow spread radius — deliberately much tighter than the hover halo so a resting button reads like every other control (Input/Select ≈ 12), not like a hovered one. |
 | `rest_glow` | 1 | number | **This widget's own adaptation of the glow** — a share of `rest_glow_radius`, the step it is drawn at; the theme's `glow_size` still scales it. Chosen so the glow is today's 12 px, where `hairline` is 1 px. |
 | `outline_glow` | 0.8 | number | An outline button's hover halo, as a share of its hover glow (`glow_radius` × `glow`). |
-| `disabled_content_alpha` | 0.38 | number | Opacity of a **disabled** button's label. It is drawn in the theme `muted` tone at this reduced alpha so the disabled state reads clearly on every variant — including the transparent Ghost/Link, whose *enabled* rest label is already `muted` (so only the lowered alpha distinguishes disabled from a normal low-emphasis button). |
-| `base_padding` | caption `"1"` (4 px) · small `"1"` (4 px) · normal `"2"` (8 px) · large `"2.5"` (10 px) · header `"1"` (4 px) | space step per size | The button's padding, one step per size: a compact button takes a smaller step. |
-| `gap_ratio` | 0.5 | number | Gap between composed content items (icon ↔ label …), as a fraction of the resolved font, so the cluster breathes proportionally at every size instead of at a fixed px.  `0.5` = **half a character** at the button's own font: the text advance is `MONO_ADVANCE_RATIO` (`0.6`) of the font size, so this is a hair under one character width — the same optical spacing a space would give between an icon and the word after it, without the pair drifting apart. It also keeps the gap consistent with the horizontal padding, which adds exactly one character per side. |
+| `secondary_fill_alpha` | 0.141 | number | Opacity of the `Secondary` variant's **fill** — a faint `muted` tint. `muted` (a foreground-family colour that always contrasts the surface and never equals it) instead of `surface` gives Secondary a consistent "subtly filled" look on every theme: `surface` sits near `background` on some themes (the fill vanishes) and can even equal `border` on others (the border vanishes). |
+| `base_padding` | caption `"1"` (4 px) · small `"1"` (4 px) · normal `"2"` (8 px) · large `"2.5"` (10 px) · header `"1"` (4 px) | space step per size | The button's padding, one step per size: a compact button takes a smaller step. All of it round a button showing only its icon. |
+| `text_padding_x` | caption `Space::Calc(Calc::add(Term::Step(Spacing::S1)` · small `Term::Ch(1.0)))` · normal `Space::Calc(Calc::add(Term::Step(Spacing::S1)` · large `Term::Ch(1.0)))` · header `Space::Calc(Calc::add(Term::Step(Spacing::S2)` | space step per size | **The left and right padding of a button showing words** — its step plus one character (`calc(<step> + 1ch)`): the room is there for text, so an icon-only button has none. |
+| `gap` | `"0.5em"` (a share of the widget's own font) | space step | Gap between composed content items (icon ↔ label …), in `em` of the button's own font, so the cluster breathes proportionally at every size instead of at a fixed px.  `0.5em` = **half a character's height**: the text advance is `MONO_ADVANCE_RATIO` (`0.6`) of the font size, so this is a hair under one character width — the same optical spacing a space would give between an icon and the word after it, without the pair drifting apart. |
 | `secondary_border_mix` | 0.4 | number | A secondary button's border under the pointer, as a mix from `muted` toward the foreground. |
 | `outline_fill_alpha` | 0.1 | number | An outline button's fill under the pointer, as an opacity share of the accent. |
 | `outline_glow_intensity` | 0.6 | number | An outline button's hover halo strength, as a share of `glow_intensity`. |
@@ -335,8 +357,8 @@ The measures of the `Checkbox` widget.
 | `inner_frac` | 0.55 | number | Checked indicator size as a fraction of the box at full-on. |
 | `inner_radius` | `xs` (2 px) | radius | Indicator corner radius. |
 | `label_gap` | caption `"1"` (4 px) · small `"1"` (4 px) · normal `"2"` (8 px) · large `"2"` (8 px) · header `"1"` (4 px) | space step per size | Gap between the box and its label. |
-| `label_font_size` | `sm` (14 px at 16) | text step | Label font size. |
-| `anim_duration` | 0.1 | number | Seconds for a full check/uncheck pop. |
+| `label_font_size` | caption `2xs` (10 px at 16) · small `xs` (12 px at 16) · normal `xs` (12 px at 16) · large `sm` (14 px at 16) · header `lg` (18 px at 16) | text step per size | The label's text step, one per size variant — a step below the control's own, as the check box's words are secondary to its box. |
+| `anim_duration` | `"fast"` (100 ms) | motion | A full check/uncheck pop. A step of `[motion]`, or a time with its unit. |
 | `glow_radius` | `"4"` (16 px) | space step | Checked-state glow spread radius. |
 | `glow` | 0.875 | number | **This widget's own adaptation of the glow** — a share of `glow_radius`, the step it is drawn at; the theme's `glow_size` still scales it. Chosen so the glow is today's 14 px, where `lg` is 16 px. |
 | `glow_intensity` | 0.09 | number | Checked-state glow peak intensity. |
@@ -349,7 +371,7 @@ The measures of the `Choice` widget.
 | key | default | kind | what it controls |
 | --- | --- | --- | --- |
 | `base_padding` | caption `"1"` (4 px) · small `"1"` (4 px) · normal `"2"` (8 px) · large `"2"` (8 px) · header `"1"` (4 px) | space step per size | An option's inner padding, one step per size: an option in a compact `Select` is tighter than one in a roomy tab strip without either caller computing pixels. |
-| `gap_ratio` | 0.5 | number | Gap between composed content items (icon ↔ label …), as a fraction of the resolved font — the same half-character rhythm `Button` uses, so an icon+label option and an icon+label button read identically. |
+| `gap` | `"0.5em"` (a share of the widget's own font) | space step | Gap between composed content items (icon ↔ label …), in `em` of the option's own font — the same half-character rhythm `Button` uses, so an icon+label option and an icon+label button read identically. |
 
 ### `widgets.chrome_region`
 
@@ -368,11 +390,11 @@ The measures of the `CommandPalette` widget.
 | --- | --- | --- | --- |
 | `selection_border_width` | `thin` (1 px) | line width | **The selected result's outline** — a flat one-pixel line over the selection's fill, as a pane's frame. |
 | `shortcuts_max_em` | 20 | number | **How wide a row's shortcuts may grow, in `em`** — a long chord on its line gives way before the title loses its room. |
-| `panel_fade_seconds` | 0.1 | number | **How long the panel takes to dissolve in and out** — quick, so it is there as you type. |
+| `panel_fade` | `"fast"` (100 ms) | motion | **How long the panel takes to dissolve in and out** — quick, so it is there as you type. |
 | `panel_height_share` | 0.52 | number | **The panel's greatest height, as a share of the room the overlay gives it** — with its top at the overlay's top placement, it ends at about 60% of the window's height, whatever the size says about rows; past that the list scrolls. |
-| `width_sm` | container `xl` (576 px) | size | The panel's width at the small size. |
-| `width_md` | container `2xl` (672 px) | size | The panel's width at the default size. |
-| `width_lg` | container `5xl` (1024 px) | size | The panel's width at the large size. |
+| `width_sm` | container `xl` (36rem, 576 px at 16) | size | The panel's width at the small size. |
+| `width_md` | container `2xl` (42rem, 672 px at 16) | size | The panel's width at the default size. |
+| `width_lg` | container `5xl` (64rem, 1024 px at 16) | size | The panel's width at the large size. |
 
 ### `widgets.context_menu`
 
@@ -393,6 +415,16 @@ The measures of the `ContextMenu` widget.
 | `glow` | 1.2 | number | The menu's halo, as a share of the theme's glow radius. |
 | `glow_strength` | 0.545 | number | The menu halo's strength, as a share of the theme's glow strength. |
 
+### `widgets.control`
+
+What every control's size variant takes — the text step of its font, one per variant, so a smaller control takes a smaller step and never a multiple of the base font.
+
+| key | default | kind | what it controls |
+| --- | --- | --- | --- |
+| `text` | caption `xs` (12 px at 16) · small `xs` (12 px at 16) · normal `sm` (14 px at 16) · large `base` (16 px at 16) · header `xl` (20 px at 16) | text step per size | The text step each size variant sets its font to, as a share of the window's base UI font: caption and small `xs`, normal `sm`, large `base`, header `xl`. |
+| `flash` | 0.5 | number | The press flash over a control, as an opacity share of the foreground — what a control that declares no strength of its own shows when it is used. |
+| `disabled_content_alpha` | 0.38 | number | Opacity of a **disabled** control's content — a button's label, a checkbox's label. It is drawn in the theme `muted` tone at this reduced alpha so the disabled state reads on every control, including a transparent Ghost/Link button whose *enabled* rest label is already `muted` (only the lowered alpha tells them apart). |
+
 ### `widgets.dock_frame`
 
 The measures of the `DockFrame` widget.
@@ -404,6 +436,7 @@ The measures of the `DockFrame` widget.
 | `nav_glow_radius` | `"2"` (8 px) | space step | The keyboard cursor's halo — a step; `nav_glow` adapts it. |
 | `nav_glow` | 1 | number | The cursor halo's share of `nav_glow_radius`: today's 8 px, where `sm` is 8 px. |
 | `nav_glow_intensity` | 0.25 | number | The cursor halo's strength. |
+| `nav_border_scale` | 2 | number | The keyboard cursor's outline, as a share of the theme's selection edge — heavier than a selected row's edge, so the cursor reads apart from the selection. |
 | `nav_border_floor` | `medium` (2 px) | line width | The keyboard cursor's least outline width — a line step; `nav_border_share` adapts it. |
 | `nav_border_share` | 1.25 | number | The least outline's share of its step: today's 2.5 px. |
 
@@ -415,6 +448,28 @@ The measures of the `DotStrip` widget.
 | --- | --- | --- | --- |
 | `dot_em` | 0.8 | number | A dot's diameter, as a share of the font — a little more than a `StatusDot`'s, since a strip's dots are the whole of what it says. |
 | `capacity` | 9 | number | How many dots fit across the widget. A strip longer than that shows its middle and cuts the ends, which are the items furthest from what is in view. |
+
+### `widgets.drag`
+
+The measures of the marks a drag draws: the chip under the cursor, the insertion line, the wash and outline over a target, and the double frame of a swap.
+
+| key | default | kind | what it controls |
+| --- | --- | --- | --- |
+| `ghost_font_share` | 0.55 | number | The chip's text, as a share of the chip's height… |
+| `ghost_font_min` | 10 px | text step | …never smaller than this… |
+| `ghost_font_max` | 15 px | text step | …and never larger than this. |
+| `ghost_fill_alpha` | 217 | number | The chip's accent fill, as an alpha. |
+| `ghost_inner_alpha` | 180 | number | The swap chip's inner frame, in the background colour, as an alpha. |
+| `mark_width` | 1.5 px | line width | The outline of the chip and of a target something lands onto. |
+| `onto_wash_alpha` | 45 | number | The accent wash over a target something lands onto, as an alpha. |
+| `line_width` | `medium` (2 px) | line width | The insertion line before or after a target. |
+| `line_radius` | `"px"` (1 px) | space step | The insertion line's corner radius. |
+| `swap_wash_alpha` | 28 | number | The accent wash over a target being swapped, as an alpha. |
+| `swap_outer_share` | 2 | number | The swap's outer frame, as a share of the theme's border width… |
+| `swap_outer_floor` | 2.5 px | line width | …never thinner than this. |
+| `swap_inset` | 3 px | space step | How far in the swap's second frame is drawn, in the chip and over a target. |
+| `swap_inner_width` | `thin` (1 px) | line width | The swap's second frame. |
+| `swap_inner_alpha` | 120 | number | The swap's second frame over a target, as an alpha. |
 
 ### `widgets.gauge`
 
@@ -446,7 +501,7 @@ The measures of the `IconButton` widget.
 | key | default | kind | what it controls |
 | --- | --- | --- | --- |
 | `default_padding` | caption `"1"` (4 px) · small `"1"` (4 px) · normal `"2"` (8 px) · large `"2"` (8 px) · header `"1"` (4 px) | space step per size | Inset of the icon from the button edge when not pinned to a size, one step per size. |
-| `hover_duration` | 0.1 | number | Seconds for a full hover transition. |
+| `hover_duration` | `"fast"` (100 ms) | motion | A full hover transition. A step of `[motion]`, or a time with its unit. |
 | `glow_radius` | `"3"` (12 px) | space step | Hover glow spread + peak intensity (scaled by the theme `glow_size` + hover). |
 | `glow` | 0.833 | number | **This widget's own adaptation of the glow** — a share of `glow_radius`, the step it is drawn at; the theme's `glow_size` still scales it. Chosen so the glow is today's 10 px, where `md` is 12 px. |
 | `glow_intensity` | 0.18 | number | — |
@@ -462,6 +517,7 @@ The measures of the `Item` widget.
 | `glow` | 0.8 | number | The active bar's halo, as shares of the theme's glow radius and strength. |
 | `bar_glow_strength_scale` | 0.3 | number | — |
 | `check_size` | `"2.5"` (10 px) | space step | Size of the `ActiveMarker::Check` pip. |
+| `padding_y` | `"0.5em"` (a share of the widget's own font) | space step | **A row's padding above and below**, in `em` of the row's own font — so a caption-size row (a dock's title) gets less than a normal one, with no table per size. |
 
 ### `widgets.key_hint`
 
@@ -491,7 +547,8 @@ The measures of the `Label` widget.
 
 | key | default | kind | what it controls |
 | --- | --- | --- | --- |
-| `decoration_ratio` | 0.07 | number | Decoration thickness as a fraction of the resolved font — so a rule under 10px text is hairline and one under a 28px header is proportionate. Floored at 1px so it never vanishes. |
+| `decoration_ratio` | 0.07 | number | Decoration thickness as a fraction of the resolved font — so a rule under 10px text is hairline and one under a 28px header is proportionate, never thinner than `decoration_floor`. |
+| `decoration_floor` | `thin` (1 px) | line width | The thinnest a decoration line gets, so it never vanishes. |
 | `underline_offset_ratio` | 0.42 | number | How far **below the text's centre line** the underline sits, in font units — just clear of the descenders of the embedded face. |
 | `strike_offset_ratio` | 0.06 | number | How far **above the centre line** the strikethrough sits: a touch high, because a line through the exact middle of the box reads as low against lowercase text (whose visual mass sits above the box centre). |
 
@@ -541,7 +598,14 @@ The measures of the `Pane` widget.
 | --- | --- | --- | --- |
 | `glow_radius` | `"3"` (12 px) | space step | Rest-glow spread radius — the pane's share of the theme rest halo (`PaintCx::rest_glow` carries color + intensity). |
 | `glow` | 1 | number | **This widget's own adaptation of the glow** — a share of `glow_radius`, the step it is drawn at; the theme's `glow_size` still scales it. Chosen so the glow is today's 12 px, where `hairline` is 1 px. |
-| `padding` | `"2"` (8 px) | space step | The air inside the pane, until it names its own. |
+
+### `widgets.pane_header`
+
+The measures of a pane's header (folder, program, buttons).
+
+| key | default | kind | what it controls |
+| --- | --- | --- | --- |
+| `inset` | `"1"` (4 px) | space step | The air between the pane's frame and the header, above it and at its sides. The pane itself is only its frame: what it holds keeps its own distance. |
 
 ### `widgets.panel`
 
@@ -561,7 +625,7 @@ The measures of the `Progress` widget.
 | --- | --- | --- | --- |
 | `default_width` | `"60"` (240 px) | size | Default track width. |
 | `height` | `"2"` (8 px) | space step | Track height. |
-| `anim_duration` | 0.25 | number | Seconds for the fill to ease a full 0→1 sweep. |
+| `anim_duration` | `"slow"` (300 ms) | motion | The fill easing a full 0→1 sweep. A step of `[motion]`, or a time with its unit. |
 | `glow_radius` | `"3"` (12 px) | space step | Fill glow radius. |
 | `glow` | 1 | number | **This widget's own adaptation of the glow** — a share of `glow_radius`, the step it is drawn at; the theme's `glow_size` still scales it. Chosen so the glow is today's 12 px, where `hairline` is 1 px. |
 | `glow_intensity` | 0.12 | number | Fill glow intensity. |
@@ -585,7 +649,7 @@ The measures of the `Row` widget.
 
 | key | default | kind | what it controls |
 | --- | --- | --- | --- |
-| `selection_inset` | `"0.5"` (2 px) | space step | Inset of the active/hover selection pill from the row edges, so its rounded corners never contend with a rounded container's corners. |
+| `selection_inset` | `"1"` (4 px) | space step | Inset of the active/hover selection pill from the row edges, so its rounded corners never contend with a rounded container's corners. |
 | `attention_glow` | 1.2 | number | Peak halo of the attention pulse border, as a share of the theme's glow radius. |
 | `glow` | 1 | number | A filled row's rest halo, as a share of the theme's glow radius. |
 | `bar_width` | `thick` (3 px) | line width | Width of the left accent bar shown when active. |
@@ -636,9 +700,10 @@ The measures of the `ScrollRegion` widget.
 | `page_step_frac` | 0.9 | number | How far one **keyboard page** moves, as a fraction of the viewport.  Not a whole viewport: a sliver of overlap means the line you were reading is still on screen after the jump, which is what every pager does and what makes paging through a list readable. |
 | `surface_glow_radius` | `"3"` (12 px) | space step | Rest-glow spread radius for a STYLED region (a scrollable panel) — its share of the theme rest halo; a frameless region has no surface and no glow. |
 | `surface_glow` | 1 | number | **This widget's own adaptation of the glow** — a share of `surface_glow_radius`, the step it is drawn at; the theme's `glow_size` still scales it. Chosen so the glow is today's 12 px, where `hairline` is 1 px. |
-| `track_repeat_delay` | 0.35 | number | Delay (seconds) before a held track-press starts repeating its paging. |
-| `track_repeat_interval` | 0.1 | number | Interval (seconds) between repeated pages while the track press stays held. |
-| `wheel_idle_end` | 0.12 | number | How long the wheel must be quiet before the gesture counts as finished (seconds).  A wheel reports movement and never reports stopping, so "it ended" can only be inferred from a pause. Browsers settle `scrollend` the same way and land on roughly this long — long enough that a slow scroll is one gesture, short enough to feel immediate. |
+| `track_repeat_delay` | `"350ms"` | motion | How long a held track press waits before it starts repeating its paging. |
+| `track_repeat_interval` | `"100ms"` | motion | How long between repeated pages while the track press stays held. |
+| `wheel_idle_end` | `"120ms"` | motion | How long the wheel must be quiet before the gesture counts as finished.  A wheel reports movement and never reports stopping, so "it ended" can only be inferred from a pause. Browsers settle `scrollend` the same way and land on roughly this long — long enough that a slow scroll is one gesture, short enough to feel immediate. |
+| `glide` | `"fast"` (100 ms) | motion | How quickly a smooth region's view settles where it is going: the time in which it covers most of the way (a time constant, not a fixed length), so a target that keeps moving is followed without a stop at each move. |
 | `keep_in_view` | 0.25 | number | How much of the viewport stays on the content when it is scrolled to an end, as a share. |
 
 ### `widgets.select`
@@ -656,6 +721,7 @@ The measures of the `Select` widget.
 | `glow` | 1 | number | **This widget's own adaptation of the glow** — a share of `glow_radius`, the step it is drawn at; the theme's `glow_size` still scales it. Chosen so the glow is today's 16 px, where `hairline` is 1 px. |
 | `scrollbar_width` | 4 px | line width | Scrollbar track width — the lane the rows leave clear on their right. |
 | `chevron_width` | caption `"2.5"` (10 px) · small `"2.5"` (10 px) · normal `"5"` (20 px) · large `"5"` (20 px) · header `"2"` (8 px) | size per size | Horizontal room reserved for the down-chevron (+ gap). |
+| `gutter` | `Space::Calc(Calc::add( Term::Theme(crate::measure!(widgets.select.chevron_width)), Term::Theme(crate::measure!(widgets.select.scrollbar_width)), ))` | space step | **The room the rows leave clear on their right** — the trigger's chevron and the open list's scrollbar lane, together (`calc(chevron_width + scrollbar_width)`): one measure the rows' padding and the trigger's value slot both read. |
 | `empty_width` | caption `"14"` (56 px) · small `"14"` (56 px) · normal `"28"` (112 px) · large `"28"` (112 px) · header `"12"` (48 px) | size per size | Trigger width when there are no options to hug (a select is sized by its widest option, and an empty one would otherwise measure to nothing). |
 | `list_glow` | 1.6 | number | The open list's halo, as a share of the theme's glow radius. |
 | `list_glow_strength` | 0.182 | number | The list halo's strength, as a share of the theme's glow strength. |
@@ -680,7 +746,8 @@ The measures of the `Spinner` widget.
 | key | default | kind | what it controls |
 | --- | --- | --- | --- |
 | `size` | `"7"` (28 px) | space step | Default diameter. |
-| `period` | 0.9 | number | Seconds for one full revolution of the brightness sweep. |
+| `period` | `"900ms"` | motion | One full revolution of the brightness sweep. |
+| `dots` | 8 | count | How many dots make the ring. |
 | `dot_frac` | 0.16 | number | Dot radius as a fraction of the ring radius. |
 | `min_alpha` | 0.18 | number | Minimum dot alpha (so trailing dots stay faintly visible). |
 | `glow_radius` | `"2"` (8 px) | space step | A dot's halo — a step; `glow` adapts it. |
@@ -693,7 +760,7 @@ The measures of the `StatusDot` widget.
 
 | key | default | kind | what it controls |
 | --- | --- | --- | --- |
-| `dot_em` | 0.6 | number | **Dot diameter, as a share of the text it sits with** — 9px at the default 15px font. A share of the font rather than a pixel count, so the dot follows a font change and a size variant: a caption-sized row (or an `Avatar` badge) gets a smaller dot instead of one that covers what it marks. |
+| `size` | `"0.6em"` (a share of the widget's own font) | size | **Dot diameter, as a share of the text it sits with** — 9px at the default 15px font. A share of the font rather than a pixel count, so the dot follows a font change and a size variant: a caption-sized row (or an `Avatar` badge) gets a smaller dot instead of one that covers what it marks. |
 | `glow_radius` | `"2"` (8 px) | space step | Glow spread radius. |
 | `glow` | 1 | number | **This widget's own adaptation of the glow** — a share of `glow_radius`, the step it is drawn at; the theme's `glow_size` still scales it. Chosen so the glow is today's 8 px, where `hairline` is 1 px. |
 | `glow_intensity` | 0.18 | number | Glow intensity for active states. |
@@ -716,7 +783,7 @@ The measures of the `Tabs` widget.
 | `tab_gap` | caption `"0.5"` (2 px) · small `"0.5"` (2 px) · normal `"1.5"` (6 px) · large `"1.5"` (6 px) · header `"0.5"` (2 px) | space step per size | Gap between tabs. |
 | `underline_height` | caption `thin` (1 px) · small `thin` (1 px) · normal `medium` (2 px) · large `medium` (2 px) · header `thin` (1 px) | line width per size | Underline thickness. |
 | `underline_gap` | caption `thin` (1 px) · small `thin` (1 px) · normal `medium` (2 px) · large `medium` (2 px) · header `thin` (1 px) | line width per size | Gap between a tab's content and its underline. Reserved as a bottom margin on the tabs, so the strip measures to "the tallest tab + the underline band" without either the widget or the caller computing a height. |
-| `anim_duration` | 0.12 | number | Seconds for the underline to slide between tabs. |
+| `anim_duration` | `"fast"` (100 ms) | motion | The underline sliding between tabs. A step of `[motion]`, or a time with its unit. |
 | `glow_radius` | `"3"` (12 px) | space step | Underline glow radius. |
 | `glow` | 1 | number | **This widget's own adaptation of the glow** — a share of `glow_radius`, the step it is drawn at; the theme's `glow_size` still scales it. Chosen so the glow is today's 12 px, where `hairline` is 1 px. |
 | `glow_intensity` | 0.12 | number | Underline glow intensity. |
@@ -735,7 +802,14 @@ The measures of the `Tag` widget.
 | `slot_gap` | `"1.5"` (6 px) | space step | Gap between a leading slot and its label, within a segment. |
 | `font_size` | `xs` (12 px at 16) | text step | The chip's text step. |
 | `divider_inset_frac` | 0.18 | number | Vertical inset of a segment divider as a fraction of the chip height. |
-| `radius_mul` | 1 | number | `Theme.radius` multiplier for the chip corners, clamped to a capsule — so the corner radius follows the theme, never hardcoded. A modest, rounded-rect look (not a full capsule). |
+
+### `widgets.terminal`
+
+The measures of the terminal a pane (or a dock) shows.
+
+| key | default | kind | what it controls |
+| --- | --- | --- | --- |
+| `padding` | `"1"` (4 px) | space step | The air between the frame the terminal sits in and its text, every side — the terminal's own: a pane is only its frame. `[appearance.terminal] padding` overrides it. |
 
 ### `widgets.toast`
 
@@ -759,11 +833,10 @@ The measures of the `Toggle` widget.
 
 | key | default | kind | what it controls |
 | --- | --- | --- | --- |
-| `pill_radius_mul` | 2 | number | Pill widgets round harder than boxes: the theme radius is multiplied by this (then clamped to the capsule max), so a moderate radius reads as a capsule. |
 | `track_width` | caption `"5"` (20 px) · small `"5"` (20 px) · normal `"10"` (40 px) · large `"11"` (44 px) · header `"4"` (16 px) | size per size | Track width, one size per variant. |
 | `track_height` | caption `"3"` (12 px) · small `"3"` (12 px) · normal `"5"` (20 px) · large `"6"` (24 px) · header `"2.5"` (10 px) | size per size | Track height, one size per variant; also drives the pill radius. |
 | `knob_padding` | caption `"px"` (1 px) · small `"px"` (1 px) · normal `"0.5"` (2 px) · large `"0.5"` (2 px) · header `"px"` (1 px) | space step per size | Gap between the knob and the track edge. |
-| `anim_duration` | 0.12 | number | Seconds for a full off↔on slide. |
+| `anim_duration` | `"fast"` (100 ms) | motion | A full off↔on slide. A step of `[motion]`, or a time with its unit. |
 | `glow_radius` | `"4"` (16 px) | space step | On-state glow spread radius. |
 | `glow` | 1 | number | **This widget's own adaptation of the glow** — a share of `glow_radius`, the step it is drawn at; the theme's `glow_size` still scales it. Chosen so the glow is today's 16 px, where `hairline` is 1 px. |
 | `knob_glow` | 0.6 | number | The knob's own halo, as a share of the toggle's glow (`glow_radius` × `glow`). |

@@ -81,17 +81,17 @@ impl ScrollingRef<'_> {
     /// as the columns, so none of them overlaps a pane or a column.
     pub fn places(&self) -> Vec<Place> {
         let columns = self.laid_out_columns();
-        let gaps = self.space.options.gaps;
-        let area = self.view.area;
-        let top = area.loc.y + gaps;
-        let height = (area.size.h - 2.0 * gaps).max(0.0);
+        let gap = self.space.options.gap_between();
+        let area = self.area();
+        let top = area.loc.y;
+        let height = area.size.h;
         let mut out = Vec::new();
         // The borders between columns, drawn like the ones between panes: a standing line in the
         // middle of the gap before each column, and one after the last. It takes no room.
         let upright = |x: f64| Rectangle::new(Point::new(x, top), Size::new(0.0, height));
         let (left, right) = (area.loc.x, area.loc.x + area.size.w);
         for (i, col) in columns.iter().enumerate() {
-            let line = upright(col.rect.loc.x - gaps / 2.0);
+            let line = upright(col.rect.loc.x - gap / 2.0);
             // The gap before the first column also takes the empty space to its left.
             let zone = match i {
                 0 => spanning(line, upright(left.min(line.loc.x))),
@@ -104,7 +104,7 @@ impl ScrollingRef<'_> {
             });
         }
         if let Some(last) = columns.last() {
-            let line = upright(last.rect.loc.x + last.rect.size.w + gaps / 2.0);
+            let line = upright(last.rect.loc.x + last.rect.size.w + gap / 2.0);
             // …and the gap after the last, the empty space to its right.
             let zone = spanning(line, upright(right.max(line.loc.x)));
             out.push(Place {

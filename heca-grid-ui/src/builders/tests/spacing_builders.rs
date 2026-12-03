@@ -83,16 +83,11 @@ fn a_space_reads_every_spelling() {
         Space::Step(Spacing::S8),
         "a bare number in a string is the step"
     );
-    assert_eq!(
-        Space::from("13"),
-        Space::Px(0.0),
+    assert!(
+        "13".parse::<Space>().is_err(),
         "no such step, and pixels carry their unit: no guess"
     );
-    assert_eq!(
-        Space::from("nonsense"),
-        Space::Px(0.0),
-        "an unreadable spelling costs its author a gap, never the host",
-    );
+    assert!("nonsense".parse::<Space>().is_err(), "no spelling at all");
 }
 
 /// **A track reads every spelling a stylesheet writes**, through the one parser on the type.
@@ -156,6 +151,8 @@ fn a_layout_keyword_reads_every_spelling() {
     assert_eq!(Justify::from("center"), Justify::Center);
     assert_eq!(Align::from("stretch"), Align::Stretch);
     assert_eq!(Direction::from("column"), Direction::Column);
+    assert_eq!(Direction::from("row-reverse"), Direction::RowReverse);
+    assert_eq!(Direction::from("column_reverse"), Direction::ColumnReverse);
     assert_eq!(
         Justify::from("nonsense"),
         Justify::default(),
@@ -285,20 +282,33 @@ fn a_child_says_where_it_goes_and_a_span_of_all_follows_the_template() {
     );
     LayoutEngine::new().compute(grid.as_mut(), Size::new(600.0, 400.0));
 
-    let cell = |i: usize| -> GridCell {
-        grid.base().children[i]
+    let bounds = |root: &crate::WidgetModel, i: usize| root.base().children[i].base().bounds;
+    let whole = grid.base().bounds;
+    assert_eq!(
+        bounds(&grid, 0).loc,
+        whole.loc,
+        "the icon in the first cell"
+    );
+    assert!(
+        bounds(&grid, 2).loc.x > bounds(&grid, 1).loc.x,
+        "the badge in the third column, after the title"
+    );
+    let body = bounds(&grid, 3);
+    assert_eq!(
+        (body.loc.x, body.size.w),
+        (whole.loc.x, whole.size.w),
+        "`1 / -1` spans every column there are, resolved against the parent's template",
+    );
+    assert!(body.loc.y > bounds(&grid, 0).loc.y, "on the second row");
+    assert_eq!(
+        grid.base().children[3]
             .base()
             .style
             .layout
             .grid_cell
-            .expect("placed")
-    };
-    assert_eq!((cell(0).col, cell(0).row), (1, 1));
-    assert_eq!((cell(2).col, cell(2).row), (3, 1));
-    assert_eq!(
-        (cell(3).col, cell(3).row, cell(3).col_span),
-        (1, 2, 3),
-        "`1 / -1` became every column there are, resolved against the parent's template",
+            .map(|cell| cell.col_span),
+        Some(GridCell::ALL),
+        "and the child's own style still says `1 / -1`: the layout never rewrites it",
     );
 
     // And it follows the template rather than a number frozen at build time.
@@ -309,15 +319,9 @@ fn a_child_says_where_it_goes_and_a_span_of_all_follows_the_template() {
     );
     LayoutEngine::new().compute(wider.as_mut(), Size::new(600.0, 400.0));
     assert_eq!(
-        wider.base().children[0]
-            .base()
-            .style
-            .layout
-            .grid_cell
-            .expect("placed")
-            .col_span,
-        5,
-        "the same child spans five columns in a five-column grid",
+        bounds(&wider, 0).size.w,
+        wider.base().bounds.size.w,
+        "the same child spans all five columns of a five-column grid",
     );
     assert_eq!(Span::from("all").stored(), GridCell::ALL);
 }

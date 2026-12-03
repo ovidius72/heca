@@ -1,8 +1,8 @@
 //! Opening a dialog, or a panel from a description, as a layer.
 
-use heca_grid_ui::builders::LayoutExt as _;
-use heca_grid_ui::reactive::SignalGet;
+use heca_grid_ui::builders::{LayoutExt as _, Parent as _};
 use heca_grid_ui::{Button, ButtonVariant, Dialog, EventExt as _};
+use heca_reactive::SignalGet;
 use heca_view::ViewNode;
 
 use super::spec::{ModalResult, ModalSpec, OverlayId};

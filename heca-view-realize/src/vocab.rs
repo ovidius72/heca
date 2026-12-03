@@ -32,6 +32,16 @@ pub(crate) fn hint_placement(name: &str) -> Option<heca_grid_ui::widgets::HintPl
     })
 }
 
+/// **A time a description wrote** — `"fast"`, `"500ms"` ([`ViewTime`](heca_view::ViewTime)'s
+/// text), read by the theme's one motion parser. `Err` names what was wrong; the caller reports it.
+pub(crate) fn motion(value: &heca_view::PropValue) -> Result<heca_theme::Motion, String> {
+    let text = value.as_text().ok_or_else(|| {
+        "expected a motion step (\"fast\") or a time with its unit (\"500ms\")".to_owned()
+    })?;
+    text.parse()
+        .map_err(|error: heca_theme::MotionParseError| error.to_string())
+}
+
 /// A tooltip side by the name serde gives [`ViewTooltipSide`](heca_view::ViewTooltipSide) — `"top"`,
 /// `"bottom"`, `"left"`, `"right"`. An unknown name keeps the default, as every other untrusted value here
 /// does.

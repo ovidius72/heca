@@ -114,7 +114,7 @@ mod tests {
     #[test]
     fn a_sidebar_column_can_take_the_letter_its_own_key_is_offered() {
         use heca_grid_ui::Component as _;
-        use heca_grid_ui::reactive::SignalGet as _;
+        use heca_reactive::SignalGet as _;
         let mut fx = Fixture::default();
         let column = testing::column();
         let group = {
@@ -183,7 +183,7 @@ mod tests {
     /// column's half of the rule in [`PaneRow`](super::super::pane_row)'s module note.
     #[test]
     fn the_columns_bar_follows_focus_through_a_signal() {
-        use heca_grid_ui::reactive::SignalGet;
+        use heca_reactive::SignalGet;
         let mut fx = Fixture::default();
         let column = testing::column();
         let bar = {

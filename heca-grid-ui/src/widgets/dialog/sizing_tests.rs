@@ -77,7 +77,11 @@ fn the_baseline_follows_the_inherited_size_variant() {
             .base_font(20.0)
             .compute(&mut dialog, Size::new(1600.0, 900.0));
         assert!(
-            (dialog.panel_bounds().size.w - 22.0 * 20.0 * variant.font_scale() as f64).abs() < 1.0
+            (dialog.panel_bounds().size.w
+                - 22.0
+                    * f64::from(variant.font(&heca_theme::Theme::default().with_root_font(20.0))))
+            .abs()
+                < 1.0
         );
     }
 }
@@ -160,5 +164,50 @@ fn a_dialog_seated_as_a_surface_lands_centred() {
     assert!(
         (cy - viewport.h / 2.0).abs() < 1.0,
         "centred down: {panel:?}"
+    );
+}
+
+/// **A part a dialog does not have takes no row and no gap** — an untitled dialog's body starts
+/// where its layout does, and one gap parts each pair of parts it does have.
+#[test]
+fn a_missing_part_takes_no_row_and_no_gap() {
+    let place = |dialog: Dialog| {
+        let mut dialog = dialog
+            .body(crate::widgets::Label::new("Are you sure?"))
+            .action(Button::new("Cancel"))
+            .default_open(true);
+        crate::LayoutEngine::new()
+            .base_font(16.0)
+            .compute(&mut dialog, Size::new(1600.0, 900.0));
+        let at = |name: &str| crate::area(&dialog, name).map(|part| part.base().bounds);
+        (
+            at(LAYOUT_AREA).expect("laid out"),
+            at(TITLE_AREA).filter(|title| title.size.h > 0.0),
+            at(BODY_AREA).expect("a body"),
+            at(ACTIONS_AREA).expect("actions"),
+        )
+    };
+    let (layout, title, body, actions) = place(Dialog::new(""));
+    assert!(title.is_none(), "no title, no title row");
+    assert_eq!(
+        body.loc.y, layout.loc.y,
+        "the body starts where the layout does"
+    );
+    let (titled, title, titled_body, titled_actions) = place(Dialog::new("Delete pane?"));
+    let title = title.expect("a titled dialog shows its title");
+    assert_eq!(
+        title.loc.y, titled.loc.y,
+        "the title starts where the layout does"
+    );
+    let gap = titled_body.loc.y - (title.loc.y + title.size.h);
+    assert!(gap > 0.0, "a gap parts the title and the body");
+    assert_eq!(
+        actions.loc.y - (body.loc.y + body.size.h),
+        gap,
+        "one gap parts the body and the actions"
+    );
+    assert_eq!(
+        titled_actions.loc.y - (titled_body.loc.y + titled_body.size.h),
+        gap
     );
 }

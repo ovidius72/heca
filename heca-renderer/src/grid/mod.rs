@@ -28,6 +28,9 @@ pub(super) struct GridVertex {
     shadow_radius: f32,
     shadow_offset: [f32; 2],
     direction: [f32; 2],
+    /// `1.0` draws the border inside the edge (CSS `border`), `0.0` just outside it (an outline).
+    /// Last, as its attribute is: the attributes are laid out in the fields' order.
+    border_inside: f32,
 }
 
 #[repr(C)]
@@ -47,6 +50,8 @@ pub struct GlowRect {
     pub fill: [f32; 4],
     pub border: [f32; 4],
     pub border_width: f32,
+    /// The border inside the edge (CSS `border`), else just outside it (an outline).
+    pub border_inside: bool,
     pub radius: f32,
     pub glow: [f32; 4],
     pub glow_radius: f32,
@@ -160,6 +165,7 @@ impl GridRenderer {
             12 => Float32,   // shadow_radius
             13 => Float32x2, // shadow_offset
             14 => Float32x2, // direction
+            15 => Float32,   // border_inside
         ];
 
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -344,6 +350,7 @@ impl GridRenderer {
             fill: r.fill,
             border: r.border,
             border_width: r.border_width,
+            border_inside: if r.border_inside { 1.0 } else { 0.0 },
             glow: r.glow,
             glow_radius: r.glow_radius,
             glow_intensity: r.glow_intensity,

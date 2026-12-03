@@ -42,33 +42,17 @@ pub use place::{
     AnchorSide, BesideSide, OverlayPosition, place_anchored, place_anchored_on, place_at_point,
     place_beside, place_top,
 };
-// The two deprecated measures: removed with the other old names.
-#[allow(deprecated)]
-pub use place::{DEFAULT_ANCHOR_GAP, TOP_POSITION_FRAC};
 
 use crate::animation::Animation;
 use crate::builders::{LayoutExt, PlaceExt};
-use crate::component::{Base, Component, Event, Handled, PaintCx, paint_child, place_floating};
+use crate::component::Edge;
+use crate::component::{Base, Component, Event, Handled, PaintCx, place_floating};
 use crate::event::WidgetIntent;
-use crate::reactive::{Signal, SignalGet, SignalUpdate};
 use crate::style::{Align, Justify, Length};
 use heca_core::layout::{Point, Rectangle, Size};
+use heca_reactive::{Signal, SignalGet, SignalUpdate};
 use std::cell::Cell;
 
-/// Gap kept between an overlay panel and the window edge, so a maxed-out panel's
-/// border (and its glow) is never shaved off by the viewport boundary.
-///
-/// Public because a full-window overlay whose content has to **fit** must know how much of the
-/// window it does not get: the exposé sizes its cards to fit the room it has, and not knowing about
-/// this margin made it overshoot by `2 × 24` on both axes — a whole workspace row off the bottom,
-/// four failed corrections deep, because the missing term was outside the code doing the fitting.
-/// Read it rather than repeating the number.
-#[deprecated(note = "read the theme's `widgets.overlay.viewport_margin`")]
-// syntax-ok: deprecated beside the theme value it became, removed with the other old names
-pub const VIEWPORT_MARGIN: f32 = 24.0;
-/// How far a blocking scrim reaches before a viewport has been cached (logical px).
-// syntax-ok: not a size anyone sees — a reach past any window, before the real one is known
-const SCRIM_REACH: f64 = 1.0e9;
 /// The overlay's one part, found by name: the panel it centers and decorates.
 pub(crate) const PANEL_AREA: &str = "panel";
 
@@ -108,23 +92,23 @@ impl SurfaceHandle {
 
     /// Put it on screen.
     pub fn show(&self) {
-        crate::reactive::SignalUpdate::set(&self.open, true);
+        heca_reactive::SignalUpdate::set(&self.open, true);
     }
 
     /// Take it off screen.
     pub fn close(&self) {
-        crate::reactive::SignalUpdate::set(&self.open, false);
+        heca_reactive::SignalUpdate::set(&self.open, false);
     }
 
     /// Show it if it is closed, close it if it is up.
     pub fn toggle(&self) {
-        let now = crate::reactive::SignalGet::get_untracked(&self.open);
-        crate::reactive::SignalUpdate::set(&self.open, !now);
+        let now = heca_reactive::SignalGet::get_untracked(&self.open);
+        heca_reactive::SignalUpdate::set(&self.open, !now);
     }
 
     /// Whether it is up.
     pub fn is_open(&self) -> bool {
-        crate::reactive::SignalGet::get_untracked(&self.open)
+        heca_reactive::SignalGet::get_untracked(&self.open)
     }
 
     /// The signal itself, for binding something else to the same state.
@@ -142,7 +126,7 @@ pub struct Overlay {
     blur: bool,
     /// Whether the panel draws its own fill, border and shadow — see
     /// [`decorated`](Overlay::decorated).
-    decorated: bool,
+    decorated: heca_reactive::Signal<bool>,
     /// Fired when a press lands outside the panel — the standalone dismissal
     /// hook (a composing widget usually implements its own policy instead).
     on_outside_click: Option<Box<dyn Fn()>>,
@@ -198,6 +182,10 @@ pub struct Overlay {
 }
 
 impl Overlay {
+    /// **The name the panel carries** — the box the overlay places and frames, its edge inside
+    /// it: what finds an overlay's panel inside a tree.
+    pub const PANEL: &'static str = PANEL_AREA;
+
     /// Follow `open`: up exactly while it is true, its keyboard following it.
     fn follow_open(mut self, open: Signal<bool>) -> Self {
         self.base.open = open;
@@ -206,7 +194,7 @@ impl Overlay {
         }
         self.base
             .presence
-            .assume_open(crate::reactive::SignalGet::get_untracked(&open));
+            .assume_open(heca_reactive::SignalGet::get_untracked(&open));
         self
     }
 }
@@ -225,7 +213,8 @@ impl Overlay {
         // inset for the viewport cap in `apply_panel_size`: the panel's `Percent(1.0)`
         // max resolves against this padded content box, so even a huge panel keeps
         // this margin and its border/glow is never shaved by the window edge.
-        base.style.layout.padding = crate::style::Space::theme("widgets.overlay.viewport_margin");
+        base.style.layout.padding =
+            crate::style::Space::theme(crate::measure!(widgets.overlay.viewport_margin));
         // The flag every component carries, not one of this widget's own — see `Base::open`.
         let open = base.open;
         // **An open layer holds the keyboard.** Following `open` into `Base::focused`
@@ -240,7 +229,7 @@ impl Overlay {
             base,
             blocking: true,
             blur: false,
-            decorated: true,
+            decorated: heca_reactive::signal(true),
             on_outside_click: None,
             item_keys: false,
             panel_limits: None,
@@ -266,9 +255,17 @@ impl Overlay {
     #[heca_grid_ui_macros::host_only("composed content — a description uses `children`")]
     pub fn panel(mut self, panel: impl crate::builders::IntoComponent) -> Self {
         self.base.children.clear();
-        self.base
-            .children
-            .push(panel.into_component().area(PANEL_AREA));
+        // The panel's edge is the panel's border, inside its box (`box-sizing: border-box`), worn
+        // while the overlay is decorated; the layer that holds it wears nothing.
+        let mut panel = panel.into_component().area(PANEL_AREA);
+        let decorated = self.decorated;
+        let worn = panel.base().outline.without(Edge::Panel).or(Edge::Panel);
+        let base = panel.base_mut();
+        base.outline = worn.worn_while(decorated);
+        base.relayout_on(move || {
+            heca_reactive::SignalGet::get(&decorated);
+        });
+        self.base.children.push(panel);
         // A new panel brings its own limits.
         self.panel_limits = None;
         self.apply_panel_size();
@@ -379,8 +376,10 @@ impl Overlay {
     /// Overlay::new().blocking(true).blur(true).decorated(false).panel(map) // content on the page
     /// ```
     #[heca_grid_ui_macros::prop]
-    pub fn decorated(mut self, decorated: bool) -> Self {
-        self.decorated = decorated;
+    pub fn decorated(self, decorated: impl crate::builders::IntoLive<bool>) -> Self {
+        decorated
+            .into_live()
+            .show_in_scope(self.decorated, heca_reactive::Scope::current());
         self
     }
 
@@ -403,7 +402,7 @@ impl Overlay {
     pub fn anchored(mut self, rect: Rectangle) -> Self {
         self.position = OverlayPosition::Anchored {
             anchor: rect,
-            gap: crate::style::Space::theme("widgets.overlay.anchor_gap"),
+            gap: crate::style::Space::theme(crate::measure!(widgets.overlay.anchor_gap)),
         };
         self.hug_panel();
         self
@@ -471,9 +470,10 @@ impl Overlay {
         self
     }
 
-    /// **Keep the layer in its holder's flow** — it takes the room its panel takes, so the holder
-    /// is sized by what the panel holds, while the panel is still drawn over the page and placed
-    /// where its position says. What a dropdown uses: a select is as wide as its widest option, and
+    /// **Keep the layer in its holder's flow, for its width** — it takes its panel's width there and
+    /// no height, so the holder is as wide as what the panel holds and as tall as its own content,
+    /// while the panel is still drawn over the page at its own height and placed where its position
+    /// says. What a dropdown uses: a select is as wide as its widest option and one line tall, and
     /// its options live in the list it opens.
     ///
     /// ```ignore
@@ -485,10 +485,13 @@ impl Overlay {
     )]
     pub fn in_flow(mut self) -> Self {
         self.base.style.layout.placement = None;
-        // It takes the room its panel takes, never what the holder stretches it to: a select's
-        // trigger is one line tall, and a layer stretched to it held its list to one row.
-        self.base.style.layout.align_self = Some(crate::style::Align::Start);
-        self
+        // Its panel's width, never what the holder stretches it to, and no height in the flow. The
+        // panel stands across the layer's main axis, so it keeps its own height however short the
+        // layer is, and it is placed outside the holder anyway.
+        self.align_self(crate::style::Align::Start)
+            .direction(crate::style::Direction::Row)
+            .align(crate::style::Align::Start)
+            .max_height(crate::style::Size::S0)
     }
 
     /// **Put the panel at a point that moves** — given as a signal of it (viewport coordinates),
@@ -595,6 +598,20 @@ impl Overlay {
         let position = self.position;
         let area = self.base.bounds;
         let font = self.base.font;
+        // Where the placement puts the panel stands, and is only kept inside the window; its edge
+        // is inside its box.
+        let keep_inside = |mut r: Rectangle, window: Size| {
+            let fit = |at: f64, size: f64, room: f64| {
+                if room < size {
+                    at
+                } else {
+                    at.clamp(0.0, room - size)
+                }
+            };
+            r.loc.x = fit(r.loc.x, r.size.w, window.w);
+            r.loc.y = fit(r.loc.y, r.size.h, window.h);
+            r
+        };
         let Some(child) = self.base.child_in_area(PANEL_AREA) else {
             return;
         };
@@ -607,12 +624,12 @@ impl Overlay {
             // frame the panel is born in, rather than after a first paint (which drew a newly built
             // panel centred for one frame and then jumped it up).
             OverlayPosition::Top => {
-                let mut placed = place::place_top(current, area.size, font);
+                let mut placed = keep_inside(place::place_top(current, area.size, font), area.size);
                 placed.loc.y += area.loc.y;
                 placed
             }
             placed => match placed.place(current.size, viewport, font) {
-                Some(target) => target,
+                Some(target) => keep_inside(target, viewport),
                 None => return,
             },
         };

@@ -56,8 +56,8 @@ use crate::drag::DropSide;
 use crate::event::{
     DragEvent, Event, EventKind, Handled, PointerButton, PointerEvent, RawPointer, RawPointerKind,
 };
-use crate::reactive::{Signal, SignalGet, SignalUpdate, signal};
 use heca_core::layout::Point;
+use heca_reactive::{Signal, SignalGet, SignalUpdate, signal};
 use std::cell::Cell;
 use std::time::Instant;
 
@@ -68,12 +68,13 @@ use deliver::{broadcast_outside, deliver_path, deliver_self, deliver_targeted, d
 use drag::{announce, clear_drag_over, drag_identity, dragging_path, drive_drag, finish_drag};
 pub use drag::{dragged_kind, dragging};
 
-/// Longest gap between two presses still counted as one click run (seconds).
-///
-/// The platform value on macOS and Windows alike is around 400–500 ms; the library picks one
-/// rather than asking the host, because a double click that means different things in two trees of
-/// the same app is not a setting anyone wants.
-const MULTI_CLICK_SECS: f32 = 0.4;
+/// **The longest gap between two presses still counted as one click run**, in seconds — the
+/// theme's `[pointer] multi_click`, one value for the whole window, so a double click means the
+/// same thing in every tree of the app.
+fn multi_click() -> f32 {
+    let metrics = crate::layout::metrics();
+    metrics.seconds(metrics.theme().pointer.multi_click)
+}
 
 /// How far the pointer may move between two presses and still continue a click run (logical px).
 /// Past it the user is pointing at something else, however fast they were.
@@ -333,29 +334,30 @@ fn route_press(root: &mut dyn Component, raw: &RawPointer) -> Handled {
 
     // The click run belongs to the widget the press landed on, so two presses on two widgets are
     // never a double click however quickly they follow each other.
-    let count =
-        {
-            let node = crate::nearest_on_path(root, &path);
-            let base = node.base();
-            let now = crate::clock::now();
-            let continues =
-                base.pointer.run.get().is_some_and(|(at, _)| {
-                    now.duration_since(at).as_secs_f32() <= MULTI_CLICK_SECS
-                }) && base
-                    .pointer
-                    .press
-                    .get()
-                    .map(|(p, _)| near(p, raw.pos))
-                    .unwrap_or(true);
-            let count = if continues {
-                base.pointer.run.get().map_or(1, |(_, c)| c + 1)
-            } else {
-                1
-            };
-            base.pointer.run.set(Some((now, count)));
-            base.pointer.press.set(Some((raw.pos, raw.button)));
-            count
+    let count = {
+        let node = crate::nearest_on_path(root, &path);
+        let base = node.base();
+        let now = crate::clock::now();
+        let continues = base
+            .pointer
+            .run
+            .get()
+            .is_some_and(|(at, _)| now.duration_since(at).as_secs_f32() <= multi_click())
+            && base
+                .pointer
+                .press
+                .get()
+                .map(|(p, _)| near(p, raw.pos))
+                .unwrap_or(true);
+        let count = if continues {
+            base.pointer.run.get().map_or(1, |(_, c)| c + 1)
+        } else {
+            1
         };
+        base.pointer.run.set(Some((now, count)));
+        base.pointer.press.set(Some((raw.pos, raw.button)));
+        count
+    };
 
     let handled = deliver_targeted(root, &path, Event::PointerDown(pointer_event(raw, count)));
     if handled == Handled::Yes {
@@ -600,7 +602,7 @@ pub fn edge_scroll(root: &mut dyn Component, dt: f32, setting: EdgeScroll) -> bo
 ///   after it in the child list still takes the click, because
 ///   [`overlay_occludes`](Component::overlay_occludes) says the panel owns that point;
 /// - **a clipping widget's children are unreachable outside it** — content scrolled out of sight
-///   stops being clickable, which is what [`clips_children`](Component::clips_children) means —
+///   stops being clickable, which is what [`cuts_children`](crate::Base::cuts_children) means —
 ///   **except an overlay**, which is drawn over the page out of the cut and stays clickable where it
 ///   is drawn.
 ///
@@ -621,7 +623,7 @@ pub fn hit_test(root: &dyn Component, pos: Point) -> Option<Path> {
     // **and wherever the point is**. An overlay is drawn over the page, out of its holder's cut, so
     // a select's list hanging below a scrolling dock's edge is still what is under the pointer
     // there. Asked before the cut below, which would otherwise make it unreachable.
-    for (i, child) in children.iter().enumerate().rev() {
+    for (i, child) in crate::component::stacking_order(children).rev() {
         if crate::component::overlay_occluded_at(child.as_ref(), pos)
             && let Some(mut sub) = hit_test(child.as_ref(), pos)
         {
@@ -630,10 +632,10 @@ pub fn hit_test(root: &dyn Component, pos: Point) -> Option<Path> {
         }
     }
     // Everything else inside a clipping widget is cut at its edge.
-    if root.clips_children() && !rect.contains(pos) {
+    if root.base().cuts_children() && !root.base().cut_open_where_uncut(rect, None).contains(pos) {
         return None;
     }
-    for (i, child) in children.iter().enumerate().rev() {
+    for (i, child) in crate::component::stacking_order(children).rev() {
         if let Some(mut sub) = hit_test(child.as_ref(), pos) {
             sub.insert(0, i);
             return Some(sub);

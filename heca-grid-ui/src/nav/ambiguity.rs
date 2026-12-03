@@ -127,8 +127,8 @@ fn walk_ambiguities(node: &dyn Component, scope: &str, out: &mut Vec<Ambiguity>)
 mod tests {
     use super::*;
     use crate::builders::{EventExt, IdentityExt, Parent};
-    use crate::reactive::SignalUpdate;
     use crate::widgets::{Flex, Glyph, Icon, KeyHint, Label, Row};
+    use heca_reactive::SignalUpdate;
 
     /// A row you can act on — the thing a cursor stops on and a hint letter lands on.
     fn row(name: &str) -> Row {

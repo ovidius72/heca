@@ -136,13 +136,25 @@ impl<'de, T: Copy + Deserialize<'de>> Deserialize<'de> for BySize<T> {
     }
 }
 
-/// Read by name, a measure per variant is its `normal` one.
+/// Read by name at no size, a measure per variant is its `normal` one; read at a widget's size
+/// ([`Measure::px_by_size`](super::widgets::Measure::px_by_size)), it is that size's.
 impl<T: super::widgets::Measure> super::widgets::Measure for BySize<T> {
     fn number(&self) -> Option<f32> {
         self.normal.number()
     }
     fn px(&self, font_px: f32, theme: &super::Theme) -> Option<f32> {
         self.normal.px(font_px, theme)
+    }
+    /// Each variant's own value — what a widget laid out at that size reads.
+    fn px_by_size(&self, font_px: f32, theme: &super::Theme) -> Option<BySize<f32>> {
+        let px = |value: &T| value.px(font_px, theme);
+        Some(BySize::each(
+            px(&self.caption)?,
+            px(&self.small)?,
+            px(&self.normal)?,
+            px(&self.large)?,
+            px(&self.header)?,
+        ))
     }
 }
 
@@ -175,7 +187,7 @@ mod tests {
             let told = toml::from_str::<Held>(text)
                 .expect_err("`md` is no step")
                 .to_string();
-            assert!(told.contains("step name"), "{text}: {told}");
+            assert!(told.contains("a step ("), "{text}: {told}");
         }
     }
 }

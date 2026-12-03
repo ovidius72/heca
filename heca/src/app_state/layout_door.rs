@@ -113,7 +113,7 @@ impl AppState {
     /// ([`notifications`](Self::notifications)), if it changed. Each view becomes a `ToastSpec`
     /// through the one window-side builder, so the cut and action wiring live in one place.
     pub(crate) fn rebuild_toasts(&mut self) {
-        use heca_grid_ui::reactive::{SignalGet, SignalUpdate};
+        use heca_reactive::{SignalGet, SignalUpdate};
         let next = crate::notification::toasts_for(&self.notifications, self.focused_pane);
         if self.toasts.get_untracked() != next {
             self.toasts.set(next);

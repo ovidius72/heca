@@ -1,3 +1,4 @@
+use heca_reactive::{SignalGet as _, SignalUpdate as _};
 mod common;
 
 use heca_grid_ui::FrameWalk as _;
@@ -353,34 +354,104 @@ fn a_panel_titles_itself_whichever_order_it_is_built_in() {
         .child(Label::new("redis"))
         .title("Containers");
 
-    for (which, panel) in [("title first", &a), ("children first", &b)] {
-        let kids = &panel.base().children;
-        assert_eq!(
-            kids.len(),
-            4,
-            "{which}: header + rule + two content children"
+    // A title is a live value: the heading follows it from the next layout, as any `.hidden(..)`
+    // does. What a reader sees decides: the heading drawn or not, and where the content starts —
+    // at the padding when the heading and its rule take no room, below them when they show.
+    let size = Size::new(300.0, 200.0);
+    let content_at_padding = {
+        let mut bare = Flex::column()
+            .padding(heca_grid_ui::style::Space::theme(heca_grid_ui::measure!(
+                widgets.panel.padding
+            )))
+            .child(Label::new("nginx"));
+        drawn_at(&mut bare, size, "nginx")
+    };
+    let draws = |panel: &mut Panel, text: &str| {
+        LayoutEngine::new().compute(panel, size);
+        common::paint(panel, &Theme::default())
+            .iter()
+            .any(|c| matches!(c, DrawCommand::Text(t) if t.text == text))
+    };
+    for (which, mut panel) in [("title first", a), ("children first", b)] {
+        assert!(
+            draws(&mut panel, "Containers"),
+            "{which}: the heading shows once titled"
         );
         assert!(
-            !kids[0].base().style.layout.hidden && !kids[1].base().style.layout.hidden,
-            "{which}: the header AND its rule show once titled",
+            drawn_at(&mut panel, size, "nginx").y > content_at_padding.y,
+            "{which}: the content starts below the heading and its rule"
         );
+        assert_eq!(panel.title_signal().get_untracked(), "Containers");
     }
-    assert_eq!(a.title_signal().get_untracked(), "Containers");
-    assert_eq!(b.title_signal().get_untracked(), "Containers");
 
-    // An untitled panel keeps the header out of the layout rather than leaving a blank line.
-    let plain = Panel::new().child(Label::new("body"));
-    assert!(
-        plain.base().children[0].base().style.layout.hidden
-            && plain.base().children[1].base().style.layout.hidden,
+    // An untitled panel keeps the heading out of the layout rather than leaving a blank line.
+    let mut plain = Panel::new().child(Label::new("nginx"));
+    assert_eq!(
+        drawn_at(&mut plain, size, "nginx"),
+        content_at_padding,
         "no title means no heading and no bare rule across the top of the content",
     );
 
-    // And a title can be cleared back to nothing.
-    let cleared = Panel::titled("Gone").title("");
-    assert!(
-        cleared.base().children[0].base().style.layout.hidden
-            && cleared.base().children[1].base().style.layout.hidden,
+    // And a title can be cleared back to nothing — on a panel already on screen, too.
+    let mut cleared = Panel::titled("Gone").title("").child(Label::new("nginx"));
+    assert_eq!(drawn_at(&mut cleared, size, "nginx"), content_at_padding);
+    let mut mounted = Panel::titled("Shown").child(Label::new("nginx"));
+    assert!(draws(&mut mounted, "Shown"));
+    mounted.title_signal().set(String::new());
+    assert_eq!(
+        drawn_at(&mut mounted, size, "nginx"),
+        content_at_padding,
+        "retitled to nothing, the heading and its rule go"
+    );
+}
+
+/// Where `text` is drawn in `widget`, laid out in `size` — what a reader sees, whatever the tree.
+fn drawn_at(
+    widget: &mut dyn heca_grid_ui::Component,
+    size: Size,
+    text: &str,
+) -> heca_grid_ui::Point {
+    LayoutEngine::new().compute(widget, size);
+    common::paint(widget, &Theme::default())
+        .iter()
+        .find_map(|c| match c {
+            DrawCommand::Text(t) if t.text == text => Some(t.rect.loc),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("{text:?} is not drawn"))
+}
+
+/// **An untitled panel's content starts at its padding**: the hidden heading and rule take no room
+/// and no gap, as absent elements do.
+#[test]
+fn an_untitled_panel_starts_its_content_at_its_padding() {
+    use heca_grid_ui::Panel;
+    let size = Size::new(300.0, 200.0);
+    let mut panel = Panel::new().child(Label::new("body"));
+    let mut bare = Flex::column()
+        .padding(heca_grid_ui::style::Space::theme(heca_grid_ui::measure!(
+            widgets.panel.padding
+        )))
+        .child(Label::new("body"));
+    assert_eq!(
+        drawn_at(&mut panel, size, "body"),
+        drawn_at(&mut bare, size, "body")
+    );
+}
+
+/// **A slot with nothing in it takes no gap** — the text after an empty slot starts where it
+/// would with no slot at all.
+#[test]
+fn an_empty_slot_takes_no_room_and_no_gap() {
+    let size = Size::new(300.0, 40.0);
+    let mut with_slot = Flex::row()
+        .gap(Spacing::S4)
+        .child(Flex::empty())
+        .child(Label::new("text"));
+    let mut without = Flex::row().gap(Spacing::S4).child(Label::new("text"));
+    assert_eq!(
+        drawn_at(&mut with_slot, size, "text"),
+        drawn_at(&mut without, size, "text")
     );
 }
 
@@ -525,14 +596,21 @@ fn icon_lays_out_as_a_square() {
     assert_eq!(b.size.w, 24.0, "icon width = glyph size");
     assert_eq!(b.size.h, 24.0, "icon is square");
 
-    // The size variant scales an explicit glyph size too (so icon-only buttons
-    // resize): Small renders the same icon smaller.
+    // Pixels are pixels whatever the variant; an icon that names no size takes the font, so the
+    // variant's text step sizes it: Small draws it smaller than Large.
     let mut small = Icon::new(Glyph::GitBranch).size(24.0);
     small.base_mut().style.layout.set_size(WidgetSize::Small);
     LayoutEngine::new().compute(&mut small, Size::new(200.0, 200.0));
+    assert_eq!(small.base().bounds.size.w, 24.0, "an explicit size is kept");
+    let side = |variant: WidgetSize| {
+        let mut icon = Icon::new(Glyph::GitBranch);
+        icon.base_mut().style.layout.set_size(variant);
+        LayoutEngine::new().compute(&mut icon, Size::new(200.0, 200.0));
+        icon.base().bounds.size.w
+    };
     assert!(
-        small.base().bounds.size.w < 24.0,
-        "Small scales the explicit glyph size down"
+        side(WidgetSize::Small) < side(WidgetSize::Large),
+        "an icon with no size follows the variant's text step"
     );
 }
 

@@ -5,8 +5,7 @@
 use crate::builders::{LayoutExt, Parent, StyleExt};
 use crate::color::Color;
 use crate::component::{Base, Component, PaintCx};
-use crate::reactive::SignalGet;
-use crate::scene::Border;
+use crate::component::{Edge, Outline};
 use crate::style::Direction;
 use crate::widgets::Label;
 
@@ -17,15 +16,19 @@ pub struct Card {
 
 impl Card {
     /// A card with a `title` header label. Add body content with `.child(...)`.
-    pub fn new(title: impl Into<String>) -> Self {
-        let mut base = Base::new();
+    /// The text is fixed or one that changes — the values [`Label::new`](crate::widgets::Label::new) takes.
+    pub fn new(title: impl crate::builders::IntoLive<String>) -> Self {
+        let mut base = Base::new().outline(Outline::of(Edge::ThemeWhenStyled));
         base.style.layout.direction = Direction::Column;
-        base.style.layout.padding = crate::style::Space::theme("widgets.card.padding");
-        base.style.layout.gap = crate::style::Space::theme("widgets.card.gap");
-        base.children.push(crate::WidgetModel::new(
-            Label::new(title).font_size(crate::style::TextToken::theme("widgets.card.title_size")),
-        ));
-        Self { base }
+        base.style.layout.padding =
+            crate::style::Space::theme(crate::measure!(widgets.card.padding));
+        base.style.layout.gap = crate::style::Space::theme(crate::measure!(widgets.card.gap));
+        let title = Label::new(title).font_size(crate::style::TextToken::theme(crate::measure!(
+            widgets.card.title_size
+        )));
+        Self {
+            base: base.child(crate::WidgetModel::new(title)),
+        }
     }
 }
 
@@ -40,19 +43,13 @@ impl Component for Card {
     /// Paint the surface chrome with the **theme** corner radius + border width
     /// (so the global radius/border settings reach cards too), then children.
     fn paint(&self, cx: &mut PaintCx) {
-        if !self.base.visible.get_untracked() {
-            return;
-        }
-        let (radius, bw) = {
-            let t = cx.theme();
-            (t.border_radius(), t.border_width())
-        };
+        let radius = cx.theme().border_radius();
         let s = &self.base.style;
-        // Keep the styled border color, but take its width from the theme.
-        let border = s.visual.border.map(|b| Border {
-            color: b.color,
-            width: bw,
-        });
+        // Keep the styled border colour, at the theme's width.
+        let border = s
+            .visual
+            .border
+            .and_then(|b| cx.edge(&self.base, Edge::ThemeWhenStyled, b.color));
         let fill = s.visual.fill_in(cx.theme());
         if fill.is_some() || border.is_some() || s.visual.glow.is_some() {
             cx.rect(
@@ -62,9 +59,6 @@ impl Component for Card {
                 radius,
                 s.visual.glow,
             );
-        }
-        for child in &self.base.children {
-            crate::component::paint_child(child.as_ref(), cx);
         }
     }
 }

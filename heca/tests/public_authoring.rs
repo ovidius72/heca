@@ -1,5 +1,6 @@
 //! An external native consumer, including declarations, aliases and app-owned resources.
-use heca_grid_ui::{Component, LayoutExt, builders::Parent, reactive::signal, widgets::*};
+use heca_grid_ui::{Component, LayoutExt, builders::Parent, widgets::*};
+use heca_reactive::signal;
 use std::{collections::BTreeSet, path::Path};
 
 fn tokens(source: &str) -> Vec<&str> {
@@ -110,12 +111,6 @@ fn every_exported_component_has_a_plain_external_construction_and_composition_ex
         ))
         .child(widget!(Input, Input::new()))
         .child(widget!(
-            Item,
-            Item::new("Item")
-                .leading(Icon::new(Glyph::Terminal))
-                .trailing(Button::new("Run"))
-        ))
-        .child(widget!(
             ItemGroup,
             ItemGroup::new("Group").child(Label::new("Item"))
         ))
@@ -204,7 +199,6 @@ fn every_exported_component_has_a_plain_external_construction_and_composition_ex
                     .child(Label::new("Detail"))
             )
         ))
-        .child(widget!(Tile, Tile::new().title(Label::new("Tile"))))
         .child(widget!(
             Avatar,
             Avatar::new("Avatar").outline(heca_grid_ui::Tone::Warning)
@@ -260,5 +254,5 @@ fn placement_aliases_and_custom_animations_need_no_storage_conversions() {
         heca_grid_ui::animation::Animation::of(heca_grid_ui::animation::Fade::new()).build(),
     );
     assert!(presence.is_animated());
-    let _ = Container::column().child(Svg::new("<svg xmlns='http://www.w3.org/2000/svg'/>"));
+    let _ = Flex::column().child(Svg::new("<svg xmlns='http://www.w3.org/2000/svg'/>"));
 }

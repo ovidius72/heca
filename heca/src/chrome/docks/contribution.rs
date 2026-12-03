@@ -208,7 +208,7 @@ pub struct ContainerContribution {
     pub collapsible: bool,
     /// Builds the container body — **the render seam**. Called by the region host on
     /// (re)mount / invalidation, which for the retained chrome tree means once per
-    /// structural change (`chrome_signature`), not once per frame.
+    /// structural change (`ChromeShape::signature`), not once per frame.
     ///
     /// It reads its inputs from [`ChromeCtx`] (state
     /// selectors, the workspace projection, theme, intent emitter) and registers its

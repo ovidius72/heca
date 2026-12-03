@@ -134,7 +134,7 @@ fn header_segments_keep_full_hover_values_and_theme_colours_when_squeezed() {
 
 /// The tooltip text found on a widget or the first of its descendants that has one.
 fn tip_text(w: &dyn heca_grid_ui::Component) -> Option<String> {
-    use heca_grid_ui::reactive::SignalGet;
+    use heca_reactive::SignalGet;
     w.base()
         .tooltip
         .as_ref()
@@ -335,49 +335,40 @@ fn pane_header_key_tracks_its_shape_never_its_words() {
             catalog,
         }
     }
-    let base = super::pane_header_key(
-        &content(
+    let base = super::pane_header_key(&content(
+        &chips,
+        &segments,
+        &actions,
+        &facts_of(&runtime),
+        &hints,
+        &catalog,
+        0,
+    ));
+    // Same inputs ⇒ same key (no needless rebuild).
+    assert_eq!(
+        base,
+        super::pane_header_key(&content(
             &chips,
             &segments,
             &actions,
             &facts_of(&runtime),
             &hints,
             &catalog,
-            0,
-        ),
-        15.0,
-    );
-    // Same inputs ⇒ same key (no needless rebuild).
-    assert_eq!(
-        base,
-        super::pane_header_key(
-            &content(
-                &chips,
-                &segments,
-                &actions,
-                &facts_of(&runtime),
-                &hints,
-                &catalog,
-                0
-            ),
-            15.0
-        )
+            0
+        ))
     );
     // A different column ⇒ different key (re-bakes the split action's col_idx).
     assert_ne!(
         base,
-        super::pane_header_key(
-            &content(
-                &chips,
-                &segments,
-                &actions,
-                &facts_of(&runtime),
-                &hints,
-                &catalog,
-                1
-            ),
-            15.0
-        )
+        super::pane_header_key(&content(
+            &chips,
+            &segments,
+            &actions,
+            &facts_of(&runtime),
+            &hints,
+            &catalog,
+            1
+        ))
     );
     // **A different branch ⇒ the SAME key**. A branch is *words*, and words are
     // a per-frame input written into the retained tree, not part of what the header is. While
@@ -391,18 +382,15 @@ fn pane_header_key_tracks_its_shape_never_its_words() {
     });
     assert_eq!(
         base,
-        super::pane_header_key(
-            &content(
-                &chips,
-                &segments,
-                &actions,
-                &facts_of(&other),
-                &hints,
-                &catalog,
-                0
-            ),
-            15.0
-        ),
+        super::pane_header_key(&content(
+            &chips,
+            &segments,
+            &actions,
+            &facts_of(&other),
+            &hints,
+            &catalog,
+            0
+        )),
         "changing a segment's words rebuilt the header instead of rewriting them",
     );
 
@@ -413,18 +401,15 @@ fn pane_header_key_tracks_its_shape_never_its_words() {
     no_branch.git = None;
     assert_ne!(
         base,
-        super::pane_header_key(
-            &content(
-                &chips,
-                &segments,
-                &actions,
-                &facts_of(&no_branch),
-                &hints,
-                &catalog,
-                0
-            ),
-            15.0
-        ),
+        super::pane_header_key(&content(
+            &chips,
+            &segments,
+            &actions,
+            &facts_of(&no_branch),
+            &hints,
+            &catalog,
+            0
+        )),
         "a segment disappearing must rebuild — it changes what the bar IS",
     );
 
@@ -435,18 +420,15 @@ fn pane_header_key_tracks_its_shape_never_its_words() {
     running.status = heca_core::runtime::ProcessStatus::Running;
     assert_eq!(
         base,
-        super::pane_header_key(
-            &content(
-                &chips,
-                &segments,
-                &actions,
-                &facts_of(&running),
-                &hints,
-                &catalog,
-                0
-            ),
-            15.0
-        ),
+        super::pane_header_key(&content(
+            &chips,
+            &segments,
+            &actions,
+            &facts_of(&running),
+            &hints,
+            &catalog,
+            0
+        )),
         "a status this bar does not render must not rebuild it",
     );
 }
@@ -538,8 +520,8 @@ fn the_header_band_is_the_painting_themes_bar_colour() {
 }
 
 /// **A row wears the key of the action as it calls it, with its arguments.** With the shipped
-/// keys, the palette's "Command Palette" row (`command_palette`, no arguments) shows `prefix+p`
-/// only — `prefix+o`, `prefix+Ctrl+o` call it with a `mode` and open other lists — and the
+/// keys, the palette's "Command Palette" row (`command_palette`, no arguments) shows `Super+p`,
+/// `Ctrl+Shift+p` and `prefix+p` only — `prefix+o`, `prefix+Ctrl+o` call it with a `mode` and open other lists — and the
 /// "Sessions" row (`list_sessions`) shows `prefix+#`. Before, every `command_palette` key landed
 /// on one row and the session key on none.
 #[test]
@@ -551,7 +533,10 @@ fn a_row_shows_the_keys_of_its_action_called_its_way() {
     );
     let shortcuts =
         ActionShortcuts::from_index(&keymaps.by_action, crate::shortcut::KeyStyle::default());
-    assert_eq!(shortcuts.chords("command_palette"), ["prefix+p"]);
+    assert_eq!(
+        shortcuts.chords("command_palette"),
+        ["Super+p", "Ctrl+Shift+p", "prefix+p"]
+    );
     assert!(
         shortcuts
             .chords("list_sessions")
@@ -588,4 +573,80 @@ fn a_key_inside_a_mode_is_shown_after_the_key_that_opens_it() {
         Some("prefix+h"),
         "direct keys first: {keys:?}"
     );
+}
+
+/// **The header keeps its own distance from the pane's frame, and its last action ends inside the
+/// pane at any width** — the real header, in a pane's content: it names no width, so in its cell it
+/// stretches across less its own inset (the theme's `widgets.pane_header.inset`), and the button
+/// at its far end stays inside the pane. No caller adds the inset.
+#[test]
+fn the_header_keeps_its_inset_and_its_last_action_inside_the_pane_at_any_width() {
+    use heca_grid_ui::builders::{LayoutExt, Parent};
+    use heca_grid_ui::{LayoutEngine, Size, WidgetModel};
+    let theme = heca_grid_ui::Theme::default();
+    let inset = f64::from(
+        theme
+            .colors
+            .widgets
+            .pane_header
+            .inset
+            .resolve_in(16.0, &theme.colors),
+    );
+    let facts = facts_for("/tmp");
+    let catalog = crate::actions::ActionCatalog::with_builtins();
+    let buttons = crate::chrome::panes::pane_items::PaneButtons::default();
+    let zoom = buttons.get("zoom").expect("heca ships zoom");
+    for width in [160.0_f32, 300.0, 900.0] {
+        let content = PaneHeaderContent {
+            facts: &facts,
+            segments: &[],
+            chips: &crate::chrome::panes::pane_items::PaneChips::default(),
+            actions: &[zoom],
+            ws_idx: 0,
+            col_idx: 0,
+            zoomed: false,
+            floating: false,
+            shortcuts: &ActionShortcuts::default(),
+            catalog: &catalog,
+        };
+        let ctx = PaneHeaderCtx {
+            pane_id: PaneId(1),
+            ws_idx: 0,
+            col_idx: 0,
+        };
+        let header = build_pane_header(&content, ctx).expect("a header with a button");
+        let terminal = crate::chrome::panes::terminal::Terminal::unbound();
+        let mut pane = heca_grid_ui::widgets::Pane::new()
+            .width(width)
+            .height(200.0)
+            .child(crate::chrome::panes::terminal::content::layout(
+                Some(WidgetModel::new(header)),
+                WidgetModel::new(terminal),
+            ));
+        LayoutEngine::new()
+            .theme(&theme)
+            .compute(&mut pane, Size::new(f64::from(width), 200.0));
+        let band = heca_grid_ui::area(&pane, crate::chrome::panes::terminal::content::HEADER_AREA)
+            .expect("the header")
+            .base()
+            .bounds;
+        // Measured inside the pane's border, which is part of the pane.
+        let border = f64::from(heca_grid_ui::Component::base(&pane).border_width(&theme.colors));
+        assert_eq!(
+            (band.loc.x - border, band.loc.y - border),
+            (inset, inset),
+            "at {width}px the header keeps its own inset"
+        );
+        let key = crate::chrome::pane_control_key(PaneId(1), "zoom_column");
+        let path = heca_grid_ui::path_with_key(&pane, &key).expect("the zoom button is shown");
+        let button = heca_grid_ui::node_at(&pane, &path)
+            .expect("its node")
+            .base()
+            .bounds;
+        assert!(
+            button.loc.x + button.size.w <= f64::from(width) - inset + 0.01,
+            "at {width}px the last action ends at {}, past the header's edge",
+            button.loc.x + button.size.w
+        );
+    }
 }

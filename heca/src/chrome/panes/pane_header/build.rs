@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// The theme measure for the header's distance from the pane's frame.
+const HEADER_INSET: heca_grid_ui::MeasureName = heca_grid_ui::measure!(widgets.pane_header.inset);
+
 /// Per-pane context the header buttons need to build their (parameterized) actions
 /// and emit them through the app event loop.
 pub(crate) struct PaneHeaderCtx {
@@ -118,7 +121,7 @@ pub(crate) fn pane_header_buttons(
 /// A content key identifying everything the header *renders* — used to decide when
 /// the retained tree must be rebuilt (vs. just re-laid-out). Cheap per-frame string
 /// build (≤20 panes); avoids deriving `Hash` on the projection enums.
-pub(crate) fn pane_header_key(content: &PaneHeaderContent, font: f32) -> String {
+pub(crate) fn pane_header_key(content: &PaneHeaderContent) -> String {
     // ⚠️ **The width is deliberately NOT part of this key.**
     //
     // A pane's width is a per-frame layout input, not part of what the header *is* — the same rule
@@ -127,6 +130,10 @@ pub(crate) fn pane_header_key(content: &PaneHeaderContent, font: f32) -> String 
     // there is nothing left that needs re-running. Keying on it meant every step of a drag threw the
     // whole header away and built a new one — a burst of CPU and a visible flicker in the buttons
     // A resize now re-lays out the retained tree instead.
+    //
+    // **Nor is the font.** Nothing the header builds is sized from a number taken at build time:
+    // every space and text step is resolved at layout against the window's UI font, so a zoom
+    // re-lays the kept header out.
     // Tooltip hints for the configured actions (so a rebind rebuilds the tips).
     let hints: Vec<String> = content
         .actions
@@ -154,7 +161,7 @@ pub(crate) fn pane_header_key(content: &PaneHeaderContent, font: f32) -> String 
         .collect();
     let chip_names: Vec<&str> = content.segments.iter().map(|d| d.name.as_str()).collect();
     format!(
-        "{:?}|{:?}|{:?}|{:?}|{}|{}|{}|{}|{}|{:?}",
+        "{:?}|{:?}|{:?}|{:?}|{}|{}|{}|{}|{:?}",
         content.facts.icon,
         present,
         chip_names,
@@ -163,7 +170,6 @@ pub(crate) fn pane_header_key(content: &PaneHeaderContent, font: f32) -> String 
         content.col_idx,
         content.zoomed,
         content.floating,
-        font.to_bits(),
         hints,
     )
 }
@@ -317,7 +323,13 @@ pub(crate) fn build_pane_header(
             .background(heca_grid_ui::style::Fill::theme(
                 "top_bottom_pane_background",
             ))
-            .width(Length::FULL)
+            // **No width of its own**: in its cell it stretches across, less its own distance from
+            // the pane's frame — the theme's `widgets.pane_header.inset`, above and at the sides.
+            // A pane is only its frame and each thing in it holds its own space; the terminal
+            // below holds its own the same way (`widgets.terminal.padding`).
+            .margin_top(Length::theme(HEADER_INSET))
+            .margin_left(Length::theme(HEADER_INSET))
+            .margin_right(Length::theme(HEADER_INSET))
             // **The strip's own inset, on both axes.** It replaces a hand-subtracted 6px margin
             // that the host used to take off the pane width before handing the bar a budget — the
             // container holds its own padding, and nothing outside it has to know the number.

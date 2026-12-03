@@ -11,7 +11,6 @@
 use crate::app::scene_flush::{ChromePassOpts, Flushed, flush_scene};
 use crate::app::terminal_render::TerminalRenderState;
 use crate::app_state::AppState;
-use crate::chrome::ChromeConfig;
 
 mod damage;
 mod draw;
@@ -26,7 +25,6 @@ pub(super) use panes::{collect_panes, paint_window, sync_terminal_layers};
 
 /// What every phase of a frame reads, worked out once at the top.
 pub(super) struct FrameValues {
-    chrome: ChromeConfig,
     /// The window in physical pixels.
     phys_size: winit::dpi::PhysicalSize<u32>,
     scale: f32,
@@ -88,6 +86,10 @@ pub(super) fn begin(state: &mut AppState) -> Option<FrameValues> {
     }
     state.needs_redraw = false;
     let _ = crate::chrome::sync_chrome_state(state);
+    // The window's frame first: the bars take their rows and the panes cell what is left, and the
+    // tiling engine is told the cell's size — so the workspace below is placed in the box it is
+    // drawn in, on this very frame.
+    panes::lay_out_frame(state);
     // Tell the workspace what the columns and the floats are this frame: it keeps the panes that
     // are still there, builds the ones that arrived and places each itself.
     crate::app::places::sync(state);
@@ -102,7 +104,6 @@ pub(super) fn begin(state: &mut AppState) -> Option<FrameValues> {
 
     let phys_size = state.window.inner_size();
     let scale = state.scale_factor as f32;
-    let chrome = ChromeConfig::of(state);
     state.text_renderer.begin_frame();
     state.text_renderer.set_clip(None);
     // Reset the grid renderer's persistent vertex/index buffer offsets once per frame so each flush
@@ -113,7 +114,6 @@ pub(super) fn begin(state: &mut AppState) -> Option<FrameValues> {
     // written onto the pane by the workspace, which is also where it becomes the hue the pane
     // publishes to its contents. Reading them here meant the host decided how a widget looked.
     Some(FrameValues {
-        chrome,
         phys_size,
         scale,
         w: phys_size.width as f32 / scale,

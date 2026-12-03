@@ -36,10 +36,10 @@
 
 use crate::builders::LayoutExt;
 use crate::component::{Base, Component, Event, Handled, WidgetIntent};
-use crate::reactive::{Signal, SignalGet, SignalUpdate, signal};
 use crate::search::{Ranked, SearchAction, SearchModel};
 use crate::style::{Length, WidgetSize};
 use crate::widgets::{Glyph, KeyCap};
+use heca_reactive::{Signal, SignalGet, SignalUpdate, signal};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -47,6 +47,8 @@ mod command;
 mod component;
 mod metrics;
 mod modes;
+mod more_button;
+mod row;
 mod search;
 mod source;
 mod view;
@@ -206,7 +208,7 @@ impl CommandPalette {
 
     fn push_command(&mut self, c: Command) {
         let title = signal(String::new());
-        c.label.clone().show_in(title);
+        c.label.clone().show_in(title, &self.base);
         let title_marks = signal(Vec::new());
         let description_marks = signal(Vec::new());
         self.title_text.push(title);
@@ -245,9 +247,8 @@ impl CommandPalette {
     ///
     /// HTML `title` on the ⋯ button.
     #[heca_grid_ui_macros::prop]
-    pub fn menu_tip(mut self, text: impl crate::builders::IntoTextValue) -> Self {
-        text.into_text_value()
-            .layout_in(self.menu_tip, &mut self.base);
+    pub fn menu_tip(mut self, text: impl crate::builders::IntoLive<String>) -> Self {
+        text.into_live().layout_in(self.menu_tip, &mut self.base);
         self
     }
 
@@ -257,9 +258,8 @@ impl CommandPalette {
     ///
     /// HTML `placeholder`.
     #[heca_grid_ui_macros::prop]
-    pub fn placeholder(mut self, text: impl crate::builders::IntoTextValue) -> Self {
-        text.into_text_value()
-            .layout_in(self.placeholder, &mut self.base);
+    pub fn placeholder(mut self, text: impl crate::builders::IntoLive<String>) -> Self {
+        text.into_live().layout_in(self.placeholder, &mut self.base);
         self
     }
 
@@ -446,10 +446,7 @@ impl CommandPalette {
     /// reached into to change it. (The same door as any child that follows a value: a list of one.)
     fn attach_panel(base: &mut Base, view: &Rc<RefCell<view::ViewState>>) {
         let view = view.clone();
-        crate::builders::IntoChildren::attach(
-            crate::builders::BoundChildren::new(|| vec![()], move |_| view::view(&view.borrow())),
-            base,
-        );
+        crate::component::wrapped_surface::attach(base, move || view::view(&view.borrow()));
     }
 }
 

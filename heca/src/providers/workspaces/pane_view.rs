@@ -8,9 +8,9 @@
 //!   with none, `[appearance.sidebar] pane_view` does. Changing `pane_view` in the file and
 //!   reloading switches to it.
 
+use crate::state_file::StateFile;
 use heca_config::appearance::PaneView;
 use serde::{Deserialize, Serialize};
-use std::path::Path;
 
 use crate::app_state::AppState;
 
@@ -44,8 +44,8 @@ pub(crate) fn handle_sidebar_pane_view(
 fn choose(state: &mut AppState, view: PaneView) {
     state.chrome_state.workspaces.set_pane_view(view);
     state.status_note = Some(format!("Sidebar view: {}", view.name()));
-    if let Some(path) = crate::state_file::data_path(FILE) {
-        save(&path, view);
+    if let Some(file) = crate::state_file::data_path(FILE) {
+        save(&file, view);
     }
     state.mark_full_redraw();
 }
@@ -54,7 +54,7 @@ fn choose(state: &mut AppState, view: PaneView) {
 pub(crate) fn follow_configured_pane_view(state: &mut AppState) {
     let configured = state.appearance.sidebar.pane_view;
     let store = &state.chrome_state.workspaces;
-    let kept = || crate::state_file::data_path(FILE).and_then(|path| load(&path));
+    let kept = || crate::state_file::data_path(FILE).and_then(|file| load(&file));
     match decide(store.configured_pane_view(), configured, kept) {
         Follow::Start(view) => {
             store.set_configured_pane_view(configured);
@@ -94,29 +94,36 @@ fn decide(
     }
 }
 
-/// The view kept at `path`; `None` for a first run or a file heca cannot read.
-fn load(path: &Path) -> Option<PaneView> {
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|text| serde_json::from_str::<Persisted>(&text).ok())
-        .filter(|kept| kept.version == VERSION)
+/// The view kept at `path`; `None` for a first run or a file heca cannot use, which the one
+/// state-file reader says and moves aside.
+fn load(file: &StateFile) -> Option<PaneView> {
+    file.read_json::<Persisted>(VERSION)
+        .value()
         .map(|kept| kept.pane_view)
 }
 
-/// Keep `view` at `path`. A write that fails (a read-only disk) only costs the next start's view.
-fn save(path: &Path, view: PaneView) {
-    let _ = crate::state_file::write_json(
-        path,
-        &Persisted {
-            version: VERSION,
-            pane_view: view,
-        },
-    );
+/// Keep `view` in `file`. A write that fails (a read-only disk) only costs the next start's view.
+fn save(file: &StateFile, view: PaneView) {
+    let _ = file.write_json(&Persisted {
+        version: VERSION,
+        pane_view: view,
+    });
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A file that cannot be used is moved aside by the one state-file reader, never overwritten.
+    #[test]
+    fn a_corrupt_file_is_moved_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sidebar.json");
+        std::fs::write(&path, b"not json").unwrap();
+        assert_eq!(load(&StateFile::at(&path)), None);
+        let aside = dir.path().join("sidebar.json.unreadable");
+        assert_eq!(std::fs::read(&aside).unwrap(), b"not json");
+    }
 
     /// **At start the kept view wins, then only a changed `pane_view` moves the cards.**
     #[test]
@@ -148,11 +155,11 @@ mod tests {
     #[test]
     fn the_chosen_view_is_kept_and_read_back() {
         let dir = tempfile::tempdir().expect("a temporary folder");
-        let path = dir.path().join(FILE);
+        let path = StateFile::at(dir.path().join(FILE));
         assert_eq!(load(&path), None, "first run");
         save(&path, PaneView::Compact);
         assert_eq!(load(&path), Some(PaneView::Compact));
-        std::fs::write(&path, "not json").unwrap();
+        path.write_bytes(b"not json").unwrap();
         assert_eq!(load(&path), None, "an unreadable file is a first run");
     }
 }

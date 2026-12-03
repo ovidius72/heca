@@ -36,8 +36,10 @@ pub(crate) fn rebuild_named_layer(state: &mut crate::app_state::AppState, name: 
 /// The id is the same on every rebuild — the sink names it — so a rebuild replaces the layer in place
 /// and a widget in the new tree still names a layer that exists.
 ///
-/// **A rebuild keeps its place in the stack and whether it is up**: the layer is re-shown if it was
-/// showing, and nothing replays. The exposé and a layer another crate added take this same path.
+/// **A rebuild keeps its place in the stack and what it was doing** — up, arriving or on its way out
+/// — and nothing replays: the registry hands the old tree's state to the new one. It is never shown
+/// again here: showing a surface on its way out turns it back, and the exposé is rebuilt right after
+/// it dismisses itself. The exposé and a layer another crate added take this same path.
 pub(crate) fn register_named_layer(
     state: &mut crate::app_state::AppState,
     name: &str,
@@ -45,7 +47,6 @@ pub(crate) fn register_named_layer(
 ) -> LayerId {
     let id = state.layers.slot_for_name(name);
     let emit = layer_emitter(&state.event_proxy, surface_key_of(Some(name), id));
-    let was_visible = state.layers.is_visible_named(&state.window_root, name);
     let root = build(&emit);
     let id = state.layers.add_named(
         id,
@@ -55,9 +56,6 @@ pub(crate) fn register_named_layer(
         root,
         &mut state.window_root,
     );
-    if was_visible {
-        state.layers.show(&mut state.window_root, id);
-    }
     state.needs_redraw = true;
     id
 }

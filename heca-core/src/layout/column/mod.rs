@@ -74,13 +74,18 @@ impl Column {
     ///
     /// One constant, not two: the zoomed branch floored at a private `50.0` while everything else
     /// used 150.
-    pub fn resolve_width(&self, working_width: f64, gaps: f64) -> f64 {
+    ///
+    /// `working_width` is the box the columns are laid out in, padding already off; `gap` is the
+    /// space between two columns (CSS `gap`). A proportion is a share of that box with the gaps
+    /// between the columns taken out, so `n` columns of `1/n` fill it exactly with `n − 1` gaps
+    /// between them: `(W + gap) · p − gap`.
+    pub fn resolve_width(&self, working_width: f64, gap: f64) -> f64 {
         let floor = crate::layout::scrolling::MIN_COLUMN_WIDTH;
         if self.is_zoomed() || self.is_full_width {
-            return (working_width - gaps * 2.0).max(floor);
+            return working_width.max(floor);
         }
         match self.width {
-            ColumnWidth::Proportion(p) => ((working_width - gaps) * p - gaps).max(floor),
+            ColumnWidth::Proportion(p) => ((working_width + gap) * p - gap).max(floor),
             ColumnWidth::Fixed(w) => w.max(floor),
         }
     }

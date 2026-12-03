@@ -1,7 +1,7 @@
 //! A growing list of composed entries. ScrollRegion owns the viewport and following the bottom.
 
 use crate::builders::{IntoComponent, PlaceExt};
-use crate::{Base, Component, Label, LayoutExt, PaintCx, ScrollRegion};
+use crate::{Base, Component, Label, LayoutExt, ScrollRegion};
 use std::{cell::RefCell, rc::Rc};
 
 /// A producer for a mounted message list. Retain it before moving the list into a tree.
@@ -15,7 +15,8 @@ impl MessageFeed {
         crate::component::request_frame();
     }
     /// Append plain text, wrapped by Label at the available width.
-    pub fn message(&self, text: impl Into<String>) {
+    /// The text is fixed or one that changes — the values [`Label::new`](crate::widgets::Label::new) takes.
+    pub fn message(&self, text: impl crate::builders::IntoLive<String>) {
         self.append(Label::new(text).wrap(true));
     }
 }
@@ -62,10 +63,10 @@ impl MessageList {
     /// Empty list. Its scrolling child fills whatever viewport the parent gives it.
     pub fn new() -> Self {
         let mut base = Base::container();
-        base.style.layout.gap = "sm".into();
+        base.style.layout.gap = crate::style::Space::Step(crate::style::Spacing::S2);
         let gap = Rc::new(std::cell::Cell::new(base.style.layout.gap));
         let spaced = gap.clone();
-        base.children.push(crate::WidgetModel::new(
+        let base = base.child(crate::WidgetModel::new(
             ScrollRegion::new()
                 .follow_bottom(true)
                 .width(crate::Length::FULL)
@@ -81,8 +82,9 @@ impl MessageList {
         }
     }
     /// Append a wrapped text entry (also the `message` property for a described list).
+    /// The text is fixed or one that changes — the values [`Label::new`](crate::widgets::Label::new) takes.
     #[heca_grid_ui_macros::prop]
-    pub fn message(self, text: impl Into<String>) -> Self {
+    pub fn message(self, text: impl crate::builders::IntoLive<String>) -> Self {
         self.feed.message(text);
         self
     }
@@ -136,12 +138,6 @@ impl Component for MessageList {
     fn advance(&mut self, _dt: f32) -> bool {
         self.append_pending();
         false
-    }
-    fn paint(&self, cx: &mut PaintCx) {
-        cx.paint_base(&self.base);
-        for child in &self.base.children {
-            crate::component::paint_child(child.as_ref(), cx);
-        }
     }
 }
 impl MessageList {

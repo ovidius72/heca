@@ -14,6 +14,15 @@ pub use places::{Place, PlaceKind};
 /// column never becomes a thin line.
 pub const MIN_COLUMN_WIDTH: f64 = 150.0;
 
+/// **The least width the scrolling area keeps**, as the measure a layout builder takes — the same
+/// [`MIN_COLUMN_WIDTH`], so a window too narrow for its sidebars still keeps one column of room.
+pub fn least_column_width() -> heca_theme::theme::Space {
+    heca_theme::theme::Space::Px(MIN_COLUMN_WIDTH as f32)
+}
+/// The smallest share of the area a column's width may be given as a proportion — a floor for
+/// the share that resolves to [`MIN_COLUMN_WIDTH`], so a very wide area never asks for none.
+pub const MIN_COLUMN_SHARE: f64 = 0.01;
+
 /// Which way along the columns a pane moves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Direction {
@@ -101,20 +110,20 @@ impl<'a> ScrollingRef<'a> {
     /// holds no window's pixels.
     pub fn column_width(&self, idx: usize) -> f64 {
         self.space.columns.get(idx).map_or(0.0, |column| {
-            column.resolve_width(self.view.area.size.w, self.space.options.gaps)
+            column.resolve_width(self.area().size.w, self.space.options.gap_between())
         })
     }
 
     /// X position of each column (cumulative, starting at 0), and one past the last.
     pub fn column_xs(&self) -> impl Iterator<Item = f64> + '_ {
-        let gaps = self.space.options.gaps;
+        let gap = self.space.options.gap_between();
         let mut x = 0.0;
         let widths = (0..self.space.columns.len())
             .map(|idx| self.column_width(idx))
             .chain(std::iter::once(0.0));
         widths.map(move |width| {
             let rv = x;
-            x += width + gaps;
+            x += width + gap;
             rv
         })
     }
@@ -130,16 +139,16 @@ impl<'a> ScrollingRef<'a> {
             .columns
             .get(col_idx)
             .map_or_else(Vec::new, |column| {
-                column.pane_heights(self.view.area.size.h, self.space.options.gaps)
+                column.pane_heights(self.area().size.h, self.space.options.gap_between())
             })
     }
 
     /// Compute the Y offset of a pane within a column.
     pub fn pane_y_in_column(&self, col_idx: usize, pane_idx: usize) -> f64 {
-        let gaps = self.space.options.gaps;
-        let mut y = gaps;
+        let gap = self.space.options.gap_between();
+        let mut y = 0.0;
         for height in self.pane_heights(col_idx).iter().take(pane_idx) {
-            y += height + gaps;
+            y += height + gap;
         }
         y
     }
@@ -151,9 +160,11 @@ impl<'a> ScrollingRef<'a> {
             .collect()
     }
 
-    /// The box the columns are laid out in.
+    /// **The box the columns are laid out in** — the panes area with its padding taken off
+    /// ([`Padding`](heca_theme::Padding), CSS `padding`). Every read of where the columns go asks
+    /// here.
     pub fn area(&self) -> Rectangle {
-        self.view.area
+        self.space.options.working_area(self.view.area)
     }
 
     /// Index of the column the window has focused.
@@ -209,7 +220,7 @@ impl<'a> ScrollingRef<'a> {
     /// The one walk both public views are built on.
     fn laid_out_columns(&self) -> Vec<LaidOutColumn> {
         let view_off = Point::new(-self.view_pos(), 0.0);
-        let gaps = self.space.options.gaps;
+        let gap = self.space.options.gap_between();
 
         self.space
             .columns
@@ -220,7 +231,7 @@ impl<'a> ScrollingRef<'a> {
                     self.column_x(col_idx) + self.view.motion.column_offset(col.id),
                     0.0,
                 );
-                let mut pane_y = self.view.area.loc.y + gaps;
+                let mut pane_y = self.area().loc.y;
                 let mut panes = Vec::with_capacity(col.panes.len());
                 let width = self.column_width(col_idx);
                 let heights = self.pane_heights(col_idx);
@@ -229,7 +240,7 @@ impl<'a> ScrollingRef<'a> {
                     let height = heights
                         .get(pane_idx)
                         .copied()
-                        .unwrap_or(self.view.area.size.h / col.panes.len().max(1) as f64);
+                        .unwrap_or(self.area().size.h / col.panes.len().max(1) as f64);
                     let size = Size::new(width, height);
 
                     // **Flow, then transform.** The slot is where the column stacks this pane; the
@@ -246,7 +257,7 @@ impl<'a> ScrollingRef<'a> {
                         displacement,
                     });
 
-                    pane_y += size.h + gaps;
+                    pane_y += size.h + gap;
                 }
 
                 LaidOutColumn {
@@ -256,7 +267,7 @@ impl<'a> ScrollingRef<'a> {
                         // An empty column has no panes to span, so it is its own width at the top
                         // of the working area — the box it would occupy the moment one arrives.
                         Rectangle::new(
-                            view_off + col_pos + Point::new(0.0, self.view.area.loc.y + gaps),
+                            view_off + col_pos + Point::new(0.0, self.area().loc.y),
                             Size::new(width, 0.0),
                         )
                     }),
@@ -297,9 +308,11 @@ impl ScrollingMut<'_> {
         self.view.active_column
     }
 
-    /// The box the columns are laid out in.
+    /// **The box the columns are laid out in** — the panes area with its padding taken off
+    /// ([`Padding`](heca_theme::Padding), CSS `padding`). Every read of where the columns go asks
+    /// here.
     pub fn area(&self) -> Rectangle {
-        self.view.area
+        self.space.options.working_area(self.view.area)
     }
 
     /// Current view position (column_x + view_offset).

@@ -1,5 +1,6 @@
 use super::*;
 use heca_grid_ui::Modifiers;
+use heca_reactive::SignalUpdate as _;
 
 fn hold(root: &mut dyn Component, meta: bool) {
     let m = Modifiers {

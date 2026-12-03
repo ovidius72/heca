@@ -9,9 +9,12 @@ lines a branch adds, so the author hears about it before anyone has to read the 
     scripts/syntax-check.py                    # this repo, against main
     scripts/syntax-check.py --base develop     # against another branch
     scripts/syntax-check.py --repo ../another-repo --base develop
+    scripts/syntax-check.py --rules            # every rule: what it catches and how to fix it
+    scripts/syntax-check.py --all heca heca-grid-ui   # every line of these, not only the added ones
 
 Only added lines count: code that was already there does not block a change that did not touch it.
-A deliberate exception says why, on the line itself or on the line just above it:
+A deliberate exception says why, on the line itself or in the comment just above it (a reason may
+take several lines, but no code line may come between it and the line it excuses):
 
     let first = row.children[0];  // syntax-ok: the test reads the first cell it just built
 
@@ -27,10 +30,11 @@ from pathlib import Path
 # Where the library builds the machinery the rules point to. Code here is how a builder, a layout
 # pass or the reactive system is written, not a use of them.
 MACHINERY = (
+    # The runs behind a moving value: what a widget's base keeps and the frame walk steps.
+    "heca-grid-ui/src/animation/run.rs",
     "heca-grid-ui/src/builders/",
     "heca-grid-ui/src/component/",
     "heca-grid-ui/src/layout/",
-    "heca-grid-ui/src/reactive/",
     "heca-grid-ui/src/scene/",
     "heca-grid-ui/src/style/",
     "heca-grid-ui-macros/",
@@ -45,6 +49,9 @@ UI_CODE = (
     "heca-view-realize/src/",
     "heca-renderer/examples/",
 )
+
+# The app's surfaces: components, their controllers and the providers that feed them.
+UI_SURFACES = ("heca/src/components/", "heca/src/chrome/", "heca/src/providers/")
 
 # Where numbers and colours are supposed to live.
 THEME = ("heca-theme/",)
@@ -157,6 +164,43 @@ RULES = [
         ("heca-grid-ui/",),
     ),
     (
+        "live-values-door",
+        # Live values have one door, the `heca-reactive` crate; the engine inside it is named there
+        # alone, so it can be replaced in one place.
+        re.compile(r"\bfloem_reactive\b|\bheca_grid_ui::reactive\b"),
+        "live values taken from somewhere other than `heca_reactive` — import them from "
+        "`heca_reactive`; the engine inside it is never named outside that crate",
+        ("heca-reactive/",),
+    ),
+    (
+        "live-value-trait",
+        # A builder of a new type takes `impl IntoLive<T>`; a type gets a line in the one trait's
+        # file, never a trait of its own. Matches every `Into…Value` / `IntoMarks`-style trait that
+        # hands out a live value, wherever it is declared.
+        re.compile(r"\btrait\s+Into\w*(Value|Values)\b|->\s*LiveValue<.*>\s*;"),
+        "a trait of its own for a fixed-or-live value — take `impl IntoLive<T>`; a new type gets "
+        "one line in the live-value file (`own_value!` or a conversion with why), nothing more",
+        ("heca-grid-ui/src/builders/live_value.rs",),
+    ),
+    (
+        "unchecked-measure-name",
+        # `measure!` checks the field and then builds the name; calling the builder it expands to
+        # skips the check, so a misspelt name would build again.
+        re.compile(r"__checked_by_measure_macro"),
+        "a theme measure's name made by hand — write `measure!(group.field)`, which the compiler "
+        "checks",
+        ("heca-theme/src/theme/tokens.rs",),
+    ),
+    (
+        "hidden-by-hand",
+        # The library's own machinery (a bound range, the reconciler, the layout pass) moves nodes
+        # in and out of the layout itself; a widget says it with a builder.
+        re.compile(r"\.set_hidden\s*\("),
+        "a part hidden by hand — follow a value with `.hidden(..)` (fixed or live); a slot with "
+        "nothing in it is `Flex::empty()`, out of the layout by itself",
+        MACHINERY + ("heca-grid-ui/src/reconcile.rs",),
+    ),
+    (
         "size-by-hand",
         re.compile(
             r"\.(" + SIZE_BUILDERS + r")\(\s*[^)\"]*[\w)\]]\s*[-+*/]\s*[\w(]"
@@ -164,6 +208,80 @@ RULES = [
         "a size computed by hand — sizes are shares and theme steps; the layout engine places "
         "everything",
         MACHINERY + THEME,
+    ),
+    (
+        "pixels-in-template",
+        # A track written as text with a pixel in it: a number (`"minmax(12px, auto)"`) or a value
+        # put in by `format!` (`"minmax({least}px, auto)"`).
+        re.compile(r"\"[^\"]*(\d|\{[\w.:]*\})px\b[^\"]*\""),
+        "pixels written into a track template — a track is `auto`, a share (`1fr`) or a theme "
+        "step; a part that needs a least size says it with its own `.min_height(..)` / "
+        "`.min_width(..)` from the theme",
+        MACHINERY + THEME + ("heca-config/",),
+    ),
+    (
+        "children-by-hand",
+        # A list of widgets built step by step and then handed over, instead of the children
+        # written in the expression, a hidden one `.hidden(..)` from a live value.
+        re.compile(
+            r"\bVec\s*<\s*(\w+::)*WidgetModel\s*>"
+            r"|\.push\(\s*(\w+::)*WidgetModel::(new|from)\s*\("
+        ),
+        "children assembled by hand — write them in the expression, in order (`.child([a, b, "
+        "c])`); one that is not always there is `.hidden(..)` from a live value",
+        MACHINERY + ("heca-grid-ui/src/reconcile.rs", "heca-view-realize/src/"),
+    ),
+    (
+        "border-placement",
+        # A line placed inside or outside a box by hand: whether a widget's edge is drawn inside its
+        # box (a border) or outside it (an outline) is the edge's, decided in one place.
+        re.compile(r"\bBorder::(inside|outside)\s*\("),
+        "a border placed by hand — a widget paints the edge it declares through `PaintCx::edge` "
+        "(its own border or outline), `PaintCx::mark` (a line round a mark inside its box) or "
+        "`PaintCx::outlined` (a mark over a box that is not its frame); the door picks the side "
+        "and the width",
+        ("heca-grid-ui/src/component/paint_cx/", "heca-grid-ui/src/scene/"),
+    ),
+    (
+        "hand-slot",
+        # Children put by hand into a part found by its area: where a caller's children go is the
+        # widget's content area (HTML `<slot>`), declared once on its base.
+        re.compile(r"\.attach\(\s*[a-z_]+\.base_mut\(\)\s*\)"),
+        "children attached by hand into one of the widget's parts — name the part once with "
+        "`Base::content_area(AREA)` (or `named_content_area(NAME, AREA)`) and let "
+        "`Parent::child` / `child_in_slot` put them there; no widget writes a `child` of its own",
+        MACHINERY,
+    ),
+    (
+        "removed-name",
+        # A name heca removed, written again: old names are removed, never kept, and a caller
+        # moves to what replaced it.
+        re.compile(
+            r"\bChromeConfig\b|\b(left|right)_sidebar_width\(\)|\byield_to_content\b"
+            r"|\bframe_reach\s*:|\.frame_reach\b(?!\s*\()|\bpane_frame_reach\b"
+            r"|\btheme\.font_size\b(?!\s*\()|\bset_base_font\b|\bBASE_FONT\b"
+            r"|\bgap_ratio\b|\bbadge(_button)?\.font_size\b|\bBase::sized\b|\.sized\(&"
+            r"|\b(View)?ScrollAxes\b|\.clone_axes\(\)"
+            r"|\bDockFrame::new\([^)]*\)\s*\.leading\(|\bTile::new\(|\bWidgetId::Tile\b"
+            r"|\bwidgets::Item\b|\bheca_grid_ui::Item\b|\bWidgetId::Item\b"
+            r"|\bwidgets::(Container|container)\b|\bheca_grid_ui::(Container|container)\b"
+            r"|(?<![\w:.])container\(\)|\bContainer::(column|row)\("
+        ),
+        "a name heca removed — `ChromeConfig` is `AppState::window_size()`; a sidebar's pixel "
+        "width (`left_sidebar_width()` / `right_sidebar_width()`, `yield_to_content`) is the "
+        "window frame's layout: whether it is on screen is read from the laid-out tree; the pane "
+        "layout's `frame_reach` is gone: a pane's frame is its border, inside its box; the theme's "
+        "`font_size` field and the base-font thread-local are gone: the UI font is the theme's "
+        "root font — `theme.font_size()`, `Theme::with_font_size(f)`; a control's `gap_ratio` is "
+        "`gap`, a length (`0.5em`); a badge's `font_size` is gone: its text takes the font of what "
+        "holds it; `Base::sized(&BySize)` is `Base::resolve(token)`; `ScrollAxes` is the region's "
+        "overflow per axis: `.vertical()` / `.horizontal()` / `.both()` or `overflow_x(..)` / "
+        "`overflow_y(..)`; a `DockFrame`'s `leading` part is the caller's own composition in "
+        "`.header(..)`, which the variant places like the title; `Tile` is gone: a line of parts is a `Flex::row()` in "
+        "the component that shows it; `Item` is gone: a list's row is "
+        "`Row::new().variant(RowVariant::List).child(..)`, its parts the row's own children; "
+        "`Container` / `container()` were second names for `Flex::column()`: write that",
+        (),
     ),
 ]
 
@@ -223,20 +341,172 @@ COMPONENT_RULES = [
             r"::Px\s*\("
         ),
         "a measure built in pixels — name a step (`Spacing::S2`, `BorderWidth::Thin`) or a theme "
-        "value (`Space::theme(\"widgets.<w>.<name>\")`); pixels are the theme's and the user's",
+        "value (`Space::theme(measure!(widgets.<w>.<name>))`); pixels are the theme's and the user's",
         lambda path: not path.startswith(MACHINERY + THEME + ("heca-config/",)),
+    ),
+    (
+        "presence-by-hand",
+        # A presence moves between trees through `take_presence` / `carry_presence`, which set the
+        # open flag to match; a hand swap leaves the flag disagreeing and the widget's open rule then
+        # closes, or reopens, what it was handed.
+        re.compile(r"\.presence_mut\(\)"),
+        "a presence reached by hand — a rebuilt tree takes over the old one's with "
+        "`take_presence()` / `carry_presence(..)`; showing or closing a surface is `show()` / "
+        "`close()`",
+        lambda path: not path.startswith("heca-grid-ui/src/"),
     ),
     (
         "component-takes-the-app",
         re.compile(r"&\s*(mut\s+)?(crate::app_state::)?AppState\b"),
-        "a component taking the whole app — it receives values; only the surface's controller "
-        "(its mod.rs) reads state",
-        lambda path: path.startswith(("heca/src/components/", "heca/src/chrome/"))
-        and not path.endswith("/mod.rs"),
+        "a component or a controller taking the whole app — a component receives values, and a "
+        "controller reads the states it needs through its context (`cx.state()`), never `AppState`",
+        lambda path: path.startswith(UI_SURFACES),
+    ),
+    (
+        "size-from-a-variable",
+        # A size given as a bare name or field (`.width(region_w)`, `.gap(self.gap)`): a pixel count
+        # carried in from somewhere. A size is written where it is decided — a theme step, a share,
+        # `Length::FULL` — or followed (`move || ..`); a name holding a `Length` from the theme says
+        # so with `// syntax-ok:`.
+        re.compile(
+            r"\.(" + SIZE_BUILDERS + r")\(\s*(self\.)?[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)*\s*\)"
+        ),
+        "a size carried in a variable — sizes are theme steps, shares or `Length` values from the "
+        "theme, written where they are decided; never a pixel count passed along",
+        lambda path: path.startswith(UI_CODE),
     ),
 ]
 
 ALLOW_ATTR = re.compile(r"#!?\[allow\(")
+
+# An old name kept beside its new one: old names are removed, never deprecated — callers move.
+DEPRECATED = re.compile(r"#\[deprecated\b")
+
+# The layout writing what an author wrote: the parent's facts go to the taffy style the child is laid
+# out with (`FromParent` in layout/build.rs), never into the child's own style.
+AUTHORED_FIELDS = (
+    "width|height|min_width|min_height|max_width|max_height|flex_grow|flex_shrink|flex_basis|"
+    "align_self|justify_self|grid_cell|margin|margin_left|margin_right|margin_top|margin_bottom"
+)
+LAYOUT_REWRITE = re.compile(
+    r"(style\.layout\.|\bs\.)(" + AUTHORED_FIELDS + r")\s*=[^=]"
+)
+LAYOUT_CODE = ("heca-grid-ui/src/layout/",)
+
+# A widget's own job, written by every widget: what it holds, how it looks, the input it takes.
+# Any other `Component` method written by hand in more than this many widgets is a capability the
+# library is missing — the next widget should not have to know to write it.
+WIDGET_HOOKS = {"base", "base_mut", "paint", "on_event", "on_event_capture"}
+MOST_HAND_COPIES = 3
+WIDGETS = "heca-grid-ui/src/widgets/"
+
+# The checks that are not one pattern on one line, each with what it catches and how to fix it —
+# the one place their words live, read by the checks and by `--rules`.
+OTHER_CHECKS = {
+    "deprecated": "an old name kept deprecated — old names are removed, not kept: move every caller "
+    "to the new one and delete the old",
+    "layout-rewrites-author": "the layout rewrites what the author wrote — apply the parent's facts "
+    "to the taffy style the child is laid out with (`FromParent`), never to the child's own style",
+    "missing-library-capability": "`{method}` is written by hand in {copies} widgets — a capability "
+    "the library is missing: give it one home there (a declaration on `Base`, a builder) so no "
+    "widget writes it",
+    "allow-without-reason": "a lint silenced with no reason — say why on the line above, or fix what "
+    "the lint points at",
+    "live-values-door": "the live-values engine as a dependency — depend on `heca-reactive`; only "
+    "that crate depends on the engine",
+    "local-path": "an absolute path into one person's computer — anything others read uses paths "
+    "relative to the repository",
+    "one-component-per-module": "more than one component or widget in this file ({names}) — "
+    "one component per file, in its own module (`<name>/mod.rs` or `<name>.rs`), imported where "
+    "it is used; helpers stay in that file or in a module that defines no component",
+    "snapshot-in-keyed": "a value read once inside a keyed list's builders — a kept child is never "
+    "made again, so it would show that value for ever: bind to the value it is handed "
+    "(`Label::new(move || item.get().name)`)",
+}
+
+# A keyed list's call — `BoundChildren::keyed(..)`, `signal.keyed(..)` — and a read that does not
+# follow: what the snapshot-in-keyed check looks for inside the call.
+KEYED_CALL = re.compile(r"(?<!fn )\bkeyed\s*(?:::\s*<.*?>\s*)?\(")
+SNAPSHOT = re.compile(r"\.(get|with)_untracked\s*\(")
+
+
+# Where components and widgets are written: one of them per file.
+COMPONENT_HOMES = (
+    "heca/src/chrome/", "heca/src/components/", "heca/src/providers/", "heca-grid-ui/src/widgets/",
+)
+COMPONENT_IMPL = re.compile(r"^impl(?:<[^>]*>)?\s+(?:[\w:]+::)?Component\s+for\s+(\w+)", re.M)
+INHERENT_IMPL = re.compile(r"^impl(?:<[^>]*>)?\s+(\w+)(?:<[^>]*>)?\s*\{", re.M)
+BUILDS_A_TREE = re.compile(r"^    (?:pub(?:\([\w:]+\))?\s+)?fn (?:build|render)\s*\(\s*&?(?:mut\s+)?self\b",
+                           re.M)
+
+
+# A function at the top of a file that returns a widget: it builds and returns a tree, so it is a
+# component (a type with props and a render). One that is also handed a widget of the type it
+# returns changes that widget instead, and is not counted here.
+TREE_FN = re.compile(
+    r"^(?:pub(?:\([\w:]+\))?\s+)?fn (\w+)(?:<[^>]*>)?\(([^)]*)\)\s*->\s*(?:impl\s+)?"
+    r"(?:[\w]+::)*(\w+)",
+    re.M,
+)
+
+
+def widget_names(repo):
+    """Every widget type the library defines (it implements `Component`), and the types any widget
+    tree is handed back as."""
+    names = set()
+    for path in (Path(repo) / "heca-grid-ui/src").rglob("*.rs"):
+        names.update(COMPONENT_IMPL.findall(path.read_text(errors="replace")))
+    return names | {"WidgetModel", "IntoComponent", "Component"}
+
+
+def tree_functions(text, widgets):
+    """`[(line, name, modifies)]` — every top-level function returning a widget; `modifies` when
+    it is handed a widget of the type it returns."""
+    found = []
+    for fn in TREE_FN.finditer(text):
+        name, params, returned = fn.groups()
+        if returned not in widgets:
+            continue
+        modifies = re.search(r":\s*(?:&\s*(?:mut\s+)?)?(?:impl\s+)?(?:[\w]+::)*" + returned + r"\b",
+                             params) is not None
+        found.append((text.count("\n", 0, fn.start()) + 1, name, modifies))
+    return found
+
+
+def components_in(text, widgets=frozenset()):
+    """`[(line, name)]` — every component or widget a file defines, at the line it starts: a type
+    that implements `Component`, one whose own `build` / `render` makes its tree, or a top-level
+    function that builds and returns one."""
+    found = {}
+    for line, name, modifies in tree_functions(text, widgets):
+        if not modifies:
+            found.setdefault(name, line)
+    for impl in COMPONENT_IMPL.finditer(text):
+        found.setdefault(impl.group(1), text.count("\n", 0, impl.start()) + 1)
+    for impl in INHERENT_IMPL.finditer(text):
+        depth, end = 1, impl.end()
+        while depth and end < len(text):
+            depth += {"{": 1, "}": -1}.get(text[end], 0)
+            end += 1
+        if BUILDS_A_TREE.search(text[impl.end():end]):
+            found.setdefault(impl.group(1), text.count("\n", 0, impl.start()) + 1)
+    return sorted((line, name) for name, line in found.items())
+
+
+def component_methods(repo):
+    """`{method: {file, …}}` — every `Component` method written in a widget, and where."""
+    found = {}
+    for path in sorted((Path(repo) / WIDGETS).rglob("*.rs")):
+        text = path.read_text(errors="replace")
+        for start in re.finditer(r"impl(?:<[^>]*>)?\s+Component\s+for\s+\w+[^{]*\{", text):
+            depth, end = 1, start.end()
+            while depth and end < len(text):
+                depth += {"{": 1, "}": -1}.get(text[end], 0)
+                end += 1
+            for method in re.finditer(r"^    fn (\w+)", text[start.end():end], re.M):
+                found.setdefault(method.group(1), set()).add(str(path.relative_to(repo)))
+    return found
+
 
 # Anything another person or machine reads must not point into one person's computer.
 LOCAL_PATH = re.compile("/" + r"Users/[^/\s\"'`]+/|" + "/" + r"home/[^/\s\"'`]+/")  # split so this line is not a match
@@ -284,6 +554,28 @@ def is_test_file(path):
     return "/tests/" in path or path.endswith("tests.rs") or path.endswith("_tests.rs") or "/benches/" in path
 
 
+def declared_for_tests(repo, path):
+    """Whether the module that declares this file does it under `#[cfg(test)]` — a test helper
+    compiled only into tests (`testing.rs`), whatever it is named."""
+    file = Path(repo) / path
+    stem = file.stem
+    if stem == "mod":
+        stem, folder = file.parent.name, file.parent.parent
+    else:
+        folder = file.parent
+    parents = [folder / "mod.rs", folder / "lib.rs", folder / "main.rs", folder.with_suffix(".rs")]
+    declared = re.compile(
+        r"#\[cfg\(test\)\]\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+" + re.escape(stem) + r"\s*;"
+    )
+    for parent in parents:
+        try:
+            if declared.search(parent.read_text(errors="replace")):
+                return True
+        except OSError:
+            continue
+    return False
+
+
 def test_module_start(repo, path):
     """The line a file's `#[cfg(test)] mod …` starts at, if it has one — tests sit at the end."""
     try:
@@ -298,9 +590,27 @@ def test_module_start(repo, path):
     return None
 
 
-def check(repo, base):
+def every_line(repo, roots):
+    """`{path: {line number: text}}` for every line of every Rust file git tracks or would track
+    under `roots` — what `--all` checks instead of the added lines."""
+    found = {}
+    listed = git(repo, "ls-files", "--cached", "--others", "--exclude-standard", "--", *roots)
+    for path in listed.splitlines():
+        if not path.endswith(".rs"):
+            continue
+        try:
+            text = (Path(repo) / path).read_text(errors="replace").splitlines()
+        except OSError:
+            continue
+        found[path] = {n: t for n, t in enumerate(text, start=1)}
+    return found
+
+
+def check(repo, base, roots=None):
     findings = []
-    for path, lines in sorted(added_lines(repo, base).items()):
+    methods = component_methods(repo)
+    lines_to_check = every_line(repo, roots) if roots else added_lines(repo, base)
+    for path, lines in sorted(lines_to_check.items()):
         if is_test_file(path):
             continue
         tests_from = test_module_start(repo, path)
@@ -308,12 +618,12 @@ def check(repo, base):
             whole = (Path(repo) / path).read_text(errors="replace").splitlines()
         except OSError:
             whole = []
+        keyed = keyed_call_lines(whole)
         for n, text in sorted(lines.items()):
             if tests_from and n >= tests_from:
                 continue
             code = text.split("//", 1)[0] if "//" in text and not ALLOW.search(text) else text
-            above = whole[n - 2] if 2 <= n <= len(whole) + 1 else ""
-            if ALLOW.search(text) or ALLOW.search(above) or code.strip().startswith(("///", "//!")):
+            if ALLOW.search(text) or excused(whole, n) or code.strip().startswith(("///", "//!")):
                 continue
             for name, pattern, why, exempt in RULES:
                 if path.startswith(exempt):
@@ -325,19 +635,194 @@ def check(repo, base):
                     continue
                 if applies(path) and pattern.search(code):
                     findings.append((path, n, name, why, text.strip()))
+            if DEPRECATED.search(code):
+                findings.append((path, n, "deprecated", OTHER_CHECKS["deprecated"], text.strip()))
+            if path.startswith(LAYOUT_CODE) and LAYOUT_REWRITE.search(code):
+                findings.append((path, n, "layout-rewrites-author",
+                                 OTHER_CHECKS["layout-rewrites-author"], text.strip()))
+            hand = re.match(r"^    fn (\w+)", text)
+            if path.startswith(WIDGETS) and hand and hand.group(1) not in WIDGET_HOOKS:
+                copies = methods.get(hand.group(1), set())
+                if path in copies and len(copies) > MOST_HAND_COPIES:
+                    why = OTHER_CHECKS["missing-library-capability"].format(
+                        method=hand.group(1), copies=len(copies))
+                    findings.append((path, n, "missing-library-capability", why, text.strip()))
             if ALLOW_ATTR.search(code) and not reason_above(repo, path, n):
                 findings.append((path, n, "allow-without-reason",
-                                 "a lint silenced with no reason — say why on the line above, or "
-                                 "fix what the lint points at", text.strip()))
-    for path, lines in sorted(added_lines(repo, base, ".").items()):
+                                 OTHER_CHECKS["allow-without-reason"], text.strip()))
+            if n in keyed and SNAPSHOT.search(code):
+                findings.append((path, n, "snapshot-in-keyed", OTHER_CHECKS["snapshot-in-keyed"],
+                                 text.strip()))
+    widgets = widget_names(repo)
+    for path in sorted(lines_to_check):
+        if (
+            not path.startswith(COMPONENT_HOMES)
+            or is_test_file(path)
+            or declared_for_tests(repo, path)
+        ):
+            continue
+        try:
+            text = (Path(repo) / path).read_text(errors="replace").splitlines()
+        except OSError:
+            continue
+        tests_from = test_module_start(repo, path)
+        found = components_in("\n".join(text[: tests_from - 1] if tests_from else text), widgets)
+        if len(found) > 1:
+            line, _ = found[1]
+            why = OTHER_CHECKS["one-component-per-module"].format(
+                names=", ".join(name for _, name in found))
+            findings.append((path, line, "one-component-per-module", why, text[line - 1].strip()))
+    for path, lines in sorted(({} if roots else added_lines(repo, base, ".")).items()):
         if path.startswith((".planner/", "target")):
             continue
+        engine_dependency = path.endswith("Cargo.toml") and not path.startswith("heca-reactive/")
         for n, text in sorted(lines.items()):
+            if engine_dependency and re.match(r"\s*floem_reactive\s*=", text):
+                findings.append((path, n, "live-values-door", OTHER_CHECKS["live-values-door"],
+                                 text.strip()))
             if LOCAL_PATH.search(text) and not ALLOW.search(text):
-                findings.append((path, n, "local-path",
-                                 "an absolute path into one person's computer — anything others "
-                                 "read uses paths relative to the repository", text.strip()))
+                findings.append((path, n, "local-path", OTHER_CHECKS["local-path"], text.strip()))
     return findings
+
+
+def excused(lines, n):
+    """Whether line `n` (from 1) of `lines` is excused: a `syntax-ok:` reason in the comment block
+    right above it. The reason may take several lines; a code line between it and the line ends the
+    block, so a reason always touches the code it excuses."""
+    at = n - 2
+    while at >= 0 and lines[at].strip().startswith("//"):
+        if ALLOW.search(lines[at]):
+            return True
+        at -= 1
+    return False
+
+
+def self_test():
+    """The checks' own parts, tried on every run: a rule that has stopped working says so here
+    instead of passing everything in silence."""
+    two_line_reason = [
+        "    // syntax-ok: a kept row's key never changes, so the text it inserts is fixed",
+        "    // for its life.",
+        "    let text = item.get_untracked();",
+    ]
+    assert excused(two_line_reason, 3), "a reason written over two lines excuses the line under it"
+    split_by_code = [
+        "    // syntax-ok: a reason for something else",
+        "    let other = 1;",
+        "    let text = item.get_untracked();",
+    ]
+    assert not excused(split_by_code, 3), "a code line between a reason and a line ends the reason"
+    call = [
+        "let rows = BoundChildren::keyed::<Item, u32, Row>(",
+        "    read,",
+        "    |item| item.id,",
+        "    |item| Label::new(item.get_untracked().name),",
+        ");",
+        "let after = item.get_untracked();",
+    ]
+    inside = keyed_call_lines(call)
+    assert 4 in inside, "a read inside a keyed call, turbofish included, is inside it"
+    assert 6 not in inside, "a read after the call is not"
+    assert not keyed_call_lines(["fn keyed(read: R) -> Self {"]), "the definition is no call"
+    rule = {name: pattern for name, pattern, _, _ in RULES + COMPONENT_RULES}
+    for name, bad, good in [
+        ("pixels-in-template", 'format!("minmax({least}px, auto)")', '.template_row("auto 1fr auto")'),
+        ("pixels-in-template", '.template_column("minmax(12px, 1fr)")', '"a 12 px glyph"'),
+        ("children-by-hand", "let mut rows: Vec<WidgetModel> = Vec::new();", ".child([top, middle])"),
+        ("children-by-hand", "rows.push(WidgetModel::new(bar));", "names.push(name);"),
+        ("size-from-a-variable", ".width(region_w)", ".width(Length::FULL)"),
+        ("size-from-a-variable", ".gap(self.gap)", ".gap(Spacing::S2)"),
+        ("component-takes-the-app", "fn build(state: &AppState) -> Grid", "fn build(cx: &ChromeCtx)"),
+        ("removed-name", "let chrome = ChromeConfig::of(state);", "let size = state.window_size();"),
+        ("removed-name", "state.left_sidebar_width() > 0.0", "sidebar_on_screen_in(root, region)"),
+        ("removed-name", "LayoutOptions { frame_reach: 3.0, ..d }", "frame_reach(style, width)"),
+        ("removed-name", "theme.font_size = 20.0;", "let theme = theme.with_font_size(20.0);"),
+        ("removed-name", "let font = theme.font_size;", "let font = theme.font_size();"),
+        ("removed-name", "ScrollRegion::new().axes(ScrollAxes::Both)", "ScrollRegion::new().both()"),
+        ("removed-name", 'DockFrame::new("x").leading(avatar)', 'DockFrame::new("x").header(title)'),
+        ("removed-name", "Tile::new().title(name)", "Flex::row().child(name)"),
+        ("removed-name", "use heca_grid_ui::widgets::Item;", "use heca_grid_ui::widgets::Row;"),
+        ("removed-name", "let body = container().child(rows);", "let body = Flex::column().child(rows);"),
+        ("removed-name", "Container::column().child(rows)", ".width(Size::Container(Container::Xl))"),
+        ("hand-slot", "c.attach(body.base_mut());", "c.attach(self.base_mut().content_mut(None));"),
+        ("border-placement", "Some(Border::inside(color, width))", "cx.edge(&self.base, Edge::Theme, color)"),
+        ("border-placement", "let line = scene::Border::outside(c, w);", "cx.mark(&self.base, Edge::Selection, c)"),
+    ]:
+        assert rule[name].search(bad), f"[{name}] sees {bad!r}"
+        assert not rule[name].search(good), f"[{name}] leaves {good!r} alone"
+    two = "\n".join([
+        "pub struct Card { base: Base }",
+        "impl Component for Card {",
+        "    fn base(&self) -> &Base { &self.base }",
+        "}",
+        "pub(crate) struct PaneRow;",
+        "impl PaneRow {",
+        "    pub(crate) fn build(self, seams: &Seams) -> Row {",
+        "        Row::new()",
+        "    }",
+        "}",
+    ])
+    assert [name for _, name in components_in(two)] == ["Card", "PaneRow"], (
+        "[one-component-per-module] sees a widget and a component in one file")
+    one = "\n".join([
+        "pub struct Card { base: Base }",
+        "impl Component for Card {",
+        "    fn base(&self) -> &Base { &self.base }",
+        "}",
+        "impl Card {",
+        "    fn render(&self) -> Flex { Flex::row() }",
+        "}",
+        "struct Pending { at: usize }",
+        "impl Pending {",
+        "    fn next(&self) -> usize { self.at }",
+        "}",
+    ])
+    assert [name for _, name in components_in(one)] == ["Card"], (
+        "[one-component-per-module] leaves one component and its helper types alone")
+    two_trees = "\n".join([
+        "pub(super) fn title_line(cx: &LineCx) -> Flex {",
+        "    Flex::row()",
+        "}",
+        "fn git_line(cx: &LineCx) -> impl IntoComponent {",
+        "    Label::new(\"main\")",
+        "}",
+        "fn with_actions(row: Flex, actions: &[Action]) -> Flex {",
+        "    row",
+        "}",
+    ])
+    widgets = {"Flex", "Label", "IntoComponent"}
+    assert [name for _, name in components_in(two_trees, widgets)] == ["title_line", "git_line"], (
+        "[one-component-per-module] sees two tree-building functions, and not a modifier")
+    hand_hidden = rule["hidden-by-hand"]
+    assert hand_hidden.search("slot.base_mut().set_hidden(true);"), "a part hidden by hand is seen"
+    assert not hand_hidden.search("Label::new(t).hidden(move || t.get().is_empty())"), (
+        "the builder is not hiding by hand")
+
+
+def keyed_call_lines(lines):
+    """The line numbers (from 1) that lie inside a keyed list's call, its arguments included."""
+    text = "\n".join(lines)
+    inside = set()
+    for call in KEYED_CALL.finditer(text):
+        depth, at = 0, call.end() - 1
+        while at < len(text):
+            depth += {"(": 1, ")": -1}.get(text[at], 0)
+            if depth == 0:
+                break
+            at += 1
+        first = text.count("\n", 0, call.start()) + 1
+        last = text.count("\n", 0, at) + 1
+        inside.update(range(first, last + 1))
+    return inside
+
+
+def print_rules():
+    """Every rule: its name, then what it catches and how to fix it."""
+    named = [(name, why) for name, _, why, _ in RULES]
+    named += [(name, why) for name, _, why, _ in COMPONENT_RULES]
+    named += [(name, why.format(method="<method>", copies="<n>", names="<names>")) for name, why in OTHER_CHECKS.items()]
+    for name, why in named:
+        print(f"[{name}]\n    {why}")
 
 
 def reason_above(repo, path, n):
@@ -354,13 +839,21 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--repo", default=Path(__file__).resolve().parent.parent)
     parser.add_argument("--base", default="main")
+    parser.add_argument("--all", nargs="+", metavar="PATH",
+                        help="check every line of the files under these paths, not only the added ones")
+    parser.add_argument("--rules", action="store_true",
+                        help="print every rule — what it catches and how to fix it — and exit")
     args = parser.parse_args()
-    findings = check(args.repo, args.base)
+    self_test()
+    if args.rules:
+        print_rules()
+        return 0
+    findings = check(args.repo, args.base, args.all)
     for path, n, name, why, text in findings:
         print(f"{path}:{n}: [{name}] {why}\n    {text}")
     if findings:
         print(f"\nTHE SYNTAX: {len(findings)} line(s) to fix (docs/components.md, THE SYNTAX). A deliberate "
-              "exception says why on the line or just above it: `// syntax-ok: <reason>`.")
+              "exception says why on the line or in the comment just above it: `// syntax-ok: <reason>`.")
         return 1
     print("THE SYNTAX: nothing found in the added lines.")
     return 0

@@ -63,8 +63,8 @@ fn change_binding_declares_no_hint_but_press_does() {
     );
 
     let item = realize(
-        &ViewNode::new(WidgetId::Item)
-            .text("Row")
+        &ViewNode::new(WidgetId::Row)
+            .child(ViewNode::new(WidgetId::Label).text("Row"))
             .on_press(Intent::new("row_activated")),
         &Theme::default(),
         &noop_emitter(),
@@ -183,7 +183,7 @@ fn rich_modal_body_marshals_every_named_field() {
 /// inputs do not.
 #[test]
 fn named_input_exposes_live_text_signal() {
-    use heca_grid_ui::reactive::SignalUpdate;
+    use heca_reactive::SignalUpdate;
     let mut forms = FormBindings::default();
     let node = ViewNode::new(WidgetId::Input)
         .text("term")

@@ -1,3 +1,4 @@
+use heca_reactive::{SignalGet as _, SignalUpdate as _, signal};
 mod common;
 
 use common::{click_at, give_keyboard, type_text};
@@ -578,7 +579,7 @@ fn a_field_bound_to_an_outside_text_draws_and_shares_it_both_ways() {
             })
             .collect()
     };
-    let query = heca_grid_ui::reactive::signal(String::new());
+    let query = heca_reactive::signal(String::new());
     let mut input = Input::new().value(query);
     give_keyboard(&mut input);
     LayoutEngine::new().compute(&mut input, Size::new(300.0, 60.0));

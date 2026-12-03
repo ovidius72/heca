@@ -19,7 +19,7 @@ pub(crate) fn gather(
     state: &mut AppState,
     mut headers: Option<HashMap<PaneId, PaneHeaderInput>>,
 ) -> WorkspaceModel {
-    let area = crate::chrome::ChromeConfig::of(state).content_rect();
+    let area = state.pane_area();
     let models = pane_models(state);
     let tiled: HashSet<PaneId> = state
         .layout()

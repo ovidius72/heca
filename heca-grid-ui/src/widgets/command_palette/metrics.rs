@@ -11,12 +11,17 @@ use crate::style::Length;
 /// the viewport, so a small window is safe however wide this is.
 pub(super) const fn panel_metrics(size: WidgetSize) -> (Length, usize) {
     match size {
-        WidgetSize::Caption | WidgetSize::Small => {
-            (Length::theme("widgets.command_palette.width_sm"), 9)
-        }
-        WidgetSize::Normal => (Length::theme("widgets.command_palette.width_md"), 12),
-        WidgetSize::Large | WidgetSize::Header => {
-            (Length::theme("widgets.command_palette.width_lg"), 16)
-        }
+        WidgetSize::Caption | WidgetSize::Small => (
+            Length::theme(crate::measure!(widgets.command_palette.width_sm)),
+            9,
+        ),
+        WidgetSize::Normal => (
+            Length::theme(crate::measure!(widgets.command_palette.width_md)),
+            12,
+        ),
+        WidgetSize::Large | WidgetSize::Header => (
+            Length::theme(crate::measure!(widgets.command_palette.width_lg)),
+            16,
+        ),
     }
 }

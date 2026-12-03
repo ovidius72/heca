@@ -284,7 +284,7 @@ fn interrupted_batches_are_reported_then_recovered_before_the_next_change() {
     let path = root.path().join("native/report.js");
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(&path, "partial").unwrap();
-    heca_config::state_file::write_json(
+    heca_config::state_file::write_json_atomically(
         &service.journal(),
         &json!([
             {"path":path,"before":null,"after":b"partial".to_vec()}

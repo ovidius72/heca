@@ -874,6 +874,4 @@ demo.palette_list("demo.containers")
 `Intent`s already; what it adds to a row is a description — `row.trailing_described(node)`,
 `PaletteRow::custom_described(node)` — realized by heca into the same widget.
 
-`palette(mode).to_raw(..)` / `.to_description(..)` are the earlier spelling of
-`palette_list(mode).render_item(|item, row| row.trailing(..))` and still work, deprecated.
 

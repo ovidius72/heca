@@ -12,7 +12,7 @@ fn settled_stack(stack: &mut heca_grid_ui::ToastStack, vp: Size) {
     use heca_grid_ui::Component;
     // Reconcile + play every arrival to its end.
     stack.tick(0.0);
-    while stack.tick(1.0 / 60.0) {}
+    heca_grid_ui::testing::settle(|| stack.tick(1.0 / 60.0));
     stack.base_mut().style.layout.width = Length::Px(vp.w as f32);
     stack.base_mut().style.layout.height = Length::Px(vp.h as f32);
     LayoutEngine::new().compute(stack, vp);

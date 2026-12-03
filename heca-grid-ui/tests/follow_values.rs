@@ -4,6 +4,7 @@
 use heca_grid_ui::prelude::*;
 use heca_grid_ui::style::Space;
 use heca_grid_ui::{LayoutEngine, Length, Overlay, Size};
+use heca_reactive::{SignalGet as _, SignalUpdate as _, signal};
 
 fn lay(root: &mut dyn Component) {
     LayoutEngine::new().compute(root, Size::new(600.0, 400.0));

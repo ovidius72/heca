@@ -2,19 +2,25 @@
 
 use heca_grid_ui::image::ImageSource;
 use heca_grid_ui::prop::PropName;
-use heca_grid_ui::reactive::{SignalGet, create_memo};
 use heca_grid_ui::style::{FontWeight, Spacing};
-use heca_grid_ui::widgets::{Flex, Glyph, Grid, Icon, Label, Visibility};
+use heca_grid_ui::widgets::{Flex, Glyph, Grid, Icon, Visibility};
 use heca_grid_ui::{
     Image, Tone,
     builders::{LayoutExt, Parent, PlaceExt, PresenceExt, ToneExt, TooltipExt},
 };
+use heca_reactive::{SignalGet, create_memo};
 
 use super::pane_row::META_INDENT;
 use crate::agent::AgentIcon;
 use crate::chrome::panes::pane_items::LineCx;
-use crate::components::PaneName;
 use heca_config::appearance::AgentSessionLine;
+
+mod session_line;
+mod task_line;
+mod text;
+pub(in crate::providers::workspaces) use session_line::session_line;
+pub(in crate::providers::workspaces) use task_line::task_line;
+use text::text;
 
 pub(super) fn build(cx: &LineCx) -> Visibility {
     let initial = (cx.facts)();
@@ -113,51 +119,10 @@ fn status_view(
     }
 }
 
-/// **What the agent says it is working on** — `agent_task` in a sidebar view's list
-/// (`[appearance.sidebar] pane_<view>_view`): dimmed, aligned with the pane's other lines, hidden
-/// while the agent names nothing.
-pub(super) fn task_line(cx: &LineCx) -> Visibility {
-    let facts = cx.facts.clone();
-    let task = create_memo(move |_| facts().agent.and_then(|a| a.task).unwrap_or_default());
-    Visibility::new()
-        .visible(move || !task.get().is_empty())
-        .child(
-            Flex::row()
-                .padding_x(META_INDENT)
-                .child(text(FontWeight::Regular).muted(true).text(task)),
-        )
-}
-
-/// **The line under an agent with its session title** — `agent_session` in a sidebar view's list
-/// (`[appearance.sidebar] pane_<view>_view`). A clock turning back and the title, aligned with the pane's other lines; what it
-/// says follows `agent_session_line`, and it hides when there is nothing to say.
-pub(super) fn session_line(cx: &LineCx) -> Visibility {
-    let facts = cx.facts.clone();
-    let setting = cx.agent_session_line;
-    let title = create_memo(move |_| {
-        let facts = facts();
-        facts
-            .agent
-            .as_ref()
-            .and_then(|agent| session_title(agent, &facts.title, setting.get()))
-            .unwrap_or_default()
-    });
-    Visibility::new()
-        .visible(move || !title.get().is_empty())
-        .child(
-            Flex::row()
-                .align("center")
-                .gap(Spacing::S2)
-                .padding_x(META_INDENT)
-                .child(Icon::new(Glyph::ClockCounterClockwise).shrink(0.0))
-                .child(text(FontWeight::Regular).text(title)),
-        )
-}
-
 /// **The model the agent answers with, else its name.** Every built-in agent keeps its model
 /// current: Codex names it on each event, and Claude's is read from its conversation log at each
 /// event (`reporting::command::last_model`). One that names none shows its name.
-fn identity(agent: &crate::agent::AgentState) -> String {
+pub(super) fn identity(agent: &crate::agent::AgentState) -> String {
     agent
         .model
         .clone()
@@ -167,7 +132,7 @@ fn identity(agent: &crate::agent::AgentState) -> String {
 
 /// What the session line says for `agent` in a pane named `pane_title`, as `setting` asks — never
 /// the pane's name repeated by `reported`, never the line above it said again.
-fn session_title(
+pub(super) fn session_title(
     agent: &crate::agent::AgentState,
     pane_title: &str,
     setting: AgentSessionLine,
@@ -179,13 +144,6 @@ fn session_title(
         AgentSessionLine::Never => None,
     }
     .filter(|title| *title != identity(agent))
-}
-
-fn text(weight: FontWeight) -> Label {
-    PaneName::new("")
-        .weight(weight)
-        .font_size(heca_grid_ui::style::TextSize::Sm)
-        .build()
 }
 
 #[cfg(test)]

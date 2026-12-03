@@ -60,18 +60,19 @@ impl Default for HeadView {
 /// **The title line's parts, worked out from the pane** — one value every part reads through its
 /// own builder, so a `title` line built again (a view change) shows the same thing with nothing
 /// copied and nothing written into it.
-#[derive(Clone, Copy)]
-pub(crate) struct RowHead(heca_grid_ui::reactive::Memo<HeadView>);
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) struct RowHead(heca_reactive::Memo<HeadView>);
 
 impl RowHead {
     /// The parts `view` works out, followed as the signals it reads change.
     pub(crate) fn new(view: impl Fn() -> HeadView + 'static) -> Self {
-        Self(heca_grid_ui::reactive::create_memo(move |_| view()))
+        Self(heca_reactive::create_memo(move |_| view()))
     }
 
     /// What the title line shows now — tracked, so reading it is what makes a part follow it.
+    #[track_caller]
     pub(crate) fn get(&self) -> HeadView {
-        heca_grid_ui::reactive::SignalGet::get(&self.0)
+        heca_reactive::SignalGet::get(&self.0)
     }
 }
 
@@ -88,10 +89,8 @@ pub(crate) struct LineCx {
     /// The `title` line's parts.
     pub(crate) head: RowHead,
     pub(crate) facts: Rc<dyn Fn() -> PaneFacts>,
-    pub(crate) agent_statuses:
-        heca_grid_ui::reactive::Signal<Rc<heca_config::settings::AgentStatuses>>,
-    pub(crate) agent_session_line:
-        heca_grid_ui::reactive::Signal<heca_config::appearance::AgentSessionLine>,
+    pub(crate) agent_statuses: heca_reactive::Signal<Rc<heca_config::settings::AgentStatuses>>,
+    pub(crate) agent_session_line: heca_reactive::Signal<heca_config::appearance::AgentSessionLine>,
 }
 
 /// How a line is built for one pane.
@@ -160,14 +159,15 @@ impl PaneViews {
     }
 }
 
-/// **The lines that show, in order** — what the dock builds each row from. Equal when it names the
-/// same lines, which is how the store knows a reload changed nothing.
+/// **The lines that show, in order** — what the dock builds each row from. Equal when it holds the
+/// same lines — the same registered definitions, not merely the same names — which is how the store
+/// knows a reload changed nothing: a line registered again under its old name is a change.
 #[derive(Clone, Debug, Default)]
 pub struct PaneLineSet(pub(crate) Vec<Rc<PaneLineDef>>);
 
 impl PartialEq for PaneLineSet {
     fn eq(&self, other: &Self) -> bool {
-        self.0.len() == other.0.len() && self.0.iter().zip(&other.0).all(|(a, b)| a.name == b.name)
+        self.0.len() == other.0.len() && self.0.iter().zip(&other.0).all(|(a, b)| Rc::ptr_eq(a, b))
     }
 }
 
@@ -282,5 +282,30 @@ impl PaneRowLines {
         if let Some(lines) = &sidebar.pane_current_view {
             super::listing::report("pane line", "pane_current_view", &self.defs, lines, &[]);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PaneRowLines;
+    use heca_config::appearance::SidebarAppearance;
+
+    /// **A reload that changed nothing is no change** — the same registered lines, read again, are
+    /// equal, so the store writes nothing and no card rebuilds.
+    #[test]
+    fn the_same_lines_read_again_are_no_change() {
+        let lines = PaneRowLines::default();
+        let sidebar = SidebarAppearance::default();
+        assert!(lines.views(&sidebar) == lines.views(&sidebar));
+    }
+
+    /// **A line registered anew under its old name is a change** — its name is the same, but what it
+    /// builds may not be, so the cards must hear of it and build it again.
+    #[test]
+    fn a_line_registered_anew_under_its_old_name_is_a_change() {
+        let sidebar = SidebarAppearance::default();
+        let before = PaneRowLines::default().views(&sidebar);
+        let after = PaneRowLines::default().views(&sidebar);
+        assert!(before != after);
     }
 }

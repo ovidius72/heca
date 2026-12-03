@@ -1,6 +1,8 @@
 //! **The shared look**: flashes, drag marks, disabled dimming, bracket frames and a widget's base.
 
 use super::*;
+use crate::layout::metrics;
+use crate::style::SpaceExt as _;
 
 impl<'a> PaintCx<'a> {
     /// Queue a theme-tinted "press flash" overlay over `rect`. `amount` is the
@@ -24,48 +26,36 @@ impl<'a> PaintCx<'a> {
     /// Draw the **drag ghost** — the small labelled chip that follows the cursor
     /// during a drag. Theme-driven: an accent-filled rounded rect with the label in
     /// the background color, painted on the **overlay layer** so it sits above all
-    /// chrome. `rect` is the chip's bounds (the app positions it at the cursor).
+    /// chrome. `rect` is the chip's bounds (the app positions it at the cursor). Its
+    /// measures are the theme's `widgets.drag`.
     ///
     /// When `swap` is true the chip gains an inset **double frame** — the same motif
     /// as [`swap_indicator`](Self::swap_indicator) — so the cursor-following chip tells
     /// the user this drag is an **exchange**, not a move (there is no OS "swap" cursor).
     pub fn drag_ghost(&mut self, rect: Rectangle, text: &str, swap: bool) {
-        let (bg, radius) = (self.theme.colors.background, self.theme.border_radius());
-        let font = (rect.size.h as f32 * 0.55).clamp(10.0, 15.0);
+        let measures = metrics();
+        let drag = &measures.drag;
+        let (bg, radius, base) = (
+            self.theme.colors.background,
+            self.theme.border_radius(),
+            self.theme.font_size(),
+        );
+        let font = (rect.size.h as f32 * drag.ghost_font_share).clamp(
+            drag.ghost_font_min.resolve(base),
+            drag.ghost_font_max.resolve(base),
+        );
         self.with_overlay(|cx| {
             let accent = cx.accent();
-            cx.rect(rect, accent.with_alpha(217), None, radius, None);
             cx.rect(
                 rect,
-                Color::TRANSPARENT,
-                Some(Border {
-                    color: accent,
-                    // Per-widget border width, intended: this mark's own weight.
-                    width: 1.5,
-                }),
+                accent.with_alpha(drag.ghost_fill_alpha as u8),
+                None,
                 radius,
                 None,
             );
+            cx.outline_mark(rect, accent, drag.mark_width.resolve(base), radius);
             if swap {
-                let inset = 3.0_f64;
-                let inner = Rectangle::new(
-                    Point::new(rect.loc.x + inset, rect.loc.y + inset),
-                    Size::new(
-                        (rect.size.w - inset * 2.0).max(0.0),
-                        (rect.size.h - inset * 2.0).max(0.0),
-                    ),
-                );
-                cx.rect(
-                    inner,
-                    Color::TRANSPARENT,
-                    Some(Border {
-                        color: bg.with_alpha(180),
-                        // Per-widget border width, intended: this mark's own weight.
-                        width: 1.0,
-                    }),
-                    (radius - inset as f32).max(0.0),
-                    None,
-                );
+                cx.swap_frame(rect, bg.with_alpha(drag.ghost_inner_alpha as u8), radius);
             }
             cx.text(rect, text, bg, font, TextAlign::Center, TextStyle::REGULAR);
         });
@@ -73,36 +63,30 @@ impl<'a> PaintCx<'a> {
 
     /// Draw a **drop indicator** over a target's `bounds`: an accent insertion line
     /// for [`DropSide::Before`]/[`After`](DropSide), or an accent wash + outline for
-    /// [`DropSide::Onto`]. Theme-driven (derives from `accent`).
+    /// [`DropSide::Onto`]. Theme-driven (derives from `accent` and `widgets.drag`).
     ///
     /// The line lies across the way the list runs ([`Flow`](crate::drag::Flow)): along the top or
     /// bottom edge in a column, down the left or right edge in a row.
     pub fn drop_indicator(&mut self, bounds: Rectangle, side: DropSide, flow: crate::drag::Flow) {
+        let measures = metrics();
+        let drag = &measures.drag;
+        let base = self.theme.font_size();
         let accent = self.accent();
+        let radius = self.theme.border_radius();
         match side {
             DropSide::Onto => {
                 self.rect(
                     bounds,
-                    accent.with_alpha(45),
+                    accent.with_alpha(drag.onto_wash_alpha as u8),
                     None,
-                    self.theme.border_radius(),
-                    None,
-                );
-                self.rect(
-                    bounds,
-                    Color::TRANSPARENT,
-                    Some(Border {
-                        color: accent,
-                        // Per-widget border width, intended: this mark's own weight.
-                        width: 1.5,
-                    }),
-                    self.theme.border_radius(),
+                    radius,
                     None,
                 );
+                self.outline_mark(bounds, accent, drag.mark_width.resolve(base), radius);
             }
             DropSide::Before | DropSide::After => {
                 use crate::drag::Flow;
-                let thickness = 2.0;
+                let thickness = f64::from(drag.line_width.resolve(base));
                 let half = thickness / 2.0;
                 let (right, bottom) = (
                     bounds.loc.x + bounds.size.w - half,
@@ -129,7 +113,7 @@ impl<'a> PaintCx<'a> {
                     Rectangle::new(Point::new(x, y), Size::new(w, h)),
                     accent,
                     None,
-                    1.0,
+                    drag.line_radius.resolve(base),
                     None,
                 );
             }
@@ -141,42 +125,68 @@ impl<'a> PaintCx<'a> {
     /// is no before/after for a swap, so this deliberately draws a whole-item **double
     /// accent frame** (+ faint wash) instead of [`drop_indicator`](Self::drop_indicator)'s
     /// insertion line or `Onto` wash — a distinct cue that the whole item is the target.
-    /// Theme-driven (derives from `accent` / `radius` / `border_width`).
+    /// Theme-driven (derives from `accent`, `radius`, `border_width` and `widgets.drag`).
     pub fn swap_indicator(&mut self, bounds: Rectangle) {
+        let measures = metrics();
+        let drag = &measures.drag;
+        let base = self.theme.font_size();
         let accent = self.accent();
         let radius = self.theme.border_radius();
         // Faint wash + bold outer frame.
-        self.rect(bounds, accent.with_alpha(28), None, radius, None);
-        let outer_w = (self.theme.border_width() * 2.0).max(2.5);
         self.rect(
             bounds,
-            Color::TRANSPARENT,
-            Some(Border {
-                color: accent,
-                width: outer_w,
-            }),
+            accent.with_alpha(drag.swap_wash_alpha as u8),
+            None,
             radius,
             None,
         );
-        // Inset second line → reads as a "double frame" (= swap the whole item),
-        // visually separating it from the single-outline `Onto` look.
-        let inset = 3.0_f64;
-        let inner = Rectangle::new(
-            Point::new(bounds.loc.x + inset, bounds.loc.y + inset),
-            Size::new(
-                (bounds.size.w - inset * 2.0).max(0.0),
-                (bounds.size.h - inset * 2.0).max(0.0),
-            ),
+        let outer = (self.theme.border_width() * drag.swap_outer_share)
+            .max(drag.swap_outer_floor.resolve(base));
+        self.outline_mark(bounds, accent, outer, radius);
+        // An inset second line reads as a "double frame" (swap the whole item), apart from the
+        // single outline of `Onto`.
+        self.swap_frame(
+            bounds,
+            accent.with_alpha(drag.swap_inner_alpha as u8),
+            radius,
         );
-        self.rect(
+    }
+
+    /// An outline of `width` in `color` round `rect` — a drag's mark.
+    fn outline_mark(&mut self, rect: Rectangle, color: Color, width: f32, radius: f32) {
+        self.outlined(rect, Color::TRANSPARENT, color, width, radius, None);
+    }
+
+    /// **`rect` filled with `fill` and a line of `width` in `color` just outside it** — CSS
+    /// `outline`, taking no room: a mark drawn over a box that is not the box's own frame — a press
+    /// flash, a drag mark, a hint's keycap floating over what it names. A widget's own frame is
+    /// the edge it declares, built by [`edge`](Self::edge). A width of 0 draws no line.
+    pub fn outlined(
+        &mut self,
+        rect: Rectangle,
+        fill: Color,
+        color: Color,
+        width: f32,
+        radius: f32,
+        glow: Option<Glow>,
+    ) {
+        let line = (width > 0.0).then(|| Border::outside(color, width));
+        self.rect(rect, fill, line, radius, glow);
+    }
+
+    /// The swap's second frame, in `color`, inset in `rect` by the theme's `widgets.drag`.
+    fn swap_frame(&mut self, rect: Rectangle, color: Color, radius: f32) {
+        let measures = metrics();
+        let drag = &measures.drag;
+        let base = self.theme.font_size();
+        let inset = drag.swap_inset.resolve(base);
+        let inner = rect.padded(heca_theme::Padding::uniform(f64::from(inset)));
+        self.outlined(
             inner,
             Color::TRANSPARENT,
-            Some(Border {
-                color: accent.with_alpha(120),
-                // Per-widget border width, intended: this mark's own weight.
-                width: 1.0,
-            }),
-            (radius - inset as f32).max(0.0),
+            color,
+            drag.swap_inner_width.resolve(base),
+            (radius - inset).max(0.0),
             None,
         );
     }
@@ -203,13 +213,14 @@ impl<'a> PaintCx<'a> {
     /// each edge) layered on top — the Tron reticle. DRY: the frame is defined
     /// once here instead of per-widget.
     ///
-    /// Width/radius come from `theme.border_width()`/`theme.border_radius()`: at
-    /// `border_width == 0` the frame draws **nothing** (no border anywhere),
-    /// consistent with every other widget's border gate. For a surface that
-    /// carries its own width/radius (e.g. a self-themed sidebar shell), use
+    /// The width is the widget's [`Edge::Theme`](crate::component::Edge::Theme) — what its
+    /// outline declares, so the room kept is the frame drawn — and the radius the theme's: at width
+    /// 0 the frame draws **nothing**, consistent with every other widget's border gate. For a
+    /// surface that carries its own width/radius (e.g. a self-themed sidebar shell), use
     /// [`bracket_frame_with`](Self::bracket_frame_with).
-    pub fn bracket_frame(&mut self, rect: Rectangle) {
-        let (radius, border_width) = (self.theme.border_radius(), self.theme.border_width());
+    pub fn bracket_frame(&mut self, base: &Base, rect: Rectangle) {
+        let radius = self.theme.border_radius();
+        let border_width = self.edge_width(base, crate::component::Edge::Theme);
         let accent = self.accent();
         self.bracket_frame_with(rect, accent, border_width, radius);
     }
@@ -238,41 +249,44 @@ impl<'a> PaintCx<'a> {
         self.rect(
             b,
             Color::TRANSPARENT,
-            Some(Border {
-                color: color.with_alpha(BRACKET_DIM_ALPHA),
-                width: border_width,
-            }),
+            Some(Border::inside(
+                color.with_alpha(BRACKET_DIM_ALPHA),
+                border_width,
+            )),
             radius,
             None,
         );
 
-        // Bright thick corner brackets. The renderer draws the border as a
-        // band just OUTSIDE the rect edge, carrying the theme corner radius — so
+        // Bright thick corner brackets. The border is a band just INSIDE the rect
+        // edge (the box's own border), carrying the theme corner radius — so
         // redrawing that same border clipped to a corner-sized box yields a bright
         // *rounded* corner plus a short straight arm along each edge, without
         // faking the rounding. `keep` is the bright span from each corner (rounded
-        // arc + `BRACKET_ARM_LEN`); `m` grows the clip box outward so it also
-        // captures the outer border band hugging the corner.
-        let bracket_width = border_width + BRACKET_WIDTH_BOOST;
+        // arc + `BRACKET_ARM_LEN`), inside the box.
+        let bracket_width = border_width + crate::component::outline::BRACKET_WIDTH_BOOST;
         let keep = f64::from(radius + BRACKET_ARM_LEN);
-        let m = f64::from(bracket_width);
         let (x, y, w, h) = (b.loc.x, b.loc.y, b.size.w, b.size.h);
-        let bright = Border {
-            color,
-            width: bracket_width,
-        };
+        let bright = Border::inside(color, bracket_width);
 
         let corners = [
-            Point::new(x - m, y - m),               // top-left
-            Point::new(x + w - keep, y - m),        // top-right
-            Point::new(x - m, y + h - keep),        // bottom-left
+            Point::new(x, y),                       // top-left
+            Point::new(x + w - keep, y),            // top-right
+            Point::new(x, y + h - keep),            // bottom-left
             Point::new(x + w - keep, y + h - keep), // bottom-right
         ];
         for loc in corners {
-            self.with_clip(Rectangle::new(loc, Size::new(keep + m, keep + m)), |cx| {
+            self.with_clip(Rectangle::new(loc, Size::new(keep, keep)), |cx| {
                 cx.rect(b, Color::TRANSPARENT, Some(bright), radius, None);
             });
         }
+    }
+
+    /// **The border its style carries** (`.border(color, width)`), built by the one door
+    /// ([`edge`](Self::edge)) as the widget's [`Edge::Style`](crate::component::Edge::Style) —
+    /// `None` without one.
+    pub fn style_border(&self, base: &Base) -> Option<Border> {
+        let color = base.style.visual.border?.color;
+        self.edge(base, crate::component::Edge::Style, color)
     }
 
     /// Paint the shared chrome for a component's base (background/border/glow).
@@ -285,8 +299,8 @@ impl<'a> PaintCx<'a> {
         self.rect(
             base.bounds,
             fill.unwrap_or(Color::TRANSPARENT),
-            s.visual.border,
-            s.visual.radius,
+            self.style_border(base),
+            base.corner(self.theme()),
             s.visual.glow,
         );
     }

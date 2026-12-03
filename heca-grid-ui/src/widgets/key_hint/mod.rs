@@ -21,9 +21,9 @@
 
 use crate::builders::{LayoutExt, Parent, StyleExt};
 use crate::color::Color;
-use crate::component::{Base, Component, PaintCx, paint_child};
-use crate::reactive::{Signal, SignalGet};
+use crate::component::{Base, Component};
 use crate::style::{Direction, Length};
+use heca_reactive::Signal;
 
 mod keycap;
 mod placement;
@@ -75,8 +75,9 @@ impl KeyHint {
         // to a stretching parent: a wide list row fills its column instead of
         // shrinking to content width, while a hugged square target is unaffected.
         base.style.layout.direction = Direction::Column;
-        base.children.push(child);
-        Self { base }
+        Self {
+            base: base.child(child),
+        }
     }
 
     /// Bind the **host-owned** hint signal. The app sets `Some(letter)` when a
@@ -125,12 +126,12 @@ impl KeyHint {
         crate::builders::HintExt::hint_color(self, c)
     }
 
-    /// Nudge the keycap down by `px` logical pixels after placement (positive = down).
-    /// Use it to drop a `TopCenter` cap from a tall target's top edge onto its header
-    /// row (e.g. align with a workspace dock's title).
+    /// Nudge the keycap down after placement (positive = down) — a step or a theme measure, as
+    /// [`HintExt::hint_offset_y`](crate::builders::HintExt::hint_offset_y). Use it to drop a
+    /// `TopCenter` cap from a tall target's top edge onto its header row.
     #[heca_grid_ui_macros::prop]
-    pub fn offset_y(self, px: f64) -> Self {
-        crate::builders::HintExt::hint_offset_y(self, px)
+    pub fn offset_y(self, offset: impl Into<crate::style::Space>) -> Self {
+        crate::builders::HintExt::hint_offset_y(self, offset)
     }
 }
 
@@ -140,18 +141,6 @@ impl Component for KeyHint {
     }
     fn base_mut(&mut self) -> &mut Base {
         &mut self.base
-    }
-
-    /// Just the wrapped, still-interactive child. **The letter is not drawn here** — `paint_child`
-    /// draws it for every widget that carries one, this wrapper included, so being pickable stopped
-    /// depending on being wrapped.
-    fn paint(&self, cx: &mut PaintCx) {
-        if !self.base.visible.get_untracked() {
-            return;
-        }
-        for child in &self.base.children {
-            paint_child(child.as_ref(), cx);
-        }
     }
 }
 

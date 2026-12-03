@@ -68,9 +68,9 @@ fn no_kind_paints_outside_the_box_it_is_given() {
     let theme = Theme::default();
     let mut escapes: Vec<String> = Vec::new();
     for kind in registered_ids() {
-        // Down to 32px. **A box is never narrower than its own padding** — that is the box
-        // model, not a defect: a card padded 13 a side has a 26px floor, and asking it to fit
-        // in 24 is asking it to have no box at all. Every escape this sweep exists for still
+        // Down to 32px. **A box is never narrower than its own padding and its border** — that is
+        // the box model, not a defect: a card padded 13 a side has a 26px floor, and asking it to
+        // fit in 24 is asking it to have no box at all. Every escape this sweep exists for still
         // shows at 32 — all five of the ones it was carrying did — so the floor costs it
         // nothing.
         for box_w in [400.0f64, 120.0, 60.0, 32.0] {
@@ -95,16 +95,22 @@ fn no_kind_paints_outside_the_box_it_is_given() {
             while let Some(inner) = kind_node.filter(|n| n.base().transparent) {
                 kind_node = inner.base().children.first();
             }
+            // Its border is part of its box (`box-sizing: border-box`) and counts with its padding.
             let pad = kind_node.map_or(0.0, |kind| {
-                kind.base().style.layout.padding.resolve(kind.base().font) as f64
+                f64::from(
+                    kind.base().style.layout.padding.resolve(kind.base().font)
+                        + kind.base().border_width(&theme.colors),
+                )
             });
-            // The smallest control: a glyph at the usual size, with a button's padding a side.
+            // The smallest control: a glyph at the usual size, with a button's padding and border a
+            // side — the border part of its box (`box-sizing: border-box`).
             let size = heca_grid_ui::WidgetSize::Normal;
-            let font = theme.font_size * size.font_scale();
+            let font = size.font(&theme.colors);
             let button_pad = size
                 .pick(&theme.colors.widgets.button.base_padding)
                 .resolve_in(font, &theme.colors);
-            let one_control = f64::from(font + 2.0 * button_pad);
+            let button_border = heca_grid_ui::theme::edge_width(&theme.colors);
+            let one_control = f64::from(font + 2.0 * (button_pad + button_border));
             if box_w - 2.0 * pad < one_control {
                 continue;
             }
@@ -112,7 +118,7 @@ fn no_kind_paints_outside_the_box_it_is_given() {
             let mut scene = Scene::new();
             {
                 let mut cx = PaintCx::new(&mut scene, &theme);
-                root.paint(&mut cx);
+                heca_grid_ui::paint_widget(&root, &mut cx);
             }
             let box_ = Rectangle::new(Point::default(), Size::new(box_w, 200.0));
             if let Some(escape) = scene.draws_outside(box_).first() {
@@ -161,7 +167,7 @@ fn no_kind_with_content_renders_as_nothing() {
         let mut scene = Scene::new();
         {
             let mut cx = PaintCx::new(&mut scene, &theme);
-            root.paint(&mut cx);
+            heca_grid_ui::paint_widget(&root, &mut cx);
         }
         if scene.is_empty() {
             silent.push(format!("{kind:?}"));
@@ -370,5 +376,55 @@ fn a_menu_declared_on_any_kind_lands_on_the_node_itself() {
         missing.is_empty(),
         "a menu declared on these kinds never reached the widget, so a described row cannot \
          have one while a native row can: {missing:#?}",
+    );
+}
+
+/// **No kind paints a frame wider than the room it asks for** — every kind in the catalog.
+///
+/// A border is drawn inside the box (`box-sizing: border-box`) and an outline just outside it, as
+/// far as the widget answers to `outline_reach`. A widget that draws past its box further than it
+/// answers has its frame cut at a container's edge, or overlapping its neighbour's. This paints
+/// each kind, at rest, and measures how far its borders, brackets and lines actually reach outside
+/// its box. It walks
+/// every registered kind, so a widget added later is covered with nobody remembering.
+#[test]
+fn no_kind_paints_a_frame_wider_than_the_room_it_asks_for() {
+    use heca_core::layout::Size;
+    use heca_grid_ui::{LayoutEngine, PaintCx, Scene, Theme};
+
+    let theme = Theme::default();
+    let mut wider: Vec<String> = Vec::new();
+    for kind in registered_ids() {
+        let node = ViewNode::new(WidgetId::VStack).child(sample_node(kind.clone()));
+        let mut root = realize(&node, &theme, &noop_emitter(), &mut FormBindings::default())
+            .expect("valid described test widget");
+        root.tick(0.3);
+        root.base_mut().style.layout.width = heca_grid_ui::Length::Px(400.0);
+        LayoutEngine::new().compute(root.as_mut(), Size::new(400.0, 300.0));
+        let mut kind_node = root.base().children.first();
+        while let Some(inner) = kind_node.filter(|n| n.base().transparent) {
+            kind_node = inner.base().children.first();
+        }
+        let Some(widget) = kind_node else { continue };
+        let (bounds, asks) = (
+            widget.base().bounds,
+            f64::from(widget.base().outline_reach(&theme.colors)),
+        );
+        let mut scene = Scene::new();
+        {
+            let mut cx = PaintCx::new(&mut scene, &theme);
+            heca_grid_ui::paint_widget(&root, &mut cx);
+        }
+        let paints = scene.frame_overhang(bounds);
+        if paints > asks + 0.01 {
+            wider.push(format!(
+                "{kind:?}: paints {paints}px outside, asks {asks}px"
+            ));
+        }
+    }
+    assert!(
+        wider.is_empty(),
+        "these paint a frame wider than the room they ask for:\n{}",
+        wider.join("\n")
     );
 }

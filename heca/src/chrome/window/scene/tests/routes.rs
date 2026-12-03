@@ -47,7 +47,10 @@ fn a_named_action_inside_a_dock_goes_out_seated_on_that_dock() {
         }
     }
 
-    let chrome = SharedChromeState::new(280.0, 260.0);
+    let chrome = SharedChromeState::new(
+        heca_grid_ui::Length::Px(280.0),
+        heca_grid_ui::Length::Px(260.0),
+    );
     let mut host = super::ChromeHost::new(chrome.events());
     host.register(super::RegionId::LeftSidebar, Box::new(Named));
     let theme = GuiTheme::default();
@@ -117,7 +120,10 @@ fn a_sidebar_toggle_goes_out_as_a_chrome_gesture() {
         },
     );
     let theme = GuiTheme::default();
-    let store = SharedChromeState::new(280.0, 260.0);
+    let store = SharedChromeState::new(
+        heca_grid_ui::Length::Px(280.0),
+        heca_grid_ui::Length::Px(260.0),
+    );
     let mut chrome: heca_grid_ui::WidgetModel = heca_grid_ui::WidgetModel::new(
         super::built_bar(BarId::Top, &store, &theme)
             .on_dispatch(move |intent| emit.fire_intent(intent)),
@@ -143,7 +149,10 @@ fn a_sidebar_toggle_goes_out_as_a_chrome_gesture() {
 fn a_click_on_a_pane_row_goes_out_seated_on_the_workspaces_dock() {
     use crate::app::interaction::{InteractionIntent, InteractionSource};
     use heca_grid_ui::{LayoutEngine, Size};
-    let chrome = SharedChromeState::new(280.0, 260.0);
+    let chrome = SharedChromeState::new(
+        heca_grid_ui::Length::Px(280.0),
+        heca_grid_ui::Length::Px(260.0),
+    );
     *chrome.workspaces.tree_mut() = super::one_pane_tree(1);
     let mut host = super::ChromeHost::new(chrome.events());
     host.register(
@@ -224,7 +233,10 @@ fn a_click_on_a_pane_row_goes_out_seated_on_the_workspaces_dock() {
 fn folding_a_workspace_sends_its_named_action_seated_on_the_dock() {
     use crate::app::interaction::{InteractionIntent, InteractionSource};
     use heca_grid_ui::{LayoutEngine, Size};
-    let chrome = SharedChromeState::new(280.0, 260.0);
+    let chrome = SharedChromeState::new(
+        heca_grid_ui::Length::Px(280.0),
+        heca_grid_ui::Length::Px(260.0),
+    );
     *chrome.workspaces.tree_mut() = super::one_pane_tree(1);
     let mut host = super::ChromeHost::new(chrome.events());
     host.register(

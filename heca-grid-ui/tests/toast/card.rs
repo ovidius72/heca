@@ -230,11 +230,17 @@ fn toast_body_takes_a_component_and_lays_it_out() {
     );
     LayoutEngine::new().compute(&mut t, Size::new(400.0, 300.0));
 
-    let body = t.base().children[1].base().children[1].base();
+    // The body slot carries the card's muted colour and holds what was composed, whole.
+    let column = heca_grid_ui::testing::part(t.base(), "column").expect("the card's text column");
+    let slot = heca_grid_ui::testing::part(column.base(), "body").expect("the body slot");
+    let [composed] = slot.base().children.as_slice() else {
+        panic!("the slot holds the composed body alone");
+    };
+    let body = composed.base();
     assert_eq!(
         body.children.len(),
         2,
-        "the composed body is the card's body slot"
+        "the composed body is laid out whole"
     );
     assert!(
         body.bounds.size.w > 0.0 && body.bounds.size.h > 0.0,

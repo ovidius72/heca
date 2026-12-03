@@ -13,6 +13,8 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use crate::state_file::StateFile;
+
 use serde::{Deserialize, Serialize};
 
 /// Version 2: SHA-256 hashes. Version 1 held FNV hashes, which are simply not trusted any more —
@@ -39,12 +41,10 @@ pub fn content_hash(content: &str) -> String {
         .collect()
 }
 
-fn read(path: &Path) -> Persisted {
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|text| serde_json::from_str::<Persisted>(&text).ok())
-        .filter(|p| p.version == VERSION)
-        .unwrap_or_default()
+/// The file at `path`, or nothing trusted: a file that cannot be used is said and moved aside by
+/// the one state-file reader — so nothing is trusted on doubt, and nothing is lost without a word.
+fn read(state: &StateFile) -> Persisted {
+    state.read_json(VERSION).value().unwrap_or_default()
 }
 
 fn key(dir: &Path) -> String {
@@ -67,7 +67,7 @@ pub fn untrust(dir: &Path) -> bool {
 }
 
 /// [`is_trusted`] against a chosen state file — what a test uses.
-pub fn is_trusted_in(state: &Path, dir: &Path, hash: &str) -> bool {
+pub fn is_trusted_in(state: &StateFile, dir: &Path, hash: &str) -> bool {
     read(state)
         .trusted
         .get(&key(dir))
@@ -75,30 +75,43 @@ pub fn is_trusted_in(state: &Path, dir: &Path, hash: &str) -> bool {
 }
 
 /// [`trust`] against a chosen state file.
-pub fn trust_in(state: &Path, dir: &Path, hash: &str) -> bool {
+pub fn trust_in(state: &StateFile, dir: &Path, hash: &str) -> bool {
     let mut file = read(state);
     file.version = VERSION;
     file.trusted.insert(key(dir), hash.to_string());
-    crate::state_file::write_json(state, &file).is_ok()
+    state.write_json(&file).is_ok()
 }
 
 /// [`untrust`] against a chosen state file.
-pub fn untrust_in(state: &Path, dir: &Path) -> bool {
+pub fn untrust_in(state: &StateFile, dir: &Path) -> bool {
     let mut file = read(state);
     file.version = VERSION;
     file.trusted.remove(&key(dir));
-    crate::state_file::write_json(state, &file).is_ok()
+    state.write_json(&file).is_ok()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
 
-    fn state(name: &str) -> PathBuf {
+    fn state(name: &str) -> StateFile {
         let dir = std::env::temp_dir().join(format!("heca-trust-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        dir.join(FILE)
+        StateFile::at(dir.join(FILE))
+    }
+
+    /// A file that cannot be used is moved aside by the one state-file reader, never overwritten.
+    #[test]
+    fn a_corrupt_file_is_moved_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("project-trust.json");
+        std::fs::write(&path, b"not json").unwrap();
+        assert!(
+            !is_trusted_in(&StateFile::at(&path), Path::new("/work"), "hash"),
+            "nothing trusted on doubt"
+        );
+        let aside = dir.path().join("project-trust.json.unreadable");
+        assert_eq!(std::fs::read(&aside).unwrap(), b"not json");
     }
 
     /// **Untrusted by default; trusted once the user says so; ignored again when the file changes.**
@@ -141,12 +154,13 @@ mod tests {
         let s = state("broken");
         let dir = Path::new("/work/project");
         assert!(!is_trusted_in(&s, dir, "x"), "missing");
-        std::fs::create_dir_all(s.parent().unwrap()).unwrap();
-        std::fs::write(&s, "{ not json").unwrap();
+        s.write_bytes(b"{ not json").unwrap();
         assert!(!is_trusted_in(&s, dir, "x"), "corrupt");
-        std::fs::write(&s, r#"{"version":99,"trusted":{"/work/project":"x"}}"#).unwrap();
+        s.write_bytes(br#"{"version":99,"trusted":{"/work/project":"x"}}"#)
+            .unwrap();
         assert!(!is_trusted_in(&s, dir, "x"), "unknown version");
-        std::fs::write(&s, r#"{"version":1,"trusted":{"/work/project":"x"}}"#).unwrap();
+        s.write_bytes(br#"{"version":1,"trusted":{"/work/project":"x"}}"#)
+            .unwrap();
         assert!(
             !is_trusted_in(&s, dir, "x"),
             "an old FNV-era entry is not trusted"

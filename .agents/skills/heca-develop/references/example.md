@@ -10,8 +10,8 @@
 
 ```rust
 pub struct PaneCard {
-    pub name: TextValue,      // a fixed value or a live one
-    pub active: BoolValue,
+    pub name: LiveValue<String>, // a fixed value or a live one
+    pub active: LiveValue<bool>,
     pub open: Intent,         // what pressing it does: an action, by name
 }
 
@@ -23,7 +23,7 @@ impl View for PaneCard {
             .child(
                 Grid::new()
                     .template_column("auto 1fr")             // parts → a grid with tracks
-                    .child([Icon::new(Glyph::Terminal), Label::new("").text(self.name.clone())]),
+                    .child([Icon::new(Glyph::Terminal), Label::new(self.name.clone())]),
             )
     }
 }
@@ -43,7 +43,7 @@ impl View for SessionList {
 impl View for FolderLine {
     fn render(&self) -> impl Component {
         let path = self.path;                                 // handed on, not read here
-        Label::new("").text(path).hidden(move || path.with(String::is_empty))
+        Label::new(path).hidden(move || path.with(String::is_empty))
     }
 }
 ```
@@ -122,7 +122,7 @@ let list = SessionList { sessions: signal(vec![Session::new("work"), Session::ne
 
 ```rust
 // ✗ a component reads state                       ✓ the controller passes a value
-Label::new(store.title())                           Label::new("").text(self.title.clone())
+Label::new(store.title())                           Label::new(self.title.clone())
 
 // ✗ a live value read while building               ✓ handed to a builder
 if self.open.get() { panel } else { … }             panel.hidden(move || !open.get())
@@ -140,5 +140,5 @@ row.state().set(true)                               Row::new().active(move || cu
 children[0]                                         Grid::new().template_area(["head", "body"])
 
 // ✗ checking a value every frame                   ✓ the value notifies its followers
-fn advance(..) { if label != seen { … } }           Label::new("").text(signal)
+fn advance(..) { if label != seen { … } }           Label::new(signal)
 ```

@@ -6,7 +6,10 @@ use heca_core::layout::{Pane as LayoutPane, PaneId, testing::Windowed, types::Si
 // Workspace collapse is owned by chrome_state; these helpers drive it the way the
 // app does — mutate chrome_state, then project onto the tree via apply_ws_collapsed.
 fn test_chrome() -> crate::chrome::SharedChromeState {
-    crate::chrome::SharedChromeState::new(200.0, 200.0)
+    crate::chrome::SharedChromeState::new(
+        heca_grid_ui::Length::Px(200.0),
+        heca_grid_ui::Length::Px(200.0),
+    )
 }
 fn toggle_ws(tree: &mut WorkspaceTree, chrome: &crate::chrome::SharedChromeState, ws_idx: usize) {
     // This tree is the test's own, not the store's, so it says which workspace by identity.
@@ -537,7 +540,7 @@ fn a_placements_key_drives_the_cursor_and_names_its_row() {
     let key = super::selection_key(target);
     chrome.set_container_cursor("workspaces", Some(key.clone()));
     let stored = {
-        use heca_grid_ui::reactive::SignalGet as _;
+        use heca_reactive::SignalGet as _;
         chrome.container_cursor("workspaces").get_untracked()
     };
     tree.point_at(stored.as_deref());

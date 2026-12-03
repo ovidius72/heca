@@ -1,12 +1,10 @@
 //! [`Row`] — a **focusable, clickable container** for arbitrary composed content.
 //!
-//! [`Item`](super::Item) is the fixed leading/label/trailing row; `Row` is its
-//! open cousin: it provides the same interactive chrome — hover tint, active
-//! (selected) state with an [`ActiveMarker`], press flash, focus ring, and
-//! `on_activate` (mouse + Enter/Space) — but holds **any** children (a
-//! [`Grid`](super::Grid) of [`Label`](super::Label)/[`Icon`](super::Icon)/
-//! [`Badge`](super::Badge), a multi-line card, …). Use it for rich Dock rows
-//! that need to be clicked and selected, where `Item`'s slots aren't enough.
+//! It provides the interactive chrome — hover tint, active (selected) state with an
+//! [`ActiveMarker`], press flash, focus ring, and `on_activate` (mouse + Enter/Space) — and holds
+//! **any** children (a [`Label`](super::Label) after an [`Icon`](super::Icon), a
+//! [`Badge`](super::Badge) at the end, a multi-line card, …). [`RowVariant::List`] is a list's
+//! row: the inset, the gap and the bold-while-current text a list asks for.
 //!
 //! An optional persistent background (via [`StyleExt`]) is painted *under* the
 //! interactive hover/active overlay — e.g. a state tint that stays while the
@@ -15,18 +13,24 @@
 use crate::builders::{LayoutExt, Parent, StyleExt};
 use crate::color::Color;
 use crate::component::{Base, Component, PaintCx};
-use crate::effects::{Attention, Flash};
+use crate::component::{Edge, Outline};
+use crate::effects::Attention;
 use crate::layout::metrics;
-use crate::reactive::{Signal, SignalGet, SignalUpdate, signal};
-use crate::scene::{Border, Glow};
+use crate::scene::Glow;
 use crate::style::SpaceExt as _;
-use crate::style::{Align, Direction, Spacing};
+use crate::style::{Align, Direction, Space, Spacing};
 use crate::widgets::ActiveMarker;
 use heca_core::layout::{Point, Rectangle, Size};
+use heca_reactive::{Signal, SignalGet, SignalUpdate, signal};
 
 /// Number of flashes a `needs attention` pulse plays.
 const ATTENTION_PULSES: u32 = 4;
 // Per-widget glow, intended: this widget's own measure, still scaled by `glow_size`.
+
+/// **Where a list row's content starts and ends**, from its own edges — a
+/// [`List`](RowVariant::List) row's room at the sides. A part laid beside list rows (a frame's
+/// header actions) ends here too, so it lines up with the rows under it.
+pub(crate) const LIST_INSET: Spacing = Spacing::S3;
 
 /// **A row's own background at rest** — a look taken from the theme, so a list of cards is written
 /// as `Row::new().variant(RowVariant::Tinted)` instead of a background, a radius and a padding at
@@ -51,13 +55,27 @@ pub enum RowVariant {
     /// card-sized neutral mark (`card_previous_background`, a lift towards the text colour) — an
     /// accent fill, an accent outline and a grey fill, never two of the same.
     Filled,
+    /// **A row of a list** — a dock's title row, a group's header, an entry: no background, room
+    /// at the sides where a list's content starts (`S3`) and a share of its own font above and
+    /// below (`widgets.item.padding_y`), its parts `S2` apart, and **its text bold while it is the
+    /// current row** — published, so every text inside that declares no weight of its own takes it
+    /// (CSS `font-weight` inheritance), measured bold so nothing is cut.
+    ///
+    /// ```ignore
+    /// Row::new().variant(RowVariant::List).current(here).on_click(open).child([
+    ///     Icon::new(Glyph::Folder),
+    ///     Label::new("src"),
+    ///     Badge::new("3"),
+    /// ])
+    /// ```
+    List,
 }
 
 impl RowVariant {
     /// The background this look paints, from the theme this frame.
     fn fill(self, theme: &crate::theme::Theme) -> Option<Color> {
         match self {
-            RowVariant::Plain => None,
+            RowVariant::Plain | RowVariant::List => None,
             RowVariant::Tinted => Some(
                 theme
                     .colors
@@ -72,7 +90,7 @@ impl RowVariant {
     fn previous_tint(self, theme: &crate::theme::Theme) -> Option<Color> {
         match self {
             RowVariant::Filled => Some(theme.colors.effective_card_previous_background()),
-            RowVariant::Plain | RowVariant::Tinted => None,
+            RowVariant::Plain | RowVariant::Tinted | RowVariant::List => None,
         }
     }
 
@@ -81,16 +99,20 @@ impl RowVariant {
     fn active_fill(self, theme: &crate::theme::Theme) -> Option<Color> {
         match self {
             RowVariant::Filled => Some(theme.colors.effective_selected_background()),
-            RowVariant::Plain | RowVariant::Tinted => None,
+            RowVariant::Plain | RowVariant::Tinted | RowVariant::List => None,
         }
     }
 
-    /// The air inside this look.
-    fn padding(self) -> Option<Spacing> {
+    /// The air inside this look: at the sides, and above and below.
+    fn padding(self) -> Option<(Space, Space)> {
         match self {
             RowVariant::Plain => None,
-            RowVariant::Tinted => Some(Spacing::S2),
-            RowVariant::Filled => Some(Spacing::S1),
+            RowVariant::Tinted => Some((Spacing::S1_5.into(), Spacing::S1_5.into())),
+            RowVariant::Filled => Some((Spacing::S1.into(), Spacing::S1.into())),
+            RowVariant::List => Some((
+                LIST_INSET.into(),
+                Space::Theme(crate::measure!(widgets.item.padding_y)),
+            )),
         }
     }
 }
@@ -132,7 +154,6 @@ pub struct Row {
     border_width: Option<crate::style::BorderToken>,
     /// How the cursor is marked — see [`cursor_look`](Row::cursor_look).
     cursor_look: CursorLook,
-    flash: Flash,
     /// Override for the hover/active highlight color. Otherwise selection follows the theme's
     /// selected background and accent border; hover follows the row's background.
     highlight: Option<Color>,
@@ -147,6 +168,36 @@ pub struct Row {
     variant: RowVariant,
 }
 
+/// **The width of the keyboard cursor's ring round a row** — a touch heavier than the selection
+/// edge, never thinner than the row's own floor at its font.
+fn ring_width(theme: &heca_theme::Theme, font: f32) -> f32 {
+    (crate::theme::selection_edge_width(theme) * metrics().row.selection_border_scale)
+        .max(metrics().row.selection_border_floor.resolve(font))
+}
+
+impl Row {
+    /// **What its cursor look declares on its base**, the one place it is said: what it draws round
+    /// its box — its selection edge (the chosen row, a row asking for attention) and the keyboard
+    /// cursor's mark: a menu pill's theme border, nothing for a fill, its own width when it names
+    /// one, else the theme's ring — and whether it dims while disabled, which a menu pill does not.
+    fn declare_cursor_look(mut self) -> Self {
+        let dims = self.cursor_look != CursorLook::Pill;
+        let cursor = match (self.cursor_look, self.border_width) {
+            (CursorLook::Pill, _) => Some(Edge::Theme),
+            (CursorLook::Fill, _) => None,
+            (CursorLook::Ring, Some(width)) => Some(Edge::Token(width)),
+            (CursorLook::Ring, None) => Some(Edge::Measured(ring_width)),
+        };
+        let selection = Outline::of(Edge::Selection);
+        let outline = match cursor {
+            Some(edge) => selection.or(edge),
+            None => selection,
+        };
+        self.base = self.base.outline(outline).dims_when_disabled(dims);
+        self
+    }
+}
+
 #[heca_grid_ui_macros::props]
 impl Row {
     /// A new (horizontal) row. Add content with `.child(...)`; make it
@@ -155,7 +206,7 @@ impl Row {
         let mut base = Base::new();
         base.style.layout.direction = Direction::Row;
         base.style.layout.align = Align::Center;
-        Self {
+        let row = Self {
             base,
             active: signal(false),
             nav: signal(false),
@@ -168,14 +219,14 @@ impl Row {
             marker: ActiveMarker::None,
             border_width: None,
             cursor_look: CursorLook::Ring,
-            flash: Flash::new(),
             highlight: None,
             previous_tint: None,
             attention: Attention::new(),
             attention_req: None,
             attention_color: None,
             variant: RowVariant::Plain,
-        }
+        };
+        row.declare_cursor_look()
     }
 
     /// **Its background at rest**, from the theme ([`RowVariant`]): `Tinted` for a card that lifts
@@ -188,9 +239,33 @@ impl Row {
     #[heca_grid_ui_macros::prop]
     pub fn variant(mut self, variant: RowVariant) -> Self {
         self.variant = variant;
-        match variant.padding() {
-            Some(air) => self.padding(air),
-            None => self,
+        // A card has a control's corner and a plain row none — the look's own, as its air is; a
+        // `.radius(..)` after it wins, as any later builder does.
+        let corner = match variant {
+            RowVariant::Plain => heca_theme::RadiusToken::default(),
+            _ => heca_theme::RadiusToken::CONTROL,
+        };
+        // syntax-ok: the variant's own theme radius, decided just above.
+        let row = self.radius(corner);
+        let row = match variant.padding() {
+            // syntax-ok: the variant's own theme steps, decided in `RowVariant::padding`.
+            Some((x, y)) => row.padding_x(x).padding_y(y),
+            None => row,
+        };
+        match variant {
+            RowVariant::List => {
+                let active = row.active;
+                let mut row = row.gap(Spacing::S2);
+                row.base
+                    .declare_font_weight(crate::builders::LiveValue::live(move || {
+                        match active.get() {
+                            true => crate::style::FontWeight::Bold,
+                            false => crate::style::FontWeight::Regular,
+                        }
+                    }));
+                row
+            }
+            _ => row,
         }
     }
 
@@ -263,19 +338,9 @@ impl Row {
     ///
     /// No DOM attribute; ARIA `aria-current`.
     #[heca_grid_ui_macros::prop]
-    pub fn current(mut self, active: impl crate::builders::IntoBoolValue) -> Self {
-        active
-            .into_bool_value()
-            .paint_in(self.active, &mut self.base);
+    pub fn current(mut self, active: impl crate::builders::IntoLive<bool>) -> Self {
+        active.into_live().paint_in(self.active, &mut self.base);
         self
-    }
-
-    /// The old name of [`current`](Self::current), kept so code and descriptions written against it
-    /// still work. `current` is the web name: ARIA `aria-current`.
-    #[deprecated(note = "renamed `current`")]
-    #[heca_grid_ui_macros::prop]
-    pub fn active(self, active: impl crate::builders::IntoBoolValue) -> Self {
-        self.current(active)
     }
 
     /// How the active state is indicated (default [`ActiveMarker::Bar`]).
@@ -297,7 +362,7 @@ impl Row {
     #[heca_grid_ui_macros::prop]
     pub fn border_width(mut self, width: impl Into<crate::style::BorderToken>) -> Self {
         self.border_width = Some(width.into());
-        self
+        self.declare_cursor_look()
     }
 
     /// The active-state signal — bind UI to it reactively.
@@ -314,7 +379,7 @@ impl Row {
     /// You should be able to find it when you look for it and never notice it when you are not.
     ///
     /// A `bool`, or a value that changes, followed in place — the same as
-    /// [`active`](Self::active):
+    /// [`current`](Self::current):
     ///
     /// ```ignore
     /// Row::new().previous(move || store.is_previous_pane(id))
@@ -324,8 +389,8 @@ impl Row {
     ///
     /// No DOM counterpart: ARIA has no "where you were"; the name says it.
     #[heca_grid_ui_macros::prop]
-    pub fn previous(mut self, on: impl crate::builders::IntoBoolValue) -> Self {
-        on.into_bool_value().paint_in(self.previous, &mut self.base);
+    pub fn previous(mut self, on: impl crate::builders::IntoLive<bool>) -> Self {
+        on.into_live().paint_in(self.previous, &mut self.base);
         self
     }
 
@@ -347,7 +412,7 @@ impl Row {
             true => CursorLook::Fill,
             false => CursorLook::Ring,
         };
-        self
+        self.declare_cursor_look()
     }
 
     /// **How the cursor is marked** — the theme's ring (default), a fill alone, or a menu entry's
@@ -359,7 +424,7 @@ impl Row {
     #[heca_grid_ui_macros::prop]
     pub fn cursor_look(mut self, look: CursorLook) -> Self {
         self.cursor_look = look;
-        self
+        self.declare_cursor_look()
     }
 
     /// Set the sidebar-nav **cursor** state — a hollow outline shown distinctly
@@ -372,8 +437,8 @@ impl Row {
     ///
     /// No DOM attribute; ARIA `aria-selected`.
     #[heca_grid_ui_macros::prop]
-    pub fn nav_selected(mut self, on: impl crate::builders::IntoBoolValue) -> Self {
-        on.into_bool_value().paint_in(self.nav, &mut self.base);
+    pub fn nav_selected(mut self, on: impl crate::builders::IntoLive<bool>) -> Self {
+        on.into_live().paint_in(self.nav, &mut self.base);
         self
     }
 
@@ -390,9 +455,40 @@ impl Row {
     pub fn nav_state(&self) -> Signal<bool> {
         self.nav
     }
+}
 
-    fn interactive(&self) -> bool {
-        self.base.activatable
+/// **What the row reads to draw itself**, read once per hook from its state and the theme, so the
+/// frame, the colour around its content and what it draws over them agree on one reading.
+struct RowLook {
+    disabled: bool,
+    active: bool,
+    accent: Color,
+    glow: Color,
+    foreground: Color,
+    muted: Color,
+    ctrl_radius: f32,
+    ia: heca_theme::theme::InteractionAlphas,
+    selected_bg: Color,
+    previous_bg: Color,
+    b: Rectangle,
+}
+
+impl Row {
+    fn look(&self, cx: &PaintCx) -> RowLook {
+        let t = cx.theme();
+        RowLook {
+            disabled: self.base.disabled.get_untracked(),
+            active: self.active.get_untracked(),
+            accent: cx.accent(),
+            glow: t.colors.glow,
+            foreground: t.colors.foreground,
+            muted: t.colors.muted,
+            ctrl_radius: t.control_radius(),
+            ia: t.colors.interaction,
+            selected_bg: t.colors.effective_selected_background(),
+            previous_bg: t.colors.effective_previous_background(),
+            b: self.base.bounds,
+        }
     }
 }
 
@@ -401,7 +497,7 @@ impl Component for Row {
     /// holds is what its look is bound to. A grid moving a cursor over rows lights the one it is on
     /// through this, and the caller connects nothing.
     fn set_selected(&self, on: bool) -> bool {
-        use crate::reactive::{SignalGet as _, SignalUpdate as _};
+        use heca_reactive::{SignalGet as _, SignalUpdate as _};
         if self.nav.get_untracked() != on {
             self.nav.set(on);
         }
@@ -425,25 +521,19 @@ impl Component for Row {
     }
 
     fn paint(&self, cx: &mut PaintCx) {
-        if !self.base.visible.get_untracked() {
-            return;
-        }
-        let disabled = self.base.disabled.get_untracked();
-        let active = self.active.get_untracked();
-        let (accent, glow_c, foreground, ctrl_radius, sel_border_w, ia, selected_bg, previous_bg) = {
-            let t = cx.theme();
-            (
-                cx.accent(),
-                t.colors.glow,
-                t.colors.foreground,
-                t.control_radius(),
-                t.focus_border_width(),
-                t.colors.interaction,
-                t.colors.effective_selected_background(),
-                t.colors.effective_previous_background(),
-            )
-        };
-        let b = self.base.bounds;
+        let RowLook {
+            disabled,
+            active,
+            accent,
+            glow: glow_c,
+            foreground,
+            ctrl_radius,
+            ia,
+            selected_bg,
+            previous_bg,
+            b,
+            ..
+        } = self.look(cx);
 
         // Persistent background (e.g. a state tint) under the interactive overlay.
         // A FILLED row (a list/pane card) without an explicit `.glow(..)` falls
@@ -455,11 +545,7 @@ impl Component for Row {
             .visual
             .fill_in(cx.theme())
             .or_else(|| self.variant.fill(cx.theme()));
-        let radius = if s.visual.radius > 0.0 || self.variant == RowVariant::Plain {
-            s.visual.radius
-        } else {
-            ctrl_radius
-        };
+        let radius = self.base.corner(cx.theme());
         let active_fill = active
             .then(|| self.variant.active_fill(cx.theme()))
             .flatten();
@@ -469,7 +555,7 @@ impl Component for Row {
             cx.rect(
                 b,
                 fill,
-                s.visual.border,
+                cx.style_border(&self.base),
                 radius,
                 cx.rest_glow(cx.theme().colors.active_glow_radius * metrics().row.glow),
             );
@@ -509,13 +595,13 @@ impl Component for Row {
             cx.rect(
                 sel,
                 hue.with_alpha(ia.row_active_fill),
-                Some(Border {
-                    color: self
-                        .highlight
+                cx.mark(
+                    &self.base,
+                    Edge::Selection,
+                    self.highlight
                         .unwrap_or(accent)
                         .with_alpha(ia.row_active_border),
-                    width: sel_border_w,
-                }),
+                ),
                 sel_radius,
                 None,
             );
@@ -542,12 +628,16 @@ impl Component for Row {
         // inside it drew a second, blue outline under the warning one. It comes back as soon as the
         // flash stops asking.
         if self.nav.get_untracked() && crate::flash::attention(&self.base).is_none() {
-            match self.border_width.map(|width| width.resolve(self.base.font)) {
+            match self.border_width {
                 // A menu's chosen entry: the whole row, its edge, and a short bar at the leading edge.
                 // A disabled entry cannot be chosen, so it never wears it.
                 _ if self.cursor_look == CursorLook::Pill && disabled => {}
                 _ if self.cursor_look == CursorLook::Pill => {
-                    let edge = cx.border(accent.with_alpha(ia.panel_row_border));
+                    let edge = cx.edge(
+                        &self.base,
+                        Edge::Theme,
+                        accent.with_alpha(ia.panel_row_border),
+                    );
                     cx.rect(
                         b,
                         accent.with_alpha(ia.panel_row_fill),
@@ -583,12 +673,11 @@ impl Component for Row {
                 None => cx.rect(
                     sel,
                     accent.with_alpha(0),
-                    Some(Border {
-                        color: accent.with_alpha(ia.nav_outline),
-                        // Per-widget border width, intended: this mark's own weight.
-                        width: (sel_border_w * metrics().row.selection_border_scale)
-                            .max(metrics().row.selection_border_floor.resolve(self.base.font)),
-                    }),
+                    cx.mark(
+                        &self.base,
+                        Edge::Measured(ring_width),
+                        accent.with_alpha(ia.nav_outline),
+                    ),
                     sel_radius,
                     Some(Glow {
                         color: glow_c,
@@ -603,10 +692,11 @@ impl Component for Row {
                 Some(width) => cx.rect(
                     sel,
                     selected_bg.with_alpha(ia.row_active_fill),
-                    Some(Border {
-                        color: accent.with_alpha(ia.nav_outline / 2),
-                        width,
-                    }),
+                    cx.mark(
+                        &self.base,
+                        Edge::Token(width),
+                        accent.with_alpha(ia.nav_outline / 2),
+                    ),
                     sel_radius,
                     None,
                 ),
@@ -666,16 +756,24 @@ impl Component for Row {
                 ActiveMarker::None => {}
             }
         }
+    }
 
-        // Selection is carried by the frame; content keeps the readable theme foreground.
-        // Explicit child colours and the fills inside brand artwork remain their own.
-        //
-        // A menu's entries read quiet until chosen: the row's own colour (its tone, or the theme's
-        // text) muted towards the theme's, full on the chosen one, dimmest when disabled.
+    /// Selection is carried by the frame; content keeps the readable theme foreground. Explicit
+    /// child colours and the fills inside brand artwork remain their own.
+    ///
+    /// A menu's entries read quiet until chosen: the row's own colour (its tone, or the theme's
+    /// text) muted towards the theme's, full on the chosen one, dimmest when disabled.
+    fn around_children(&self, cx: &mut PaintCx, children: &mut dyn FnMut(&mut PaintCx)) {
+        let RowLook {
+            disabled,
+            foreground,
+            muted,
+            ia,
+            ..
+        } = self.look(cx);
         let content = match self.cursor_look {
             CursorLook::Pill => {
                 let own = cx.content_color().unwrap_or(foreground);
-                let muted = cx.theme().colors.muted;
                 if disabled {
                     muted.with_alpha(ia.menu_shortcut_dim)
                 } else if self.nav.get_untracked() {
@@ -686,27 +784,11 @@ impl Component for Row {
             }
             _ => foreground,
         };
-        cx.with_content_color(content, |cx| {
-            for child in &self.base.children {
-                crate::component::paint_child(child.as_ref(), cx);
-            }
-        });
+        cx.with_content_color(content, children);
+    }
 
-        if self.interactive() && !disabled {
-            cx.flash(b, self.flash.amount() * 0.5, 0.0);
-        }
-        if disabled && self.cursor_look != CursorLook::Pill {
-            cx.dim(b, self.base.style.visual.radius);
-        }
-        if self.interactive()
-            && !disabled
-            && self.base.shows_focus_ring()
-            && cx.theme().colors.show_focus_border
-        {
-            let ring = cx.theme().colors.effective_focus_ring();
-            cx.focus_ring(b, ring, ctrl_radius);
-        }
-
+    fn paint_over(&self, cx: &mut PaintCx) {
+        let RowLook { ctrl_radius, b, .. } = self.look(cx);
         // "Needs attention" pulse — a glowing colored border over the row,
         // intensity following the current pulse. Painted last so it reads over
         // the content/selection.
@@ -719,10 +801,11 @@ impl Component for Row {
             cx.rect(
                 b,
                 c.with_alpha((metrics().row.attention_fill_alpha * attn) as u8),
-                Some(Border {
-                    color: c.with_alpha((metrics().row.attention_border_alpha * attn) as u8),
-                    width: sel_border_w,
-                }),
+                cx.edge(
+                    &self.base,
+                    Edge::Selection,
+                    c.with_alpha((metrics().row.attention_border_alpha * attn) as u8),
+                ),
                 radius,
                 Some(Glow {
                     color: c,
@@ -731,11 +814,6 @@ impl Component for Row {
                 }),
             );
         }
-    }
-
-    /// Used: the press flash, shown only when this control is the one that used the event.
-    fn show_press(&mut self) {
-        self.flash.trigger();
     }
 
     fn is_control(&self) -> bool {
@@ -752,10 +830,9 @@ impl Component for Row {
             self.attention.trigger(ATTENTION_PULSES);
             req.set(false);
         }
-        let mut animating = self.flash.tick(dt);
-        animating |= self.attention.tick(dt);
-        // Damage our own rect (which contains our content) so a press flash, the
-        // attention pulse, or an animating child doesn't force a full redraw.
+        let animating = self.attention.tick(dt);
+        // Damage our own rect (which contains our content) so the attention pulse doesn't force a
+        // full redraw.
         if animating {
             self.base.mark_needs_paint();
         }

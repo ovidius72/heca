@@ -5,8 +5,8 @@
 use crate::builders::{HintExt, IdentityExt, Parent};
 use crate::component::Component;
 use crate::hint::*;
-use crate::reactive::{SignalGet, SignalUpdate};
 use crate::widgets::{Flex, KeyHint, Label, Row, Surface};
+use heca_reactive::{SignalGet, SignalUpdate};
 
 #[test]
 fn a_hidden_subtree_is_left_alone_by_every_write_addressed_by_key() {

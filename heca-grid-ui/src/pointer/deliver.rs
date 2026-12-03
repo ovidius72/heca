@@ -4,7 +4,6 @@
 
 use crate::component::{Base, Component};
 use crate::event::{Event, Handled, PointerButton};
-use crate::reactive::SignalGet;
 use heca_core::layout::Rectangle;
 
 /// Deliver `ev` to exactly one widget — capture, handlers, then the widget — for the events that
@@ -49,15 +48,14 @@ pub fn deliver_path(node: &mut dyn Component, path: &[usize], ev: &Event) -> Han
 }
 
 /// Whether this widget takes the press because it is
-/// [one click target](crate::component::Base::one_click_target).
+/// [one click target](crate::component::is_one_click_target).
 ///
 /// **The primary button only.** A control claims the press that leads to its own activation;
 /// every other button carries on past it, which is what lets a right-click reach whatever answers
 /// one. Nine widgets used to write this claim by hand and all nine claimed every button.
 fn claims_primary_press(node: &dyn Component, ev: &Event) -> bool {
-    let base = node.base();
-    base.one_click_target
-        && !base.disabled.get_untracked()
+    crate::component::is_one_click_target(node)
+        && node.base().usable()
         && matches!(ev, Event::PointerDown(p) if p.button == PointerButton::Left)
 }
 
@@ -120,12 +118,8 @@ impl Base {
     pub(crate) fn run_handlers(&mut self, ev: &Event) -> crate::event::HandlerOutcome {
         // **A disabled widget is not used**, whoever registered for it — no click of any button,
         // no run of them. The rule is here once, not in each control's own event code.
-        if ev.kind().uses_widget() && self.disabled.get_untracked() {
-            return crate::event::HandlerOutcome {
-                handled: Handled::No,
-                default_prevented: false,
-                captures_pointer: false,
-            };
+        if ev.kind().uses_widget() && !self.usable() {
+            return crate::event::HandlerOutcome::NOTHING;
         }
         let route = self.dispatch_to.clone();
         match self.handlers.as_mut() {
@@ -139,11 +133,7 @@ impl Base {
                 }
                 out
             }
-            None => crate::event::HandlerOutcome {
-                handled: Handled::No,
-                default_prevented: false,
-                captures_pointer: false,
-            },
+            None => crate::event::HandlerOutcome::NOTHING,
         }
     }
 }

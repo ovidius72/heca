@@ -24,7 +24,7 @@ fn clicking_a_visible_control_does_not_move_the_page() {
         glow: signal(theme.colors.glow_size),
         radius: signal(theme.border_radius()),
         border: signal(theme.border_width()),
-        font: signal(theme.font_size),
+        font: signal(theme.font_size()),
         intensity: signal(theme.colors.intensity),
         overlay_frame: signal(theme.colors.overlay_frame),
         size: signal(WidgetSize::Normal),
@@ -80,7 +80,7 @@ fn the_message_demo_wraps_to_the_window_despite_wide_catalog_recipes() {
             glow: signal(theme.colors.glow_size),
             radius: signal(theme.border_radius()),
             border: signal(theme.border_width()),
-            font: signal(theme.font_size),
+            font: signal(theme.font_size()),
             intensity: signal(theme.colors.intensity),
             overlay_frame: signal(theme.colors.overlay_frame),
             size: signal(WidgetSize::Normal),
@@ -132,7 +132,7 @@ fn the_catalog_paints_nothing_outside_the_window_it_is_given() {
             glow: signal(GlowLevel::default()),
             radius: signal(6.0),
             border: signal(1.0),
-            font: signal(theme.font_size),
+            font: signal(theme.font_size()),
             intensity: signal(Intensity::default()),
             overlay_frame: signal(FrameStyle::default()),
             size: signal(WidgetSize::Normal),
@@ -176,7 +176,7 @@ fn resizing_the_catalog_preserves_the_readers_scroll_position() {
         glow: signal(theme.colors.glow_size),
         radius: signal(theme.border_radius()),
         border: signal(theme.border_width()),
-        font: signal(theme.font_size),
+        font: signal(theme.font_size()),
         intensity: signal(theme.colors.intensity),
         overlay_frame: signal(theme.colors.overlay_frame),
         size: signal(WidgetSize::Normal),
@@ -219,7 +219,7 @@ fn the_dialog_body_remains_visible_and_scrollable_in_a_short_window() {
         glow: signal(theme.colors.glow_size),
         radius: signal(theme.border_radius()),
         border: signal(theme.border_width()),
-        font: signal(theme.font_size),
+        font: signal(theme.font_size()),
         intensity: signal(theme.colors.intensity),
         overlay_frame: signal(theme.colors.overlay_frame),
         size: signal(WidgetSize::Normal),
@@ -245,7 +245,7 @@ fn the_dialog_body_remains_visible_and_scrollable_in_a_short_window() {
         let region = heca_grid_ui::area(body, "dialog-scroll").expect("the body's scrolling part");
         let rect = region.base().bounds;
         assert!(
-            rect.size.h >= theme.font_size as f64,
+            rect.size.h >= f64::from(theme.font_size()),
             "the body must retain a readable scroll viewport at height {height}: {rect:?}"
         );
         assert!(rect.loc.y >= title.base().bounds.loc.y + title.base().bounds.size.h);

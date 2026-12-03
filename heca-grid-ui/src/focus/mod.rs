@@ -72,7 +72,7 @@ pub fn keyboard_owner(root: &dyn Component) -> Option<KeyboardOwner> {
 }
 
 use crate::component::{Component, Event, GridKey, Handled};
-use crate::reactive::SignalGet;
+use heca_reactive::SignalGet;
 
 /// The node `path` leads to — a path the focus walk took from this same tree, so it is there.
 fn at<'a>(root: &'a dyn Component, path: &[usize]) -> &'a dyn Component {

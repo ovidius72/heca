@@ -39,13 +39,11 @@ pub(super) fn build_scene(
             Size::new(pw, ph),
         );
         cx.with_overlay(|cx| {
-            cx.rect(
+            cx.outlined(
                 panel,
                 theme.colors.surface,
-                Some(heca_grid_ui::scene::Border {
-                    color: theme.colors.accent,
-                    width: theme.border_width(),
-                }),
+                theme.colors.accent,
+                theme.border_width(),
                 theme.border_radius(),
                 None,
             );

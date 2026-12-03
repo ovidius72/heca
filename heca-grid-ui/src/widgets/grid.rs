@@ -19,8 +19,7 @@
 //! ```
 
 use crate::builders::{LayoutExt, Parent};
-use crate::component::{Base, Component, PaintCx};
-use crate::reactive::SignalGet;
+use crate::component::{Base, Component};
 use crate::style::Track;
 use crate::style::{IntoRows, IntoTracks};
 
@@ -117,15 +116,6 @@ impl Component for Grid {
     fn grid_template(&self) -> Option<crate::style::GridTemplate<'_>> {
         Some(self.template())
     }
-
-    fn paint(&self, cx: &mut PaintCx) {
-        if !self.base.visible.get_untracked() {
-            return;
-        }
-        for child in &self.base.children {
-            crate::component::paint_child(child.as_ref(), cx);
-        }
-    }
 }
 
 impl LayoutExt for Grid {}
@@ -209,7 +199,7 @@ mod tests {
     #[test]
     fn a_child_names_its_own_area_and_is_placed_at_layout() {
         use crate::LayoutEngine;
-        use crate::widgets::Label;
+        use crate::widgets::{Flex, Label};
         use heca_core::layout::Size;
 
         let mut grid: crate::WidgetModel = crate::WidgetModel::new(
@@ -218,28 +208,27 @@ mod tests {
                 .template_row("20px 20px")
                 .template_area(["icon title", "icon sub"])
                 .child([
-                    Label::new("i").area("icon"),
-                    Label::new("t").area("title"),
-                    Label::new("s").area("sub"),
+                    // Stretched into its area, so its box shows the area it took.
+                    crate::WidgetModel::new(Flex::column().area("icon")),
+                    crate::WidgetModel::new(Label::new("t").area("title")),
+                    crate::WidgetModel::new(Label::new("s").area("sub")),
                 ]),
         );
         LayoutEngine::new().compute(grid.as_mut(), Size::new(140.0, 40.0));
 
-        let cell = |i: usize| {
-            let c = grid.base().children[i]
+        let at = |name: &str| {
+            let b = crate::area(grid.as_ref(), name)
+                .expect("placed")
                 .base()
-                .style
-                .layout
-                .grid_cell
-                .expect("placed by name");
-            (c.col, c.row, c.col_span, c.row_span)
+                .bounds;
+            (b.loc.x, b.loc.y, b.size.h)
         };
         assert_eq!(
-            cell(0),
-            (1, 1, 1, 2),
+            at("icon"),
+            (0.0, 0.0, 40.0),
             "the icon spans both rows of its column"
         );
-        assert_eq!(cell(1), (2, 1, 1, 1));
-        assert_eq!(cell(2), (2, 2, 1, 1));
+        assert_eq!(at("title"), (40.0, 0.0, 20.0));
+        assert_eq!(at("sub"), (40.0, 20.0, 20.0));
     }
 }

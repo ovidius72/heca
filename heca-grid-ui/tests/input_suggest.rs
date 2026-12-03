@@ -1,6 +1,7 @@
 //! `Input::suggest`: a word starting with the trigger opens the matching items under the caret;
 //! the arrows choose, Enter / Tab / a click put the choice in place of the word, Escape closes.
 
+use heca_reactive::{Signal, SignalGet, SignalUpdate, signal};
 mod common;
 
 use heca_grid_ui::component::{Component, PaintCx, paint_child};
@@ -14,7 +15,7 @@ fn field() -> Input {
     let mut input = Input::new().multiline(true).suggest(
         '@',
         NAMES.iter().map(|n| n.to_string()).collect::<Vec<_>>(),
-        |name: &String| Label::new(name.clone()),
+        |name: Signal<String>| Label::new(move || name.get()),
         |name: &String| format!("@{name} "),
     );
     common::give_keyboard(&mut input);
@@ -89,6 +90,73 @@ fn the_trigger_opens_the_matching_items_and_typing_narrows_them() {
     assert!(shown(&input).is_empty(), "a space ends the word");
 }
 
+/// A member as a list of suggestions holds them: the handle it inserts and the name it shows.
+#[derive(Clone, PartialEq)]
+struct Member {
+    handle: &'static str,
+    shown: &'static str,
+}
+
+/// **A kept row shows its item's new data** — the row stays (it is kept by the text it inserts)
+/// and follows what its item now says, never what it said when the row was made.
+#[test]
+fn a_kept_row_shows_the_new_data_of_its_item() {
+    let members = signal(vec![Member {
+        handle: "bob",
+        shown: "bob",
+    }]);
+    let mut input = Input::new().multiline(true).suggest(
+        '@',
+        members,
+        |member: Signal<Member>| Label::new(move || member.get().shown.to_string()),
+        |member: &Member| format!("@{} ", member.handle),
+    );
+    common::give_keyboard(&mut input);
+    lay(&mut input);
+    type_in(&mut input, "@");
+    members.set(vec![Member {
+        handle: "bob",
+        shown: "bobby",
+    }]);
+    lay(&mut input);
+    let theme = Theme::default();
+    let mut scene = Scene::new();
+    paint_child(&input, &mut PaintCx::new(&mut scene, &theme));
+    let texts: Vec<String> = scene
+        .overlay_layer()
+        .iter()
+        .filter_map(|command| match command {
+            DrawCommand::Text(text) => Some(text.text.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(texts, ["bobby"]);
+}
+
+/// **The rows and the keys read one answer** — after the items change while the list is open,
+/// Enter takes the item the first row shows, not one the keys worked out separately.
+#[test]
+fn after_the_items_change_enter_takes_the_row_that_is_shown_first() {
+    let names = signal(vec!["bob".to_string(), "bobby".to_string()]);
+    let mut input = Input::new().multiline(true).suggest(
+        '@',
+        names,
+        |name: Signal<String>| Label::new(move || name.get()),
+        |name: &String| format!("@{name} "),
+    );
+    common::give_keyboard(&mut input);
+    lay(&mut input);
+    type_in(&mut input, "@");
+    names.set(vec!["carol".to_string(), "bob".to_string()]);
+    lay(&mut input);
+    let first_row = shown(&input).first().cloned();
+    press(&mut input, GridKey::Enter);
+    assert_eq!(
+        (first_row.as_deref(), input.value_str()),
+        (Some("carol"), "@carol ".to_string())
+    );
+}
+
 #[test]
 fn enter_puts_the_chosen_item_in_place_of_the_word() {
     let mut input = field();
@@ -160,7 +228,7 @@ fn the_list_hangs_under_the_caret() {
             _ => None,
         })
         .expect("the list is drawn");
-    let line = theme.font_size as f64 * heca_grid_ui::font::MONO_LINE_RATIO as f64;
+    let line = theme.font_size() as f64 * heca_grid_ui::font::MONO_LINE_RATIO as f64;
     assert!(
         first.loc.y > field_box.loc.y + line,
         "below the second line, under the caret: {first:?} in {field_box:?}"

@@ -204,19 +204,20 @@ show_scrollbar = "when_needed"
 # Scrolled-up indicator badge ("N lines above", click snaps to bottom).
 # true | false (default true)
 show_scrolled_up_badge = true
-# Space between the pane edge and the terminal grid (logical px):
-#   padding                  — all four sides
+# The terminal's padding: the space between the pane frame and the text (logical px).
+# The terminal's own — a pane is only its frame:
+#   padding                  — all four sides (default: the theme's widgets.terminal.padding, 4)
 #   padding_top/bottom/left/right — override one side
-# The grid reflows into the smaller box (the program is told fewer cells), it is
-# never cropped. Default 0 (unchanged rendering).
-padding = 0
+# The text reflows into the smaller box (the program is told fewer cells), it is
+# never cropped.
+padding = 4
 ```
 
-Give a startup screen breathing room, the way most terminals do:
+Give the text more breathing room, or none at all:
 
 ```toml
 [appearance.terminal]
-padding = 6            # or per side: padding_top = 6, padding_left = 6, …
+padding = 8            # or per side: padding_top = 8, padding_left = 8, … ; 0 for none
 ```
 
 **How frost is produced:**
@@ -233,6 +234,46 @@ padding = 6            # or per side: padding_top = 6, padding_left = 6, …
 > **removed**. Use `background_blur` for tiled frost strength. (`terminal_blur`
 > only ever tinted behind panes and could not blur the desktop; the z=0 layer is
 > the real cross-platform fix.)
+
+### Space between and around the columns (`[appearance.workspace]`)
+
+The workspace is the scrolling area that holds the columns, between the bars and the sidebars.
+Its spacing follows CSS:
+
+- **`gap`** (px, default 8) — the space between two columns and between two panes stacked in a
+  column (CSS `gap`). Never at an edge, so changing it never moves the edges. Measured between the
+  outer edges of the two panes' borders (a border is drawn just outside its pane): at 0 two
+  borders touch and never overlap.
+- **`padding`** (px, default 0) — the space between the area's edge and the columns, every side
+  (CSS `padding`), measured from the outer edge of a pane's border — the border is drawn just
+  outside the pane, like a CSS `outline`. At 0 the borders touch the edges and are never cut.
+- **`padding_left`**, **`padding_right`**, **`padding_top`**, **`padding_bottom`** — one edge
+  alone (CSS `padding-left` …); a longhand wins over `padding` for its side. Unset, each takes
+  `padding`.
+- **`[appearance.sidebar] gap`** (px, default 12) — the space between a sidebar and the panes,
+  and the air around the sidebar's panel on its other sides, measured between the borders: at 0
+  the sidebar's border and the panes' borders sit side by side, both whole.
+
+```toml
+[appearance.workspace]
+gap = 8                  # between the columns and between stacked panes
+padding_left = 16        # 16 px at the left and right edges …
+padding_right = 16       # … nothing above or below
+```
+
+In niri's words: `gap` is niri's `gaps`, and `padding` is niri's `struts` plus the gaps (niri
+puts the gaps at the edges too, and struts of `-gaps` take them away).
+
+The old `[appearance.pane] gap`, `[appearance.pane] padding`, `struts` and a
+`[appearance.pane.padding]` table are no longer read; loading a config that still has them says
+which key to write instead.
+
+### The space inside a pane
+
+A pane is only its frame and border. Whatever it shows keeps its own distance from the frame: the
+terminal its **`[appearance.terminal] padding`** (the space between the frame and the text;
+default the theme's `widgets.terminal.padding`, 4 px), the header above it the theme's
+`widgets.pane_header.inset`. Content that declares no padding sits right against the frame.
 
 Reload any of these at runtime with `prefix+Shift+r`.
 
@@ -256,8 +297,13 @@ drove "glow + scanlines" were wrong). Reload at runtime with `prefix+Shift+r`.
 
 ```toml
 [appearance]
-tooltip_delay_ms = 500   # how long the pointer rests before a tooltip appears
+tooltip_delay = "500ms"   # how long the pointer rests before a tooltip appears
 ```
+
+A motion step (`"fast"`, `"normal"`, `"slow"`) or a time with its unit (`"500ms"`, `"0.5s"`); a bare
+number is refused, with the spelling to use. A quick tooltip — a label showing the whole of its cut
+text — waits half of it. `tooltip_delay_ms` is no longer read: a config that still sets it is told to
+write `tooltip_delay` instead.
 
 One value for every tooltip. A label whose text is cut shows the whole text on hover after half of
 it; a tooltip that sets its own delay in code keeps it. A reload (`prefix+Shift+r`) applies a change.
@@ -268,7 +314,7 @@ it; a tooltip that sets its own delay in code keeps it. A reload (`prefix+Shift+
 [settings]
 window_width = 1280           # Initial window width
 window_height = 800           # Initial window height
-window_min_width = 640        # The window cannot be made narrower than this (0 = no limit)
+window_min_width = 640        # The window cannot be made narrower than this (0 = only what the panes need)
 window_min_height = 400       # ... nor shorter than this (0 = no limit); it also never opens smaller
 mouse = true                  # Enable mouse interactions
 focus_follows_mouse = true    # Focus pane on hover
@@ -440,7 +486,7 @@ location = "none"            # hidden
 | `location` | `"bar.top"`, `"bar.bottom"`, or `"none"` (hidden, not taken out: a reload can bring it back) |
 | `side` | the part of the bar: `"start"` (left), `"center"` (the middle, centred in the whole bar) or `"end"` (right) |
 | `order` | where it sits among its part's items: lower first, ties as added (CSS `order`) |
-| `flex` | how much of the part's remaining width it takes (CSS `flex`); unset, as wide as its content |
+| `flex` | how much of the part's remaining width it takes (CSS `flex`): `2` is twice an item at `1`; unset or `0`, as wide as its content. An item is always at least as wide as its content: `flex` only shares out what is left |
 
 Every key is optional: what an entry does not say is what the code that added the item says. An `id`
 no item has is reported once and does nothing. A reload (`prefix+Shift+r`) applies the entries that
@@ -689,10 +735,10 @@ title_segments = ["location", "app_name", "git_branch", "git_status"]
 # configured keybinding.
 title_actions = ["split", "close"]
 
-# The frame: its width, and the width of the pane with the keyboard (unset: border_width).
-# Its colours are the theme's: `pane_border`, `pane_active_border`, `float_pane_border`.
+# The frame: one width for every pane. The pane with the keyboard is told apart by colour and
+# glow, never by width. Its colours are the theme's: `pane_border`, `pane_active_border`,
+# `float_pane_border`.
 # border_width        = 1.0
-# active_border_width = 2.0
 
 # The name drawn over a pane while it is dragged: a share of the pane's shorter side, kept
 # between two sizes (px). And how wide the "new column" opening beside a column is (a share).
@@ -953,7 +999,8 @@ inactive window, or behind a palette/dialog/focused dock, is not input-focused. 
 only stops the flash: it does not acknowledge the event or change the program's status. A newly
 attached window can still show pending feedback.
 
-The theme's `[flash] duration_s` and `pause_s` control each pulse's cadence, in **seconds**;
+The theme's `[flash] duration` and `pause` control each pulse's cadence, as times with their unit
+(`"2s"`, `"1s"`);
 `notification_flash` controls the total time, in **milliseconds**. It does not change colours,
 rounding, toast dismissal (`notification_system.auto_dismiss_ms`) or terminal-bell settings.
 

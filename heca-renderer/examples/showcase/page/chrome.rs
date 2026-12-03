@@ -9,34 +9,26 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
 
     // Single-select highlight shared across the explorer's file rows: the
     // clicked row goes active (accent bar), the rest clear. Immediate-mode.
-    let selected = signal(0usize);
-    let states: Rc<RefCell<Vec<Signal<bool>>>> = Rc::new(RefCell::new(Vec::new()));
-    let file = move |name: &str, icon: Icon| -> Item {
-        let item = Item::new(name).leading(icon).marker(ActiveMarker::Bar);
-        let i = states.borrow().len();
-        states.borrow_mut().push(item.state());
-        let states = states.clone();
-        item.on_click(move |_| {
-            selected.set(i);
-            for (j, s) in states.borrow().iter().enumerate() {
-                s.set(j == i);
-            }
-        })
+    let selected = signal(String::from("main.rs"));
+    let file = move |name: &'static str, icon: Icon| {
+        Row::new()
+            .variant(RowVariant::List)
+            .marker(ActiveMarker::Bar)
+            .current(move || selected.get() == name)
+            .on_click(move |_| selected.set(name.to_owned()))
+            .child(icon)
+            .child(Label::new(name).grow(1.0))
     };
 
-    // A pane "card": a `Tile` — status pip, icon, title, then a git line under it — inside
-    // a `Row` that owns the selection, the click and the drag. **The same `Tile` the app's
-    // sidebar mounts**, so this demo cannot drift from the real row. It
-    // used to be a ninety-line hand-built copy that kept two defects the app had fixed:
-    // two stacked title labels toggled by visibility, and the pip pinned in a 12px slot.
+    // A pane "card": status pip, icon, title, then a git line under it — inside a `Row` that
+    // owns the selection, the click and the drag.
     //
     // Nothing here names a pixel or a colour for the text: the title takes the row's
     // selected colour through the content colour `Row` publishes, and the git line is the
     // `Small` size variant, which scales its font and icons together.
-    let pane_sel = signal(0usize);
-    let pane_states: Rc<RefCell<Vec<Signal<bool>>>> = Rc::new(RefCell::new(Vec::new()));
+    let pane_sel = signal(String::new());
     let pane = move |icon: Glyph,
-                     title: &str,
+                     title: &'static str,
                      git_branch: Option<&str>,
                      git_added: Option<&str>,
                      git_modified: Option<&str>,
@@ -68,26 +60,28 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
                 .child(count(Glyph::Minus, theme.colors.danger, git_deleted)),
         );
         // The sidebar's pane-card look, by name — a veil from the theme, not a hand-set background.
-        let row = Row::new().variant(RowVariant::Tinted).child(
-            Tile::new()
-                .status(StatusDot::new(status))
-                .icon(Icon::new(icon))
-                .title(Label::new(title).font_weight(FontWeight::Bold))
-                .line(git_line)
-                .grow(1.0),
-        );
-        let i = pane_states.borrow().len();
-        pane_states.borrow_mut().push(row.state());
-        let pane_states = pane_states.clone();
-        // DnD framework (universal `DragExt`): each card is a drag source, and what
-        // it drags is the name it declares about itself. The framework runs the gesture and
-        // draws what follows the pointer.
-        row.key(format!("pane:{i}")).draggable().on_click(move |_| {
-            pane_sel.set(i);
-            for (j, s) in pane_states.borrow().iter().enumerate() {
-                s.set(j == i);
-            }
-        })
+        // DnD framework (universal `DragExt`): each card is a drag source, and what it drags is
+        // the name it declares about itself.
+        Row::new()
+            .variant(RowVariant::Tinted)
+            .current(move || pane_sel.get() == title)
+            .on_click(move |_| pane_sel.set(title.to_owned()))
+            .key(format!("pane:{title}"))
+            .draggable()
+            .child(
+                Flex::column()
+                    .gap(Spacing::S1)
+                    .grow(1.0)
+                    .child(
+                        Flex::row()
+                            .align("center")
+                            .gap(Spacing::S2)
+                            .child(StatusDot::new(status))
+                            .child(Icon::new(icon))
+                            .child(Label::new(title).font_weight(FontWeight::Bold)),
+                    )
+                    .child(git_line),
+            )
     };
 
     // G4 DockFrame framing G3 ItemGroups; header slot carries a count
@@ -133,7 +127,13 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
             )),
         );
     // Git status rows: a state-colored duotone icon + change-kind badge.
-    let git_row = |icon: Icon, name: &str, tag: Badge| Item::new(name).leading(icon).trailing(tag);
+    let git_row = |icon: Icon, name: &str, tag: Badge| {
+        Row::new()
+            .variant(RowVariant::List)
+            .child(icon)
+            .child(Label::new(name).grow(1.0))
+            .child(tag)
+    };
     let source_control = DockFrame::new("SOURCE CONTROL")
         .rail(sidebar_mode, Glyph::GitBranch)
         // `.nav_selected(true)`: the sidebar-nav cursor on a workspace frame —
@@ -163,18 +163,31 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
             Badge::danger("D"),
         ));
 
+    // A plain row of a list: its text only.
+    let member = |name: &str| {
+        Row::new()
+            .variant(RowVariant::List)
+            .child(Label::new(name).grow(1.0))
+    };
+
     // A `Section`: a group in a list — the leading part right before the title, the chevron at the
     // end. The body is laid out as in any frame.
     let team = DockFrame::new("Development")
         .variant(DockFrameVariant::Section)
         .rail(sidebar_mode, Glyph::Folder)
-        .leading(Icon::new(Glyph::Folder))
+        .header(
+            Flex::row()
+                .align("center")
+                .gap(Spacing::S2)
+                .child(Icon::new(Glyph::Folder))
+                .child(Label::new("Development").grow(1.0)),
+        )
         .header_actions(Badge::accent("2"))
         // Indenting the members is this caller's decision, written in its own content.
         .child(
             Flex::column()
                 .padding_left(Spacing::S4)
-                .child([Item::new("alice"), Item::new("bob")]),
+                .child([member("alice"), member("bob")]),
         );
     // A title row written by the caller; `.collapsible(false)` keeps it open with no chevron.
     let pinned = DockFrame::new("PINNED")
@@ -187,7 +200,7 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
                 .child(Label::new("PINNED").font_weight(FontWeight::Bold)),
         )
         .collapsible(false)
-        .child(Item::new("README.md"));
+        .child(member("README.md"));
 
     // G5 ChromeRegion: a vertical sidebar shell hosting the docks. Bound
     // to the host-owned mode signal so `[` collapses it to the icon rail.
@@ -435,12 +448,7 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
     let drag_anywhere_demo = Card::new("DRAG ANYWHERE — not a sidebar")
         .child(tabs)
         .child(items)
-        .child(
-            Label::new("")
-                .text(last_drop)
-                .muted(true)
-                .size(WidgetSize::Caption),
-        );
+        .child(Label::new(last_drop).muted(true).size(WidgetSize::Caption));
     let panes_col = Flex::column()
         .gap(Spacing::S4)
         .child(panes)

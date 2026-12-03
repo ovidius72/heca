@@ -27,6 +27,7 @@
 use heca_grid_ui::prelude::*;
 use heca_grid_ui::widgets::{Dialog, FocusScope, Overlay, ScrollRegion};
 use heca_grid_ui::{Base, Component, Event, Handled, LayoutEngine, Point, Rectangle, Size};
+use heca_reactive::SignalGet as _;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 

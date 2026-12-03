@@ -591,14 +591,13 @@ nothing for the letter to run.
   update anywhere.
 - A size as a plain number (pixels), `"auto"`, or a percentage string like `"50%"`.
 - A space — `gap`, `padding`, `margin`, and their per-axis and per-side forms — as a plain number
-  (pixels), `"8px"`, or a **step of the theme's rhythm** by name: `"none"` / `"xs"` / `"sm"` /
-  `"md"` / `"lg"`.
+  (pixels), `"8px"`, or a **step of the theme's spacing scale** by name — Tailwind's: `"0"`,
+  `"px"`, `"0.5"`, `"1"`, `"2"` (8 px), `"3"`, `"4"` …
 
-  **Prefer the step.** It is a fraction of the inherited font, resolved when the tree is laid out,
-  so your panel breathes like the rest of the app and follows a font, theme or zoom change with
-  nothing rewritten. A pixel count is tuned for one font size and wrong at every other. Use the
-  steps to group — a tight `"xs"` inside a label-and-control couple, a roomier `"md"` between
-  couples — which is a form layout with no arithmetic.
+  **Prefer the step.** A theme retunes every step at once, so your panel follows the rest of the
+  app; a pixel count nobody can retune. Use the steps to group — a tight `"1"` inside a
+  label-and-control couple, a roomier `"3"` between couples — which is a form layout with no
+  arithmetic.
 
   One parser reads these and the app's own builders take the identical spellings, so what you write
   is what native code gets. They are **not a plugin dialect**. Full reference:

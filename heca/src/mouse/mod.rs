@@ -9,7 +9,6 @@
 
 use crate::app::interaction::InteractionSource;
 use crate::app_state::AppState;
-use crate::chrome::ChromeConfig;
 use crate::input::WmAction;
 
 /// **A drop's action goes through the dispatcher**, like a click's.
@@ -201,7 +200,7 @@ pub fn process_edge_scroll(state: &mut AppState) -> bool {
     if !carrying_pane {
         return false;
     }
-    let pane_area = ChromeConfig::of(state).content_rect();
+    let pane_area = state.pane_area();
     let raw = edge_push(
         state.mouse.pos,
         pane_area,

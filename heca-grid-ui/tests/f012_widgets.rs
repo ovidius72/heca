@@ -1,3 +1,4 @@
+use heca_reactive::{SignalGet as _, SignalUpdate as _, signal};
 mod common;
 use heca_grid_ui::FrameWalk as _;
 use heca_grid_ui::prelude::*;
@@ -25,13 +26,13 @@ fn multiline_grows_to_its_limit_and_preserves_committed_text_and_selection() {
     assert!(input.base().bounds.size.h > empty_height);
     assert!(
         input.base().bounds.size.h
-            <= theme.font_size as f64 * 1.4 * 2.0
+            <= theme.font_size() as f64 * 1.4 * 2.0
                 + theme
                     .colors
                     .input
                     .padding
                     .normal
-                    .resolve_in(theme.font_size, &theme.colors) as f64
+                    .resolve_in(theme.font_size(), &theme.colors) as f64
                     * 2.0
                 + 1.0
     );
@@ -115,11 +116,11 @@ fn a_message_feed_appends_wrapped_entries_without_replacing_old_widgets() {
     let feed = list.feed();
     layout(&mut list, &Theme::default());
     let first_id = list.base().children[0].base().children[0].base().node;
-    heca_grid_ui::needs_layout(&list);
+    heca_grid_ui::take_needs_layout(&list);
     feed.message("A long entry that needs several wrapped lines to fit the viewport.");
     list.tick(0.0);
     assert!(
-        heca_grid_ui::needs_layout(&list),
+        heca_grid_ui::take_needs_layout(&list),
         "arrival requests layout, not only a repaint"
     );
     layout(&mut list, &Theme::default());
@@ -215,11 +216,13 @@ fn input_metrics_reflow_when_the_layout_theme_changes() {
     let initial = input.base().bounds.size.h;
     theme.colors.input.max_lines = 1;
     theme.colors.input.padding = heca_theme::BySize::all(heca_theme::Space::Px(4.0));
-    theme.font_size = 20.0;
+    let theme = theme.with_font_size(20.0);
     layout(&mut input, &theme);
     assert!(input.base().bounds.size.h < initial);
+    // One 28px line and 4px of padding each side, inside its border (part of the box).
+    let border = f64::from(heca_grid_ui::theme::edge_width(&theme.colors));
     assert!(
-        (input.base().bounds.size.h - 36.0).abs() <= 1.0,
+        (input.base().bounds.size.h - (36.0 + 2.0 * border)).abs() <= 1.0,
         "bounds: {:?}, font: {}",
         input.base().bounds,
         input.base().font
@@ -239,7 +242,7 @@ fn lines_follow_scale_opacity_and_nested_clipping() {
     let mut cx = PaintCx::new(&mut scene, &theme);
     cx.with_clip(clip, |cx| {
         cx.with_scale(2.0, Point::new(0.0, 0.0), |cx| {
-            cx.with_opacity(0.5, |cx| line.paint(cx))
+            cx.with_opacity(0.5, |cx| heca_grid_ui::paint_widget(&line, cx))
         })
     });
     let command = scene

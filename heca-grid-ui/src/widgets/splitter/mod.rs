@@ -14,12 +14,12 @@ use crate::builders::LayoutExt;
 use crate::component::{Base, Component};
 use crate::cursor::Cursor;
 use crate::event::{Event, Handled, PointerButton};
-use crate::reactive::SignalGet;
 use crate::style::Space;
 use crate::style::SpaceExt as _;
 use crate::style::Spacing;
 use crate::widgets::Orientation;
 use heca_core::layout::{Point, Rectangle, Size};
+use heca_reactive::SignalGet;
 
 /// How far past its own box the grab zone reaches on each side unless [`grab`](Splitter::grab) says
 /// otherwise — a spacing step, so a thin gap stays a reachable target and a theme can retune it.

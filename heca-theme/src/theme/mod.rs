@@ -14,7 +14,9 @@ mod effects;
 mod flash;
 mod input;
 mod interaction;
+mod motion;
 mod named;
+mod pointer;
 mod spacing;
 mod tokens;
 mod widgets;
@@ -25,11 +27,13 @@ pub use effects::{FrameStyle, GlowLevel, Intensity, Shadow};
 pub use flash::FlashStyle;
 pub use input::InputStyle;
 pub use interaction::InteractionAlphas;
+pub use motion::{Motion, MotionParseError, MotionScale, Speed, Timing};
+pub use pointer::PointerStyle;
 pub use spacing::{Space, SpaceParseError, Spacing, SpacingScale};
 pub use tokens::{
-    BorderScale, BorderToken, BorderWidth, Container, ContainerScale, ContainerToken,
-    DEFAULT_UI_FONT, Radius, RadiusScale, RadiusToken, Scale, Size, SizeToken, TextScale, TextSize,
-    TextToken, Token, TokenParseError,
+    BorderScale, BorderToken, BorderWidth, Calc, Container, ContainerScale, ContainerToken,
+    DEFAULT_UI_FONT, MeasureName, Radius, RadiusScale, RadiusToken, Scale, Size, SizeToken, Term,
+    TextScale, TextSize, TextToken, Token, TokenParseError,
 };
 pub use widgets::*;
 
@@ -87,6 +91,12 @@ pub struct Theme {
     /// keywords of CSS `border-width`.
     #[serde(default)]
     pub border_widths: BorderScale,
+    /// How the pointer's gestures are timed — see [`PointerStyle`]. `[pointer]` in a theme file.
+    #[serde(default)]
+    pub pointer: PointerStyle,
+    /// How long each step of motion is — see [`MotionScale`]. `[motion]` in a theme file.
+    #[serde(default)]
+    pub motion: MotionScale,
     /// The container widths — see [`ContainerScale`]. A size up to 384 px is a step of
     /// [`spacing`](Self::spacing), as in Tailwind.
     #[serde(default)]
@@ -99,6 +109,13 @@ pub struct Theme {
     #[serde(default)]
     pub widgets: WidgetMetrics,
     pub name: String,
+    /// **The UI font every rem step is a share of** — CSS's root font: text, space and size steps
+    /// read it here, so no caller passes it and a nested measure cannot miss it. Not part of a
+    /// theme file: whoever pairs the theme with the UI font sets it ([`with_root_font`]).
+    ///
+    /// [`with_root_font`]: Self::with_root_font
+    #[serde(skip, default = "default_root_font")]
+    root_font: f32,
 
     // ── Core palette ──
     pub background: Color,
@@ -171,6 +188,12 @@ pub struct Theme {
     /// The corner of a surface — a radius step. CSS `border-radius`.
     #[serde(default = "default_border_radius")]
     pub border_radius: RadiusToken,
+    /// **The round corner's share of [`border_radius`](Self::border_radius)** — a round widget (a
+    /// toggle's track, a badge) rounds at the surfaces' corner times this, held to half its box, so
+    /// at a moderate corner it reads as a capsule and on a square theme it stays square. The true
+    /// pill, whatever the theme, is the radius step `full`.
+    #[serde(default = "default_round_radius_share")]
+    pub round_radius_share: f32,
     /// The width of a decorative edge — a line step. CSS `border-width`.
     #[serde(default = "default_border_width")]
     pub border_width: BorderToken,
@@ -184,12 +207,6 @@ pub struct Theme {
     /// ring's width itself, not multiplied.
     #[serde(default = "default_focus_border_share")]
     pub focus_border_share: f32,
-    /// The air between a pane's edge and its content — a spacing step.
-    #[serde(
-        default = "default_pane_padding",
-        deserialize_with = "tokens::theme_value"
-    )]
-    pub pane_padding: Space,
 
     // ── Chrome background tokens ──
     #[serde(default)]
@@ -379,6 +396,26 @@ impl Default for Theme {
     }
 }
 
+/// A theme not yet paired with a UI font reads the default one.
+fn default_root_font() -> f32 {
+    DEFAULT_UI_FONT
+}
+
+impl Theme {
+    /// **The UI font every rem step is a share of** — see the field.
+    pub fn root_font(&self) -> f32 {
+        self.root_font
+    }
+
+    /// **This theme at the UI font `font`** — what the app's font, and its zoom, set once where
+    /// the theme meets them; every text, space and size step follows on the next layout.
+    #[must_use]
+    pub fn with_root_font(mut self, font: f32) -> Self {
+        self.root_font = font;
+        self
+    }
+}
+
 impl Theme {
     /// **The panel a selected row/card sits on**, explicit or derived.
     ///
@@ -423,10 +460,27 @@ impl Theme {
             .unwrap_or_else(|| self.surface.lerp(self.accent, WORKSPACE_PREVIOUS_LIFT))
     }
 
+    /// **The focus ring's width, in pixels at `font_px`** — the one reading of
+    /// [`focus_border_width`](Theme::focus_border_width): a step is scaled by
+    /// [`focus_border_share`](Theme::focus_border_share); a width in pixels is the ring itself, so a
+    /// width already resolved (a config value) is never scaled twice.
+    pub fn focus_ring_width(&self, font_px: f32) -> f32 {
+        match self.focus_border_width {
+            Token::Px(width) => width,
+            token => token.resolve_in(font_px, self) * self.focus_border_share,
+        }
+    }
+
     /// **Corner radius for small controls, in pixels at `font_px`** — a fraction of the base
     /// [`border_radius`](Theme::border_radius), so one radius rounds every control with it.
     pub fn control_radius_at(&self, font_px: f32) -> f32 {
         self.border_radius.resolve_in(font_px, self) * CONTROL_RADIUS_FRAC
+    }
+
+    /// **The round corner, in pixels at `font_px`** — the surfaces' corner times
+    /// [`round_radius_share`](Theme::round_radius_share). The widget holds it to half its box.
+    pub fn round_radius_at(&self, font_px: f32) -> f32 {
+        self.border_radius.resolve_in(font_px, self) * self.round_radius_share
     }
 
     fn derived_darker_background(&self, t: f32) -> Color {

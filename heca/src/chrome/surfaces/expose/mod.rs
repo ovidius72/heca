@@ -61,7 +61,7 @@ mod tests;
 
 use heca_core::layout::PaneId;
 use heca_grid_ui::animation::Animation;
-use heca_grid_ui::builders::{LayoutExt, Parent, StyleExt};
+use heca_grid_ui::builders::{LayoutExt, Parent, PresenceExt as _, StyleExt};
 use heca_grid_ui::style::{Fill, Length, Spacing};
 use heca_grid_ui::widgets::{KeyHintGroup, Overlay, Surface};
 
@@ -127,6 +127,8 @@ pub(crate) fn map(
     heca_grid_ui::WidgetModel::new(
         Overlay::new()
             .blocking(true)
+            // It takes the keyboard but does not cover the content — see `register`.
+            .lock(false)
             // **The session stays there underneath, legibly out of focus.** A flat fill made the
             // map a different screen; the blur makes it a lens. One builder on the widget — the
             // surface asks and the host performs it, so this travels with the tree instead of
@@ -248,9 +250,7 @@ pub(crate) fn register(state: &mut crate::app_state::AppState) -> Option<crate::
     // The layer's seat listens for what the map sends (`LayerRegistry::seat`), so the map itself
     // takes no emitter.
     Some(crate::chrome::register_named_layer(state, &name, |_| {
-        let mut root = map(&rows, here, &options, &keys, previous);
-        root.base_mut().lock = false;
-        root
+        map(&rows, here, &options, &keys, previous)
     }))
 }
 

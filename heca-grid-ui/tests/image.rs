@@ -116,7 +116,7 @@ fn layout_uses_intrinsic_ratio_without_overwriting_explicit_dimensions() {
         LayoutEngine::new().compute(&mut image, Size::new(500.0, 500.0));
         assert_eq!(image.base().bounds.size, expected);
         let mut scene = Scene::new();
-        image.paint(&mut PaintCx::new(&mut scene, &Theme::default()));
+        heca_grid_ui::paint_widget(&image, &mut PaintCx::new(&mut scene, &Theme::default()));
         assert!(
             scene
                 .base_runs()
@@ -156,7 +156,7 @@ fn aspect_ratio_constraints_resolve_font_relative_lengths() {
             .to_taffy(font);
             assert_eq!(
                 style.size.width,
-                taffy::style::Dimension::Length(expected * font)
+                taffy::style::Dimension::length(expected * font)
             );
             assert_eq!(style.aspect_ratio, Some(2.0));
         }
@@ -173,7 +173,7 @@ fn replacing_a_source_updates_metadata_and_reports_errors() {
         .fallback(heca_grid_ui::Label::new("unavailable"));
     let state = image.state_signal();
     let source = image.source_signal();
-    use heca_grid_ui::reactive::{SignalGet, SignalUpdate};
+    use heca_reactive::{SignalGet, SignalUpdate};
     LayoutEngine::new().compute(&mut image, Size::new(500.0, 500.0));
     assert!(matches!(
         state.get_untracked(),
@@ -196,7 +196,7 @@ fn replacing_a_source_updates_metadata_and_reports_errors() {
     LayoutEngine::new().compute(&mut image, Size::new(500.0, 500.0));
     assert!(matches!(state.get_untracked(), ImageState::Failed(_)));
     let mut scene = Scene::new();
-    image.paint(&mut PaintCx::new(&mut scene, &Theme::default()));
+    heca_grid_ui::paint_widget(&image, &mut PaintCx::new(&mut scene, &Theme::default()));
     assert!(
         scene
             .iter()
@@ -215,7 +215,7 @@ fn a_file_resolves_from_its_declared_asset_root() {
     let (_handle, _data) = ready(ImageSource::file(root.join("image.png")));
     let mut image = Image::load("image.png").asset_root(root.to_string_lossy().into_owned());
     LayoutEngine::new().compute(&mut image, Size::new(500.0, 500.0));
-    use heca_grid_ui::reactive::SignalGet;
+    use heca_reactive::SignalGet;
     assert!(matches!(
         image.state_signal().get_untracked(),
         ImageState::Ready {

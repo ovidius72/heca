@@ -6,8 +6,8 @@ use super::super::item::BarItem;
 use crate::chrome::WidgetModel;
 use crate::providers::ChromeCtx;
 use heca_grid_ui::builders::{IdentityExt, TooltipExt};
-use heca_grid_ui::reactive::SignalGet as _;
 use heca_grid_ui::widgets::{Glyph, Icon, Label, Tag};
+use heca_reactive::SignalGet as _;
 
 pub(super) struct WorkspaceName {
     id: String,
@@ -26,9 +26,9 @@ impl BarItem for WorkspaceName {
 
     fn build(&self, cx: &ChromeCtx<'_>) -> WidgetModel {
         let name = cx.state().active_workspace_name();
-        Tag::from_label(Label::new("").text(move || name.get().unwrap_or_default()))
+        Tag::from_label(Label::new(move || name.get().unwrap_or_default()))
             .leading(Icon::new(Glyph::FrameCorners))
-            .tooltip("The workspace this window shows")
+            .tooltip("Current workspace")
             .key(&self.id)
             .into()
     }

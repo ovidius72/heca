@@ -1,8 +1,8 @@
 use super::*;
 use crate::builders::Parent;
 use crate::component::{Base, Event, Handled};
-use crate::reactive::SignalUpdate;
 use crate::widgets::Flex;
+use heca_reactive::SignalUpdate;
 
 /// A widget the keyboard can land on.
 struct Control {

@@ -40,7 +40,7 @@ pub fn key_at(root: &dyn Component, point: Point) -> Option<String> {
     if skip(root) {
         return None;
     }
-    for child in root.base().children.iter().rev() {
+    for (_, child) in crate::component::stacking_order(&root.base().children).rev() {
         if let Some(key) = key_at(child.as_ref(), point) {
             return Some(key);
         }
@@ -55,9 +55,9 @@ pub fn key_at(root: &dyn Component, point: Point) -> Option<String> {
 mod tests {
     use super::*;
     use crate::builders::{IdentityExt, Parent};
-    use crate::reactive::SignalUpdate;
     use crate::widgets::{Flex, Surface};
     use heca_core::layout::Size;
+    use heca_reactive::SignalUpdate;
 
     /// Force bounds on a widget (layout doesn't run in these unit tests).
     fn at(mut w: impl Component + 'static, y: f64, h: f64) -> crate::WidgetModel {

@@ -477,7 +477,7 @@ fn up_from_the_first_row_is_the_docks_header_and_it_folds_and_opens() {
     let p = WorkspacesContainerProvider::new("workspaces");
     let header = crate::chrome::dock_header_key("workspaces");
     let cursor = |s: &SharedChromeState| {
-        use heca_grid_ui::reactive::SignalGet as _;
+        use heca_reactive::SignalGet as _;
         s.container_cursor("workspaces").get_untracked()
     };
     // What the host does with a dock's action: the header first, then the dock, then the step up.

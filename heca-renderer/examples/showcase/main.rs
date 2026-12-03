@@ -12,6 +12,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use heca_reactive::{Signal, SignalGet, SignalUpdate, signal};
+
 use heca_grid_ui::prelude::*;
 use heca_grid_ui::scene::{DrawCommand, ScanlineCmd};
 use heca_grid_ui::widgets::{ContextMenu, KeyCap, Menu, NfGlyph, NfIcon, Overlay};
@@ -163,10 +165,10 @@ fn heca_theme_to_grid_ui(ht: &heca_theme::Theme) -> Theme {
     Theme {
         colors: ht.clone(),
         font_family: font_config.family.ui_normal().to_string(),
-        font_size: font_config.size.ui,
         // The picker's own colour — one, whatever a letter sits on.
         hint_color: ht.accent,
     }
+    .with_font_size(font_config.size.ui)
 }
 
 fn load_grid_theme(name: &str) -> Theme {

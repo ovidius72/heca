@@ -1,4 +1,5 @@
 use super::*;
+use heca_reactive::signal;
 
 /// **A position is auto margins, not pixels** — so a card lands at the named corner of a container
 /// of any size.
@@ -12,6 +13,8 @@ fn a_positioned_toast_lands_at_the_named_corner() {
         .child(Toast::info("Saved").position(ToastPosition::BottomRight));
     LayoutEngine::new().compute(&mut host, Size::new(800.0, 600.0));
 
+    // The card's corner brackets are drawn outside it and take no layout space: the box touches
+    // the corner.
     let card = host.base().children[0].base().bounds;
     assert!(
         (card.loc.x + card.size.w - 800.0).abs() < 0.5,
@@ -35,7 +38,10 @@ fn the_cards_anchor_to_the_window_corner_not_to_the_slot_a_parent_gave() {
     use heca_grid_ui::{Overlay, ToastPosition, ToastSpec, ToastStack};
 
     let vp = Size::new(1000.0, 700.0);
-    let margin = 16.0;
+    // The theme's margin, at the UI font the stack is laid out at.
+    let font = 14.0;
+    let theme = heca_theme::Theme::default().with_root_font(font);
+    let margin = f64::from(theme.widgets.toast.default_margin.resolve_in(font, &theme));
 
     for (corner, want) in [
         (ToastPosition::TopRight, (true, true)),
@@ -51,17 +57,18 @@ fn the_cards_anchor_to_the_window_corner_not_to_the_slot_a_parent_gave() {
         overlays.base_mut().style.layout.width = Length::Px(vp.w as f32);
         overlays.base_mut().style.layout.height = Length::Px(vp.h as f32);
         overlays.tick(0.0);
-        while overlays.tick(1.0 / 60.0) {}
+        heca_grid_ui::testing::settle(|| overlays.tick(1.0 / 60.0));
         LayoutEngine::new()
-            .base_font(14.0)
+            .base_font(font)
             .compute(&mut overlays, vp);
 
-        let card = heca_grid_ui::area(&overlays, ToastStack::CARDS)
+        let widget = heca_grid_ui::area(&overlays, ToastStack::CARDS)
             .expect("the stack shows its cards")
             .base()
             .children[0]
-            .base()
-            .bounds;
+            .as_ref();
+        // The margin is measured from the card's box: its frame takes no layout space.
+        let card = widget.base().bounds;
         let (right, top) = want;
         if right {
             let gap = vp.w - (card.loc.x + card.size.w);
@@ -112,15 +119,11 @@ fn the_position_vocabulary_places_the_stack_at_each_of_its_members() {
         let mut stack = ToastStack::new(items).position(pos);
         settled_stack(&mut stack, vp);
         let c = stack.cards()[0].base().bounds;
-        // The theme's margin, at the stack's font.
-        let margin = f64::from(
-            theme
-                .colors
-                .widgets
-                .toast
-                .default_margin
-                .resolve_in(stack.base().font, &theme.colors),
-        );
+        // The theme's margin, read as the stack reads it, measured from the card's box.
+        let margin = f64::from(heca_grid_ui::style::SpaceExt::resolve(
+            theme.colors.widgets.toast.default_margin,
+            stack.base().font,
+        ));
 
         let top = c.loc.y;
         let bottom = vp.h - (c.loc.y + c.size.h);

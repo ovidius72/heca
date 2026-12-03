@@ -37,12 +37,6 @@ pub trait TooltipExt: Component + Sized {
         self
     }
 
-    /// **A tooltip whose words are live** — the same as [`tooltip`](Self::tooltip) given a signal,
-    /// which is the form to write; kept so code written against it keeps working.
-    fn tooltip_signal(self, text: crate::reactive::Signal<String>) -> Self {
-        self.tooltip(text)
-    }
-
     /// Which side of this widget its tooltip anchors to (default `Top`). Flipped automatically
     /// when there is no room on that side, so this is a preference, not a placement.
     ///
@@ -56,21 +50,22 @@ pub trait TooltipExt: Component + Sized {
         self
     }
 
-    /// Seconds the pointer must rest before this widget's tooltip appears (default `0.5`).
-    /// No-op when the widget has declared no tooltip.
+    /// How long the pointer rests before this widget's tooltip appears: a step, a time with its
+    /// unit, or a theme field (default: the host's `[appearance] tooltip_delay`). No-op when the
+    /// widget has declared no tooltip.
     #[heca_grid_ui_macros::prop]
-    fn tooltip_delay(mut self, seconds: f32) -> Self {
+    fn tooltip_delay(mut self, delay: impl Into<heca_theme::Timing>) -> Self {
         if let Some(tip) = self.base_mut().tooltip.as_mut() {
-            tip.set_delay(seconds);
+            tip.set_delay(delay);
         }
         self
     }
 
     /// **Show this widget's tooltip after the library's shorter rest**
-    /// ([`QUICK_DELAY`](crate::widgets::tooltip::QUICK_DELAY)) instead of the default — for a tip
+    /// ([`QUICK_SHARE`](crate::widgets::tooltip::QUICK_SHARE) of the default) instead of the default — for a tip
     /// that carries what the widget had to cut short (a branch name in a narrow row), so the reader
     /// who goes to the pointer for it is not kept waiting. A name instead of a number at the call
-    /// site; the one that [`tooltip_delay`](Self::tooltip_delay) takes in seconds stays for a delay
+    /// site; the one that [`tooltip_delay`](Self::tooltip_delay) takes stays for a delay
     /// that is genuinely its own. No-op when the widget has declared no tooltip.
     #[heca_grid_ui_macros::prop]
     fn tooltip_quick(mut self, quick: bool) -> Self {

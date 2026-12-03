@@ -3,7 +3,6 @@
 use super::pick::begin_pick;
 use crate::app_state::{AppState, InputMode};
 use crate::input::WmAction;
-use crate::update_session_viewport;
 
 /// **The one way a region is shown or hidden** — `set_region_visible`, `sidebar_left`,
 /// `sidebar_right` and revealing a dock's region all end here, so a region has exactly one
@@ -22,7 +21,7 @@ fn set_region_visibility(
     if !state.chrome_state.set_visible(region, visible) {
         return;
     }
-    update_session_viewport(state);
+    // The next frame lays the window out again, and the panes are given the box that is left.
     state.chrome_tree = None;
 }
 
@@ -263,7 +262,7 @@ pub fn handle_reorder_container_after(
 
 /// Fold a placed dock to its header, or open it again — the header's chevron, a key, a script.
 /// Unnamed, it is the dock that holds the keyboard. The region is rebuilt with the dock's new share
-/// (`chrome_signature` reads the fold).
+/// (`ChromeShape::signature` reads the fold).
 pub fn handle_toggle_container_collapsed(
     state: &mut AppState,
     action: &WmAction,

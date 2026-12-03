@@ -102,7 +102,8 @@ window_height = 800
 
 # The smallest the window can be made, in logical pixels, so dialogs and the
 # palette always have room. The window also never opens smaller than this.
-# 0 on a side means no limit on that side.
+# 0 on a side means no limit of your own on that side. Whatever you set, the window
+# is never narrower than one column of panes and the space beside each sidebar.
 window_min_width = 640
 window_min_height = 400
 
@@ -602,8 +603,9 @@ side = "end"
 # ═════════════════════════════════════════════════════════════════════════════
 # Layout:
 #   [appearance]          → app-wide settings + GLOBAL border defaults
-#   [appearance.terminal] → terminal CONTENT translucency/blur
-#   [appearance.pane]     → pane FRAME (border/radius/gap/padding) + info bar
+#   [appearance.terminal]  → terminal CONTENT translucency/blur + its padding
+#   [appearance.pane]      → pane FRAME (border/radius) + info bar
+#   [appearance.workspace] → the area holding the columns: gap between them, padding at its edges
 #   [appearance.sidebar]  → sidebar shell frame + background
 #
 # Inheritance for the border fields: a surface value (e.g. [appearance.pane]
@@ -692,7 +694,7 @@ background_transparency = 0
 # focus_border_width: the width of the outline drawn around the CONTROL the keyboard
 # is on — the selected row of a list, the focused button or field of a dialog, the
 # card picked in the exposé. Not the pane frames (those are [appearance.pane]
-# border_width / active_border_width). Kept apart from border_width so that outline
+# border_width). Kept apart from border_width so that outline
 # still shows when borders are off (unset → the theme's step, `"medium"`, 2px).
 # focus_border_width = 2.0
 
@@ -702,9 +704,10 @@ background_transparency = 0
 # top_bar_height    = 32.0   # the tab bar
 # bottom_bar_height = 32.0   # the status bar
 
-# How long the pointer rests on something before its tooltip appears, in
-# milliseconds. A label whose text is cut shows the whole text after half of it.
-tooltip_delay_ms = 500
+# How long the pointer rests on something before its tooltip appears: a motion
+# step ("fast", "normal", "slow") or a time with its unit ("500ms", "0.5s"). A
+# label whose text is cut shows the whole text after half of it.
+tooltip_delay = "500ms"
 
 # ─────────────────────────────────────────────────────────────────────────────
 [appearance.terminal]
@@ -728,12 +731,18 @@ tooltip_delay_ms = 500
 #                         not just explicit OSC 8 links. true | false
 # search_match_alpha    : opacity of the highlight over every scrollback-search match, 0 … 255.
 # search_current_match_alpha : the same for the match the search is on (bolder).
-# padding               : space between the pane edge and the terminal grid, px on
-#                         ALL FOUR sides. The grid flows into the smaller box (the
-#                         process is told fewer cells), never cropped.
-# padding_top/bottom/left/right : override one side. Every value is px, clamped >= 0.
-#                         Add top padding in most terminals with:
-#                           padding = 6
+#
+# ── The terminal's padding (CSS padding) ──
+# The space between the pane frame and the terminal text. It is the terminal's own: a pane is
+# only its frame and border, and each thing shown in a pane keeps its own distance from it. The
+# text flows into the smaller box (the program is told fewer columns and rows), never cropped;
+# selection, the mouse and the hint letters follow the text, not the frame.
+# padding               : every side, px. Default: the theme's widgets.terminal.padding (4).
+# padding_top           : the top alone, over `padding`. Default: unset (takes `padding`).
+# padding_bottom        : the bottom alone. Default: unset.
+# padding_left          : the left alone. Default: unset.
+# padding_right         : the right alone. Default: unset.
+# Every value is px, never below 0.
 transparency = 0
 floating_transparency = 0
 floating_blur = 0
@@ -745,11 +754,11 @@ hyperlink_style = "underline"
 link_detection = true
 search_match_alpha = 64
 search_current_match_alpha = 150
-# padding               = 0
-# padding_top           = 0
-# padding_bottom        = 0
-# padding_left          = 0
-# padding_right         = 0
+# padding               = 4
+# padding_top           = 4
+# padding_bottom        = 4
+# padding_left          = 4
+# padding_right         = 4
 
 # ─────────────────────────────────────────────────────────────────────────────
 [appearance.pane]
@@ -758,24 +767,18 @@ search_current_match_alpha = 150
 # global [appearance] default → theme.
 # border_style : frame decoration. none | bordered | bracketed. Default "bordered".
 # border_width : frame width, px (0 = no border). Clamped [0, 10].
-# active_border_width: frame width of the pane with the keyboard, px. Unset: border_width.
+# The pane with the keyboard has the same width: it is told apart by its colour and glow,
+# so moving the focus moves nothing.
 # border_radius: corner radius, px. Clamped [0, 20] (keeps the content clip gentle).
 # The frame colours are the theme's: `pane_border` for a pane (unset: the theme's `muted`
 # grey), `pane_active_border` for the pane with the keyboard (unset: `accent`),
 # `float_pane_border` for a floating pane.
-# gap     : gap between tiled panes, px (default 8.0). NOTE: when the pane border
-#           is visible (border_style != "none" and border_width > 0) the gap is
-#           floored at the border width, because adjacent panes each draw a full
-#           border on their shared edge — a smaller gap would make the two borders
-#           overlap. So `gap = 0` with borders on becomes one border width (a clean
-#           single divider); with border_style = "none", `gap = 0` is truly flush.
-# padding : content inset from the frame, px (default 4.0). Clamped [0, 20].
+# A pane is only its frame: no space of its own inside it. The terminal's padding is
+# [appearance.terminal] padding; the space between and around the columns is
+# [appearance.workspace].
 # border_style          = "bordered"
 # border_width          = 2.0
-# active_border_width   = 2.0
 # border_radius         = 20.0
-# gap                   = 8.0
-# padding               = 4.0
 # drag_label_size_factor = 0.25   # the name drawn over a dragged pane: share of its shorter side …
 # drag_label_min_size    = 24.0   # … kept between this many px …
 # drag_label_max_size    = 72.0   # … and this many.
@@ -802,6 +805,36 @@ search_current_match_alpha = 150
 # title_actions  = ["split", "close"]
 
 # ─────────────────────────────────────────────────────────────────────────────
+[appearance.workspace]
+# ─────────────────────────────────────────────────────────────────────────────
+# The workspace: the scrolling area that holds the columns, between the bars and the
+# sidebars. Its spacing follows CSS: `gap` is the space BETWEEN things, `padding` the space
+# at the edges.
+# gap            : px between two columns and between two panes stacked in a column — never
+#                  at an edge. Default 8. Changing it never moves the edges. Measured between
+#                  the outer edges of the two panes' borders (a border is drawn just outside
+#                  its pane): at 0 two borders touch and never overlap.
+# padding        : px between the area's edge and the columns, every side, measured from the
+#                  outer edge of a pane's border (the border is drawn just outside the pane).
+#                  Default 0: the borders touch the edges and are never cut.
+# padding_left   : the left edge alone, over `padding`. Default: unset (takes `padding`).
+# padding_right  : the right edge alone. Default: unset.
+# padding_top    : the top edge alone. Default: unset.
+# padding_bottom : the bottom edge alone. Default: unset.
+# Example — 8 px between columns, 16 px at the left and right, nothing above or below:
+#   gap = 8
+#   padding_left = 16
+#   padding_right = 16
+# In niri's words: `gap` is niri's `gaps`, and `padding` is niri's `struts` plus the gaps
+# (niri puts the gaps at the edges too; struts of -gaps take them away).
+# gap            = 8.0
+# padding        = 0.0
+# padding_left   = 0.0
+# padding_right  = 0.0
+# padding_top    = 0.0
+# padding_bottom = 0.0
+
+# ─────────────────────────────────────────────────────────────────────────────
 [appearance.sidebar]
 # ─────────────────────────────────────────────────────────────────────────────
 # The sidebar shell (left + right), self-themeable independently of the panes.
@@ -816,7 +849,10 @@ search_current_match_alpha = 150
 # border_radius   : corner radius, px. Clamped [0, 40].
 # background_color: shell fill (unset → theme sidebar surface). Transparency still
 #                   applies on top.
-# gap             : gap between the sidebar and the content area, px (default 12.0).
+# gap             : the space between the sidebar and the panes (the window row's one gap),
+#                   and the air around the sidebar's panel on its other sides, px (default 12.0).
+#                   Measured between the borders: at 0 the sidebar's border and the panes'
+#                   borders sit side by side, both whole.
 # width           : sidebar width, px. Clamped [160, 560] (default 300).
 # pane_view       : the view the sidebar starts in — which list its pane cards show:
 #                   "compact" | "normal" | "extended". The view you pick with the

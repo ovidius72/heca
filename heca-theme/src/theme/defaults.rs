@@ -21,9 +21,6 @@ pub(super) fn default_success() -> Color {
 pub(super) fn default_warning() -> Color {
     Color::rgb(255, 190, 70)
 }
-pub(super) fn default_pane_padding() -> super::Space {
-    super::Space::Step(super::Spacing::S1)
-}
 pub(super) fn default_border_radius() -> super::RadiusToken {
     super::RadiusToken::Step(super::Radius::Md)
 }
@@ -32,6 +29,9 @@ pub(super) fn default_border_width() -> super::BorderToken {
 }
 pub(super) fn default_focus_border_width() -> super::BorderToken {
     super::BorderToken::Step(super::BorderWidth::Thin)
+}
+pub(super) fn default_round_radius_share() -> f32 {
+    2.0
 }
 pub(super) fn default_focus_border_share() -> f32 {
     1.5

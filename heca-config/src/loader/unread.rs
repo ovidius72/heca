@@ -18,6 +18,27 @@ use std::path::Path;
 /// A line here does not make the old name work: it says, at load, that it no longer does and what to
 /// write instead.
 pub const RETIRED: &heca_theme::unread::Retired = &[
+    // The space between and around the columns is the workspace's (CSS gap and padding); the air
+    // inside a pane is its content's own — the terminal's, for a terminal.
+    ("appearance.pane.gap", "appearance.workspace.gap"),
+    // A number here was the air around the terminal; a table was the edge space of the columns.
+    (
+        "appearance.pane.padding",
+        "[appearance.terminal] padding for the space around the terminal text, or [appearance.workspace] padding for the space at the edges of the columns",
+    ),
+    (
+        "appearance.pane.struts",
+        "[appearance.workspace] padding (or padding_left / padding_right / padding_top / padding_bottom)",
+    ),
+    (
+        "appearance.workspace.struts",
+        "[appearance.workspace] padding (or padding_left / padding_right / padding_top / padding_bottom)",
+    ),
+    // A frame has one width: the active pane is told apart by colour and glow, so focus moves nothing.
+    (
+        "appearance.pane.active_border_width",
+        "[appearance.pane] active_border_color and the glow to show the active pane, whose frame has the one border_width",
+    ),
     // Confirmation prompts moved to a table of their own, keyed by action name.
     ("settings.confirm_close_pane", "confirm.close"),
     ("settings.confirm_delete_column", "confirm.delete_column"),
@@ -27,6 +48,11 @@ pub const RETIRED: &heca_theme::unread::Retired = &[
     ),
     ("confirm.delete_pane", "confirm.close"),
     ("settings.pane_show_cwd", "appearance.expose.show_cwd"),
+    // A time carries its unit, so a key no longer names one.
+    (
+        "appearance.tooltip_delay_ms",
+        "appearance.tooltip_delay, a time with its unit (\"500ms\")",
+    ),
     // One list of pane lines became one per view, and a list for the current pane.
     (
         "appearance.sidebar.pane_lines",
@@ -238,6 +264,61 @@ mod tests {
                 "{key} → {theme_colour}: {said:?}"
             );
         }
+    }
+
+    /// **The old pane spacing keys say where each moved** — the gap to the workspace, the inner
+    /// padding to the terminal, and `struts` (or a padding table) to the workspace's padding.
+    #[test]
+    fn the_old_pane_spacing_keys_name_what_replaced_them() {
+        for (file, key, names) in [
+            (
+                "[appearance.pane]\ngap = 12\n",
+                "appearance.pane.gap",
+                "appearance.workspace.gap",
+            ),
+            (
+                "[appearance.pane]\npadding = 4\n",
+                "appearance.pane.padding",
+                "[appearance.terminal] padding",
+            ),
+            (
+                "[appearance.pane.padding]\nleft = 4\n",
+                "appearance.pane.padding",
+                "[appearance.workspace] padding",
+            ),
+            (
+                "[appearance.pane.struts]\nleft = -8\n",
+                "appearance.pane.struts",
+                "[appearance.workspace] padding",
+            ),
+        ] {
+            let (value, config) = config(file);
+            let said: Vec<String> = unread_keys(&value, &config)
+                .iter()
+                .map(ToString::to_string)
+                .collect();
+            assert!(
+                said.len() == 1 && said[0].contains(&format!("`{key}`")) && said[0].contains(names),
+                "{file}: {said:?}"
+            );
+        }
+    }
+
+    /// **A config that still sets the active pane's own width is told it is gone** — a frame has one
+    /// width, and the active pane is shown by its colour and glow.
+    #[test]
+    fn the_active_pane_width_is_said_to_be_shown_by_colour_and_glow() {
+        let (value, config) = config("[appearance.pane]\nactive_border_width = 4.0\n");
+        let said: Vec<String> = unread_keys(&value, &config)
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        assert!(
+            said.len() == 1
+                && said[0].contains("`appearance.pane.active_border_width` is no longer read")
+                && said[0].contains("active_border_color and the glow"),
+            "{said:?}"
+        );
     }
 
     #[test]

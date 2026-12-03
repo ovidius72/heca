@@ -1,9 +1,9 @@
 //! A content-sized box with a vertical resize grip, composed from Grid, Line and Splitter.
 
 use crate::builders::{IntoComponent, PlaceExt, PresenceExt};
-use crate::reactive::{Signal, SignalGet, SignalUpdate, signal};
 use crate::style::{GridTemplate, Length};
 use crate::{Base, Component, Glyph, Grid, Icon, LayoutExt, PaintCx, Parent, Splitter};
+use heca_reactive::{Signal, SignalGet, SignalUpdate, signal};
 use std::{cell::Cell, rc::Rc};
 
 mod grip;
@@ -77,7 +77,7 @@ impl Resizable {
             .child(grip::CornerGrip::new().row(1).column(1).area(GRIP_AREA))
             .child(
                 Splitter::horizontal()
-                    .grab("none")
+                    .grab(crate::style::Spacing::S0)
                     .row(1)
                     .column(1)
                     .on_resize(move |delta| {
@@ -123,8 +123,8 @@ impl Resizable {
         let Some(content) = self.base().child_area(CONTENT_AREA) else {
             return 0.0;
         };
-        match content.taffy_style().min_size.height {
-            taffy::Dimension::Length(height) => height.max(0.0),
+        match content.taffy_style().min_size.height.expand() {
+            taffy::ExpandedLengthPercentageAuto::Length(height) => height.max(0.0),
             _ => 0.0,
         }
     }
@@ -142,15 +142,17 @@ impl Component for Resizable {
     }
     fn taffy_style(&self) -> taffy::Style {
         let mut style = self.grid.taffy_style();
-        style.min_size.height = match style.min_size.height {
-            taffy::Dimension::Auto => taffy::Dimension::Length(self.minimum.get()),
-            taffy::Dimension::Length(height) => {
-                taffy::Dimension::Length(height.max(self.minimum.get()))
+        style.min_size.height = match style.min_size.height.expand() {
+            taffy::ExpandedLengthPercentageAuto::Auto => {
+                taffy::LengthPercentageAuto::length(self.minimum.get())
             }
-            other => other,
+            taffy::ExpandedLengthPercentageAuto::Length(height) => {
+                taffy::LengthPercentageAuto::length(height.max(self.minimum.get()))
+            }
+            _ => style.min_size.height,
         };
         if let Some(height) = self.requested.get_untracked() {
-            style.size.height = taffy::Dimension::Length(height);
+            style.size.height = taffy::Dimension::length(height);
         }
         style
     }
@@ -180,7 +182,7 @@ impl Component for Resizable {
         }
     }
     fn paint(&self, cx: &mut PaintCx) {
-        self.grid.paint(cx);
+        crate::component::paint_widget(&self.grid, cx);
     }
 }
 impl LayoutExt for Resizable {}

@@ -1,7 +1,7 @@
 //! The declared default when the shown tree has no keyboard owner.
 
 use crate::component::Component;
-use crate::reactive::SignalGet;
+use heca_reactive::SignalGet;
 
 pub(super) fn target(node: &dyn Component) -> Option<Vec<usize>> {
     if !node.is_shown() || node.base().disabled.get_untracked() {

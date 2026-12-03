@@ -15,23 +15,23 @@ use crate::app::terminal_render::{
 use crate::app_state::AppState;
 use crate::chrome::panes::terminal::TerminalId;
 
-/// **Paint the window**: the workspace, the chrome and every surface, in one walk into one scene.
+/// **Lay the window's frame out and hand the panes their box** — once a frame, before the
+/// workspace is told what it holds.
 ///
-/// This lays the whole tree out and paints it, so every terminal's room is known for this frame and
-/// the host reads where each was drawn from the scene at the flush. The scene is flushed later,
-/// once.
-pub(in crate::app) fn paint_window(state: &mut AppState, v: &FrameValues) -> GuiScene {
-    // F4.1 — retained tree: rebuild the widget tree only when the chrome signature changes;
-    // otherwise re-layout + paint the kept tree (no per-frame signal churn, and a live tree to
-    // dispatch events into in F4.2).
-    let chrome_sig = crate::chrome::chrome_signature(state, v.chrome);
+/// The chrome is built again when what it shows changed (otherwise the kept tree is reused), then
+/// laid out: the grid gives each bar its row — at least its configured height, taller when its
+/// content needs it — and the panes cell what is left. The tiling engine is told the cell's size
+/// when it changed, the same call a resize made before, so it keeps its columns, its scroll and
+/// its slides, and lays them out for the box the panes are about to be drawn in. Nothing is
+/// measured to correct a later frame: the first frame is already right.
+pub(in crate::app) fn lay_out_frame(state: &mut AppState) {
+    let chrome_sig = chrome_shape(state).signature();
     if state.chrome_tree.as_ref().map(|t| t.sig) != Some(chrome_sig) {
         let _rebuild = crate::slow_steps::step("frame.rebuild_chrome");
-        let (chrome_root, drag_items, intent_source) =
-            crate::chrome::build_chrome_root(state, v.chrome);
+        let (chrome_root, drag_items, intent_source) = crate::chrome::build_chrome_root(state);
         // **Seat the chrome subtree, keep the window root.** Every surface hangs beside the
-        // chrome rather than inside it, so a rebuild — a resize, a sidebar toggle, a theme
-        // reload — leaves them untouched.
+        // chrome rather than inside it, so a rebuild — a new dock, a theme reload — leaves them
+        // untouched.
         crate::chrome::seat_chrome(&mut state.window_root, chrome_root);
         state.chrome_tree = Some(crate::chrome::RetainedChrome {
             sig: chrome_sig,
@@ -39,6 +39,24 @@ pub(in crate::app) fn paint_window(state: &mut AppState, v: &FrameValues) -> Gui
             intent_source,
         });
     }
+    {
+        let _s = crate::slow_steps::step("frame.lay_out_frame");
+        let theme = crate::chrome::chrome_gui_theme(state);
+        let window = state.window_size();
+        crate::chrome::lay_out_window(&mut state.window_root, window, &theme);
+    }
+    let panes = state.pane_area().size;
+    if state.layout().viewport() != panes {
+        state.layout_mut().update_viewport(panes);
+    }
+}
+
+/// **Paint the window**: the workspace, the chrome and every surface, in one walk into one scene.
+///
+/// This lays the whole tree out and paints it, so every terminal's room is known for this frame and
+/// the host reads where each was drawn from the scene at the flush. The scene is flushed later,
+/// once.
+pub(in crate::app) fn paint_window(state: &mut AppState, v: &FrameValues) -> GuiScene {
     // Push value-state (selection + status) into the retained tree's bound signals so
     // focus/mode changes update in place without a rebuild (the signature excludes them).
     {
@@ -63,11 +81,6 @@ pub(in crate::app) fn paint_window(state: &mut AppState, v: &FrameValues) -> Gui
         let _s = crate::slow_steps::step("frame.layout_and_paint_chrome");
         crate::chrome::paint_chrome_root(&mut state.window_root, w, h, &theme)
     };
-    // **A bar that came out taller than the window was divided for** (its content needs more than
-    // its configured height) divides the next frame: the panes start where the bar ends.
-    if state.bars_laid_out.read(&state.window_root) {
-        state.mark_full_redraw();
-    }
     // **A drag draws itself.** The insertion line, the swap outline and the picture of the
     // thing under the pointer are painted by the widgets the drag passes through, inside
     // `paint_child` — so nothing opts in, and a plugin's own row gets the same feedback.
@@ -207,4 +220,23 @@ pub(in crate::app) fn sync_terminal_layers(
         hyperlink_color,
     };
     sync_retained_terminal_layers(state, &terminals.0, style, (v.w, v.h), v.phys_size);
+}
+
+/// **What the chrome tree is built from, read out of the app** — the window's rebuild rule
+/// ([`ChromeShape::signature`](crate::chrome::ChromeShape::signature)) is a function of this alone.
+fn chrome_shape(state: &AppState) -> crate::chrome::ChromeShape<'_> {
+    let following = state.client.following().map(|id| {
+        let leader = state.windows.iter().find(|window| window.id == id);
+        (id, leader.map(|window| window.title.as_str()))
+    });
+    crate::chrome::ChromeShape {
+        scale_factor: state.scale_factor,
+        views: state.pane_lines.views(&state.appearance.sidebar),
+        active_workspace: state.layout().active_workspace_idx(),
+        host: &state.chrome_host,
+        bars: &state.bars,
+        chrome: &state.chrome_state,
+        title: &state.client.title,
+        following,
+    }
 }

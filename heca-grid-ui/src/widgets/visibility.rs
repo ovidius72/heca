@@ -1,8 +1,8 @@
 //! [`Visibility`] — a signal-driven wrapper that hides or shows one child
 //! without rebuilding the tree.
 
-use crate::component::{Base, Component, PaintCx};
-use crate::reactive::{Signal, SignalGet, signal};
+use crate::component::{Base, Component};
+use heca_reactive::{Signal, SignalGet, signal};
 
 /// A wrapper that toggles one child's layout and paint presence from a boolean signal.
 ///
@@ -55,10 +55,10 @@ impl Visibility {
     /// ```ignore
     /// Visibility::new().visible(move || facts().git.is_some()).child(git_row)
     /// ```
-    pub fn visible(mut self, visible: impl crate::builders::IntoBoolValue) -> Self {
-        let visible = visible.into_bool_value();
-        self.apply(visible.now());
-        visible.show_in(self.visible);
+    pub fn visible(mut self, visible: impl crate::builders::IntoLive<bool>) -> Self {
+        let visible = visible.into_live();
+        self.apply(visible.now_untracked());
+        visible.show_in(self.visible, &self.base);
         self
     }
 
@@ -105,19 +105,5 @@ impl Component for Visibility {
 
     fn remeasure(&mut self) {
         self.apply(self.visible.get_untracked());
-    }
-
-    fn paint(&self, cx: &mut PaintCx) {
-        if !self.base.visible.get_untracked() {
-            return;
-        }
-        for child in self
-            .base
-            .children
-            .iter()
-            .filter(|child| !child.base().style.layout.hidden)
-        {
-            crate::component::paint_child(child.as_ref(), cx);
-        }
     }
 }

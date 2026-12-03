@@ -30,34 +30,24 @@ builder_text!(
     /// optional ring. Mirrors grid-ui `Avatar`.
     ///
     /// ```ignore
-    /// Avatar::new("bob").tone("muted").ring("warning")
-    /// Avatar::new("claude").picture("icons/claude.svg")
+    /// Avatar::new("bob").tint("muted").outline("warning")
+    /// Avatar::new("claude").src("icons/claude.svg")
     /// ```
     Avatar => Avatar
 );
 
 impl Avatar {
     /// The fill's tone: `accent`, `muted`, `warning`, `success` or `danger`. Default: `accent`.
-    pub fn tone(self, tone: &str) -> Self {
-        self.prop("tone", PropValue::Text(tone.to_string()))
+    pub fn tint(self, tone: &str) -> Self {
+        self.prop("tint", PropValue::Text(tone.to_string()))
     }
     /// A ring round the tile, in a tone (the same names). Default: none.
     pub fn outline(self, tone: &str) -> Self {
         self.prop("outline", PropValue::Text(tone.to_string()))
     }
-    /// The old name of [`outline`](Self::outline); `outline` is the web name: CSS `outline`.
-    #[deprecated(note = "renamed `outline`")]
-    pub fn ring(self, tone: &str) -> Self {
-        self.outline(tone)
-    }
     /// A picture instead of the letter: an image file. Default: the letter.
     pub fn src(self, path: &str) -> Self {
         self.prop("src", PropValue::Text(path.to_string()))
-    }
-    /// The old name of [`src`](Self::src); `src` is the web name: HTML `<img src>`.
-    #[deprecated(note = "renamed `src`")]
-    pub fn picture(self, path: &str) -> Self {
-        self.src(path)
     }
 }
 
@@ -84,11 +74,6 @@ impl Keycap {
     /// `warning`, `success` or `danger`. The colour it is drawn in — CSS has no one word; `tint`.
     pub fn tint(self, tone: &str) -> Self {
         self.prop("tint", PropValue::Text(tone.to_string()))
-    }
-    /// The old name of [`tint`](Self::tint).
-    #[deprecated(note = "renamed `tint`")]
-    pub fn tone(self, tone: &str) -> Self {
-        self.tint(tone)
     }
 }
 
@@ -216,11 +201,6 @@ impl Label {
     /// written in; only what is drawn changes.
     pub fn transform(self, transform: ViewTextTransform) -> Self {
         self.prop("transform", transform)
-    }
-    /// Heavier weight.
-    #[deprecated(note = "use `font_weight(ViewFontWeight::Bold)`")]
-    pub fn bold(self, on: bool) -> Self {
-        self.prop("bold", on)
     }
     /// Slanted.
     pub fn italic(self, on: bool) -> Self {

@@ -13,15 +13,35 @@
 //! Flex::column().gap(Spacing::S2).child(rooms.map(RoomRow::new))
 //! ```
 //!
-//! **An item is its own identity**: an item equal to one already shown keeps that child wherever it
-//! moved; an item whose data changed is a new item, and its child is made again.
+//! **An item is its own identity** with `map`: an item equal to one already shown keeps that child
+//! wherever it moved; an item whose data changed is a new item, and its child is made again. Items
+//! are hashed, so they must be `Eq + Hash`; items that cannot be name a key with `keyed`.
+//!
+//! **With `keyed`, the item's key is its identity** — React's `key`, SwiftUI's `ForEach(id:)`,
+//! Flutter's `Key`, SolidJS's `<For>`. A child is made once per key and handed its item as a value
+//! that changes: when the item's data changes the same child stays — its focus, scroll, hover and
+//! own state — and follows the new data in place. A new key mounts a child, a gone key unmounts its
+//! child (`on_mount` / `on_unmount` fire), and the children are put in the list's order.
+//!
+//! **`make` binds to the value it is handed; it never reads it once.** A kept child is never made
+//! again, so whatever `make` read with `get_untracked` stays as it was for the child's whole life:
+//! `Label::new(move || column.get().title)` follows its item, `Label::new(column.get_untracked().title)`
+//! shows the first title for ever.
+//!
+//! ```ignore
+//! let columns = signal(vec![Column { id: 3, width: 0.5 }]);
+//! Flex::row().child(columns.keyed(|c| c.id, |column| ColumnCard::new(column)))
+//! // ColumnCard reads `column` (a Signal<Column>) through its builders: `.width(move || ..)`
+//! ```
 
 use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
+use std::hash::Hash;
 use std::rc::Rc;
 
 use super::{IntoChildren, IntoComponent};
 use crate::component::Base;
-use crate::reactive::{Signal, SignalGet, create_effect};
+use heca_reactive::{KeyedVec, Signal, SignalGet, SignalUpdate, create_effect};
 
 /// Puts a range of a container's children in step with the latest items; `None` when nothing
 /// changed since the last call.
@@ -33,14 +53,42 @@ type Place = dyn FnMut(&mut Vec<crate::WidgetModel>) -> Option<bool>;
 pub struct BoundChildren {
     dirty: Rc<Cell<bool>>,
     place: Box<Place>,
+    /// What the container does once this range's children have changed — see
+    /// [`then_on_parent`](Self::then_on_parent).
+    placed: Option<fn(&mut Base)>,
 }
 
 impl BoundChildren {
     /// **The children `make` builds from what `read` returns.** `read` is run again whenever a
-    /// value it read changes, and the children follow in the next frame.
+    /// value it read changes, and the children follow in the next frame. Each item is its own key,
+    /// so it must hash; items that cannot (a float inside) name a key with [`keyed`](Self::keyed).
     pub fn new<T, C>(read: impl Fn() -> Vec<T> + 'static, make: impl Fn(&T) -> C + 'static) -> Self
     where
+        T: Clone + Eq + Hash + 'static,
+        C: IntoComponent,
+    {
+        // An item is its own key: an equal item keeps its child, a changed one is a new key.
+        Self::keyed(read, T::clone, move |value: Signal<T>| {
+            // syntax-ok: the item is its own key, so a kept child's value never changes — read once
+            // is the whole of it.
+            make(&value.get_untracked())
+        })
+    }
+}
+
+impl BoundChildren {
+    /// **A child per key, made once, following its item** — see the module docs. `read` is run
+    /// again whenever a value it read changes; `key` names each item's identity; `make` builds the
+    /// child for a new key from its item as a value that changes, which the library keeps set to
+    /// the latest item for that key.
+    pub fn keyed<T, K, C>(
+        read: impl Fn() -> Vec<T> + 'static,
+        key: impl Fn(&T) -> K + 'static,
+        make: impl Fn(Signal<T>) -> C + 'static,
+    ) -> Self
+    where
         T: Clone + PartialEq + 'static,
+        K: Clone + Eq + Hash + 'static,
         C: IntoComponent,
     {
         let latest: Rc<RefCell<Option<Vec<T>>>> = Rc::new(RefCell::new(None));
@@ -50,28 +98,131 @@ impl BoundChildren {
             create_effect(move |_| {
                 *latest.borrow_mut() = Some(read());
                 dirty.set(true);
-                // A changed value is a frame to draw; without asking, the new children would wait
-                // for whatever input comes next.
                 crate::component::request_frame();
             });
         }
-        let mut shown: Vec<T> = Vec::new();
+        // What is shown, in order: each child's key and the item value it follows, in a scope of
+        // its own that is freed with its key — the library's one keyed list.
+        let shown: KeyedVec<Shown<K>, Signal<T>> = KeyedVec::new();
         let place = move |children: &mut Vec<crate::WidgetModel>| {
             let items = latest.borrow_mut().take()?;
-            let (changed, _) = crate::reconcile::reconcile_matching(
-                children,
-                &items,
-                |i, item| shown[i] == *item,
-                |item| make(item).into_component(),
-            );
-            shown = items;
-            Some(changed)
+            Some(follow(&shown, children, &items, &key, &make))
         };
         Self {
             dirty,
             place: Box::new(place),
+            placed: None,
         }
     }
+
+    /// **Run `placed` on the container each time these children change** — once they sit among
+    /// its children, so it can hand them what it held for them before they existed.
+    pub(crate) fn then_on_parent(mut self, placed: fn(&mut Base)) -> Self {
+        self.placed = Some(placed);
+        self
+    }
+}
+
+/// **The key a shown child is kept by**: its item's key and which item with that key it is, so two
+/// items sharing a key are two entries — each with a child of its own — never one.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct Shown<K> {
+    key: K,
+    nth: usize,
+}
+
+/// The key every item is shown by, in the items' order. **Two items sharing a key are said, never
+/// silently merged** — as React warns: each still gets a child of its own, and which child an item
+/// keeps after a change is then a matter of their order.
+fn shown_keys<T, K: Clone + Eq + Hash>(items: &[T], key: &impl Fn(&T) -> K) -> Vec<Shown<K>> {
+    let mut seen: HashMap<K, usize> = HashMap::with_capacity(items.len());
+    let shown: Vec<Shown<K>> = items
+        .iter()
+        .map(|item| {
+            let key = key(item);
+            let count = seen.entry(key.clone()).or_default();
+            let nth = *count;
+            *count += 1;
+            Shown { key, nth }
+        })
+        .collect();
+    if shown.iter().any(|it| it.nth > 0) {
+        eprintln!(
+            "heca: two items of a keyed list share a key — each keeps a child of its own, but \
+             which child an item keeps after a change follows their order; give each item its own key"
+        );
+    }
+    shown
+}
+
+/// **Put a keyed range of children in step with `items`**, in one pass: a kept key keeps its child,
+/// which follows its item's new data in place; a new key gets a child made in its own scope; a gone
+/// key's child and values go. Returns whether anything was added, removed or moved.
+fn follow<T, K, C>(
+    shown: &KeyedVec<Shown<K>, Signal<T>>,
+    children: &mut Vec<crate::WidgetModel>,
+    items: &[T],
+    key: &impl Fn(&T) -> K,
+    make: &impl Fn(Signal<T>) -> C,
+) -> bool
+where
+    T: Clone + PartialEq + 'static,
+    K: Clone + Eq + Hash + 'static,
+    C: IntoComponent,
+{
+    let wanted = shown_keys(items, key);
+    let before = shown.keys_untracked();
+    // The range holds one child per shown key, in the same order. If it ever does not, which child
+    // is whose cannot be known: say so, and make every child afresh rather than guess.
+    let in_step = before.len() == children.len();
+    debug_assert!(in_step, "a keyed range holds one child per shown key");
+    if !in_step {
+        eprintln!(
+            "heca: a keyed list held {} children for {} keys; every child is made again",
+            children.len(),
+            before.len()
+        );
+        children.clear();
+        shown.retain(|_| false);
+    }
+    // Each shown child, by the key it was made for.
+    let mut held: HashMap<Shown<K>, crate::WidgetModel> = shown
+        .keys_untracked()
+        .into_iter()
+        .zip(children.drain(..))
+        .collect();
+    // A key that left: its child goes first, then the values it read — a widget never outlives
+    // what it reads.
+    let wanted_set: HashSet<&Shown<K>> = wanted.iter().collect();
+    held.retain(|shown, _| wanted_set.contains(shown));
+    // The values are kept by key in the library's one reconcile: a kept key's value follows its
+    // item's new data in place, a new key's value — and its child — are made in its own scope.
+    let mut made: HashMap<Shown<K>, crate::WidgetModel> = HashMap::new();
+    let reconciled = shown.reconcile(
+        wanted
+            .iter()
+            .cloned()
+            .zip(wanted.iter().cloned().zip(items.iter().cloned())),
+        |(shown_key, item)| {
+            let value = heca_reactive::signal(item);
+            made.insert(shown_key, make(value).into_component());
+            value
+        },
+        |value, (_, item)| value.set(item),
+    );
+    debug_assert!(reconciled.is_ok(), "shown keys are unique");
+    if let Err(refused) = reconciled {
+        eprintln!("heca: a keyed list fell out of step with its children: {refused}");
+    }
+    let mut order = Vec::with_capacity(wanted.len());
+    for wanted in &wanted {
+        if let Some(child) = held.remove(wanted).or_else(|| made.remove(wanted)) {
+            children.push(child);
+            order.push(wanted.clone());
+        }
+    }
+    debug_assert_eq!(order.len(), wanted.len(), "every shown key has its child");
+    !in_step || order != before
 }
 
 impl IntoChildren for BoundChildren {
@@ -87,6 +238,7 @@ impl IntoChildren for BoundChildren {
             len: 0,
             dirty: self.dirty,
             place: self.place,
+            placed: self.placed,
         });
     }
 }
@@ -108,13 +260,35 @@ impl IntoChildren for Option<BoundChildren> {
 
 /// **`.map(make)` on a signal holding a list** — the children `make` builds, kept in step with it.
 pub trait MapChildren<T> {
-    /// A child per item, made by `make`, following the list as it changes.
-    fn map<C: IntoComponent>(self, make: impl Fn(&T) -> C + 'static) -> BoundChildren;
+    /// A child per item, made by `make`, following the list as it changes. Each item is its own
+    /// key, so it must hash; items that cannot name a key with [`keyed`](Self::keyed).
+    fn map<C: IntoComponent>(self, make: impl Fn(&T) -> C + 'static) -> BoundChildren
+    where
+        T: Eq + Hash;
+
+    /// **A child per key, made once and kept while its key is there** — handed its item as a value
+    /// that changes, so new data reaches the same child in place. See [`BoundChildren::keyed`].
+    fn keyed<K: Clone + Eq + Hash + 'static, C: IntoComponent>(
+        self,
+        key: impl Fn(&T) -> K + 'static,
+        make: impl Fn(Signal<T>) -> C + 'static,
+    ) -> BoundChildren;
 }
 
 impl<T: Clone + PartialEq + 'static> MapChildren<T> for Signal<Vec<T>> {
-    fn map<C: IntoComponent>(self, make: impl Fn(&T) -> C + 'static) -> BoundChildren {
+    fn map<C: IntoComponent>(self, make: impl Fn(&T) -> C + 'static) -> BoundChildren
+    where
+        T: Eq + Hash,
+    {
         BoundChildren::new(move || self.get(), make)
+    }
+
+    fn keyed<K: Clone + Eq + Hash + 'static, C: IntoComponent>(
+        self,
+        key: impl Fn(&T) -> K + 'static,
+        make: impl Fn(Signal<T>) -> C + 'static,
+    ) -> BoundChildren {
+        BoundChildren::keyed(move || self.get(), key, make)
     }
 }
 
@@ -125,6 +299,7 @@ pub(crate) struct Bound {
     len: usize,
     dirty: Rc<Cell<bool>>,
     place: Box<Place>,
+    placed: Option<fn(&mut Base)>,
 }
 
 impl Bound {
@@ -155,6 +330,9 @@ pub(crate) fn apply(base: &mut Base) {
         shift += new_len as isize - len as isize;
         if changed {
             base.mark_needs_paint();
+            if let Some(placed) = base.bound[i].placed {
+                placed(base);
+            }
         }
     }
 }
@@ -175,9 +353,9 @@ mod tests {
     use super::*;
     use crate::builders::{IdentityExt, Parent};
     use crate::component::Component;
-    use crate::reactive::{SignalUpdate, signal};
     use crate::widgets::{Flex, Label};
     use crate::{LayoutEngine, Size};
+    use heca_reactive::{SignalUpdate, signal};
 
     fn frame(root: &mut Flex) {
         LayoutEngine::new().compute(root, Size::new(300.0, 300.0));
@@ -294,13 +472,115 @@ mod tests {
         let source = signal(items(&["a"]));
         let mut root = Flex::column().child(source.map(|name: &String| row(name)));
         frame(&mut root);
-        assert!(!crate::component::needs_layout(&root));
+        assert!(!crate::component::take_needs_layout(&root));
         source.set(items(&["a", "b"]));
         assert!(
-            crate::component::needs_layout(&root),
+            crate::component::take_needs_layout(&root),
             "a changed value asks for a layout pass"
         );
         frame(&mut root);
         assert_eq!(keys(&root), ["a", "b"]);
+    }
+
+    /// **A keyed child is made once and follows its data in place** — a row whose data changes is
+    /// the same widget (its state kept), a new key mounts a child and a gone key unmounts one, and
+    /// the children follow the list's order.
+    #[test]
+    fn a_keyed_child_is_made_once_follows_its_data_and_mounts_and_unmounts_with_its_key() {
+        use crate::builders::EventExt;
+        #[derive(Clone, PartialEq)]
+        struct Item {
+            id: &'static str,
+            text: &'static str,
+        }
+        let item = |id, text| Item { id, text };
+        let source = signal(vec![item("a", "one"), item("b", "two")]);
+        let made = Rc::new(Cell::new(0));
+        let gone = Rc::new(RefCell::new(Vec::<&'static str>::new()));
+        let mut root = Flex::column().child(source.keyed(|i: &Item| i.id, {
+            let (made, gone) = (made.clone(), gone.clone());
+            move |value: Signal<Item>| {
+                made.set(made.get() + 1);
+                let id = value.get_untracked().id;
+                let gone = gone.clone();
+                Label::new(move || value.get().text.to_string())
+                    .key(id)
+                    .on_unmount(move |_| gone.borrow_mut().push(id))
+            }
+        }));
+        frame(&mut root);
+        assert_eq!(keys(&root), ["a", "b"]);
+        assert_eq!(made.get(), 2);
+        mark_all(&mut root);
+
+        source.set(vec![item("b", "TWO"), item("a", "one"), item("c", "three")]);
+        frame(&mut root);
+        assert_eq!(keys(&root), ["b", "a", "c"], "c added, b moved first");
+        assert_eq!(
+            made.get(),
+            3,
+            "only c is made; b changed its data and stayed"
+        );
+        assert!(
+            kept(&root, 0) && kept(&root, 1),
+            "b and a are the same widgets"
+        );
+        assert_eq!(
+            root.base().children[0].text_summary().as_deref(),
+            Some("TWO"),
+            "b follows its new data in place"
+        );
+
+        source.set(vec![item("c", "three")]);
+        frame(&mut root);
+        assert_eq!(keys(&root), ["c"]);
+        let mut unmounted = gone.borrow().clone();
+        unmounted.sort();
+        assert_eq!(unmounted, ["a", "b"], "the gone keys unmount");
+    }
+
+    /// **Two items sharing a key each get a child of their own** — never one child for both.
+    #[test]
+    fn two_items_sharing_a_key_each_get_their_own_child() {
+        let source = signal(items(&["a", "a"]));
+        let mut root = Flex::column().child(source.keyed(
+            |name: &String| name.clone(),
+            |value| Label::new(move || value.get()),
+        ));
+        frame(&mut root);
+        assert_eq!(root.base().children.len(), 2, "one child per item");
+    }
+
+    /// **A key that leaves frees its values** — the item value and whatever its child made: a list
+    /// that churns for hours does not grow the reactive runtime.
+    #[test]
+    fn a_key_that_leaves_frees_its_values() {
+        let source = signal(items(&["a"]));
+        let seen: Rc<RefCell<Vec<Signal<String>>>> = Rc::new(RefCell::new(Vec::new()));
+        let mut root = Flex::column().child(source.keyed(|name: &String| name.clone(), {
+            let seen = seen.clone();
+            move |value: Signal<String>| {
+                seen.borrow_mut().push(value);
+                // Something the child makes of its own, in the key's scope too.
+                seen.borrow_mut().push(signal(String::new()));
+                Label::new(move || value.get())
+            }
+        }));
+        frame(&mut root);
+        for round in 0..50 {
+            source.set(items(&[if round % 2 == 0 { "b" } else { "a" }]));
+            frame(&mut root);
+        }
+        let seen = seen.borrow();
+        let alive = seen
+            .iter()
+            .filter(|value| heca_reactive::SignalGet::try_get_untracked(*value).is_some())
+            .count();
+        assert_eq!(
+            alive,
+            2,
+            "only the shown key's two values are alive, of {}",
+            seen.len()
+        );
     }
 }

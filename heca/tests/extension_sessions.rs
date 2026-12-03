@@ -6,10 +6,10 @@ use heca::{
     ServiceResult, SessionChange,
 };
 use heca_grid_ui::builders::Parent;
-use heca_grid_ui::reactive::{SignalGet, SignalUpdate};
 use heca_grid_ui::style::{Spacing, WidgetSize};
 use heca_grid_ui::widgets::{Flex, Label};
 use heca_grid_ui::{Component, LayoutEngine, Size};
+use heca_reactive::{SignalGet, SignalUpdate};
 
 #[derive(Default)]
 struct Rooms {

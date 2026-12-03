@@ -1,3 +1,4 @@
+use heca_reactive::SignalGet as _;
 mod common;
 
 use heca_grid_ui::prelude::*;
@@ -105,7 +106,9 @@ fn tip_text(w: &dyn heca_grid_ui::Component) -> Option<String> {
 #[test]
 fn a_truncated_segments_tooltip_can_extend_beyond_the_chip() {
     let full = "/projects/a/very/long/path";
-    heca_grid_ui::widgets::tooltip::set_default_delay(0.0);
+    heca_grid_ui::widgets::tooltip::set_default_delay(heca_grid_ui::Motion::Time(
+        std::time::Duration::from_millis(0),
+    ));
     let mut tag = Tag::new(full).width(100.0);
     LayoutEngine::new().compute(&mut tag, Size::new(500.0, 200.0));
     let bounds = tag.base().children[0].base().bounds;

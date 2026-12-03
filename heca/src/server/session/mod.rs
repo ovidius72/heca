@@ -74,7 +74,10 @@ impl SessionRuntime {
         let defaults = heca_config::settings::SettingsConfig::default();
         let registry = crate::actions::ActionRegistry::new();
         let catalog = crate::actions::ActionCatalog::with_builtins();
-        let store = crate::chrome::SharedChromeState::new(0.0, 0.0);
+        let store = crate::chrome::SharedChromeState::new(
+            heca_grid_ui::Length::ZERO,
+            heca_grid_ui::Length::ZERO,
+        );
         store.workspaces.set_programs(state.programs.clone());
         let view = heca_core::layout::WindowView::new(Default::default(), 1.0);
         let rpc_asker = Asker::seen_through(

@@ -4,6 +4,8 @@
 //! before glows became steps.
 
 use heca_grid_ui::style::Space;
+// Read the way a widget reads it: each scale at the font it is a share of.
+use heca_grid_ui::style::SpaceExt as _;
 use heca_grid_ui::widgets::{
     Alert, Badge, BadgeButton, Button, Checkbox, DockFrame, Gauge, Icon, IconButton, MarkerGroup,
     Pane, ProgressBar, RailCell, Row, ScrollBar, ScrollRegion, Select, Spinner, StatusDot, Tabs,
@@ -123,7 +125,7 @@ fn every_widgets_glow_is_todays_at_the_default_theme() {
         // A dot's halo is drawn at the window's base font: a strip of dots has no widget each.
         (
             "status_dot",
-            theme.font_size,
+            theme.font_size(),
             |w| (w.status_dot.glow_radius, w.status_dot.glow),
             8.0,
         ),
@@ -190,7 +192,7 @@ fn every_widgets_glow_is_todays_at_the_default_theme() {
         // A keycap's halo is drawn at the window's base font, whatever its letter's size.
         (
             "keycap",
-            theme.font_size,
+            theme.font_size(),
             |w| (w.key_hint.keycap_glow_radius, w.key_hint.keycap_glow_share),
             6.0,
         ),
@@ -199,7 +201,7 @@ fn every_widgets_glow_is_todays_at_the_default_theme() {
         .into_iter()
         .filter_map(|(name, font, measure, today)| {
             let (step, share) = measure(&theme.colors.widgets);
-            let now = step.resolve_in(font, &theme.colors) * share;
+            let now = step.resolve(font) * share;
             ((now - today).abs() > 1e-4).then(|| format!("{name}: {today} px → {now} px at {font}"))
         })
         .collect();
@@ -260,42 +262,41 @@ fn a_widgets_own_glow_share_changes_only_that_widget() {
 fn every_line_is_todays_at_the_default_theme() {
     let theme = Theme::default();
     let w = &theme.colors.widgets;
-    let c = &theme.colors;
     let select = font_of(Select::new(["a"]));
     let table = [
         (
             "button underline",
-            w.button.underline_width.resolve_in(15.0, c) * w.button.underline_share,
+            w.button.underline_width.resolve(15.0) * w.button.underline_share,
             1.5,
         ),
         (
             "select chevron width",
-            w.select.chevron_mark.resolve_in(select, c) * w.select.chevron_mark_share,
+            w.select.chevron_mark.resolve(select) * w.select.chevron_mark_share,
             9.0,
         ),
         (
             "select chevron stroke",
-            w.select.chevron_stroke.resolve_in(select, c) * w.select.chevron_stroke_share,
+            w.select.chevron_stroke.resolve(select) * w.select.chevron_stroke_share,
             1.5,
         ),
         (
             "select chevron step",
-            w.select.chevron_step.resolve_in(select, c),
+            w.select.chevron_step.resolve(select),
             2.0,
         ),
         (
             "dock_frame cursor floor",
-            w.dock_frame.nav_border_floor.resolve_in(15.0, c) * w.dock_frame.nav_border_share,
+            w.dock_frame.nav_border_floor.resolve(15.0) * w.dock_frame.nav_border_share,
             2.5,
         ),
         (
             "row selection floor",
-            w.row.selection_border_floor.resolve_in(15.0, c),
+            w.row.selection_border_floor.resolve(15.0),
             2.0,
         ),
         (
             "landing_slot edge floor",
-            w.landing_slot.edge_floor.resolve_in(15.0, c) * w.landing_slot.edge_share,
+            w.landing_slot.edge_floor.resolve(15.0) * w.landing_slot.edge_share,
             1.5,
         ),
     ];

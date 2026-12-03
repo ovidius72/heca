@@ -3,7 +3,7 @@
 > How the workspace crates are linked, and how each crate is internally structured.
 > Generated from the workspace `Cargo.toml` and each crate's `src/` tree.
 
-The workspace has **9 crates**. Four are foundation crates with no internal
+The workspace has **10 crates**. Four are foundation crates with no internal
 dependencies; the rest build on them in clean layers, culminating in the `heca`
 app binary.
 
@@ -50,20 +50,24 @@ Technologies that were ruled out, and why:
 ```mermaid
 flowchart TD
     subgraph F["Foundation — no internal deps"]
-        core["heca-core<br/>layout engine + backends"]
-        theme["heca-theme<br/>themes + palettes"]
+        theme["heca-theme<br/>themes + palettes + style vocabulary"]
         macros["heca-grid-ui-macros<br/>proc-macro"]
         view["heca-view<br/>declarative UI model"]
+        reactive["heca-reactive<br/>live values"]
     end
     subgraph L1["Layer 1"]
+        state["heca-state<br/>States + registry"] --> reactive
+        core["heca-core<br/>layout engine + backends"] --> theme
         config["heca-config"] --> theme
         gridui["heca-grid-ui<br/>widget library"] --> core
         gridui --> theme
         gridui --> macros
+        gridui --> reactive
     end
     subgraph L2["Layer 2"]
         realize["heca-view-realize<br/>realize() mapper"] --> view
         realize --> gridui
+        realize --> reactive
     end
     subgraph L3["Layer 3"]
         renderer["heca-renderer<br/>GPU rasterizer"] --> core
@@ -79,6 +83,7 @@ flowchart TD
         heca --> gridui
         heca --> view
         heca --> realize
+        heca --> reactive
     end
 ```
 
@@ -89,19 +94,21 @@ example, not by the library or the app binary).
 
 | Crate | Role | Internal deps |
 |---|---|---|
-| `heca-core` | Layout engine (NIRI scrolling columns) + terminal/PTY backends | — (leaf) |
+| `heca-core` | Layout engine (NIRI scrolling columns) + terminal/PTY backends | `heca-theme` (the style vocabulary it lays out with: `Padding`) |
 | `heca-theme` | Theme types + bundled palettes | — (leaf) |
 | `heca-grid-ui-macros` | Proc-macro (`prop`/`props`/`PropName`) | — (leaf) |
 | `heca-view` | Dependency-free declarative UI model (`ViewNode`/`Intent`) | — (leaf) |
+| `heca-reactive` | Live values: signals, memos, effects, batches and the scopes that free them | — (leaf) |
+| `heca-state` | States — what the app knows — and the registry that changes them only by checked transactions | `heca-reactive` |
 | `heca-config` | Config loading (settings / keys / appearance / programs) | `heca-theme` |
-| `heca-grid-ui` | GPU-free, signal-driven widget library | `heca-core`, `heca-theme`, `heca-grid-ui-macros` |
-| `heca-view-realize` | `ViewNode` → live `heca-grid-ui` components | `heca-view`, `heca-grid-ui` |
+| `heca-grid-ui` | GPU-free, signal-driven widget library | `heca-core`, `heca-theme`, `heca-grid-ui-macros`, `heca-reactive` |
+| `heca-view-realize` | `ViewNode` → live `heca-grid-ui` components | `heca-view`, `heca-grid-ui`, `heca-reactive` |
 | `heca-renderer` | `wgpu` / `cosmic-text` GPU rasterizer | `heca-core`, `heca-config`, `heca-grid-ui` |
-| `heca` | App binary (event loop, actions, chrome, RPC) | `heca-core`, `heca-renderer`, `heca-config`, `heca-grid-ui`, `heca-view`, `heca-view-realize` |
+| `heca` | App binary (event loop, actions, chrome, RPC) | `heca-core`, `heca-renderer`, `heca-config`, `heca-grid-ui`, `heca-view`, `heca-view-realize`, `heca-reactive` |
 
 ## Per-crate internal structure
 
-### `heca-core` (leaf)
+### `heca-core` (depends on `heca-theme`)
 - `backend/` — `PaneBackend` trait; `terminal/` (`engine`, `osc`, `process`,
   `pty`), `fake`, `snapshot`
 - `layout/` — `types`, `animation`, `column`, `scrolling`, `session`,
@@ -112,6 +119,8 @@ example, not by the library or the app binary).
 - `color` — `Color`
 - `loader` — `load_theme` / `available_themes` / `config_dir`
 - `theme` — `Theme`, `FrameStyle`, `GlowLevel`, `Intensity`, `Shadow`
+- `padding` — `Padding`, the one four-side type (CSS `padding` and its longhands), read by
+  `heca-config` and laid out by `heca-core`
 
 ### `heca-grid-ui-macros` (leaf)
 - single `lib.rs` — derives for `prop` / `props` / `PropName`
@@ -121,6 +130,34 @@ example, not by the library or the app binary).
   serde-only, so plugins can describe UI without pulling in the renderer)
 - `build` — builder helpers
 
+### `heca-reactive` (leaf)
+- `lib.rs` — `Signal` / `signal`, the read-only `ReadSignal`, `Memo`, `create_effect`,
+  `batch`, `untrack`, `Scope` / `with_scope`, and `SignalUpdate` (an equal write wakes nobody).
+  The one door to live values for every heca crate, and for extensions; the engine inside it,
+  `floem_reactive`, is named nowhere else, so it can be replaced here alone.
+- `keyed_vec.rs` — `KeyedVec` / `ReadKeyedVec`: the one ordered list kept by key, each entry's
+  values in a scope of their own, freed when the key leaves; `reconcile` makes it hold a wanted
+  list by key — the one way a State's snapshot comes back and a live list of children follows its
+  items.
+
+### `heca-state` (depends on `heca-reactive`)
+The contract is [state.md](state.md).
+- `state.rs` — the `State` trait (its `name()`, `events()` and `schema_version()` are its own
+  data, so one type can be many States; `ids`, `check`, `apply` returning the inverse,
+  `event(op, inverse)`, `references` / `referencing` / `referenced`, `persisted` / `migrations`,
+  `snapshot` / `restore`), `StateKey<S>`, `OpIds`, `Pending`, `ApplyError`, `StateEvent`, `Reference`,
+  `OnRemove` and `Migration`.
+- `registry/` — `mod.rs`: `Registry` (`register` — after the States it refers to —, `unregister`,
+  `get`, `transact`: every operation's ids and rules checked before the first write, the data
+  other States hold about removed parts cleared or the removal refused, everything applied in one
+  batch, then the events raised), `Applied` and `EventSink`, the one door its committed events go
+  out through; `erased.rs`: every State through one shape, so one transaction runs over States of
+  different types; `errors.rs`: `RegisterError`, `UnregisterError`, `TransactionError`;
+  `saving.rs`: `save` / `load` / `forget`, `Saved` (each persisted State's content with its
+  version, plus the entries a load could not use, kept and written back), `LoadProblem`,
+  `SaveProblem`.
+- `name.rs` — `Name`, written in the code or read at runtime, and the one rule for a name.
+
 ### `heca-config`
 - `appearance`, `color`, `confirm`, `font`, `keys`, `loader`, `programs`,
   `settings`, `theme` — re-exports `ConfigError`
@@ -128,7 +165,7 @@ example, not by the library or the app binary).
 ### `heca-grid-ui`
 Core modules:
 - `component` (`Base`/`Component`), `layout` (`LayoutEngine`), `scene`
-  (`DrawCommand`/`Scene`), `style`, `reactive`
+  (`DrawCommand`/`Scene`), `style`
 - `event` / `pointer` / `focus` / `hint` / `nav` / `keymap` (DOM-shaped event
   model)
 - `action` / `menu` / `search` / `drag/` / `effects` / `builders`
@@ -477,6 +514,8 @@ heca/                          ← workspace root
 ├── heca-grid-ui-macros/       ← derive macros for heca-grid-ui
 ├── heca-view/                 ← ViewNode: a widget tree described as data
 ├── heca-view-realize/         ← realize(): ViewNode → live widgets
+├── heca-reactive/             ← live values (signals, memos, effects, scopes), used by every crate
+├── heca-state/                ← States and the registry: one owner per fact, changed by transactions
 ├── docs/                      ← all documentation; docs/README.md is the index (niri-wiki/ inside)
 └── .planner/                  ← planner state (`/planner load`)
 ```

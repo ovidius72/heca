@@ -31,20 +31,17 @@ ZERO](widget-architecture.md#8--rule-zero--a-capability-is-one-builder-on-the-wi
 
 
 **Checked by a machine, on the lines you add.** `scripts/syntax-check.py` reads the lines a branch
-adds (old code never blocks a new change) and fails on what it can see: a child found by position,
-another widget's style written by hand, an effect wiring one value into another, a size written as
-a number (zero excepted) or computed by hand, a colour written by hand, a widget's state written
-from outside (`.state().set(..)`, `…_signal().set(..)`), a change reported with a type tag
-(`on_change`, `SignalData`), per-frame code in a widget, a manual render path (`Keyed`,
-`on_props`, `set_props`), state pushed into the tree every frame, a shared component reading state
-or a component beside a surface taking the whole app (only the surface's `mod.rs` may), a lint
-silenced with no reason above it, and — in every file, not only Rust — an absolute path into one
-person's computer. It runs first in `./scripts/lint-changed.sh`
-and on every pull request in CI. **Every agent runs it before reporting work as done**, in the
-folder it works in (a worktree, not the main checkout): `./scripts/lint-changed.sh syntax`, and
-fixes what it finds first. Tests, the theme and the library's own machinery (builders,
-layout, reactive, scene, style) are not checked. A deliberate exception says why, on the line:
-`// syntax-ok: <reason>`, on the line or just above it. It does not see everything — a value copied by hand into a signal, say —
+adds (old code never blocks a new change) and fails on what it can see — a child found by position,
+a style or a size written by hand, a value read once where it must be followed, and the rest.
+**`scripts/syntax-check.py --rules` prints every rule, what it catches and how to fix it**, from the
+same list the check runs, so the list is never out of date. It runs first in
+`./scripts/lint-changed.sh` and on every pull request in CI. **Every agent runs it before reporting
+work as done**, in the folder it works in (a worktree, not the main checkout):
+`./scripts/lint-changed.sh syntax`, and fixes what it finds first. Tests, the theme and the
+library's own machinery (builders, component, layout, scene, style) are not checked. A deliberate
+exception says why — `// syntax-ok: <reason>` — on the line or in the comment just above it; a
+reason may take several lines, but no code line may come between it and the line it excuses. It
+does not see everything — a value copied by hand into a signal, say —
 so the rule above still stands; the check only makes sure the visible breaks never reach review. **A new or
 renamed API arrives with the rules that stop its wrong use**, in the same piece of work: the check
 recognises names, so it only keeps up if it grows with the code.
@@ -402,7 +399,7 @@ The app side (`heca/src/chrome/`, the providers) must **only compose existing wi
 
 **Live showcase: [`heca-renderer/examples/showcase/main.rs`](../heca-renderer/examples/showcase/main.rs)** — run `cargo run -p heca-renderer --example showcase`. It exercises **every** widget (and chrome recipes: the EXPLORER `DockFrame`→`ItemGroup` tree, PANES cards, the `ChromeRegion` sidebar shell, `RailCell`/`KeyHint` rail, command palette, toasts) with real interaction. **Always look at the showcase first** — both to see how to *use* a widget and to take inspiration / copy patterns when building a new one. **Full per-widget API reference + examples: [`docs/widgets.md`](widgets.md)** — read it before using the library. **Every space, size, radius, line width and text size a widget uses is a named step: [`docs/design-system.md`](design-system.md)** lists them all — widget code names a step, never a number. Quick orientation:
 
-- Import via `use heca_grid_ui::prelude::*;` (widgets, builder traits, `Theme`, `Color`, signals, events).
+- Import via `use heca_grid_ui::prelude::*;` (widgets, builder traits, `Theme`, `Color`, events) and live values from `heca_reactive` (`signal`, `Signal`, `SignalGet`, `SignalUpdate`).
 - Build a retained tree (`Flex`/`Card`/`Button`/…), then each frame: `LayoutEngine::new().compute(&mut root, size)` → paint into a `Scene` with `PaintCx` → `heca_renderer::scene::enqueue_scene(grid, text, &scene)`.
 - Widgets opt into builder methods via marker traits: **`LayoutExt`** (`.width/.height/.padding/.gap/.justify/.align/.grow/.disabled/.tab_index`), **`StyleExt`** (surfaces only: `.background/.border/.glow/.radius`), **`Parent`** (`.child`).
 - **Change widgets report via callbacks**, not return values: `.on_change(|action: Action| …)` carrying `Action::value("<name>-change", SignalData::…)` (`toggle-change`/Bool, `checkbox-change`/Bool, `input-change`/String, `tab-change`/Usize). Buttons use `.on_click(|_| …)`.

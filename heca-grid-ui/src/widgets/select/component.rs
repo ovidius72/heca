@@ -4,12 +4,11 @@
 
 use super::*;
 use crate::action::SignalData;
+use crate::component::Edge;
 use crate::component::{Component, Event, GridKey, Handled, PaintCx, WidgetIntent};
-use crate::font::MONO_LINE_RATIO;
 use crate::layout::metrics;
-use crate::scene::Border;
+use crate::style::Space;
 use crate::style::SpaceExt as _;
-use crate::style::{Align, Length};
 use heca_core::layout::{Point, Rectangle};
 
 impl Select {
@@ -31,22 +30,13 @@ impl Select {
             .max(self.base.font as f64 * metrics().select.row_height_ratio)
     }
 
-    /// Padding / chevron width scaled by the size variant (the font already is), so the control and
-    /// its panel grow/shrink as a unit.
+    /// The trigger's inset from its right edge to the chevron, at its own size.
     fn pad_h(&self) -> f64 {
-        f64::from(self.base.sized(&metrics().select.padding_x))
+        f64::from(
+            self.base
+                .resolve(Space::Theme(crate::measure!(widgets.select.padding_x))),
+        )
     }
-    fn pad_v(&self) -> f64 {
-        f64::from(self.base.sized(&metrics().select.padding_y))
-    }
-    /// Room reserved on the right of the rows: the trigger's chevron, and the panel's scrollbar
-    /// lane. Applied as a margin on the rows, so it widens the control (taffy sizes it to the
-    /// widest option *plus* this) and keeps the option content clear of both.
-    fn gutter(&self) -> f64 {
-        f64::from(self.base.sized(&metrics().select.chevron_width))
-            + f64::from(metrics().select.scrollbar_width.resolve(self.base.font))
-    }
-
     /// The open list's rect — where the engine laid it out, moved to its panel place.
     fn panel_rect(&self) -> Rectangle {
         self.list()
@@ -55,15 +45,10 @@ impl Select {
             })
     }
 
-    /// The chosen option's slot **inside the trigger** — where its content is echoed. Its width
-    /// stops at the [gutter](Select::gutter), so the content never runs under the chevron.
-    fn trigger_slot(&self) -> Rectangle {
-        let b = self.base.bounds;
-        let h = self.row_h(self.selected.get_untracked());
-        Rectangle::new(
-            Point::new(b.loc.x, b.loc.y + (b.size.h - h) / 2.0),
-            Size::new((b.size.w - self.gutter()).max(0.0), h),
-        )
+    /// **The trigger's value slot** — where the chosen option's content is drawn: a part of the
+    /// control, laid out one line tall and stopping short of the chevron.
+    fn value_slot(&self) -> Rectangle {
+        crate::component::area(self, VALUE_AREA).map_or(self.base.bounds, |slot| slot.base().bounds)
     }
 
     /// Open the list. Picks a direction (below the trigger, or flipped above when there's no room)
@@ -191,47 +176,6 @@ impl Component for Select {
         self.overlay_active() && self.panel_rect().contains(pos)
     }
 
-    /// The trigger's height tracks the resolved font. Its **width is the widest option** — the
-    /// engine measures the rows (they hug their content) and sizes this node to them, so the
-    /// control is snug around real content, icons included, instead of a char-count estimate.
-    ///
-    /// The rows carry the control's horizontal insets as margins: `left` aligns their content with
-    /// the trigger's label (an option's own padding is smaller than the trigger's), `right` is the
-    /// gutter for the chevron and the scrollbar. Being margins, they widen the
-    /// control *and* keep the option content out of them — which is exactly what a padding on this
-    /// node could not do, since it would inset the rows themselves.
-    fn remeasure(&mut self) {
-        let fs = self.base.font;
-        // Tall enough for a line of text, and for the tallest option — the trigger has to be able
-        // to stand *any* of them in it (a two-line option, an icon row), and sizing to the tallest
-        // rather than to the chosen one keeps the control from resizing as the selection moves. The
-        // rows' measured heights come from the previous layout pass, so a first frame with content
-        // taller than one line settles on the next one; for text options the two agree exactly.
-        let line_h = fs * MONO_LINE_RATIO + 2.0 * self.pad_v() as f32;
-        let tallest = self.natural_h.iter().copied().fold(0.0_f64, f64::max) as f32;
-        self.base.style.layout.height = Length::Px(line_h.max(tallest));
-        self.base.style.layout.width = if self.count() == 0 {
-            Length::Px(self.base.sized(&metrics().select.empty_width))
-        } else {
-            Length::Auto
-        };
-
-        // The row's *box* spans the whole list, so its pill, its hover tint and its hit rect reach
-        // the edges; its *content* starts on the trigger label's inset and stops short of the
-        // chevron and the scrollbar lane — padding, not margin, for exactly that split.
-        let inset = self.base.sized(&metrics().select.padding_x);
-        let gutter = self.gutter() as f32 + self.base.sized(&metrics().choice.base_padding);
-        let Some(list) = self.list_mut() else {
-            return;
-        };
-        for child in list.base_mut().children.iter_mut() {
-            let style = &mut child.base_mut().style.layout;
-            style.align_self = Some(Align::Stretch);
-            style.padding_left = Some(inset.into());
-            style.padding_right = Some(gutter.into());
-        }
-    }
-
     /// Layout just laid the list out in the control's flow: re-measure the rows from it.
     fn on_layout(&mut self) {
         self.natural_h = self.rows().iter().map(|c| c.base().bounds.size.h).collect();
@@ -255,15 +199,14 @@ impl Component for Select {
         let disabled = self.base.disabled.get_untracked();
         let open = self.is_open();
         let active = open || self.base.focused.get_untracked();
-        let (surface, accent, muted, foreground, radius, bw, ia) = {
+        let (surface, accent, muted, foreground, radius, ia) = {
             let t = cx.theme();
             (
                 t.colors.surface,
                 cx.accent(),
                 t.colors.muted,
                 t.colors.foreground,
-                t.control_radius(),
-                t.border_width(),
+                self.base.corner(t),
                 t.colors.interaction,
             )
         };
@@ -276,10 +219,11 @@ impl Component for Select {
         let p = if active { 1.0 } else { 0.0 };
         let rest_border = ia.control_rest_border as f32;
         let border_a = rest_border + (255.0 - rest_border) * p;
-        let border = Border {
-            color: muted.lerp(accent, p).with_alpha(border_a.round() as u8),
-            width: bw,
-        };
+        let border = cx.edge(
+            &self.base,
+            Edge::Theme,
+            muted.lerp(accent, p).with_alpha(border_a.round() as u8),
+        );
         let glow = if disabled {
             None
         } else {
@@ -287,10 +231,10 @@ impl Component for Select {
                 metrics().select.glow_radius.resolve(self.base.font) * metrics().select.glow,
             )
         };
-        cx.rect(b, surface, Some(border), radius, glow);
+        cx.rect(b, surface, border, radius, glow);
 
         // **One control, one highlight.** The whole trigger lights under the pointer — the chosen
-        // option's text and the chevron together — in the same interaction token an `Item` and a
+        // option's text and the chevron together — in the same interaction token a list `Row` and a
         // `Choice` use, so a control and a list row read as the same family. It used to be the
         // echoed option that hovered, and its pill stops at the chevron gutter, which is why the
         // caret stayed dark while the text lit up.
@@ -312,13 +256,24 @@ impl Component for Select {
         // be a box in a box.
         if let Some(chosen) = self.rows().get(self.selected.get_untracked()) {
             let row = chosen.base().bounds;
-            let slot = self.trigger_slot();
-            let (dx, dy) = (slot.loc.x - row.loc.x, slot.loc.y - row.loc.y);
-            cx.with_translate(dx, dy, |cx| {
-                cx.with_content_color(foreground, |cx| {
-                    for content in &chosen.base().children {
-                        content.paint(cx);
-                    }
+            let slot = self.value_slot();
+            // The row's content starts on the trigger's own inset; the row stands centred on the
+            // slot's line and is cut at the slot.
+            let (dx, dy) = (
+                b.loc.x - row.loc.x,
+                slot.loc.y + (slot.size.h - row.size.h) / 2.0 - row.loc.y,
+            );
+            let clip = Rectangle::new(
+                Point::new(b.loc.x, slot.loc.y),
+                Size::new(slot.loc.x + slot.size.w - b.loc.x, slot.size.h),
+            );
+            cx.with_clip(clip, |cx| {
+                cx.with_translate(dx, dy, |cx| {
+                    cx.with_content_color(foreground, |cx| {
+                        for content in &chosen.base().children {
+                            crate::component::paint_widget(content, cx);
+                        }
+                    });
                 });
             });
         }
@@ -346,19 +301,6 @@ impl Component for Select {
                 0.0,
                 None,
             );
-        }
-
-        if disabled {
-            cx.dim(b, radius);
-        }
-        if !disabled && self.base.shows_focus_ring() && cx.theme().colors.show_focus_border {
-            let ring = cx.theme().colors.effective_focus_ring();
-            cx.focus_ring(b, ring, radius);
-        }
-
-        // The open list — its layer draws itself on the overlay layer, frame and rows, while open.
-        for child in &self.base.children {
-            crate::component::paint_child(child.as_ref(), cx);
         }
     }
 

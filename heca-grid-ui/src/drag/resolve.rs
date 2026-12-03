@@ -15,6 +15,7 @@
 
 use crate::component::Component;
 use heca_core::layout::{Point, Rectangle};
+use heca_reactive::SignalGet as _;
 
 /// **What a drop does** — the drag API's own answer, so nobody works it out twice.
 ///
@@ -301,7 +302,7 @@ fn drop_at(
     if skip(node) || node.base().pointer.is_dragging() {
         return None;
     }
-    for (i, child) in node.base().children.iter().enumerate().rev() {
+    for (i, child) in crate::component::stacking_order(&node.base().children).rev() {
         path.push(i);
         if let Some(hit) = drop_at(
             root,
@@ -358,7 +359,7 @@ fn path_at(root: &dyn Component, point: Point) -> Vec<usize> {
     let mut path = Vec::new();
     let mut node = root;
     'down: loop {
-        for (i, child) in node.base().children.iter().enumerate().rev() {
+        for (i, child) in crate::component::stacking_order(&node.base().children).rev() {
             if !skip(child.as_ref()) && child.base().bounds.contains(point) {
                 path.push(i);
                 node = child.as_ref();
@@ -399,10 +400,10 @@ pub(crate) fn source_on(root: &dyn Component, press: &[usize]) -> Option<(Vec<us
             .is_some_and(|rule| rule(crate::event::modifiers()))
     };
     let through_own_handle = |at: usize| {
-        chain[at].1.base().drag_by_handle
+        chain[at].1.base().drag_by_handle.get_untracked()
             && chain[at + 1..]
                 .iter()
-                .take_while(|(_, below)| !below.base().drag_by_handle)
+                .take_while(|(_, below)| !below.base().drag_by_handle.get_untracked())
                 .any(|(_, below)| below.base().drag_handle)
     };
     // A source starts **by its handle** (no key needed), **by its key held** (from anywhere in it),
@@ -410,7 +411,9 @@ pub(crate) fn source_on(root: &dyn Component, press: &[usize]) -> Option<(Vec<us
     let startable = |at: usize| {
         let b = chain[at].1.base();
         chain[at].1.is_drag_source()
-            && (through_own_handle(at) || held(at) || (b.drag_gate.is_none() && !b.drag_by_handle))
+            && (through_own_handle(at)
+                || held(at)
+                || (b.drag_gate.is_none() && !b.drag_by_handle.get_untracked()))
     };
     let at = (0..chain.len())
         .rev()

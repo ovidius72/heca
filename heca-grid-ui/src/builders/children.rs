@@ -85,8 +85,25 @@ pub trait Parent: Component + Sized {
     /// DockFrame::new(name).child(ws.columns.iter().map(build).collect::<Vec<_>>())
     /// Flex::column().child(rooms.map(RoomRow::new))   // children that follow a value
     /// ```
+    ///
+    /// A widget that holds its callers' children in one of its own parts names that part with
+    /// [`Base::content_area`](crate::component::Base::content_area) (HTML `<slot>`), and they land
+    /// there; no widget writes a `child` of its own.
     fn child(mut self, c: impl IntoChildren) -> Self {
-        c.attach(self.base_mut());
+        self.base_mut().fill_content(None, c);
+        self
+    }
+
+    /// **Put children in the slot named `slot`** — HTML `slot="actions"`: the part the widget names
+    /// for it with [`Base::named_content_area`](crate::component::Base::named_content_area). A
+    /// widget's own builder for a slot (a dialog's `action`) is this same door. A slot the widget
+    /// declared as holding one thing ([`Base::single_content_area`]) is replaced, not added to.
+    ///
+    /// ```ignore
+    /// Dialog::new("Close pane?").child(message).child_in_slot(Dialog::ACTIONS, cancel)
+    /// ```
+    fn child_in_slot(mut self, slot: &str, c: impl IntoChildren) -> Self {
+        self.base_mut().fill_content(Some(slot), c);
         self
     }
 }

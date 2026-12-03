@@ -25,7 +25,7 @@ mod common;
 use common::click_at;
 use heca_core::layout::Point;
 use heca_grid_ui::prelude::*;
-use heca_grid_ui::widgets::{Flex, FocusScope, Item};
+use heca_grid_ui::widgets::{Flex, FocusScope, Label, Row, RowVariant};
 use heca_grid_ui::{Event, LayoutEngine, PointerButton, Size};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -42,7 +42,9 @@ fn dock(log: &Log) -> heca_grid_ui::WidgetModel {
         .padding(40.0)
         .child({
             let log = log.clone();
-            Item::new("zsh")
+            Row::new()
+                .variant(RowVariant::List)
+                .child(Label::new("zsh"))
                 .key("pane:7")
                 .height(Length::Px(30.0))
                 .on_click(move |_| log.borrow_mut().push("row"))
@@ -107,7 +109,9 @@ fn a_right_click_behaves_exactly_as_a_left_click_does() {
         .padding(40.0)
         .child({
             let log = log.clone();
-            Item::new("zsh")
+            Row::new()
+                .variant(RowVariant::List)
+                .child(Label::new("zsh"))
                 .key("pane:7")
                 .height(Length::Px(30.0))
                 .on_right_click(move |_| log.borrow_mut().push("row"))

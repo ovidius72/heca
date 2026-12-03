@@ -324,10 +324,9 @@ impl ActionCatalog {
             if let Some(meta) = catalog.by_name.get_mut(owner_action) {
                 meta.confirm = Some(spec);
             } else {
-                debug_assert!(
-                    false,
+                heca_grid_ui::defect(format_args!(
                     "confirm spec owner {owner_action:?} has no built-in action"
-                );
+                ));
             }
         }
         catalog

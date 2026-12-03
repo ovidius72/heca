@@ -1,4 +1,5 @@
 use super::*;
+use heca_reactive::SignalGet as _;
 
 #[test]
 fn select_opens_and_paints_options_in_overlay_layer() {

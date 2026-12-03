@@ -1,6 +1,6 @@
 use super::{Parent, Style};
 use crate::{
-    PropValue, ViewAnimation, ViewMarker, ViewNode, ViewRevealAlign, ViewScrollAxes, WidgetId,
+    PropValue, ViewAnimation, ViewMarker, ViewNode, ViewOverflow, ViewRevealAlign, WidgetId,
 };
 
 builder!(
@@ -118,22 +118,6 @@ builder!(
     KeyHintGroup => KeyHintGroup
 );
 
-builder!(
-    /// **A thing, said in a line or a few** — status pip, icon, title, suffix, and lines under it.
-    ///
-    /// ```ignore
-    /// Row::new().on_press(Intent::new("docker.open")).child(
-    ///     Tile::new()
-    ///         .child(StatusDot::new().prop("slot", "status"))
-    ///         .child(Icon::new().glyph(ViewGlyph::Terminal).prop("slot", "icon"))
-    ///         .child(Label::new("nginx").font_weight(ViewFontWeight::Bold).prop("slot", "title"))
-    ///         .child(Label::new("(web)").prop("slot", "suffix"))
-    ///         .child(Label::new("up 3 days")),          // no slot: a line under the head
-    /// )
-    /// ```
-    Tile => Tile
-);
-
 impl Parent for VStack {}
 impl Parent for HStack {}
 impl Parent for Row {}
@@ -172,17 +156,11 @@ impl Parent for DockFrame {}
 impl Parent for Overlay {}
 impl Parent for MarkerGroup {}
 impl Parent for KeyHintGroup {}
-impl Parent for Tile {}
 
 impl Row {
     /// Show as the current one.
     pub fn current(self, on: bool) -> Self {
         self.prop("current", on)
-    }
-    /// The old name of [`current`](Self::current); `current` is the web name: ARIA `aria-current`.
-    #[deprecated(note = "renamed `current`")]
-    pub fn active(self, on: bool) -> Self {
-        self.current(on)
     }
     /// Mark as the one a **back-and-forth** binding would return to — the faintest of the
     /// selection weights, under every other state.
@@ -241,11 +219,6 @@ impl ItemGroup {
     pub fn open(self, on: bool) -> Self {
         self.prop("open", on)
     }
-    /// The old name of [`open`](Self::open); `open` is the web name: HTML `<details open>`.
-    #[deprecated(note = "renamed `open`")]
-    pub fn expanded(self, on: bool) -> Self {
-        self.open(on)
-    }
 }
 
 impl DockFrame {
@@ -267,11 +240,6 @@ impl DockFrame {
     /// Whether the frame is open.
     pub fn open(self, on: bool) -> Self {
         self.prop("open", on)
-    }
-    /// The old name of [`open`](Self::open); `open` is the web name: HTML `<details open>`.
-    #[deprecated(note = "renamed `open`")]
-    pub fn expanded(self, on: bool) -> Self {
-        self.open(on)
     }
     /// Drop the frame's own border.
     pub fn frameless(self, on: bool) -> Self {
@@ -303,11 +271,6 @@ impl DockFrame {
     pub fn current(self, on: bool) -> Self {
         self.prop("current", on)
     }
-    /// The old name of [`current`](Self::current); `current` is the web name: ARIA `aria-current`.
-    #[deprecated(note = "renamed `current`")]
-    pub fn active(self, on: bool) -> Self {
-        self.current(on)
-    }
     /// Show the navigation cursor.
     pub fn nav_selected(self, on: bool) -> Self {
         self.prop("nav_selected", on)
@@ -326,11 +289,6 @@ impl MarkerGroup {
     /// Show as the current one.
     pub fn current(self, on: bool) -> Self {
         self.prop("current", on)
-    }
-    /// The old name of [`current`](Self::current); `current` is the web name: ARIA `aria-current`.
-    #[deprecated(note = "renamed `current`")]
-    pub fn active(self, on: bool) -> Self {
-        self.current(on)
     }
     /// Show the navigation cursor.
     pub fn nav_selected(self, on: bool) -> Self {
@@ -526,9 +484,15 @@ impl Scroll {
         self.prop("follow_bottom", follow)
     }
 
-    /// Which way it scrolls.
-    pub fn axes(self, axes: ViewScrollAxes) -> Self {
-        self.prop("axes", axes)
+    /// What it does past its edge across (CSS `overflow-x`): `scroll` the user moves it, `hidden`
+    /// only code does, `clip` it does not move. Unset: `clip`.
+    pub fn overflow_x(self, overflow: ViewOverflow) -> Self {
+        self.prop("overflow_x", overflow)
+    }
+    /// What it does past its edge down (CSS `overflow-y`) — see
+    /// [`overflow_x`](Self::overflow_x). Unset: `scroll`.
+    pub fn overflow_y(self, overflow: ViewOverflow) -> Self {
+        self.prop("overflow_y", overflow)
     }
     /// Where it puts the descendant it follows — minimally in view, or centred.
     pub fn reveal_align(self, align: ViewRevealAlign) -> Self {
@@ -543,9 +507,10 @@ impl Scroll {
     pub fn overscroll(self, on: bool) -> Self {
         self.prop("overscroll", PropValue::Bool(on))
     }
-    /// Ease the view to where it is going over this many seconds; `0` jumps.
-    pub fn smooth_scroll(self, seconds: f32) -> Self {
-        self.prop("smooth_scroll", PropValue::Float(seconds as f64))
+    /// Glide the view to where it is going instead of jumping (CSS `scroll-behavior: smooth`);
+    /// how quickly is the theme's `widgets.scroll_region.glide`.
+    pub fn smooth_scroll(self, on: bool) -> Self {
+        self.prop("smooth_scroll", PropValue::Bool(on))
     }
 }
 

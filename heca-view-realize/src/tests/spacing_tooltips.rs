@@ -153,7 +153,10 @@ fn a_tooltip_declared_on_any_kind_lands_on_the_node_itself() {
         let node = sample_node(kind.clone())
             .prop("tooltip", PropValue::Text("Close the pane".into()))
             .prop("tooltip_side", PropValue::Text("bottom".into()))
-            .prop("tooltip_delay", PropValue::Int(2));
+            .prop(
+                "tooltip_delay",
+                PropValue::from(heca_view::ViewTime::millis(2000)),
+            );
         let widget = realize(
             &node,
             &Theme::default(),
@@ -167,8 +170,6 @@ fn a_tooltip_declared_on_any_kind_lands_on_the_node_itself() {
                 if tip.side != heca_grid_ui::TooltipSide::Bottom {
                     missing.push(format!("{kind:?} (declared side ignored)"));
                 }
-                // An integer delay is the same number of seconds as a float one to whoever
-                // wrote it, and JSON does not keep them apart.
                 if (tip.delay() - 2.0).abs() > f32::EPSILON {
                     missing.push(format!(
                         "{kind:?} (declared delay ignored: {})",
@@ -241,7 +242,10 @@ fn a_quick_tooltip_declared_on_any_kind_takes_the_librarys_quick_delay() {
         .expect("valid described test widget");
         match &widget.base().tooltip {
             Some(tip)
-                if (tip.delay() - heca_grid_ui::widgets::tooltip::QUICK_DELAY).abs()
+                if (tip.delay()
+                    - heca_grid_ui::widgets::tooltip::default_delay()
+                        * heca_grid_ui::widgets::tooltip::QUICK_SHARE)
+                    .abs()
                     < f32::EPSILON => {}
             Some(tip) => wrong.push(format!("{kind:?} (delay {})", tip.delay())),
             None => wrong.push(format!("{kind:?} (no tooltip)")),
@@ -291,4 +295,63 @@ fn a_described_font_size_arrives_as_a_text_step() {
         w.base().style.visual.text_size,
         Some(TextToken::Step(TextSize::Sm))
     );
+}
+
+/// **A tooltip delay that does not read is said, and the default applies** — never a silent
+/// nothing, never a guess at its unit.
+#[test]
+fn an_unreadable_tooltip_delay_is_reported() {
+    for written in [
+        PropValue::Text("2".into()),
+        PropValue::Text("soon".into()),
+        PropValue::Int(2),
+    ] {
+        let node = sample_node(WidgetId::new("label"))
+            .prop("tooltip", PropValue::Text("Close the pane".into()))
+            .prop("tooltip_delay", written.clone());
+        let reported = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let sink = reported.clone();
+        let registry = crate::WidgetRegistry::builtins()
+            .expect("the built-ins")
+            .on_diagnostic(move |error| sink.borrow_mut().push(error.to_string()));
+        let (emit, _fired) = recording_emitter();
+        let widget = registry
+            .realize(
+                &node,
+                &Theme::default(),
+                &emit,
+                &mut FormBindings::default(),
+            )
+            .expect("a valid widget otherwise");
+        assert!(
+            reported
+                .borrow()
+                .iter()
+                .any(|line| line.contains("tooltip_delay")),
+            "{written:?} was not reported: {:?}",
+            reported.borrow()
+        );
+        assert_eq!(
+            widget.base().tooltip.as_ref().map(|tip| tip.delay()),
+            Some(heca_grid_ui::widgets::tooltip::default_delay()),
+            "the default applies"
+        );
+    }
+}
+
+/// **A description's motion steps are the theme's**, name for name — the two lists cannot drift.
+#[test]
+fn a_descriptions_motion_steps_are_the_themes() {
+    let described: Vec<&str> = heca_view::ViewSpeed::ALL
+        .iter()
+        .map(|(name, _)| *name)
+        .collect();
+    let theme: Vec<&str> = heca_theme::Speed::ALL
+        .iter()
+        .map(|(name, _)| *name)
+        .collect();
+    assert_eq!(described, theme);
+    for (name, _) in heca_view::ViewSpeed::ALL {
+        assert!(name.parse::<heca_theme::Motion>().is_ok(), "{name}");
+    }
 }

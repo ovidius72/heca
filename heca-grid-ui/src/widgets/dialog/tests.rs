@@ -1,6 +1,6 @@
 use super::*;
 use crate::FrameWalk as _;
-use crate::builders::{EventExt, IdentityExt};
+use crate::builders::{EventExt, IdentityExt, PlaceExt as _};
 use crate::event::PointerButton;
 use crate::widgets::{Button, Label};
 use std::cell::Cell;
@@ -70,14 +70,11 @@ fn cancel_nav_fires_dismiss_when_dismissible() {
 }
 
 /// Buttons in the action row that currently hold focus (drives the focus ring).
-fn focused_buttons(d: &Dialog) -> Vec<usize> {
+/// Where the focused action is in the action row, wherever in the row it sits.
+fn focused_buttons(d: &Dialog) -> Vec<Vec<usize>> {
     let row = crate::component::area(d, ACTIONS_AREA).unwrap();
-    row.base()
-        .children
-        .iter()
-        .enumerate()
-        .filter(|(_, b)| b.base().is_focused())
-        .map(|(i, _)| i)
+    crate::component::path_where(row, &|base: &crate::component::Base| base.is_focused())
+        .into_iter()
         .collect()
 }
 
@@ -309,6 +306,8 @@ fn a_dialog_raised_by_its_handle_starts_where_it_said() {
         .action(Button::new("Cancel"))
         .action(Button::new("Delete"))
         .default_action("Delete");
+    // On screen first, as a dialog is before anything raises it.
+    crate::LayoutEngine::new().compute(&mut d, Size::new(800.0, 600.0));
 
     let handle = d.handle();
     let opener = move || handle.show();
@@ -386,10 +385,13 @@ fn nested_and_multiple_children_stay_between_the_title_and_actions() {
         assert!(
             body.loc.x >= panel.loc.x && body.loc.x + body.size.w <= panel.loc.x + panel.size.w
         );
-        let panel_base = dialog.base.children[0].base().children[0].base();
-        let inner_width = panel.size.w
-            - panel_base.style.layout.pad_left(panel_base.font) as f64
-            - panel_base.style.layout.pad_right(panel_base.font) as f64;
+        // The panel's content box: less its border and its padding.
+        let inner_width = crate::component::area(&dialog, crate::widgets::overlay::PANEL_AREA)
+            .expect("the panel")
+            .base()
+            .content_rect()
+            .size
+            .w;
         assert!(
             (body.size.w - inner_width).abs() < 0.01,
             "the body fills the panel width rather than hugging its text"
@@ -422,12 +424,14 @@ fn missing_parts_leave_no_header_or_action_gap() {
     let mut dialog =
         Parent::child(Dialog::new(""), [Flex::column().height(30.0)]).default_open(true);
     crate::LayoutEngine::new().compute(&mut dialog, Size::new(600.0, 400.0));
-    let panel = dialog.panel_bounds();
+    // The panel's content box: less its border and its padding.
+    let content = crate::component::area(&dialog, crate::widgets::overlay::PANEL_AREA)
+        .expect("the panel")
+        .base()
+        .content_rect();
     let body = dialog.part_mut(BODY_AREA).unwrap().base().bounds;
-    let panel_base = dialog.base.children[0].base().children[0].base();
-    let padding = panel_base.style.layout.pad_top(panel_base.font) as f64;
     assert!(
-        (panel.size.h - body.size.h - padding * 2.0).abs() < 0.01,
+        (content.size.h - body.size.h).abs() < 0.01,
         "only body and padding remain, without empty header/action tracks or gaps"
     );
 }
@@ -480,4 +484,136 @@ fn enter_on_a_focused_cancel_presses_cancel_not_ok() {
     let _ = crate::component::dispatch(&mut d, &Event::Widget(WidgetIntent::Activate));
     assert!(cancel.get(), "the focused Cancel was pressed");
     assert!(!ok.get(), "and the primary action was not");
+}
+
+/// **A host flipping a dialog's flag opens and closes its overlay, and the dialog hides nothing.**
+///
+/// The flag is shared by the dialog and its overlay, so both see the flip; the dialog forwards it
+/// and the overlay acts on it — once, since showing what is up does nothing. The dialog never sets
+/// its own `visible`: hiding it would cut the exit its overlay plays.
+#[test]
+fn a_flag_flip_reaches_the_overlay_and_hides_nothing() {
+    use crate::animation::Presence;
+    use crate::component::wrapped_surface::surface;
+    use heca_reactive::{SignalGet as _, SignalUpdate as _};
+    let mut d = Dialog::new("Delete pane?").body(Label::new("Sure?"));
+    let open = d.open_signal();
+    crate::LayoutEngine::new().compute(&mut d, Size::new(800.0, 600.0));
+    d.tick(0.0);
+    let overlay_up = |d: &Dialog| {
+        surface(d.base())
+            .and_then(|overlay| overlay.presence())
+            .is_some_and(Presence::is_open)
+    };
+
+    open.set(true);
+    d.tick(0.016);
+    assert!(overlay_up(&d), "the overlay is up");
+    open.set(false);
+    d.tick(0.016);
+    assert!(!overlay_up(&d), "and down again");
+    assert!(
+        d.base().visible.get_untracked(),
+        "the dialog never hides itself"
+    );
+}
+
+/// **A dialog carried mid-exit keeps leaving** — its overlay takes the exit it was handed, so the
+/// gesture is never lost.
+#[test]
+fn a_dialog_carried_mid_exit_keeps_leaving() {
+    use crate::animation::{AnimationModel, Fade, Presence};
+    use crate::component::wrapped_surface::surface;
+    let mut leaving = Presence::new();
+    leaving.set_animation(Some(AnimationModel::new(
+        Fade::new().duration(crate::animation::millis(200)),
+    )));
+    leaving.enter();
+    crate::testing::settle(|| leaving.tick(0.05));
+    leaving.leave();
+    leaving.tick(0.05);
+
+    let mut d = Dialog::new("Delete pane?").body(Label::new("Sure?"));
+    d.carry_presence(leaving);
+    crate::LayoutEngine::new().compute(&mut d, Size::new(800.0, 600.0));
+    let overlay_leaving = |d: &Dialog| {
+        surface(d.base())
+            .and_then(|overlay| overlay.presence())
+            .is_some_and(Presence::is_leaving)
+    };
+    assert!(overlay_leaving(&d), "the overlay carries the exit on");
+    d.tick(0.2);
+    assert!(!overlay_leaving(&d), "and it ends");
+}
+
+/// **The body lays its children out the CSS way** — each as wide as the body (the column's
+/// stretch) and the dialog's gap between them — with nothing written into the caller's children.
+#[test]
+fn the_body_stretches_its_children_and_spaces_them_by_the_dialogs_gap() {
+    use crate::style::SpaceExt as _;
+    let mut d = Dialog::new("Two lines")
+        .child(Label::new("first").area("first"))
+        .child(Label::new("second").area("second"))
+        .default_open(true);
+    crate::LayoutEngine::new().compute(&mut d, Size::new(800.0, 600.0));
+    let body = d.part_mut(BODY_AREA).expect("the body").base().bounds;
+    let line = |name: &str| {
+        crate::component::area(&d, name)
+            .expect("a body line")
+            .base()
+            .bounds
+    };
+    let (first, second) = (line("first"), line("second"));
+    assert_eq!(first.size.w, body.size.w, "as wide as the body");
+    let gap = f64::from(crate::style::Space::Step(DIALOG_GAP).resolve(d.base().font));
+    let between = second.loc.y - (first.loc.y + first.size.h);
+    assert!(
+        (between - gap).abs() < 0.5,
+        "the dialog's gap between: {between} vs {gap}"
+    );
+}
+
+/// **Born open, the keyboard goes to the named action whatever the builders' order** — the
+/// action named after the dialog was already up still takes it.
+#[test]
+fn a_dialog_born_open_places_the_keyboard_whatever_the_builders_order() {
+    let dialog = || {
+        Dialog::new("Delete pane?")
+            .child(Label::new("Sure?"))
+            .action(Button::new("Cancel").key("cancel").area("cancel"))
+            .action(Button::new("Delete").key("delete"))
+    };
+    let named_first = dialog().default_action("cancel").default_open(true);
+    let opened_first = dialog().default_open(true).default_action("cancel");
+    for (order, d) in [
+        ("named, then opened", named_first),
+        ("opened, then named", opened_first),
+    ] {
+        let cancel = crate::component::area(&d, "cancel").expect("the cancel button");
+        assert!(
+            cancel.base().is_focused(),
+            "{order}: the named action holds the keyboard"
+        );
+    }
+}
+
+/// **Enter that nothing took presses the first declared action, found by its mark** — never the
+/// first thing in the row: a note placed in the actions slot before it does not take its place.
+#[test]
+fn enter_presses_the_first_declared_action_not_the_first_part_of_the_row() {
+    let ok = Rc::new(Cell::new(false));
+    let o = ok.clone();
+    let mut d = Dialog::new("Close the pane?")
+        .child_in_slot(Dialog::ACTIONS, Label::new("note"))
+        .action(Button::new("OK").key("ok").on_click(move |_| o.set(true)))
+        .action(Button::new("Cancel"))
+        .default_open(true);
+    crate::LayoutEngine::new().compute(&mut d, Size::new(800.0, 600.0));
+    // Nothing holds the keyboard: the key reaches the panel's own rule.
+    crate::nav::node_with_key_mut(&mut d, "ok")
+        .expect("the OK button")
+        .base()
+        .blur();
+    let _ = crate::component::dispatch(&mut d, &Event::Widget(WidgetIntent::Activate));
+    assert!(ok.get(), "the first declared action was pressed");
 }

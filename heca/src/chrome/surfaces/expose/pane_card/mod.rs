@@ -8,9 +8,9 @@
 //! serves both.
 
 use heca_core::layout::PaneId;
-use heca_grid_ui::Component;
+
 use heca_grid_ui::RowVariant;
-use heca_grid_ui::builders::{EventExt, HintExt, IdentityExt, LayoutExt, Parent};
+use heca_grid_ui::builders::{EventExt, FocusExt as _, HintExt, IdentityExt, LayoutExt, Parent};
 use heca_grid_ui::style::Length;
 use heca_grid_ui::widgets::{Flex, GridCell, HintPlacement, Row};
 
@@ -102,7 +102,7 @@ impl PaneCard<'_> {
         let card = Row::new();
         let cell =
             GridCell::new(self.pane_id.0.to_string(), card.nav_state()).hovered(card.hovered());
-        let mut card = card
+        let card = card
             // **A card in the map is a SURFACE, not a wash.**
             //
             // It used to be `foreground` at `card_background_alpha` — 2% — which is a tint for a
@@ -130,8 +130,8 @@ impl PaneCard<'_> {
         // exactly as a browser's listbox option does. The cursor signal *is* the
         // focus signal, so there is nothing to keep in step.
         let nav = card.nav_state();
-        card.base_mut().follow_focus(nav);
         let card = card
+            .follow_focus(nav)
             .on_text_input(delete_keys(
                 self.cb.keys.clone(),
                 self.cb.delete.clone(),

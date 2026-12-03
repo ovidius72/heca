@@ -6,8 +6,8 @@
 
 use crate::builders::LayoutExt;
 use crate::component::{Base, Component, PaintCx};
-use crate::reactive::SignalGet;
 use crate::style::Length;
+use heca_reactive::SignalGet;
 
 /// Orientation of a [`Separator`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, heca_grid_ui_macros::PropName)]
@@ -89,8 +89,14 @@ impl Separator {
             None => Length::Auto,
         };
         let (width, height) = match self.orientation {
-            Orientation::Horizontal => (span, Length::theme("widgets.separator.thickness")),
-            Orientation::Vertical => (Length::theme("widgets.separator.thickness"), span),
+            Orientation::Horizontal => (
+                span,
+                Length::theme(crate::measure!(widgets.separator.thickness)),
+            ),
+            Orientation::Vertical => (
+                Length::theme(crate::measure!(widgets.separator.thickness)),
+                span,
+            ),
         };
         self.base.style.layout.width = width;
         self.base.style.layout.height = height;

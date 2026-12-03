@@ -237,7 +237,10 @@ fn closing_a_window_flushes_its_rpc_answer_before_detaching() {
 fn reconnecting_with_the_same_session_id_does_not_keep_old_feedback_acknowledgements() {
     use crate::server::feedback::PaneFeedback;
     use heca_core::layout::PaneId;
-    let chrome = crate::chrome::SharedChromeState::new(0.0, 0.0);
+    let chrome = crate::chrome::SharedChromeState::new(
+        heca_grid_ui::Length::ZERO,
+        heca_grid_ui::Length::ZERO,
+    );
     let agents = heca_config::settings::AgentsConfig::default();
     let feedback = |revision| PaneFeedback {
         pane_id: PaneId(7),

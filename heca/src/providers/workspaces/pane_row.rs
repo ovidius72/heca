@@ -8,7 +8,7 @@
 //!
 //! A row is simultaneously *selected*, *the cursor*, *last-visited* and *hovered*, and the four have
 //! two different update paths. Everything that changes **with focus** must be a signal the host
-//! flips in place, because `chrome_signature` deliberately excludes focus — the tree does not
+//! flips in place, because `ChromeShape::signature` deliberately excludes focus — the tree does not
 //! rebuild when focus moves, so a bool read at build time freezes for the session. That single
 //! mistake produced three bugs in one day, none of which any test could see.
 //!
@@ -25,9 +25,9 @@ use heca_grid_ui::RowVariant;
 use heca_grid_ui::builders::{
     DragExt, EventExt, FlashExt, HintExt, IdentityExt, LayoutExt, MenuExt, Parent,
 };
-use heca_grid_ui::reactive::SignalGet;
 use heca_grid_ui::style::Spacing;
-use heca_grid_ui::widgets::{Flex, HintPlacement, Row, StatusDot, Tile};
+use heca_grid_ui::widgets::{Flex, HintPlacement, Row};
+use heca_reactive::SignalGet;
 use std::rc::Rc;
 
 /// **How far a metadata line sits in from the name above it.** One token, read by every line under
@@ -151,6 +151,7 @@ impl<'a> PaneRow<'a> {
         let lines = {
             let store = ws_state.clone();
             let line_cx = Rc::new(line_cx);
+            // A line is its own key: the same definition in the same place keeps its widget.
             heca_grid_ui::builders::BoundChildren::new(
                 move || {
                     let current = store.active_pane() == Some(pane_id);
@@ -169,12 +170,11 @@ impl<'a> PaneRow<'a> {
                     let built = (line.def.build)(&line_cx);
                     match line.pip {
                         true => heca_grid_ui::WidgetModel::new(
-                            Tile::new()
-                                .status(
-                                    StatusDot::new(heca_grid_ui::DotStatus::default())
-                                        .status(move || head.get().status),
-                                )
-                                .title(built),
+                            Flex::row()
+                                .align("center")
+                                .gap(Spacing::S2)
+                                .child(super::pane_pip::PanePip::new(head))
+                                .child(Flex::row().flex(1.0).child(built)),
                         ),
                         false => built,
                     }
@@ -272,8 +272,9 @@ impl<'a> PaneRow<'a> {
 }
 
 /// **One line of a pane card**: which line, and whether the pip goes in front of it (the first line
-/// of a view without a title). Equal when it is the same line in the same place — what lets a card
-/// keep a line it already built.
+/// of a view without a title). Equal when it is the same definition in the same place — what lets a
+/// card keep a line it already built, and build again a line registered anew under its old name.
+/// What a line *says* is not here: the line reads the pane itself.
 #[derive(Clone)]
 struct CardLine {
     def: Rc<crate::chrome::panes::pane_items::PaneLineDef>,
@@ -282,7 +283,17 @@ struct CardLine {
 
 impl PartialEq for CardLine {
     fn eq(&self, other: &Self) -> bool {
-        self.def.name == other.def.name && self.pip == other.pip
+        Rc::ptr_eq(&self.def, &other.def) && self.pip == other.pip
+    }
+}
+
+impl Eq for CardLine {}
+
+impl std::hash::Hash for CardLine {
+    /// By the definition's identity, the same as [`PartialEq`].
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::ptr::hash(Rc::as_ptr(&self.def), state);
+        self.pip.hash(state);
     }
 }
 
@@ -322,16 +333,16 @@ mod tests {
 
     /// **The bug class this whole split exists for**.
     ///
-    /// A row's states change with focus, and `chrome_signature` deliberately excludes focus — so
-    /// the tree does **not** rebuild when focus moves. A state read as a plain bool at build time
-    /// is therefore frozen for the session, and looks perfectly correct in the source.
+    /// A row's states change with focus, and `ChromeShape::signature` deliberately excludes focus —
+    /// so the tree does **not** rebuild when focus moves. A state read as a plain bool at build
+    /// time is therefore frozen for the session, and looks perfectly correct in the source.
     ///
     /// So the row follows the store's focus signals itself: change the active pane or the
     /// last-visited mark after the row is built, and the row follows — with nothing handed to the
     /// host to write back.
     #[test]
     fn a_pane_row_follows_every_state_that_moves_with_focus() {
-        use heca_grid_ui::reactive::SignalGet;
+        use heca_reactive::SignalGet;
         let mut fx = Fixture::default();
         let pane = testing::pane(PaneId(7), "seven");
         let row = {
@@ -425,13 +436,12 @@ mod tests {
 
     /// Lay the row out in a sidebar-sized box and return every run of text it actually drew.
     fn painted_text(row: Row) -> Vec<String> {
-        use heca_grid_ui::Component as _;
         let mut root = Flex::column().child(row);
         heca_grid_ui::LayoutEngine::new()
             .compute(&mut root, heca_core::layout::Size::new(300.0, 200.0));
         let mut scene = heca_grid_ui::Scene::new();
         let theme = heca_grid_ui::theme::Theme::default();
-        root.paint(&mut heca_grid_ui::PaintCx::new(&mut scene, &theme));
+        heca_grid_ui::paint_widget(&root, &mut heca_grid_ui::PaintCx::new(&mut scene, &theme));
         scene
             .iter()
             .filter_map(|cmd| match cmd {
@@ -480,11 +490,10 @@ mod tests {
 
     /// Lay `root` out and paint it.
     fn paint(root: &mut Flex) -> heca_grid_ui::Scene {
-        use heca_grid_ui::Component as _;
         heca_grid_ui::LayoutEngine::new().compute(root, heca_core::layout::Size::new(300.0, 200.0));
         let mut scene = heca_grid_ui::Scene::new();
         let theme = heca_grid_ui::theme::Theme::default();
-        root.paint(&mut heca_grid_ui::PaintCx::new(&mut scene, &theme));
+        heca_grid_ui::paint_widget(root, &mut heca_grid_ui::PaintCx::new(&mut scene, &theme));
         scene
     }
 
@@ -570,10 +579,10 @@ mod tests {
     }
 
     /// **The git line is the same line, and it was written the same way.** It only ever looked
-    /// right because `chrome_signature` carried a term saying "this pane has a branch", forcing the
-    /// rebuild that attached it — the rule written twice, once in the card and once in a file
-    /// nobody adding a metadata line would open. With the line attached always, the term is gone
-    /// and a branch appearing reveals it the way the directory does.
+    /// right because `ChromeShape::signature` carried a term saying "this pane has a branch",
+    /// forcing the rebuild that attached it — the rule written twice, once in the card and once in
+    /// a file nobody adding a metadata line would open. With the line attached always, the term is
+    /// gone and a branch appearing reveals it the way the directory does.
     #[test]
     fn a_branch_that_arrives_after_the_row_was_built_still_shows() {
         let mut fx = Fixture::default();

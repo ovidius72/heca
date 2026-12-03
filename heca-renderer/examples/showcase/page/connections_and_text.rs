@@ -18,7 +18,7 @@ pub(super) fn build(theme: &Theme) -> Grid {
             ["ada", "bob", "bobby", "carol", "all"]
                 .map(String::from)
                 .to_vec(),
-            |name: &String| Label::new(name.clone()),
+            |name: Signal<String>| Label::new(name),
             |name: &String| format!("@{name} "),
         )
         .on_submit({

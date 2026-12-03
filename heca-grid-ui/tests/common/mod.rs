@@ -55,7 +55,7 @@ pub fn paint(widget: &dyn Component, theme: &Theme) -> Scene {
     let mut scene = Scene::new();
     {
         let mut cx = PaintCx::new(&mut scene, theme);
-        widget.paint(&mut cx);
+        heca_grid_ui::paint_widget(widget, &mut cx);
     }
     scene
 }
@@ -69,7 +69,7 @@ pub fn paint_in(widget: &dyn Component, theme: &Theme, viewport: Size) -> Scene 
     let mut scene = Scene::new();
     {
         let mut cx = PaintCx::new(&mut scene, theme).with_viewport(viewport);
-        widget.paint(&mut cx);
+        heca_grid_ui::paint_widget(widget, &mut cx);
     }
     scene
 }

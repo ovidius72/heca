@@ -43,21 +43,50 @@
 //! ├── sequence.rs   the composition — one animation riding another, the lag a SHARE
 //! ├── zoom_fade.rs   ZoomFade — the composed gesture, named once so no call site composes it
 //! ├── vocabulary.rs  Animation — the built-ins by NAME, which is what a caller passes
-//! └── presence.rs    Presence — the arriving/leaving state a surface widget embeds
+//! ├── presence.rs    Presence — the arriving/leaving state a surface widget embeds
+//! ├── countdown.rs   Countdown — the one clock every timed run counts with
+//! ├── transition.rs  Transition, Cycle, Easing, Steps — how a single VALUE moves
+//! ├── interpolate.rs Interpolate — what a value needs to move
+//! ├── animated.rs    Animated, Cycling — the handles a widget reads a moving value through
+//! └── run.rs         the runs behind them, kept by the widget's base and stepped by the frame walk
 //! ```
+//!
+//! # A moving value
+//!
+//! Besides whole surfaces, a widget moves single values — a toggle's knob, a tab's underline, a
+//! caret's blink — with [`Base::animate`](crate::component::Base::animate) (to each new value of
+//! its source, CSS `transition`) and [`Base::cycle`](crate::component::Base::cycle) (between two
+//! values on its own, CSS `animation`). Neither is stepped by the widget: its base keeps the run
+//! and the frame walk steps it.
 //!
 //! `mod.rs` holds only what is genuinely *common*. An animation's own timing and state belong to
 //! that animation, in its own file.
 //!
 //! # Beside `effects`, not inside it
 //!
-//! [`effects`](crate::effects) keeps the *per-widget* decorations — a press [`Flash`](crate::effects::Flash),
-//! an [`Attention`](crate::effects::Attention) pulse, an [`Eased`](crate::effects::Eased) value.
+//! [`effects`](crate::effects) keeps the *per-widget* decorations — a press
+//! [`Flash`](crate::effects::Flash) and an [`Attention`](crate::effects::Attention) pulse.
 //! Those are things a widget does to itself while it is present. These are things done to a whole
 //! **surface** as it comes and goes, and they are driven by whoever mounts it.
 
+mod animated;
+mod countdown;
+mod glide;
+mod interpolate;
+pub(crate) mod run;
+mod transition;
+
+/// A time of `n` milliseconds — what the tests here time their animations with, exactly.
+#[cfg(test)]
+pub(crate) fn millis(n: u64) -> heca_theme::Motion {
+    heca_theme::Motion::Time(std::time::Duration::from_millis(n))
+}
 mod fade;
+#[cfg(test)]
+mod glide_tests;
 mod model;
+#[cfg(test)]
+mod moving_tests;
 mod presence;
 mod sequence;
 mod slide;
@@ -66,10 +95,14 @@ pub use model::AnimationModel;
 mod zoom;
 mod zoom_fade;
 
+pub use animated::{Animated, Cycling, Gliding};
 pub use fade::Fade;
+pub use glide::{ARRIVED_WITHIN, Glide};
+pub use interpolate::{Distance, Interpolate};
 pub use presence::Presence;
 pub use sequence::Sequence;
 pub use slide::{Slide, SlideFrom};
+pub use transition::{Cycle, Easing, Steps, Transition};
 pub use vocabulary::Animation;
 pub use zoom::Zoom;
 pub use zoom_fade::ZoomFade;
@@ -128,6 +161,16 @@ pub trait Animate {
     /// Abandon whatever is playing and be **fully present** — what a surface re-shown mid-arrival
     /// needs, rather than finishing a journey nobody is waiting for.
     fn cancel(&mut self);
+
+    /// **Turn an exit still playing into an arrival, from where it is** — a surface shown again on
+    /// its way out comes back the way it went, in the time it had travelled. Called only while
+    /// [`is_leaving`](Self::is_leaving).
+    ///
+    /// Default: a cut to fully present ([`cancel`](Self::cancel)) — never a restarted arrival, which
+    /// would first jump to its far end. Every built-in gesture turns back.
+    fn turn_back(&mut self) {
+        self.cancel();
+    }
 
     /// Advance by `dt` seconds. Returns `true` while still moving, so the host keeps asking for
     /// frames — an animation nobody ticks is a frozen surface.
@@ -338,7 +381,7 @@ mod tests {
 
         slide.enter();
         assert_eq!(slide.frame().offset.0, 120.0, "an arrival starts away");
-        while slide.tick(0.05) {}
+        crate::testing::settle(|| slide.tick(0.05));
         assert_eq!(slide.frame(), AnimationFrame::IDENTITY, "and lands home");
 
         slide.leave();
@@ -346,7 +389,7 @@ mod tests {
             slide.is_leaving(),
             "an exit holds the surface while it plays"
         );
-        while slide.tick(0.05) {}
+        crate::testing::settle(|| slide.tick(0.05));
         assert!(!slide.is_leaving(), "…and releases it when done");
         assert_eq!(
             slide.frame().offset.0,

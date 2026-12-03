@@ -13,8 +13,9 @@
 //! `Signal<bool>` it lights itself from, the way [`CommandPalette`](super::CommandPalette) moves its
 //! match marks.
 
+use crate::builders::IntoChildren as _;
 use crate::component::{Base, Component, Event, Handled, WidgetIntent};
-use crate::reactive::{Signal, SignalGet, SignalUpdate, signal};
+use heca_reactive::{Signal, SignalGet, SignalUpdate, signal};
 
 /// One selectable cell: the caller's key for it, and the signal that lights it.
 ///
@@ -102,15 +103,14 @@ pub struct CardGrid {
 impl CardGrid {
     /// An empty grid.
     pub fn new() -> Self {
-        let mut base = Base::container();
+        // Its keyboard cursor is the card it marks, not a ring round the whole grid.
+        // **It moves a cursor with the keyboard, so it takes the keyboard** — what a `tabindex`
+        // says about a grid in a page: keys go to the widget that holds focus, so a grid that
+        // answers nav intents has to be able to hold it. A surface that mounts one wires nothing.
+        let mut base = Base::container().focus_ring(false).tab_stop(true);
         // Rows stack **vertically** — they are rows. Without saying so the default direction lays
         // them side by side, which turned a stack of workspaces into a line of them.
         base.style.layout.direction = crate::style::Direction::Column;
-        // **It moves a cursor with the keyboard, so it takes the keyboard.** Keys go to the widget
-        // that holds focus, so a grid that answers nav intents has to be able to hold it — the same
-        // thing a `tabindex` says about a grid in a page. Its own declaration, in its own
-        // constructor: a surface that mounts one wires nothing.
-        base.focusable = true;
         // One thing to Tab to and one thing to click, whatever the cards hold.
         base.focus_barrier = true;
         Self {
@@ -160,7 +160,7 @@ impl CardGrid {
                 })
                 .collect(),
         );
-        self.base.children.push(layout.into_component());
+        layout.into_component().attach(&mut self.base);
         self.row_marks.push((0, 0));
         self
     }
@@ -458,7 +458,7 @@ impl Component for CardGrid {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::reactive::signal;
+    use heca_reactive::signal;
 
     /// Two rows: the first a split column of two panes, the second a single pane.
     fn grid() -> CardGrid {

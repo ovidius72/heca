@@ -215,12 +215,6 @@ impl Extension {
         crate::PaletteList::new(name)
     }
 
-    /// Deprecated: [`palette_list`](Self::palette_list)`(mode).render_item(..)`.
-    #[deprecated(note = "use `palette_list(mode).render_item(|item, row| row.trailing(..))`")]
-    pub fn palette(&self, mode: &str) -> crate::PaletteRows {
-        crate::PaletteRows::new(mode)
-    }
-
     /// `<extension>.<short>`, or `None` — after saying why — when either half is refused. An empty
     /// name is what a refused item carries, and what its `run`/`view` recognise and drop.
     pub(crate) fn full(&self, what: &str, short: &str) -> Option<String> {

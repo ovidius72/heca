@@ -15,23 +15,24 @@
 use crate::chrome::bars::{build_item, place};
 use crate::chrome::*;
 use crate::providers::ChromeCtx;
-use heca_grid_ui::builders::PlaceExt as _;
-use heca_grid_ui::style::{Spacing, WidgetSize};
+use heca_grid_ui::builders::{PlaceExt as _, PresenceExt as _};
+use heca_grid_ui::style::{Space, WidgetSize};
 use heca_grid_ui::widgets::{Grid, Separator};
 
 /// **What a bar is built from** — the bar, who holds it, the context items are built with, its
-/// width, the least height it takes and its fill.
+/// fill, the least height it takes and whether it is shown. Its width is the window grid's; its
+/// height is at least `least` and as tall as its content past that.
 pub(super) struct BarShell<'a> {
     pub(super) bar: BarId,
     pub(super) host: &'a BarHost,
     pub(super) ctx: &'a ChromeCtx<'a>,
-    pub(super) width: f32,
-    /// The configured height: the bar is at least this tall, and taller when its content needs it
-    /// (CSS `min-height`).
-    pub(super) min_height: f32,
     /// The bar's own colour, from the theme and the user's appearance settings — one derivation
     /// (`chrome_bar_color`), the same way a sidebar's is.
     pub(super) fill: Color,
+    /// The least height it takes: the user's setting (`top_bar_height` / `bottom_bar_height`).
+    pub(super) least: Space,
+    /// Whether it is shown. A hidden bar is out of the window frame, and its row takes no room.
+    pub(super) shown: bool,
 }
 
 impl BarShell<'_> {
@@ -44,7 +45,7 @@ impl BarShell<'_> {
                 .map(|slot| place(build_item(slot.item, self.ctx), slot.placement))
                 .collect::<Vec<_>>();
             Flex::row()
-                .gap(Spacing::S2)
+                .gap(Space::theme(heca_grid_ui::measure!(widgets.bar.gap)))
                 .align("center")
                 .justify(side.as_str())
                 .child(items)
@@ -52,11 +53,10 @@ impl BarShell<'_> {
         let content = Surface::row()
             .grow(1.0)
             .align("center")
-            // **The bar's own air, so an item sets none of it**: one theme step above and below
-            // and two at the sides. An item is laid in as it is and sits the same distance from
-            // the top as from the bottom, whatever it is.
-            .padding_y(Spacing::S1)
-            .padding_x(Spacing::S2)
+            // **The bar's own air, so an item sets none of it** — the theme's `widgets.bar`. An
+            // item is laid in as it is and sits the same distance from the top as from the bottom.
+            .padding_y(Space::theme(heca_grid_ui::measure!(widgets.bar.padding_y)))
+            .padding_x(Space::theme(heca_grid_ui::measure!(widgets.bar.padding_x)))
             // **The bar's size, so an item sets none**: every item, heca's or an extension's,
             // takes it unless it names its own.
             .size(WidgetSize::Small)
@@ -79,13 +79,13 @@ impl BarShell<'_> {
             BarId::Top => cell,
         };
         Surface::column()
-            .width(self.width)
-            .min_height(self.min_height)
             .background(self.fill)
-            // Named after the bar, so the window reads back how tall it came out (`BarsLaidOut`).
+            // syntax-ok: a measure, not a pixel count — the user's least bar height as the config
+            // hands it out (a `Space`), the one place it is decided.
+            .min_height(self.least)
+            .hidden(!self.shown)
+            // Named after the bar, so a test or a tool can find it in the window.
             .area(self.bar.as_str())
-            // A bar is as tall as its content and its least height say: nothing squeezes it.
-            .shrink(0.0)
             .child(cell)
     }
 }

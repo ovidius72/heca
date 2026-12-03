@@ -19,8 +19,8 @@
 use crate::builders::LayoutExt;
 use crate::color::Color;
 use crate::component::{Base, Component, PaintCx};
-use crate::reactive::{Signal, SignalGet, signal};
 use crate::style::Length;
+use heca_reactive::{Signal, SignalGet, signal};
 
 /// A curated set of Nerd Font glyphs, by name — **the keyboard set**, which is what the app needs
 /// from this font today.
@@ -185,7 +185,8 @@ impl NfIcon {
 
     fn glyph_size(&self) -> f32 {
         match self.size {
-            Some(px) => px * self.base.style.layout.size.font_scale(),
+            // Pixels are pixels; an icon with none takes the font, which follows the variant.
+            Some(px) => px,
             None => self.base.font,
         }
     }

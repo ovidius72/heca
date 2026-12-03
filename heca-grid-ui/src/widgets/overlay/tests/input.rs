@@ -127,8 +127,8 @@ fn an_overlay_with_no_dismissal_declared_does_not_swallow_the_key() {
 /// `key` is optional everywhere in this library and a control you point at is no exception.
 #[test]
 fn a_surface_places_the_keyboard_on_the_control_it_named() {
-    use crate::reactive::SignalGet;
     use crate::widgets::Button;
+    use heca_reactive::SignalGet;
 
     let mut o = Overlay::new().default_focus("Cancel").panel(
         Flex::row()
@@ -155,7 +155,7 @@ fn a_surface_places_the_keyboard_on_the_control_it_named() {
 /// answer nothing.
 #[test]
 fn following_your_signal_rebinds_the_keyboard_to_it() {
-    use crate::reactive::{SignalUpdate, signal};
+    use heca_reactive::{SignalUpdate, signal};
 
     let editing = signal(false);
     let o = Overlay::new()
@@ -184,14 +184,16 @@ fn following_your_signal_rebinds_the_keyboard_to_it() {
 #[test]
 fn opening_by_flag_places_the_keyboard_the_same_as_opening_by_call() {
     use crate::component::Component as _;
-    use crate::reactive::SignalGet;
     use crate::widgets::Button;
+    use heca_reactive::SignalGet;
 
     let mut o = Overlay::new().default_focus("Cancel").panel(
         Flex::row()
             .child(Button::new("Cancel"))
             .child(Button::new("Delete")),
     );
+    // Nothing follows its flag before it is laid out: a surface on screen has been.
+    crate::layout::LayoutEngine::new().compute(&mut o, Size::new(800.0, 600.0));
     // The door a click handler uses: copied into a closure, nothing borrowed.
     let handle = o.handle();
     let opener = move || handle.show();
@@ -221,8 +223,8 @@ fn opening_by_flag_places_the_keyboard_the_same_as_opening_by_call() {
 #[test]
 fn following_your_own_signal_also_places_the_keyboard() {
     use crate::component::Component as _;
-    use crate::reactive::{SignalUpdate, signal};
     use crate::widgets::Button;
+    use heca_reactive::{SignalUpdate, signal};
 
     let editing = signal(false);
     let mut o = Overlay::new()
@@ -233,6 +235,8 @@ fn following_your_own_signal_also_places_the_keyboard() {
                 .child(Button::new("Delete")),
         )
         .open(editing);
+    // Nothing follows its flag before it is laid out: a surface on screen has been.
+    crate::layout::LayoutEngine::new().compute(&mut o, Size::new(800.0, 600.0));
 
     editing.set(true);
     o.tick(0.016);
@@ -253,8 +257,8 @@ fn following_your_own_signal_also_places_the_keyboard() {
 #[test]
 fn a_surface_places_the_keyboard_once_and_then_leaves_it_alone() {
     use crate::component::Component as _;
-    use crate::reactive::SignalGet;
     use crate::widgets::Button;
+    use heca_reactive::SignalGet;
 
     let mut o = Overlay::new().default_focus("Cancel").panel(
         Flex::row()
@@ -306,4 +310,24 @@ fn a_closed_overlay_is_not_lettered_or_hit() {
     closed.close();
     assert!(crate::hint::collect_hints(&closed).is_empty());
     assert_eq!(crate::pointer::hit_test(&closed, at), None);
+}
+
+/// **A flag raised before the first layout is not lost.** The caller's signal turns true after it
+/// was handed over but before the surface was ever laid out; the first frame after layout brings
+/// the surface up, as a flip afterwards would.
+#[test]
+fn a_flag_raised_before_layout_arrives_at_the_first_frame() {
+    use crate::animation::Presence;
+    use crate::component::Component as _;
+    use heca_reactive::{SignalUpdate, signal};
+
+    let editing = signal(false);
+    let mut o = Overlay::new().panel(Flex::row()).open(editing);
+    editing.set(true);
+    crate::layout::LayoutEngine::new().compute(&mut o, Size::new(800.0, 600.0));
+    o.tick(0.016);
+    assert!(
+        o.presence().is_some_and(Presence::is_open),
+        "it is up on the first frame after layout"
+    );
 }

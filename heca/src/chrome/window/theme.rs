@@ -19,9 +19,9 @@ use crate::chrome::*;
 /// (decoupled from the color theme).
 /// **The user's widget settings that are not colours**, handed to the widget library — once at
 /// start and again on every reload, from the one place both call. Today: how long a tooltip waits
-/// (`[appearance] tooltip_delay_ms`), so no widget and no caller passes a delay.
+/// (`[appearance] tooltip_delay`), so no widget and no caller passes a delay.
 pub(crate) fn apply_widget_settings(appearance: &heca_config::appearance::AppearanceConfig) {
-    heca_grid_ui::widgets::tooltip::set_default_delay(appearance.tooltip_delay_ms as f32 / 1000.0);
+    heca_grid_ui::widgets::tooltip::set_default_delay(appearance.tooltip_delay);
 }
 
 pub(crate) fn app_theme_to_gui_theme(
@@ -31,7 +31,6 @@ pub(crate) fn app_theme_to_gui_theme(
     GuiTheme {
         colors: theme.clone(),
         font_family: font_config.family.ui_normal().to_string(),
-        font_size: font_config.size.ui,
         // Overwritten at the chokepoint below from `[appearance] hint_color`; this is what a theme
         // built outside it (tests, the showcase) gets.
         hint_color: theme.accent,
@@ -77,7 +76,7 @@ pub(crate) fn chrome_bar_color(state: &crate::app_state::AppState) -> Color {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct SidebarLook {
     pub(crate) background: Color,
-    pub(crate) gap: f32,
+    pub(crate) gap: heca_grid_ui::style::Space,
     pub(crate) border_style: heca_config::appearance::BorderStyle,
     pub(crate) border_width: f32,
     pub(crate) border_radius: f32,
@@ -89,36 +88,25 @@ pub(crate) struct SidebarLook {
 impl SidebarLook {
     pub(crate) fn left(state: &crate::app_state::AppState) -> Self {
         let background = left_sidebar_shell_background_color(state);
-        Self::from_config(
-            &state.appearance,
-            &state.theme,
-            background,
-            state.app_ui_font_size(),
-        )
+        Self::from_config(&state.appearance, &state.theme, background)
     }
 
     pub(crate) fn right(state: &crate::app_state::AppState) -> Self {
         let background = right_sidebar_shell_background_color(state);
-        Self::from_config(
-            &state.appearance,
-            &state.theme,
-            background,
-            state.app_ui_font_size(),
-        )
+        Self::from_config(&state.appearance, &state.theme, background)
     }
 
     pub(crate) fn from_config(
         appearance: &heca_config::appearance::AppearanceConfig,
         theme: &heca_config::theme::Theme,
         background: Color,
-        font_px: f32,
     ) -> Self {
         Self {
             background,
-            gap: appearance.effective_sidebar_gap(theme),
+            gap: appearance.effective_sidebar_gap(),
             border_style: appearance.effective_sidebar_border_style(),
-            border_width: appearance.effective_sidebar_border_width(theme, font_px),
-            border_radius: appearance.effective_sidebar_border_radius(theme, font_px),
+            border_width: appearance.effective_sidebar_border_width(theme),
+            border_radius: appearance.effective_sidebar_border_radius(theme),
             border_color: appearance.sidebar.border_color,
         }
     }
@@ -156,10 +144,9 @@ pub(crate) fn chrome_gui_theme(state: &crate::app_state::AppState) -> GuiTheme {
     let (_, sidebar_bg) = chrome_colors(state);
     let mut theme = app_theme_to_gui_theme(&state.theme, &state.font_config);
     // App-wide font zoom scales the chrome/UI font alongside the terminals, so the
-    // sidebar/tabs/status bar grow/shrink together with the panes. Read at paint
-    // time so it live-updates; a zoom change also bumps `chrome_signature` to force
-    // a tree rebuild at the new size.
-    theme.font_size = state.app_ui_font_size();
+    // sidebar/tabs/status bar grow/shrink together with the panes. The window is laid out with
+    // this theme every frame, so a zoom re-lays the kept tree out and rebuilds nothing.
+    theme = theme.with_font_size(state.app_ui_font_size());
     theme.colors.background = state.theme.background;
     theme.colors.surface = sidebar_bg;
     // `[appearance]` effect-token overrides take precedence over the theme.
@@ -170,11 +157,9 @@ pub(crate) fn chrome_gui_theme(state: &crate::app_state::AppState) -> GuiTheme {
     // chokepoint, and carried unchanged into a pane's derived theme (which replaces only its accent,
     // border and background), so a letter looks the same on the active pane, an inactive one, a
     // header button and a sidebar row.
-    let font = theme.font_size;
-    theme.colors.hint_font_size = state
-        .appearance
-        .effective_hint_font_size(&state.theme, font)
-        .into();
+    // At the window's UI font, zoom included: the theme above carries it.
+    let hint_font_size = state.appearance.effective_hint_font_size(&theme.colors);
+    theme.colors.hint_font_size = hint_font_size.into();
     theme.hint_color = state.appearance.effective_hint_color(&state.theme);
     theme.colors.glow_size = state.appearance.effective_glow_size(&state.theme);
     theme.colors.intensity = state.appearance.effective_intensity(&state.theme);
@@ -191,16 +176,13 @@ pub(crate) fn chrome_gui_theme(state: &crate::app_state::AppState) -> GuiTheme {
     // Global decorative border width (config `border_width`, theme fallback) — the
     // app-wide BORDER control. Read at paint time, so it live-reloads. Drives the
     // chrome + sidebar frame width.
-    theme.colors.border_width = state
-        .appearance
-        .effective_border_width(&state.theme, font)
-        .into();
+    theme.colors.border_width = state.appearance.effective_border_width(&state.theme).into();
     // Affordance outlines (focus ring + selection) get their own configurable
     // width, independent of the decorative border so they stay visible at
     // `border_width = 0`.
     theme.colors.focus_border_width = state
         .appearance
-        .effective_focus_border_width(&state.theme, font)
+        .effective_focus_border_width(&state.theme)
         .into();
     theme
 }
@@ -275,7 +257,7 @@ mod tests {
         assert_eq!(gui.colors.success, theme.success);
         assert_eq!(gui.colors.warning, theme.warning);
         assert_eq!(gui.font_family, font_config.family.ui_normal());
-        assert_eq!(gui.font_size, font_config.size.ui);
+        assert_eq!(gui.font_size(), font_config.size.ui);
         assert_eq!(gui.colors.border_radius, theme.border_radius);
         assert_eq!(gui.colors.border_width, theme.border_width);
         assert_eq!(gui.colors.glow_size, heca_grid_ui::theme::GlowLevel::None);

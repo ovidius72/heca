@@ -40,8 +40,8 @@
 //! would mean advisory file locking — a dependency and a new failure mode — in exchange for one
 //! increment.
 
+use crate::state_file::StateFile;
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use heca_grid_ui::search::{Caps, Frecency, History, Scope, SearchStore};
@@ -63,7 +63,7 @@ const VERSION: u32 = 2;
 /// `~/.local/share/heca/` on Linux, `~/Library/Application Support/heca/` on macOS. `None` when the
 /// platform has no answer, in which case the session simply remembers nothing — in memory only,
 /// never a panic.
-pub fn default_path() -> Option<PathBuf> {
+pub fn default_path() -> Option<StateFile> {
     crate::state_file::data_path("search-history.json")
 }
 
@@ -109,46 +109,26 @@ struct PersistedUse {
 #[derive(Default, Clone)]
 pub struct Baseline(Persisted);
 
-/// Read the store from `path`, and the baseline to measure the next save against. **Total** — it
+/// Read the store from `file`, and the baseline to measure the next save against. **Total** — it
 /// cannot fail.
 ///
 /// A missing file, an unreadable one, malformed JSON and a version this build does not know all give
-/// the same answer: an empty store, which behaves exactly like a first run. The alternative —
-/// reporting it — would interrupt a launch over something the user can fix by deleting a file they
-/// did not know existed.
-pub fn load(path: &Path, caps: Caps) -> (SearchStore, Baseline) {
-    let file = read_file(path);
-    (store_from(&file, caps), Baseline(file))
+/// an empty store, which behaves exactly like a first run — never a stopped launch. A file that was
+/// there and could not be used is said and moved aside first, so the next save cannot destroy it.
+pub fn load(file: &StateFile, caps: Caps) -> (SearchStore, Baseline) {
+    let persisted = read_file(file);
+    (store_from(&persisted, caps), Baseline(persisted))
 }
 
-/// Parse the file at `path`, or an empty one — the single place a bad file becomes a fresh start.
-fn read_file(path: &Path) -> Persisted {
-    let empty = || Persisted {
-        version: VERSION,
-        ..Default::default()
-    };
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return empty();
-    };
-    let parsed: Persisted = match serde_json::from_str(&text) {
-        Ok(p) => p,
-        Err(e) => {
-            eprintln!(
-                "[heca] search history at {} is unreadable ({e}); starting empty",
-                path.display(),
-            );
-            return empty();
-        }
-    };
-    if parsed.version != VERSION {
-        eprintln!(
-            "[heca] search history at {} is version {}, not {VERSION}; starting empty",
-            path.display(),
-            parsed.version,
-        );
-        return empty();
-    }
-    parsed
+/// What `file` holds, or an empty one: a file that cannot be used is said and moved aside by the
+/// one state-file reader.
+fn read_file(file: &StateFile) -> Persisted {
+    file.read_json(VERSION)
+        .value()
+        .unwrap_or_else(|| Persisted {
+            version: VERSION,
+            ..Default::default()
+        })
 }
 
 /// Rebuild a live store from a parsed file.
@@ -182,12 +162,16 @@ fn store_from(file: &Persisted, caps: Caps) -> SearchStore {
 /// Merge `store` into whatever is on disk **now** and write the result, atomically.
 ///
 /// Returns the new baseline — what this instance now agrees the file says.
-pub fn save(path: &Path, store: &SearchStore, baseline: &Baseline) -> std::io::Result<Baseline> {
+pub fn save(
+    file: &StateFile,
+    store: &SearchStore,
+    baseline: &Baseline,
+) -> std::io::Result<Baseline> {
     let caps = store.caps();
     let stamp = now();
     // Re-read: another instance may have written since we loaded, and its work is not ours to
     // discard. This re-read is the whole difference between merging and overwriting.
-    let disk = read_file(path);
+    let disk = read_file(file);
     let mut merged = Persisted {
         version: VERSION,
         scopes: BTreeMap::new(),
@@ -258,14 +242,14 @@ pub fn save(path: &Path, store: &SearchStore, baseline: &Baseline) -> std::io::R
         }
     }
 
-    write_file(path, &merged)?;
+    write_file(file, &merged)?;
     Ok(Baseline(merged))
 }
 
-/// Write `file` at `path`, atomically: a sibling temp file then a rename, so an interrupted write
-/// leaves the previous file intact rather than a half-parsed one.
-fn write_file(path: &Path, file: &Persisted) -> std::io::Result<()> {
-    crate::state_file::write_json(path, file)
+/// Write `persisted` into `file`, atomically: a sibling temp file then a rename, so an interrupted
+/// write leaves the previous file intact rather than a half-parsed one.
+fn write_file(file: &StateFile, persisted: &Persisted) -> std::io::Result<()> {
+    file.write_json(persisted)
 }
 
 /// Which half of a scope's memory to forget.
@@ -300,36 +284,41 @@ pub fn forget(state: &mut crate::app_state::AppState, scope: Option<&str>, what:
     }
     // Keep the revision in step so the next ordinary save does not think it has work to do.
     state.search_saved_revision = state.search_store.borrow().revision();
-    let Some(path) = default_path() else {
+    let Some(file) = default_path() else {
         return true;
     };
-    match forget_on_disk(&path, scope, what) {
+    match forget_on_disk(&file, scope, what) {
         Ok(baseline) => state.search_baseline = baseline,
-        Err(e) => eprintln!("[heca] could not rewrite {}: {e}", path.display()),
+        Err(e) => eprintln!("[heca] could not rewrite {file}: {e}"),
     }
     true
 }
 
 /// Strip one half of the memory out of the file and write it back — the part of [`forget`] that
-/// needs nothing but a path, so it can be tested without an `AppState` (which needs a window).
-fn forget_on_disk(path: &Path, scope: Option<&str>, what: Forget) -> std::io::Result<Baseline> {
-    let mut file = read_file(path);
+/// needs nothing but the file, so it can be tested without an `AppState` (which needs a window).
+fn forget_on_disk(
+    file: &StateFile,
+    scope: Option<&str>,
+    what: Forget,
+) -> std::io::Result<Baseline> {
+    let mut persisted = read_file(file);
     let strip = |s: &mut PersistedScope| match what {
         Forget::Queries => s.history.clear(),
         Forget::Ranking => s.uses.clear(),
     };
     match scope {
         Some(name) => {
-            if let Some(s) = file.scopes.get_mut(name) {
+            if let Some(s) = persisted.scopes.get_mut(name) {
                 strip(s);
             }
         }
-        None => file.scopes.values_mut().for_each(strip),
+        None => persisted.scopes.values_mut().for_each(strip),
     }
-    file.scopes
+    persisted
+        .scopes
         .retain(|_, s| !s.history.is_empty() || !s.uses.is_empty());
-    write_file(path, &file)?;
-    Ok(Baseline(file))
+    write_file(file, &persisted)?;
+    Ok(Baseline(persisted))
 }
 
 /// Persist the app's search memory **if anything has been recorded since the last save**.
@@ -350,19 +339,16 @@ pub fn persist_if_changed(state: &mut crate::app_state::AppState) {
         return;
     }
     state.search_saved_revision = revision;
-    let Some(path) = default_path() else {
+    let Some(file) = default_path() else {
         return;
     };
     let saved = {
         let store = state.search_store.borrow();
-        save(&path, &store, &state.search_baseline)
+        save(&file, &store, &state.search_baseline)
     };
     match saved {
         Ok(baseline) => state.search_baseline = baseline,
-        Err(e) => eprintln!(
-            "[heca] could not save the search history to {}: {e}",
-            path.display()
-        ),
+        Err(e) => eprintln!("[heca] could not save the search history to {file}: {e}"),
     }
 }
 
@@ -373,11 +359,25 @@ mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    fn temp(name: &str) -> PathBuf {
+    fn temp(name: &str) -> StateFile {
         let dir =
             std::env::temp_dir().join(format!("heca-search-test-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        dir.join("search-history.json")
+        StateFile::at(dir.join("search-history.json"))
+    }
+
+    /// A file that cannot be used is moved aside by the one state-file reader, never overwritten.
+    #[test]
+    fn a_corrupt_file_is_moved_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("search-history.json");
+        std::fs::write(&path, b"not json").unwrap();
+        assert!(
+            read_file(&StateFile::at(&path)).scopes.is_empty(),
+            "a corrupt file is a first run"
+        );
+        let aside = dir.path().join("search-history.json.unreadable");
+        assert_eq!(std::fs::read(&aside).unwrap(), b"not json");
     }
 
     fn model(store: &Rc<RefCell<SearchStore>>) -> SearchModel {
@@ -387,15 +387,15 @@ mod tests {
     /// Record, save, load — and the ordering that comes back is the one that went in.
     #[test]
     fn a_saved_store_comes_back_the_same() {
-        let path = temp("roundtrip");
+        let file = temp("roundtrip");
         let store = Rc::new(RefCell::new(SearchStore::new()));
         let mut m = model(&store);
         m.record_run("clo", Some("close"));
         m.record_run("clo", Some("close"));
         m.record_run("spl", Some("split"));
-        save(&path, &store.borrow(), &Baseline::default()).expect("save");
+        save(&file, &store.borrow(), &Baseline::default()).expect("save");
 
-        let restored = Rc::new(RefCell::new(load(&path, Caps::default()).0));
+        let restored = Rc::new(RefCell::new(load(&file, Caps::default()).0));
         let items = [("close", "Close Pane"), ("split", "Split Pane")];
         assert_eq!(
             model(&store).rank(&items, "", |i| (Some(i.0), i.1)),
@@ -412,49 +412,47 @@ mod tests {
     /// **Nothing about this file may stop the app.**
     #[test]
     fn an_unusable_file_is_an_empty_store_not_an_error() {
-        let path = temp("corrupt");
-        std::fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
-        let empty = |p: &Path| load(p, Caps::default()).0.scope("command").is_none();
+        let file = temp("corrupt");
+        let empty = |p: &StateFile| load(p, Caps::default()).0.scope("command").is_none();
 
-        assert!(empty(&path), "missing");
-        std::fs::write(&path, "{{{ not json").expect("write");
-        assert!(empty(&path), "not json");
-        std::fs::write(&path, r#"{"version":2,"scopes":{"command":{"history":"#).expect("write");
-        assert!(empty(&path), "truncated");
-        std::fs::write(&path, r#"{"version":99,"scopes":{}}"#).expect("write");
-        assert!(empty(&path), "a version this build does not know");
+        assert!(empty(&file), "missing");
+        file.write_bytes("{{{ not json".as_bytes()).expect("write");
+        assert!(empty(&file), "not json");
+        file.write_bytes(r#"{"version":2,"scopes":{"command":{"history":"#.as_bytes())
+            .expect("write");
+        assert!(empty(&file), "truncated");
+        file.write_bytes(r#"{"version":99,"scopes":{}}"#.as_bytes())
+            .expect("write");
+        assert!(empty(&file), "a version this build does not know");
         // v1 — the process-local `seq` layout — is discarded, not read leniently.
-        std::fs::write(
-            &path,
-            r#"{"version":1,"scopes":{"command":{"history":["x"]}}}"#,
-        )
-        .expect("write");
-        assert!(empty(&path), "the previous schema");
+        file.write_bytes(br#"{"version":1,"scopes":{"command":{"history":["x"]}}}"#)
+            .expect("write");
+        assert!(empty(&file), "the previous schema");
     }
 
     /// **Two instances do not discard each other.** Both load the same file, both run the same
     /// command twice, and the count ends at the sum — not at whatever the last writer held.
     #[test]
     fn two_instances_merge_instead_of_overwriting() {
-        let path = temp("merge");
+        let file = temp("merge");
         // A shared starting point: `close` already run once.
         let seed = Rc::new(RefCell::new(SearchStore::new()));
         model(&seed).record_run("q", Some("close"));
-        save(&path, &seed.borrow(), &Baseline::default()).expect("seed");
+        save(&file, &seed.borrow(), &Baseline::default()).expect("seed");
 
-        let (a, a_base) = load(&path, Caps::default());
-        let (b, b_base) = load(&path, Caps::default());
+        let (a, a_base) = load(&file, Caps::default());
+        let (b, b_base) = load(&file, Caps::default());
         let (a, b) = (Rc::new(RefCell::new(a)), Rc::new(RefCell::new(b)));
 
         for _ in 0..2 {
             model(&a).record_run("from_a", Some("close"));
             model(&b).record_run("from_b", Some("close"));
         }
-        save(&path, &a.borrow(), &a_base).expect("a saves");
-        save(&path, &b.borrow(), &b_base).expect("b saves");
+        save(&file, &a.borrow(), &a_base).expect("a saves");
+        save(&file, &b.borrow(), &b_base).expect("b saves");
 
-        let file = read_file(&path);
-        let scope = file.scopes.get("command").expect("the scope");
+        let persisted = read_file(&file);
+        let scope = persisted.scopes.get("command").expect("the scope");
         let close = scope.uses.iter().find(|u| u.id == "close").expect("close");
         assert_eq!(close.count, 5, "1 seeded + 2 from each instance, not 3");
 
@@ -472,14 +470,14 @@ mod tests {
     /// A save that recorded nothing must not inflate what is already there.
     #[test]
     fn saving_twice_without_recording_changes_nothing() {
-        let path = temp("idempotent");
+        let file = temp("idempotent");
         let store = Rc::new(RefCell::new(SearchStore::new()));
         model(&store).record_run("q", Some("close"));
-        let base = save(&path, &store.borrow(), &Baseline::default()).expect("save");
-        save(&path, &store.borrow(), &base).expect("save again");
+        let base = save(&file, &store.borrow(), &Baseline::default()).expect("save");
+        save(&file, &store.borrow(), &base).expect("save again");
 
-        let file = read_file(&path);
-        let close = file.scopes["command"]
+        let persisted = read_file(&file);
+        let close = persisted.scopes["command"]
             .uses
             .iter()
             .find(|u| u.id == "close")
@@ -490,14 +488,14 @@ mod tests {
     /// The file stays bounded however much is recorded.
     #[test]
     fn the_caps_hold_on_write() {
-        let path = temp("caps");
+        let file = temp("caps");
         let store = Rc::new(RefCell::new(SearchStore::new()));
         for i in 0..200 {
             model(&store).record_run(&format!("query{i}"), Some(&format!("id{i}")));
         }
-        save(&path, &store.borrow(), &Baseline::default()).expect("save");
-        let file = read_file(&path);
-        let scope = file.scopes.get("command").expect("the scope");
+        save(&file, &store.borrow(), &Baseline::default()).expect("save");
+        let persisted = read_file(&file);
+        let scope = persisted.scopes.get("command").expect("the scope");
         assert!(
             scope.history.len() <= Caps::default().history,
             "history: {}",
@@ -515,20 +513,20 @@ mod tests {
     /// the half it was asked for.
     #[test]
     fn forgetting_queries_leaves_the_ranking_alone() {
-        let path = temp("forget");
+        let file = temp("forget");
         let store = Rc::new(RefCell::new(SearchStore::new()));
         model(&store).record_run("a query", Some("close"));
-        save(&path, &store.borrow(), &Baseline::default()).expect("save");
+        save(&file, &store.borrow(), &Baseline::default()).expect("save");
 
-        forget_on_disk(&path, None, Forget::Queries).expect("forget");
-        let file = read_file(&path);
-        let scope = file.scopes.get("command").expect("the scope survives");
+        forget_on_disk(&file, None, Forget::Queries).expect("forget");
+        let persisted = read_file(&file);
+        let scope = persisted.scopes.get("command").expect("the scope survives");
         assert!(scope.history.is_empty(), "the queries are gone");
         assert_eq!(scope.uses.len(), 1, "…and what you use is not");
 
-        forget_on_disk(&path, None, Forget::Ranking).expect("forget");
+        forget_on_disk(&file, None, Forget::Ranking).expect("forget");
         assert!(
-            read_file(&path).scopes.is_empty(),
+            read_file(&file).scopes.is_empty(),
             "an empty scope is dropped entirely"
         );
     }
@@ -536,20 +534,20 @@ mod tests {
     /// A scope names which surface to forget — the others keep theirs.
     #[test]
     fn forgetting_one_scope_leaves_the_others() {
-        let path = temp("forget-scope");
+        let file = temp("forget-scope");
         let store = Rc::new(RefCell::new(SearchStore::new()));
         SearchModel::new("command", store.clone()).record_run("cmd", Some("close"));
         SearchModel::new("symbol", store.clone()).record_run("sym", Some("thing"));
-        save(&path, &store.borrow(), &Baseline::default()).expect("save");
+        save(&file, &store.borrow(), &Baseline::default()).expect("save");
 
-        forget_on_disk(&path, Some("command"), Forget::Queries).expect("forget");
-        let file = read_file(&path);
+        forget_on_disk(&file, Some("command"), Forget::Queries).expect("forget");
+        let persisted = read_file(&file);
         assert!(
-            file.scopes["command"].history.is_empty(),
+            persisted.scopes["command"].history.is_empty(),
             "the named scope is forgotten"
         );
         assert_eq!(
-            file.scopes["symbol"].history.len(),
+            persisted.scopes["symbol"].history.len(),
             1,
             "the others are untouched"
         );
@@ -558,13 +556,18 @@ mod tests {
     /// The write is atomic: no temp file is left behind for the next load to trip over.
     #[test]
     fn saving_leaves_no_temp_file() {
-        let path = temp("atomic");
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let path = StateFile::at(dir.path().join("search-history.json"));
         let store = Rc::new(RefCell::new(SearchStore::new()));
         model(&store).record_run("q", Some("id"));
         save(&path, &store.borrow(), &Baseline::default()).expect("save");
-        assert!(path.exists());
-        assert!(
-            !path.with_extension("json.tmp").exists(),
+        let left: Vec<_> = std::fs::read_dir(dir.path())
+            .expect("the folder")
+            .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+            .collect();
+        assert_eq!(
+            left,
+            ["search-history.json"],
             "the temp file was renamed, not left"
         );
     }

@@ -4,8 +4,8 @@
 
 use super::collect::{is_addressable, narrowed, skip, unseen};
 use crate::component::Component;
-use crate::reactive::SignalUpdate;
 use heca_core::layout::Rectangle;
+use heca_reactive::SignalUpdate;
 
 /// **Hand `label` to `node`, unless nothing can see it there.**
 ///

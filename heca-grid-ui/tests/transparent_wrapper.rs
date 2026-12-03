@@ -5,7 +5,7 @@ use heca_grid_ui::prelude::*;
 use heca_grid_ui::{FocusScope, KeyHint, KeyHintGroup, LayoutEngine, Size, Tooltip, Visibility};
 
 fn item() -> Row {
-    Row::new().child(Label::new("short"))
+    Row::new().child(Label::new("short")).area("row")
 }
 
 /// Puts a row inside one kind of wrapper.
@@ -16,11 +16,12 @@ fn widths(wrap: impl FnOnce(Row) -> heca_grid_ui::WidgetModel) -> (f64, f64) {
     let measure = |child: heca_grid_ui::WidgetModel| {
         let mut root = Flex::column().width(300.0).child(child);
         LayoutEngine::new().compute(&mut root, Size::new(300.0, 200.0));
-        let mut node = &root.base().children[0];
-        while node.base().transparent {
-            node = &node.base().children[0];
-        }
-        node.base().bounds.size.w
+        heca_grid_ui::area(&root, "row")
+            .expect("the row")
+            .base()
+            .bounds
+            .size
+            .w
     };
     (
         measure(wrap(item())),
@@ -53,6 +54,7 @@ fn a_wrapped_list_item_fills_its_column_as_it_would_unwrapped() {
     ];
     for (name, wrap) in wrappers {
         let (wrapped, plain) = widths(wrap);
+        // The row's frame takes no layout space: it is as wide as the column.
         assert_eq!(plain, 300.0);
         assert_eq!(
             wrapped, plain,

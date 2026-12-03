@@ -152,6 +152,62 @@ pub(crate) fn reconcile_matching<W>(
     (changed, from)
 }
 
+/// **Keep what a re-rendered tree's old self held under its keys** — the step that makes a
+/// [`View`](crate::component::View) rendered again from new properties keep its children's values,
+/// focus, scroll and animation.
+///
+/// Every node of `old` that declared a `key` is matched, by the chain of keys above it, against the
+/// node at the same keyed place in `new`, and takes its place — after the new one handed it what it
+/// carries ([`hand_to`](Component::hand_to): a view, its properties). A node with no `key` is not
+/// carried: it is simply the new one. Nothing is gated on `key`. Returns whether anything was.
+pub fn carry_keyed(old: crate::WidgetModel, new: &mut crate::WidgetModel) -> bool {
+    let mut kept = std::collections::HashMap::new();
+    harvest(old, "", &mut kept);
+    let before = kept.len();
+    place(new, "", &mut kept);
+    kept.len() < before
+}
+
+/// The keyed place of a node with `key` under `above`.
+fn keyed_place(above: &str, key: &str) -> String {
+    format!("{above}/{key}")
+}
+
+/// Every outermost keyed node of `node`, by its keyed place; what is under one travels with it.
+fn harvest(
+    mut node: crate::WidgetModel,
+    above: &str,
+    kept: &mut std::collections::HashMap<String, crate::WidgetModel>,
+) {
+    if let Some(key) = node.base().key.clone() {
+        kept.insert(keyed_place(above, &key), node);
+        return;
+    }
+    for child in std::mem::take(&mut node.base_mut().children) {
+        harvest(child, above, kept);
+    }
+}
+
+/// Put each kept node back at its keyed place in `node`.
+fn place(
+    node: &mut crate::WidgetModel,
+    above: &str,
+    kept: &mut std::collections::HashMap<String, crate::WidgetModel>,
+) {
+    let mut here = above.to_owned();
+    if let Some(key) = node.base().key.clone() {
+        here = keyed_place(above, &key);
+        if let Some(mut old) = kept.remove(&here) {
+            node.hand_to(old.as_mut());
+            *node = old;
+            return;
+        }
+    }
+    for child in node.base_mut().children.iter_mut() {
+        place(child, &here, kept);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,13 +1,17 @@
 //! A local image in any layout. File I/O and decoding belong to the shared asset loader.
 
-use crate::builders::{LayoutExt, Parent};
+use crate::builders::IntoChildren as _;
+use crate::builders::LayoutExt;
 pub use crate::image::ImageFit;
 use crate::image::{ImageData, ImageHandle, ImageSource};
-use crate::reactive::{Signal, SignalGet, SignalUpdate, signal};
-use crate::style::Length;
-use crate::widgets::{Flex, Visibility};
-use crate::{Base, Color, Component, PaintCx};
+use crate::{Base, Color, Component};
+use heca_reactive::{Signal, SignalGet, SignalUpdate, signal};
 use std::{path::PathBuf, sync::Arc};
+
+mod picture;
+mod slot;
+use picture::Picture;
+use slot::slot;
 
 /// Observable loading state. Errors remain available even when a fallback is shown.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -54,10 +58,9 @@ impl Image {
         let image = signal(None);
         let fit = signal(ImageFit::default());
         let color = signal(None);
-        let mut base = Base::container();
+        let mut base =
+            Base::container().child(crate::WidgetModel::new(Picture::new(image, fit, color)));
         base.style.layout.direction = crate::style::Direction::Column;
-        base.children
-            .push(crate::WidgetModel::new(Picture::new(image, fit, color)));
         // A new source is loaded at the next layout; a finished load asks for that layout itself
         // (`Base::layout_wake`). Nothing checks either every frame.
         let source = signal(source);
@@ -91,14 +94,6 @@ impl Image {
     pub fn src(mut self, read: impl Fn() -> ImageSource + 'static) -> Self {
         crate::builders::LiveValue::live(read).layout_in(self.source, &mut self.base);
         self
-    }
-
-    /// The old name of [`src`](Self::src), kept so code and descriptions written against it
-    /// still work. `src` is the web name: HTML `<img src>`.
-    #[deprecated(note = "renamed `src`")]
-    #[heca_grid_ui_macros::host_only("follows a host-owned value, which static data cannot drive")]
-    pub fn source_from(self, read: impl Fn() -> ImageSource + 'static) -> Self {
-        self.src(read)
     }
 
     /// Replace the source with a local filename.
@@ -147,14 +142,14 @@ impl Image {
     /// A composable loading view. Hidden after the request settles.
     #[heca_grid_ui_macros::host_only("described images use a child with slot=loading")]
     pub fn placeholder(mut self, view: impl crate::builders::IntoComponent) -> Self {
-        self.base.children.push(slot(view, false, self.state));
+        slot(view, false, self.state).attach(&mut self.base);
         self
     }
 
     /// A composable error view. It does not hide the error from `state_signal`.
     #[heca_grid_ui_macros::host_only("described images use a child with slot=error")]
     pub fn fallback(mut self, view: impl crate::builders::IntoComponent) -> Self {
-        self.base.children.push(slot(view, true, self.state));
+        slot(view, true, self.state).attach(&mut self.base);
         self
     }
 
@@ -219,78 +214,10 @@ impl Component for Image {
 }
 impl LayoutExt for Image {}
 
-// Absolute slots do not change the picture's box; they remain real layout/event children.
-fn slot(
-    view: impl crate::builders::IntoComponent,
-    error: bool,
-    state: Signal<ImageState>,
-) -> crate::WidgetModel {
-    // Shown while the picture is in this slot's state: a live value the slot follows itself.
-    let slot = Visibility::new()
-        .visible(move || {
-            matches!(
-                (error, state.get()),
-                (false, ImageState::Loading) | (true, ImageState::Failed(_))
-            )
-        })
-        .child(Flex::column().fill_parent().child(view.into_component()));
-    crate::WidgetModel::new(slot)
-}
-
-/// The replaced picture is a real leaf; loading/error views are siblings above it. This keeps
-/// intrinsic measurement reachable even when Image has composed placeholders.
-struct Picture {
-    base: Base,
-    image: Signal<Option<Arc<ImageData>>>,
-    fit: Signal<ImageFit>,
-    color: Signal<Option<Color>>,
-}
-impl Picture {
-    fn new(
-        image: Signal<Option<Arc<ImageData>>>,
-        fit: Signal<ImageFit>,
-        color: Signal<Option<Color>>,
-    ) -> Self {
-        let mut base = Base::new();
-        base.style.layout.flex_grow = 1.0;
-        base.style.layout.min_width = Some(Length::Px(0.0));
-        base.style.layout.min_height = Some(Length::Px(0.0));
-        Self {
-            base,
-            image,
-            fit,
-            color,
-        }
-    }
-}
-impl Component for Picture {
-    fn base(&self) -> &Base {
-        &self.base
-    }
-    fn base_mut(&mut self) -> &mut Base {
-        &mut self.base
-    }
-    fn intrinsic_size(&self) -> Option<heca_core::layout::Size> {
-        self.image.get_untracked().map(|image| {
-            heca_core::layout::Size::new(f64::from(image.width), f64::from(image.height))
-        })
-    }
-    fn paint(&self, cx: &mut PaintCx) {
-        if let Some(image) = self.image.get_untracked() {
-            let color = self
-                .color
-                .get_untracked()
-                .or_else(|| cx.content_color())
-                .unwrap_or(cx.theme().colors.foreground);
-            cx.image(self.base.bounds, image, self.fit.get_untracked(), color);
-        }
-    }
-}
-
 #[cfg(test)]
 mod source_from_tests {
     use super::*;
-    use crate::reactive::{SignalGet, SignalUpdate, signal};
+    use heca_reactive::{SignalGet, SignalUpdate, signal};
 
     /// The image's source follows the value it was given, as the value changes.
     #[test]

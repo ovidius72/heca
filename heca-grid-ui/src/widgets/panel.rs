@@ -11,15 +11,11 @@
 //! without inserting into the child list at a surprising position — properties are
 //! order-independent, and a widget whose setters depend on ordering is the bug.
 
-use crate::builders::{LayoutExt, Parent, StyleExt};
+use crate::builders::{LayoutExt, Parent, PresenceExt, StyleExt};
 use crate::component::{Base, Component};
-use crate::reactive::{Signal, SignalUpdate};
 use crate::style::Direction;
 use crate::widgets::{Label, Separator};
-
-/// How many leading children make up the header: the label and the rule under it. Content is
-/// everything after them.
-const HEADER_PARTS: usize = 2;
+use heca_reactive::{Signal, SignalUpdate, SignalWith};
 
 /// A titled section container.
 pub struct Panel {
@@ -36,25 +32,26 @@ impl Panel {
     pub fn new() -> Self {
         let mut base = Base::new();
         base.style.layout.direction = Direction::Column;
-        base.style.layout.padding = crate::style::Space::theme("widgets.panel.padding");
-        base.style.layout.gap = crate::style::Space::theme("widgets.panel.gap");
-        // The header and its rule exist from the start and hide themselves until there is a
-        // title, so setting a title never has to splice children in at the front after content
-        // has been attached.
-        let mut header = Label::new(String::new())
-            .font_size(crate::style::TextToken::theme("widgets.panel.title_size"))
+        base.style.layout.padding =
+            crate::style::Space::theme(crate::measure!(widgets.panel.padding));
+        base.style.layout.gap = crate::style::Space::theme(crate::measure!(widgets.panel.gap));
+        // The header and its rule exist from the start and follow the title: out of the layout
+        // while it is empty, so an untitled panel draws neither — no blank line, no bare rule —
+        // and setting a title never splices children in at the front after content is attached.
+        let header = Label::new(String::new())
+            .font_size(crate::style::TextToken::theme(crate::measure!(
+                widgets.panel.title_size
+            )))
             .font_weight(crate::style::FontWeight::Bold);
         let title = header.text_signal();
-        header.base_mut().set_hidden(true);
-        base.children.push(crate::WidgetModel::new(header));
-
+        let untitled = move || title.with(String::is_empty);
         // The rule under the heading is what makes the title read as a header band rather than
         // the first line of the content. It takes the theme's border colour, like every other
         // separator, so it follows a theme change without the panel knowing anything about it.
-        let mut rule = Separator::horizontal();
-        rule.base_mut().set_hidden(true);
-        base.children.push(crate::WidgetModel::new(rule));
-
+        let base = base.child([
+            crate::WidgetModel::new(header.hidden(untitled)),
+            crate::WidgetModel::new(Separator::horizontal().hidden(untitled)),
+        ]);
         Self { base, title }
     }
 
@@ -65,15 +62,8 @@ impl Panel {
 
     /// Set the heading. An empty title hides the header rather than leaving a blank line.
     #[heca_grid_ui_macros::prop]
-    pub fn title(mut self, title: impl Into<String>) -> Self {
-        let title = title.into();
-        // The heading and its rule appear and disappear together: an untitled panel draws neither,
-        // rather than a bare rule across the top of its content.
-        let hidden = title.is_empty();
-        for part in self.base.children.iter_mut().take(HEADER_PARTS) {
-            part.base_mut().set_hidden(hidden);
-        }
-        self.title.set(title);
+    pub fn title(self, title: impl Into<String>) -> Self {
+        self.title.set(title.into());
         self
     }
 

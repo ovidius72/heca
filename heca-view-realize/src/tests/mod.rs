@@ -1,11 +1,11 @@
 use std::rc::Rc;
 
-use heca_grid_ui::reactive::SignalGet;
+use heca_reactive::SignalGet;
 // The fixed value sets are used by the tests, not by the mapper: a widget's own enum parses the
 // name, so `realize` never names these types.
 use heca_grid_ui::{Justify, LayoutExt, Length};
 use heca_view::{
-    ViewLabelSide, ViewMarker, ViewOrientation, ViewScrollAxes, ViewSeverity, ViewTextAlign,
+    ViewLabelSide, ViewMarker, ViewOrientation, ViewOverflow, ViewSeverity, ViewTextAlign,
     ViewVariant, WidgetId,
 };
 
@@ -200,7 +200,7 @@ fn sample_node(kind: WidgetId) -> ViewNode {
             ),
 
         // Live state is supplied through the typed native adapter.
-        "scroll_bar" => node.prop("content_extent", 1000.0.into()).prop("viewport_extent", 100.0.into()).prop("offset", 50.0.into()).prop("height", 120.0.into()),
+        "scroll_bar" => node.prop("scroll_height", 1000.0.into()).prop("client_height", 100.0.into()).prop("scroll_top", 50.0.into()).prop("height", 120.0.into()),
         "pane" | "focus_scope" | "chrome_region" | "keyed" => node
             .child(ViewNode::new("button").text("Content").on("press", Intent::new("noop"))),
         // What it shows is its region's; alone it has no rows to count, so it is a bare node.

@@ -188,7 +188,6 @@ fn every_kind_has_a_builder_that_can_be_given_a_hint() {
             "alert" => Alert::new().on_hint(Intent::new("pick")).into_node(),
             "toast" => Toast::new().on_hint(Intent::new("pick")).into_node(),
             "rail_cell" => RailCell::new().on_hint(Intent::new("pick")).into_node(),
-            "item" => Item::new().on_hint(Intent::new("pick")).into_node(),
             "separator" => Separator::new().on_hint(Intent::new("pick")).into_node(),
             "splitter" => Splitter::new().on_hint(Intent::new("pick")).into_node(),
             "landing_slot" => LandingSlot::new().on_hint(Intent::new("pick")).into_node(),
@@ -197,7 +196,6 @@ fn every_kind_has_a_builder_that_can_be_given_a_hint() {
             "progress" => Progress::new().on_hint(Intent::new("pick")).into_node(),
             "nf_icon" => NfIcon::new().on_hint(Intent::new("pick")).into_node(),
             "button_group" => ButtonGroup::new().on_hint(Intent::new("pick")).into_node(),
-            "tile" => Tile::new().on_hint(Intent::new("pick")).into_node(),
             _ => return None,
         })
     }

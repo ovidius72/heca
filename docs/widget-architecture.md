@@ -312,7 +312,7 @@ rule exists to forbid. `HintTargetRegistry`, `HintTargets`, `HintTargetId`, `Bas
   `Clone` that dropped the panel's own style) and two keyboard lookups, all in one session, all
   found by Antonio by eye against a green suite.
 - A rule a **caller** has to remember (assign the letters, pick an anchor, choose a lookup) belongs
-  in the widget. See the `⛔ SETTLED` note on `Base::one_click_target` and
+  in the widget. See `is_one_click_target` (a rule read from the widget, never a flag it sets) and
   `ContextMenu::assign_quick_picks`.
 - Tests must be written in the **agreed authoring API**, because a test is documentation of how the
   thing is meant to be used.
@@ -341,7 +341,7 @@ Reference implementations: the KeyHint pending pick (`InputMode::pending_pick` �
 
 - **No GPU in `heca-grid-ui`.** It emits a `Scene` (a `DrawCommand` display list); `heca-renderer` rasterizes it. `heca-grid-ui` must NOT depend on `wgpu`, `winit`, or `heca-renderer`. Same boundary as `heca-core` — headless and unit-testable.
 - **Composition, not inheritance.** Every component embeds a `Base` struct and implements the `Component` trait. "Extends base" = embed `Base` + impl trait, with builder-style styling.
-- **Reactivity** via `floem_reactive`, hidden behind the `heca_grid_ui::reactive` facade — component code never names the dependency (swappable).
+- **Reactivity** from the `heca-reactive` crate — the one door to live values; the engine inside it (`floem_reactive`) is named nowhere else, so it can be replaced there alone.
 - **Component layout** via `taffy` (Flexbox/Grid/Block). This is *intra-component* layout (widgets inside a sidebar/panel/pane). It is **NOT** a second WM layout engine — `taffy` never positions panes or columns; the niri scrolling engine remains canonical for that.
 - **Coordinates**: `Scene` carries `f32` logical pixels; the renderer scales to physical by `scale_factor` (HiDPI crispness preserved at the GPU boundary).
 - The existing chrome becomes a **consumer** of `heca-grid-ui`; over time this should evolve toward a pluggable chrome host with left/right/top/bottom regions.
@@ -583,5 +583,5 @@ focus".
 
 | Crate | Purpose |
 |-------|---------|
-| `floem_reactive` | Fine-grained signals/memos/effects (behind facade). |
+| `heca-reactive` | Fine-grained signals/memos/effects; `floem_reactive` is the engine inside it. |
 | `taffy` | Flexbox/Grid/Block component layout. |

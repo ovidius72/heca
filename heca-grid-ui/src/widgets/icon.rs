@@ -20,10 +20,10 @@ use crate::builders::LayoutExt;
 use crate::color::Color;
 use crate::component::{Base, Component, PaintCx};
 use crate::layout::metrics;
-use crate::reactive::{Signal, SignalGet, signal};
 use crate::scene::Glow;
 use crate::style::Length;
 use crate::style::SpaceExt as _;
+use heca_reactive::{Signal, SignalGet, signal};
 
 /// Offset from a duotone glyph's secondary (`:before`) codepoint to its primary
 /// (`:after`) layer — Phosphor pairs them consecutively.
@@ -386,11 +386,9 @@ impl Icon {
     /// No DOM word; SwiftUI `Image(systemName:)`.
     ///
     /// No DOM counterpart: an icon font has no attribute for which glyph; Flutter `Icon(icon)`.
-    pub fn glyph(mut self, glyph: impl crate::builders::IntoGlyphValue) -> Self {
+    pub fn glyph(mut self, glyph: impl crate::builders::IntoLive<crate::widgets::Glyph>) -> Self {
         // A new glyph fills the same square: drawn again, never re-measured.
-        glyph
-            .into_glyph_value()
-            .paint_in(self.glyph, &mut self.base);
+        glyph.into_live().paint_in(self.glyph, &mut self.base);
         self
     }
 
@@ -400,8 +398,8 @@ impl Icon {
     }
 
     /// Explicit glyph size (overrides the inherited font size): a step (`Size::Icon`), a theme
-    /// measure (`SizeToken::theme("widgets.dock_frame.rail_icon_size")`) or pixels, read at every
-    /// layout. CSS `font-size` on an icon font; Flutter `Icon(size:)`.
+    /// measure (`SizeToken::theme(measure!(widgets.dock_frame.rail_icon_size))`) or pixels, read at
+    /// every layout. CSS `font-size` on an icon font; Flutter `Icon(size:)`.
     #[heca_grid_ui_macros::prop]
     pub fn size(mut self, size: impl Into<crate::style::SizeToken>) -> Self {
         self.size = Some(size.into());
@@ -448,11 +446,8 @@ impl Icon {
 
     fn glyph_size(&self) -> f32 {
         match self.size {
-            // An explicit px still tracks the size variant (Small/Normal/Large) by
-            // its font scale — otherwise icon-only buttons wouldn't resize. The
-            // font-driven path already includes the variant via `base.font`.
-            Some(crate::style::Token::Px(px)) => px * self.base.style.layout.size.font_scale(),
-            // A step or a theme measure is resolved at the icon's own font, variant included.
+            // Pixels are pixels; a step or a theme measure is resolved at the icon's own font,
+            // variant included. An icon with none takes the font, so it follows the variant.
             Some(size) => size.resolve(self.base.font),
             None => self.base.font,
         }
@@ -552,7 +547,7 @@ mod tests {
 
     mod glow {
         use super::super::Icon;
-        use crate::component::{Component, PaintCx};
+        use crate::component::PaintCx;
         use crate::scene::{DrawCommand, Scene};
         use crate::theme::{GlowLevel, Theme};
 
@@ -564,7 +559,7 @@ mod tests {
             let mut scene = Scene::new();
             {
                 let mut cx = PaintCx::new(&mut scene, &theme);
-                icon.paint(&mut cx);
+                crate::component::paint_widget(&icon, &mut cx);
             }
             scene
                 .iter()

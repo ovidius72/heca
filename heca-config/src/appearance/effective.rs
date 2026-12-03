@@ -53,10 +53,10 @@ impl AppearanceConfig {
         opacity_of(self.terminal.floating_transparency)
     }
 
-    /// Floating terminal-pane real-blur radius in logical px (`0.0` =
-    /// off). Independent from the z=0 `background_blur`.
-    pub fn terminal_floating_blur_radius(&self) -> f32 {
-        blur_px(self.terminal.floating_blur)
+    /// Floating terminal-pane real-blur radius, a measure the pane resolves (none at `0`).
+    /// Independent from the z=0 `background_blur`.
+    pub fn terminal_floating_blur_radius(&self) -> heca_theme::theme::Space {
+        heca_theme::theme::Space::Px(blur_px(self.terminal.floating_blur))
     }
 
     /// The OS backdrop material to apply, or `None` when disabled.
@@ -145,83 +145,51 @@ impl AppearanceConfig {
     /// override → theme `border_width`, clamped to `[0, 10]`. Used by the chrome /
     /// sidebar and as the fallback for panes. The app-wide equivalent of the
     /// showcase BORDER control.
-    pub fn effective_border_width(&self, theme: &Theme, font_px: f32) -> f32 {
+    pub fn effective_border_width(&self, theme: &Theme) -> f32 {
         self.border_width
-            .unwrap_or_else(|| theme.border_width.resolve_in(font_px, theme))
+            .unwrap_or_else(|| theme.border_width.resolve_in(theme.root_font(), theme))
             .clamp(0.0, MAX_BORDER_WIDTH)
     }
 
     /// Effective **global** corner radius: config `border_radius` override → theme
     /// `border_radius`. The fallback surfaces inherit when their own radius is unset.
-    pub fn effective_border_radius(&self, theme: &Theme, font_px: f32) -> f32 {
+    pub fn effective_border_radius(&self, theme: &Theme) -> f32 {
         self.border_radius
-            .unwrap_or_else(|| theme.border_radius.resolve_in(font_px, theme))
+            .unwrap_or_else(|| theme.border_radius.resolve_in(theme.root_font(), theme))
     }
 
     /// Effective pane border width: `[appearance.pane] border_width` → global
     /// `border_width` → theme, clamped to `[0, 10]`.
-    pub fn effective_pane_border_width(&self, theme: &Theme, font_px: f32) -> f32 {
+    pub fn effective_pane_border_width(&self, theme: &Theme) -> f32 {
         self.pane
             .border_width
-            .unwrap_or_else(|| self.effective_border_width(theme, font_px))
+            .unwrap_or_else(|| self.effective_border_width(theme))
             .clamp(0.0, MAX_BORDER_WIDTH)
-    }
-
-    /// Effective border width of the **active** pane: `[appearance.pane] active_border_width` →
-    /// the pane `border_width` chain above, clamped to `[0, 10]`.
-    pub fn effective_pane_active_border_width(&self, theme: &Theme, font_px: f32) -> f32 {
-        self.pane.active_border_width.map_or_else(
-            || self.effective_pane_border_width(theme, font_px),
-            |width| width.clamp(0.0, MAX_BORDER_WIDTH),
-        )
     }
 
     /// Effective pane corner radius: `[appearance.pane] border_radius` → global
     /// `border_radius` → theme, clamped to `[0, 20]`. Higher radii make the rounded
     /// content-clip (stencil) eat into terminal content at the corners; capping
     /// keeps the clip gentle so cells/text aren't cut off.
-    pub fn effective_pane_border_radius(&self, theme: &Theme, font_px: f32) -> f32 {
+    pub fn effective_pane_border_radius(&self, theme: &Theme) -> f32 {
         self.pane
             .border_radius
-            .unwrap_or_else(|| self.effective_border_radius(theme, font_px))
+            .unwrap_or_else(|| self.effective_border_radius(theme))
             .clamp(0.0, MAX_PANE_RADIUS)
     }
 
-    /// Effective gap between tiled panes (logical px). Config override → [`DEFAULT_PANE_GAP`].
-    ///
-    /// **Border-overlap floor:** when the pane border is visible (style ≠ `none`
-    /// and width > 0), neighbouring panes each draw a full border on their shared
-    /// edge, so a gap smaller than the border width makes the two borders overlap
-    /// (and bleed onto each other). The gap is therefore floored at the effective
-    /// pane border width whenever borders are on — a configured `gap = 0` becomes
-    /// exactly one border width, yielding a clean single divider instead of an
-    /// overlap. With `border_style = "none"` the configured gap is used as-is
-    /// (`gap = 0` gives truly flush panes).
-    pub fn effective_pane_gap(&self, theme: &Theme, font_px: f32) -> f32 {
-        let gap = self.pane.gap.unwrap_or(DEFAULT_PANE_GAP);
-        if self.effective_pane_border_style() != BorderStyle::None {
-            let border = self.effective_pane_border_width(theme, font_px);
-            if border > 0.0 {
-                return gap.max(border);
-            }
-        }
-        gap
+    /// Effective gap between columns and between stacked panes (logical px), CSS `gap`:
+    /// `[appearance.workspace] gap` → [`DEFAULT_PANE_GAP`]. Never at an edge. The pane layout
+    /// keeps two panes at least one frame apart whatever this says, so two frames meet in one band
+    /// (`LayoutOptions::gap_between`).
+    pub fn effective_workspace_gap(&self) -> f32 {
+        self.workspace.gap.unwrap_or(DEFAULT_PANE_GAP).max(0.0)
     }
 
-    /// Effective pane internal padding (content inset from the pane border).
-    /// Config override → the theme's `pane_padding` step, clamped to
-    /// `[0, 20]`. Snug by default now that the rounded content-clip (stencil)
-    /// handles corners — a small straight-edge gap no longer overflows.
-    pub fn effective_pane_padding(&self, theme: &Theme, font_px: f32) -> f32 {
-        self.pane
-            .padding
-            .unwrap_or_else(|| theme.pane_padding.resolve_in(font_px, theme))
-            .clamp(0.0, MAX_PANE_PADDING)
-    }
-
-    /// Effective sidebar gap. Config override → [`DEFAULT_SIDEBAR_GAP`].
-    pub fn effective_sidebar_gap(&self, _theme: &Theme) -> f32 {
-        self.sidebar.gap.unwrap_or(DEFAULT_SIDEBAR_GAP)
+    /// Effective sidebar gap — the space between a sidebar and the panes, as the measure a
+    /// builder takes: the user's pixels, or [`DEFAULT_SIDEBAR_GAP`].
+    pub fn effective_sidebar_gap(&self) -> heca_theme::theme::Space {
+        heca_theme::theme::Space::Px(self.sidebar.gap.unwrap_or(DEFAULT_SIDEBAR_GAP))
     }
 
     /// Effective sidebar width (logical px), clamped to
@@ -233,18 +201,15 @@ impl AppearanceConfig {
             .clamp(MIN_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH)
     }
 
-    /// Effective top-bar height (logical px). Config override → 36, clamped `[16, 96]`.
-    pub fn effective_top_bar_height(&self) -> f32 {
-        self.top_bar_height
-            .unwrap_or(DEFAULT_TOP_BAR_HEIGHT)
-            .clamp(MIN_BAR_HEIGHT, MAX_BAR_HEIGHT)
+    /// Effective top-bar height — the least the bar takes, as the measure a builder takes: the
+    /// user's pixels or [`DEFAULT_TOP_BAR_HEIGHT`], kept within `[MIN_BAR_HEIGHT, MAX_BAR_HEIGHT]`.
+    pub fn effective_top_bar_height(&self) -> heca_theme::theme::Space {
+        bar_height(self.top_bar_height.unwrap_or(DEFAULT_TOP_BAR_HEIGHT))
     }
 
-    /// Effective bottom-bar height (logical px). Config override → 36, clamped `[16, 96]`.
-    pub fn effective_bottom_bar_height(&self) -> f32 {
-        self.bottom_bar_height
-            .unwrap_or(DEFAULT_BOTTOM_BAR_HEIGHT)
-            .clamp(MIN_BAR_HEIGHT, MAX_BAR_HEIGHT)
+    /// Effective bottom-bar height, on the same rule as the top bar's.
+    pub fn effective_bottom_bar_height(&self) -> heca_theme::theme::Space {
+        bar_height(self.bottom_bar_height.unwrap_or(DEFAULT_BOTTOM_BAR_HEIGHT))
     }
 
     /// The size (logical px) of the name drawn over a dragged pane of `pane_min_side` px across:
@@ -282,10 +247,10 @@ impl AppearanceConfig {
 
     /// Effective sidebar-shell border width: `[appearance.sidebar] border_width` →
     /// global `border_width` → theme, clamped to `[0, 10]`.
-    pub fn effective_sidebar_border_width(&self, theme: &Theme, font_px: f32) -> f32 {
+    pub fn effective_sidebar_border_width(&self, theme: &Theme) -> f32 {
         self.sidebar
             .border_width
-            .unwrap_or_else(|| self.effective_border_width(theme, font_px))
+            .unwrap_or_else(|| self.effective_border_width(theme))
             .clamp(0.0, MAX_BORDER_WIDTH)
     }
 
@@ -297,29 +262,27 @@ impl AppearanceConfig {
 
     /// Effective sidebar-shell corner radius: `[appearance.sidebar] border_radius`
     /// → global `border_radius` → theme, clamped to `[0, 40]`.
-    pub fn effective_sidebar_border_radius(&self, theme: &Theme, font_px: f32) -> f32 {
+    pub fn effective_sidebar_border_radius(&self, theme: &Theme) -> f32 {
         self.sidebar
             .border_radius
-            .unwrap_or_else(|| self.effective_border_radius(theme, font_px))
+            .unwrap_or_else(|| self.effective_border_radius(theme))
             .clamp(0.0, MAX_SIDEBAR_RADIUS)
     }
 
     /// **The picker's letter size**: `[appearance] hint_font_size` → the theme's `hint_font_size`
-    /// step at `font_px`, clamped to `[6, 48]`.
-    pub fn effective_hint_font_size(&self, theme: &Theme, font_px: f32) -> f32 {
+    /// step at the theme's UI font ([`Theme::root_font`]), clamped to `[6, 48]`.
+    pub fn effective_hint_font_size(&self, theme: &Theme) -> f32 {
         self.hint_font_size
-            .unwrap_or_else(|| theme.hint_font_size.resolve_in(font_px, theme))
+            .unwrap_or_else(|| theme.hint_font_size.resolve_in(theme.root_font(), theme))
             .clamp(MIN_HINT_FONT_SIZE, MAX_HINT_FONT_SIZE)
     }
 
     /// Effective affordance-outline width (focus ring + selection highlight).
     /// Config override → the theme's `focus_border_width` step, clamped to `[0, 10]`. Independent of the
     /// decorative border width so focus/selection stay visible at `border_width = 0`.
-    pub fn effective_focus_border_width(&self, theme: &Theme, font_px: f32) -> f32 {
+    pub fn effective_focus_border_width(&self, theme: &Theme) -> f32 {
         self.focus_border_width
-            .unwrap_or_else(|| {
-                theme.focus_border_width.resolve_in(font_px, theme) * theme.focus_border_share
-            })
+            .unwrap_or_else(|| theme.focus_ring_width(theme.root_font()))
             .clamp(0.0, MAX_BORDER_WIDTH)
     }
 }
@@ -332,4 +295,10 @@ fn opacity_of(transparency: u8) -> f32 {
 /// A 0–100 blur amount as a radius in px, up to [`MAX_BLUR_PX`].
 fn blur_px(amount: u8) -> f32 {
     (amount.min(100) as f32) / 100.0 * MAX_BLUR_PX
+}
+
+/// **A bar height the user wrote, kept sane** — tall enough to hold its text, short enough to leave
+/// the panes room.
+fn bar_height(px: f32) -> heca_theme::theme::Space {
+    heca_theme::theme::Space::Px(px.clamp(MIN_BAR_HEIGHT, MAX_BAR_HEIGHT))
 }

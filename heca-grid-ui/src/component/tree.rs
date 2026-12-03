@@ -82,23 +82,6 @@ pub fn overlay_occluded_at(root: &dyn Component, pos: Point) -> bool {
         .any(|c| overlay_occluded_at(c.as_ref(), pos))
 }
 
-/// **Does any widget in this tree need laying out again?** Clears the flags as it walks.
-///
-/// The layout twin of [`collect_damage`], and the host calls it the same way — once a frame,
-/// before deciding whether to run [`LayoutEngine::compute`](crate::LayoutEngine::compute). It
-/// answers a question a repaint cannot: a widget that changed the *shape* of the tree has moved
-/// its siblings, and only a layout pass can put them right.
-///
-/// Unlike damage there is nothing to union — layout is a whole-tree pass, so the answer is a bool.
-/// Hidden subtrees are **not** skipped: a subtree that just became hidden is exactly the case that
-/// needs the pass, and its stale bounds are what the pass is about to fix.
-///
-/// ```ignore
-/// // In the host's frame, beside the existing damage call:
-/// if heca_grid_ui::needs_layout(&ui) {
-///     self.layout_dirty = true;
-/// }
-/// ```
 /// **The part of a tree that named itself `name`** — its grid area, read back.
 ///
 /// A widget with several parts asks for each one by the name it gave it, rather than by its
@@ -180,6 +163,27 @@ pub fn nodes_on_path<'a>(
     })
 }
 
+/// **The way to the first node below `root` that `found` says yes to**, depth first — a path to
+/// hand to [`click`](crate::component::click) or [`node_at`].
+pub(crate) fn path_where(
+    root: &dyn Component,
+    found: &dyn Fn(&Base) -> bool,
+) -> Option<Vec<usize>> {
+    root.base()
+        .children
+        .iter()
+        .enumerate()
+        .find_map(|(step, child)| {
+            if found(child.base()) {
+                return Some(vec![step]);
+            }
+            path_where(child.as_ref(), found).map(|mut rest| {
+                rest.insert(0, step);
+                rest
+            })
+        })
+}
+
 /// [`area_slot`] by the holder's [`slot`](Base::slot) name rather than the author's area — for a
 /// widget that finds a part it placed somewhere inside its own template.
 pub fn slot_in<'a>(base: &'a mut Base, name: &str) -> Option<&'a mut crate::WidgetModel> {
@@ -195,7 +199,26 @@ pub fn slot_in<'a>(base: &'a mut Base, name: &str) -> Option<&'a mut crate::Widg
     None
 }
 
-pub fn needs_layout(root: &dyn Component) -> bool {
+/// **Take every layout request in this tree** — whether any widget needs laying out again, and the
+/// requests used up as it walks, as a host does once a frame. A check that must leave them for the
+/// host reads [`asks_for_layout`] instead.
+///
+/// The layout twin of [`collect_damage`], and the host calls it the same way — once a frame,
+/// before deciding whether to run [`LayoutEngine::compute`](crate::LayoutEngine::compute). It
+/// answers a question a repaint cannot: a widget that changed the *shape* of the tree has moved
+/// its siblings, and only a layout pass can put them right.
+///
+/// Unlike damage there is nothing to union — layout is a whole-tree pass, so the answer is a bool.
+/// Hidden subtrees are **not** skipped: a subtree that just became hidden is exactly the case that
+/// needs the pass, and its stale bounds are what the pass is about to fix.
+///
+/// ```ignore
+/// // In the host's frame, beside the existing damage call:
+/// if heca_grid_ui::take_needs_layout(&ui) {
+///     self.layout_dirty = true;
+/// }
+/// ```
+pub fn take_needs_layout(root: &dyn Component) -> bool {
     fn walk(c: &dyn Component, found: &mut bool) {
         let b = c.base();
         if b.needs_layout() {
@@ -209,6 +232,23 @@ pub fn needs_layout(root: &dyn Component) -> bool {
     let mut found = false;
     walk(root, &mut found);
     found
+}
+
+/// **Whether anything in `root` asks for a layout — only reading.** The question without the
+/// answer being used up: every request stays where it is, for the host's own
+/// [`take_needs_layout`] to take. What a check inside the library reaches for, so it never drops a
+/// request the host has not seen.
+///
+/// ```ignore
+/// assert!(heca_grid_ui::asks_for_layout(&root), "the new text asks for a layout");
+/// ```
+pub fn asks_for_layout(root: &dyn Component) -> bool {
+    root.base().needs_layout()
+        || root
+            .base()
+            .children
+            .iter()
+            .any(|child| asks_for_layout(child.as_ref()))
 }
 
 /// Translate a component's whole subtree by `(dx, dy)` — bounds only, no re-layout.
@@ -277,12 +317,16 @@ pub fn place_floating(c: &mut dyn Component, to: Point) -> bool {
 /// Adopting whatever the child declares keeps the chain unbroken, and a child that hugs still hugs,
 /// because then there is nothing to adopt.
 pub fn wrap_transparently(base: &mut Base, child: &dyn Component) {
+    wrap_transparently_as(base, child.base().style.layout);
+}
+
+/// [`wrap_transparently`] from the child's layout, for a wrapper that holds the child already.
+pub(crate) fn wrap_transparently_as(base: &mut Base, child: crate::style::Layout) {
     // **Saying it once, here.** A wrapper is transparent to layout *and* to the picker — it is the
     // widget inside it, so the two must not disagree about what it is.
     base.transparent = true;
     // Its width and height are taken from the child in the layout pass (`layout/build.rs`), once
     // the child has measured itself with its real font — not here, where it has not yet.
-    let child = child.base().style.layout;
     base.style.layout.max_width = base.style.layout.max_width.or(child.max_width);
     base.style.layout.max_height = base.style.layout.max_height.or(child.max_height);
     // **Whether it may be squeezed is the content's answer too.** Everything gives way by default,

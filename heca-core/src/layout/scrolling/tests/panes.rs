@@ -127,7 +127,7 @@ fn the_keyboard_moves_a_divider_the_same_way_from_every_pane() {
             .add_pane_to_column(0, None, Pane::new(PaneId(3), "p3".to_string()), false);
 
         let before: Vec<f64> = space.r().pane_heights(0);
-        let (h, gaps) = (space.view.area.size.h, space.options.gaps);
+        let (h, gaps) = (space.view.area.size.h, space.options.gap_between());
         space.columns[0].move_pane_boundary(active, 40.0, h, gaps);
         let after: Vec<f64> = space.r().pane_heights(0);
 
@@ -172,7 +172,7 @@ fn the_size_verb_still_grows_the_active_pane_from_every_seat() {
             .add_pane_to_column(0, None, Pane::new(PaneId(3), "p3".to_string()), false);
 
         let before: Vec<f64> = space.r().pane_heights(0);
-        let (h, gaps) = (space.view.area.size.h, space.options.gaps);
+        let (h, gaps) = (space.view.area.size.h, space.options.gap_between());
         space.columns[0].resize_pane_height(active, 40.0, h, gaps);
 
         let after = space.r().pane_heights(0);
@@ -199,7 +199,7 @@ fn the_size_verb_still_grows_the_active_pane_from_every_seat() {
 #[test]
 fn a_pane_added_to_a_column_that_was_dragged_full_still_gets_room() {
     let opts = LayoutOptions {
-        gaps: 8.0,
+        gap: 8.0,
         ..Default::default()
     };
     let area = Rectangle::from_size(Size::new(1000.0, 800.0));
@@ -239,7 +239,7 @@ fn a_pane_added_to_a_column_that_was_dragged_full_still_gets_room() {
 #[test]
 fn a_pane_can_be_resized_from_either_of_its_edges() {
     let opts = LayoutOptions {
-        gaps: 8.0,
+        gap: 8.0,
         ..Default::default()
     };
     let area = Rectangle::from_size(Size::new(1000.0, 800.0));
@@ -270,7 +270,7 @@ fn a_pane_can_be_resized_from_either_of_its_edges() {
 
     let before = heights(&space);
     let h = space.view.area.size.h;
-    let gaps = space.options.gaps;
+    let gaps = space.options.gap_between();
     // The middle pane (row 1): moving its BOTTOM edge down trades with the pane below.
     space.columns[0].move_pane_boundary(1, 40.0, h, gaps);
     let after_bottom = heights(&space);
@@ -339,10 +339,14 @@ fn a_pane_starts_below_the_panes_above_it() {
     space
         .m()
         .add_pane_to_column(0, None, Pane::new(PaneId(2), "p2".to_string()), false);
-    let gaps = space.options.gaps;
+    let gaps = space.options.gap_between();
     let heights = space.r().pane_heights(0);
-    assert_eq!(space.r().pane_y_in_column(0, 0), gaps);
-    assert_eq!(space.r().pane_y_in_column(0, 1), gaps + heights[0] + gaps);
+    assert_eq!(
+        space.r().pane_y_in_column(0, 0),
+        0.0,
+        "no gap above the first"
+    );
+    assert_eq!(space.r().pane_y_in_column(0, 1), heights[0] + gaps);
 }
 
 /// The bottom edge of the lowest pane of column 0, and of the area it is laid out in.
@@ -385,8 +389,8 @@ fn panes_stay_on_screen_after_a_resize_and_a_swap() {
             .m()
             .add_pane_to_column(0, None, Pane::new(PaneId(id), format!("p{id}")), true);
     }
-    let (h, gaps) = (space.r().area().size.h, space.options.gaps);
-    let room = h - gaps * 5.0;
+    let (h, gaps) = (space.r().area().size.h, space.options.gap_between());
+    let room = h - gaps * 3.0;
     for step in 0..12 {
         space
             .m()
@@ -398,7 +402,7 @@ fn panes_stay_on_screen_after_a_resize_and_a_swap() {
         );
         let (lowest, bottom) = bottoms(&space);
         assert!(
-            lowest <= bottom - gaps + 0.5,
+            lowest <= bottom + 0.5,
             "step {step}: lowest pane ends at {lowest} of {bottom}"
         );
         let before = space.r().positions();

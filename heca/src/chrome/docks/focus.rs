@@ -17,9 +17,9 @@ use crate::chrome::RegionId;
 /// The docks a pick offers, in the host's order, one letter each.
 ///
 /// `on_screen` says which regions currently render their containers: a letter stamped over a body
-/// that is not drawn is a key that appears to do nothing, so a dock in a hidden (or not-yet-rendered)
-/// region is not offered. It can still be focused directly by id — `focus_dock(dock="…")` — which is
-/// the path RPC and scripting take anyway.
+/// that is not drawn is a key that appears to do nothing, so a dock in a hidden (or
+/// not-yet-rendered) region is not offered. It can still be focused directly by id —
+/// `focus_dock(dock="…")` — which is the path RPC and scripting take anyway.
 ///
 /// Candidates run out after the shared 52-letter alphabet (`a`–`z`, `A`–`Z`), the same cap every
 /// other pick has.
@@ -67,8 +67,8 @@ pub(crate) fn navigable_dock(
 /// The placement a focus request names — **a mount id, or a component**.
 ///
 /// `global_focus` may be written with an `id`, naming one seating, or without, naming the component
-/// as a whole. Both arrive here as one string, and an id wins: it is the more specific answer, and a
-/// single-placement container's id and component name are usually the same word anyway.
+/// as a whole. Both arrive here as one string, and an id wins: it is the more specific answer, and
+/// a single-placement container's id and component name are usually the same word anyway.
 ///
 /// Falling back to the component, the rule is the one `owning_mount`
 /// ([`crate::providers`]) already uses for a declared action — **the seating you were last in**:
@@ -96,15 +96,17 @@ pub(crate) fn placement_for(
         })
 }
 
-/// Whether a region currently draws the containers seated in it.
+/// Whether a region currently draws the containers seated in it — read from the laid-out window:
+/// a sidebar that is hidden, or squeezed to nothing by a narrow window, draws none.
 ///
-/// Only the two sidebars host containers today: `build_chrome_root` builds region content for those,
-/// and the bars take toolbar groups / status segments instead. So a container seated in a
+/// Only the two sidebars host containers today: `build_chrome_root` builds region content for
+/// those, and the bars take toolbar groups / status segments instead. So a container seated in a
 /// bar is deliberately reported as not on screen rather than optimistically offered a letter.
 pub(crate) fn region_on_screen(state: &crate::app_state::AppState, region: RegionId) -> bool {
     match region {
-        RegionId::LeftSidebar => state.left_sidebar_width() > 0.0,
-        RegionId::RightSidebar => state.right_sidebar_width() > 0.0,
+        RegionId::LeftSidebar | RegionId::RightSidebar => {
+            crate::chrome::window::pane_area::sidebar_on_screen_in(&state.window_root, region)
+        }
         RegionId::TopBar | RegionId::BottomBar => false,
     }
 }
@@ -265,8 +267,8 @@ mod tests {
     /// uses for a declared action, so one key written once keeps following the user.
     #[test]
     fn a_component_name_lands_on_the_seating_you_were_last_in() {
-        // Both docks report `kind() == "dock"` (the stand-in's fixed kind), so the name is ambiguous
-        // by construction — which is exactly the case the fallback order exists for.
+        // Both docks report `kind() == "dock"` (the stand-in's fixed kind), so the name is
+        // ambiguous by construction — which is exactly the case the fallback order exists for.
         let host = host(vec![
             Dock::new("first", RegionId::LeftSidebar, true),
             Dock::new("second", RegionId::RightSidebar, true),

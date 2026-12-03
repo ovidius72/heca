@@ -21,7 +21,7 @@ mod tests {
     #[test]
     fn malformed_props_are_reported_once_while_the_content_still_renders() {
         let node = ViewNode::new("scroll")
-            .prop("axes", "invalid_axes_t398_diagnostic".into())
+            .prop("overflow_x", "invalid_overflow_diagnostic".into())
             .child(ViewNode::new("label").text("Still here"));
         let emit: IntentEmitter = Rc::new(|_| {});
         for _ in 0..2 {
@@ -41,7 +41,7 @@ mod tests {
         assert_eq!(
             diagnostics
                 .iter()
-                .filter(|message| message.contains("invalid 'axes' on 'scroll'"))
+                .filter(|message| message.contains("invalid 'overflow_x' on 'scroll'"))
                 .count(),
             1
         );

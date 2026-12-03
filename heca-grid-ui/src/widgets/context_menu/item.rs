@@ -1,7 +1,7 @@
 use crate::Tone;
 use crate::builders::{LayoutExt, Parent, ToneExt};
 use crate::style::{Fill, WidgetSize};
-use crate::widgets::{CursorLook, Glyph, Icon, Keycap, KeycapVariant, Label, Row};
+use crate::widgets::{CursorLook, Flex, Glyph, Icon, Keycap, KeycapVariant, Label, Row};
 use std::rc::Rc;
 
 /// One row in a [`Menu`](super::Menu): what it shows, and what it does.
@@ -192,44 +192,38 @@ impl MenuItem {
     pub(super) fn build_row(&self, chosen: impl Fn() -> bool + 'static) -> Row {
         let inner: crate::WidgetModel = match &self.content {
             Some(build) => build(),
-            None => {
-                let mut row = crate::widgets::container()
-                    .direction("row")
+            None => crate::WidgetModel::new(
+                Flex::row()
                     .align("center")
-                    .gap(crate::style::Space::theme("widgets.context_menu.icon_gap"));
-                if let Some(g) = self.icon {
-                    row = row.child(Icon::new(g).size(crate::style::SizeToken::theme(
-                        "widgets.context_menu.icon_size",
-                    )));
-                }
-                if let Some(l) = &self.label {
-                    row = row.child(Label::new(l));
-                }
-                crate::WidgetModel::new(row)
-            }
+                    .gap(crate::style::Space::theme(crate::measure!(
+                        widgets.context_menu.icon_gap
+                    )))
+                    .child(self.icon.map(|glyph| {
+                        Icon::new(glyph).size(crate::style::SizeToken::theme(crate::measure!(
+                            widgets.context_menu.icon_size
+                        )))
+                    }))
+                    .child(self.label.as_ref().map(Label::new)),
+            ),
         };
         // The content takes the room; what trails it keeps its own size at the far edge.
-        let mut line = crate::widgets::container()
-            .direction("row")
+        let quiet = (!self.enabled).then_some(Tone::Muted);
+        let line = Flex::row()
             .align("center")
-            .gap(crate::style::Space::theme(
-                "widgets.context_menu.shortcut_gap",
-            ))
+            .gap(crate::style::Space::theme(crate::measure!(
+                widgets.context_menu.shortcut_gap
+            )))
             .grow(1.0)
-            .child(crate::widgets::container().grow(1.0).child(inner));
-        if let Some(shortcut) = &self.shortcut {
-            line =
-                line.child(Label::new(shortcut).color(Fill::theme("muted").alpha("menu_shortcut")));
-        }
-        if let Some(key) = self.key {
-            let quiet = (!self.enabled).then_some(Tone::Muted);
-            line = line.child(
+            .child(Flex::column().grow(1.0).child(inner))
+            .child(self.shortcut.as_ref().map(|shortcut| {
+                Label::new(shortcut).color(Fill::theme("muted").alpha("menu_shortcut"))
+            }))
+            .child(self.key.map(|key| {
                 Keycap::new(key.to_string())
                     .variant(KeycapVariant::Bordered)
                     .size(WidgetSize::Caption)
-                    .tint(quiet),
-            );
-        }
+                    .tint(quiet)
+            }));
         // What trails the content sits close to the edge; a plain row keeps its own air.
         let trailing = self.shortcut.is_some() || self.key.is_some();
         Row::new()
@@ -238,12 +232,16 @@ impl MenuItem {
             .disabled(!self.enabled)
             .content_tone(self.danger.then_some(Tone::Danger))
             .padding_xy(
-                crate::style::Space::theme("widgets.context_menu.row_padding_x"),
-                crate::style::Space::theme("widgets.context_menu.row_padding_y"),
+                crate::style::Space::theme(crate::measure!(widgets.context_menu.row_padding_x)),
+                crate::style::Space::theme(crate::measure!(widgets.context_menu.row_padding_y)),
             )
             .padding_right(match trailing {
-                true => crate::style::Space::theme("widgets.context_menu.keycap_inset"),
-                false => crate::style::Space::theme("widgets.context_menu.row_padding_x"),
+                true => {
+                    crate::style::Space::theme(crate::measure!(widgets.context_menu.keycap_inset))
+                }
+                false => {
+                    crate::style::Space::theme(crate::measure!(widgets.context_menu.row_padding_x))
+                }
             })
             .child(line)
     }

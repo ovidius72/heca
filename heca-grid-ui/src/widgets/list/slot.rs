@@ -22,7 +22,7 @@ impl Slot {
         let mut base = Base::container();
         base.style.layout.direction = Direction::Column;
         base.style.layout.flex_shrink = Some(0.0);
-        base.children.push(row.into_component());
+        let base = base.child(row.into_component());
         Self { base, measured }
     }
 }

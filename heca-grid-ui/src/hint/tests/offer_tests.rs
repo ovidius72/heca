@@ -1,8 +1,8 @@
 use crate::builders::{HintExt, IdentityExt, Parent};
 use crate::component::Component;
 use crate::hint::*;
-use crate::reactive::SignalGet;
 use crate::widgets::{Flex, KeyHint, Label, Row};
+use heca_reactive::SignalGet;
 
 /// **The pick is on the PARENT** — a row names itself and the `KeyHint` wrapping it says what a
 /// pick does. This is every sidebar row, and searching only downward from the named node left

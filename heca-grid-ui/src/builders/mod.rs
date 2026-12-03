@@ -30,12 +30,12 @@ mod layout;
 mod live_value;
 mod menu;
 mod open;
+mod optional;
 mod place;
 mod presence;
 mod style;
 #[cfg(test)]
 mod tests;
-mod text_value;
 mod tone;
 mod tooltip;
 
@@ -48,21 +48,17 @@ pub use flash::FlashExt;
 pub use focus::FocusExt;
 pub use hint::HintExt;
 pub use identity::{IdentityExt, IntoName, IntoNames};
-pub use layout::LayoutExt;
-pub use live_value::{
-    IntoBadgeVariantValue, IntoCountValue, IntoDotStripValue, IntoFontWeightValue, IntoGlyphValue,
-    IntoLengthValue, IntoMarks, IntoNumberValue, IntoPictureValue, IntoSizeVariantValue,
-    IntoSpaceValue, IntoStatusValue, IntoSuggestions, IntoToneValue, LiveOf, LiveValue,
-};
+pub use layout::{AsWidget, LayoutExt};
+pub use live_value::{IntoLive, LiveValue};
 pub(crate) use live_value::{
-    SizeField, apply_font_scale_value, apply_size_values, apply_size_variant_value, set_font_scale,
-    set_font_size, set_gap, set_size, set_size_variant,
+    SizeField, SpaceField, apply_size_values, apply_size_variant_value, set_font_size, set_size,
+    set_size_variant, set_space,
 };
 pub use menu::MenuExt;
 pub use open::{IntoOpen, Open};
+pub use optional::IntoOption;
 pub use place::PlaceExt;
-pub use presence::{BoolValue, IntoBoolValue, PresenceExt};
+pub use presence::PresenceExt;
 pub use style::StyleExt;
-pub use text_value::{IntoTextValue, TextValue};
 pub use tone::ToneExt;
 pub use tooltip::TooltipExt;

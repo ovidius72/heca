@@ -1,6 +1,7 @@
 //! **The terminal's look** — `[appearance.terminal]`.
 
 use super::*;
+use heca_theme::Padding;
 
 fn default_terminal_transparency() -> u8 {
     0
@@ -49,17 +50,6 @@ fn default_terminal_search_match_alpha() -> u8 {
 }
 fn default_terminal_search_current_match_alpha() -> u8 {
     150
-}
-
-/// Terminal content padding, **resolved per side** (logical px): how much room
-/// the terminal keeps between the pane's edge and its grid. [`TerminalAppearance`]
-/// carries the raw config words; this is what the app hands the terminal.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct TerminalPadding {
-    pub top: f64,
-    pub bottom: f64,
-    pub left: f64,
-    pub right: f64,
 }
 
 /// Terminal **content** surface translucency/blur (`[appearance.terminal]`). The
@@ -118,14 +108,14 @@ pub struct TerminalAppearance {
     /// and rendering entirely. Default `true`.
     #[serde(default = "default_terminal_images")]
     pub images: bool,
-    /// Extra space between the pane's edge and the terminal grid, **all four
-    /// sides**, logical px. `0` (default) leaves the grid filling the pane; a
-    /// value holds the grid in from every side.
+    /// The space between the frame the terminal sits in and its text, **all four sides**, logical
+    /// px — CSS `padding`. The terminal's own: a pane is only its frame. Unset → the theme's
+    /// `widgets.terminal.padding` (4 px).
     #[serde(default)]
     pub padding: Option<f64>,
-    /// Per-side overrides of [`Self::padding`]: whichever of
-    /// `padding_top`/`padding_bottom`/`padding_left`/`padding_right` is written
-    /// decides that side alone. Defaults: `0`.
+    /// Per-side overrides of [`Self::padding`] — CSS `padding-top` and the rest: whichever of
+    /// `padding_top`/`padding_bottom`/`padding_left`/`padding_right` is written decides that side
+    /// alone.
     #[serde(default)]
     pub padding_top: Option<f64>,
     #[serde(default)]
@@ -161,16 +151,19 @@ impl Default for TerminalAppearance {
 }
 
 impl TerminalAppearance {
-    /// The terminal's content padding: [`Self::padding`] for every side first,
-    /// then each `padding_{top,bottom,left,right}` deciding its own side. Every
-    /// value clamps at `0` — a terminal cannot crop into its frame.
-    pub fn effective_terminal_padding(&self) -> TerminalPadding {
-        let all = self.padding.unwrap_or(0.0).max(0.0);
-        TerminalPadding {
-            top: self.padding_top.unwrap_or(all).max(0.0),
-            bottom: self.padding_bottom.unwrap_or(all).max(0.0),
-            left: self.padding_left.unwrap_or(all).max(0.0),
-            right: self.padding_right.unwrap_or(all).max(0.0),
-        }
+    /// The terminal's padding, per side: [`Self::padding`] for every side (unset: the theme's
+    /// `widgets.terminal.padding`), then each `padding_{top,bottom,left,right}` deciding its own
+    /// side. Never negative — a terminal cannot crop into its frame.
+    pub fn effective_terminal_padding(&self, theme: &Theme, font_px: f32) -> Padding {
+        let measure = f64::from(theme.widgets.terminal.padding.resolve_in(font_px, theme));
+        Padding::css(
+            self.padding.unwrap_or(measure),
+            [
+                self.padding_left,
+                self.padding_right,
+                self.padding_top,
+                self.padding_bottom,
+            ],
+        )
     }
 }

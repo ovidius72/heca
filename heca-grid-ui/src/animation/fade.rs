@@ -1,15 +1,13 @@
 //! [`Fade`] — a surface dissolving into or out of the picture.
 
-use super::{Animate, AnimationFrame};
-
-/// How long a dissolve takes when nobody says otherwise.
-const DEFAULT_DURATION: f32 = 0.2;
+use super::{Animate, AnimationFrame, countdown::Countdown};
+use heca_theme::{Speed, Timing};
 
 /// **A dissolve**: the surface arrives by becoming visible and leaves by becoming invisible.
 ///
 /// ```ignore
-/// Overlay::new().panel(body).animation(Fade::new())              // both ways, 0.2s
-/// Overlay::new().panel(body).animation(Fade::new().seconds(0.35))
+/// Overlay::new().panel(body).animation(Fade::new())              // both ways, at the normal step
+/// Overlay::new().panel(body).animation(Fade::new().duration(Speed::Slow))
 /// Overlay::new().panel(body).animation(Fade::out())              // a cut in, a dissolve out
 /// ```
 ///
@@ -22,22 +20,20 @@ const DEFAULT_DURATION: f32 = 0.2;
 /// and finish gently.
 #[derive(Debug, Clone, Copy)]
 pub struct Fade {
-    /// Seconds left of the dissolve, or `None` at rest.
-    left: Option<f32>,
+    /// The dissolve's run.
+    clock: Countdown,
     /// Which way the last gesture went — an arrival or an exit.
     leaving: bool,
-    duration: f32,
     /// Whether arriving dissolves too, or is a cut. See [`Fade::out`].
     fades_in: bool,
 }
 
 impl Fade {
-    /// A dissolve both ways, over `DEFAULT_DURATION`.
+    /// A dissolve both ways, at the theme's normal step.
     pub fn new() -> Self {
         Self {
-            left: None,
+            clock: Countdown::new(Speed::Normal),
             leaving: false,
-            duration: DEFAULT_DURATION,
             fades_in: true,
         }
     }
@@ -51,16 +47,16 @@ impl Fade {
         }
     }
 
-    /// How long the dissolve takes. Zero means a cut, so "no animation" needs no special case at
-    /// any call site.
-    pub fn seconds(mut self, seconds: f32) -> Self {
-        self.duration = seconds.max(0.0);
+    /// How long the dissolve takes: a step, a time with its unit, or a theme field. No time at all
+    /// means a cut, so "no animation" needs no special case at any call site.
+    pub fn duration(mut self, timing: impl Into<Timing>) -> Self {
+        self.clock.set_timing(timing);
         self
     }
 
     /// Current opacity: `1.0` at rest, `0.0` once an exit has played out.
     pub fn amount(&self) -> f32 {
-        let Some(left) = self.left else {
+        let Some(progress) = self.clock.progress() else {
             // **A finished exit rests invisible.** The surface has gone; resting at full opacity
             // would flash it back for the frame between the animation ending and its host taking
             // it away. `enter` and `cancel` both clear `leaving`, so this is only ever the
@@ -70,11 +66,7 @@ impl Fade {
                 false => 1.0,
             };
         };
-        if self.duration <= 0.0 {
-            return 1.0;
-        }
         // 0 → 1 through the dissolve, whichever way it is going.
-        let progress = 1.0 - (left / self.duration).clamp(0.0, 1.0);
         match self.leaving {
             true => 1.0 - progress,
             false => progress,
@@ -83,7 +75,7 @@ impl Fade {
 
     /// Is a dissolve in progress, either way?
     pub fn is_running(&self) -> bool {
-        self.left.is_some()
+        self.clock.is_running()
     }
 }
 
@@ -96,32 +88,31 @@ impl Default for Fade {
 impl Animate for Fade {
     fn enter(&mut self) {
         self.leaving = false;
-        self.left = (self.fades_in && self.duration > 0.0).then_some(self.duration);
+        if self.fades_in {
+            self.clock.start();
+        } else {
+            self.clock.cancel();
+        }
     }
 
     fn leave(&mut self) {
         self.leaving = true;
-        self.left = (self.duration > 0.0).then_some(self.duration);
+        self.clock.start();
     }
 
     fn cancel(&mut self) {
-        self.left = None;
+        self.clock.cancel();
         self.leaving = false;
+    }
+    /// The dissolve undoes itself even for [`Fade::out`]: the surface is part-way gone, and
+    /// cutting it back to full would flash.
+    fn turn_back(&mut self) {
+        self.leaving = false;
+        self.clock.turn_back();
     }
 
     fn tick(&mut self, dt: f32) -> bool {
-        let Some(left) = self.left else { return false };
-        let left = left - dt;
-        match left > 0.0 {
-            true => {
-                self.left = Some(left);
-                true
-            }
-            false => {
-                self.left = None;
-                false
-            }
-        }
+        self.clock.tick(dt)
     }
 
     fn is_leaving(&self) -> bool {
@@ -133,7 +124,7 @@ impl Animate for Fade {
     }
 
     fn duration(&self) -> f32 {
-        self.duration
+        self.clock.seconds()
     }
 }
 
@@ -141,9 +132,46 @@ impl Animate for Fade {
 mod tests {
     use super::*;
 
+    /// **Shown again on its way out, a dissolve comes back from where it is**, in the time it had
+    /// gone: at the start of the exit almost at once, near its end almost the whole way.
+    #[test]
+    fn a_dissolve_turns_back_from_where_it_is() {
+        for (gone, label) in [(0.010, "start"), (0.100, "middle"), (0.190, "end")] {
+            let mut f = Fade::new().duration(crate::animation::millis(200));
+            f.leave();
+            f.tick(gone);
+            let at = f.amount();
+            f.turn_back();
+            assert!(!f.is_leaving(), "{label}: it is arriving");
+            assert!(
+                (f.amount() - at).abs() < 1e-4,
+                "{label}: no jump ({at} → {})",
+                f.amount()
+            );
+            assert!(f.tick(gone - 0.001), "{label}: still coming back");
+            assert!(!f.tick(0.002), "{label}: back in the time it had gone");
+            assert_eq!(f.amount(), 1.0, "{label}: fully present");
+        }
+    }
+
+    /// **A dissolve out only undoes itself too** — a part-gone surface cut back to full flashes.
+    #[test]
+    fn a_dissolve_out_turns_back_without_a_flash() {
+        let mut f = Fade::out().duration(crate::animation::millis(200));
+        f.leave();
+        f.tick(0.1);
+        let at = f.amount();
+        f.turn_back();
+        assert!(
+            (f.amount() - at).abs() < 1e-4,
+            "no jump ({at} → {})",
+            f.amount()
+        );
+    }
+
     #[test]
     fn a_fade_falls_from_one_to_zero_and_then_reports_done() {
-        let mut f = Fade::new().seconds(0.1);
+        let mut f = Fade::new().duration(crate::animation::millis(100));
         assert_eq!(f.amount(), 1.0, "at rest it is fully present");
 
         f.leave();
@@ -160,13 +188,13 @@ mod tests {
     /// Both ways by default — a plugin writing `Fade::new()` gets the whole gesture.
     #[test]
     fn arriving_dissolves_in_unless_it_was_asked_not_to() {
-        let mut f = Fade::new().seconds(0.1);
+        let mut f = Fade::new().duration(crate::animation::millis(100));
         f.enter();
         assert_eq!(f.amount(), 0.0, "an arrival starts invisible");
-        while f.tick(0.05) {}
+        crate::testing::settle(|| f.tick(0.05));
         assert_eq!(f.amount(), 1.0, "…and ends fully present");
 
-        let mut cut = Fade::out().seconds(0.1);
+        let mut cut = Fade::out().duration(crate::animation::millis(100));
         cut.enter();
         assert!(!cut.is_running(), "an exit-only fade arrives as a cut");
         assert_eq!(cut.amount(), 1.0, "…fully present from the first frame");
@@ -177,7 +205,7 @@ mod tests {
     /// Re-shown mid-dissolve it is fully there again, not stuck half-transparent.
     #[test]
     fn cancelling_a_fade_restores_the_surface() {
-        let mut f = Fade::new().seconds(0.1);
+        let mut f = Fade::new().duration(crate::animation::millis(100));
         f.leave();
         f.tick(0.05);
         f.cancel();
@@ -188,7 +216,7 @@ mod tests {
     /// A zero duration is "no animation" without the caller needing a special case.
     #[test]
     fn a_zero_duration_fade_never_runs() {
-        let mut f = Fade::new().seconds(0.0);
+        let mut f = Fade::new().duration(crate::animation::millis(0));
         f.leave();
         assert!(!f.is_running());
         assert!(!f.is_leaving(), "so nothing waits for it");

@@ -14,33 +14,21 @@ use std::rc::Rc;
 use heca_core::layout::Rectangle;
 
 use crate::builders::{EventExt, LayoutExt, Parent, PlaceExt};
-use crate::reactive::{Signal, SignalGet, SignalUpdate, signal};
 use crate::style::{Count, Length, Spacing};
 use crate::widgets::{Flex, Overlay, Row};
+use heca_reactive::{Memo, Signal, SignalGet, SignalUpdate, SignalWith, create_memo, signal};
 
 /// The list's name among the field's parts.
 pub(super) const LIST_AREA: &str = "suggestions";
 
-/// One item as the list holds it: the text it puts in the field, and how its row is drawn.
-#[derive(Clone)]
-pub(super) struct Candidate {
-    pub insert: String,
-    pub row: Rc<dyn Fn() -> crate::WidgetModel>,
-}
-
-impl PartialEq for Candidate {
-    /// Two candidates are the same row when they insert the same text — the row keeps its widget
-    /// while the list narrows around it.
-    fn eq(&self, other: &Self) -> bool {
-        self.insert == other.insert
-    }
-}
-
-/// **The suggestions a field carries**: its trigger, its items, what is being typed after the
-/// trigger, and which item is chosen.
+/// **The suggestions a field carries**: its trigger, what is being typed after the trigger, which
+/// item is chosen — and the one answer to "what is shown", which the rows, the keys and a click all
+/// read.
 pub(super) struct Suggest {
     trigger: char,
-    source: Rc<dyn Fn() -> Vec<Candidate>>,
+    /// The text each shown item puts in the field, best match first — the shown items themselves,
+    /// seen through the text they insert. What the keys and a click choose among.
+    shown: Memo<Vec<String>>,
     /// The word after the trigger while the list is open; `None` closes it.
     pub query: Signal<Option<String>>,
     /// Which shown item Enter takes.
@@ -56,72 +44,111 @@ pub(super) struct Suggest {
 }
 
 impl Suggest {
-    pub fn new(trigger: char, source: Rc<dyn Fn() -> Vec<Candidate>>) -> Self {
-        Self {
+    /// **Suggestions of `items`, opened by `trigger`, and the list that shows them.** `insert` is
+    /// the text an item puts in the field; `row` draws an item, handed it as a value that changes.
+    ///
+    /// What is shown is worked out once, where the items, the open word and the theme's limit
+    /// meet; the rows, the keys and a click read that one answer, so they cannot disagree.
+    pub fn new<T, C>(
+        trigger: char,
+        items: crate::builders::LiveValue<Vec<T>>,
+        insert: Rc<dyn Fn(&T) -> String>,
+        row: impl Fn(Signal<T>) -> C + 'static,
+    ) -> (Self, Overlay)
+    where
+        T: Clone + PartialEq + 'static,
+        C: crate::builders::IntoComponent,
+    {
+        let query: Signal<Option<String>> = signal(None);
+        let shown_items = {
+            let insert = insert.clone();
+            create_memo(move |_| {
+                query
+                    .get()
+                    .map(|query| {
+                        matching(
+                            &items.now(),
+                            |item| insert(item),
+                            trigger,
+                            &query,
+                            shown_at_most(),
+                        )
+                    })
+                    .unwrap_or_default()
+            })
+        };
+        let shown = {
+            let insert = insert.clone();
+            create_memo(move |_| {
+                shown_items.with(|items| items.iter().map(|i| insert(i)).collect())
+            })
+        };
+        let suggest = Self {
             trigger,
-            source,
-            query: signal(None),
+            shown,
+            query,
             selected: signal(0),
             start: 0,
             dismissed: None,
             caret: signal(Rectangle::from_size(heca_core::layout::Size::new(0.0, 0.0))),
             picked: signal(None),
-        }
-    }
-
-    /// **The items shown for `query`**: those whose text matches it, best first, at most `limit`.
-    pub fn shown(&self, query: &str) -> Vec<Candidate> {
-        matching(&(self.source)(), self.trigger, query, shown_at_most())
+        };
+        let list = suggest.list(shown_items, insert, row);
+        (suggest, list)
     }
 
     /// **The list part**: a light panel hung from the caret — it leaves the keyboard in the field —
     /// up while something matches the open word, holding the shown items as rows, the chosen one
     /// lit. A click on a row picks it.
-    pub fn list(&self) -> Overlay {
-        let (source, trigger, query, selected) =
-            (self.source.clone(), self.trigger, self.query, self.selected);
-        let shown: Rc<dyn Fn() -> Vec<Candidate>> = Rc::new(move || {
-            query
-                .get()
-                .map(|query| matching(&source(), trigger, &query, shown_at_most()))
-                .unwrap_or_default()
-        });
-        let picked = self.picked;
-        let up = {
-            let shown = shown.clone();
-            move || !shown().is_empty()
+    ///
+    /// A row is kept by the text its item inserts, so it keeps its widget while the list narrows;
+    /// `row` is handed the item as a value that changes, so new data for that item reaches the same
+    /// row in place.
+    fn list<T, C>(
+        &self,
+        shown_items: Memo<Vec<T>>,
+        insert: Rc<dyn Fn(&T) -> String>,
+        row: impl Fn(Signal<T>) -> C + 'static,
+    ) -> Overlay
+    where
+        T: Clone + PartialEq + 'static,
+        C: crate::builders::IntoComponent,
+    {
+        let (shown, selected, picked) = (self.shown, self.selected, self.picked);
+        let key = {
+            let insert = insert.clone();
+            move |item: &T| insert(item)
         };
-        let read = {
-            let shown = shown.clone();
-            move || shown()
-        };
-        let rows = crate::builders::BoundChildren::new(read, move |candidate: &Candidate| {
-            // Lit while it is the chosen one among those shown now.
-            let (shown, insert) = (shown.clone(), candidate.insert.clone());
-            let chosen = move || {
-                shown()
-                    .get(selected.get())
-                    .is_some_and(|at| at.insert == insert)
-            };
-            // The chosen row is lit by a fill alone. A click on it names it by the text it inserts.
-            let pick = candidate.insert.clone();
-            Row::new()
-                .nav_selected(chosen)
-                .cursor_fill(true)
-                .padding_x(Spacing::S2)
-                .on_click(move |_| picked.set(Some(pick.clone())))
-                .child((candidate.row)())
-        });
+        let rows = crate::builders::BoundChildren::keyed(
+            move || shown_items.get(),
+            key,
+            move |item: Signal<T>| {
+                // syntax-ok: a kept row's key never changes, so the text it inserts is fixed
+                // for its life.
+                let text = item.with_untracked(|item| insert(item));
+                // Lit while it is the chosen one among those shown now.
+                let lit = text.clone();
+                let chosen = move || shown.with(|shown| shown.get(selected.get()) == Some(&lit));
+                // The chosen row is lit by a fill alone. A click on it names it by the text it
+                // inserts.
+                Row::new()
+                    .nav_selected(chosen)
+                    .cursor_fill(true)
+                    .padding_x(Spacing::S2)
+                    .on_click(move |_| picked.set(Some(text.clone())))
+                    .child(row(item))
+            },
+        );
         Overlay::new()
             .blocking(false)
             .keyboard(false)
             .anchored_to(self.caret)
-            .open(up)
+            .open(move || !shown.with(Vec::is_empty))
             .panel(
                 Flex::column()
                     .padding(Spacing::S1)
                     // The narrowest it is, said by the theme (`[input] suggestions_width`).
-                    .min_width(Length::theme("input.suggestions_width"))
+                    .min_width(Length::theme(crate::measure!(input.suggestions_width)))
                     .child(rows),
             )
             .area(LIST_AREA)
@@ -155,17 +182,12 @@ impl Suggest {
 
     /// Whether the list is open with something in it.
     pub fn is_open(&self) -> bool {
-        self.query
-            .get_untracked()
-            .is_some_and(|query| !self.shown(&query).is_empty())
+        !self.shown.with_untracked(Vec::is_empty)
     }
 
     /// Move the choice one up or down, going round at either end.
     pub fn step(&self, down: bool) {
-        let Some(query) = self.query.get_untracked() else {
-            return;
-        };
-        let count = self.shown(&query).len();
+        let count = self.shown.with_untracked(Vec::len);
         if count == 0 {
             return;
         }
@@ -191,17 +213,16 @@ impl Suggest {
         index: usize,
         caret: usize,
     ) -> Option<(std::ops::Range<usize>, String)> {
-        let query = self.query.get_untracked()?;
-        let chosen = self.shown(&query).into_iter().nth(index)?;
-        Some((self.start..caret, chosen.insert))
+        let chosen = self
+            .shown
+            .with_untracked(|shown| shown.get(index).cloned())?;
+        Some((self.start..caret, chosen))
     }
 
     /// Where the item that inserts `insert` is among those shown — what a click on its row picks.
     pub fn index_of(&self, insert: &str) -> Option<usize> {
-        let query = self.query.get_untracked()?;
-        self.shown(&query)
-            .iter()
-            .position(|candidate| candidate.insert == insert)
+        self.shown
+            .with_untracked(|shown| shown.iter().position(|shown| shown == insert))
     }
 }
 
@@ -221,24 +242,26 @@ pub(super) fn word_at(chars: &[char], caret: usize, trigger: char) -> Option<(us
 
 /// **How many items the list shows at most** — the theme's (`[input] suggestions`), at least one.
 fn shown_at_most() -> usize {
-    Count::theme("input.suggestions").get().unwrap_or(1).max(1)
+    Count::theme(|t| t.input.suggestions).get().max(1)
 }
 
 /// **The items matching `query`**, best first, at most `limit`: an item matches when the query is
 /// a fuzzy subsequence of its text (the trigger left off), with case only counting when the query
 /// has a capital letter.
-pub(super) fn matching(
-    items: &[Candidate],
+pub(super) fn matching<I: Clone>(
+    items: &[I],
+    text_of: impl Fn(&I) -> String,
     trigger: char,
     query: &str,
     limit: usize,
-) -> Vec<Candidate> {
+) -> Vec<I> {
     let case = crate::search::smart_case(query);
-    let mut scored: Vec<(i32, usize, &Candidate)> = items
+    let mut scored: Vec<(i32, usize, &I)> = items
         .iter()
         .enumerate()
         .filter_map(|(at, item)| {
-            let text = item.insert.trim().trim_start_matches(trigger);
+            let text = text_of(item);
+            let text = text.trim().trim_start_matches(trigger);
             crate::search::fuzzy(query, text, case).map(|found| (found.score, at, item))
         })
         .collect();
@@ -259,14 +282,8 @@ mod tests {
         text.chars().collect()
     }
 
-    fn candidates(names: &[&str]) -> Vec<Candidate> {
-        names
-            .iter()
-            .map(|name| Candidate {
-                insert: format!("@{name} "),
-                row: Rc::new(|| crate::WidgetModel::new(Flex::row())),
-            })
-            .collect()
+    fn candidates(names: &[&str]) -> Vec<String> {
+        names.iter().map(|name| format!("@{name} ")).collect()
     }
 
     #[test]
@@ -293,15 +310,15 @@ mod tests {
     #[test]
     fn items_match_by_fuzzy_search_best_first_and_up_to_the_limit() {
         let items = candidates(&["bob", "carol", "bobby", "all"]);
-        let names = |found: Vec<Candidate>| -> Vec<String> {
-            found.into_iter().map(|c| c.insert).collect()
-        };
-        assert_eq!(names(matching(&items, '@', "bob", 8)), ["@bob ", "@bobby "]);
         assert_eq!(
-            names(matching(&items, '@', "", 2)),
+            matching(&items, String::clone, '@', "bob", 8),
+            ["@bob ", "@bobby "]
+        );
+        assert_eq!(
+            matching(&items, String::clone, '@', "", 2),
             ["@bob ", "@carol "],
             "empty: all, given order, capped"
         );
-        assert!(matching(&items, '@', "zz", 8).is_empty());
+        assert!(matching(&items, String::clone, '@', "zz", 8).is_empty());
     }
 }

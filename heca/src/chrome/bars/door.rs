@@ -35,8 +35,11 @@
 //! | who | says |
 //! |---|---|
 //! | the bar | which items it holds, in what order they were added |
-//! | each item | how wide it is — `.flex(n)` — and, if it must, where it sits: `.order(..)` |
-//! | whoever adds it | the same two, on the item as it is added — `.start(Clock::new("c").flex(0.0))` — and they win over the item's |
+//! | each item | its width (its content, or `.width(..)`), its share `.flex(n)`, its `.order(..)` |
+//! | whoever adds it | share and place, when adding: `.start(Clock::new("c").flex(0.0))`; it wins |
+//!
+//! **The bar never sizes an item**: one with no `flex` is as wide as its content, and `flex` only
+//! shares out what the part has left once every item took its own width.
 //!
 //! No method takes an index: an item inserted by a plugin would shift everyone after it with
 //! nothing failing. The ends are stable, and an item that needs a particular place says so with

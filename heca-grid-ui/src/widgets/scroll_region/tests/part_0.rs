@@ -57,7 +57,7 @@ fn content_is_cut_short_of_the_lane_and_tight_where_it_scrolls() {
     crate::LayoutEngine::new().compute(&mut root, Size::new(400.0, 400.0));
     let theme = crate::theme::Theme::default();
     let mut scene = Scene::new();
-    paint_child(&root, &mut PaintCx::new(&mut scene, &theme));
+    crate::component::paint_widget(&root, &mut PaintCx::new(&mut scene, &theme));
     let want = Size::new(
         200.0 - scrollbar_gutter(root.base().font) + 2.0 * glow_bleed(root.base().font),
         100.0,
@@ -303,13 +303,8 @@ fn on_layout_resets_applied_offset_so_shift_does_not_compound() {
     r.scroll_offset.set(20.0);
     r.sync_shift();
     assert!(r.applied_offset.abs() > 0.0); // applied = 20
-    // Simulate a fresh layout pass re-stamping natural bounds, then on_layout.
-    let mut y = 0.0;
-    for c in r.base.children.iter_mut() {
-        c.base_mut().bounds = Rectangle::new(Point::new(0.0, y), Size::new(200.0, 60.0));
-        y += 60.0;
-    }
-    r.on_layout();
+    // A fresh layout pass puts the natural bounds back, and the region's `on_layout` runs.
+    relayout(&mut r);
     // on_layout re-applies the shift immediately (paint is \u0026self and can't
     // sync, so we must leave the bounds already shifted) — no snap to top, no
     // compounding: applied is back to the scroll offset and child 0 is at -20.

@@ -44,7 +44,7 @@ pub use chrome::{
     BarHandle, BarId, BarItem, BarPlacement, BarSide, IntoBarItems, PlaceBarItem, PlacedBarItem,
     bars,
 };
-pub use chrome::{IntoPaletteItems, PaletteItem, PaletteList, PaletteRow, PaletteRows};
+pub use chrome::{IntoPaletteItems, PaletteItem, PaletteList, PaletteRow};
 pub use components::FolderLine;
 pub use entry::{
     ActionCatalogSnapshot, ActionCx, ActionRequest, ActionResult, Extension, ExtensionConfigError,
@@ -67,7 +67,6 @@ pub(crate) use app::focus::switch_workspace_tracked;
 use app::interaction::dispatch_intent;
 use app::lifecycle::handle_about_to_wait;
 use app::registry::{build_keymaps, build_registry};
-pub(crate) use app::render::update_session_viewport;
 pub(crate) use app::selection::{collect_all_pane_candidates, find_pane_location};
 use app::startup::init_state as build_initial_state;
 use app::terminal_metrics::refresh_terminal_cell_size;
@@ -357,10 +356,7 @@ impl HecaApp {
             state.appearance = self.app_config.config.appearance.clone();
             crate::chrome::window::theme::apply_widget_settings(&state.appearance);
             state.settings = crate::app_state::WindowSettings::from_config(&self.app_config);
-            crate::app::startup::apply_window_min_size(
-                state.window.as_ref(),
-                &self.app_config.config.settings,
-            );
+            crate::app::startup::apply_window_min_size(state.window.as_ref(), &self.app_config);
             crate::chrome::panes::pane_items::report_pane_items(state);
             // The layout's own options, by the one mapping startup uses too.
             state
@@ -371,9 +367,9 @@ impl HecaApp {
             state.font_config = self.app_config.config.font.clone();
             // Sidebar width is config-driven; re-apply on reload (resets any runtime
             // drag-resize to the configured/clamped value).
-            let sidebar_width = self.app_config.config.appearance.effective_sidebar_width();
-            state.chrome_state.set_left_size(sidebar_width);
-            state.chrome_state.set_right_size(sidebar_width);
+            state
+                .chrome_state
+                .apply_sidebar_width(&self.app_config.config.appearance);
             // Where docks go follows `[[docks]]` like everything else: a dock whose entry changed
             // is moved, reordered, taken out or made again.
             state.chrome_host.reload_docks(
@@ -411,7 +407,7 @@ impl HecaApp {
             // itself (`ClientMsg::Reload`) — the window hands nothing over. How many lines a card
             // may show is a window-side presentation choice the mounted `ToastStack` reads, so it
             // stays here.
-            heca_grid_ui::reactive::SignalUpdate::set(
+            heca_reactive::SignalUpdate::set(
                 &state.notification_max_lines,
                 self.app_config
                     .config
@@ -420,13 +416,14 @@ impl HecaApp {
                     .max_lines
                     .max(1),
             );
-            // Layout options and chrome geometry changes must reflow the real viewport
-            // path so cached column widths, pane sizes, and working areas stay
-            // coherent after reload.
-            update_session_viewport(state);
+            // New layout options (gap, padding, centring) re-fit the view at the box the panes
+            // already have; a box that changes with the new chrome is handed over by the next
+            // frame, which lays the window grid out before it places a pane.
+            let panes = state.layout().viewport();
+            state.layout_mut().update_viewport(panes);
             // Force a full chrome rebuild so STRUCTURAL config (border style, pane
             // info bar, etc.) re-applies — the chrome is otherwise only rebuilt when
-            // `chrome_signature` changes, which can miss config edits.
+            // `ChromeShape::signature` changes, which can miss config edits.
             //
             // This drops the *build*, never the tree: the window root and every surface hanging
             // from it are untouched, so a reload while an overlay is open leaves the overlay

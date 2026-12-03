@@ -32,7 +32,6 @@ impl HeaderEnv {
     /// Take what a header is built from, as it is now.
     pub(crate) fn of(state: &crate::app_state::AppState) -> std::rc::Rc<Self> {
         std::rc::Rc::new(Self {
-            theme: crate::chrome::chrome_gui_theme(state),
             segment_names: state.appearance.pane.title_segments.clone(),
             action_names: state.appearance.pane.title_actions.clone(),
             chips: state.pane_chips.clone(),

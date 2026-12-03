@@ -24,7 +24,7 @@ pub enum OverlayPosition {
     /// Fill the viewport and center the panel (modal default).
     Center,
     /// **Centred across, in the upper part of the window** — the panel's top edge at
-    /// [`TOP_POSITION_FRAC`] of the window's height, so a list that grows downward has room below
+    /// the theme's `widgets.overlay.top_position_frac` of the window's height, so a list that grows downward has room below
     /// it: a command palette. Still clamped into the window, so a short window keeps it whole.
     Top,
     /// Anchor the panel to a trigger rect (dropdown/popover): below, flipped
@@ -129,11 +129,6 @@ impl OverlayPosition {
     }
 }
 
-/// Where a [`Top`](OverlayPosition::Top) panel's top edge sits, as a share of the window's height.
-#[deprecated(note = "read the theme's `widgets.overlay.top_position_frac`")]
-// syntax-ok: deprecated beside the theme value it became, removed with the other old names
-pub const TOP_POSITION_FRAC: f64 = 0.12;
-
 /// **The panel's place for [`Top`](OverlayPosition::Top)**: where layout centred it across, its top
 /// at the theme's `widgets.overlay.top_position_frac` of the viewport's height, moved up only as far
 /// as it must to keep the overlay's margin (`widgets.overlay.viewport_margin`) under it — the same air every
@@ -155,11 +150,6 @@ pub fn place_top(current: Rectangle, viewport: Size, font: f32) -> Rectangle {
         current.size,
     )
 }
-
-/// Default gap between an anchored panel and its trigger (logical px).
-#[deprecated(note = "read the theme's `widgets.overlay.anchor_gap`")]
-// syntax-ok: deprecated beside the theme value it became, removed with the other old names
-pub const DEFAULT_ANCHOR_GAP: f64 = 4.0;
 
 /// Which side of the anchor an [`Anchored`](OverlayPosition::Anchored) panel goes on.
 ///
@@ -753,11 +743,7 @@ mod top_tests {
     #[test]
     fn a_top_panel_sits_high_and_never_runs_off_a_short_window() {
         let panel = Rectangle::new(Point::new(290.0, 200.0), Size::new(700.0, 300.0));
-        let tall = place_top(
-            panel,
-            Size::new(1280.0, 800.0),
-            crate::layout::DEFAULT_BASE_FONT,
-        );
+        let tall = place_top(panel, Size::new(1280.0, 800.0), heca_theme::DEFAULT_UI_FONT);
         assert_eq!(
             tall.loc,
             Point::new(290.0, 800.0 * metrics().overlay.top_position_frac)
@@ -767,7 +753,7 @@ mod top_tests {
         let unknown = place_top(
             panel,
             Size::new(f64::INFINITY, f64::INFINITY),
-            crate::layout::DEFAULT_BASE_FONT,
+            heca_theme::DEFAULT_UI_FONT,
         );
         assert_eq!(
             unknown, panel,
@@ -778,23 +764,15 @@ mod top_tests {
             metrics()
                 .overlay
                 .viewport_margin
-                .resolve(crate::layout::DEFAULT_BASE_FONT),
+                .resolve(heca_theme::DEFAULT_UI_FONT),
         );
-        let short = place_top(
-            panel,
-            Size::new(1280.0, 360.0),
-            crate::layout::DEFAULT_BASE_FONT,
-        );
+        let short = place_top(panel, Size::new(1280.0, 360.0), heca_theme::DEFAULT_UI_FONT);
         assert_eq!(
             short.loc.y + short.size.h,
             360.0 - margin,
             "moved up to keep the overlay's margin under it"
         );
-        let tiny = place_top(
-            panel,
-            Size::new(1280.0, 320.0),
-            crate::layout::DEFAULT_BASE_FONT,
-        );
+        let tiny = place_top(panel, Size::new(1280.0, 320.0), heca_theme::DEFAULT_UI_FONT);
         assert_eq!(
             tiny.loc.y, margin,
             "never above the margin at the top either"

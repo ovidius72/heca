@@ -5,7 +5,6 @@
 
 use crate::app::frame;
 use crate::app_state::{AppState, InputMode};
-use crate::chrome::ChromeConfig;
 
 /// Human-readable status mode label and suffix for the status bar.
 ///
@@ -150,13 +149,6 @@ fn search_prompt(shortcuts: &crate::chrome::ActionShortcuts) -> String {
         }
     }
     prompt
-}
-
-/// Update session viewport to match current chrome/content area size.
-pub(crate) fn update_session_viewport(state: &mut AppState) {
-    let pane_area = ChromeConfig::of(state).content_rect();
-    let new_size = heca_core::layout::types::Size::new(pane_area.size.w, pane_area.size.h);
-    state.layout_mut().update_viewport(new_size);
 }
 
 #[cfg(test)]

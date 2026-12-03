@@ -76,6 +76,7 @@ fn in_a_space_between_row_the_group_sits_at_the_far_end() {
         .iter()
         .rfind(|c| !c.base().style.layout.hidden && c.base().bounds.size.w > 0.0)
         .expect("something is shown");
+    // A frame takes no layout space: the box ends at the row's edge.
     let right_edge = last.base().bounds.loc.x + last.base().bounds.size.w;
     assert!(
         (right_edge - width).abs() < 1.0,
@@ -118,6 +119,7 @@ fn the_buttons_of_a_group_are_visibly_apart() {
         .map(|c| c.base().bounds)
         .collect();
     assert_eq!(shown.len(), 3);
+    // Measured between the buttons' boxes: the gap, as CSS lays it (a frame takes no space).
     for pair in shown.windows(2) {
         let air = pair[1].loc.x - (pair[0].loc.x + pair[0].size.w);
         assert!(
@@ -144,6 +146,7 @@ fn a_group_takes_its_gap_like_any_row() {
         .filter(|c| !c.base().style.layout.hidden)
         .map(|c| c.base().bounds)
         .collect();
+    // Measured between the buttons' boxes: the gap, as CSS lays it.
     let air = kids[1].loc.x - (kids[0].loc.x + kids[0].size.w);
     assert!((air - 8.0).abs() < 0.5, "an explicit gap wins, got {air}");
 }

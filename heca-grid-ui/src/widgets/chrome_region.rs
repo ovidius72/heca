@@ -26,10 +26,10 @@
 use crate::builders::{LayoutExt, Parent, StyleExt};
 use crate::component::{Base, Component};
 use crate::layout::metrics;
-use crate::reactive::{Signal, SignalGet, SignalUpdate, signal};
 use crate::style::SpaceExt as _;
 use crate::style::{Direction, Length};
 use crate::widgets::Orientation;
+use heca_reactive::{Signal, SignalGet, SignalUpdate, signal};
 
 /// Display mode of a [`ChromeRegion`]. Read via a signal so children/hosts can
 /// adapt (e.g. a Dock renders its [`DockFrame`](super::DockFrame) icon-only in

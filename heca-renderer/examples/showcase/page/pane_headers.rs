@@ -95,7 +95,7 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
                                                 .color(theme.colors.foreground)
                                                 .size(15.0),
                                         )
-                                        .cell(24.0),
+                                        .cell(heca_grid_ui::style::Size::S6),
                                         "Add pane  ⌃B V",
                                     )
                                     .side(TooltipSide::Bottom),
@@ -107,7 +107,7 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
                                                 .color(theme.colors.danger)
                                                 .size(15.0),
                                         )
-                                        .cell(24.0)
+                                        .cell(heca_grid_ui::style::Size::S6)
                                         .accent(theme.colors.danger),
                                         "Close  ⌃B X",
                                     )

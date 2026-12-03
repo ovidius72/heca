@@ -22,15 +22,20 @@
 //! its hover, so the strip never asks which tab is under the pointer.
 
 use crate::action::{Action, SignalData};
+use crate::builders::IntoChildren as _;
 use crate::builders::{EventExt, LayoutExt};
 use crate::component::{Base, Component, Event, Handled, PaintCx, WidgetIntent};
 use crate::layout::metrics;
-use crate::reactive::{Signal, SignalGet, SignalUpdate, signal};
 use crate::scene::Glow;
 use crate::style::SpaceExt as _;
-use crate::style::{Align, Length};
+use crate::style::{Align, Space};
+
+/// The underline's thickness — the theme's, at the strip's own size.
+const UNDERLINE_HEIGHT: heca_theme::BorderToken =
+    heca_theme::Token::Theme(crate::measure!(widgets.tabs.underline_height));
 use crate::widgets::choice::Choice;
 use heca_core::layout::{Point, Rectangle, Size};
+use heca_reactive::{Signal, SignalGet, SignalUpdate, signal};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -119,21 +124,28 @@ impl Selection {
 impl Tabs {
     /// An empty tab strip — add tabs with [`tab`](Tabs::tab).
     pub fn empty() -> Self {
-        let mut base = Base::new();
-        base.focusable = true; // keyboard-focusable when enabled (Component::focusable)
+        let mut base = Base::new()
+            .radius(heca_theme::RadiusToken::CONTROL)
+            .dims_when_disabled(true)
+            .tab_stop(true);
         // One control = one Tab stop: focus never descends into the tabs.
         base.focus_barrier = true;
-        base.style.layout.gap = crate::style::Space::theme("widgets.tabs.tab_gap");
-        // Hug the tabs instead of stretching to fill a column parent (the width is `Auto`, and the
-        // default cross-axis alignment is `Stretch`).
-        base.style.layout.align_self = Some(Align::Start);
-        let mut tabs = Self {
+        use heca_theme::{Calc, Term};
+        Self {
             base,
             selection: Selection::new(),
             underline: None,
-        };
-        tabs.remeasure();
-        tabs
+        }
+        // Hug the tabs instead of stretching to fill a column parent (the width is `Auto`, and the
+        // default cross-axis alignment is `Stretch`).
+        .align_self(Align::Start)
+        .gap(Space::theme(crate::measure!(widgets.tabs.tab_gap)))
+        // **The underline band is the strip's own bottom padding**: the strip measures to "the
+        // tallest tab + the band", the tabs fill the rest, and the underline sits under them.
+        .padding_bottom(Space::Calc(Calc::add(
+            Term::Theme(crate::measure!(widgets.tabs.underline_height)),
+            Term::Theme(crate::measure!(widgets.tabs.underline_gap)),
+        )))
     }
 
     /// New tabs from plain-text `labels`; the first is selected.
@@ -168,7 +180,7 @@ impl Tabs {
                 selection.select(index);
             }
         });
-        self.base.children.push(crate::WidgetModel::new(choice));
+        crate::WidgetModel::new(choice).attach(&mut self.base);
         self.selection.sync();
         self
     }
@@ -244,21 +256,6 @@ impl Component for Tabs {
         &mut self.base
     }
 
-    /// The strip **hugs its tabs** in both axes: the engine measures them (each [`Choice`] hugs its
-    /// own content, icons and badges included), so there is no width to compute here and no
-    /// char-count estimate to get wrong.
-    ///
-    /// The underline band is reserved as the strip's own **bottom padding**: the strip measures to
-    /// "the tallest tab + the band", the tabs fill the rest, and the underline sits under them.
-    fn remeasure(&mut self) {
-        self.base.style.layout.width = Length::Auto;
-        self.base.style.layout.height = Length::Auto;
-        self.base.style.layout.gap = self.base.sized(&metrics().tabs.tab_gap).into();
-        let band = self.base.sized(&metrics().tabs.underline_height)
-            + self.base.sized(&metrics().tabs.underline_gap);
-        self.base.style.layout.padding_bottom = Some(band.into());
-    }
-
     /// The tabs have just been (re)laid out — snap the underline to the selected one if it has never
     /// been placed (a first frame should not animate in from the origin).
     fn on_layout(&mut self) {
@@ -267,10 +264,10 @@ impl Component for Tabs {
         }
     }
 
-    fn paint(&self, cx: &mut PaintCx) {
-        if !self.base.visible.get_untracked() {
-            return;
-        }
+    /// The tabs paint themselves: their pill, their hover tint, and their content in the state
+    /// color the `Choice` publishes (accent when selected). The strip adds its own chrome over
+    /// them.
+    fn paint_over(&self, cx: &mut PaintCx) {
         let disabled = self.base.disabled.get_untracked();
         let (accent, glow_c) = {
             let t = cx.theme();
@@ -278,24 +275,14 @@ impl Component for Tabs {
         };
         let b = self.base.bounds;
 
-        // The tabs paint themselves: their pill, their hover tint, and their content in the state
-        // color the `Choice` publishes (accent when selected). The strip adds only its own chrome.
-        for tab in &self.base.children {
-            crate::component::paint_child(tab.as_ref(), cx);
-        }
-
         // Animated underline under the active tab — sized and placed from that tab's real bounds.
         if let Some((x, w)) = self.underline {
             let underline = Rectangle::new(
                 Point::new(
                     b.loc.x + x,
-                    b.loc.y + b.size.h
-                        - f64::from(self.base.sized(&metrics().tabs.underline_height)),
+                    b.loc.y + b.size.h - f64::from(self.base.resolve(UNDERLINE_HEIGHT)),
                 ),
-                Size::new(
-                    w,
-                    f64::from(self.base.sized(&metrics().tabs.underline_height)),
-                ),
+                Size::new(w, f64::from(self.base.resolve(UNDERLINE_HEIGHT))),
             );
             let glow = (!disabled).then_some(Glow {
                 color: glow_c,
@@ -303,15 +290,6 @@ impl Component for Tabs {
                 intensity: metrics().tabs.glow_intensity,
             });
             cx.rect(underline, accent, None, 0.0, glow);
-        }
-
-        if disabled {
-            cx.dim(b, 0.0);
-        }
-        if !disabled && self.base.shows_focus_ring() && cx.theme().colors.show_focus_border {
-            let ring = cx.theme().colors.effective_focus_ring();
-            let r = cx.theme().control_radius();
-            cx.focus_ring(b, ring, r);
         }
     }
 
@@ -349,7 +327,11 @@ impl Component for Tabs {
             self.underline = Some((tx, tw));
             return false;
         }
-        let t = (dt / metrics().tabs.anim_duration).min(1.0) as f64;
+        let t = (dt / {
+            let metrics = metrics();
+            metrics.seconds(metrics.tabs.anim_duration)
+        })
+        .min(1.0) as f64;
         self.underline = Some((x + (tx - x) * t, w + (tw - w) * t));
         // Damage just our own rect so the underline slide doesn't force a full redraw.
         self.base.mark_needs_paint();

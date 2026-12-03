@@ -24,10 +24,13 @@ calls `render()`; nobody else does.
 
 ```rust
 // heca/src/components/pane_card/mod.rs — one component, in its own module, importable by others
+#[heca_grid_ui::view]
+#[derive(PartialEq)]
 pub struct PaneCard {
-    pub name: TextValue,       // properties: a fixed value or a live one
-    pub active: BoolValue,
-    pub open: Intent,          // behaviour: an action, by name
+    name: LiveValue<String>, // properties: a fixed value or a live one
+    open: Intent,            // behaviour: an action, by name
+    #[optional]
+    active: LiveValue<bool>, // left out of `new`, set by its own builder
 }
 
 impl View for PaneCard {
@@ -40,11 +43,15 @@ impl View for PaneCard {
                     .template_column("auto 1fr")               // more than one part → a Grid
                     .child([
                         Icon::new(Glyph::Terminal),
-                        Label::new("").text(self.name.clone()),
+                        Label::new(self.name.clone()),
                     ]),
             )
     }
 }
+
+// Placed like any widget: required properties in `new`, the optional ones and `.key`, `.area`,
+// `.grow` as builders. Never a struct literal.
+Column::new().child(PaneCard::new(name, Intent::new("open_pane")).active(is_active).grow(1.0))
 ```
 
 **Never:** read state in a component; read a live value inside `render()` (pass it to a builder);
@@ -60,12 +67,12 @@ around it.
 | # | Decision | Status |
 |---|---|---|
 | D1 | **A component is a type with its properties and a `render()`** that returns its tree. The **library** calls it. | [decided] |
-| D2 | **`render()` runs once per mount.** It never runs again because a live value changed. A shape that changes is written with live builders inside it — `.child(signal.map(..))` for a list, `.hidden(..)` / `Visibility` for a part that comes and goes — which keep the children still present (focus, scroll, hover) by identity. `render()` runs again only when its controller hands it new fixed properties; children with a `key` are kept. | [decided] |
+| D2 | **`render()` runs once per mount.** It never runs again because a live value changed. A shape that changes is written with live builders inside it — `.child(signal.map(..))` for a list, `.child(signal.keyed(key, make))` for a list whose items change data under one key (React `key`, SwiftUI `ForEach(id:)`), `.hidden(..)` / `Visibility` for a part that comes and goes — which keep the children still present (focus, scroll, hover) by identity. `render()` runs again only when its controller hands it new fixed properties; children with a `key` are kept. | [decided] |
 | D3 | **`render()` may not read a live value**: it only hands values to builders. It runs in a scope where a tracked read (`get`, `with`) is an **error in debug builds and tests**, naming the value: *"render() read X: pass it to a builder"*. The mistake is caught where it is made. | [decided] |
 | D4 | **`render()` is the only rendering method, everywhere**: a component, the content of a dock, a bar item, a layer. `Provider::build_contribution` (with `Contribution::Container(ContainerContribution::new(..))`), `BarItem::build(cx)` and `extension.layer("x").view(|cx| ..)` are replaced by `impl View … fn render()`. | [decided] |
 | D5 | **Components show; they do not read state.** A component receives values — fixed or live — and intents through its properties. It never reads the store, `AppState` or a context. So it is reusable anywhere: heca, an extension (heca-pro), a plugin, a test. | [decided] |
 | D6 | **One controller per surface reads the state**: the dock (`Provider` + its `render()`), the bar item, the layer. It takes values from `AppStore` **or from an extension's own service** (`ServiceState`) and hands them to its components. | [decided] |
-| D7 | **`Provider` stays as the dock's controller**: id, kind, title, supported regions, actions, `spawn`. Its lifetime moves to the lifecycle builders (D23): `on_activate` is `on_mount` under another name and is deprecated beside it (D19). Regions keep their operations (`regions("sidebar.left").append / prepend / remove / retain / gap`). Only the content method changes (D4). | Provider [exists]; D4 [decided] |
+| D7 | **`Provider` stays as the dock's controller**: id, kind, title, supported regions, actions, `spawn`. Its lifetime moves to the lifecycle builders (D23): `on_activate` is `on_mount` under another name, and is removed for it in the same change (D19). Regions keep their operations (`regions("sidebar.left").append / prepend / remove / retain / gap`). Only the content method changes (D4). | Provider [exists]; D4 [decided] |
 | D8 | **The app's state lives in one store, `AppStore`, of live values.** Read-only from outside, reached with `heca::store()` from anywhere on a window's thread, inside and outside the tree. Every read is a live value — never a one-off snapshot. | [decided] — today the chrome store, read through `StateView` (30 reads, 10 live) [exists] |
 | D9 | **Per-id values are created once per id**, not recomputed per row on every change: `pane_flash(id)`, `pane_status(id)`, `pane_name(id)`, and **the pane's facts** that pane lines show. Fifty rows bind fifty values, each touched only when its own pane changes. | [decided] |
 | D10 | **`pane_line` (and every "closure heca re-runs on changes") moves to live values**: a pane line receives the pane's facts as live values instead of being re-run. | [decided] |
@@ -75,10 +82,14 @@ around it.
 | D14 | **Live values connect values to widgets.** A property builder takes a value or a value that changes (`Signal`, `Memo`, a closure reading signals); the widget follows it in place. Only the properties that read a changed value update — fine-grained, as in SolidJS and SwiftUI's observation, not React's re-render. **A write to a value repaints / re-measures whoever follows it** — a library guarantee. | builders [exists]; the guarantee [decided] |
 | D15 | **A component's own state is a signal it owns** (SwiftUI `@State`, React `useState`). | [exists] |
 | D16 | **The per-frame walk belongs to the library.** `FrameWalk::tick` / `next_redraw` are implemented once for every `Component`; a widget cannot replace them. Following values and animating are library services; widgets write no per-frame code. | `FrameWalk` [built in P114(F013)/T598, not yet merged]; services [decided] |
+| D27 | **The library's time services — what D16 names, one each, no widget writes its own.** **`Transition`** (CSS `transition`, Flutter `AnimatedContainer`, SwiftUI `.animation(_, value:)`): a live value that moves toward its source over a duration instead of jumping; a reversal mid-flight takes the share it undoes; `.repeat_forever()` / `.repeat(n)` and `.steps(n)` (CSS `animation-iteration-count` / `steps()`) cover the spinner, the caret and a pulse. Durations are theme steps — **fast 100 ms, normal 150 ms, slow 300 ms** — and a user may retune with a time and its unit; easings **linear** and **standard** (plus **`Glide`**, `Base::glide`, the settling that follows a target which keeps moving — CSS `scroll-behavior: smooth`, Flutter `ScrollController.animateTo`; `ScrollRegion` runs on it, its scroll offset the target, and `snap()` lands a move the pointer drives). A run with no time is a cut: the value is written at once, shown or not. A run is held by the widget it is handed to and advanced by the library's frame walk, so it ends with that widget; its moving value is reachable only once handed to a widget; nothing running asks for no frame. **`Timer`**: a clock that ticks at a period (Elapsed, the Toast countdown). **`after_frame`**: one-shot work deferred to after the frame (ButtonGroup, MessageList, ToastStack, Overlay, Row). **`on_change`**: the one D23 implementation. **`FlashHandle`** (on Transition) replaces the press flash and the attention pulse. Position changes the layout resolves animate with `.transition(Property::Bounds, ..)` on the widget (CSS `transition: left/top/width/height`, Flutter `AnimatedPositioned`); a State never animates. `advance` / `own_redraw` leave the trait once nothing needs them. | [decided]; built in P114(F013)/T598 |
 | D17 | **Keyboard first, unchanged.** `KeyHint`, `KeyHintGroup`, `on_hint`, `hint_scope`, `prefix+/` and every picker keep working exactly as today. Every step of the refactoring has a test that picks by letter. | [exists] — constraint |
 | D18 | **Plugins use the same shape**, as descriptions (`heca_view::build`) with a `render()`, `Intent`s for behaviour, `on("event")` for changes. Plugin live values are planned (P085(F003)/T360); the WASM runtime is planned (P022(F003)). | descriptions [exists]; the rest [decided] |
-| D19 | **heca-pro moves with us, never broken**: each new way lands **beside** the old one in the same commit (the old one marked deprecated); heca-pro moves; then the old one is removed. heca-pro pins heca by commit. | [decided] |
-| D20 | **Structure**: every component and widget in its own module (a folder with `mod.rs` when it has more than one file), importable by others (section 3.9). **Files aim under 600 lines; 800 is the hard stop** — above it, the split is agreed before anything is added. | [decided] |
+| D19 | **Old names are removed, never deprecated**: a rename or a new way removes the old one in the same change, and every caller in heca moves with it. heca-pro pins heca by commit and refactors to the new names when it moves its pin; the change says which names went. | [decided] |
+| D20 | **Structure**: every component and every widget in its own folder, **always `<name>/mod.rs`** (private files beside it in that folder), **one component or widget per file** — a function that builds a tree is a component. A composition that repeats is its own component, never inlined into another; it is born beside its surface and moves to `heca/src/components/<name>/mod.rs` when a second surface imports it (section 3.9). Importable by others. **Files aim under 600 lines; 800 is the hard stop** — above it, the split is agreed before anything is added. Enforced by the syntax check. | [decided] |
+| D28 | **Layout is CSS, exactly.** border-box (a border is inside the box, an outline — focus ring, selection edge — outside, taking no room); spacing is the author's `gap` / `padding`; the automatic minimum is 0 only for a scroll container (`Overflow::Hidden` / `Scroll`); `.flex(n)` is `flex: n 1 0%`, `.grow` is `flex-grow`; overflow per axis; font size and weight inherit. No rule CSS does not have: where a component needs one, it writes the CSS line itself. | [decided] |
+| D29 | **The design-system scale is rem.** Spacing and container steps are Tailwind's, shares of the UI root font (`Theme::root_font`); only `px` is a pixel. Units `em`, `ch`, `lh`, `calc(a ± b)`, `calc(n * a)`. Widgets name tokens, never numbers. | [decided] |
+| D30 | **A component is created with `Name::new(required)` + builders** (`#[heca_grid_ui::view]` on its props struct; `#[optional]` props get builders; `.key` / `.area` / `.grow` as on any widget). Its props are data — live values for state, `Intent`s for behaviour, never closures — and never app internals (stores, registries, contexts). A row of parts is composed (`Row` + children), never a widget with slot holes. | [decided] |
 | D21 | **THE SYNTAX and THE EVENTS stay**, THE SYNTAX written in this model (top of this page). | [decided] |
 | D22 | **Names**: the rendering method is `render()`; the store is `AppStore`. The component trait stays `View`. `View` is a Rust type with a `render()`, written by heca or an extension; `ViewNode` is the data a plugin sends to describe a tree, with no functions inside — two different things, said wherever both appear. | [decided] |
 | D23 | **Lifecycle: four public moments, as builders on any widget** (the library's, written once; the shape of SwiftUI modifiers): `on_mount` / `on_unmount` (enters / leaves the tree, once each; what `on_mount` returns closes by itself on unmount), `on_appear` / `on_disappear` (visible / not visible while staying in the tree, any number of times), `on_change(value, ..)` (an action after a value changes). Not offered: every frame, after every redraw, `on_update`, `on_create` / `on_dispose`. Rejected: methods with an empty default body (an anti-pattern); one trait per moment (in Rust the library cannot ask a `Box<dyn ..>` whether it also implements `OnMount`). A plugin uses the same names as props, each carrying an `Intent`. Every widget and component moves to them (P114(F013)/T604). Full analysis per level: [lifecycle.md](lifecycle.md). | [decided] |
@@ -99,7 +110,7 @@ Measured on 2026-12-01.
 | **Unknown actions vanish.** A misspelt name in a script, a key file or a plugin does nothing and says nothing. | docs/widgets.md "An unknown id is never a crash … logs a debug warning" | D12 |
 | **Three names for "give me your content".** `build_contribution` (wrapped twice), `BarItem::build(cx)`, `layer(..).view(|cx| ..)`. | 9 `Provider`s, 9 `BarItem`s | D4 |
 | **State read as snapshots.** `StateView` mixes live values and one-off reads (`active_pane()`, `pane_status(id)`, `pane_custom_name(id)`, `pending_pick()` …) that go stale. | 30 reads, 10 live | D8, D9 |
-| **The chrome is rebuilt by signature.** A hash of the state (`chrome_signature`) decides when the whole chrome is built again, fed by side signals (`ChromeSignals`). | 59 uses | D8, D14 |
+| **The chrome is rebuilt by signature.** A hash of the state (`ChromeShape::signature`) decides when the whole chrome is built again, fed by side signals (`ChromeSignals`). | 59 uses | D8, D14 |
 | **Builders take the whole app and compute pixels.** `build_chrome_root`, `chrome_root`, `build_sidebar_shell` (`inner_w = region_w - gap * 2.0`). Panes are drawn outside the tree. | 48 functions taking `&AppState`; 124 files, ~25,600 lines in `heca/src/chrome` | D1–D6 |
 | **The host writes into widgets.** Docs teach "hold the widget's signal and `.set()` it"; heca lights each dock's cursor by calling `select_key_in_scope` every frame. | docs/widgets.md "Reactive binding"; 3 call sites | D13, D14 |
 | **Widgets report with an enum payload.** `on_change(impl Fn(Action))` + `SignalData`. | 8 widgets | D13 |
@@ -123,9 +134,8 @@ Measured on 2026-12-01.
 
 ### 3.1 A component that shows something
 
-See THE SYNTAX above. `TextValue` / `BoolValue` stand for "a fixed or a live value"; the builders
-take them today as `impl IntoTextValue` / `impl IntoBoolValue` [exists]; the exact type names are
-settled when `View` is built.
+See THE SYNTAX above. `LiveValue<T>` is "a fixed or a live value"; every builder takes one as
+`impl IntoLive<T>` [exists] — the value, a `Signal<T>`, a `Memo<T>` or a function returning a `T`.
 
 ### 3.2 A list
 
@@ -146,7 +156,7 @@ impl View for SessionList {
 impl View for FolderLine {
     fn render(&self) -> impl Component {
         let path = self.path;                                  // a Signal<String>, handed on, not read
-        Label::new("").text(path).hidden(move || path.with(String::is_empty))   // read by the builder
+        Label::new(path).hidden(move || path.with(String::is_empty))   // read by the builder
     }
 }
 ```
@@ -278,8 +288,9 @@ agreed.
   (background, border, glow, focus ring, from the theme); its **content is children**.
 - **State from the caller, written back on user action** (D13): every property is a builder taking
   a value or a live value; a value the user changes (on, open, selected, text) is the caller's and
-  the widget writes into it. A new value type is one line in `heca-grid-ui/src/builders/live_value.rs`:
-  `live_value_of!(IntoMyValue, into_my_value, MyType)`.
+  the widget writes into it. A builder of any type takes `impl IntoLive<T>`; a new value type is one
+  line in `own_value!` in the live-value file, and one `FromProp` impl (or `#[derive(PropName)]`)
+  for what a description brings.
 - **Mark every builder** `#[prop]` (describable) or `#[host_only("why")]`; an unmarked builder fails
   the build.
 - **No per-frame code**: no `fn tick` (the compiler refuses it), no polling; animation through the
@@ -381,7 +392,7 @@ impl View for RoomsDock {                                                    // 
 
 Other doors [exists]: `extension.terminal("shell")`, `pane_button(..)`, `pane_chip(..)`,
 `pane_line(..)` (moving to live values, D10), `palette_list(..)`, `agent_driver(..)`.
-Each change to these doors lands beside the old one first (D19).
+A change to these doors removes the old form in the same change; heca-pro refactors (D19).
 
 ---
 
@@ -404,7 +415,7 @@ Each change to these doors lands beside the old one first (D19).
 - Never put app concepts in heca-grid-ui.
 - Never make a public API a plugin could not use.
 - Never break keyboard picking (D17).
-- Never break heca-pro: new beside old, then remove (D19).
+- Never keep an old name beside a new one: remove it in the same change and say which names went, so heca-pro refactors (D19).
 - Never let a file pass 800 lines.
 
 ### In reasoning
@@ -414,7 +425,7 @@ Each change to these doors lands beside the old one first (D19).
 - Never answer from memory: read the code or the docs first, and say which.
 - Never stop at the first cause: sweep for the same shape elsewhere and report it.
 - Never fix locally what the library should own.
-- Never translate API names in conversation: `render()`, `AppStore`, `clip_children` stay as written.
+- Never translate API names in conversation: `render()`, `AppStore`, `overflow` stay as written.
 - Never build before the contract is agreed; never commit without Antonio's word.
 
 ---
@@ -446,7 +457,7 @@ From docs/widgets.md (the full reference). Grouped by job; each is domain-neutra
 
 | Widget | What it is for | How |
 |---|---|---|
-| `Label` | text (cut, wrap, marks, weight, case) | `Label::new("").text(signal)` |
+| `Label` | text (cut, wrap, marks, weight, case) | `Label::new(signal)` |
 | `Caption` | a small label with a quiet rule | `Caption::new("Logs")` |
 | `Elapsed` | "how long ago", kept current | `Elapsed::since(at, Label::new(""))` |
 | `Icon` | a Phosphor duotone glyph | `Icon::new(Glyph::Folder)` |
@@ -468,8 +479,7 @@ From docs/widgets.md (the full reference). Grouped by job; each is domain-neutra
 | `Tabs` (D13) | pick one, horizontally | `Tabs::empty().tab(Choice::new("a").child(..))` |
 | `Select` (D13) | pick one from a dropdown | `Select::empty().option(Choice::new("low").child(..))` |
 | `Choice` (D13) | an alternative with a value and any content | `Choice::new("high").child(Label::new("HIGH"))` |
-| `Item` (D13) | a list/menu row: leading · label · trailing | `Item::new("main.rs").leading(StatusDot::online())` |
-| `Row` (D13) | a selectable shell around any content | `Row::new().current(..).on_press(intent).child(..)` |
+| `Row` (D13) | a selectable shell around any content; `RowVariant::List` is a list's row | `Row::new().variant(RowVariant::List).current(..).on_press(intent).child(..)` |
 | `Splitter` | an edge a drag moves | `Splitter::vertical().on_resize(..)` |
 
 ### Display
@@ -480,7 +490,6 @@ From docs/widgets.md (the full reference). Grouped by job; each is domain-neutra
 | `StatusDot` | a glowing status dot | `StatusDot::new(DotStatus::Online)` |
 | `DotStrip` | a row of dots under a still window | `DotStrip::new().window(range).child(dots)` |
 | `Avatar` | a letter or picture tile with a ring | `Avatar::new("bob").outline(Tone::Warning)` |
-| `Tile` | a thing in a line or a few | `Tile::new().title(..).line(..)` |
 | `Separator` | a themed rule | `Separator::horizontal()` |
 | `Spinner` | something is happening | `Spinner::new()` |
 | `ProgressBar` | how far along | `ProgressBar::new().value(0.4)` |

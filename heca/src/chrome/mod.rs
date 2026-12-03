@@ -16,8 +16,8 @@ pub(crate) mod window;
 // ── bars ──
 pub(crate) use bars::register_defaults as register_bar_defaults;
 pub use bars::{
-    BarEdit, BarHandle, BarHost, BarId, BarItem, BarPlacement, BarSide, BarsLaidOut, IntoBarItems,
-    PlaceBarItem, PlacedBarItem, bars,
+    BarEdit, BarHandle, BarHost, BarId, BarItem, BarPlacement, BarSide, IntoBarItems, PlaceBarItem,
+    PlacedBarItem, bars,
 };
 
 // ── docks ──
@@ -84,16 +84,18 @@ pub(crate) use surfaces::overlay::{
     ModalAction, ModalResult, ModalSpec, OverlayHost, collect_form as collect_overlay_form,
     content_covered, discard_overlays, open_modal, resolve as resolve_overlay, top_modal,
 };
-pub use surfaces::palette::{IntoPaletteItems, PaletteItem, PaletteList, PaletteRow, PaletteRows};
+pub use surfaces::palette::{IntoPaletteItems, PaletteItem, PaletteList, PaletteRow};
 pub(crate) use surfaces::palette::{
     MODE_NOTIFICATION, OpenPalette, ask_action_arguments, open_command_palette,
     open_session_folder, palette_arguments_given,
 };
 
 // ── window ──
-pub use window::division::ChromeConfig;
-pub(crate) use window::retained::{RetainedChrome, chrome_signature};
-pub(crate) use window::scene::{build_chrome_root, paint_chrome_root};
+#[cfg(test)]
+pub(crate) use window::pane_area::PANES_AREA;
+pub(crate) use window::pane_area::panes_box_in;
+pub(crate) use window::retained::{ChromeShape, RetainedChrome};
+pub(crate) use window::scene::{build_chrome_root, lay_out_window, paint_chrome_root};
 pub(crate) use window::signals::{ChromeSignals, sync_chrome_signals, sync_chrome_state};
 pub(crate) use window::theme::{
     SidebarLook, chrome_colors, chrome_gui_theme, chrome_status_segments,
@@ -120,10 +122,10 @@ use heca_core::layout::PaneId;
 use heca_core::runtime::PaneRuntime;
 use heca_core::runtime::ProcessStatus;
 use heca_grid_ui::builders::{EventExt, HintExt, IdentityExt, LayoutExt, Parent, StyleExt};
-use heca_grid_ui::reactive::SignalGet;
 use heca_grid_ui::style::{Length, Spacing, WidgetSize};
 use heca_grid_ui::theme::Theme as GuiTheme;
 use heca_grid_ui::widgets::{
-    Flex, FocusScope, Glyph, HintPlacement, Icon, KeyHint, Label, Pane, Surface, Tag, TooltipSide,
+    Flex, FocusScope, Glyph, HintPlacement, Icon, Label, Pane, Surface, Tag, TooltipSide,
 };
 use heca_grid_ui::{Color, Component, Event, LayoutEngine, PaintCx, Scene};
+use heca_reactive::SignalGet;

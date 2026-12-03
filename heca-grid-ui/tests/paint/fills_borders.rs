@@ -163,7 +163,7 @@ fn visible_border_widths_at_zero<C: heca_grid_ui::Component>(mut w: C) -> Vec<f3
     theme.colors.border_width = 0.0.into();
     let vp = Size::new(400.0, 200.0);
     LayoutEngine::new()
-        .base_font(theme.font_size)
+        .base_font(theme.font_size())
         .compute(&mut w, vp);
     let scene = common::paint_in(&w, &theme, vp);
     scene

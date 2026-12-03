@@ -1,8 +1,9 @@
 use super::*;
 use crate::chrome::surfaces::expose::model::ExposePane;
 use crate::chrome::surfaces::expose::testing::{actions, callbacks, chose_pane, lay_out, theme};
+use heca_grid_ui::Component as _;
 use heca_grid_ui::event::Event;
-use heca_grid_ui::reactive::SignalUpdate;
+use heca_reactive::SignalUpdate;
 
 /// **A card keeps everything it draws inside itself**, at every width the map can squeeze it to.
 ///
@@ -43,7 +44,7 @@ fn a_card_draws_nothing_outside_itself_however_narrow_it_gets() {
             dump(root.as_ref(), 0);
         }
         let mut scene = heca_grid_ui::Scene::new();
-        root.paint(&mut heca_grid_ui::PaintCx::new(&mut scene, &theme()));
+        heca_grid_ui::paint_widget(&root, &mut heca_grid_ui::PaintCx::new(&mut scene, &theme()));
 
         for cmd in scene.iter() {
             if let heca_grid_ui::DrawCommand::Text(t) = cmd
@@ -83,7 +84,7 @@ fn a_card_shows_the_folder_its_pane_is_in() {
         .build();
         let root = lay_out(row, 400.0, 200.0);
         let mut scene = heca_grid_ui::Scene::new();
-        root.paint(&mut heca_grid_ui::PaintCx::new(&mut scene, &theme()));
+        heca_grid_ui::paint_widget(&root, &mut heca_grid_ui::PaintCx::new(&mut scene, &theme()));
         scene
             .iter()
             .filter_map(|c| match c {
@@ -170,7 +171,7 @@ fn the_current_card_is_filled_and_the_last_visited_one_grey() {
 /// Build one card on its own — the whole point of the component being one.
 type Built = (
     heca_grid_ui::WidgetModel,
-    heca_grid_ui::reactive::Signal<bool>,
+    heca_reactive::Signal<bool>,
     crate::chrome::surfaces::expose::testing::Sink,
 );
 
@@ -207,7 +208,8 @@ fn card(active: bool, next: Option<PaneId>) -> Built {
 fn a_card_shows_its_name_and_its_cell_shares_the_cards_cursor_signal() {
     let (root, cursor, _) = card(true, None);
     let mut scene = heca_grid_ui::Scene::new();
-    root.paint(
+    heca_grid_ui::paint_widget(
+        &root,
         &mut heca_grid_ui::PaintCx::new(&mut scene, &theme())
             .with_viewport(heca_grid_ui::Size::new(200.0, 100.0)),
     );

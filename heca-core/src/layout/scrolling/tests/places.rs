@@ -95,7 +95,7 @@ fn reading_the_places_moves_no_column() {
     let opened = space.r().columns_with_positions();
     assert_eq!(opened[0].rect, closed[0].rect);
     assert_eq!(opened[1].rect, closed[1].rect);
-    let gaps = space.options.gaps;
+    let gaps = space.options.gap_between();
     assert_eq!(gap.map(|r| r.size.w), Some(0.0));
     assert_eq!(
         gap.map(|r| r.loc.x),
@@ -150,7 +150,7 @@ fn column_focus_row_goes_back_level_and_follows_the_larger_overlap() {
     // The left column's second pane takes most of the height; from the right column's first pane
     // the larger overlap is with the left column's tall pane.
     let mut space = two_by_two(ColumnFocus::Row);
-    let (h, gaps) = (space.r().area().size.h, space.options.gaps);
+    let (h, gaps) = (space.r().area().size.h, space.options.gap_between());
     space.columns[0].set_pane_height(0, 100.0, h, gaps);
     space.view.active_column = 1;
     space.m().focus_pane_in(1, 0);

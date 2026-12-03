@@ -21,8 +21,8 @@
 //! other dispatch.
 
 use heca_grid_ui::builders::PresenceExt;
-use heca_grid_ui::reactive::SignalGet;
 use heca_grid_ui::widgets::{Command, CommandPalette, Glyph};
+use heca_reactive::SignalGet;
 
 use crate::app::interaction::{InteractionIntent, InteractionSource, dispatch_intent};
 use crate::app_state::AppState;
@@ -41,7 +41,7 @@ mod sessions;
 mod targets;
 mod windows;
 pub(crate) use arguments::{ask_action_arguments, palette_arguments_given};
-pub use lists::{IntoPaletteItems, PaletteItem, PaletteList, PaletteRow, PaletteRows};
+pub use lists::{IntoPaletteItems, PaletteItem, PaletteList, PaletteRow};
 pub(crate) use modes::MODE_NOTIFICATION;
 pub(crate) use sessions::open_session_folder;
 
@@ -319,8 +319,8 @@ pub(super) fn live_label(
     panes: &crate::chrome::PaneRuntimeStore,
     programs: &std::rc::Rc<heca_config::programs::ProgramsConfig>,
     add_process_name: bool,
-) -> impl Fn(&PaletteEntry) -> heca_grid_ui::builders::TextValue + use<> {
-    use heca_grid_ui::builders::IntoTextValue;
+) -> impl Fn(&PaletteEntry) -> heca_grid_ui::builders::LiveValue<String> + use<> {
+    use heca_grid_ui::builders::IntoLive;
     let panes = panes.clone();
     let programs = programs.clone();
     move |row: &PaletteEntry| {
@@ -328,7 +328,7 @@ pub(super) fn live_label(
             .pane
             .and_then(|pane| panes.with(pane, |signals| signals.copied()));
         let Some(signals) = signals else {
-            return row.label.clone().into_text_value();
+            return row.label.clone().into_live();
         };
         let programs = programs.clone();
         (move || {
@@ -342,7 +342,7 @@ pub(super) fn live_label(
             )
             .label()
         })
-        .into_text_value()
+        .into_live()
     }
 }
 
@@ -350,7 +350,7 @@ pub(super) fn live_label(
 /// becomes a [`Command`]. `on_run` is what choosing it does.
 fn row_command(
     row: &PaletteEntry,
-    label: heca_grid_ui::builders::TextValue,
+    label: heca_grid_ui::builders::LiveValue<String>,
     group: u16,
     on_run: impl Fn() + 'static,
 ) -> Command {

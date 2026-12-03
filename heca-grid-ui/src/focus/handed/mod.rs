@@ -4,7 +4,7 @@
 //! for it are always the same one.
 
 use crate::component::Component;
-use crate::reactive::SignalGet;
+use heca_reactive::SignalGet;
 
 #[cfg(test)]
 mod tests;

@@ -114,7 +114,7 @@ mod tests {
     /// …and is a pick target, so a letter offered by that key actually lands on it.
     #[test]
     fn a_column_takes_the_letter_its_own_key_is_offered() {
-        use heca_grid_ui::reactive::SignalGet as _;
+        use heca_reactive::SignalGet as _;
         let mut view = built(&model(3, Some(7)));
         view.base_mut().bounds = heca_core::layout::Rectangle::new(
             heca_core::layout::types::Point::new(0.0, 0.0),

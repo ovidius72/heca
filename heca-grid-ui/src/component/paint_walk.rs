@@ -20,8 +20,11 @@ use super::*;
 /// **No host pass may paint a keycap.** One that walks the trees itself has to guess which scene,
 /// and which half of it, the declaring widget ended up in — and it guesses wrong invisibly. See
 /// `key_hint::paint_hint_label`.
-pub fn paint_child(c: &dyn Component, cx: &mut PaintCx) {
-    if c.base().style.layout.hidden {
+pub fn paint_child(c: &(impl crate::builders::AsWidget + ?Sized), cx: &mut PaintCx) {
+    let c = c.widget();
+    // Hidden (`display: none`) or not shown (`visibility`): nothing of it, nor of what it holds —
+    // the same filter every pointer walk uses.
+    if !c.is_shown() {
         return;
     }
     // **Nothing is painted before it has a box.** `Base::node` is written by the layout engine as
@@ -56,10 +59,7 @@ pub fn paint_child(c: &dyn Component, cx: &mut PaintCx) {
 /// [`paint_child`] once the parent's cut is in place: the hue the widget publishes, then the paint.
 fn paint_inherited(c: &dyn Component, cx: &mut PaintCx) {
     let visual = &c.base().style.visual;
-    let tone = c
-        .base()
-        .content_tone
-        .map_or(visual.content_tone, |tone| tone.get());
+    let tone = c.base().content_tone.and_then(|tone| tone.get());
     let content = tone.map(|tone| tone.resolve(cx.theme()));
     match (visual.accent, content) {
         (Some(hue), Some(text)) => cx.with_accent(hue, |cx| {
@@ -87,7 +87,7 @@ fn paint_subtree(c: &dyn Component, cx: &mut PaintCx) {
             .is_some_and(|tip| tip.says_something() && !tip.is_automatic());
     let above = cx.hand_tip_above;
     cx.hand_tip_above = above || hand_tip_here;
-    paint_holding(c, cx);
+    paint_widget(c, cx);
     cx.hand_tip_above = above;
     cx.scene.settle_outline(outline);
     crate::flash::paint(c.base(), cx);
@@ -96,14 +96,84 @@ fn paint_subtree(c: &dyn Component, cx: &mut PaintCx) {
     paint_drag_feedback(c, cx);
 }
 
-/// **The widget's own paint, with its cut set for the children it draws** — see
-/// [`Component::children_clip`]. What the framework draws over the widget afterwards (its letter,
-/// its tooltip, its drag feedback) is not something it holds, so the cut ends here.
-fn paint_holding(c: &dyn Component, cx: &mut PaintCx) {
-    let clip = c.children_clip(cx.theme());
-    let parent = std::mem::replace(&mut cx.children_clip, clip);
+/// **The widget and what it holds, as a DOM element is drawn**: its own paint, then its children
+/// in [stacking order](crate::component::stacking_order) — inside whatever the widget draws them
+/// in ([`Component::around_children`]) and cut to its [`children_clip`](Component::children_clip)
+/// — then what it draws over them ([`Component::paint_over`]). No widget paints its children: the
+/// walk does, so the order on screen is the order the pointer meets, in every container.
+///
+/// What the framework draws over the widget afterwards (its letter, its tooltip, its drag feedback)
+/// is not something it holds, so the cut ends with the children.
+///
+/// **The way to draw a widget with everything it holds** — a container that keeps a widget of its
+/// own outside its children, an echo of a widget somewhere else, a test. Never `c.paint(cx)`,
+/// which draws the widget alone.
+pub fn paint_widget(c: &(impl crate::builders::AsWidget + ?Sized), cx: &mut PaintCx) {
+    let c = c.widget();
     c.paint(cx);
+    // The cut, opened on an axis the widget does not cut to the clip already in force.
+    let clip = c
+        .children_clip(cx.theme())
+        .map(|cut| crate::scene::Rounded {
+            rect: c.base().cut_open_where_uncut(cut.rect, cx.clip),
+            radius: cut.radius,
+        });
+    let parent = std::mem::replace(&mut cx.children_clip, clip);
+    c.around_children(cx, &mut |cx| {
+        for (_, child) in crate::component::stacking_order(&c.base().children) {
+            paint_child(child.as_ref(), cx);
+        }
+    });
     cx.children_clip = parent;
+    c.paint_over(cx);
+    paint_state(c, cx);
+}
+
+/// **What a widget shows of its state, drawn by the framework over it** — its press flash, its dim
+/// while disabled and its focus ring, in that order, on its box with its declared
+/// [corner](crate::Base::corner), moved with its presence. The browser draws `:active`,
+/// `:disabled` and `:focus-visible` the same way for every element: no widget draws them, so none
+/// can draw one twice, forget one, or draw it with its own corner.
+///
+/// What each shows is declared on its [`Base`](crate::Base): how strong its flash is
+/// ([`press_strength`](crate::Base::press_strength)), whether it dims
+/// ([`dims_when_disabled`](crate::Base::dims_when_disabled)), whether it is ringed
+/// ([`focus_ring`](crate::Base::focus_ring)) and in which tone
+/// ([`focus_ring_tone`](crate::Base::focus_ring_tone)).
+fn paint_state(c: &dyn Component, cx: &mut PaintCx) {
+    let base = c.base();
+    let theme = cx.theme();
+    let disabled = base.disabled.get_untracked();
+    let flash = base
+        .press_strength
+        .filter(|_| c.is_control() && !disabled)
+        .map(|strength| base.press.amount() * strength(theme))
+        .filter(|amount| *amount > 0.0);
+    let dim = disabled && base.dims_when_disabled;
+    let ring = (base.focus_ring
+        && !disabled
+        && c.focusable()
+        && base.shows_focus_ring()
+        && theme.colors.show_focus_border)
+        .then(|| match base.focus_ring_tone {
+            Some(tone) => theme.colors.focus_ring_tone(tone.resolve(theme)),
+            None => theme.colors.effective_focus_ring(),
+        });
+    if flash.is_none() && !dim && ring.is_none() {
+        return;
+    }
+    let (bounds, corner) = (base.bounds, base.corner(theme));
+    base.presence.frame().apply(cx, bounds.loc, |cx| {
+        if let Some(amount) = flash {
+            cx.flash(bounds, amount, corner);
+        }
+        if dim {
+            cx.dim(bounds, corner);
+        }
+        if let Some(color) = ring {
+            cx.focus_ring(bounds, color, corner);
+        }
+    });
 }
 
 /// **What a drag looks like, drawn by the widgets taking part in it** — the target marks where the
@@ -184,7 +254,7 @@ fn paint_drag_image(c: &dyn Component, cx: &mut PaintCx) {
                 cx.with_scale(scale, pos, |cx| {
                     cx.with_echo(|cx| {
                         let outline = cx.scene.outline_mark();
-                        paint_holding(c, cx);
+                        paint_widget(c, cx);
                         cx.scene.settle_outline(outline);
                     });
                 });

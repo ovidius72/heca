@@ -1,10 +1,14 @@
-//! **Whether and how a widget is there**: shown, drawn, in front of the page, hit, clipping.
+//! **Whether and how a widget is there**: shown, drawn, in front of the page, hit.
 
+use super::layout::LayoutTarget;
 use crate::component::Component;
 
 /// **Whether and how a widget is there** — in the layout, drawn, standing in front of the page,
-/// holding the keyboard, hit by the pointer, cutting what it holds, and the cursor over it.
-pub trait PresenceExt: Component + Sized {
+/// holding the keyboard, hit by the pointer, and the cursor over it.
+///
+/// A child handed over as a [`WidgetModel`](crate::WidgetModel) takes them too, as it takes the
+/// arrangement builders: `child.pointer_transparent(true)`.
+pub trait PresenceExt: LayoutTarget + Sized {
     /// Label this row with the identity its component knows it by (`"pane:7"`, `"ws:0"`).
     ///
     /// One declaration, three readers: the keyboard cursor, the right-click target, and later the
@@ -18,7 +22,7 @@ pub trait PresenceExt: Component + Sized {
     /// control that owns it. Without it the echo hovers and clicks in its own right, and the
     /// control ends up wearing two highlights.
     fn pointer_transparent(mut self, transparent: bool) -> Self {
-        self.base_mut().pointer_transparent = transparent;
+        self.layout_target().base_mut().pointer_transparent = transparent;
         self
     }
 
@@ -26,14 +30,7 @@ pub trait PresenceExt: Component + Sized {
     /// declared one, on the way up from what the pointer is over, decides — see
     /// [`cursor_at`](crate::cursor_at).
     fn cursor(mut self, cursor: crate::cursor::Cursor) -> Self {
-        self.base_mut().cursor = Some(cursor);
-        self
-    }
-
-    /// **Clip what this widget holds to its own box** (CSS `overflow: hidden`): a child that is
-    /// placed or grows past the edge is not drawn there and cannot be hit there.
-    fn clip_children(mut self, clip: bool) -> Self {
-        self.base_mut().clip_children = clip;
+        self.layout_target().base_mut().cursor = Some(cursor);
         self
     }
 
@@ -51,7 +48,7 @@ pub trait PresenceExt: Component + Sized {
     /// Widgets that know what they are set it themselves; this is for a raw
     /// [`Overlay`](crate::widgets::Overlay). See [`Base::lock`](crate::Base::lock).
     fn lock(mut self, yes: bool) -> Self {
-        self.base_mut().lock = yes;
+        self.layout_target().base_mut().lock = yes;
         self
     }
 
@@ -68,7 +65,7 @@ pub trait PresenceExt: Component + Sized {
     /// keyboard in a way the framework cannot see. See
     /// [`Base::captures_keyboard`](crate::Base::captures_keyboard).
     fn captures_keyboard(mut self, yes: bool) -> Self {
-        self.base_mut().captures_keyboard = Some(yes);
+        self.layout_target().base_mut().captures_keyboard = Some(yes);
         self
     }
 
@@ -98,7 +95,7 @@ pub trait PresenceExt: Component + Sized {
     /// `Style::keyboard_to("body")` — which `realize` writes onto the widget for every kind.
     #[heca_grid_ui_macros::prop]
     fn keyboard_to(mut self, area: impl Into<String>) -> Self {
-        self.base_mut().keyboard_to = Some(area.into());
+        self.layout_target().base_mut().keyboard_to = Some(area.into());
         self
     }
 
@@ -106,7 +103,7 @@ pub trait PresenceExt: Component + Sized {
     /// Unlike autofocus, it never takes focus away from another widget. Default false.
     #[heca_grid_ui_macros::prop]
     fn focus_fallback(mut self, yes: bool) -> Self {
-        self.base_mut().focus_fallback = crate::reactive::signal(yes);
+        self.layout_target().base_mut().focus_fallback = heca_reactive::signal(yes);
         self
     }
 
@@ -120,8 +117,8 @@ pub trait PresenceExt: Component + Sized {
     /// ```
     #[heca_grid_ui_macros::host_only("behaviour crosses as an Intent, never a callback")]
     fn on_close(mut self, f: impl Fn() + 'static) -> Self {
-        self.base_mut().on_close = Some(std::rc::Rc::new(f));
-        self.base_mut().on_close_wired = false;
+        self.layout_target().base_mut().on_close = Some(std::rc::Rc::new(f));
+        self.layout_target().base_mut().on_close_wired = false;
         self
     }
 
@@ -148,10 +145,10 @@ pub trait PresenceExt: Component + Sized {
     /// Label::new("No rooms yet").hidden(move || !rooms.with(Vec::is_empty))
     /// ```
     #[heca_grid_ui_macros::prop]
-    fn hidden(mut self, hidden: impl IntoBoolValue) -> Self {
-        let hidden = hidden.into_bool_value();
-        let base = self.base_mut();
-        base.set_hidden(hidden.now());
+    fn hidden(mut self, hidden: impl super::IntoLive<bool>) -> Self {
+        let hidden = hidden.into_live();
+        let base = self.layout_target().base_mut();
+        base.set_hidden(hidden.now_untracked());
         if hidden.changes() {
             // A layout property: the layout pass applies it (`Base::apply_hidden_value`), so a
             // change asks for that pass.
@@ -163,6 +160,21 @@ pub trait PresenceExt: Component + Sized {
         } else {
             base.hidden_value = None;
         }
+        self
+    }
+
+    /// **Out of the layout while it holds no children** — CSS `:empty { display: none }`. A part
+    /// that only has a place when something is in it (a dialog's action row, a list's header)
+    /// says so once, and follows its children from then on: a child added or a list that empties
+    /// brings it in or takes it out, with no flag kept beside it. A changing
+    /// [`hidden`](PresenceExt::hidden) given too still takes it out while it reads `true`.
+    ///
+    /// ```ignore
+    /// Flex::row().area(ACTIONS).hidden_while_empty(true)
+    /// ```
+    #[heca_grid_ui_macros::prop]
+    fn hidden_while_empty(mut self, on: bool) -> Self {
+        self.layout_target().base_mut().set_hidden_while_empty(on);
         self
     }
 
@@ -185,46 +197,16 @@ pub trait PresenceExt: Component + Sized {
     /// **The value may change**, as for [`hidden`](Self::hidden): a `Signal<bool>`, a `Memo<bool>`
     /// or a function reading signals is followed, and the widget's ink comes and goes with it.
     #[heca_grid_ui_macros::prop]
-    fn visible(self, visible: impl IntoBoolValue) -> Self {
+    fn visible(mut self, visible: impl super::IntoLive<bool>) -> Self {
         // A paint property and already a signal: the value writes it directly.
-        visible.into_bool_value().show_in(self.base().visible);
+        visible.into_live().show_in(
+            self.layout_target().base().visible,
+            self.layout_target().base(),
+        );
         self
     }
 }
 
 impl<T: Component + Sized> PresenceExt for T {}
 
-/// **A `bool` that may change** — what [`hidden`](PresenceExt::hidden) and
-/// [`visible`](PresenceExt::visible) take: the library's one fixed-or-live value, for a `bool`.
-pub type BoolValue = super::LiveValue<bool>;
-
-/// **What `.hidden(..)` and `.visible(..)` take**: a `bool`, a `Signal<bool>`, a `Memo<bool>` or a
-/// function returning one.
-pub trait IntoBoolValue {
-    /// The value to apply, and follow when it can change.
-    fn into_bool_value(self) -> BoolValue;
-}
-
-impl IntoBoolValue for bool {
-    fn into_bool_value(self) -> BoolValue {
-        BoolValue::fixed(self)
-    }
-}
-
-impl<F: Fn() -> bool + 'static> IntoBoolValue for F {
-    fn into_bool_value(self) -> BoolValue {
-        BoolValue::live(self)
-    }
-}
-
-impl IntoBoolValue for crate::reactive::Signal<bool> {
-    fn into_bool_value(self) -> BoolValue {
-        BoolValue::live(move || crate::reactive::SignalGet::get(&self))
-    }
-}
-
-impl IntoBoolValue for crate::reactive::Memo<bool> {
-    fn into_bool_value(self) -> BoolValue {
-        BoolValue::live(move || crate::reactive::SignalGet::get(&self))
-    }
-}
+impl PresenceExt for crate::WidgetModel {}

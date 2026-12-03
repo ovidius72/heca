@@ -76,7 +76,7 @@ pub(crate) struct ServerIdentity {
 impl ServerIdentity {
     /// Claim this kind's identity under the user's data folder.
     pub(crate) fn claim(kind: ServerKind) -> Self {
-        Self::claim_in(kind, heca_config::state_file::data_path("servers"))
+        Self::claim_in(kind, heca_config::state_file::data_folder("servers"))
     }
 
     /// Claim under `servers`, the folder every server's own folder goes in. `None` is a platform
@@ -147,11 +147,19 @@ impl ServerIdentity {
         Ok(folder)
     }
 
+    /// **A state file heca itself keeps for this server** — its sessions, its extensions' saved
+    /// entries — read only through the one state-file reader. See [`own_path`](Self::own_path).
+    pub(crate) fn own_file(&self, name: &str) -> io::Result<heca_config::state_file::StateFile> {
+        self.own_path(name)
+            .map(heca_config::state_file::StateFile::at)
+    }
+
     /// **A file heca itself keeps for this server**, directly in its folder (made owner-only if it
-    /// is not there). `name` is a single file name; the file is `heca.<name>`. A service's folder is
-    /// `<extension>.<short>` and `heca` is not an extension's name, so nothing a service is called
-    /// can ever be this path. The same path on every start.
-    pub(crate) fn own_file(&self, name: &str) -> io::Result<PathBuf> {
+    /// is not there) — its log, which is only appended to; a file read back as state is an
+    /// [`own_file`](Self::own_file). `name` is a single file name; the file is `heca.<name>`. A
+    /// service's folder is `<extension>.<short>` and `heca` is not an extension's name, so nothing a
+    /// service is called can ever be this path. The same path on every start.
+    pub(crate) fn own_path(&self, name: &str) -> io::Result<PathBuf> {
         let claim = self
             .claim
             .as_ref()

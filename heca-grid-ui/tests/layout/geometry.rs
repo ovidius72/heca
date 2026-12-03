@@ -71,8 +71,8 @@ fn a_state_highlight_never_crops_the_content_it_covers() {
 #[test]
 fn a_blocking_overlay_reports_a_key_its_panel_ignored_as_unhandled() {
     use heca_grid_ui::WidgetIntent;
-    use heca_grid_ui::reactive::signal;
     use heca_grid_ui::widgets::{CardGrid, Flex, GridCell, Label, Overlay};
+    use heca_reactive::signal;
 
     let dismissed = std::rc::Rc::new(std::cell::Cell::new(false));
     let d = dismissed.clone();

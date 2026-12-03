@@ -1,0 +1,18 @@
+[package]
+name = "heca-extension-starter"
+description = "A barebone program built on heca: copy this folder to start an extension"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+# In your own repository, take heca from git at a pinned commit instead of these paths:
+#   heca = { git = "https://github.com/ovidius72/heca", rev = "<commit>" }
+#   heca-grid-ui = { git = "https://github.com/ovidius72/heca", rev = "<commit>" }
+[dependencies]
+heca = { path = "../../heca" }
+heca-grid-ui = { path = "../../heca-grid-ui" }
+
+[lints]
+workspace = true

@@ -44,7 +44,7 @@ fn a_realized_typed_builder_places_directly_and_preserves_its_native_input_targe
     let dynamic = &root.base().children[0];
     assert_eq!(dynamic.base().grid_area.as_deref(), Some("content"));
     assert!(
-        dynamic.base().one_click_target,
+        heca_grid_ui::is_one_click_target(dynamic.as_ref()),
         "erasure must retain the native Button node"
     );
     assert_eq!(
@@ -115,8 +115,12 @@ fn homogeneous_widget_collections_and_dynamic_collections_use_the_same_child_bui
         .child([Label::new("A"), Label::new("B")])
         .child(vec![dynamic_button(), dynamic_button()]);
     assert_eq!(root.base().children.len(), 4);
-    assert!(root.base().children[2].base().one_click_target);
-    assert!(root.base().children[3].base().one_click_target);
+    assert!(heca_grid_ui::is_one_click_target(
+        root.base().children[2].as_ref()
+    ));
+    assert!(heca_grid_ui::is_one_click_target(
+        root.base().children[3].as_ref()
+    ));
 }
 
 #[test]

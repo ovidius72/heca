@@ -19,10 +19,6 @@ const CULL_MARGIN: f64 = 96.0;
 /// measured from the corner (in addition to the rounded arc). The straight
 /// midsection between the two brackets on an edge is dimmed back to a line.
 const BRACKET_ARM_LEN: f32 = 12.0;
-/// Bright corner brackets are drawn a touch thicker than the subtle border for
-/// emphasis — an **additive** boost so they don't balloon at large border widths
-/// (a multiplier made them far too heavy at e.g. `border_width = 3`).
-const BRACKET_WIDTH_BOOST: f32 = 1.0;
 /// Alpha of the subtle continuous accent line that traces the whole perimeter of
 /// a [`PaintCx::bracket_frame`] — the dimmed "midsection" the bright corners sit
 /// on top of. ~0.31 leaves a faint accent line.

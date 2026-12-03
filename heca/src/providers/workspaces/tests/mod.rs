@@ -41,7 +41,10 @@ pub(super) fn tree() -> WorkspaceTree {
 }
 
 pub(super) fn store() -> SharedChromeState {
-    let store = SharedChromeState::new(300.0, 300.0);
+    let store = SharedChromeState::new(
+        heca_grid_ui::Length::Px(300.0),
+        heca_grid_ui::Length::Px(300.0),
+    );
     store.workspaces.set_active_pane(Some(PaneId(1)));
     store
 }

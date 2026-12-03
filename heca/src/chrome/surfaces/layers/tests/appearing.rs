@@ -3,38 +3,48 @@ use super::*;
 /// **A dissolving layer is removed only after its dissolve.** Escape and a widget's own
 /// dismiss both go through `overlay::resolve`, which *removes*; hiding was the only path that
 /// faded. So the map dissolved on a click and cut on Escape — two dismissals, two behaviours.
-/// **Re-showing a surface that is leaving does not resurrect it.**
+/// **A surface rebuilt on its way out keeps leaving, and does not come back.**
 ///
-/// A layer is re-registered and re-shown every time the session changes underneath it, and a
-/// leaving layer is still visible — so cancelling its fade here made the map snap back to full
-/// opacity and start its exit over: a fast fade-in immediately before it vanished. The exposé
-/// hits this on the ordinary path, because it dismisses itself and *then* focuses the pane you
-/// chose, and focusing rebuilds the map mid-exit.
+/// The exposé's own sequence: it dismisses itself, then focuses the pane you chose, and the focus
+/// changes the session, which rebuilds every visible layer — the map included, since it is still
+/// on screen while it leaves. The rebuild hands the fresh tree what the old one was doing; showing
+/// it instead would turn the exit back and the map would open again.
 #[test]
-fn re_showing_a_leaving_layer_does_not_cancel_its_exit() {
+fn a_layer_rebuilt_on_its_way_out_keeps_leaving() {
     let mut reg = LayerRegistry::default();
     let mut window = crate::chrome::new_window_root();
-    let id = reg.add(
-        None,
-        LayerKind::OnDemand,
-        declaring(fading_root(), true, true),
-        &mut window,
-    );
+    let name = layer_name(HOST_OWNER, "expose").expect("valid");
+    let register = |reg: &mut LayerRegistry, window: &mut heca_grid_ui::widgets::Flex| {
+        let slot = reg.slot_for_name(&name);
+        reg.add_named(
+            slot,
+            name.clone(),
+            None,
+            LayerKind::OnDemand,
+            declaring(fading_root(), true, true),
+            window,
+        )
+    };
+    let id = register(&mut reg, &mut window);
     reg.show(&mut window, id);
+    heca_grid_ui::testing::settle(|| frame(&mut reg, &mut window, 0.05));
 
-    reg.hide(&mut window, id);
-    frame(&mut reg, &mut window, 0.1);
+    reg.hide(&mut window, id); // it dismisses itself
+    frame(&mut reg, &mut window, 0.05);
     let mid = reg.opacity(&window, id);
     assert!(mid < 1.0, "it is on its way out: {mid}");
 
-    // The rebuild: same layer, still visible, shown again.
-    reg.show(&mut window, id);
-    assert_eq!(
-        reg.opacity(&window, id),
-        mid,
-        "the exit carries on from where it was"
+    let rebuilt = register(&mut reg, &mut window); // the focus changed the session
+    assert!(
+        reg.is_leaving(&window, rebuilt),
+        "the rebuilt map is still leaving"
     );
-    assert!(reg.get(id).is_some(), "and it is still leaving");
+    assert_eq!(reg.opacity(&window, rebuilt), mid, "from where it was");
+    heca_grid_ui::testing::settle(|| frame(&mut reg, &mut window, 0.05));
+    assert!(
+        !reg.any_visible(),
+        "it finished leaving and did not come back"
+    );
 }
 
 #[test]
@@ -48,7 +58,7 @@ fn removing_a_fading_layer_waits_for_the_fade() {
         &mut window,
     );
     reg.show(&mut window, id);
-    while frame(&mut reg, &mut window, 0.05) {} // let the arrival play, as a few frames would
+    heca_grid_ui::testing::settle(|| frame(&mut reg, &mut window, 0.05)); // let the arrival play, as a few frames would
 
     reg.remove(&mut window, id);
     assert!(reg.any_visible(), "it is on its way out, not gone");
@@ -182,7 +192,7 @@ fn re_showing_a_visible_layer_does_not_restart_its_zoom() {
     );
 
     // Let it finish, the way a few frames would.
-    while frame(&mut reg, &mut window, 0.05) {}
+    heca_grid_ui::testing::settle(|| frame(&mut reg, &mut window, 0.05));
     assert_eq!(scale_of(&window, id), 1.0, "settled at life size");
 
     // The session changes: the layer is rebuilt — a **fresh tree**, which on its own would
@@ -196,7 +206,6 @@ fn re_showing_a_visible_layer_does_not_restart_its_zoom() {
         declaring(zooming_root(), true, false),
         &mut window,
     );
-    reg.show(&mut window, rebuilt);
 
     assert_eq!(
         scale_of(&window, rebuilt),
@@ -250,7 +259,7 @@ fn showing_a_layer_puts_its_surface_on_screen() {
 
     reg.hide(&mut window, id);
     assert!(painted(&window, id), "…and keeps drawing while it leaves");
-    while frame(&mut reg, &mut window, 0.05) {}
+    heca_grid_ui::testing::settle(|| frame(&mut reg, &mut window, 0.05));
     assert!(!reg.any_visible(), "…until the gesture has played out");
 }
 
@@ -290,7 +299,6 @@ fn a_rebuild_part_way_through_an_arrival_carries_it_on() {
         declaring(zooming_root(), true, false),
         &mut window,
     );
-    reg.show(&mut window, rebuilt);
     assert_eq!(
         scale_of(&window, rebuilt),
         mid,

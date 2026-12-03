@@ -178,7 +178,7 @@ fn a_described_dialog_is_spaced_by_the_same_recipe_a_native_one_is() {
 /// has to know this test is here.
 #[test]
 fn every_widget_kind_can_be_shown_and_closed() {
-    use heca_grid_ui::reactive::SignalGet;
+    use heca_reactive::SignalGet;
 
     let theme = Theme::default();
     let mut deaf: Vec<String> = Vec::new();

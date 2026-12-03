@@ -5,7 +5,7 @@
 //! public API and could be swapped without breaking widget code.
 
 use crate::color::Color;
-use crate::scene::{Border, Glow};
+use crate::scene::Glow;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 mod flow;

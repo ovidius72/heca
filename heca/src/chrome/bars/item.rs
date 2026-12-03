@@ -11,7 +11,7 @@
 //! impl BarItem for Clock {
 //!     fn id(&self) -> &str { &self.id }
 //!     fn build(&self, cx: &ChromeCtx<'_>) -> WidgetModel {
-//!         Label::new("").text(cx.state().clock()).into()
+//!         Label::new(cx.state().clock()).into()
 //!     }
 //! }
 //! ```

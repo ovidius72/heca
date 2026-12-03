@@ -239,8 +239,8 @@ mod tests {
         // …and the pair of them take half the map, because the map is twice this row's extent —
         // less the column's own side padding (step `"1"`) at each outer edge.
         use heca_grid_ui::style::{Space, SpaceExt as _, Spacing};
-        let air = 2.0
-            * f64::from(Space::Step(Spacing::S1).resolve(heca_grid_ui::Theme::default().font_size));
+        let theme = heca_grid_ui::Theme::default();
+        let air = 2.0 * f64::from(Space::Step(Spacing::S1).resolve(theme.font_size()));
         let spanned = (narrow.loc.x + narrow.size.w) - wide.loc.x;
         assert!(
             (spanned - (600.0 - air)).abs() < 1.0,

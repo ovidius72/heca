@@ -1,33 +1,17 @@
 //! The builder API: how a [`Dialog`] is assembled — title, body, action buttons, dismissal and
-//! open policy — and how its panel is composed from them the first time it is needed.
+//! open policy — and the overlay and panel it holds from its first builder.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use super::*;
-use crate::builders::{IntoChildren, Parent, PlaceExt, PresenceExt as _};
-use crate::component::Component;
-use crate::reactive::{Signal, SignalGet, SignalUpdate};
-use crate::style::{Length, Track};
-use crate::widgets::{Flex, Grid, Label, Overlay};
+use crate::builders::{IntoChildren, Parent, PlaceExt, PresenceExt as _, ToneExt as _};
+use crate::style::Length;
+use crate::widgets::{Flex, Label, Overlay};
+use heca_reactive::{Signal, SignalGet, SignalUpdate, signal};
 
 /// What a dialog does when it is asked to go away — shared by its builder and its overlay.
 pub(super) type DismissFn = Rc<RefCell<Option<Box<dyn Fn()>>>>;
-
-/// What the panel is built from — gathered by the builders, read once when it is built.
-#[derive(Default)]
-pub(super) struct Spec {
-    pub(super) title: String,
-    pub(super) body: Vec<crate::WidgetModel>,
-    pub(super) actions: Vec<crate::WidgetModel>,
-    pub(super) danger: bool,
-    pub(super) default_action: Option<String>,
-    /// The flag the dialog is up by — its own, or the caller's from `open(signal)`.
-    pub(super) open: Option<Signal<bool>>,
-    /// The panel's style as the caller wrote it — kept current by the dialog on every layout, read
-    /// by the panel as it lays itself out.
-    pub(super) panel_style: Rc<RefCell<crate::style::Style>>,
-}
 
 #[heca_grid_ui_macros::props]
 impl Dialog {
@@ -42,20 +26,31 @@ impl Dialog {
     pub fn new(title: impl Into<String>) -> Self {
         // Root: a full-size passthrough so the overlay child fills the viewport.
         let mut base = Base::viewport_layer();
-        let spec = Rc::new(RefCell::new(Spec {
-            title: title.into(),
-            open: Some(base.open),
-            ..Spec::default()
-        }));
         let dismissible = Rc::new(Cell::new(true));
         let on_dismiss: DismissFn = Rc::new(RefCell::new(None));
+        let danger = signal(false);
+        let panel_style = Rc::new(RefCell::new(crate::style::Style::default()));
+        let default_action = Rc::new(RefCell::new(None));
         let mut authored_style = crate::style::Style::default();
         authored_style.layout.padding = DIALOG_PAD.into();
-        Self::attach_panel(&mut base, &spec, &dismissible, &on_dismiss);
+        let surface = surface(
+            title.into(),
+            base.open,
+            danger,
+            (&panel_style, &default_action),
+            &dismissible,
+            &on_dismiss,
+        );
+        crate::component::wrapped_surface::hold(&mut base, surface);
         Self {
-            base,
+            base: base
+                .content_area(BODY_AREA)
+                .named_content_area(Self::ACTIONS, ACTIONS_AREA)
+                .single_content_area(Self::PRIMARY, PRIMARY_AREA),
             authored_style,
-            spec,
+            panel_style,
+            danger,
+            default_action,
             dismissible,
             on_dismiss,
         }
@@ -94,22 +89,10 @@ impl Dialog {
         self.max_width(width)
     }
 
-    /// Append one or many body components, independently of action-builder order.
-    /// Nested Flex/Grid layouts remain ordinary children; none is inferred to be a header.
-    #[heca_grid_ui_macros::host_only("composed content — a description uses `children`")]
-    pub fn child(self, children: impl IntoChildren) -> Self {
-        let mut children = children.into_children();
-        for child in &mut children {
-            Self::fit_body(child.as_mut());
-        }
-        self.spec.borrow_mut().body.extend(children);
-        self
-    }
-
-    /// Compatibility spelling for [`child`](Dialog::child). It accepts one or many children.
+    /// Compatibility spelling for [`child`](Parent::child): body content, one or many children.
     #[heca_grid_ui_macros::host_only("composed content — a description uses `children`")]
     pub fn body(self, children: impl IntoChildren) -> Self {
-        self.child(children)
+        Parent::child(self, children)
     }
 
     /// **A destructive question**: the body says its consequence in the theme's danger colour.
@@ -122,44 +105,22 @@ impl Dialog {
     /// Order-free with [`body`](Dialog::body).
     #[heca_grid_ui_macros::prop]
     pub fn danger(self, on: bool) -> Self {
-        self.spec.borrow_mut().danger = on;
+        self.danger.set(on);
         self
-    }
-
-    /// Make the body behave the way a dialog body always should, so no caller has
-    /// to remember it: **fill the panel's width** (instead of hugging its content
-    /// and sitting to the left) and **take the space left between the title and the
-    /// action row** (instead of the row floating up under a short body).
-    ///
-    /// The second part is what makes a scrollable body work: with a bounded panel
-    /// ([`panel_size`](Dialog::panel_size)) the body gets the leftover height, so a
-    /// [`ScrollRegion`](crate::widgets::ScrollRegion) inside it has a real viewport to
-    /// overflow — and the title and buttons stay put because only the body flexes.
-    /// With an unsized panel there is no leftover space, so this changes nothing.
-    ///
-    /// It also gives the body a default **gap between its children** so a dialog's
-    /// fields breathe whether or not the body scrolls. Only defaults are filled in: an explicit
-    /// width / grow / gap the caller set is respected.
-    fn fit_body(body: &mut dyn Component) {
-        let style = &mut body.base_mut().style.layout;
-        if style.width == Length::Auto {
-            style.width = Length::Percent(1.0);
-        }
-        if style.flex_grow == 0.0 {
-            style.flex_grow = 1.0;
-        }
-        if style.gap == crate::style::Space::Px(0.0) {
-            style.gap = Spacing::S3.into();
-        }
     }
 
     /// Append an action **button** (a real [`Button`](crate::widgets::Button) the caller has already
     /// wired with its `on_click` + hint target). Buttons live in a right-aligned row along
-    /// the panel bottom, in call order; the first is the **primary** one Enter presses.
+    /// the panel bottom, in call order; the first goes in the [primary](Dialog::PRIMARY) part, the
+    /// one Enter presses unless the dialog names another with
+    /// [`default_action`](Dialog::default_action).
     #[heca_grid_ui_macros::host_only("composed content — a description uses `children`")]
     pub fn action(self, button: impl crate::builders::IntoComponent) -> Self {
-        self.spec.borrow_mut().actions.push(button.into_component());
-        self
+        let slot = match self.holds_primary() {
+            true => Self::ACTIONS,
+            false => Self::PRIMARY,
+        };
+        self.child_in_slot(slot, button)
     }
 
     /// **Which action the keyboard starts on**, named by that button's `key`.
@@ -172,13 +133,18 @@ impl Dialog {
     /// ```
     ///
     /// The author's call, and only the author's: which button is safe is a fact about *this*
-    /// question, not something a framework can infer. Unset, nothing is focused.
+    /// question, not something a framework can infer. It is also the action Enter presses when
+    /// nothing focused took it; unset, that is the first declared action.
     ///
     /// It is the composed [`Overlay`]'s [`default_focus`](Overlay::default_focus), so a dialog and
     /// a surface **composed** from an overlay place the keyboard by the same rule.
     #[heca_grid_ui_macros::prop]
-    pub fn default_action(self, key: impl Into<String>) -> Self {
-        self.spec.borrow_mut().default_action = Some(key.into());
+    pub fn default_action(mut self, key: impl Into<String>) -> Self {
+        let key = key.into();
+        if let Some(surface) = crate::component::wrapped_surface::surface_mut(&mut self.base) {
+            surface.set_default_focus(&key);
+        }
+        *self.default_action.borrow_mut() = Some(key);
         self
     }
 
@@ -203,9 +169,11 @@ impl Dialog {
     #[heca_grid_ui_macros::prop]
     pub fn default_open(mut self, open: bool) -> Self {
         self.base.open.set(open);
-        // **Its own gesture adopts the state too**, not just the flag: anything asking whether it
-        // is up gets the right answer before the first tick.
-        self.base.presence.assume_open(open);
+        // **Its overlay adopts the state too**, not just the flag: it is up now, with no arrival.
+        if let Some(presence) = crate::component::wrapped_surface::presence_mut(&mut self.base) {
+            presence.assume_open(open);
+        }
+        self.place_keyboard_if_open();
         self
     }
 
@@ -241,133 +209,123 @@ impl Dialog {
 }
 
 impl Dialog {
-    /// Follow `open`: the dialog's flag, and what its panel is built on.
+    /// The slot its action buttons go in — [`action`](Dialog::action), or
+    /// [`child_in_slot`](Parent::child_in_slot) from a description's `slot: "actions"`.
+    pub const ACTIONS: &'static str = "actions";
+
+    /// **The primary action's part**, at the head of the action row: one button, the one Enter
+    /// presses when the dialog names none. Filled again, the last one wins.
+    /// [`action`](Dialog::action) puts the first action here.
+    pub const PRIMARY: &'static str = "primary";
+
+    /// Whether the primary part holds its action yet.
+    fn holds_primary(&self) -> bool {
+        crate::component::area(self, PRIMARY_AREA)
+            .is_some_and(|part| !part.base().children.is_empty())
+    }
+
+    /// Follow `open`: the dialog's flag, and its overlay's.
     fn follow_open(mut self, open: Signal<bool>) -> Self {
         self.base.open = open;
-        self.spec.borrow_mut().open = Some(open);
+        if let Some(surface) = crate::component::wrapped_surface::surface_mut(&mut self.base) {
+            surface.follow_open(open);
+        }
+        self.place_keyboard_if_open();
         self
+    }
+
+    /// **Up already, the keyboard is placed now**, by the rule an opening follows: on the control
+    /// the dialog named, or on its first one without the ring, so Enter works at once. Asked by
+    /// every builder that can leave it up, so their order does not matter.
+    fn place_keyboard_if_open(&mut self) {
+        if !self.base.open.get_untracked() {
+            return;
+        }
+        let named: Option<String> = self.default_action.borrow().clone();
+        let Some(surface) = crate::component::wrapped_surface::surface_mut(&mut self.base) else {
+            return;
+        };
+        match named {
+            Some(key) => surface.set_default_focus(&key),
+            None => surface.focus_first_quiet(),
+        }
     }
 
     /// The caller's panel style, handed to the panel — run on every layout, before the panel lays
     /// itself out, so a size given at any point is the one it is laid out at.
     pub(super) fn share_panel_style(&self) {
-        let spec = self.spec.borrow();
-        if *spec.panel_style.borrow() != self.authored_style {
-            *spec.panel_style.borrow_mut() = self.authored_style;
+        if *self.panel_style.borrow() != self.authored_style {
+            *self.panel_style.borrow_mut() = self.authored_style;
         }
-    }
-
-    /// **The dialog's one child, its overlay and panel — built the first time it is needed** (the
-    /// first layout, event or question about the keyboard), once every builder has run, from what
-    /// they gathered. The same door as any child that follows a value: a list of one.
-    fn attach_panel(
-        base: &mut Base,
-        spec: &Rc<RefCell<Spec>>,
-        dismissible: &Rc<Cell<bool>>,
-        on_dismiss: &DismissFn,
-    ) {
-        let (spec, dismissible, on_dismiss) =
-            (spec.clone(), dismissible.clone(), on_dismiss.clone());
-        crate::builders::IntoChildren::attach(
-            crate::builders::BoundChildren::new(
-                || vec![()],
-                move |_| build(&mut spec.borrow_mut(), &dismissible, &on_dismiss),
-            ),
-            base,
-        );
     }
 }
 
-/// **Compose the dialog**: the overlay that owns the layer and the keyboard, over the panel.
-fn build(spec: &mut Spec, dismissible: &Rc<Cell<bool>>, on_dismiss: &DismissFn) -> Overlay {
-    let open = spec.open.expect("a dialog always has the flag it is up by");
-    let mut rows = Vec::new();
-    let mut areas = Vec::new();
-    let mut parts: Vec<crate::WidgetModel> = Vec::new();
-    if !spec.title.is_empty() {
-        rows.push(Track::Auto);
-        areas.push(TITLE_AREA.to_string());
-        parts.push(crate::WidgetModel::new(
-            Label::new(std::mem::take(&mut spec.title)).area(TITLE_AREA),
-        ));
-    }
-    if !spec.body.is_empty() {
-        let mut body = std::mem::take(&mut spec.body);
-        if spec.danger {
-            for child in &mut body {
-                child.base_mut().style.visual.content_tone = Some(crate::Tone::Danger);
-            }
-        }
-        rows.push(Track::Fr(1.0));
-        areas.push(BODY_AREA.to_string());
-        parts.push(crate::WidgetModel::new(
-            Flex::column().gap(DIALOG_GAP).area(BODY_AREA).child(body),
-        ));
-    }
-    if !spec.actions.is_empty() {
-        rows.push(Track::Auto);
-        areas.push(ACTIONS_AREA.to_string());
-        parts.push(crate::WidgetModel::new(
+/// **Compose the dialog**: the overlay that owns the layer and the keyboard, over the panel of
+/// title, body and actions. A part the dialog does not have is out of the layout: an empty title
+/// at once, the body and the action row while nothing is in them.
+fn surface(
+    title: String,
+    open: Signal<bool>,
+    danger: Signal<bool>,
+    (panel_style, primary): (
+        &Rc<RefCell<crate::style::Style>>,
+        &Rc<RefCell<Option<String>>>,
+    ),
+    dismissible: &Rc<Cell<bool>>,
+    on_dismiss: &DismissFn,
+) -> Overlay {
+    let untitled = title.is_empty();
+    let layout = Flex::column()
+        .grow(1.0)
+        .gap(DIALOG_GAP)
+        .area(LAYOUT_AREA)
+        .child(Label::new(title).area(TITLE_AREA).hidden(untitled))
+        // The body lays its children out the CSS way: each as wide as the panel (the column's
+        // stretch) and the dialog's gap between them. A destructive dialog's words read in danger
+        // (CSS `color` on the body): unstyled text inside inherits it.
+        .child(
+            Flex::column()
+                .gap(DIALOG_GAP)
+                .area(BODY_AREA)
+                .content_tone(move || danger.get().then_some(crate::Tone::Danger))
+                // The body is what gives way in a panel too small for it: it grows into the room
+                // and cuts what does not fit, so the actions stay inside the panel.
+                .grow(1.0)
+                .overflow(crate::Overflow::Hidden)
+                .hidden_while_empty(true),
+        )
+        .child(
             Flex::row()
                 .gap(DIALOG_BTN_GAP)
                 .justify("end")
                 .area(ACTIONS_AREA)
-                .child(std::mem::take(&mut spec.actions)),
-        ));
-    }
-    let layout = Grid::new()
-        .template_column("1fr")
-        .template_row(rows)
-        .template_area(areas)
-        .grow(1.0)
-        .min_height(0.0)
-        .gap(DIALOG_GAP)
-        .area(LAYOUT_AREA)
-        .child(parts);
-    let (fire, fire_outside) = {
-        let (esc, outside, dismissible) =
-            (on_dismiss.clone(), on_dismiss.clone(), dismissible.clone());
-        (
-            move || {
-                if let Some(f) = &*esc.borrow() {
-                    f();
-                }
-            },
-            move || {
-                if dismissible.get()
-                    && let Some(f) = &*outside.borrow()
-                {
-                    f();
-                }
-            },
-        )
-    };
+                .hidden_while_empty(true)
+                .child(Flex::row().area(PRIMARY_AREA).hidden_while_empty(true)),
+        );
+    let (esc, outside, dismissible) = (on_dismiss.clone(), on_dismiss.clone(), dismissible.clone());
     // **A dialog locks because it is a dialog.** It is asking a question, so nothing behind it is
     // reachable until you answer — the caller never says so, and cannot get it wrong.
-    let mut overlay = Overlay::new()
+    Overlay::new()
         .blocking(true)
         .lock(true)
         // Its controls are a row of buttons: the arrows across it move the keyboard.
         .item_keys(true)
-        .panel(component::DialogPanel::new(
+        .panel(panel::DialogPanel::new(
             layout,
-            spec.panel_style.clone(),
+            panel_style.clone(),
+            primary.clone(),
         ))
-        .on_dismiss(fire)
-        .on_outside_click(fire_outside)
-        .open(open);
-    let named = spec.default_action.take();
-    if let Some(key) = &named {
-        overlay = overlay.default_focus(key.clone());
-    }
-    if open.get_untracked() {
-        // **Built already open, it is already up** — the overlay sees no opening to place the
-        // keyboard at, so it is placed now, by the rule an opening follows: on the control the
-        // dialog named, or on the first one without the ring, so Enter works at once.
-        match named {
-            Some(_) => overlay.place_default_focus(),
-            None => Component::focus_first_quiet(&mut overlay),
-        }
-    }
-    overlay
+        .on_dismiss(move || {
+            if let Some(f) = &*esc.borrow() {
+                f();
+            }
+        })
+        .on_outside_click(move || {
+            if dismissible.get()
+                && let Some(f) = &*outside.borrow()
+            {
+                f();
+            }
+        })
+        .open(open)
 }

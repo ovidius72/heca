@@ -342,7 +342,7 @@ fn the_palette_size_is_capped_by_the_window() {
             .command(Command::new("Close Pane", || {}))
             .default_open(true);
         LayoutEngine::new().compute(&mut p, narrow);
-        let w = heca_grid_ui::area(&p, "panel")
+        let w = heca_grid_ui::area(&p, heca_grid_ui::widgets::Overlay::PANEL)
             .expect("the open palette's panel")
             .base()
             .bounds
@@ -395,7 +395,7 @@ fn the_palette_never_runs_off_a_short_window() {
             .widgets
             .overlay
             .viewport_margin
-            .resolve_in(theme.font_size, &theme.colors),
+            .resolve_in(theme.font_size(), &theme.colors),
     );
     for w in [1280.0, 900.0] {
         for h in 260..=1000 {
@@ -426,7 +426,7 @@ fn a_palette_opens_at_the_top_on_its_first_frame() {
     use heca_grid_ui::{Command, CommandPalette};
     let viewport = Size::new(1280.0, 800.0);
     let mut p = CommandPalette::new().command(Command::new("Close pane", || {}));
-    heca_grid_ui::reactive::SignalUpdate::set(&p.open_signal(), true);
+    heca_reactive::SignalUpdate::set(&p.open_signal(), true);
     LayoutEngine::new().compute(&mut p, viewport);
     let panel = p.base().children[0].base().children[0].base().bounds;
     assert_eq!(

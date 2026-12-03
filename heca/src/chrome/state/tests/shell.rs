@@ -1,6 +1,7 @@
 //! Region sizes and visibility, and each mount's scroll, cursor and focus.
 
 use super::*;
+use heca_grid_ui::Length;
 
 #[test]
 fn every_region_starts_shown() {
@@ -71,8 +72,8 @@ fn showing_or_hiding_a_region_says_so_once_and_only_when_it_changed() {
 #[test]
 fn region_initial_sizes() {
     let s = state();
-    assert_eq!(s.left_size(), 280.0);
-    assert_eq!(s.right_size(), 260.0);
+    assert_eq!(s.left_size(), Length::Px(280.0));
+    assert_eq!(s.right_size(), Length::Px(260.0));
 }
 
 /// Resizing a sidebar is announced once, naming that sidebar; the same size again says nothing.
@@ -89,16 +90,19 @@ fn a_sidebar_resize_is_announced_once_for_that_sidebar() {
             }
         });
 
-    s.set_left_size(300.0);
-    s.set_left_size(300.0);
-    s.set_right_size(200.0);
+    s.set_left_size(Length::Px(300.0));
+    s.set_left_size(Length::Px(300.0));
+    s.set_right_size(Length::Px(200.0));
 
-    assert_eq!((s.left_size(), s.right_size()), (300.0, 200.0));
+    assert_eq!(
+        (s.left_size(), s.right_size()),
+        (Length::Px(300.0), Length::Px(200.0))
+    );
     assert_eq!(
         seen.borrow().as_slice(),
         [
-            (RegionId::LeftSidebar, 300.0),
-            (RegionId::RightSidebar, 200.0)
+            (RegionId::LeftSidebar, Length::Px(300.0)),
+            (RegionId::RightSidebar, Length::Px(200.0))
         ],
     );
 }

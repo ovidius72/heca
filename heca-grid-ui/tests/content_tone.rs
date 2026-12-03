@@ -52,22 +52,27 @@ fn a_label_with_its_own_colour_keeps_it() {
 
 #[test]
 fn a_live_tone_restores_inheritance_and_follows_theme_changes() {
-    use heca_grid_ui::reactive::{SignalUpdate, signal};
+    use heca_reactive::{SignalUpdate, signal};
     let tone = signal(Some(Tone::Success));
     let mut row = Flex::row()
         .content_tone(tone)
         .child(Label::new("state"))
         .child(Label::new("own").color(Theme::default().colors.foreground));
     LayoutEngine::new().compute(&mut row, Size::new(600.0, 100.0));
+    let mut shown = Some(Tone::Success);
     for next in [Some(Tone::Success), Some(Tone::Danger), None] {
+        row.base().clear_needs_paint();
         tone.set(next);
-        assert!(
-            row.base_mut().tick_presence(0.0),
-            "a changed tone requests repaint"
+        assert_eq!(
+            row.base().needs_paint(),
+            next != shown,
+            "a changed tone asks for its repaint itself; the same tone asks for nothing"
         );
+        shown = next;
+        row.base().clear_needs_paint();
         assert!(
-            !row.base_mut().tick_presence(0.0),
-            "an unchanged tone stays idle"
+            !row.base_mut().tick_presence(0.0) && !row.base().needs_paint(),
+            "a step reads no tone and redraws nothing"
         );
         for theme in [
             Theme::default(),

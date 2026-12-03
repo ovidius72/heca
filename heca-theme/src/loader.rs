@@ -103,6 +103,52 @@ pub const RETIRED: &crate::unread::Retired = &[
         "widgets.row.attention_glow",
     ),
     ("widgets.row.rest_glow_scale", "widgets.row.glow"),
+    // The air inside a pane is its content's own: the terminal's, for a terminal.
+    ("pane_padding", "widgets.terminal.padding"),
+    ("widgets.pane.padding", "widgets.terminal.padding"),
+    // A time carries its unit, so a key no longer names one.
+    (
+        "flash.duration_s",
+        "flash.duration, a time with its unit (\"2s\")",
+    ),
+    (
+        "flash.pause_s",
+        "flash.pause, a time with its unit (\"1s\")",
+    ),
+    (
+        "widgets.command_palette.panel_fade_seconds",
+        "widgets.command_palette.panel_fade, a motion step (\"fast\") or a time with its unit",
+    ),
+    // A disabled control's content fades one way, a button's and a checkbox's alike.
+    (
+        "widgets.button.disabled_content_alpha",
+        "widgets.control.disabled_content_alpha",
+    ),
+    // A round widget's corner is one share of the surfaces' corner for the whole theme.
+    ("widgets.toggle.pill_radius_mul", "round_radius_share"),
+    ("widgets.badge.pill_radius_mul", "round_radius_share"),
+    (
+        "widgets.tag.radius_mul",
+        "border_radius, the surfaces' corner a tag now takes",
+    ),
+    // The space between a control's icon and its text is a length in `em` of its own font.
+    (
+        "widgets.button.gap_ratio",
+        "widgets.button.gap, a length (\"0.5em\")",
+    ),
+    (
+        "widgets.choice.gap_ratio",
+        "widgets.choice.gap, a length (\"0.5em\")",
+    ),
+    // A badge's text takes the font of what holds it; its padding is in `em` of that font.
+    (
+        "widgets.badge.font_size",
+        "nothing: a badge's text takes the font of what holds it (give the badge a `size`)",
+    ),
+    (
+        "widgets.badge_button.font_size",
+        "nothing: a badge button's text takes the font of what holds it (give it a `size`)",
+    ),
 ];
 
 /// What the theme `name` (`value`, everything it inherits laid under it) sets that did not land in

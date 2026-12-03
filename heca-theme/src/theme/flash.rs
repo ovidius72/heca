@@ -6,10 +6,12 @@ use serde::{Deserialize, Serialize};
 pub struct FlashStyle {
     /// Disable visual flashes without changing the events that produce them.
     pub enabled: bool,
-    /// One fade, in seconds. Non-positive or non-finite values disable the effect.
-    pub duration_s: f32,
-    /// Dark interval between pulses, in seconds.
-    pub pause_s: f32,
+    /// One fade: a step of `[motion]` or a time with its unit. No time at all disables the effect.
+    #[serde(deserialize_with = "super::tokens::theme_value")]
+    pub duration: super::Motion,
+    /// Dark interval between pulses, the same way.
+    #[serde(deserialize_with = "super::tokens::theme_value")]
+    pub pause: super::Motion,
     /// Number of pulses in a finite burst. Zero is treated as one.
     pub pulses: u32,
     /// Maximum redraw frequency during a lit fade. Dark pauses sleep until the next pulse.
@@ -30,8 +32,8 @@ impl Default for FlashStyle {
     fn default() -> Self {
         Self {
             enabled: true,
-            duration_s: 2.0,
-            pause_s: 1.0,
+            duration: super::Motion::Time(std::time::Duration::from_millis(2000)),
+            pause: super::Motion::Time(std::time::Duration::from_millis(1000)),
             pulses: 3,
             // A pulse reads smoothly at 15 steps a second; every step is a frame of the whole
             // window, and a row asking for attention can pulse for as long as nobody looks.

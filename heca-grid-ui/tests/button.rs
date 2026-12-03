@@ -1,3 +1,4 @@
+use heca_reactive::SignalGet as _;
 mod common;
 
 use common::click_at;
@@ -228,7 +229,7 @@ fn button_sugar_desugars_into_children() {
 /// The button no longer computes its own width from a character count — it **hugs its content**
 /// and taffy measures it. The resulting box must still match the old hand-computed geometry
 /// exactly: label (`chars × font × advance`) + one character of breathing room per side + the
-/// base padding of its size variant.
+/// base padding of its size variant + its border.
 #[test]
 fn button_hugs_its_content_at_the_historical_size() {
     use heca_grid_ui::font::{MONO_ADVANCE_RATIO, MONO_LINE_RATIO};
@@ -247,9 +248,11 @@ fn button_hugs_its_content_at_the_historical_size() {
         .large
         .resolve_in(fs, &theme.colors);
 
+    // Its border is part of the box (`box-sizing: border-box`), round the padding.
+    let border = b.base().border_width(&theme.colors);
     let chars = "DELETE".chars().count() as f32;
-    let expected_w = (chars + 2.0) * fs * MONO_ADVANCE_RATIO + base_pad * 2.0;
-    let expected_h = fs * MONO_LINE_RATIO + base_pad * 2.0;
+    let expected_w = (chars + 2.0) * fs * MONO_ADVANCE_RATIO + base_pad * 2.0 + border * 2.0;
+    let expected_h = fs * MONO_LINE_RATIO + base_pad * 2.0 + border * 2.0;
     assert!(
         (bounds.size.w - expected_w as f64).abs() < 0.5,
         "width hugs content at the historical size: got {}, want {expected_w}",

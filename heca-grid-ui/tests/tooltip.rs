@@ -1,3 +1,4 @@
+use heca_reactive::{SignalUpdate as _, signal};
 mod common;
 
 use heca_grid_ui::FrameWalk as _;
@@ -8,11 +9,15 @@ use heca_grid_ui::{DrawCommand, Event, LayoutEngine, PaintCx, Point, Scene, Size
 fn the_hovered_fields_tooltip_wins_over_its_rows_general_help() {
     let mut row = Flex::row()
         .tooltip("General row help")
-        .tooltip_delay(0.0)
+        .tooltip_delay(heca_grid_ui::Motion::Time(
+            std::time::Duration::from_millis(0),
+        ))
         .child(
             Label::new("Short path")
                 .tooltip("/the/complete/folder/path")
-                .tooltip_delay(0.0),
+                .tooltip_delay(heca_grid_ui::Motion::Time(
+                    std::time::Duration::from_millis(0),
+                )),
         )
         .child(Label::new("Other field"));
     LayoutEngine::new().compute(&mut row, Size::new(600.0, 100.0));
@@ -46,7 +51,13 @@ fn tooltip_reveals_after_a_hover_delay_and_hides_on_leave() {
 
     // Reveal is wall-clock timed (like the Input caret), so the test sleeps past a
     // short delay rather than feeding simulated `dt`.
-    let mut tip = Tooltip::new(Item::new("X"), "HELP").delay(0.05);
+    let mut tip = Tooltip::new(
+        Row::new().variant(RowVariant::List).child(Label::new("X")),
+        "HELP",
+    )
+    .delay(heca_grid_ui::Motion::Time(
+        std::time::Duration::from_millis(50),
+    ));
 
     // Render + report whether the bubble text was painted.
     let shows_help = |tip: &mut Tooltip| -> bool {
@@ -95,7 +106,9 @@ fn any_widget_declares_its_own_tooltip_without_being_wrapped() {
 
     let mut button = Button::new("Close")
         .tooltip("Close the pane")
-        .tooltip_delay(0.02);
+        .tooltip_delay(heca_grid_ui::Motion::Time(
+            std::time::Duration::from_millis(20),
+        ));
 
     let shows = |b: &mut Button| -> bool {
         LayoutEngine::new().compute(b, Size::new(300.0, 200.0));
@@ -164,7 +177,10 @@ fn tooltip_is_transparent_to_child_events() {
     let clicks = Rc::new(Cell::new(0u32));
     let sink = clicks.clone();
     let mut tip = Tooltip::new(
-        Item::new("file").on_click(move |_| sink.set(sink.get() + 1)),
+        Row::new()
+            .variant(RowVariant::List)
+            .child(Label::new("file"))
+            .on_click(move |_| sink.set(sink.get() + 1)),
         "open",
     );
     LayoutEngine::new().compute(&mut tip, Size::new(200.0, 60.0));
@@ -191,9 +207,14 @@ fn tooltip_flips_to_fit_the_viewport() {
     // A `Bottom` tooltip whose target sits near the viewport's bottom edge has no
     // room below → it must flip above the target.
     let vp = Size::new(300.0, 100.0);
-    let mut tip = Tooltip::new(Item::new("X"), "HELP")
-        .side(TooltipSide::Bottom)
-        .delay(0.0);
+    let mut tip = Tooltip::new(
+        Row::new().variant(RowVariant::List).child(Label::new("X")),
+        "HELP",
+    )
+    .side(TooltipSide::Bottom)
+    .delay(heca_grid_ui::Motion::Time(
+        std::time::Duration::from_millis(0),
+    ));
     LayoutEngine::new().compute(&mut tip, vp);
 
     // Shove the whole subtree down so the target is near the bottom edge.
@@ -234,7 +255,7 @@ fn tooltip_flips_to_fit_the_viewport() {
 /// shorter than the default, and nothing at all on a widget that declared no tooltip.
 #[test]
 fn a_quick_tooltip_rests_for_the_librarys_quick_delay() {
-    use heca_grid_ui::widgets::tooltip::{DEFAULT_DELAY, QUICK_DELAY};
+    use heca_grid_ui::widgets::tooltip::{QUICK_SHARE, default_delay};
 
     let plain = Label::new("main").tooltip("feat/long-branch-name");
     let quick = Label::new("main")
@@ -242,13 +263,13 @@ fn a_quick_tooltip_rests_for_the_librarys_quick_delay() {
         .tooltip_quick(true);
     assert_eq!(
         plain.base().tooltip.as_ref().map(|t| t.delay()),
-        Some(DEFAULT_DELAY)
+        Some(default_delay())
     );
     assert_eq!(
         quick.base().tooltip.as_ref().map(|t| t.delay()),
-        Some(QUICK_DELAY)
+        Some(default_delay() * QUICK_SHARE)
     );
-    const { assert!(QUICK_DELAY < DEFAULT_DELAY) };
+    const { assert!(QUICK_SHARE < 1.0) };
 
     let none = Label::new("main").tooltip_quick(true);
     assert!(
@@ -315,8 +336,12 @@ fn contains(outer: heca_grid_ui::Rectangle, inner: heca_grid_ui::Rectangle) -> b
 /// around its words, never measured by counting characters on one line.
 #[test]
 fn a_multi_line_tooltip_stays_inside_its_bubble() {
-    let (one, one_texts) = hovered_tip(Button::new("X").tooltip("zsh").tooltip_delay(0.0));
-    let (two, two_texts) = hovered_tip(Button::new("X").tooltip("zsh\npane-1").tooltip_delay(0.0));
+    let (one, one_texts) = hovered_tip(Button::new("X").tooltip("zsh").tooltip_delay(
+        heca_grid_ui::Motion::Time(std::time::Duration::from_millis(0)),
+    ));
+    let (two, two_texts) = hovered_tip(Button::new("X").tooltip("zsh\npane-1").tooltip_delay(
+        heca_grid_ui::Motion::Time(std::time::Duration::from_millis(0)),
+    ));
     assert_eq!(
         one_texts
             .iter()
@@ -335,9 +360,11 @@ fn a_multi_line_tooltip_stays_inside_its_bubble() {
         two_texts.iter().all(|(_, rect)| contains(two, *rect)),
         "every line inside the bubble"
     );
+    // One line more: the bubble grows by that line's height, its edge and padding the same.
+    let line = two_texts[1].1.size.h;
     assert!(
-        two.size.h > one.size.h * 1.5,
-        "two lines make a taller bubble ({} vs {})",
+        (two.size.h - one.size.h - line).abs() < 1.0,
+        "two lines make a bubble one line taller ({} vs {}, a line {line})",
         two.size.h,
         one.size.h
     );
@@ -350,7 +377,9 @@ fn a_tooltip_holds_a_widget() {
     let tag = Tag::new("claude")
         .segment_text("opus")
         .segment_text("~/projects/heca");
-    let (bubble, texts) = hovered_tip(Button::new("X").tooltip(tag).tooltip_delay(0.0));
+    let (bubble, texts) = hovered_tip(Button::new("X").tooltip(tag).tooltip_delay(
+        heca_grid_ui::Motion::Time(std::time::Duration::from_millis(0)),
+    ));
     for word in ["claude", "opus", "~/projects/heca"] {
         let (_, rect) = texts
             .iter()
@@ -364,9 +393,21 @@ fn a_tooltip_holds_a_widget() {
 #[test]
 fn a_tooltip_follows_the_signal_it_was_given() {
     let words = signal("before".to_string());
-    let mut button = Button::new("X").tooltip(words).tooltip_delay(0.0);
+    let mut button = Button::new("X")
+        .tooltip(words)
+        .tooltip_delay(heca_grid_ui::Motion::Time(
+            std::time::Duration::from_millis(0),
+        ));
     assert_eq!(
-        hovered_tip(Button::new("X").tooltip(words).tooltip_delay(0.0)).1[0].0,
+        hovered_tip(
+            Button::new("X")
+                .tooltip(words)
+                .tooltip_delay(heca_grid_ui::Motion::Time(
+                    std::time::Duration::from_millis(0)
+                ))
+        )
+        .1[0]
+            .0,
         "before"
     );
     words.set("after".into());
@@ -391,7 +432,9 @@ fn a_bubble_appearing_or_going_is_damage_with_its_whole_rect() {
         let mut cx = PaintCx::new(&mut scene, &theme).with_viewport(vp);
         heca_grid_ui::paint_child(root, &mut cx);
     };
-    let mut root = Flex::row().child(Button::new("X").tooltip("zsh\npane-1").tooltip_delay(0.05));
+    let mut root = Flex::row().child(Button::new("X").tooltip("zsh\npane-1").tooltip_delay(
+        heca_grid_ui::Motion::Time(std::time::Duration::from_millis(50)),
+    ));
     LayoutEngine::new().compute(&mut root, vp);
     let b = root.base().children[0].base().bounds;
     heca_grid_ui::dispatch(
@@ -403,7 +446,9 @@ fn a_bubble_appearing_or_going_is_damage_with_its_whole_rect() {
     );
     paint(&root);
     let _ = heca_grid_ui::collect_damage(&root); // the hover itself
-    let (bubble, _) = hovered_tip(Button::new("X").tooltip("zsh\npane-1").tooltip_delay(0.0));
+    let (bubble, _) = hovered_tip(Button::new("X").tooltip("zsh\npane-1").tooltip_delay(
+        heca_grid_ui::Motion::Time(std::time::Duration::from_millis(0)),
+    ));
     let covers = |damage: heca_grid_ui::Rectangle| damage.size.h >= b.size.h + bubble.size.h;
 
     // Painted before the delay ran out, asked after: the bubble is due but not on screen.
@@ -442,12 +487,19 @@ fn a_bubble_by_the_right_edge_is_kept_inside_the_window() {
     let mut root = Flex::row().width("100%").justify("end").child(
         Button::new("X")
             .tooltip("a long tooltip near the right edge")
-            .tooltip_delay(0.0),
+            .tooltip_delay(heca_grid_ui::Motion::Time(
+                std::time::Duration::from_millis(0),
+            )),
     );
     LayoutEngine::new().compute(&mut root, vp);
     let b = root.base().children[0].base().bounds;
+    // Its frame, drawn just outside it, touches the edge.
+    let frame = f64::from(heca_grid_ui::frame_reach(
+        heca_grid_ui::theme::FrameStyle::Bordered,
+        heca_grid_ui::theme::edge_width(&heca_theme::Theme::default()),
+    ));
     assert!(
-        b.loc.x + b.size.w > vp.w - 1.0,
+        b.loc.x + b.size.w + frame > vp.w - 1.0,
         "the button sits at the right edge"
     );
     heca_grid_ui::dispatch(
@@ -486,7 +538,15 @@ fn a_bubble_by_the_right_edge_is_kept_inside_the_window() {
 fn a_long_tip_wraps_inside_the_window_in_a_framed_bubble() {
     let window = Size::new(300.0, 200.0);
     let long = "a tip much too long to sit on one line in a window this narrow, so it wraps";
-    let mut row = Flex::row().child(Item::new("X").tooltip(long).tooltip_delay(0.0));
+    let mut row = Flex::row().child(
+        Row::new()
+            .variant(RowVariant::List)
+            .child(Label::new("X"))
+            .tooltip(long)
+            .tooltip_delay(heca_grid_ui::Motion::Time(
+                std::time::Duration::from_millis(0),
+            )),
+    );
     LayoutEngine::new().compute(&mut row, window);
     let b = row.base().children[0].base().bounds;
     heca_grid_ui::dispatch(

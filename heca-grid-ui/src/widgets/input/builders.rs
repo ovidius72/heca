@@ -1,5 +1,6 @@
 use super::*;
 use crate::builders::{EventExt, Parent, PlaceExt, PresenceExt, ToneExt, TooltipExt};
+use crate::component::{Edge, Outline};
 
 /// The input's scrolling part, found by name: it holds the text and moves it.
 pub(super) const REGION_AREA: &str = "region";
@@ -36,25 +37,38 @@ fn text_region(
 impl Input {
     /// A new empty input.
     pub fn new() -> Self {
-        let mut base = Base::container();
-        base.focusable = true;
+        let mut base = Base::container()
+            .outline(Outline::of(Edge::Theme))
+            .radius(heca_theme::RadiusToken::CONTROL)
+            .tab_stop(true);
         let text = signal(String::new());
         let placeholder = signal(String::new());
+        let placeholder_on_focus = signal(false);
         let view = std::rc::Rc::new(std::cell::RefCell::new(content::View::new(
             text,
             placeholder,
+            base.focused,
+            placeholder_on_focus,
         )));
-        base.children.push(text_region(&view, false));
+        let (cursor, anchor, caret) = {
+            let view = view.borrow();
+            (view.cursor, view.anchor, view.caret)
+        };
+        // A caret that flips, moves or opens a selection draws the field again.
+        base.repaint_on(caret);
+        base.repaint_on(cursor);
+        base.repaint_on(anchor);
+        let base = base.child(text_region(&view, false));
         Self {
             base,
             text,
             placeholder,
-            placeholder_on_focus: false,
+            placeholder_on_focus,
             seen_text: String::new(),
-            cursor: 0,
-            anchor: None,
+            cursor,
+            anchor,
             blink_origin: crate::clock::now(),
-            last_caret: std::cell::Cell::new(false),
+            caret,
             multiline: false,
             max_lines: None,
             view,
@@ -75,42 +89,34 @@ impl Input {
     /// `input_style.suggestions_width`).
     ///
     /// `items` is a fixed list or one that changes (a `Signal`, a `Memo`, a function reading
-    /// signals), followed while the list is open.
+    /// signals), followed while the list is open. An item's row is kept by the text it inserts, and
+    /// `row` is handed the item **as a value that changes**: the row binds to it, so new data for
+    /// that item reaches the same row in place. A row that reads the item once shows it as it was.
     ///
     /// ```ignore
-    /// Input::new()
-    ///     .multiline(true)
-    ///     .suggest('@', members, |m| Label::new(&m.handle), |m| format!("@{} ", m.handle))
+    /// Input::new().multiline(true).suggest(
+    ///     '@',
+    ///     members,
+    ///     |m| Label::new(move || m.get().name),
+    ///     |m| format!("@{} ", m.handle),
+    /// )
     /// ```
     #[heca_grid_ui_macros::host_only("closures cannot cross as static properties")]
-    pub fn suggest<T: 'static, C: crate::builders::IntoComponent + 'static>(
+    pub fn suggest<T, C>(
         mut self,
         trigger: char,
-        items: impl crate::builders::IntoSuggestions<T>,
-        row: impl Fn(&T) -> C + 'static,
+        items: impl crate::builders::IntoLive<Vec<T>>,
+        row: impl Fn(Signal<T>) -> C + 'static,
         insert: impl Fn(&T) -> String + 'static,
-    ) -> Self {
-        let items = items.into_suggestions();
-        let (row, insert) = (std::rc::Rc::new(row), std::rc::Rc::new(insert));
-        let source: std::rc::Rc<dyn Fn() -> Vec<suggest::Candidate>> =
-            std::rc::Rc::new(move || {
-                items()
-                    .into_iter()
-                    .map(|item| {
-                        let item = std::rc::Rc::new(item);
-                        let text = insert(&item);
-                        let row = row.clone();
-                        suggest::Candidate {
-                            insert: text,
-                            row: std::rc::Rc::new(move || row(&item).into_component()),
-                        }
-                    })
-                    .collect()
-            });
-        let suggest = suggest::Suggest::new(trigger, source);
-        self.base
-            .children
-            .push(crate::WidgetModel::new(suggest.list()));
+    ) -> Self
+    where
+        T: Clone + PartialEq + 'static,
+        C: crate::builders::IntoComponent,
+    {
+        let items = items.into_live();
+        let insert: std::rc::Rc<dyn Fn(&T) -> String> = std::rc::Rc::new(insert);
+        let (suggest, list) = suggest::Suggest::new(trigger, items, insert, row);
+        self.base.children.push(crate::WidgetModel::new(list));
         self.suggest = Some(suggest);
         self
     }
@@ -126,13 +132,13 @@ impl Input {
 
     /// Set the initial text (caret lands at the end).
     #[heca_grid_ui_macros::prop]
-    pub fn value(mut self, value: impl crate::builders::IntoTextValue) -> Self {
+    pub fn value(mut self, value: impl crate::builders::IntoLive<String>) -> Self {
         // A `Signal<String>` becomes the field's own, so what is typed is written into it; a fixed
         // or derived text is shown in it.
-        value.into_text_value().bind(&self.text);
+        value.into_live().bind(&self.text, &self.base);
         let text = self.text.get_untracked();
-        self.cursor = text.chars().count();
-        self.anchor = None;
+        self.cursor.set(text.chars().count());
+        self.anchor.set(None);
         self.seen_text = text;
         self.base.mark_needs_layout();
         self
@@ -143,8 +149,8 @@ impl Input {
     /// not a user edit).
     pub fn set_value(&mut self, value: impl Into<String>) {
         let s = value.into();
-        self.cursor = s.chars().count();
-        self.anchor = None;
+        self.cursor.set(s.chars().count());
+        self.anchor.set(None);
         self.seen_text.clone_from(&s);
         self.text.set(s);
         self.base.mark_needs_layout();
@@ -156,7 +162,7 @@ impl Input {
     }
 
     /// **The placeholder shown while empty and unfocused** — a fixed text, or one that changes
-    /// (a `Signal<String>`, a `Memo`, a closure through [`TextValue`](crate::builders::TextValue)),
+    /// (a `Signal<String>`, a `Memo`, a closure returning a `String`),
     /// which the field follows with nothing rebuilt: a search field whose hint names what it
     /// searches changes the hint, not the field.
     ///
@@ -167,17 +173,17 @@ impl Input {
     ///
     /// HTML `placeholder`.
     #[heca_grid_ui_macros::prop]
-    pub fn placeholder(mut self, placeholder: impl crate::builders::IntoTextValue) -> Self {
+    pub fn placeholder(mut self, placeholder: impl crate::builders::IntoLive<String>) -> Self {
         placeholder
-            .into_text_value()
+            .into_live()
             .layout_in(self.placeholder, &mut self.base);
         self
     }
 
     /// Keep an empty field's placeholder visible while focused (default false).
     #[heca_grid_ui_macros::prop]
-    pub fn placeholder_on_focus(mut self, show: bool) -> Self {
-        self.placeholder_on_focus = show;
+    pub fn placeholder_on_focus(self, show: bool) -> Self {
+        self.placeholder_on_focus.set(show);
         self
     }
 
@@ -243,10 +249,7 @@ impl Input {
 
     /// The selected char range `(start, end)` with `start < end`, if any.
     pub fn selection(&self) -> Option<(usize, usize)> {
-        match self.anchor {
-            Some(a) if a != self.cursor => Some((a.min(self.cursor), a.max(self.cursor))),
-            _ => None,
-        }
+        content::selection_between(self.anchor.get_untracked(), self.cursor.get_untracked())
     }
 
     /// The selected text, if any.

@@ -17,7 +17,6 @@
 //! [`Style`]: crate::style::Style
 
 use crate::component::Component;
-use crate::style::SpaceExt as _;
 use crate::style::WidgetSize;
 use heca_core::layout::{Point, Rectangle, Size};
 use measure::measure_content;
@@ -33,18 +32,12 @@ thread_local! {
     /// small tree of its own) leaves it as it was.
     static THEME: std::cell::RefCell<std::rc::Rc<heca_theme::Theme>> =
         std::cell::RefCell::new(std::rc::Rc::new(heca_theme::Theme::default()));
-    /// The base UI font of that layout — what a theme text step resolves at, so a widget drawn at a
-    /// smaller font takes the same text size as every other.
-    static BASE_FONT: std::cell::Cell<f32> = const { std::cell::Cell::new(DEFAULT_BASE_FONT) };
 }
 
-/// **The base UI font of the window laid out last** (`[font.size] ui`, with the app zoom) — what a
-/// theme text step is a share of.
+/// **The UI font of the window laid out last** (`[font.size] ui`, with the app zoom) — the root
+/// font its theme carries, what every text, space and size step is a share of.
 pub(crate) fn base_font() -> f32 {
-    BASE_FONT.with(std::cell::Cell::get)
-}
-pub(crate) fn set_base_font(font: f32) {
-    BASE_FONT.with(|f| f.set(font));
+    THEME.with(|theme| theme.borrow().root_font())
 }
 
 /// **The theme's number of this name**, from the theme the window is laid out with —
@@ -63,19 +56,25 @@ pub(crate) fn metrics() -> Metrics {
 /// The theme's [`WidgetMetrics`](heca_theme::WidgetMetrics), held for as long as a widget reads it.
 pub(crate) struct Metrics(std::rc::Rc<heca_theme::Theme>);
 
+impl Metrics {
+    /// The whole theme, for a value that is not one widget's own (the pointer's timings).
+    pub(crate) fn theme(&self) -> &heca_theme::Theme {
+        &self.0
+    }
+
+    /// **How long `timing` is, in seconds**, in this theme — the one place a widget's timing
+    /// becomes a number.
+    pub(crate) fn seconds(&self, timing: impl Into<heca_theme::Timing>) -> f32 {
+        timing.into().duration(&self.0).as_secs_f32()
+    }
+}
+
 impl std::ops::Deref for Metrics {
     type Target = heca_theme::WidgetMetrics;
 
     fn deref(&self) -> &Self::Target {
         &self.0.widgets
     }
-}
-
-/// **The theme's count of this name** — [`Theme::count_named`](heca_theme::Theme::count_named),
-/// from the theme the window is laid out with. What [`Count::theme`](crate::style::Count::theme)
-/// resolves through.
-pub fn theme_count(name: &str) -> Option<usize> {
-    THEME.with(|theme| theme.borrow().count_named(name))
 }
 
 /// **Tell every widget its place is final** — [`Component::on_placed`], parent before children,
@@ -109,10 +108,6 @@ pub(crate) fn set_laid_out(viewport: Size, theme: std::rc::Rc<heca_theme::Theme>
     VIEWPORT.with(|v| v.set(viewport));
     THEME.with(|t| *t.borrow_mut() = theme);
 }
-
-/// Default base font (logical px) when the host doesn't set one — matches the
-/// default theme's `font_size`.
-pub(crate) const DEFAULT_BASE_FONT: f32 = heca_theme::DEFAULT_UI_FONT;
 
 /// Text whose **height depends on the width the engine offers it** — a wrapping label.
 ///
@@ -161,7 +156,51 @@ pub(crate) struct RetainedLayout {
     tree: TaffyTree<Measure>,
     id: u64,
     live: HashSet<taffy::NodeId>,
+    /// How long published boxes have kept asking for another layout — see [`BoxFeedback`].
+    feedback: BoxFeedback,
 }
+
+/// **Published boxes that never settle.** A follower of a box that changes the layout runs the
+/// layout again, which publishes the boxes again; equal writes end that at once in the normal case.
+/// One that keeps changing would wake a frame and lay the tree out for ever, so after
+/// [`BOX_FEEDBACK_LIMIT`] layouts in a row that end still asked for by box writes, the widgets
+/// asking are reported and the values that pass changed are **held**: nothing more is published
+/// to them, so no follower runs and no frame is asked for, whatever the host does. Each hold is
+/// reported as it begins, so a loop that is released and comes back is said again.
+///
+/// A held value is released only by a change that is not its own feedback — the layout giving it a
+/// value the loop never wrote (its widget really changed, or something around it did)
+/// — or by its widget leaving the tree. A tree at rest never releases it: a held loop always lets
+/// the tree rest, so releasing it there would only start the loop again.
+///
+/// ⚠️ **The one case it cannot see.** A real change that lands the widget exactly on a value the
+/// loop wrote looks like the loop itself, so that box stays as last published. Telling the two
+/// apart would take publishing it again, which is the loop. It is the price of a safety net for a
+/// defect already reported, never the normal path.
+#[derive(Default)]
+struct BoxFeedback {
+    /// Layouts in a row that ended still asked for by box writes.
+    forced: usize,
+    /// The values held back, each with the values its loop wrote.
+    held: Vec<Held>,
+    /// Every value written since the tree was last at rest — the loop's values, once it is held.
+    run: Vec<Published>,
+}
+
+/// A published value the guard holds back.
+struct Held {
+    /// The value it holds, as it was last written.
+    target: Published,
+    /// Every value the loop wrote to it: what the layout keeps offering while the loop is the only
+    /// change, and so what is refused.
+    refused: Vec<Published>,
+    /// Whether this layout reached its widget; one it did not reach has left the tree.
+    seen: bool,
+}
+
+/// How many layouts in a row may end still asked for by published boxes before the widgets
+/// asking are reported and the values they loop on held.
+const BOX_FEEDBACK_LIMIT: usize = 3;
 
 thread_local! {
     /// Hands out the identity each retained tree is known by.
@@ -179,6 +218,7 @@ impl RetainedLayout {
             tree: TaffyTree::new(),
             id,
             live: HashSet::new(),
+            feedback: BoxFeedback::default(),
         }
     }
 }
@@ -197,12 +237,24 @@ pub struct LayoutEngine {
     /// How many nodes this pass had to change (create, restyle, re-measure, re-parent). Zero means
     /// nothing in the tree changed since the last one.
     updated: usize,
-    /// Base font size widgets inherit unless they set their own `style.font_size`.
-    base_font: f32,
+    /// The boxes and sizes this pass found changed, written together once it is done.
+    to_publish: Vec<Published>,
+    /// The widgets the last pass's box writes made ask for another layout, by path.
+    asked_by_boxes: Vec<Vec<usize>>,
+    /// The values the last pass wrote — what the guard holds when it fires.
+    last_published: Vec<Published>,
+    /// The tree's guard on boxes that never settle, moved in for the passes of one compute.
+    feedback: BoxFeedback,
+    /// The UI font asked for with [`base_font`](Self::base_font), when it was — written into the
+    /// theme this engine lays out with, its one home.
+    base_font: Option<f32>,
     input_style: heca_theme::InputStyle,
     dialog_style: heca_theme::DialogStyle,
     /// The theme this engine lays out with, when it was given one — see [`theme`](Self::theme).
     theme: Option<std::rc::Rc<heca_theme::Theme>>,
+    /// What the node being built is laid out with that only its parent knows, set by its parent
+    /// just before building it (see `FromParent` in `build.rs`).
+    from_parent: build::FromParent,
 }
 
 impl LayoutEngine {
@@ -214,7 +266,12 @@ impl LayoutEngine {
             live: HashSet::new(),
             seen: HashSet::new(),
             updated: 0,
-            base_font: DEFAULT_BASE_FONT,
+            to_publish: Vec::new(),
+            asked_by_boxes: Vec::new(),
+            last_published: Vec::new(),
+            feedback: BoxFeedback::default(),
+            from_parent: build::FromParent::default(),
+            base_font: None,
             input_style: heca_theme::InputStyle::default(),
             dialog_style: heca_theme::DialogStyle::default(),
             theme: None,
@@ -223,7 +280,6 @@ impl LayoutEngine {
 
     /// Use the same theme for layout metrics and painting. A reload reflows every field.
     pub fn theme(mut self, theme: &crate::Theme) -> Self {
-        self.base_font = theme.font_size;
         self.input_style = theme.colors.input;
         self.dialog_style = theme.colors.dialog;
         self.theme = Some(std::rc::Rc::new(theme.colors.clone()));
@@ -236,20 +292,48 @@ impl LayoutEngine {
         self.updated
     }
 
-    /// Set the base font size widgets inherit (the host passes `theme.font_size`),
-    /// so a global font change reflows every widget without per-widget wiring.
+    /// **Lay out at the UI font `base_font`** — the root font every text, space and size step is a
+    /// share of, written into the theme this engine lays out with. An engine given a theme takes
+    /// its font from it ([`Theme::with_font_size`](crate::Theme::with_font_size)); this is for an
+    /// engine given none, laying out at a font of its own.
     pub fn base_font(mut self, base_font: f32) -> Self {
-        self.base_font = base_font;
+        self.base_font = Some(base_font);
         self
+    }
+
+    /// **The theme this pass lays out with, at its UI font** — the one given, or, when only a font
+    /// was, the window's own at that font; `None` when neither was, and the pass keeps the theme
+    /// that is in place.
+    fn theme_at_its_font(&mut self) -> Option<std::rc::Rc<heca_theme::Theme>> {
+        let theme = match (&self.theme, self.base_font) {
+            (Some(theme), _) => theme.clone(),
+            (None, Some(_)) => laid_out().1,
+            (None, None) => return None,
+        };
+        let theme = match self.base_font {
+            Some(font) if (theme.root_font() - font).abs() > f32::EPSILON => {
+                std::rc::Rc::new((*theme).clone().with_root_font(font))
+            }
+            _ => theme,
+        };
+        // Kept, so a theme given once is not copied again at every pass.
+        if self.theme.is_some() {
+            self.theme = Some(theme.clone());
+        }
+        Some(theme)
     }
 
     /// Lay out `root` within `available` (logical pixels) and write the computed
     /// absolute bounds into every component's `Base.bounds`.
     pub fn compute(&mut self, root: &mut dyn Component, available: Size) {
         VIEWPORT.with(|viewport| viewport.set(available));
-        if let Some(theme) = &self.theme {
-            THEME.with(|laid| *laid.borrow_mut() = theme.clone());
-            set_base_font(self.base_font);
+        // A pass given only a font lays out at it and leaves the window's theme as it found it.
+        let mut restore = None;
+        if let Some(theme) = self.theme_at_its_font() {
+            let previous = THEME.with(|laid| std::mem::replace(&mut *laid.borrow_mut(), theme));
+            if self.theme.is_none() {
+                restore = Some(previous);
+            }
         }
         let retained = root
             .base()
@@ -257,14 +341,22 @@ impl LayoutEngine {
             .borrow_mut()
             .take()
             .unwrap_or_else(|| Box::new(RetainedLayout::fresh()));
-        let RetainedLayout { tree, id, live } = *retained;
+        let RetainedLayout {
+            tree,
+            id,
+            live,
+            feedback,
+        } = *retained;
         self.tree = tree;
         self.tree_id = id;
         self.live = live;
+        self.feedback = feedback;
         let laid_out = self.settle(root, available);
         if laid_out {
+            self.hold_back_box_feedback(root);
             placed(root);
         }
+        let feedback = std::mem::take(&mut self.feedback);
         let kept = std::mem::replace(&mut self.tree, TaffyTree::new());
         let live = std::mem::take(&mut self.live);
         // A pass that failed leaves nothing worth keeping: the next one starts the tree afresh.
@@ -273,8 +365,12 @@ impl LayoutEngine {
                 tree: kept,
                 id,
                 live,
+                feedback,
             })
         });
+        if let Some(previous) = restore {
+            THEME.with(|laid| *laid.borrow_mut() = previous);
+        }
     }
 
     /// The passes of one [`compute`](Self::compute), run on the tree it moved in. `false` when a
@@ -285,7 +381,7 @@ impl LayoutEngine {
         // **Settle before anyone paints.** A widget may only be able to decide its content once it
         // knows the room it got — a row of actions deciding how many fit, a panel deciding whether
         // it needs its scrollbar — and it says so from `on_layout`, which runs *after* the pass
-        // that told it. Left to the host's own `needs_layout` check, that answer lands on the NEXT
+        // that told it. Left to the host's own `take_needs_layout` check, that answer lands on the NEXT
         // frame, so the arrangement being replaced is painted once first. That is a visible flash,
         // and no caller can prevent it or is even in a position to know about it.
         //
@@ -301,7 +397,7 @@ impl LayoutEngine {
             if let Err(err) = self.compute_once(root, available) {
                 return Self::failed(err);
             }
-            if !crate::component::needs_layout(root) {
+            if !crate::component::take_needs_layout(root) {
                 return true;
             }
         }
@@ -348,6 +444,7 @@ impl LayoutEngine {
             self.tree.remove(gone)?;
         }
         self.live = std::mem::take(&mut self.seen);
+        self.every_child_is_live(root, node)?;
         // Publish the size the tree is being laid out against **before** anything is placed: a
         // widget that clamps a floating panel on screen does it in `on_layout`, and reading the
         // viewport one pass later (from `PaintCx`) is what made a context menu appear at the raw
@@ -358,27 +455,31 @@ impl LayoutEngine {
             height: AvailableSpace::Definite(available.h as f32),
         };
         self.tree
-            .compute_layout_with_measure(node, space, measure_content)?;
-        // Taffy lays the root out inside the space it is given, so the root has no
-        // parent box to be offset within and its margin is dropped. Apply it here, or
-        // `.margin_left(x)` on a root silently does nothing while working on every
-        // child — which is not a difference a caller can see. That trap put a
-        // correctly-built overlay a whole pane away from its target: no error, no
-        // warning, it simply drew somewhere else.
-        let style = &root.base().style.layout;
-        // A **percentage** margin resolves against the parent box, and a root has none — so on the
-        // root it can only mean a fraction of the space the root was given.
-        let root_margin = |side: Option<crate::style::Length>, uniform: f32, space: f64| {
-            side.and_then(|side| side.resolve(root.base().font, space as f32))
-                .unwrap_or(uniform) as f64
-        };
-        let root_font = root.base().font;
-        let uniform_margin = style.margin.resolve(root_font);
-        let origin = Point::new(
-            root_margin(style.margin_left, uniform_margin, available.w),
-            root_margin(style.margin_top, uniform_margin, available.h),
-        );
-        self.assign(root, origin);
+            .compute_layout_with_measure(node, space, |input, node, ctx, style| {
+                taffy::compute_leaf_layout(
+                    input,
+                    style,
+                    |_, _| 0.0,
+                    |known, available| measure_content(known, available, node, ctx, style),
+                )
+            })?;
+        // The root's own margin is taffy's: it places the root at its margin inside the space it
+        // was given, as it places every child, so a `.margin_left(x)` on a root moves it.
+        self.assign(root, Point::new(0.0, 0.0));
+        if self.to_publish.is_empty() {
+            // Nothing to publish — the common case, a tree where no widget follows a box: no write,
+            // so nobody asks because of one, and the tree is not walked to find out.
+            self.last_published.clear();
+            self.asked_by_boxes.clear();
+        } else {
+            // Who asks for a layout because of what this pass published: those not asking before.
+            let asking_before = asking_paths(root);
+            self.publish();
+            self.asked_by_boxes = asking_paths(root)
+                .into_iter()
+                .filter(|path| !asking_before.contains(path))
+                .collect();
+        }
         // The first layout pass that sees a widget is the first moment it is both in a live tree
         // and has a place in it — which is what `mount` means. Anything earlier would fire from a
         // constructor, before the widget is anywhere.
@@ -398,6 +499,7 @@ impl LayoutEngine {
 
     /// Recursively copy computed layout into `Base.bounds`, accumulating origin.
     fn assign(&mut self, c: &mut dyn Component, origin: Point) {
+        use heca_reactive::SignalGet as _;
         // A component the build did not reach has no node: it keeps the bounds it had.
         let Some(node) = c.base().node else { return };
         let Ok(layout) = self.tree.layout(node) else {
@@ -407,10 +509,30 @@ impl LayoutEngine {
             origin.x + layout.location.x as f64,
             origin.y + layout.location.y as f64,
         );
-        c.base_mut().bounds = Rectangle::new(
-            abs,
-            Size::new(layout.size.width as f64, layout.size.height as f64),
+        let size = Size::new(layout.size.width as f64, layout.size.height as f64);
+        c.base_mut().bounds = Rectangle::new(abs, size);
+        let offset = Rectangle::new(
+            Point::new(layout.location.x as f64, layout.location.y as f64),
+            size,
         );
+        // The values read now, current before this widget's own `on_layout` below; the followed
+        // ones are written from the same values, all together once the walk is done.
+        c.base_mut().offset_box = offset;
+        c.base_mut().content_size = self.content_reach(c);
+        if let Some(published) = c.base().published_box() {
+            let changed = published.get_untracked() != offset;
+            self.offer(Published::Box(published, offset), changed);
+        }
+        let sizes = [
+            (c.base().published_scroll_size(), c.base().scroll_size()),
+            (c.base().published_content_size(), c.base().content_size()),
+        ];
+        for (published, now) in sizes {
+            if let Some(published) = published {
+                let changed = published.get_untracked() != now;
+                self.offer(Published::Size(published, now), changed);
+            }
+        }
         let child_count = c.base().children.len();
         for i in 0..child_count {
             let child = &mut c.base_mut().children[i];
@@ -423,13 +545,274 @@ impl LayoutEngine {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many times the tree was walked for the widgets asking for a layout — what a pass that
+    /// publishes nothing must not pay.
+    static ASKING_WALKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The paths of every widget in `root` asking for a layout.
+fn asking_paths(root: &dyn Component) -> Vec<Vec<usize>> {
+    #[cfg(test)]
+    ASKING_WALKS.with(|walks| walks.set(walks.get() + 1));
+    fn walk(c: &dyn Component, path: &mut Vec<usize>, out: &mut Vec<Vec<usize>>) {
+        if c.base().needs_layout() {
+            out.push(path.clone());
+        }
+        for (i, child) in c.base().children.iter().enumerate() {
+            path.push(i);
+            walk(child.as_ref(), path, out);
+            path.pop();
+        }
+    }
+    let mut out = Vec::new();
+    walk(root, &mut Vec::new(), &mut out);
+    out
+}
+
+/// A widget's name in a report: its key, or where it is when it has none.
+fn reported_name(c: &dyn Component, path: &[usize]) -> String {
+    c.base()
+        .key
+        .clone()
+        .unwrap_or_else(|| format!("the widget at {path:?}"))
+}
+
+impl LayoutEngine {
+    /// **Every node the engine will walk is live** — checked once the pass has removed what it no
+    /// longer holds, before the engine walks the tree. The walk is the engine's own: from the root,
+    /// through each node's children and through the positioned boxes it keeps as their containing
+    /// block (taffy's hoisted list). That list is refreshed only when the engine lays its block out
+    /// again as a container, so it may still name a removed box on a block about to be, and must
+    /// not on one that will not be: a block out of the layout (`display: none`, itself or above), a
+    /// block with no children left, or one the engine answers from its cache. A removed node
+    /// reached there would make the engine read a slot that is gone and stop the window. Said
+    /// through `defect`, naming the node that lists it, and the pass fails instead: the frame keeps
+    /// its last layout and the next one starts the tree afresh.
+    fn every_child_is_live(
+        &self,
+        root: &dyn Component,
+        top: taffy::NodeId,
+    ) -> Result<(), taffy::TaffyError> {
+        let out_of_layout = |node| {
+            self.tree
+                .style(node)
+                .is_ok_and(|s| s.display == taffy::Display::None)
+        };
+        let mut walked = HashSet::new();
+        let mut to_walk = vec![(top, out_of_layout(top))];
+        let mut dangling = None;
+        while let Some((node, unlaid)) = to_walk.pop() {
+            if !walked.insert(node) {
+                continue;
+            }
+            let relaid = !unlaid
+                && self.tree.child_count(node) > 0
+                && self.tree.dirty(node).unwrap_or(false);
+            let listed = [
+                (self.tree.children(node).unwrap_or_default(), "child", true),
+                (
+                    self.tree
+                        .hoisted_children(node)
+                        .map(<[_]>::to_vec)
+                        .unwrap_or_default(),
+                    "positioned box it is the containing block of",
+                    !relaid,
+                ),
+            ];
+            for (nodes, as_what, walked_as_it_is) in listed {
+                for child in nodes {
+                    if self.live.contains(&child) {
+                        to_walk.push((child, unlaid || out_of_layout(child)));
+                    } else if walked_as_it_is && dangling.is_none() {
+                        dangling = Some((node, child, as_what));
+                    }
+                }
+            }
+        }
+        let Some((parent, child, as_what)) = dangling else {
+            return Ok(());
+        };
+        let named = |node| {
+            path_to_node(root, node, &mut Vec::new()).map_or_else(
+                || "no widget".to_owned(),
+                |path| {
+                    crate::component::node_at(root, &path)
+                        .map_or_else(String::new, |widget| reported_name(widget, &path))
+                },
+            )
+        };
+        crate::defect(format_args!(
+            "the layout of {} still lists, as a {as_what}, a node the pass removed ({child:?}, \
+             held by {}); the pass is skipped and the next one starts the tree afresh",
+            named(parent),
+            named(child),
+        ));
+        Err(taffy::TaffyError::InvalidChildNode(child))
+    }
+}
+
+/// The path from `c` to the widget laid out as `node`, if one is.
+fn path_to_node(
+    c: &dyn Component,
+    node: taffy::NodeId,
+    path: &mut Vec<usize>,
+) -> Option<Vec<usize>> {
+    if c.base().node == Some(node) {
+        return Some(path.clone());
+    }
+    for (i, child) in c.base().children.iter().enumerate() {
+        path.push(i);
+        if let Some(found) = path_to_node(child.as_ref(), node, path) {
+            return Some(found);
+        }
+        path.pop();
+    }
+    None
+}
+
+/// A value the layout pass found changed, waiting to be written with the others.
+#[derive(Clone, Copy, PartialEq)]
+enum Published {
+    Box(heca_reactive::Signal<Rectangle>, Rectangle),
+    Size(heca_reactive::Signal<Size>, Size),
+}
+
+impl Published {
+    /// Whether both are values for the same published signal.
+    fn same_target(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Box(a, _), Self::Box(b, _)) => a == b,
+            (Self::Size(a, _), Self::Size(b, _)) => a == b,
+            _ => false,
+        }
+    }
+}
+
+impl LayoutEngine {
+    /// **Write every box and size this pass changed, together** — after the whole walk, so a
+    /// follower that reads two of them never sees one new and one old, and runs once.
+    fn publish(&mut self) {
+        use heca_reactive::SignalUpdate as _;
+        let changed = std::mem::take(&mut self.to_publish);
+        self.last_published.clone_from(&changed);
+        self.feedback.run.extend_from_slice(&changed);
+        heca_reactive::batch(|| {
+            for value in changed {
+                match value {
+                    Published::Box(signal, offset) => signal.set(offset),
+                    Published::Size(signal, size) => signal.set(size),
+                }
+            }
+        });
+    }
+
+    /// **A value this pass computed, for publishing** — written with the others when it `changed`,
+    /// unless the guard holds it (see [`BoxFeedback`]). A held value offered as something its loop
+    /// never wrote is released, and written like any other.
+    fn offer(&mut self, value: Published, changed: bool) {
+        let held = &mut self.feedback.held;
+        if let Some(at) = held.iter().position(|h| h.target.same_target(&value)) {
+            let hold = &mut held[at];
+            hold.seen = true;
+            if hold.refused.contains(&value) {
+                return;
+            }
+            held.swap_remove(at);
+        }
+        if changed {
+            self.to_publish.push(value);
+        }
+    }
+
+    /// **The guard on published boxes that never settle** (see [`BoxFeedback`]): a layout that
+    /// ends still asked for by box writes counts; past the limit, each widget asking is reported
+    /// and the values that layout wrote are held. A layout that ends settled starts the count
+    /// again and keeps what it holds; a held value whose widget this layout did not reach is dropped.
+    fn hold_back_box_feedback(&mut self, root: &dyn Component) {
+        let feedback = &mut self.feedback;
+        feedback.held.retain(|h| h.seen);
+        for hold in &mut feedback.held {
+            hold.seen = false;
+        }
+        // Read without taking: the requests that are not box-made must reach the host untouched.
+        let asked: Vec<Vec<usize>> = std::mem::take(&mut self.asked_by_boxes)
+            .into_iter()
+            .filter(|path| {
+                crate::component::node_at(root, path).is_some_and(|w| w.base().needs_layout())
+            })
+            .collect();
+        if asked.is_empty() {
+            feedback.forced = 0;
+            feedback.run.clear();
+            return;
+        }
+        feedback.forced += 1;
+        if feedback.forced <= BOX_FEEDBACK_LIMIT {
+            return;
+        }
+        for path in &asked {
+            let Some(widget) = crate::component::node_at(root, path) else {
+                continue;
+            };
+            let name = reported_name(widget, path);
+            // Said as the hold begins: what is held, and that only a different layout releases it
+            // (see `BoxFeedback` for the one case that cannot release it).
+            crate::defect(format_args!(
+                "{name} changes the layout every time a box is published, so it never settles; \
+                 the boxes it loops on are held at their last value until the layout gives them a \
+                 different one"
+            ));
+        }
+        let run = std::mem::take(&mut feedback.run);
+        for target in std::mem::take(&mut self.last_published) {
+            if !feedback.held.iter().any(|h| h.target.same_target(&target)) {
+                feedback.held.push(Held {
+                    target,
+                    refused: run
+                        .iter()
+                        .copied()
+                        .filter(|v| v.same_target(&target))
+                        .collect(),
+                    seen: false,
+                });
+            }
+        }
+        feedback.forced = 0;
+    }
+
+    /// How far `c`'s in-flow children reach from its top-left — not floored at its own size.
+    fn content_reach(&self, c: &dyn Component) -> Size {
+        c.base()
+            .children
+            .iter()
+            .filter(|child| crate::component::is_in_flow(child.as_ref()))
+            .filter_map(|child| self.tree.layout(child.base().node?).ok())
+            .fold(Size::default(), |reach, layout| {
+                Size::new(
+                    reach
+                        .w
+                        .max(f64::from(layout.location.x + layout.size.width)),
+                    reach
+                        .h
+                        .max(f64::from(layout.location.y + layout.size.height)),
+                )
+            })
+    }
+}
+
 impl Default for LayoutEngine {
     fn default() -> Self {
         Self::new()
     }
 }
 
+#[cfg(test)]
+mod box_model_tests;
 mod build;
 mod measure;
+#[cfg(test)]
+mod published_tests;
 #[cfg(test)]
 mod tests;

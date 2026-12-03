@@ -556,11 +556,11 @@ keys = "prefix+g"
 action = "spawn_pane"
 args = { kind = "terminal", program = "lazygit", argv = [] }
 
-# Terminal-like pane, floating, centered, 800x400 with implicit px
+# Terminal-like pane, floating, centered, 800x400 px (a TOML number is pixels)
 [[keys.bind]]
 keys = "prefix+Shift+t"
 action = "spawn_pane"
-args = { kind = "terminal", program = "btm", argv = [], float = true, width = "800", height = "400" }
+args = { kind = "terminal", program = "btm", argv = [], float = true, width = 800, height = 400 }
 
 # Terminal-like pane, floating, centered, 800px x 400px with explicit px suffix
 [[keys.bind]]
@@ -578,13 +578,13 @@ args = { kind = "terminal", program = "nvim", argv = ["."], float = true, width 
 [[keys.bind]]
 keys = "prefix+Shift+b"
 action = "spawn_pane"
-args = { kind = "browser", float = true, width = "1200", height = "800" }
+args = { kind = "browser", float = true, width = 1200, height = 800 }
 
 # Future nvim GUI pane
 [[keys.bind]]
 keys = "prefix+Shift+n"
 action = "spawn_pane"
-args = { kind = "nvim_gui", float = true, width = "1000", height = "700" }
+args = { kind = "nvim_gui", float = true, width = 1000, height = 700 }
 
 # Float the active pane using explicit geometry
 [[keys.bind]]

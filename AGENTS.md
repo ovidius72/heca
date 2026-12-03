@@ -51,10 +51,10 @@ feature F012 "Ready for heca-pro" delivered: heca as a library and its extension
 server/client split and its wire protocol, sessions, the RPC line format, extension services and
 the widgets.
 
-- **That surface stays compatible.** A change that would break heca-pro's code or its connection to
-  a heca server — renaming or removing a public type, function or builder, changing an RPC line, a
-  wire message or an event's shape — is not made silently. Add the new form beside the old one, say
-  which is deprecated, and agree the removal with Antonio and heca-pro first.
+- **A change to that surface is said, never silent.** Renaming or removing a public type, function
+  or builder, changing an RPC line, a wire message or an event's shape removes the old form in the
+  same change — no deprecated name is kept beside the new one — and the change says which names
+  went, so heca-pro refactors when it moves its pin (D19 in docs/ui-model.md).
 - **heca-pro follows the same syntax** ([`docs/components.md`](docs/components.md)): every widget and component it writes is declarative
   and nested in the same shape, and its own `AGENTS.md` states the same rule.
 

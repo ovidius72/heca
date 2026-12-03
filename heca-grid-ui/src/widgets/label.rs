@@ -30,10 +30,10 @@ use crate::color::Color;
 use crate::component::{Base, Component, PaintCx};
 use crate::font::{MONO_ADVANCE_RATIO, mono_cells, wrap_indexed};
 use crate::layout::metrics;
-use crate::reactive::{Signal, SignalGet, SignalUpdate, SignalWith, signal};
 use crate::scene::{TextAlign, TextStyle};
 use crate::style::{FontWeight, Length, LetterSpacing, LineHeight, TextTransform};
 use heca_core::layout::{Point, Rectangle, Size};
+use heca_reactive::{Signal, SignalGet, SignalUpdate, SignalWith, signal};
 
 /// **What a label does when its text does not fit its box.**
 ///
@@ -72,14 +72,6 @@ pub struct Label {
     text: Signal<String>,
     align: TextAlign,
     color: Option<crate::style::Fill>,
-    /// How heavy the glyphs are. A [`Signal`] because it can be **state-driven by an enclosing
-    /// widget** — an [`Item`](super::Item) bolds its label while the row is active — and the
-    /// inherited paint context carries only a color, not a weight. The parent writes it when its
-    /// own state changes.
-    weight: Signal<FontWeight>,
-    /// The old on/off weight, kept so code written against [`bold`](Label::bold) still works: while
-    /// it is on, the label draws [`FontWeight::Bold`] whatever [`weight`](Self::weight) says.
-    bold: Signal<bool>,
     /// The air after every letter — widens the cell everything is measured and cut in.
     letter_spacing: LetterSpacing,
     /// How tall one line is — a one-line label's height, and a wrapping label's line pitch.
@@ -87,8 +79,8 @@ pub struct Label {
     /// The case the text is shown in. The text itself (and [`text_summary`](Component::text_summary))
     /// stays as written.
     transform: TextTransform,
-    /// Slanted (a synthesized oblique — see the module docs). A [`Signal`] for the same reason as
-    /// [`bold`](Self::bold): a parent can drive it from state without rebuilding the tree.
+    /// Slanted (a synthesized oblique — see the module docs). A [`Signal`]: a parent can drive it from
+    /// state without rebuilding the tree.
     italic: Signal<bool>,
     /// A rule under the text — drawn by this widget, not shaped.
     underline: Signal<bool>,
@@ -101,7 +93,7 @@ pub struct Label {
     /// Reflow the text onto as many lines as its width needs. Wins over
     /// [`truncate`](Self::truncate) when both are set.
     ///
-    /// A [`Signal`] for the same reason [`bold`](Self::bold) is: an enclosing widget drives it from
+    /// A [`Signal`]: an enclosing widget drives it from
     /// state. A list that reflows only its *selected* row flips this as the cursor moves, and it
     /// changes the label's **measure**, so the next layout pass re-measures it — which is exactly
     /// what makes the rows below shift.
@@ -114,7 +106,7 @@ pub struct Label {
     /// Character indices **in the source text** to draw as marks — a fuzzy match's hits. Empty (the
     /// default) means one text run, exactly as before marks existed.
     ///
-    /// A [`Signal`] for the same reason [`bold`](Self::bold) is: an enclosing widget drives it from
+    /// A [`Signal`]: an enclosing widget drives it from
     /// state. A search surface re-marks its rows on every keystroke, and rebuilding a hundred labels
     /// per character to change a colour is not a rebuild anyone can afford.
     marks: Signal<Vec<usize>>,
@@ -131,26 +123,36 @@ impl Label {
     /// as [`hidden`](crate::builders::PresenceExt::hidden) takes a `bool` or a live one.
     ///
     /// ```ignore
-    /// Label::new("").text(title)                              // follows `title`
-    /// Label::new("").text(move || format!("{} rows", n.get())) // derived
+    /// Label::new(title)                                       // follows `title`
+    /// Label::new(move || format!("{} rows", n.get()))         // derived
     /// ```
     #[heca_grid_ui_macros::prop]
-    pub fn text(mut self, text: impl crate::builders::IntoTextValue) -> Self {
-        text.into_text_value().bind(&self.text);
+    pub fn text(mut self, text: impl crate::builders::IntoLive<String>) -> Self {
+        text.into_live().bind(&self.text, &self.base);
         self.remeasure();
         self
     }
-    /// A label showing `text`.
-    pub fn new(text: impl Into<String>) -> Self {
+    /// **A label showing `text`** — fixed (`"Save"`, a `String`) or one that changes (a
+    /// `Signal<String>`, a `Memo<String>`, a function reading signals), the same values
+    /// [`text`](Self::text) takes. DOM `textContent`, SwiftUI `Text(verbatim:)`.
+    ///
+    /// ```ignore
+    /// Label::new("Save")
+    /// Label::new(move || member.get().name)   // a row that follows its item
+    /// ```
+    pub fn new(text: impl crate::builders::IntoLive<String>) -> Self {
+        Self::saying_nothing().text(text)
+    }
+
+    /// A label with no text yet — what [`new`](Self::new) gives its text to.
+    fn saying_nothing() -> Self {
         let base = Base::new();
-        let text = signal(text.into());
+        let text = signal(String::new());
         let mut label = Self {
             base,
             text,
             align: TextAlign::Start,
             color: None,
-            weight: signal(FontWeight::Regular),
-            bold: signal(false),
             letter_spacing: LetterSpacing::Normal,
             line_height: LineHeight::Normal,
             transform: TextTransform::None,
@@ -219,8 +221,8 @@ impl Label {
     ///
     /// CSS `text-wrap: wrap` (`nowrap` when off).
     #[heca_grid_ui_macros::prop]
-    pub fn wrap(mut self, wrap: impl crate::builders::IntoBoolValue) -> Self {
-        wrap.into_bool_value().layout_in(self.wrap, &mut self.base);
+    pub fn wrap(mut self, wrap: impl crate::builders::IntoLive<bool>) -> Self {
+        wrap.into_live().layout_in(self.wrap, &mut self.base);
         // Shrinkable either way: a label that cannot be handed less than its natural width neither
         // wraps nor cuts, because there is never less width to work in.
         self.base.style.layout.flex_shrink = Some(1.0);
@@ -285,8 +287,8 @@ impl Label {
     ///
     /// HTML `<mark>` around each marked letter.
     #[heca_grid_ui_macros::host_only("a list of indices, not a scalar")]
-    pub fn marks(mut self, indices: impl crate::builders::IntoMarks) -> Self {
-        indices.into_marks().paint_in(self.marks, &mut self.base);
+    pub fn marks(mut self, indices: impl crate::builders::IntoLive<Vec<usize>>) -> Self {
+        indices.into_live().paint_in(self.marks, &mut self.base);
         self
     }
 
@@ -338,13 +340,9 @@ impl Label {
         self.transform.apply(&self.text.get_untracked())
     }
 
-    /// The weight the label draws with: the old [`bold`](Self::bold) switch, while on, wins.
+    /// The weight the label draws with: its own, or the one it inherits (CSS `font-weight`).
     fn drawn_weight(&self) -> FontWeight {
-        if self.bold.get_untracked() {
-            FontWeight::Bold
-        } else {
-            self.weight.get_untracked()
-        }
+        self.base.font_weight
     }
 
     /// The lines as they will actually be drawn: one for a plain or truncated label, as many as the
@@ -449,47 +447,28 @@ impl Label {
     /// Explicit text color — a colour, or a theme colour by name at a theme opacity, which follows
     /// the theme (`Fill::theme("muted").alpha("menu_shortcut")`). Unset ⇒ the enclosing control's
     /// [content color](crate::component::PaintCx::with_content_color), else the theme foreground.
-    /// Setting it opts the label **out** of that inheritance.
+    /// Setting it opts the label **out** of that inheritance; `None` leaves it as it was, so a
+    /// colour a caller only sometimes has is passed straight through.
     #[heca_grid_ui_macros::prop]
-    pub fn color(mut self, color: impl Into<crate::style::Fill>) -> Self {
-        self.color = Some(color.into());
+    pub fn color(mut self, color: impl crate::builders::IntoOption<crate::style::Fill>) -> Self {
+        if let Some(color) = color.into_option() {
+            self.color = Some(color);
+        }
         self
     }
 
     /// **How heavy the glyphs are** — CSS `font-weight`: [`Regular`](FontWeight::Regular) (the
     /// default), [`Medium`](FontWeight::Medium), [`SemiBold`](FontWeight::SemiBold) or
     /// [`Bold`](FontWeight::Bold). Each is a real face of the embedded family; a font the user
-    /// configures gives its nearest installed weight.
+    /// configures gives its nearest installed weight. Unset, it is the weight of what holds it —
+    /// CSS inherits `font-weight`, so a row that reads bold while current makes its text bold.
     #[heca_grid_ui_macros::prop]
-    pub fn font_weight(mut self, weight: impl crate::builders::IntoFontWeightValue) -> Self {
-        weight
-            .into_font_weight_value()
-            .layout_in(self.weight, &mut self.base);
+    pub fn font_weight(
+        mut self,
+        weight: impl crate::builders::IntoLive<crate::style::FontWeight>,
+    ) -> Self {
+        self.base.declare_font_weight(weight.into_live());
         self
-    }
-
-    /// The weight signal — set it to re-weight the label in place, without rebuilding the tree. An
-    /// enclosing widget uses this to drive a state-dependent weight (an [`Item`](super::Item) bolds
-    /// its label while the row is active).
-    pub fn font_weight_signal(&self) -> Signal<FontWeight> {
-        self.weight
-    }
-
-    /// Render the label with bold weight.
-    ///
-    /// CSS `font-weight: bold`; SwiftUI `.bold()`.
-    #[deprecated(note = "use `font_weight(FontWeight::Bold)`")]
-    #[heca_grid_ui_macros::prop]
-    pub fn bold(mut self, bold: impl crate::builders::IntoBoolValue) -> Self {
-        bold.into_bool_value().layout_in(self.bold, &mut self.base);
-        self
-    }
-
-    /// The old on/off weight signal. While it is on the label draws bold, whatever
-    /// [`font_weight`](Self::font_weight) says.
-    #[deprecated(note = "use `font_weight_signal()`, which carries every weight")]
-    pub fn bold_signal(&self) -> Signal<bool> {
-        self.bold
     }
 
     /// **The air after every letter** — CSS `letter-spacing`, as a step of the font size:
@@ -530,10 +509,8 @@ impl Label {
     ///
     /// CSS `font-style: italic`; SwiftUI `.italic()`.
     #[heca_grid_ui_macros::prop]
-    pub fn italic(mut self, italic: impl crate::builders::IntoBoolValue) -> Self {
-        italic
-            .into_bool_value()
-            .layout_in(self.italic, &mut self.base);
+    pub fn italic(mut self, italic: impl crate::builders::IntoLive<bool>) -> Self {
+        italic.into_live().layout_in(self.italic, &mut self.base);
         self
     }
 
@@ -548,9 +525,9 @@ impl Label {
     ///
     /// CSS `text-decoration: underline`; SwiftUI `.underline()`.
     #[heca_grid_ui_macros::prop]
-    pub fn underline(mut self, underline: impl crate::builders::IntoBoolValue) -> Self {
+    pub fn underline(mut self, underline: impl crate::builders::IntoLive<bool>) -> Self {
         underline
-            .into_bool_value()
+            .into_live()
             .paint_in(self.underline, &mut self.base);
         self
     }
@@ -564,9 +541,9 @@ impl Label {
     ///
     /// CSS `text-decoration: line-through`; SwiftUI `.strikethrough()`.
     #[heca_grid_ui_macros::prop]
-    pub fn strikethrough(mut self, strikethrough: impl crate::builders::IntoBoolValue) -> Self {
+    pub fn strikethrough(mut self, strikethrough: impl crate::builders::IntoLive<bool>) -> Self {
         strikethrough
-            .into_bool_value()
+            .into_live()
             .paint_in(self.strikethrough, &mut self.base);
         self
     }
@@ -619,20 +596,17 @@ impl Label {
     }
 
     /// **The font size** — a text step (`TextSize::Sm`), a theme measure, or pixels; see
-    /// [`StyleExt::font_size`](crate::builders::StyleExt::font_size).
+    /// [`StyleExt::font_size`](crate::builders::StyleExt::font_size). `None` leaves it as it
+    /// was: the surface's own size.
     #[heca_grid_ui_macros::prop]
-    pub fn font_size(mut self, size: impl Into<crate::style::TextToken>) -> Self {
-        crate::builders::set_font_size(&mut self, size);
-        self.remeasure();
-        self
-    }
-
-    /// Semantic font multiplier relative to the inherited base font — the form before the text
-    /// steps.
-    #[deprecated(note = "name a text step: `.font_size(TextSize::Sm)`")]
-    #[heca_grid_ui_macros::prop]
-    pub fn font_scale(mut self, scale: impl crate::builders::IntoNumberValue) -> Self {
-        crate::builders::set_font_scale(&mut self, scale);
+    pub fn font_size(
+        mut self,
+        size: impl crate::builders::IntoOption<crate::style::TextToken>,
+    ) -> Self {
+        if let Some(size) = size.into_option() {
+            crate::builders::set_font_size(&mut self, size);
+            self.remeasure();
+        }
         self
     }
 
@@ -647,7 +621,7 @@ impl Component for Label {
     /// updates in place. This is what lets a host change what a retained tree says — a pane's
     /// foreground program, its git branch — without throwing the tree away and rebuilding it.
     fn set_text(&self, text: String) -> bool {
-        use crate::reactive::SignalUpdate as _;
+        use heca_reactive::SignalUpdate as _;
         self.text.set(text);
         true
     }
@@ -811,7 +785,9 @@ impl Component for Label {
             return;
         }
         let font = self.base.font;
-        let thickness = (font * metrics().label.decoration_ratio).max(1.0) as f64;
+        let thickness = (font * metrics().label.decoration_ratio).max(
+            crate::style::SpaceExt::resolve(metrics().label.decoration_floor, font),
+        ) as f64;
         for run in self.run_rects() {
             if run.size.w <= 0.0 {
                 continue;
@@ -869,6 +845,48 @@ mod padding_tests {
         assert!(
             (left - right).abs() < 0.5,
             "even on both sides: {left} / {right}"
+        );
+    }
+}
+
+#[cfg(test)]
+mod optional_tests {
+    use super::*;
+    use crate::style::{Fill, TextSize, TextToken};
+
+    const RED: Color = Color::rgb(255, 0, 0);
+
+    /// **A colour that is only sometimes there** — `None` leaves the label as it was: inheriting,
+    /// or keeping the colour it was given.
+    #[test]
+    fn an_absent_colour_leaves_the_label_as_it_was() {
+        assert_eq!(Label::new("a").color(None::<Color>).color, None);
+        assert_eq!(
+            Label::new("a").color(RED).color(None::<Color>).color,
+            Some(Fill::Color(RED))
+        );
+        assert_eq!(
+            Label::new("a").color(Some(RED)).color,
+            Some(Fill::Color(RED))
+        );
+    }
+
+    /// **A size that is only sometimes there** — `None` leaves the surface's own size.
+    #[test]
+    fn an_absent_size_leaves_the_label_as_it_was() {
+        let size = |label: Label| label.base.style.visual.text_size;
+        assert_eq!(size(Label::new("a").font_size(None::<TextSize>)), None);
+        assert_eq!(
+            size(
+                Label::new("a")
+                    .font_size(TextSize::Sm)
+                    .font_size(None::<TextSize>)
+            ),
+            Some(TextToken::Step(TextSize::Sm))
+        );
+        assert_eq!(
+            size(Label::new("a").font_size(Some(TextSize::Sm))),
+            Some(TextToken::Step(TextSize::Sm))
         );
     }
 }

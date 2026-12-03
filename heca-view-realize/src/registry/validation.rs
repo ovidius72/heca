@@ -78,6 +78,14 @@ impl WidgetRegistry {
                 path: path.clone(),
             });
         }
+        // A property every kind takes: a time that does not read is said, never dropped in silence.
+        if let Some(Err(detail)) = node.props.get("tooltip_delay").map(crate::vocab::motion) {
+            let mut error =
+                RealizeError::invalid_property(node.kind.clone(), "tooltip_delay", detail);
+            error.path = path.clone();
+            node.props.remove("tooltip_delay");
+            diagnostics.push(error);
+        }
         for validate in &definition.validators {
             loop {
                 match validate(node, theme) {

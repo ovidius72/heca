@@ -13,9 +13,8 @@ use std::rc::Rc;
 
 use heca_core::backend::HyperlinkSpan;
 use heca_core::layout::Rectangle;
-use heca_grid_ui::builders::{HintExt, LayoutExt};
+use heca_grid_ui::builders::{HintExt, LayoutExt, PresenceExt as _};
 use heca_grid_ui::component::{Base, Component};
-use heca_grid_ui::style::Placement;
 use heca_grid_ui::widgets::{Flex, HintPlacement};
 
 use super::shared::Shared;
@@ -47,20 +46,19 @@ struct Shown {
 
 impl LinkTargets {
     pub(super) fn new(shared: Rc<Shared>) -> Self {
-        let mut base = Base::container();
+        Self {
+            base: Base::container(),
+            shared,
+            shown: None,
+        }
         // The whole of the terminal, out of the flow of its controls, and invisible to the pointer.
-        base.style.layout.placement = Some(Placement::FILL);
-        base.pointer_transparent = true;
+        .fill_parent()
+        .pointer_transparent(true)
         // **The terminal is the room a link's letter may use.** Clipping the layer to it makes the
         // letter's "where is there room" (`hint_outside`) ask about the terminal, not the pane
         // around it: a link on the first row gets its letter beside it, not on the pane's header.
         // A letter is never cut by it — it is drawn in the overlay band and only nudged in.
-        base.clip_children = true;
-        Self {
-            base,
-            shared,
-            shown: None,
-        }
+        .overflow(heca_grid_ui::Overflow::Clip)
     }
 
     /// **The region over one link**: its cells, in the layer's own coordinates (the layer fills the
@@ -101,6 +99,8 @@ impl LinkTargets {
         self.base.mark_needs_layout();
     }
 }
+
+impl LayoutExt for LinkTargets {}
 
 impl Component for LinkTargets {
     fn base(&self) -> &Base {

@@ -11,9 +11,9 @@ use std::rc::Rc;
 
 use heca_grid_ui::Tone;
 use heca_grid_ui::builders::{LayoutExt, Parent, ToneExt};
-use heca_grid_ui::reactive::{SignalGet, create_memo};
 use heca_grid_ui::style::{Length, Spacing, WidgetSize};
 use heca_grid_ui::widgets::{Ellipsis, Flex, Glyph, Icon, Label, Visibility};
+use heca_reactive::{SignalGet, create_memo};
 
 use super::pane_row::META_INDENT;
 use crate::chrome::panes::pane_items::{BuildLine, LineCx, PaneLineDef, ProduceLine};
@@ -27,7 +27,7 @@ pub(crate) fn builtin_row_lines() -> Vec<PaneLineDef> {
     };
     vec![
         own(super::TITLE_LINE, |cx| {
-            heca_grid_ui::WidgetModel::new(title_line(cx))
+            super::pane_title::PaneTitle::new(cx.head).into()
         }),
         own("cwd", |cx| heca_grid_ui::WidgetModel::new(cwd_line(cx))),
         own("git", |cx| heca_grid_ui::WidgetModel::new(git_line(cx))),
@@ -41,35 +41,6 @@ pub(crate) fn builtin_row_lines() -> Vec<PaneLineDef> {
             heca_grid_ui::WidgetModel::new(super::agent_line::session_line(cx))
         }),
     ]
-}
-
-/// **The pane's title line**: the status pip, the program's icon, the pane's name — it cuts rather
-/// than spilling (`components::PaneName`) — and the dimmed `(process)` of a renamed pane. Built from
-/// the row's own worked-out parts ([`RowHead`](crate::chrome::panes::pane_items::RowHead)), so building it
-/// again for a view shows the same values. The arrangement is the library's `Tile`.
-fn title_line(cx: &LineCx) -> heca_grid_ui::widgets::Tile {
-    use heca_grid_ui::widgets::{StatusDot, Tile};
-    let head = cx.head;
-    let name = crate::components::PaneName::new("")
-        .build()
-        .text(move || head.get().title);
-    // Smaller than the name and in the foreground colour (`muted` is unreadable on a selected row);
-    // the size and the parentheses make it read as secondary, and `Flex` puts both runs on one
-    // baseline.
-    let hint = Visibility::new()
-        .visible(move || head.get().hint.is_some())
-        .child(
-            Label::new("")
-                .size(WidgetSize::Caption)
-                .text(move || head.get().hint.unwrap_or_default()),
-        );
-    Tile::new()
-        .status(
-            StatusDot::new(heca_grid_ui::DotStatus::default()).status(move || head.get().status),
-        )
-        .icon(Icon::new(Glyph::Terminal).glyph(move || head.get().icon))
-        .title(name)
-        .suffix(hint)
 }
 
 /// **Where the pane is**: a folder glyph and the home-relative path. The one shape the exposé's card
@@ -103,25 +74,22 @@ fn git_line(cx: &LineCx) -> Visibility {
     // colour (no colour of its own), its glyph and the counts in their tones.
     //
     // One count: a glyph and its words, hidden while there is nothing to say.
-    let count =
-        |glyph: Glyph, tone: Tone, words: fn(&heca_core::runtime::GitInfo) -> Option<String>| {
-            let value = move || git.get().as_ref().and_then(words);
-            // **A count is never cut**: it is the part of the row that is short and that says the most,
-            // so it keeps its own width and the branch beside it is what gives way.
-            Visibility::new().visible(move || value().is_some()).child(
-                Flex::row()
-                    .align("center")
-                    .gap(Spacing::S0_5)
-                    .shrink(0.0)
-                    .content_tone(tone)
-                    .child(Icon::new(glyph))
-                    .child(
-                        Label::new("")
-                            .text(move || value().unwrap_or_default())
-                            .truncate(Ellipsis::None),
-                    ),
-            )
-        };
+    let count = |glyph: Glyph,
+                 tone: Tone,
+                 words: fn(&heca_core::runtime::GitInfo) -> Option<String>| {
+        let value = move || git.get().as_ref().and_then(words);
+        // **A count is never cut**: it is the part of the row that is short and that says the most,
+        // so it keeps its own width and the branch beside it is what gives way.
+        Visibility::new().visible(move || value().is_some()).child(
+            Flex::row()
+                .align("center")
+                .gap(Spacing::S0_5)
+                .shrink(0.0)
+                .content_tone(tone)
+                .child(Icon::new(glyph))
+                .child(Label::new(move || value().unwrap_or_default()).truncate(Ellipsis::None)),
+        )
+    };
     Visibility::new()
         .visible(move || git.get().is_some())
         .child(
@@ -141,8 +109,7 @@ fn git_line(cx: &LineCx) -> Visibility {
                 // **Cut from the front by the row's own box**, so the tail — the meaningful end of a
                 // branch, `…security-upgrade` — survives; cut, it offers the whole name on hover.
                 .child(
-                    Label::new("")
-                        .text(move || git.get().as_ref().map(git_branch).unwrap_or_default())
+                    Label::new(move || git.get().as_ref().map(git_branch).unwrap_or_default())
                         .truncate(Ellipsis::Start),
                 )
                 .child(count(Glyph::Plus, Tone::Success, git_added))
@@ -173,10 +140,9 @@ pub(crate) fn text_line(produce: Rc<ProduceLine>) -> Rc<BuildLine> {
                             Icon::new(Glyph::Circle)
                                 .glyph(move || line.get().map_or(Glyph::Circle, |line| line.icon)),
                         )
-                        .child(
-                            Label::new("")
-                                .text(move || line.get().map(|line| line.text).unwrap_or_default()),
-                        ),
+                        .child(Label::new(move || {
+                            line.get().map(|line| line.text).unwrap_or_default()
+                        })),
                 ),
         )
     })
@@ -189,7 +155,7 @@ mod tests {
     use crate::chrome::panes::pane_items::{PaneLine, PaneRowLines};
     use heca_config::programs::ProgramsConfig;
     use heca_core::layout::PaneId;
-    use heca_grid_ui::reactive::{SignalGet, SignalUpdate, signal};
+    use heca_reactive::{SignalGet, SignalUpdate, signal};
 
     /// **An added line follows its pane and hides itself when it has nothing to say** — with no
     /// rebuild: the line subscribed to the pane's facts when it was built, and rewrites itself.

@@ -147,7 +147,7 @@ fn different_kinds_are_not_one_collection() {
     let tree = ViewNode::new(WidgetId::HStack)
         .child(ViewNode::new(WidgetId::Button).on_press(Intent::new("a")))
         .child(ViewNode::new(WidgetId::Row).on_press(Intent::new("b")))
-        .child(ViewNode::new(WidgetId::Item).on_press(Intent::new("c")));
+        .child(ViewNode::new(WidgetId::IconButton).on_press(Intent::new("c")));
 
     assert_eq!(unkeyed_collection_items(&tree), vec![]);
 }
@@ -285,7 +285,7 @@ fn a_value_sets_name_matches_how_it_serializes() {
         }
     }
     check(ViewOrientation::ALL, ViewOrientation::name);
-    check(ViewScrollAxes::ALL, ViewScrollAxes::name);
+    check(ViewOverflow::ALL, ViewOverflow::name);
     check(ViewRevealAlign::ALL, ViewRevealAlign::name);
     check(ViewAnimation::ALL, ViewAnimation::name);
     check(ViewSeverity::ALL, ViewSeverity::name);
@@ -358,6 +358,7 @@ fn an_unreadable_spacing_is_reported_when_asked_and_is_no_space_otherwise() {
         Ok(ViewSpace::Step(ViewSpacing::S8))
     );
     assert_eq!(" 8px ".parse::<ViewSpace>(), Ok(ViewSpace::Px(8.0)));
+    assert_eq!(" 0.5em ".parse::<ViewSpace>(), Ok(ViewSpace::Em(0.5)));
     assert_eq!(
         "PX".parse::<ViewSpace>(),
         Ok(ViewSpace::Step(ViewSpacing::Px))

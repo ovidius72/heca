@@ -15,13 +15,13 @@
 
 use crate::builders::{LayoutExt, Parent, StyleExt};
 use crate::component::{Base, Component, PaintCx};
-use crate::effects::Flash;
+use crate::component::{Edge, Outline};
 use crate::layout::metrics;
-use crate::reactive::{Signal, SignalGet, signal};
-use crate::scene::{Border, Glow};
+use crate::scene::Glow;
 use crate::style::SpaceExt as _;
 use crate::style::{Align, Direction, Justify, Length};
 use crate::widgets::Icon;
+use heca_reactive::{Signal, SignalGet, signal};
 
 // Per-widget glow, intended: this widget's own measure, still scaled by `glow_size`.
 
@@ -35,7 +35,6 @@ pub struct RailCell {
     cell: Option<f32>,
     /// Active (current / selected) state — accent tint + border + glow.
     active: Signal<bool>,
-    flash: Flash,
 }
 
 #[heca_grid_ui_macros::props]
@@ -47,18 +46,20 @@ impl RailCell {
         // `IconButton::new`: without it the cell has no identity at all, and `Icon` must stay silent
         // so it does not shadow a `Label` beside it elsewhere.
         let name = icon.glyph_signal().get_untracked().name();
-        let mut base = Base::new();
+        let mut base = Base::new()
+            .outline(Outline::of(Edge::Selection))
+            .radius(heca_theme::RadiusToken::CONTROL)
+            .dims_when_disabled(true)
+            .child(crate::WidgetModel::new(icon));
         // Center the single icon child both ways within the square cell.
         base.style.layout.direction = Direction::Row;
         base.style.layout.align = Align::Center;
         base.style.layout.justify = Justify::Center;
-        base.children.push(crate::WidgetModel::new(icon));
         let mut cell = Self {
             base,
             name,
             cell: None,
             active: signal(false),
-            flash: Flash::new(),
         };
         cell.remeasure();
         cell
@@ -76,28 +77,14 @@ impl RailCell {
     ///
     /// No DOM attribute; ARIA `aria-current`.
     #[heca_grid_ui_macros::prop]
-    pub fn current(mut self, active: impl crate::builders::IntoBoolValue) -> Self {
-        active
-            .into_bool_value()
-            .paint_in(self.active, &mut self.base);
+    pub fn current(mut self, active: impl crate::builders::IntoLive<bool>) -> Self {
+        active.into_live().paint_in(self.active, &mut self.base);
         self
-    }
-
-    /// The old name of [`current`](Self::current), kept so code and descriptions written against it
-    /// still work. `current` is the web name: ARIA `aria-current`.
-    #[deprecated(note = "renamed `current`")]
-    #[heca_grid_ui_macros::prop]
-    pub fn active(self, active: impl crate::builders::IntoBoolValue) -> Self {
-        self.current(active)
     }
 
     /// The active-state signal — bind selection to it reactively.
     pub fn state(&self) -> Signal<bool> {
         self.active
-    }
-
-    fn interactive(&self) -> bool {
-        self.base.activatable
     }
 }
 
@@ -124,20 +111,10 @@ impl Component for RailCell {
     }
 
     fn paint(&self, cx: &mut PaintCx) {
-        if !self.base.visible.get_untracked() {
-            return;
-        }
-        let disabled = self.base.disabled.get_untracked();
         let active = self.active.get_untracked();
-        let (accent, glow_c, foreground, ctrl_radius, sel_border_w) = {
+        let (accent, glow_c, foreground) = {
             let t = cx.theme();
-            (
-                cx.accent(),
-                t.colors.glow,
-                t.colors.foreground,
-                t.control_radius(),
-                t.focus_border_width(),
-            )
+            (cx.accent(), t.colors.glow, t.colors.foreground)
         };
         let b = self.base.bounds;
 
@@ -147,15 +124,16 @@ impl Component for RailCell {
         // Cell chrome — themed radius/border/glow, never literals. Rest = bare
         // icon; hover = faint accent wash; active = accent tint + crisp same-hue
         // border + glow (the "selected pane" cue, readable on dark).
-        let cell_radius = ctrl_radius.min((b.size.h / 2.0) as f32);
+        let cell_radius = self.base.corner(cx.theme());
         if active {
             cx.rect(
                 b,
                 accent.with_alpha(cx.theme().colors.interaction.row_active_fill),
-                Some(Border {
-                    color: accent.with_alpha(cx.theme().colors.interaction.row_active_border),
-                    width: sel_border_w,
-                }),
+                cx.edge(
+                    &self.base,
+                    Edge::Selection,
+                    accent.with_alpha(cx.theme().colors.interaction.row_active_border),
+                ),
                 cell_radius,
                 Some(Glow {
                     color: glow_c,
@@ -176,14 +154,18 @@ impl Component for RailCell {
                 None,
             );
         }
+    }
 
-        // The icon (carries its own status color). At rest the cell draws no surface
-        // at all — the bare glyph *is* the resting look — so there is nothing to carry
-        // the halo that every bordered surface gets. Publish one for the subtree and
-        // let the glyph pull it; the cell cannot style a child it holds as
-        // `impl Component`. Hover and active already have their own lit chrome, so
-        // they do not double it.
-        let rest_glow = (!active && !self.base.hovered() && !disabled)
+    /// The icon (carries its own status color). At rest the cell draws no surface at all — the
+    /// bare glyph *is* the resting look — so there is nothing to carry the halo that every
+    /// bordered surface gets. Publish one for the subtree and let the glyph pull it; the cell
+    /// cannot style a child it holds as `impl Component`. Hover and active already have their own
+    /// lit chrome, so they do not double it.
+    fn around_children(&self, cx: &mut PaintCx, children: &mut dyn FnMut(&mut PaintCx)) {
+        let resting = !self.active.get_untracked()
+            && !self.base.hovered()
+            && !self.base.disabled.get_untracked();
+        let rest_glow = resting
             .then(|| {
                 cx.rest_glow(
                     metrics().rail_cell.icon_halo_radius.resolve(self.base.font)
@@ -191,46 +173,11 @@ impl Component for RailCell {
                 )
             })
             .flatten();
-        cx.with_content_glow(rest_glow, |cx| {
-            for child in &self.base.children {
-                crate::component::paint_child(child.as_ref(), cx);
-            }
-        });
-
-        if self.interactive() && !disabled {
-            cx.flash(b, self.flash.amount() * 0.5, cell_radius);
-        }
-        if disabled {
-            cx.dim(b, cell_radius);
-        }
-        if self.interactive()
-            && !disabled
-            && self.base.shows_focus_ring()
-            && cx.theme().colors.show_focus_border
-        {
-            let ring = cx.theme().colors.effective_focus_ring();
-            cx.focus_ring(b, ring, cell_radius);
-        }
-    }
-
-    /// Used: the press flash, shown only when this control is the one that used the event.
-    fn show_press(&mut self) {
-        self.flash.trigger();
+        cx.with_content_glow(rest_glow, children);
     }
 
     fn is_control(&self) -> bool {
         true
-    }
-
-    // syntax-ok: kept until this widget follows its values through the library
-    fn advance(&mut self, dt: f32) -> bool {
-        let animating = self.flash.tick(dt);
-        // Damage our own rect (which contains the icon) so a press flash doesn't
-        // force a full redraw.
-        if animating {
-            self.base.mark_needs_paint();
-        }
-        animating
     }
 }
 

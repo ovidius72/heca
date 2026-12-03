@@ -4,7 +4,7 @@ use super::*;
 use crate::chrome::panes::pane::shell::PANE_CONTENT_AREA;
 use heca_grid_ui::FrameWalk as _;
 use heca_grid_ui::builders::Parent;
-use heca_grid_ui::reactive::SignalGet;
+use heca_reactive::SignalGet;
 
 /// The node at `path` below `root` — a path the picker just took from this tree.
 fn node_at<'a>(root: &'a dyn Component, path: &[usize]) -> &'a dyn Component {
@@ -183,8 +183,8 @@ fn a_terminal_is_named_for_what_it_is() {
 
 #[test]
 fn the_keyboard_menu_targets_the_selected_pane_without_a_focusable_child() {
-    use heca_grid_ui::reactive::SignalUpdate as _;
     use heca_grid_ui::widgets::Label;
+    use heca_reactive::SignalUpdate as _;
     let mut model = two_columns();
     let seams = seams();
     seams.pane.active_pane.set(Some(PaneId(10)));

@@ -89,7 +89,10 @@ fn session_with_panes() -> heca_core::layout::testing::Windowed {
 }
 
 fn mirrored_panes(session: &heca_core::layout::Session) -> crate::chrome::PaneRuntimeStore {
-    let state = crate::chrome::SharedChromeState::new(280.0, 260.0);
+    let state = crate::chrome::SharedChromeState::new(
+        heca_grid_ui::Length::Px(280.0),
+        heca_grid_ui::Length::Px(260.0),
+    );
     for pane in session
         .workspaces
         .iter()

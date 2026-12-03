@@ -16,7 +16,10 @@ fn a_signal_driven_animated_surface_can_open_and_close_repeatedly() {
         }
         crate::LayoutEngine::new().compute(&mut overlay, viewport);
         let mut scene = Scene::new();
-        overlay.paint(&mut PaintCx::new(&mut scene, &theme).with_viewport(viewport));
+        crate::component::paint_widget(
+            &overlay,
+            &mut PaintCx::new(&mut scene, &theme).with_viewport(viewport),
+        );
         assert!(
             !scene.is_empty(),
             "opening cycle {cycle} must paint the surface"
@@ -31,7 +34,10 @@ fn a_signal_driven_animated_surface_can_open_and_close_repeatedly() {
             overlay.tick(1.0 / 60.0);
         }
         let mut scene = Scene::new();
-        overlay.paint(&mut PaintCx::new(&mut scene, &theme).with_viewport(viewport));
+        crate::component::paint_widget(
+            &overlay,
+            &mut PaintCx::new(&mut scene, &theme).with_viewport(viewport),
+        );
         assert!(
             scene.is_empty(),
             "closing cycle {cycle} must finish its exit"
@@ -51,7 +57,7 @@ fn a_dismissed_overlay_paints_until_its_exit_has_played_out_and_holds_no_input()
     let mut o = open_overlay();
     o = o.animation(Animation::Fade);
     o.show(); // the arrival is not our subject here
-    while o.tick(0.05) {}
+    crate::testing::settle(|| o.tick(0.05));
 
     o.close();
     assert!(
@@ -71,7 +77,7 @@ fn a_dismissed_overlay_paints_until_its_exit_has_played_out_and_holds_no_input()
         let mut scene = crate::scene::Scene::new();
         let theme = crate::theme::Theme::default();
         let mut cx = PaintCx::new(&mut scene, &theme).with_viewport(Size::new(800.0, 600.0));
-        o.paint(&mut cx);
+        crate::component::paint_widget(&o, &mut cx);
         assert!(!scene.is_empty(), "a leaving surface is still drawn");
     }
     assert!(
@@ -97,7 +103,7 @@ fn an_overlay_with_no_animation_is_gone_the_moment_it_is_closed() {
     let mut scene = crate::scene::Scene::new();
     let theme = crate::theme::Theme::default();
     let mut cx = PaintCx::new(&mut scene, &theme).with_viewport(Size::new(800.0, 600.0));
-    o.paint(&mut cx);
+    crate::component::paint_widget(&o, &mut cx);
     assert!(scene.is_empty(), "and nothing left to draw");
 }
 
@@ -225,7 +231,7 @@ fn a_closed_surface_answers_only_its_opening_action() {
 /// never stale — the dismiss key, a choice or a click outside all close through `close()`.
 #[test]
 fn a_surface_that_closes_itself_writes_your_signal_false() {
-    use crate::reactive::{SignalGet, SignalUpdate, signal};
+    use heca_reactive::{SignalGet, SignalUpdate, signal};
 
     let editing = signal(true);
     let mut o = Overlay::new()
@@ -242,7 +248,7 @@ fn a_surface_that_closes_itself_writes_your_signal_false() {
 /// *theirs*. This is the other direction: the surface is up exactly when your signal is true.
 #[test]
 fn a_surface_follows_a_signal_of_your_own() {
-    use crate::reactive::{SignalUpdate, signal};
+    use heca_reactive::{SignalUpdate, signal};
 
     let editing = signal(false);
     let o = Overlay::new()
@@ -295,7 +301,7 @@ fn closing_cuts_or_plays_out_without_the_caller_knowing_which() {
 fn on_close_hears_each_close_whatever_order_the_builders_were_written_in() {
     use crate::builders::PresenceExt;
     let closed = std::rc::Rc::new(std::cell::Cell::new(0));
-    let open = crate::reactive::signal(true);
+    let open = heca_reactive::signal(true);
     let mut o = Overlay::new()
         .on_close({
             let closed = closed.clone();
@@ -312,4 +318,41 @@ fn on_close_hears_each_close_whatever_order_the_builders_were_written_in() {
     open.set(true);
     open.set(false);
     assert_eq!(closed.get(), 2, "the next close is heard too");
+}
+
+/// **Shown again on its way out, an overlay turns back from where it is** — by the call or by its
+/// flag, it never hides on the way, and its exit is not reported as finished.
+#[test]
+fn reopened_mid_exit_it_turns_back_and_stays_on_screen() {
+    use crate::animation::Animation;
+    use crate::component::Component as _;
+    use heca_reactive::{SignalGet as _, SignalUpdate as _};
+    for by_flag in [false, true] {
+        let mut o = Overlay::new()
+            .panel(Flex::row())
+            .animation(Animation::Fade.duration(crate::animation::millis(200)));
+        crate::layout::LayoutEngine::new().compute(&mut o, Size::new(800.0, 600.0));
+        o.show();
+        crate::testing::settle(|| o.tick(0.05));
+        o.close();
+        o.tick(0.05);
+        let mid = o.base().presence.frame().opacity;
+        assert!(mid < 1.0, "on its way out: {mid}");
+
+        if by_flag {
+            o.base().open.set(true);
+            o.tick(0.0);
+        } else {
+            o.show();
+        }
+        assert!(o.base().visible.get_untracked(), "it never hid");
+        assert!(o.presence().is_some_and(|p| p.is_open() && !p.is_leaving()));
+        assert!(
+            (o.base().presence.frame().opacity - mid).abs() < 1e-4,
+            "from where it was"
+        );
+        assert!(o.tick(0.049), "coming back");
+        assert!(!o.tick(0.002), "in the 50 ms it had gone");
+        assert!(o.base().visible.get_untracked(), "and it is up");
+    }
 }

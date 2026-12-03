@@ -10,17 +10,23 @@
 //! - [`loader::load_theme`] for user-config → bundled → fallback resolution
 
 pub mod color;
+pub mod font;
 pub mod loader;
 pub mod merge;
+pub mod padding;
 pub mod theme;
 pub mod unread;
 
 pub use color::Color;
 pub use loader::{available_themes, config_dir, load_theme, load_theme_checked, user_dirs};
 pub use merge::deep_merge;
+pub use padding::Padding;
+pub use theme::MeasureName;
 pub use theme::{
-    BorderScale, BorderToken, BorderWidth, BySize, Container, ContainerScale, ContainerToken,
+    BorderScale, BorderToken, BorderWidth, BySize, Calc, Container, ContainerScale, ContainerToken,
     DEFAULT_UI_FONT, DialogStyle, FlashStyle, FrameStyle, GlowLevel, InputStyle, Intensity, Radius,
     RadiusScale, RadiusToken, Scale, Shadow, Size, SizeToken, Space, SpaceParseError, Spacing,
-    SpacingScale, TextScale, TextSize, TextToken, Theme, Token, TokenParseError, WidgetMetrics,
+    SpacingScale, Term, TextScale, TextSize, TextToken, Theme, Token, TokenParseError,
+    WidgetMetrics,
 };
+pub use theme::{Motion, MotionParseError, MotionScale, PointerStyle, Speed, Timing};

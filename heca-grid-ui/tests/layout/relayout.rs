@@ -1,5 +1,6 @@
 use super::*;
 use heca_grid_ui::FrameWalk as _;
+use heca_reactive::SignalUpdate as _;
 
 /// **Collapsing a dock or a group asks for the layout pass that re-places its rows.**
 ///
@@ -9,17 +10,25 @@ use heca_grid_ui::FrameWalk as _;
 /// until an unrelated window resize happened to run a pass.
 #[test]
 fn collapsing_a_dock_or_a_group_asks_for_a_layout() {
-    use heca_grid_ui::{Component, DockFrame, Item, ItemGroup, PointerButton};
+    use heca_grid_ui::{Component, DockFrame, ItemGroup, Label, PointerButton, Row, RowVariant};
 
     // A dock and a group, each collapsed by the same gesture a user makes: a click on its header.
     let mut dock = DockFrame::new("PANES")
-        .child(Item::new("zsh"))
-        .child(Item::new("nvim"));
+        .child(
+            Row::new()
+                .variant(RowVariant::List)
+                .child(Label::new("zsh")),
+        )
+        .child(
+            Row::new()
+                .variant(RowVariant::List)
+                .child(Label::new("nvim")),
+        );
     dock.base_mut().style.layout.width = Length::Px(300.0);
     LayoutEngine::new()
         .base_font(14.0)
         .compute(&mut dock, Size::new(300.0, 400.0));
-    let _ = heca_grid_ui::needs_layout(&dock);
+    let _ = heca_grid_ui::take_needs_layout(&dock);
 
     let header = dock.base().children[0].base().bounds;
     let at = Point::new(
@@ -29,18 +38,18 @@ fn collapsing_a_dock_or_a_group_asks_for_a_layout() {
     heca_grid_ui::dispatch(&mut dock, &Event::pointer_pressed(at, PointerButton::Left));
     heca_grid_ui::dispatch(&mut dock, &Event::pointer_released(at, PointerButton::Left));
     assert!(
-        heca_grid_ui::needs_layout(&dock),
+        heca_grid_ui::take_needs_layout(&dock),
         "a dock collapsed and nobody asked for a layout — its rows keep their old bounds",
     );
 
     let mut group = ItemGroup::new("COLUMN")
-        .child(Item::new("a"))
-        .child(Item::new("b"));
+        .child(Row::new().variant(RowVariant::List).child(Label::new("a")))
+        .child(Row::new().variant(RowVariant::List).child(Label::new("b")));
     group.base_mut().style.layout.width = Length::Px(300.0);
     LayoutEngine::new()
         .base_font(14.0)
         .compute(&mut group, Size::new(300.0, 400.0));
-    let _ = heca_grid_ui::needs_layout(&group);
+    let _ = heca_grid_ui::take_needs_layout(&group);
 
     let header = group.base().children[0].base().bounds;
     let at = Point::new(
@@ -53,7 +62,7 @@ fn collapsing_a_dock_or_a_group_asks_for_a_layout() {
         &Event::pointer_released(at, PointerButton::Left),
     );
     assert!(
-        heca_grid_ui::needs_layout(&group),
+        heca_grid_ui::take_needs_layout(&group),
         "a group collapsed and nobody asked for a layout — its rows keep their old bounds",
     );
 }
@@ -73,11 +82,11 @@ fn revealing_a_hidden_child_asks_for_the_layout_that_moves_its_siblings() {
     LayoutEngine::new()
         .base_font(14.0)
         .compute(&mut page, Size::new(300.0, 200.0));
-    let _ = heca_grid_ui::needs_layout(&page);
+    let _ = heca_grid_ui::take_needs_layout(&page);
 
     page.tick(1.0 / 60.0);
     assert!(
-        !heca_grid_ui::needs_layout(&page),
+        !heca_grid_ui::take_needs_layout(&page),
         "nothing changed, nothing to lay out"
     );
 
@@ -85,7 +94,7 @@ fn revealing_a_hidden_child_asks_for_the_layout_that_moves_its_siblings() {
     shown.set(true);
     page.tick(1.0 / 60.0);
     assert!(
-        heca_grid_ui::needs_layout(&page),
+        heca_grid_ui::take_needs_layout(&page),
         "a row appeared and nobody asked for a layout — it stays collapsed until something else does",
     );
 }
@@ -96,18 +105,18 @@ fn revealing_a_hidden_child_asks_for_the_layout_that_moves_its_siblings() {
 #[test]
 fn a_new_text_asks_for_the_layout_that_gives_the_label_its_width() {
     use heca_grid_ui::Label;
-    use heca_grid_ui::reactive::signal;
+    use heca_reactive::signal;
 
     let words = signal(String::from("zsh"));
-    let mut label = Label::new("").text(words);
+    let mut label = Label::new(words);
     let mut engine = LayoutEngine::new().base_font(14.0);
     engine.compute(&mut label, Size::new(600.0, 200.0));
-    let _ = heca_grid_ui::needs_layout(&label);
+    let _ = heca_grid_ui::take_needs_layout(&label);
     let before = label.base().bounds.size.w;
 
     words.set(String::from("~/projects/heca, a longer folder"));
     assert!(
-        heca_grid_ui::needs_layout(&label),
+        heca_grid_ui::take_needs_layout(&label),
         "the text changed and nobody asked for a layout — the label keeps its old width",
     );
     engine.compute(&mut label, Size::new(600.0, 200.0));

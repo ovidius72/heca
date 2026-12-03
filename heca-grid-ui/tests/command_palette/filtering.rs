@@ -1,5 +1,6 @@
 use super::*;
 use heca_grid_ui::FrameWalk as _;
+use heca_reactive::SignalGet as _;
 
 #[test]
 fn command_palette_is_overlay_active_only_while_open() {
@@ -78,8 +79,8 @@ fn command_palette_filters_on_the_label_not_the_description() {
 /// name, because the widget ranks the text it shows rather than the label it was built with.
 #[test]
 fn a_live_label_is_both_redrawn_and_matched_by_its_new_name() {
-    use heca_grid_ui::reactive::SignalUpdate;
     use heca_grid_ui::{Command, CommandPalette, WidgetIntent};
+    use heca_reactive::SignalUpdate;
     let ran = std::rc::Rc::new(std::cell::Cell::new(""));
     let (a, b) = (ran.clone(), ran.clone());
     let mut p = CommandPalette::new()
@@ -137,8 +138,8 @@ fn the_list_scrolls_to_keep_the_selected_row_in_view() {
 /// is up, so typing filters at once.
 #[test]
 fn a_palette_follows_the_signal_it_was_given() {
-    use heca_grid_ui::reactive::{SignalGet, SignalUpdate, signal};
     use heca_grid_ui::{Command, CommandPalette, Event, LayoutEngine, Size, WidgetIntent};
+    use heca_reactive::{SignalGet, SignalUpdate, signal};
     let ran = std::rc::Rc::new(std::cell::Cell::new(false));
     let r = ran.clone();
     let open = signal(false);
@@ -206,14 +207,39 @@ fn closing_dissolves_the_panel_and_resets_after_it() {
     assert_eq!(query.get_untracked(), "", "and the query was reset");
 }
 
+/// **A host lowering the palette's flag plays the same exit as a close** — the panel dissolves
+/// and the palette stays on screen while it does, so a host keeping its layer up while it leaves
+/// sees the whole exit.
+#[test]
+fn lowering_the_flag_plays_the_whole_exit() {
+    use heca_grid_ui::{Command, CommandPalette, Component, LayoutEngine, Size};
+    use heca_reactive::SignalUpdate as _;
+    let mut p = CommandPalette::new().command(Command::new("Close pane", || {}));
+    p.show();
+    p.tick(1.0);
+    LayoutEngine::new().compute(&mut p, Size::new(1200.0, 800.0));
+    p.tick(0.0);
+
+    p.open_signal().set(false);
+    p.tick(0.01);
+    let leaving = |p: &CommandPalette| p.presence().is_some_and(|presence| presence.is_leaving());
+    assert!(
+        leaving(&p) && p.is_shown(),
+        "the flag's exit dissolves, on screen"
+    );
+    p.tick(1.0);
+    p.tick(0.0);
+    assert!(!leaving(&p) && !p.is_shown(), "gone once it has played out");
+}
+
 /// **Closing a closed palette tells nobody.** A host listens to `open` and closes the palette's
 /// layer when it turns false; while the panel dissolves the layer is still there, so the host closes
 /// the palette again — and if that second write of `false` woke the listener, the two answered each
 /// other for ever and the app froze. A write that changes nothing wakes nobody.
 #[test]
 fn closing_a_closed_palette_wakes_nobody() {
-    use heca_grid_ui::reactive::{SignalGet, create_effect};
     use heca_grid_ui::{Command, CommandPalette, Component};
+    use heca_reactive::{SignalGet, create_effect};
     let mut p = CommandPalette::new().command(Command::new("Close pane", || {}));
     p.show();
     p.tick(1.0);

@@ -6,7 +6,6 @@
 //! the session's own save (`SavedSession::saved_state`) and are restored with it.
 
 use std::collections::{BTreeMap, HashMap};
-use std::path::PathBuf;
 
 use crate::entry::service::{SavedError, Scope, SessionKey, StateEvent};
 
@@ -28,7 +27,7 @@ pub(crate) struct SavedStore {
     global: Entries,
     sessions: HashMap<SessionKey, Entries>,
     /// Where the global entries are written; `None` writes nothing (a server with no folder, a test).
-    file: Option<PathBuf>,
+    file: Option<heca_config::state_file::StateFile>,
     /// The largest value one entry may hold, in bytes of JSON.
     limit: usize,
     changes: Vec<StateEvent>,
@@ -45,14 +44,13 @@ pub(crate) struct Access<'a> {
 }
 
 impl SavedStore {
-    /// The store, with the global entries read from `file` — missing, corrupt or another version
-    /// is no entries.
-    pub(crate) fn open(file: Option<PathBuf>, limit: usize) -> Self {
+    /// The store, with the global entries read from `file` — missing is no entries; corrupt or
+    /// another version is said and moved aside by the one state-file reader, then no entries, so
+    /// the next write cannot destroy it.
+    pub(crate) fn open(file: Option<heca_config::state_file::StateFile>, limit: usize) -> Self {
         let global = file
-            .as_deref()
-            .and_then(|path| std::fs::read(path).ok())
-            .and_then(|bytes| serde_json::from_slice::<File>(&bytes).ok())
-            .filter(|file| file.version == FILE_VERSION)
+            .as_ref()
+            .and_then(|file| file.read_json::<File>(FILE_VERSION).value())
             .map(|file| file.entries)
             .unwrap_or_default();
         Self {
@@ -109,19 +107,13 @@ impl SavedStore {
     }
 
     fn write_global(&self) {
-        if let Some(path) = &self.file
-            && let Err(error) = heca_config::state_file::write_json(
-                path,
-                &File {
-                    version: FILE_VERSION,
-                    entries: self.global.clone(),
-                },
-            )
+        if let Some(file) = &self.file
+            && let Err(error) = file.write_json(&File {
+                version: FILE_VERSION,
+                entries: self.global.clone(),
+            })
         {
-            eprintln!(
-                "[heca] saved state not written ({}): {error}",
-                path.display()
-            );
+            eprintln!("[heca] saved state not written ({file}): {error}");
         }
     }
 }
@@ -302,20 +294,35 @@ mod tests {
     }
 
     #[test]
-    fn global_entries_survive_a_restart_and_a_bad_file_is_a_first_run() {
+    fn global_entries_survive_a_restart_and_a_bad_file_is_moved_aside() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("heca.saved-state.json");
-        let store = RefCell::new(SavedStore::open(Some(path.clone()), 1024));
+        let store = RefCell::new(SavedStore::open(
+            Some(heca_config::state_file::StateFile::at(&path)),
+            1024,
+        ));
         access(&store, "x", None)
             .set(Scope::Global, "theme", "", &"dark")
             .unwrap();
-        let again = RefCell::new(SavedStore::open(Some(path.clone()), 1024));
+        let again = RefCell::new(SavedStore::open(
+            Some(heca_config::state_file::StateFile::at(&path)),
+            1024,
+        ));
         assert_eq!(
             access(&again, "x", None).get::<String>(Scope::Global, "theme", ""),
             Some("dark".into())
         );
         std::fs::write(&path, b"not json").unwrap();
-        let broken = RefCell::new(SavedStore::open(Some(path), 1024));
+        let broken = RefCell::new(SavedStore::open(
+            Some(heca_config::state_file::StateFile::at(&path)),
+            1024,
+        ));
+        let aside = dir.path().join("heca.saved-state.json.unreadable");
+        assert_eq!(
+            std::fs::read(&aside).unwrap(),
+            b"not json",
+            "kept, never overwritten"
+        );
         assert_eq!(
             access(&broken, "x", None).get::<String>(Scope::Global, "theme", ""),
             None

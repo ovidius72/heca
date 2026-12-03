@@ -1,5 +1,6 @@
 use super::*;
 use heca_grid_ui::FrameWalk as _;
+use heca_reactive::{SignalGet as _, SignalUpdate as _};
 
 #[test]
 fn tabs_menu_nav_and_click_change_selection() {

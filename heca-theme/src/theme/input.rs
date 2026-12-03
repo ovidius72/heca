@@ -12,8 +12,10 @@ pub struct InputStyle {
     pub padding: super::BySize<super::Space>,
     /// Caret stroke width in logical pixels.
     pub caret_width: f32,
-    /// Full blink cycle in seconds. Non-positive means a steady caret.
-    pub blink_period: f32,
+    /// Full blink cycle: a step of `[motion]` or a time with its unit. No time at all (`"0ms"`)
+    /// means a steady caret.
+    #[serde(deserialize_with = "super::tokens::theme_value")]
+    pub blink_period: super::Motion,
     /// Rest glow radius in logical pixels.
     pub glow_radius: f32,
     /// Maximum visible lines before a multi-line field scrolls.
@@ -35,7 +37,7 @@ impl Default for InputStyle {
                 super::Space::Step(super::Spacing::S1),
             ),
             caret_width: 1.5,
-            blink_period: 1.0,
+            blink_period: super::Motion::Time(std::time::Duration::from_millis(1000)),
             glow_radius: 12.0,
             max_lines: 6,
             suggestions: 8,

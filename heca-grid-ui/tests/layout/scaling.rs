@@ -68,10 +68,10 @@ fn a_scaled_subtree_shrinks_its_text_radius_and_border_with_its_box() {
                 cx.rect(
                     Rectangle::new(Point::new(100.0, 100.0), Size::new(200.0, 80.0)),
                     Color::rgb(10, 20, 30),
-                    Some(heca_grid_ui::scene::Border {
-                        color: Color::rgb(1, 2, 3),
-                        width: 2.0,
-                    }),
+                    Some(heca_grid_ui::scene::Border::inside(
+                        Color::rgb(1, 2, 3),
+                        2.0,
+                    )),
                     8.0,
                     None,
                 );

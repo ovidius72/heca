@@ -25,7 +25,7 @@ pub(crate) fn realize_flex(
     for index in 0..node.children.len() {
         // `child()` takes an `impl Component` and boxes it; a `heca_grid_ui::WidgetModel` isn't
         // `Component`, so push the already-boxed child directly.
-        flex.base_mut().children.push(cx.child(node, index)?);
+        flex.base_mut().fill_content(None, cx.child(node, index)?);
     }
     Ok(heca_grid_ui::WidgetModel::new(flex))
 }
@@ -84,7 +84,7 @@ pub(crate) fn button_of(node: &ViewNode, cx: &mut RealizeCx<'_>) -> Result<Butto
     // Attach the composed content. (`heca_grid_ui::WidgetModel` isn't `Component`, so it can't go through
     // `Parent::child`; push it the way every other container here does.)
     for index in 0..node.children.len() {
-        button.base_mut().children.push(cx.child(node, index)?);
+        button.base_mut().fill_content(None, cx.child(node, index)?);
     }
     Ok(button)
 }
@@ -113,7 +113,7 @@ pub(crate) fn realize_choice(
         Choice::new(value)
     };
     for index in 0..node.children.len() {
-        choice.base_mut().children.push(cx.child(node, index)?);
+        choice.base_mut().fill_content(None, cx.child(node, index)?);
     }
     Ok(choice)
 }
@@ -295,7 +295,7 @@ pub(crate) fn realize_grid(
     // ends up holding the child.
     for (index, child) in node.children.iter().enumerate() {
         let realized = placed(cx.child(node, index)?, child);
-        grid.base_mut().children.push(realized);
+        grid.base_mut().fill_content(None, realized);
     }
     Ok(heca_grid_ui::WidgetModel::new(grid))
 }
@@ -382,26 +382,7 @@ pub(crate) fn parse_track(value: &PropValue) -> Track {
     }
 }
 
-/// The handler for a **`"toggle"`** binding (a collapsible group) — the third canonical event name,
-/// alongside `press` and `change`.
-///
-/// A toggle is only meaningful with its **new state**, so the bound intent is dispatched with
-/// `args["expanded"]` set: an author binds one action and learns which way it went, instead of
-/// having to track the group's state on their side.
-pub(crate) fn toggle_change(
-    node: &ViewNode,
-    emit: &IntentEmitter,
-) -> Option<impl Fn(Action) + 'static> {
-    let intent = node.intent(ViewEvent::Toggle)?.clone();
-    let emit = emit.clone();
-    Some(move |action: Action| {
-        let SignalData::Bool(expanded) = action.data else {
-            return;
-        };
-        let mut intent = intent.clone();
-        intent
-            .args
-            .insert("expanded".into(), PropValue::Bool(expanded));
-        emit(intent);
-    })
+/// The node's `"toggle"` intent — what a fold sends; the widget adds `expanded`, the new state.
+pub(crate) fn toggle_intent(node: &ViewNode) -> Option<heca_view::Intent> {
+    node.intent(ViewEvent::Toggle).cloned()
 }

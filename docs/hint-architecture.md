@@ -128,7 +128,7 @@ not work** — two red tests said so before anything was built on it:
 So it is a field after all: **`Base::activatable`**, set wherever the action is wired — once in
 `EventExt::on` for the generic listeners (`Click`, `DoubleClick`, `Key`, which covers `on_click`,
 `on_double_click`, `on_key_down` and `on_key_up`), and one line in each of the eight. That line sits
-beside their existing `base.focusable` and `base.one_click_target`, which are the same pattern.
+beside their existing `base.focusable`, which is the same pattern.
 
 ```
 gets a letter = activatable && !hintable(false)
@@ -186,11 +186,11 @@ There are two halves to that, and they live on opposite sides of the library/app
 | what hides a target | who asks | where |
 |---|---|---|
 | another surface in front, or the window's edge | the **app** | `resolve_hint_layers` — the coarse/fine rule above |
-| a **clipping ancestor** — a row scrolled past a sidebar's fold | the **library** | `hint::collect`, through `Component::clips_children` |
+| a **clipping ancestor** — a row scrolled past a sidebar's fold | the **library** | `hint::collect`, through `Base::cuts_children` (`Overflow::Clip` or `Scroll`) |
 
 The app cannot answer the second one: a row hidden by the sidebar's own fold is still inside the
 window, and its bounds are perfectly real — it simply is not drawn. The tree is where that answer
-is, and the framework already had a name for it. **Paint honours `clips_children`. Input honours it
+is, and the framework already had a name for it. **Paint honours `cuts_children`. Input honours it
 (`pointer::hit_test`). The picker was the one walk that never asked** — so `prefix+q` lettered rows
 past the fold, and their keycaps painted over the top bar and the status bar, because a cap goes
 into the overlay band and an overlay segment starts unclipped on purpose so a dropdown can escape a

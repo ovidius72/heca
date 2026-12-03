@@ -48,7 +48,6 @@ pub fn props(_attr: TokenStream, item: TokenStream) -> TokenStream {
     let mut applies = Vec::new();
     let mut validates = Vec::new();
     let mut exposed = Vec::new();
-    let mut deprecated = Vec::new();
     let mut host_only = Vec::new();
 
     for item in &mut input.items {
@@ -122,27 +121,16 @@ pub fn props(_attr: TokenStream, item: TokenStream) -> TokenStream {
             },
         };
         validates.push(quote! { #key => (#conversion).is_some(), });
-        // An old name kept beside its new one is still applied and checked, but it is not one
-        // of the widget's properties: a new description, and the SDK, use the new name.
-        let is_deprecated = f.attrs.iter().any(|a| a.path().is_ident("deprecated"));
-        if is_deprecated {
-            deprecated.push(key);
-        } else {
-            exposed.push(key);
-        }
+        exposed.push(key);
         applies.push(arm);
     }
 
     let expanded = quote! {
         #input
 
-        // A deprecated builder stays a property: a description written against the old name must
-        // keep working, so the generated call to it is not a warning in the widget's crate.
-        #[allow(deprecated)]
         impl ::heca_grid_ui::SetProp for #self_ty {
             const PROP_NAMES: &'static [&'static str] = &[#(#exposed),*];
             const HOST_ONLY_BUILDERS: &'static [&'static str] = &[#(#host_only),*];
-            const DEPRECATED_PROPS: &'static [&'static str] = &[#(#deprecated),*];
 
             fn set_prop(self, key: &str, value: &::heca_grid_ui::PropInput) -> Self {
                 match key { #(#applies)* _ => self }
@@ -170,105 +158,52 @@ fn arg_conversion(arg: &syn::FnArg) -> Option<proc_macro2::TokenStream> {
         return None;
     };
     let ty: &Type = &pat.ty;
+    // A value a builder converts (`impl Into<X>`), follows (`impl IntoLive<X>`) or may leave
+    // unset (`impl IntoOption<X>`): static data
+    // brings an `X`, read by `X` itself. The macro knows no type by name.
+    if let Some(fixed) = bound_argument(ty) {
+        return Some(quote!(<#fixed as ::heca_grid_ui::FromProp>::from_prop(value)));
+    }
     let text = quote!(#ty).to_string().replace(' ', "");
 
     Some(match text.as_str() {
-        "bool" => quote!(value.as_bool()),
-        // A theme token (`impl Into<SizeToken>`, `impl Into<BorderToken>`…): static data brings
-        // pixels as a number or a step / theme measure by name, through the token's one parser.
-        t if t.starts_with("implInto<") && t.ends_with("Token>") => {
-            let syn::Type::ImplTrait(bound) = ty else {
-                return None;
-            };
-            let Some(syn::TypeParamBound::Trait(tr)) = bound.bounds.first() else {
-                return None;
-            };
-            let syn::PathArguments::AngleBracketed(args) = &tr.path.segments.last()?.arguments
-            else {
-                return None;
-            };
-            let Some(syn::GenericArgument::Type(token)) = args.args.first() else {
-                return None;
-            };
-            quote!(
-                value
-                    .as_f32()
-                    .map(<#token>::from)
-                    .or_else(|| value.as_text().and_then(|text| text.parse::<#token>().ok()))
-            )
-        }
-        // A fixed or live flag (`IntoBoolValue`): static data always brings a bool, the fixed half.
-        t if t.contains("IntoBoolValue") => quote!(value.as_bool()),
-        // A fixed or live tone (`IntoToneValue`): static data always brings a tone's name.
-        t if t.contains("IntoToneValue") => {
-            quote!(
-                value
-                    .as_text()
-                    .and_then(<::heca_grid_ui::Tone as ::heca_grid_ui::PropName>::from_prop_name)
-            )
-        }
-        // A fixed or live picture (`IntoPictureValue`): static data always brings a file path.
-        t if t.contains("IntoPictureValue") => {
-            quote!(value.as_text().map(::std::string::ToString::to_string))
-        }
-        "f32" => quote!(value.as_f32()),
-        // A fixed or live number (`IntoNumberValue`): static data always brings the number.
-        t if t.contains("IntoNumberValue") => quote!(value.as_f32()),
-        // Every number is read at full precision and narrowed by `PropInput` itself, once.
-        "f64" => quote!(value.as_f64()),
-        "u8" | "u16" | "u32" | "u64" | "usize" | "i8" | "i16" | "i32" | "i64" | "isize" => {
-            quote!(value.as_whole::<#ty>())
-        }
-        "String" => quote!(value.as_text().map(::std::string::ToString::to_string)),
-        // A name, or a builder that also takes an optional one (`IntoName`), or a fixed or live
-        // text (`IntoTextValue`): static data always brings a string, which is the fixed half.
-        t if t.contains("Into<String>")
-            || t.contains("IntoName")
-            || t.contains("IntoTextValue")
+        // A name (`IntoName`) or what opens a surface (`IntoOpen`): traits over several shapes —
+        // a name, an optional one, an action — whose one spelling in data is a text. They are not
+        // a type `X` to read, so they keep this arm.
+        t if t.contains("IntoName")
             // What opens a surface: from static data, the name of the action that opens it.
             || t.contains("IntoOpen") =>
         {
             quote!(value.as_text().map(::std::string::ToString::to_string))
         }
         t if t.starts_with('&') || t.contains("dyn") || t.contains("implFn") => return None,
-        // Any other fixed-or-live value (`impl IntoBadgeVariantValue`, made by `live_value_of!`):
-        // static data brings the fixed value by name, and the trait says which type that is.
-        t if t.starts_with("impl") && t.ends_with("Value") => {
-            let syn::Type::ImplTrait(bound) = ty else {
-                return None;
-            };
-            let Some(syn::TypeParamBound::Trait(tr)) = bound.bounds.first() else {
-                return None;
-            };
-            let path = &tr.path;
-            quote!(value.as_text().and_then(
-                <<dyn #path as ::heca_grid_ui::builders::LiveOf>::Fixed as ::heca_grid_ui::PropName>::from_prop_name
-            ))
-        }
-        // A colour arrives as text and parses through `Color`'s own `FromStr` (`#rgb`, `#rrggbb`,
-        // `#rrggbbaa`). A THEME TOKEN NAME never reaches here: the host resolves it to hex first,
-        // where it has the theme — the library stays free of any notion of a token.
-        // A colour, or a builder that also takes an optional one: static data always brings a
-        // colour, which is the `Some` half.
-        // A colour or a theme fill (`impl Into<Fill>`): static data brings a colour — the host
-        // resolves a theme token to hex first, as for every colour.
-        t if t.ends_with("Into<crate::style::Fill>") => quote!(
-            value
-                .as_text()
-                .and_then(|s| s.parse::<::heca_theme::Color>().ok())
-        ),
-        "Color" | "implInto<Option<Color>>" => quote!(
-            value
-                .as_text()
-                .and_then(|s| s.parse::<::heca_theme::Color>().ok())
-        ),
-        // Anything else is an enum carried by NAME, the same way glyphs and colours already
-        // travel. `PropName` supplies the lookup, so the enum's variants are the vocabulary and
-        // nobody maintains a parallel list of strings.
-        _ => {
-            quote!(value.as_text().and_then(<#ty as ::heca_grid_ui::PropName>::from_prop_name))
-        }
+        // Any other type answers for itself (`FromProp`): a flag, a number, a text, a colour, or an
+        // enum by its variant's name. The macro knows no type by name.
+        _ => quote!(<#ty as ::heca_grid_ui::FromProp>::from_prop(value)),
     })
+}
+
+/// **The `X` of `impl IntoLive<X>` / `impl Into<X>` / `impl IntoOption<X>`** — the type a
+/// description brings — read from
+/// the trait's own name and argument, never from the type's spelling.
+fn bound_argument(ty: &Type) -> Option<Type> {
+    let syn::Type::ImplTrait(bound) = ty else {
+        return None;
+    };
+    let Some(syn::TypeParamBound::Trait(tr)) = bound.bounds.first() else {
+        return None;
+    };
+    let last = tr.path.segments.last()?;
+    if last.ident != "Into" && last.ident != "IntoLive" && last.ident != "IntoOption" {
+        return None;
+    }
+    let syn::PathArguments::AngleBracketed(args) = &last.arguments else {
+        return None;
+    };
+    match args.args.first() {
+        Some(syn::GenericArgument::Type(fixed)) => Some(fixed.clone()),
+        _ => None,
+    }
 }
 
 /// Derive `from_prop_name` for a fieldless enum: `SpaceBetween` ⇒ `"space_between"`.
@@ -341,4 +276,143 @@ pub fn prop(_attr: TokenStream, item: TokenStream) -> TokenStream {
 #[proc_macro_attribute]
 pub fn host_only(_attr: TokenStream, item: TokenStream) -> TokenStream {
     item
+}
+
+/// **A component** — on its properties struct, it makes `T::new(required)` the way it is placed:
+/// the node the library mounts and renders, taking `.key(..)`, `.area(..)`, `.grow(..)` like any
+/// widget. A field marked `#[optional]` is left out of `new` (it starts at its `Default`) and set
+/// with a builder of its own name, from the `<T>Props` trait this writes beside it.
+///
+/// ```ignore
+/// #[heca_grid_ui::view]
+/// #[derive(PartialEq)]
+/// pub struct PaneTitle {
+///     head: RowHead,
+///     #[optional]
+///     hint: Option<String>,
+/// }
+///
+/// impl View for PaneTitle {
+///     fn render(&self) -> impl Component { .. }
+/// }
+///
+/// Row::new().child(PaneTitle::new(head).hint("ssh").grow(1.0))
+/// ```
+///
+/// [`View`]: https://docs.rs/heca-grid-ui
+/// How a view's builder takes a property of type `ty`: a `LiveValue<T>` as anything that is one
+/// (`impl IntoLive<T>` — a fixed value, a signal, a function), anything else as `impl Into<ty>`.
+fn view_arg(ty: &syn::Type) -> (proc_macro2::TokenStream, proc_macro2::TokenStream) {
+    if let syn::Type::Path(path) = ty
+        && let Some(last) = path.path.segments.last()
+        && last.ident == "LiveValue"
+        && let syn::PathArguments::AngleBracketed(args) = &last.arguments
+        && let Some(syn::GenericArgument::Type(inner)) = args.args.first()
+    {
+        return (
+            quote! { impl ::heca_grid_ui::builders::IntoLive<#inner> },
+            quote! { ::heca_grid_ui::builders::IntoLive::into_live },
+        );
+    }
+    // An `Option<T>` property is set with a `T`: its builder means "this one", `None` being the
+    // default it already has.
+    if let syn::Type::Path(path) = ty
+        && let Some(last) = path.path.segments.last()
+        && last.ident == "Option"
+        && let syn::PathArguments::AngleBracketed(args) = &last.arguments
+        && let Some(syn::GenericArgument::Type(inner)) = args.args.first()
+    {
+        return (
+            quote! { impl ::core::convert::Into<#inner> },
+            quote! {
+                (|value| {
+                    ::core::option::Option::Some(<_ as ::core::convert::Into<#inner>>::into(value))
+                })
+            },
+        );
+    }
+    (
+        quote! { impl ::core::convert::Into<#ty> },
+        quote! { ::core::convert::Into::into },
+    )
+}
+
+#[proc_macro_attribute]
+pub fn view(_attr: TokenStream, item: TokenStream) -> TokenStream {
+    let mut input = parse_macro_input!(item as syn::ItemStruct);
+    let syn::Fields::Named(fields) = &mut input.fields else {
+        return syn::Error::new_spanned(&input, "a view's properties are named fields")
+            .to_compile_error()
+            .into();
+    };
+    let mut required = Vec::new();
+    let mut optional = Vec::new();
+    for field in fields.named.iter_mut() {
+        let before = field.attrs.len();
+        field.attrs.retain(|attr| !attr.path().is_ident("optional"));
+        let ident = field.ident.clone().expect("named field");
+        let ty = field.ty.clone();
+        if field.attrs.len() < before {
+            optional.push((ident, ty));
+        } else {
+            required.push((ident, ty));
+        }
+    }
+    let name = &input.ident;
+    let vis = &input.vis;
+    let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
+    let req_args = required.iter().map(|(i, t)| {
+        let (arg, _) = view_arg(t);
+        quote! { #i: #arg }
+    });
+    let req_names = required.iter().map(|(i, t)| {
+        let (_, convert) = view_arg(t);
+        quote! { #i: #convert(#i) }
+    });
+    let opt_names = optional.iter().map(|(i, _)| i);
+    let new_doc = format!("A `{name}` from its required properties, ready to place.");
+    let props = if optional.is_empty() {
+        quote! {}
+    } else {
+        let trait_name = quote::format_ident!("{}Props", name);
+        let trait_doc = format!("The optional properties of a placed `{name}`, one builder each.");
+        let sigs = optional.iter().map(|(i, t)| {
+            let (arg, _) = view_arg(t);
+            quote! { fn #i(self, value: #arg) -> Self; }
+        });
+        let bodies = optional.iter().map(|(i, t)| {
+            let (arg, convert) = view_arg(t);
+            quote! {
+                fn #i(self, value: #arg) -> Self {
+                    let value: #t = #convert(value);
+                    self.with_props(move |props| props.#i = value)
+                }
+            }
+        });
+        quote! {
+            #[doc = #trait_doc]
+            #vis trait #trait_name: Sized {
+                #(#sigs)*
+            }
+            impl #impl_generics #trait_name
+                for ::heca_grid_ui::component::Mounted<#name #ty_generics> #where_clause
+            {
+                #(#bodies)*
+            }
+        }
+    };
+    quote! {
+        #input
+        impl #impl_generics #name #ty_generics #where_clause {
+            #[doc = #new_doc]
+            #vis fn new(#(#req_args),*) -> ::heca_grid_ui::component::Mounted<Self> {
+                ::heca_grid_ui::component::Mounted::new(Self {
+                    #(#req_names,)*
+                    #(#opt_names: ::core::default::Default::default(),)*
+                })
+            }
+        }
+        #props
+    }
+    .into()
 }

@@ -125,12 +125,13 @@ fn center_on_clamps_at_the_ends_instead_of_scrolling_into_nothing() {
 /// which is the one thing an overview must never look like.
 #[test]
 fn content_smaller_than_the_region_is_centred_in_place() {
-    let mut r = region_with_children(&[40.0]); // viewport 200 × 100, content 200 × 40
-    r.axes = ScrollAxes::Both;
-    r.reveal_align = RevealAlign::Center;
-    r.base.children[0].base_mut().bounds =
-        Rectangle::new(Point::new(0.0, 0.0), Size::new(80.0, 40.0));
-    r.sync_shift();
+    // viewport 200 × 100, content 80 × 40
+    let r = sized(
+        ScrollRegion::new()
+            .both()
+            .reveal_align(RevealAlign::Center)
+            .child(block(80.0, 40.0)),
+    );
 
     let b = r.base.children[0].base().bounds;
     assert!(
@@ -151,9 +152,12 @@ fn content_smaller_than_the_region_is_centred_in_place() {
 /// the failure mode of a plain `justify_content: center`, which overflows both ways.
 #[test]
 fn overflowing_content_gets_no_centring_pad() {
-    let mut r = region_with_children(&[60.0, 60.0, 60.0]); // content 180, viewport 100
-    r.reveal_align = RevealAlign::Center;
-    r.sync_shift();
+    // content 180, viewport 100
+    let r = sized(
+        ScrollRegion::new()
+            .reveal_align(RevealAlign::Center)
+            .child([row_of(60.0), row_of(60.0), row_of(60.0)]),
+    );
     assert!(
         r.base.children[0].base().bounds.loc.y.abs() < 1e-9,
         "the first child stays at the top; centring here is the scroll's job",
@@ -163,11 +167,8 @@ fn overflowing_content_gets_no_centring_pad() {
 /// and `ensure_visible` — vertical by construction — could never serve one.
 #[test]
 fn center_on_works_on_whichever_axis_the_region_scrolls() {
-    let mut r = region_with_children(&[60.0]);
-    r.axes = ScrollAxes::Horizontal;
     // One wide child: viewport 200 wide, content 600.
-    r.base.children[0].base_mut().bounds =
-        Rectangle::new(Point::new(0.0, 0.0), Size::new(600.0, 60.0));
+    let mut r = sized(ScrollRegion::new().horizontal().child(block(600.0, 60.0)));
     // A card at x 300..400 — its middle is 350, the viewport's is 100.
     r.center_on(Rectangle::new(
         Point::new(300.0, 0.0),
@@ -187,7 +188,8 @@ fn center_on_works_on_whichever_axis_the_region_scrolls() {
 /// a different picture.
 #[test]
 fn a_smooth_region_glides_to_its_target_instead_of_jumping() {
-    let mut r = region_with_children(&[60.0, 60.0, 60.0]).smooth_scroll(0.09); // content 180, vp 100
+    // Content 180, viewport 100.
+    let mut r = region_with_children(&[60.0, 60.0, 60.0]).smooth_scroll(true);
     r.sync_shift(); // the first sync snaps: a surface opens where it belongs
     assert!(r.applied_offset.abs() < 1e-9, "starts settled at the top");
 
@@ -196,6 +198,13 @@ fn a_smooth_region_glides_to_its_target_instead_of_jumping() {
         r.applied_offset < 80.0,
         "not there yet on the frame the move was asked for: {}",
         r.applied_offset,
+    );
+    r.tick(1.0 / 60.0);
+    assert!(
+        (r.applied_offset - r.shift.get_untracked().y).abs() < 1e-9,
+        "the content sits where the glide is in the same frame: {} against {}",
+        r.applied_offset,
+        r.shift.get_untracked().y,
     );
     let mut frames = 0;
     while r.tick(1.0 / 60.0) && frames < 120 {
@@ -212,6 +221,27 @@ fn a_smooth_region_glides_to_its_target_instead_of_jumping() {
         r.applied_offset,
     );
 }
+/// **A smooth region opens where it belongs** — its first shift lands at once, whatever offset
+/// it was given before it was ever shown, rather than gliding in from the top.
+#[test]
+fn a_smooth_region_opens_where_it_belongs() {
+    let rows: Vec<crate::widgets::Flex> = [60.0, 60.0, 60.0]
+        .iter()
+        .map(|&h| crate::widgets::Flex::column().height(h).shrink(0.0))
+        .collect();
+    let region = bare(ScrollRegion::new())
+        .smooth_scroll(true)
+        .width(200.0)
+        .height(100.0)
+        .child(rows);
+    region.scroll_offset.set(50.0);
+    let r = laid_out(region);
+    assert!(
+        (r.applied_offset - 50.0).abs() < 1e-9,
+        "there on the first sync: {}",
+        r.applied_offset,
+    );
+}
 /// **A drag lands at once; a wheel glides.**
 ///
 /// The thing under the finger has to track it one to one — a thumb that lags reads as broken.
@@ -220,7 +250,7 @@ fn a_smooth_region_glides_to_its_target_instead_of_jumping() {
 /// one movement. Snapping the wheel was what made the map jerky under the mouse.
 #[test]
 fn a_drag_lands_at_once_while_a_wheel_glides() {
-    let mut r = region_with_children(&[60.0, 60.0, 60.0]).smooth_scroll(0.09);
+    let mut r = region_with_children(&[60.0, 60.0, 60.0]).smooth_scroll(true);
     r.sync_shift();
 
     let wheel = wheel(0.0, 3.0);
@@ -255,8 +285,12 @@ fn a_drag_lands_at_once_while_a_wheel_glides() {
 /// ends**; content that fits has no ends to cushion.
 #[test]
 fn a_wheel_does_not_move_an_overscrolling_region_whose_content_fits() {
-    let mut r = region_with_children(&[40.0]).overscroll(true);
-    r.reveal_align = RevealAlign::Center;
+    let mut r = sized(
+        ScrollRegion::new()
+            .overscroll(true)
+            .reveal_align(RevealAlign::Center)
+            .child(row_of(40.0)),
+    );
     assert_eq!(
         r.max_offset(),
         0.0,
@@ -275,11 +309,12 @@ fn a_wheel_does_not_move_an_overscrolling_region_whose_content_fits() {
 fn a_horizontal_delta_scrolls_a_horizontal_overscrolling_region() {
     // Wide enough to actually overflow: a region whose content fits has nowhere to go
     // (see `a_wheel_does_not_move_an_overscrolling_region_whose_content_fits`).
-    let mut r = region_with_children(&[40.0]);
-    r.axes = ScrollAxes::Horizontal;
-    r.base.children[0].base_mut().bounds =
-        Rectangle::new(Point::new(0.0, 0.0), Size::new(600.0, 40.0));
-    r = r.overscroll(true);
+    let mut r = sized(
+        ScrollRegion::new()
+            .horizontal()
+            .overscroll(true)
+            .child(block(600.0, 40.0)),
+    );
     r.on_event(&wheel(3.0, 0.0));
     assert!(
         r.scroll_offset_x.get_untracked() > 0.0,
@@ -292,15 +327,22 @@ fn a_horizontal_delta_scrolls_a_horizontal_overscrolling_region() {
 #[test]
 fn moving_the_cursor_cancels_a_wheel_on_an_overscrolling_region() {
     // Tall enough to actually overflow, so there is a wheel position to cancel.
-    let mut r = region_with_children(&[160.0]).overscroll(true);
-    r.reveal_align = RevealAlign::Center;
+    let row = crate::widgets::Row::new()
+        .width(40.0)
+        .height(40.0)
+        .shrink(0.0);
+    let cursor = row.nav_state();
+    let mut r = sized(
+        ScrollRegion::new()
+            .overscroll(true)
+            .reveal_align(RevealAlign::Center)
+            .child(row_of(160.0))
+            .child(row),
+    );
     r.on_event(&wheel(0.0, 3.0));
     assert!(r.scroll_offset.get_untracked() > 0.0);
 
-    let mut row = crate::widgets::Row::new();
-    row.base_mut().bounds = Rectangle::new(Point::new(0.0, 0.0), Size::new(40.0, 40.0));
-    row.nav_state().set(true);
-    r.base.children.push(crate::WidgetModel::new(row));
+    cursor.set(true);
     r.follow_revealed();
     assert!(
         r.scroll_offset.get_untracked().abs() < 1e-6,
@@ -312,8 +354,12 @@ fn moving_the_cursor_cancels_a_wheel_on_an_overscrolling_region() {
 /// which is how the map twice ended up as an empty window with everything scrolled out of it.
 #[test]
 fn the_content_can_never_be_pushed_off_screen() {
-    let mut r = region_with_children(&[40.0]).overscroll(true);
-    r.reveal_align = RevealAlign::Center;
+    let mut r = sized(
+        ScrollRegion::new()
+            .overscroll(true)
+            .reveal_align(RevealAlign::Center)
+            .child(row_of(40.0)),
+    );
     // Wheel as hard as the range allows, repeatedly.
     for _ in 0..50 {
         r.on_event(&wheel(0.0, 20.0));

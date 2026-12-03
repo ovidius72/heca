@@ -19,8 +19,11 @@
 //! # Where the rows live
 //! The options are the children of a [`ScrollRegion`](super::ScrollRegion) — the control's `list`
 //! part — inside a light [`Overlay`](super::Overlay) that stays in the control's own flow
-//! ([`in_flow`](super::Overlay::in_flow)). That is where the control's width comes from: it is as
-//! wide as its widest option. The overlay hangs the list from the trigger once layout is final
+//! ([`in_flow`](super::Overlay::in_flow)) for its width only. That is where the control's width
+//! comes from: it is as wide as its widest option. Its height is its own, as a native `<select>`'s
+//! is: one line (`1lh`) plus its padding and border, whatever the options hold. The chosen option
+//! is drawn in the trigger's value slot, one line tall; an option taller than a line is cut there.
+//! The overlay hangs the list from the trigger once layout is final
 //! ([`anchored_to`](super::Overlay::anchored_to)) — below, flipped above when there is no room —
 //! draws its frame on the overlay layer, and leaves the keyboard with the control. The list shows
 //! [`visible_children`](super::ScrollRegion::visible_children) rows and scrolls the rest itself;
@@ -46,8 +49,8 @@
 use crate::action::Action;
 use crate::builders::LayoutExt;
 use crate::component::Base;
-use crate::reactive::{Signal, SignalGet, SignalUpdate};
 use heca_core::layout::Size;
+use heca_reactive::{Signal, SignalGet, SignalUpdate};
 
 mod builders;
 mod component;
@@ -66,6 +69,8 @@ fn list_glow() -> crate::widgets::PanelGlow {
 const MAX_VISIBLE: usize = 6;
 /// The open list's name among the control's parts.
 const LIST_AREA: &str = "list";
+/// The trigger's value slot — the box the chosen option is drawn in — among the control's parts.
+const VALUE_AREA: &str = "value";
 
 /// A single-select dropdown over [`Choice`](crate::widgets::Choice) options.
 ///
@@ -109,10 +114,11 @@ pub struct Select {
     /// was scrolled to.
     trigger: Signal<heca_core::layout::Rectangle>,
     /// Each row's **measured** height, captured post-layout (`on_layout`) while the bounds are
-    /// still at their natural, engine-computed values. The panel's geometry is derived from these,
-    /// so rows of different heights (a two-line option) stack correctly instead of being forced
-    /// onto an arithmetic grid.
+    /// still at their natural, engine-computed values. How many rows fit when the list opens is
+    /// worked out from these, so a two-line option counts as the room it takes.
     natural_h: Vec<f64>,
+    /// How many options it has — what its least width follows (an empty select still has one).
+    options: Signal<usize>,
     on_change: Option<Box<dyn Fn(Action)>>,
 }
 

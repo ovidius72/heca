@@ -9,8 +9,8 @@ use crate::builders::EventExt;
 
 use crate::builders::{HintExt, Parent};
 use crate::component::Component;
-use crate::reactive::{SignalGet, SignalUpdate};
 use crate::widgets::{Button, Flex, KeyHintGroup, Label};
+use heca_reactive::{SignalGet, SignalUpdate};
 
 /// Real bounds, because a target nobody can see is not a target — a zero-sized widget is
 /// dropped before it can be lettered, which would make every assertion below pass for the

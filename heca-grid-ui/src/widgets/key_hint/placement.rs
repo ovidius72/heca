@@ -8,9 +8,9 @@ use crate::Tone;
 use crate::color::Color;
 use crate::component::{Component, PaintCx};
 use crate::layout::metrics;
-use crate::reactive::SignalGet;
 use crate::style::SpaceExt as _;
 use heca_core::layout::{Point, Rectangle, Size};
+use heca_reactive::SignalGet;
 
 /// Where the keycap sits over the target.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, heca_grid_ui_macros::PropName)]
@@ -50,10 +50,11 @@ pub enum HintPlacement {
 /// These four knobs were private fields on [`KeyHint`](super::KeyHint), which is why a letter could only be drawn
 /// by wrapping a widget in one. They live on [`Base`](crate::component::Base) now, so the framework draws the cap for *any*
 /// widget carrying a letter and a widget places its own.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct HintStyle {
-    /// Where the cap sits over the target.
-    pub placement: HintPlacement,
+    /// Where the cap sits over the target — a value the widget may change, followed at paint
+    /// ([`hint_placement`](crate::builders::HintExt::hint_placement) takes a live one).
+    pub placement: heca_reactive::Signal<HintPlacement>,
     /// Explicit cap font size (logical px); otherwise derived from the resolved font.
     pub size: Option<f32>,
     /// Cap colour override; defaults to the theme `accent`, glow included.
@@ -64,14 +65,33 @@ pub struct HintStyle {
     /// A literal colour cannot be written by a widget that has no theme at build time — which is
     /// every widget, since the theme arrives at paint. So a widget names a tone and the theme
     /// decides the pixels, which is the same rule every other colour in the library follows.
-    pub tone: Option<Tone>,
-    /// Extra vertical nudge applied after placement — positive moves it down.
-    pub offset_y: f64,
+    pub tone: heca_reactive::Signal<Option<Tone>>,
+    /// Extra vertical nudge applied after placement — positive moves it down. A space, resolved
+    /// against the UI font where the cap is placed.
+    pub offset_y: crate::style::Space,
+    /// **The named part the cap is placed against**, instead of the whole widget — CSS anchor
+    /// positioning. A tall target (a dock) wears its letter on its header row this way, aligned by
+    /// the layout. `None`, or a name no part carries, places it against the widget itself.
+    pub anchor: Option<std::rc::Rc<str>>,
     /// **Whether the cap goes beside the target instead of over it**, so what the target shows
     /// stays readable. `None` — the default — lets the size decide: a target too small to cover
     /// (an icon) gets its cap beside it, anything larger gets it over itself. `Some` says so
     /// outright, either way. Set through [`HintExt::hint_outside`](crate::builders::HintExt::hint_outside).
     pub outside: Option<bool>,
+}
+
+impl Default for HintStyle {
+    fn default() -> Self {
+        Self {
+            placement: heca_reactive::signal(HintPlacement::default()),
+            size: None,
+            color: None,
+            tone: heca_reactive::signal(None),
+            offset_y: crate::style::Space::default(),
+            anchor: None,
+            outside: None,
+        }
+    }
 }
 
 /// **What colour a keycap is: an explicit choice, then a declared meaning, then the picker's own.**
@@ -83,7 +103,7 @@ pub struct HintStyle {
 pub(crate) fn cap_tint(style: &HintStyle, theme: &crate::theme::Theme) -> Color {
     style
         .color
-        .or_else(|| style.tone.map(|t| t.resolve(theme)))
+        .or_else(|| style.tone.get_untracked().map(|t| t.resolve(theme)))
         .unwrap_or(theme.hint_color)
 }
 
@@ -91,7 +111,7 @@ pub(crate) fn cap_tint(style: &HintStyle, theme: &crate::theme::Theme) -> Color 
 fn hint_font(font: f32, style: &HintStyle, bounds: Rectangle) -> f32 {
     // On the corner, the letter is the picker's own size: it covers the first character of a line
     // of text, so neither the compact shrink nor the large-target growth applies.
-    if style.placement == HintPlacement::TopLeftCorner {
+    if style.placement.get_untracked() == HintPlacement::TopLeftCorner {
         return style.size.unwrap_or(font);
     }
     if style.size.is_none() && is_compact(bounds, font) {
@@ -134,18 +154,19 @@ fn keycap_rect(
     clip: Option<Rectangle>,
 ) -> (Rectangle, Rectangle) {
     let Size { w, h } = keycap_size(hint_font(font, style, b), text);
+    let nudge = f64::from(style.offset_y.resolve(font));
     // **Beside or over** — said outright by the widget, or decided by its size. A corner letter is
     // over its corner unless the widget asks otherwise: a short link is "small" by size, and its
     // letter still belongs at its first character.
     let outside = style.outside.unwrap_or_else(|| {
-        style.placement != HintPlacement::TopLeftCorner
+        style.placement.get_untracked() != HintPlacement::TopLeftCorner
             && style.size.is_none()
             && is_compact(b, font)
     });
     // **Beside the start of a line of text**: above its first character, else to its left, else
     // below — the first that fits in what can be seen (`clip`, else the viewport), so the text
     // itself is never covered.
-    if style.placement == HintPlacement::TopLeftCorner && outside {
+    if style.placement.get_untracked() == HintPlacement::TopLeftCorner && outside {
         let room = clip.unwrap_or_else(|| Rectangle::new(Point::new(0.0, 0.0), viewport));
         let size = Size::new(w, h);
         let fits = |at: Point| room.contains_rect(Rectangle::new(at, size));
@@ -165,17 +186,14 @@ fn keycap_rect(
             .into_iter()
             .find(|at| fits(*at))
             .unwrap_or(below);
-        let cap = Rectangle::new(Point::new(at.x, at.y + style.offset_y), size);
+        let cap = Rectangle::new(Point::new(at.x, at.y + nudge), size);
         return (cap, cap.union(b));
     }
     // **On the corner, whatever the target's size** — before the compact rule, which would move
     // the letter of a short link off its first character. The cap may be larger than the target
     // (a one-line link), so it may live in the target and the cap together.
-    if style.placement == HintPlacement::TopLeftCorner {
-        let cap = Rectangle::new(
-            Point::new(b.loc.x, b.loc.y + style.offset_y),
-            Size::new(w, h),
-        );
+    if style.placement.get_untracked() == HintPlacement::TopLeftCorner {
+        let cap = Rectangle::new(Point::new(b.loc.x, b.loc.y + nudge), Size::new(w, h));
         return (cap, cap.union(b));
     }
     // **A target too small to cover goes beside it, not over it** — and so does any target that
@@ -190,7 +208,7 @@ fn keycap_rect(
         } else {
             b.loc.y - h - f64::from(metrics().key_hint.hint_adjacent_gap.resolve(font))
         };
-        let cap = Rectangle::new(Point::new(x, y + style.offset_y), Size::new(w, h));
+        let cap = Rectangle::new(Point::new(x, y + nudge), Size::new(w, h));
         // The permitted area: the target plus a caption band a full cap tall above and below it,
         // unioned with the cap itself so an `offset_y` nudge is never clamped away. `fit_into_view`
         // keeps the cap within *this*, not within `b` — the beside-placement stands.
@@ -206,7 +224,7 @@ fn keycap_rect(
         let permitted = Rectangle::new(Point::new(px, py), Size::new(pright - px, pbottom - py));
         return (cap, permitted);
     }
-    let (x, y) = match style.placement {
+    let (x, y) = match style.placement.get_untracked() {
         HintPlacement::TopCenter => (
             b.loc.x + (b.size.w - w) / 2.0,
             b.loc.y + f64::from(metrics().key_hint.top_inset.resolve(font)),
@@ -238,10 +256,7 @@ fn keycap_rect(
             )
         }
     };
-    (
-        Rectangle::new(Point::new(x, y + style.offset_y), Size::new(w, h)),
-        b,
-    )
+    (Rectangle::new(Point::new(x, y + nudge), Size::new(w, h)), b)
 }
 
 /// **Keep the cap inside the part of its row you can actually see.**
@@ -327,7 +342,7 @@ pub(crate) fn paint_hint_label(c: &dyn Component, cx: &mut PaintCx) {
     if text.is_empty() {
         return;
     }
-    let mut style = base.hint_style;
+    let mut style = base.hint_style.clone();
     // **One size and one colour for every letter in the app**, taken from the picker's own tokens
     // rather than from the widget the letter happens to sit on.
     //
@@ -342,18 +357,18 @@ pub(crate) fn paint_hint_label(c: &dyn Component, cx: &mut PaintCx) {
     // has to be resolved here, before the fallback, or the fallback always wins and the tone is
     // silently dead.
     style.color = Some(cap_tint(&style, cx.theme()));
-    let (cap, permitted) = keycap_rect(
-        base.bounds,
-        picker_font,
-        &style,
-        &text,
-        cx.viewport(),
-        cx.clip(),
-    );
+    // Against its anchor part when it names one, found by the name it gave itself.
+    let target = style
+        .anchor
+        .as_deref()
+        .and_then(|name| crate::component::area(c, name))
+        .map_or(base.bounds, |part| part.base().bounds);
+    let (cap, permitted) =
+        keycap_rect(target, picker_font, &style, &text, cx.viewport(), cx.clip());
     let Some(cap) = fit_into_view(cap, permitted, cx.clip()) else {
         return;
     };
-    let font = hint_font(picker_font, &style, base.bounds);
+    let font = hint_font(picker_font, &style, target);
     cx.with_overlay(|cx| {
         paint_keycap(cx, cap, &text, font, style.color, KeycapVariant::Filled);
     });
@@ -366,6 +381,38 @@ mod tests {
 
     fn rect(x: f64, y: f64, w: f64, h: f64) -> Rectangle {
         Rectangle::new(Point::new(x, y), Size::new(w, h))
+    }
+
+    /// **A nudge is a space, so it follows the UI font** — the same style, placed under a window
+    /// laid out at 16 and then at 20, drops the cap by a step 2 at each: what keeps a dock's letter
+    /// on its title row through a zoom, with nothing rebuilt.
+    #[test]
+    fn a_nudge_follows_the_ui_font() {
+        let style = HintStyle {
+            placement: heca_reactive::signal(super::HintPlacement::TopRight),
+            offset_y: crate::style::Space::Step(crate::style::Spacing::S2),
+            ..HintStyle::default()
+        };
+        let target = rect(0.0, 0.0, 200.0, 120.0);
+        let dropped_at = |font: f32| {
+            crate::layout::set_laid_out(
+                Size::new(400.0, 400.0),
+                std::rc::Rc::new(heca_theme::Theme::default().with_root_font(font)),
+            );
+            let placed = |style: &HintStyle| {
+                keycap_rect(target, font, style, "a", Size::new(400.0, 400.0), None)
+                    .0
+                    .loc
+                    .y
+            };
+            placed(&style)
+                - placed(&HintStyle {
+                    offset_y: Default::default(),
+                    ..style.clone()
+                })
+        };
+        assert_eq!(dropped_at(16.0), 8.0, "two quarters of 16");
+        assert_eq!(dropped_at(20.0), 10.0, "two quarters of 20, zoomed in");
     }
 
     /// **Nothing clipping it, nothing to do** — the cap stays exactly where its placement put it.
@@ -461,7 +508,7 @@ mod tests {
         let link = rect(300.0, 120.0, 16.0, 17.0);
         let clip = rect(0.0, 0.0, 800.0, 600.0);
         let style = HintStyle {
-            placement: HintPlacement::TopLeftCorner,
+            placement: heca_reactive::signal(HintPlacement::TopLeftCorner),
             ..HintStyle::default()
         };
         let (cap, permitted) = keycap_rect(link, font, &style, "a", Size::new(800.0, 600.0), None);
@@ -483,7 +530,7 @@ mod tests {
         use super::HintPlacement;
         let font = 12.0;
         let style = HintStyle {
-            placement: HintPlacement::TopLeftCorner,
+            placement: heca_reactive::signal(HintPlacement::TopLeftCorner),
             outside: Some(true),
             ..HintStyle::default()
         };
@@ -540,7 +587,7 @@ mod keycap_tint {
     use crate::widgets::Surface;
 
     fn style_of(w: impl Component) -> HintStyle {
-        w.base().hint_style
+        w.base().hint_style.clone()
     }
 
     /// **A declared MEANING colours the cap** — the one thing a widget composing itself can say,

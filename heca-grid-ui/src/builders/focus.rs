@@ -3,7 +3,7 @@
 //! into `base_mut()` to say it.
 
 use crate::component::Component;
-use crate::reactive::Signal;
+use heca_reactive::Signal;
 
 /// Focus builders, on every widget.
 pub trait FocusExt: Component + Sized {

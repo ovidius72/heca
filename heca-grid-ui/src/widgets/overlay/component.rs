@@ -67,8 +67,12 @@ impl Component for Overlay {
         Overlay::show(self);
     }
 
+    /// Named while it is up, the keyboard goes there now; otherwise at its next opening.
     fn set_default_focus(&mut self, name: &str) {
         self.default_focus = Some(name.to_string());
+        if self.base.presence.is_open() {
+            self.place_default_focus();
+        }
     }
 
     fn follow_open(&mut self, open: Signal<bool>) {
@@ -76,7 +80,7 @@ impl Component for Overlay {
         self.base.follow_focus_modal(open);
         self.base
             .presence
-            .assume_open(crate::reactive::SignalGet::get_untracked(&open));
+            .assume_open(heca_reactive::SignalGet::get_untracked(&open));
     }
 
     fn advance_focus(&mut self, forward: bool) {
@@ -95,20 +99,6 @@ impl Component for Overlay {
         Overlay::close(self);
     }
 
-    /// Advance the arrival or exit, then the subtree.
-    ///
-    /// Runs `settle` because a **composing** widget drives the same surface
-    /// through [`open_signal`](Overlay::open_signal) — one flip of that signal is an arrival or a
-    /// dismissal exactly as a host's call is, and neither may be the only way an animation starts,
-    /// or the only way the keyboard is placed.
-    ///
-    /// (It named `Component::set_open` before, which does not exist and never has.)
-    // syntax-ok: kept until this widget follows its values through the library
-    fn advance(&mut self, _dt: f32) -> bool {
-        self.settle();
-        false
-    }
-
     /// The overlay's **input** surface: nothing at all while closed (the panel is still in the
     /// tree and still laid out, and must be completely inert), the whole viewport while
     /// **blocking** (the scrim owns every point), and just the panel otherwise, so a press beside a
@@ -122,10 +112,8 @@ impl Component for Overlay {
             return Some(if vp.w.is_finite() {
                 Rectangle::new(Point::new(0.0, 0.0), vp)
             } else {
-                Rectangle::new(
-                    Point::new(-SCRIM_REACH, -SCRIM_REACH),
-                    Size::new(2.0 * SCRIM_REACH, 2.0 * SCRIM_REACH),
-                )
+                // Before a viewport has been cached: past any window.
+                crate::component::plane()
             });
         }
         Some(self.panel_bounds())
@@ -146,20 +134,12 @@ impl Component for Overlay {
     /// a picture — it never re-measures, never moves bounds, and therefore never changes what is
     /// clickable.
     fn paint(&self, cx: &mut PaintCx) {
-        if !self.base.visible.get_untracked() || !self.is_present() {
+        if !self.is_present() {
             return;
         }
         self.viewport.set(cx.viewport());
-        let (background, scrim_a, frost_radius) = {
-            let t = cx.theme();
-            (
-                t.colors.background,
-                t.colors.interaction.scrim,
-                t.colors.overlay_frost_radius,
-            )
-        };
+        let frost_radius = cx.theme().colors.overlay_frost_radius;
         let panel = self.panel_bounds();
-
         let frame = self.base.presence.frame();
 
         // **The frost is recorded here, in the BASE segment, before anything this surface draws.**
@@ -187,7 +167,21 @@ impl Component for Overlay {
                 cx.backdrop_blur(reach, frost_radius, 0.0, 1.0);
             });
         }
+    }
 
+    /// **The layer itself and what it holds, in the overlay band** — moved and faded by the
+    /// animation together: the scrim, the panel's chrome, then the panel's children on top of the
+    /// fill. Nothing of it while it is not on screen.
+    fn around_children(&self, cx: &mut PaintCx, children: &mut dyn FnMut(&mut PaintCx)) {
+        if !self.is_present() {
+            return;
+        }
+        let (background, scrim_a) = {
+            let t = cx.theme();
+            (t.colors.background, t.colors.interaction.scrim)
+        };
+        let panel = self.panel_bounds();
+        let frame = self.base.presence.frame();
         frame.apply(cx, self.scale_origin(), |cx| {
             cx.with_overlay(|cx| {
                 // Scrim over the whole viewport — the visual half of the blocking
@@ -205,17 +199,21 @@ impl Component for Overlay {
                 // Lift the panel, fill it, stamp the shared bracket reticle (same
                 // visual language as Pane / DockFrame) — the base layer takes the
                 // chrome plain; specializations pass their own accents.
-                if self.decorated {
+                // The edge is the panel's own, read from what it wears.
+                if let Some(worn) = self
+                    .decorated
+                    .get_untracked()
+                    .then(|| self.base.child_area(PANEL_AREA))
+                    .flatten()
+                {
                     let chrome = self.look.chrome(cx);
-                    paint_panel_chrome(cx, panel, chrome);
+                    paint_panel_chrome(cx, worn.base(), panel, chrome);
                 }
 
                 // The panel's real children on top of the fill. A nested overlay
                 // painted in here records a DEEPER scene segment → composites above
                 // everything this layer draws (Scene::overlay_segments).
-                for child in &self.base.children {
-                    paint_child(child.as_ref(), cx);
-                }
+                children(cx);
             })
         });
     }

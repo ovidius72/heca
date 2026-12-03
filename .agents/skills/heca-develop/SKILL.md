@@ -80,8 +80,9 @@ change that touches something actionable is tested by picking it by letter.
 
 ## Programs built on heca
 
-They pin a heca version. A public change lands beside the old form, the old one marked deprecated;
-it is removed only after they have moved.
+They pin a heca version. A public change removes the old form in the same change — never a
+deprecated name kept beside the new one — and says which names went, so they refactor when they
+move their pin.
 
 ## Reasoning
 

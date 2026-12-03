@@ -44,7 +44,7 @@ impl GpuState {
             glow: signal(theme.colors.glow_size),
             radius: signal(theme.border_radius()),
             border: signal(theme.border_width()),
-            font: signal(theme.font_size),
+            font: signal(theme.font_size()),
             intensity: signal(theme.colors.intensity),
             overlay_frame: signal(theme.colors.overlay_frame),
             size: signal(WidgetSize::Normal),

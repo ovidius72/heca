@@ -9,8 +9,8 @@ use crate::chrome::WidgetModel;
 use crate::providers::ChromeCtx;
 use heca_grid_ui::Tone;
 use heca_grid_ui::builders::{IdentityExt, ToneExt, TooltipExt};
-use heca_grid_ui::reactive::{Signal, SignalGet as _};
 use heca_grid_ui::widgets::{Glyph, Icon, Label, Tag};
+use heca_reactive::{Signal, SignalGet as _};
 
 pub(super) struct StatusLine {
     id: String,
@@ -31,7 +31,7 @@ fn part(
     tone: Option<Tone>,
     meaning: &'static str,
 ) -> (Label, Icon) {
-    let label = Label::new("").text(move || segments.get().get(index).cloned().unwrap_or_default());
+    let label = Label::new(move || segments.get().get(index).cloned().unwrap_or_default());
     // The icon says nothing by itself, so it explains what its part is.
     let icon = Icon::new(glyph).tooltip(meaning);
     match tone {

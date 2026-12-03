@@ -34,12 +34,10 @@ mod builtin;
 mod door;
 mod host;
 mod item;
-mod laid_out;
 
 pub use door::{BarHandle, IntoBarItems, PlaceBarItem, PlacedBarItem, bars};
 pub use host::{BarEdit, BarHost};
 pub use item::{BarId, BarItem, BarPlacement, BarSide};
-pub use laid_out::BarsLaidOut;
 
 pub(crate) use builtin::register_defaults;
 pub(crate) use door::build_item;

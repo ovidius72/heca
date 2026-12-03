@@ -117,14 +117,34 @@ impl<'a> PaintCx<'a> {
         }));
     }
 
-    /// Build a box border in `color` at the **theme's**
-    /// [`border_width`](heca_theme::Theme::border_width), or `None` when borders are off
-    /// (`border_width == 0`). Widgets should build their box border with this instead of hardcoding
-    /// a stroke, so they all honor the token (and disappear together at width 0). The single
-    /// chokepoint that keeps border width theme-driven across the widget set.
-    pub fn border(&self, color: Color) -> Option<Border> {
-        let w = self.theme.border_width();
-        (w > 0.0).then_some(Border { color, width: w })
+    /// **The width of `edge` round the widget with `base`**, in logical pixels — read from the
+    /// widget's [`outline`](crate::component::Base::outline), the declaration the layout keeps room
+    /// from. An edge the outline does not declare is 0 wide.
+    pub fn edge_width(&self, base: &Base, edge: crate::component::Edge) -> f32 {
+        base.outline.width(edge, &self.theme.colors, base)
+    }
+
+    /// **A border in `color` along `edge` round the widget with `base`**, or `None` when its width
+    /// is 0 — the one way a widget builds the line it draws round its box. A box's own border is
+    /// drawn inside its edge, in the room the layout gave it (CSS `border`); a selection edge or a
+    /// ring just outside it (CSS `outline`) — the edge says which ([`Edge::is_border`]).
+    ///
+    /// [`Edge::is_border`]: crate::component::Edge::is_border
+    pub fn edge(&self, base: &Base, edge: crate::component::Edge, color: Color) -> Option<Border> {
+        let width = self.edge_width(base, edge);
+        (width > 0.0).then(|| match edge.is_border() {
+            true => Border::inside(color, width),
+            false => Border::outside(color, width),
+        })
+    }
+
+    /// **A line in `color` at `edge`'s width round a mark the widget paints inside its box** — a
+    /// selection pill, a cursor ring on an inset rect — or `None` when the width is 0. The line is
+    /// drawn inside the mark, so a mark inset into the box never reaches past it: the widget's own
+    /// edges round its box are [`edge`](Self::edge)'s.
+    pub fn mark(&self, base: &Base, edge: crate::component::Edge, color: Color) -> Option<Border> {
+        let width = self.edge_width(base, edge);
+        (width > 0.0).then(|| Border::inside(color, width))
     }
 
     /// Queue the **thin-outline focus indicator**: an accent-toned outline drawn *just outside*
@@ -154,10 +174,7 @@ impl<'a> PaintCx<'a> {
             Point::new(rect.loc.x - o, rect.loc.y - o),
             Size::new(rect.size.w + 2.0 * o, rect.size.h + 2.0 * o),
         );
-        let border = Border {
-            color,
-            width: self.theme.focus_border_width(),
-        };
+        let border = Border::outside(color, self.theme.focus_border_width());
         // `rect` runs the glow through `scaled_glow`, so this halo tracks `glow_size`
         // (and vanishes at `none`) exactly like every other glow in the library.
         let glow = Some(Glow {

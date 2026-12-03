@@ -38,9 +38,6 @@ impl Component for ScrollRegion {
     }
 
     fn paint(&self, cx: &mut PaintCx) {
-        if !self.base.visible.get_untracked() {
-            return;
-        }
         let vp = self.base.bounds;
         // Styled-surface decoration (background/border/glow/radius from the theme
         // via `StyleExt`) painted in viewport space, before the clipped content — a
@@ -53,8 +50,8 @@ impl Component for ScrollRegion {
             cx.rect(
                 vp,
                 fill.unwrap_or(crate::color::Color::TRANSPARENT),
-                s.visual.border,
-                s.visual.radius,
+                cx.style_border(&self.base),
+                self.base.corner(cx.theme()),
                 cx.rest_glow(
                     metrics()
                         .scroll_region
@@ -66,9 +63,9 @@ impl Component for ScrollRegion {
         } else {
             cx.paint_base(&self.base);
         }
-        for child in &self.base.children {
-            paint_child(child.as_ref(), cx);
-        }
+    }
+
+    fn paint_over(&self, cx: &mut PaintCx) {
         // Scrollbar thumb on top, in viewport space (not scrolled with content).
         // Theme-driven hover affordance (mirrors MarkerGroup's grip bar): the
         // thumb is a dim accent at rest, brightens when its grab lane is hovered,
@@ -95,13 +92,6 @@ impl Component for ScrollRegion {
             let color = cx.accent().with_alpha(alpha);
             cx.rect(t, color, None, theme.control_radius(), None);
         }
-    }
-
-    /// The region **clips** its content, so a press or a move outside its bounds must not reach
-    /// content that has been scrolled out of sight. `dispatch` applies that; the widget only
-    /// declares it.
-    fn clips_children(&self) -> bool {
-        true
     }
 
     /// **What the content is cut to**: the viewport short of each scrollbar's lane, widened on an
@@ -131,11 +121,11 @@ impl Component for ScrollRegion {
         // scrollbar, so letting a halo bleed a few px costs nothing. It was not always so — when
         // the gutter existed only as a clip, this widening handed it straight back and content was
         // drawn under the bar.
-        if !self.axes.is_horizontal() {
+        if !self.scrolls_x() {
             content_clip.loc.x -= glow_bleed(self.base.font);
             content_clip.size.w += 2.0 * glow_bleed(self.base.font);
         }
-        if !self.axes.is_vertical() {
+        if !self.scrolls_y() {
             content_clip.loc.y -= glow_bleed(self.base.font);
             content_clip.size.h += 2.0 * glow_bleed(self.base.font);
         }
@@ -204,12 +194,12 @@ impl Component for ScrollRegion {
                 let mut handled = false;
                 let (min_y, max_y) = self.offset_bounds_y();
                 let (min_x, max_x) = self.offset_bounds_x();
-                if step_y != 0.0 && max_y > min_y {
+                if step_y != 0.0 && self.user_scrolls_y() && max_y > min_y {
                     let next = self.scroll_offset.get_untracked() as f64 + step_y;
                     self.set_offset_y(next as f32, Some(ev));
                     handled = true;
                 }
-                if step_x != 0.0 && max_x > min_x {
+                if step_x != 0.0 && self.user_scrolls_x() && max_x > min_x {
                     let next = self.scroll_offset_x.get_untracked() as f64 + step_x;
                     self.set_offset_x(next as f32, Some(ev));
                     handled = true;
@@ -245,13 +235,12 @@ impl Component for ScrollRegion {
     // syntax-ok: kept until this widget follows its values through the library
     fn advance(&mut self, dt: f32) -> bool {
         let mut animating = false;
-        animating |= self.advance_eased(dt);
         self.tell_pinned();
         let mut fire: Option<(bool, Point)> = None;
         if let Some(tr) = &mut self.track_repeat {
             tr.next_in -= dt;
             if tr.next_in <= 0.0 {
-                tr.next_in = metrics().scroll_region.track_repeat_interval;
+                tr.next_in = metrics().seconds(metrics().scroll_region.track_repeat_interval);
                 fire = Some((tr.horizontal, tr.pos));
             }
             animating = true;
@@ -282,14 +271,26 @@ impl ScrollRegion {
     /// the nearest on each side asks in; a reveal brings the nearest on that side into view and
     /// picks it, as its letter would.
     fn tell_pinned(&mut self) {
-        if self.pinned == 0 {
+        if !self
+            .base
+            .children
+            .iter()
+            .any(|child| !super::geometry::is_content(child.as_ref()))
+        {
             return;
         }
         let viewport = self.base.bounds;
         let (top, bottom) = (viewport.loc.y, viewport.loc.y + viewport.size.h);
         let mut above: Vec<Attention> = Vec::new();
         let mut below: Vec<Attention> = Vec::new();
-        for (i, child) in self.content().iter().enumerate() {
+        // The path is the row's place among all the children, which is what a pick walks.
+        let content = self
+            .base
+            .children
+            .iter()
+            .enumerate()
+            .filter(|(_, child)| super::geometry::is_content(child.as_ref()));
+        for (i, child) in content {
             collect_attention(child.as_ref(), &mut vec![i], &mut |found| {
                 if found.rect.loc.y + found.rect.size.h <= top {
                     above.push(found);
@@ -307,9 +308,13 @@ impl ScrollRegion {
             tone_above: above.first().map(|found| found.tone),
             tone_below: below.first().map(|found| found.tone),
         };
-        let content = self.content_len();
         let mut reveal = None;
-        for child in self.base.children.iter_mut().skip(content) {
+        let pinned = self
+            .base
+            .children
+            .iter_mut()
+            .filter(|child| !super::geometry::is_content(child.as_ref()));
+        for child in pinned {
             child.scroll_facts(facts);
             reveal = reveal.or(child.take_reveal());
         }

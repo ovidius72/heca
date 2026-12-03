@@ -1,6 +1,7 @@
 //! **A label that had to cut its text offers the whole of it on hover**, with nothing written by
 //! the caller — and a tooltip written by hand wins. Plus the one default delay the host sets.
 
+use heca_reactive::SignalGet as _;
 mod common;
 
 use heca_grid_ui::prelude::*;
@@ -15,7 +16,9 @@ const WINDOW: Size = Size::new(800.0, 200.0);
 /// Lay `root` out at `width` inside the window, rest the pointer on its first child, and return the
 /// overlay's words.
 fn hover_words(root: Flex, width: f64) -> Vec<String> {
-    set_default_delay(0.0);
+    set_default_delay(heca_grid_ui::Motion::Time(
+        std::time::Duration::from_millis(0),
+    ));
     let mut root = root.width(width as f32);
     let viewport = WINDOW;
     LayoutEngine::new().compute(&mut root, viewport);
@@ -97,8 +100,8 @@ fn a_tooltip_written_on_the_row_wins_over_the_labels_cut_text() {
 /// are blank right now (an agent that reported no detail) still lets a cut name show in full.
 #[test]
 fn an_empty_tooltip_on_the_row_leaves_the_labels_cut_text() {
-    let blank = heca_grid_ui::reactive::signal(String::new());
-    let row = Flex::row().tooltip_signal(blank).child(Label::new(LONG));
+    let blank = heca_reactive::signal(String::new());
+    let row = Flex::row().tooltip(blank).child(Label::new(LONG));
     let words = hover_words(Flex::column().child(row), 120.0);
     assert!(
         words.iter().any(|w| w == LONG),
@@ -108,10 +111,16 @@ fn an_empty_tooltip_on_the_row_leaves_the_labels_cut_text() {
 
 #[test]
 fn every_tooltip_waits_the_default_the_host_sets_and_a_quick_one_half() {
-    set_default_delay(1.2);
+    set_default_delay(heca_grid_ui::Motion::Time(
+        std::time::Duration::from_millis(1200),
+    ));
     let plain = Label::new("a").tooltip("x");
     let quick = Label::new("b").tooltip("y").tooltip_quick(true);
-    let own = Label::new("c").tooltip("z").tooltip_delay(0.3);
+    let own = Label::new("c")
+        .tooltip("z")
+        .tooltip_delay(heca_grid_ui::Motion::Time(
+            std::time::Duration::from_millis(300),
+        ));
     let delay = |w: &Label| w.base().tooltip.as_ref().map(|t| t.delay());
     assert_eq!(delay(&plain), Some(1.2));
     assert_eq!(delay(&quick), Some(0.6));
@@ -120,7 +129,9 @@ fn every_tooltip_waits_the_default_the_host_sets_and_a_quick_one_half() {
         Some(0.3),
         "a delay of its own does not follow the default"
     );
-    set_default_delay(0.8);
+    set_default_delay(heca_grid_ui::Motion::Time(
+        std::time::Duration::from_millis(800),
+    ));
     assert_eq!(
         delay(&plain),
         Some(0.8),

@@ -1,17 +1,18 @@
-//! [`Badge`] — a small pill label for status/metadata. A display widget (no
-//! input): it self-measures to its text and paints a neon chip — a translucent
-//! fill, a solid colored border, and colored text — in a [`BadgeVariant`] mapped
-//! to theme tokens. The `Outline` variant drops the fill for a quieter look.
+//! [`Badge`] — a small pill label for status/metadata. A display widget (no input): a [`Label`]
+//! inside the theme's padding, on a neon chip — a translucent fill, a solid coloured border, and
+//! the text in the variant's colour — in a [`BadgeVariant`] mapped to theme tokens. The `Outline`
+//! variant drops the fill for a quieter look. Never narrower than tall, so a count is a circle.
 
-use crate::builders::LayoutExt;
+use crate::builders::{LayoutExt, Parent};
 use crate::color::Color;
 use crate::component::{Base, Component, PaintCx};
-use crate::font::{MONO_ADVANCE_RATIO, MONO_LINE_RATIO};
+use crate::component::{Edge, Outline};
 use crate::layout::metrics;
-use crate::reactive::{Signal, SignalGet, signal};
-use crate::scene::{Glow, TextAlign, TextStyle};
-use crate::style::Length;
+use crate::scene::Glow;
 use crate::style::SpaceExt as _;
+use crate::style::{Align, FontWeight, Justify, Space};
+use crate::widgets::Label;
+use heca_reactive::{Signal, SignalGet, signal};
 
 // Per-widget glow, intended: this widget's own measure, still scaled by `glow_size`.
 
@@ -33,7 +34,7 @@ pub enum BadgeVariant {
     Outline,
 }
 
-/// A small pill label. Self-sizes to its text.
+/// A small pill label: its text and the theme's padding, never narrower than tall.
 pub struct Badge {
     base: Base,
     label: Signal<String>,
@@ -44,22 +45,24 @@ pub struct Badge {
 impl Badge {
     /// A new accent badge showing `label`.
     pub fn new(label: impl Into<String>) -> Self {
-        let base = Base::new();
-        let mut badge = Self {
+        let base = Base::new()
+            .outline(Outline::of(Edge::Theme))
+            .radius(heca_theme::RadiusToken::ROUND);
+        let label = signal(label.into());
+        // The text is a label, measured by the library; the padding is the theme's, at the
+        // badge's own size and font.
+        Self {
             base,
-            label: signal(label.into()),
+            label,
             variant: signal(BadgeVariant::Accent),
-        };
-        // The pill is as wide as its text: a new text is measured again (the library follows it).
-        let label = badge.label;
-        badge.base.relayout_on(label);
-        badge.remeasure();
-        // Small chip text: the theme's step, read at every layout.
-        crate::builders::set_font_size(
-            &mut badge,
-            crate::style::TextToken::theme("widgets.badge.font_size"),
-        );
-        badge
+        }
+        .justify(Justify::Center)
+        .align(Align::Center)
+        .padding_x(Space::Theme(crate::measure!(widgets.badge.padding_x)))
+        .padding_y(Space::Theme(crate::measure!(widgets.badge.padding_y)))
+        .min_width_to_height()
+        // Its text takes the font of what holds the pill (CSS inheritance).
+        .child(Label::new(label).font_weight(FontWeight::Bold))
     }
 
     /// Convenience constructors, one per variant.
@@ -91,10 +94,11 @@ impl Badge {
     ///
     /// No DOM or Flutter word for a badge's colour family; the nearest is SwiftUI `.tint(_:)`.
     #[heca_grid_ui_macros::prop]
-    pub fn variant(mut self, variant: impl crate::builders::IntoBadgeVariantValue) -> Self {
-        variant
-            .into_badge_variant_value()
-            .paint_in(self.variant, &mut self.base);
+    pub fn variant(
+        mut self,
+        variant: impl crate::builders::IntoLive<crate::widgets::BadgeVariant>,
+    ) -> Self {
+        variant.into_live().paint_in(self.variant, &mut self.base);
         self
     }
 
@@ -119,36 +123,37 @@ impl Component for Badge {
         Some(self.label.get_untracked())
     }
 
-    /// Pill size tracks the resolved font.
-    fn remeasure(&mut self) {
-        let label = self.label.get_untracked();
-        let chars = label.chars().count() as f32;
-        let fs = self.base.font;
-        let width =
-            chars * fs * MONO_ADVANCE_RATIO + 2.0 * self.base.sized(&metrics().badge.padding_x);
-        let height = fs * MONO_LINE_RATIO + 2.0 * self.base.sized(&metrics().badge.padding_y);
-        // **Never narrower than tall**: a short label (a count, an initial) is a circle, the rest a
-        // pill. Text grows taller than it grows wide, so at a larger font a one-letter badge used to
-        // turn into an upright oval.
-        self.base.style.layout.width = Length::Px(width.max(height));
-        self.base.style.layout.height = Length::Px(height);
-    }
-
     fn paint(&self, cx: &mut PaintCx) {
         if !self.base.visible.get_untracked() {
             return;
         }
+        let pill = self.base.bounds;
+        let radius = self.base.corner(cx.theme());
+
+        let (fill, border_c, _, glow) = self.colors(cx);
+        let border = cx.edge(&self.base, Edge::Theme, border_c);
+        cx.rect(pill, fill, border, radius, glow);
+    }
+
+    /// The text inside is drawn in the variant's text colour (CSS `color` on the chip).
+    fn around_children(&self, cx: &mut PaintCx, children: &mut dyn FnMut(&mut PaintCx)) {
+        let (_, _, text, _) = self.colors(cx);
+        cx.with_content_color(text, children);
+    }
+}
+
+impl LayoutExt for Badge {}
+impl Parent for Badge {}
+
+impl Badge {
+    /// The chip's fill, border, text and glow for its variant, from this frame's theme.
+    fn colors(&self, cx: &PaintCx) -> (Color, Color, Color, Option<Glow>) {
         let (muted, foreground) = {
             let t = cx.theme();
             (t.colors.muted, t.colors.foreground)
         };
-        let pill = self.base.bounds;
-        // Pill widget: round harder than a box (×2), clamped to the capsule max —
-        // radius:0 → square, a moderate radius → full pill.
-        let radius = (cx.theme().border_radius() * 2.0).min((pill.size.h / 2.0) as f32);
-
         let variant = self.variant.get_untracked();
-        let (fill, border_c, text_c, glow) = if variant == BadgeVariant::Outline {
+        if variant == BadgeVariant::Outline {
             (Color::TRANSPARENT, muted, foreground, None)
         } else {
             let c = match variant {
@@ -171,41 +176,6 @@ impl Component for Badge {
                 c.lerp(foreground, metrics().badge.text_mix),
                 glow,
             )
-        };
-
-        let border = cx.border(border_c);
-        cx.rect(pill, fill, border, radius, glow);
-        cx.text(
-            pill,
-            &self.label.get_untracked(),
-            text_c,
-            self.base.font,
-            TextAlign::Center,
-            TextStyle::BOLD,
-        );
-    }
-}
-
-impl LayoutExt for Badge {}
-
-#[cfg(test)]
-mod round_tests {
-    use super::*;
-
-    /// A one-letter badge is a circle at any font size — never an upright oval.
-    #[test]
-    fn a_one_letter_badge_is_round_at_any_font_size() {
-        for font in [12.0, 15.0, 30.0, 48.0] {
-            let mut badge = Badge::neutral("R");
-            badge.base_mut().font = font;
-            badge.remeasure();
-            let layout = &badge.base().style.layout;
-            assert!(
-                matches!((layout.width, layout.height), (Length::Px(w), Length::Px(h)) if w >= h),
-                "at {font}px: {:?} x {:?}",
-                layout.width,
-                layout.height
-            );
         }
     }
 }

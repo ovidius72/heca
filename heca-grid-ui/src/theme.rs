@@ -8,7 +8,7 @@
 use crate::color::Color;
 use crate::font::DEFAULT_MONO_FAMILY;
 
-pub use heca_theme::{FrameStyle, GlowLevel, Intensity};
+pub use heca_theme::{FrameStyle, GlowLevel, Intensity, Motion, Speed, Timing};
 
 /// **The border styles, nameable from a description.**
 ///
@@ -49,8 +49,6 @@ pub struct Theme {
     pub colors: heca_theme::Theme,
     /// UI font family (system-local — not portable across themes).
     pub font_family: String,
-    /// UI base font size in logical px.
-    pub font_size: f32,
     /// **The picker's letter colour — one colour for every letter in the app.**
     ///
     /// Deliberately its own token rather than the theme accent: a pane is drawn with its own theme,
@@ -65,22 +63,35 @@ impl Default for Theme {
         Self {
             colors: heca_theme::Theme::default(),
             font_family: DEFAULT_MONO_FAMILY.to_string(),
-            font_size: heca_theme::DEFAULT_UI_FONT,
             hint_color: heca_theme::Theme::default().accent,
         }
     }
 }
 
 impl Theme {
+    /// **The UI font, in logical px** — the root font the theme carries
+    /// ([`heca_theme::Theme::root_font`]), what every text, space and size step is a share of.
+    pub fn font_size(&self) -> f32 {
+        self.colors.root_font()
+    }
+
+    /// **This theme at the UI font `font`** — the app's font with its zoom; every text, space and
+    /// size step follows on the next layout.
+    #[must_use]
+    pub fn with_font_size(mut self, font: f32) -> Self {
+        self.colors = self.colors.with_root_font(font);
+        self
+    }
+
     /// **A theme token in pixels at this theme's base font** — a radius, a line width, a text size
     /// or a space. What a painter with no font of its own reads.
     pub fn px<S: heca_theme::Scale>(&self, token: heca_theme::Token<S>) -> f32 {
-        token.resolve_in(self.font_size, &self.colors)
+        token.resolve_in(self.font_size(), &self.colors)
     }
 
     /// The width of a decorative edge, in pixels — see [`heca_theme::Theme::border_width`].
     pub fn border_width(&self) -> f32 {
-        self.px(self.colors.border_width)
+        edge_width(&self.colors)
     }
 
     /// The corner of a surface, in pixels — see [`heca_theme::Theme::border_radius`].
@@ -90,14 +101,14 @@ impl Theme {
 
     /// The corner of a small control, in pixels — see [`heca_theme::Theme::control_radius_at`].
     pub fn control_radius(&self) -> f32 {
-        self.colors.control_radius_at(self.font_size)
+        self.colors.control_radius_at(self.font_size())
     }
 
     /// **The width of the affordance outlines** — the keyboard focus ring and the selected row —
     /// in pixels. Apart from [`border_width`](Self::border_width), so focus and selection stay
     /// visible with decorative edges off.
     pub fn focus_border_width(&self) -> f32 {
-        self.px(self.colors.focus_border_width) * self.colors.focus_border_share
+        selection_edge_width(&self.colors)
     }
 
     /// **The picker's letter size, in pixels — one size for every letter in the app**, not the
@@ -116,6 +127,22 @@ impl Theme {
             .with_alpha_f32(self.colors.shadow.alpha)
     }
 }
+/// **The width of a decorative edge, in pixels, from the theme alone** — what
+/// [`Theme::border_width`] paints with and what a widget framed by it answers as its frame reach,
+/// so the two read one value. A line width is pixels at every font, so no font is needed.
+pub fn edge_width(colors: &heca_theme::Theme) -> f32 {
+    colors
+        .border_width
+        .resolve_in(heca_theme::DEFAULT_UI_FONT, colors)
+}
+
+/// **The width of the selection and focus outlines, in pixels, from the theme alone** — what
+/// [`Theme::focus_border_width`] paints with, and what a widget whose selected or flashing edge is
+/// drawn with it answers as its frame reach.
+pub fn selection_edge_width(colors: &heca_theme::Theme) -> f32 {
+    colors.focus_ring_width(heca_theme::DEFAULT_UI_FONT)
+}
+
 #[cfg(test)]
 mod border_style_vocabulary {
     use super::*;

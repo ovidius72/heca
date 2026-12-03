@@ -141,13 +141,61 @@ without naming them.
 | --- | --- | --- |
 | `border_radius` | corner radius: a `[radius]` step (`sm`, `md`…) or px | required |
 | `border_width` | edge width: a `[border_widths]` step (`thin`, `medium`…) or px | required |
-| `pane_padding` | space between a pane's frame and its content: a `[spacing]` step or px | `xs` |
+| `round_radius_share` | a round widget's corner (a toggle's track, a badge): `border_radius` times this, held to half its box | 2 |
 | `focus_border_width` / `focus_border_share` | the focus ring: a line step, times the share | `thin` × 1.5 |
 | `hint_font_size` | the picker's letters: a `[text]` step or px | `xs` |
 
-Every scale (`[spacing]`, `[size]`, `[radius]`, `[border_widths]`, `[text]`) and every widget's
-measures (`[widgets.<widget>]`) are listed, with their defaults, in the
-[Design system](design-system.md).
+Every scale (`[spacing]`, `[container]`, `[radius]`, `[border_widths]`, `[text]`) and every
+widget's measures (`[widgets.<widget>]`) are listed, with their defaults, in the
+[Design system](design-system.md). That page is generated from the code; this one says how to write
+the values.
+
+### Scales and how to write a measure
+
+The scales follow Tailwind's, so the names are the ones a web developer already knows.
+
+| scale | names | what it measures | follows the UI font |
+| --- | --- | --- | --- |
+| `[spacing]` | `"0"`, `"px"`, `"0.5"`, `"1"` … `"96"` — a quarter of the name in UI fonts (`"4"` = 16 px, `"2.5"` = 10 px at a 16 px UI font; `"px"` = 1 px at every font) | gaps, padding, margins, and sizes up to 384 px (at 16 px) | **yes**: a share of `[font.size] ui` (rem) |
+| `[container]` | `3xs` 16rem … `7xl` 80rem (256 … 1280 px at a 16 px UI font) | wide boxes: the palette, dialogs, wide panels | **yes**: a share of `[font.size] ui` (rem) |
+| `[text]` | `3xs` 8, `2xs` 10, `xs` 12, `sm` 14, `base` 16, `lg` 18, `xl` 20, `2xl` 24, `3xl` 30, `4xl` 36, `5xl` 48 (at a 16 px UI font) | text | **yes**: a share of `[font.size] ui` |
+| `[radius]` | `xs` 2, `sm` 4, `md` 6, `lg` 8, `xl` 12, `2xl` 16, `full` | corners | no |
+| `[border_widths]` | `thin` 1, `medium` 2, `thick` 3, `heavy` 5 | edges | no |
+
+How a value is written in a theme:
+
+- **A step is a string**: `padding = "2.5"`, `gap = "4"`, `font_size = "sm"`.
+- **Pixels carry their unit** in the spacing scale and in widget spaces: `padding = "10px"`. A bare
+  number there (`padding = 10`) is an error that names the key and says to write `"10px"` or a step.
+- **A share of the widget's own font** is written in `em`: `padding_y = "0.5em"` is half the font
+  that widget is drawn at, so a caption-size row gets less than a normal one by itself (CSS `em`).
+  A widget's font is inherited: unless it sets its own size or picks a size variant, it is the font
+  of what holds it, so a badge in a small header is a small badge.
+- **One line's height** is written in `lh`: `"1lh"` is one line of text at the widget's own font
+  (CSS `lh`) — what a control one line tall says as its least height.
+- **One character's width** is written in `ch`: `"1ch"` is the width of one character of the
+  monospace font at the widget's own font (CSS `ch`) — room for exactly one more letter.
+- **The sum or difference of two lengths** is written `calc(a + b)` or `calc(a - b)`, with a space
+  each side of the sign, as in CSS: `text_padding_x = "calc(2 + 1ch)"` is step `"2"` plus one
+  character. Each term is a step, a length with its unit (`px`, `em`, `ch`) or a theme measure by
+  name; a calc holds two terms and no calc inside it.
+- **A measure can differ by size variant**: `base_padding = { caption = "1", small = "1",
+  normal = "2", large = "2.5", header = "1" }`. A widget reads the one for the size it is drawn at.
+- **A step can be retuned** for the whole theme: `[spacing] "3" = "0.625rem"` makes every gap and
+  padding that names step `"3"` five eighths of the UI font; `"3" = "10px"` makes it 10 px at every
+  font.
+- **A size variant picks a step, never a multiplier.** Each control has five sizes (caption, small,
+  normal, large, header); the text each one uses is `[widgets.control] text`, by default
+  `xs`, `xs`, `sm`, `base`, `xl`.
+
+### A border is inside the box
+
+A border, a bracket or a frame is drawn **inside** the widget it frames and takes room there, as CSS
+`box-sizing: border-box` does: a widget's size is its whole box, border included, and what it holds
+is laid out inside the border. So with a gap of 0 two framed neighbours touch and never overlap, and
+a frame is never cut by its container's edge. An outline — the focus ring, a selection edge — is
+drawn outside and takes no room; the glow spills over too. The active pane has the same border width
+as the others and is told apart by `pane_active_border` and its glow.
 
 ### Effects
 
@@ -201,17 +249,58 @@ Each group is a table. Set only the keys you want; the rest keep their defaults 
 | group | keys |
 | --- | --- |
 | `[interaction]` | opacities (`0`–`255`) of interaction states: `toggle_on_fill`, `control_hover_fill`, `control_hover_border`, `control_active_fill`, `control_active_border`, `control_rest_border`, `control_rest_glow`, `row_hover_fill`, `row_active_fill`, `row_active_border`, `row_active_tint`, `row_hover_tint`, `nav_outline`, `nav_wash`, `nav_fill`, `badge_fill`, `tag_fill`, `tag_border`, `toast_tint`, `outline_rest`, `outline_hover`, `selection`, `hilite`, `scrim`, `keycap`, `panel_border`, `panel_row_border`, `panel_row_fill`, `tooltip_border`, `menu_shortcut`, `menu_shortcut_dim`, `thumb_rest`, `thumb_hover`, `unlit` |
-| `[input]` | text fields: `width`, `padding`, `caret_width`, `blink_period`, `glow_radius`, `max_lines` |
+| `[motion]` | how long each step of motion is: `fast` (`"100ms"`), `normal` (`"150ms"`), `slow` (`"300ms"`). Every transition on a step follows — see [Times](#times) |
+| `[pointer]` | the pointer's timings: `multi_click`, the longest gap between two presses of one double or triple click (`"400ms"`) |
+| `[input]` | text fields: `width`, `padding`, `caret_width`, `blink_period` (a time; `"0ms"` is a steady caret), `glow_radius`, `max_lines` |
 | `[dialog]` | `max_width_em`, the readable width of a dialog |
-| `[flash]` | the flash that marks a change: `enabled`, `duration_s`, `pause_s`, `pulses`, `frames_per_second`, `border_width_em`, `border_alpha`, `fill_alpha`, `glow_radius_em`, `glow_strength` |
+| `[flash]` | the flash that marks a change: `enabled`, `duration`, `pause` (times), `pulses`, `frames_per_second`, `border_width_em`, `border_alpha`, `fill_alpha`, `glow_radius_em`, `glow_strength` |
 | `sidebar_label_font_size` / `sidebar_button_font_size` | sizes of the sidebar's labels and buttons, as `[text]` steps |
+| `[widgets.<widget>]` | each widget's own measures — its paddings, gaps, sizes per size variant and its share of the glow — for example `[widgets.bar] padding_y = "0.5"`, `[widgets.terminal] padding = "1"`, `[widgets.pane_header] inset = "1"`, `[widgets.badge] glow = 0.8`. Every one, with its default, is in the [Design system](design-system.md) |
+
+## Times
+
+Every time in a theme — a transition, a blink, a delay — is a **motion step** or a **time with its
+unit**:
+
+```toml
+[motion]
+fast = "80ms"            # retune a step: every transition on it follows
+
+[widgets.toggle]
+anim_duration = "slow"   # a widget on another step
+[flash]
+duration = "1.5s"        # or a time of its own
+```
+
+A bare number is refused with the spelling to use (`fast = 100` says to write `"100ms"`), as a length
+without `px` is on a numbered scale: it would be a guess between seconds and milliseconds. A step
+cannot be defined as another step.
+
+## Keys that are no longer read
+
+A key heca does not read any more is reported when the theme loads, with the key to write instead.
+A misspelt key is reported as unknown. Neither is silently ignored.
+
+| old key | write instead |
+| --- | --- |
+| `[line]` | `[border_widths]` |
+| `float_accent` | `float_pane_border` |
+| `sidebar_drag_ghost_bg` / `_fg` / `sidebar_drag_source_bg` / `_border` | `drag_ghost_bg` / `drag_ghost_fg` / `drag_source_bg` / `drag_source_border` |
+| `widgets.dock_frame.glow_scale`, `widgets.icon.halo_radius_frac`, `widgets.item.bar_glow_radius_scale`, `widgets.row.rest_glow_scale`, `widgets.row.attention_glow_scale` | `widgets.dock_frame.glow`, `widgets.icon.glow`, `widgets.item.glow`, `widgets.row.glow`, `widgets.row.attention_glow` |
+| `pane_padding`, `widgets.pane.padding` | `widgets.terminal.padding` (the space around a terminal's text belongs to the terminal, not the pane) |
+| word steps in `[spacing]` (`xs`, `sm`, `md`…) and values like `padding = "md"` | the number steps (`"1"`, `"2"`, `"3"`…) |
+| `flash.duration_s`, `flash.pause_s` | `flash.duration`, `flash.pause`, as times with their unit (`"2s"`, `"1s"`) |
+| `widgets.command_palette.panel_fade_seconds` | `widgets.command_palette.panel_fade`, a motion step (`"fast"`) or a time with its unit |
+| a time written as a bare number (`blink_period = 1.0`) | the same key with its unit (`blink_period = "1s"`) |
 
 ## What a theme does not hold
 
 - **Fonts.** They depend on what is installed on each machine, so a theme that named one would break
   elsewhere. Fonts are `[font]` in `config.toml` ([Configuration](configuration.md)).
 - **Border style, width, radius, padding and gaps of panes and docks.** These are `[appearance]` in
-  `config.toml`.
+  `config.toml`: `[appearance.pane]` for a pane's frame, `[appearance.workspace]` for the gap between
+  columns and the padding round the column area, `[appearance.terminal] padding` for the space round
+  a terminal's text, `[appearance.sidebar]` for the docks. A config value wins over the theme's.
 - **Border colours in `config.toml`.** `[appearance] border_color` and
   `[appearance.pane] border_color` / `active_border_color` / `floating_border_color` are no longer
   read. A config that still sets them is told which theme key replaced each: `border` /

@@ -26,7 +26,10 @@ fn a_row_carries_no_workspace_label() {
     heca_grid_ui::LayoutEngine::new().compute(root.as_mut(), viewport);
     let mut scene = heca_grid_ui::Scene::new();
     let theme = heca_grid_ui::theme::Theme::default();
-    root.paint(&mut heca_grid_ui::PaintCx::new(&mut scene, &theme).with_viewport(viewport));
+    heca_grid_ui::paint_widget(
+        &root,
+        &mut heca_grid_ui::PaintCx::new(&mut scene, &theme).with_viewport(viewport),
+    );
     let seen: Vec<String> = scene
         .iter()
         .filter_map(|c| match c {
@@ -153,7 +156,10 @@ fn the_backdrop_is_the_painting_themes_background_at_its_scrim() {
     theme.colors.background = heca_grid_ui::Color::rgb(0x21, 0x43, 0x65);
     theme.colors.interaction.scrim = 77;
     let mut scene = heca_grid_ui::Scene::new();
-    root.paint(&mut heca_grid_ui::PaintCx::new(&mut scene, &theme).with_viewport(viewport));
+    heca_grid_ui::paint_widget(
+        &root,
+        &mut heca_grid_ui::PaintCx::new(&mut scene, &theme).with_viewport(viewport),
+    );
     let veil = theme.colors.background.with_alpha(77);
     assert!(
         scene

@@ -49,8 +49,9 @@ use crate::{DropdownItem, Events, Intent, PropMap, PropValue, ViewEvent, WidgetI
 /// **Any field of `Layout` or `Visual` is a prop on
 /// any kind**, named exactly as the field is. Layout: `padding`, `margin` (+ per-side), `gap`,
 /// `gap_spacing`, `align`, `align_self`, `justify`, `justify_items`, `justify_self`, `direction`,
-/// `width`, `height`, min/max sizes, `flex`, `order`, `flex_grow`, `flex_shrink`, `hidden`, `grid_cell`, `size`.
-/// Appearance: `fill`, `border`, `glow`, `radius`, `font_size`, `font_scale`.
+/// `width`, `height`, min/max sizes, `flex`, `order`, `flex_grow`, `flex_shrink`, `hidden`, `grid_cell`, `size`,
+/// `overflow` (`"visible"`, `"clip"`, `"scroll"`).
+/// Appearance: `fill`, `border`, `glow`, `radius`, `font_size`.
 ///
 /// `realize` does **not** enumerate them — it merges by name against each half's own fields, so a
 /// field added to either is settable from a description with no change to the mapper.
@@ -113,8 +114,7 @@ use crate::{DropdownItem, Events, Intent, PropMap, PropValue, ViewEvent, WidgetI
 /// | `Separator` | `orientation` (`horizontal` \| `vertical`, default horizontal), `length` (Float px; omit to stretch) | — |
 /// | `Splitter` | `orientation` (`vertical` \| `horizontal`, default vertical), `line` (Bool) | `resize` (arg `delta`, Float px) |
 /// | `LandingSlot` | `label` (the letter), `filled` (Bool), `while_dragging` (the drag kind it appears for), `accepting` (the drag kind it takes), `edge` (Bool: a line, not a place) | — |
-/// | `Item` | `text` (label); **slots**: `leading` / `trailing` (no default slot) | `press` |
-/// | `DockFrame` | `text` (title), `expanded` / `frameless` / `active` / `nav_selected` (Bool); **slot**: `header`, else body (default) | `toggle` |
+/// | `DockFrame` | `text` (title), `expanded` / `frameless` / `active` / `nav_selected` (Bool); **slot**: `header`, `header_actions`, else body (default) | `toggle` |
 /// | `Toast` | `text` (title), `severity`, `icon`, `body`, `action_text`, `dismissible` | `press` · `dismiss` · `action` |
 /// | `Choice` | `value` (Text/Int), `text` (childless sugar) + children | `press` (standalone only) |
 /// | `Select` / `Tabs` | `selected` (Int) + `Choice` children | `change` (carries the chosen **value**) |
@@ -152,11 +152,11 @@ use crate::{DropdownItem, Events, Intent, PropMap, PropValue, ViewEvent, WidgetI
 /// child — children win, the same precedence as `Button`.
 ///
 /// # Named child slots
-/// A widget with **several places for children** (a `DockFrame`'s header vs body, an `Item`'s
-/// leading vs trailing) needs no change to this shape: `children` stays one flat `Vec`, and the
+/// A widget with **several places for children** (a `DockFrame`'s header vs body vs
+/// header actions) needs no change to this shape: `children` stays one flat `Vec`, and the
 /// **child** says where it goes with a **`slot` prop**. A widget may declare a *default* slot
-/// (`DockFrame`'s body) — an unslotted child lands there; `Item` has none, so an unslotted child is
-/// ignored. An unknown slot name is debug-logged and falls back to the default (or is ignored),
+/// (`DockFrame`'s body) — an unslotted child lands there; in a widget without one, an unslotted child
+/// is ignored. An unknown slot name is debug-logged and falls back to the default (or is ignored),
 /// never a panic.
 ///
 /// **Coverage** enumerates the host's registered definitions. Live controls such as `ScrollBar`

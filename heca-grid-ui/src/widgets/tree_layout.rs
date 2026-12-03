@@ -1,5 +1,6 @@
 //! A parent above equally shared branches. Grid and Flex own all node sizing.
 
+use crate::builders::IntoChildren as _;
 use crate::builders::{IntoComponent, PlaceExt};
 use crate::scene::{ArrowHeads, LineCmd};
 use crate::{Base, Component, Flex, Grid, LayoutExt, PaintCx, Parent, Point};
@@ -60,8 +61,8 @@ impl TreeLayout {
             .child(Flex::row().gap("3").align("start").area(BRANCHES_AREA))
             .area(GRID_AREA);
         let mut base = Base::container();
-        base.style.layout.gap = "lg".into();
-        base.children.push(crate::WidgetModel::new(grid));
+        base.style.layout.gap = crate::style::Space::Step(crate::style::Spacing::S5);
+        let base = base.child(crate::WidgetModel::new(grid));
         Self { base, level_gap }
     }
 
@@ -71,10 +72,9 @@ impl TreeLayout {
         let branch = Flex::column()
             .align("center")
             .flex(1.0)
-            .min_width(0.0)
             .child(child.into_component());
         if let Some(branches) = self.branches_mut() {
-            branches.children.push(crate::WidgetModel::new(branch));
+            crate::WidgetModel::new(branch).attach(branches);
         }
         self
     }
@@ -109,15 +109,13 @@ impl Component for TreeLayout {
             .and_then(|grid| grid.child_area(BRANCHES_AREA))
             .is_none_or(|branches| branches.base().children.is_empty());
         self.level_gap.set(if no_branches {
-            "none".into()
+            crate::style::Space::Step(crate::style::Spacing::S0)
         } else {
             self.base.style.layout.gap
         });
     }
-    fn paint(&self, cx: &mut PaintCx) {
-        for child in &self.base.children {
-            crate::component::paint_child(child.as_ref(), cx);
-        }
+    /// The lines from the parent to each branch, over the boxes they join.
+    fn paint_over(&self, cx: &mut PaintCx) {
         let Some(grid) = self.grid() else { return };
         let (Some(parent), Some(branches)) =
             (grid.child_area(PARENT_AREA), grid.child_area(BRANCHES_AREA))

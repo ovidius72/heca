@@ -8,10 +8,11 @@
 //! [`Theme::number_named`]: super::Theme::number_named
 
 use super::{
-    BorderToken, BorderWidth, BySize, Container, Radius, RadiusToken, Size, SizeToken, Space,
-    Spacing, TextSize, TextToken,
+    BorderToken, BorderWidth, BySize, Calc, Container, Motion, Radius, RadiusToken, Size,
+    SizeToken, Space, Spacing, Speed, Term, TextSize, TextToken,
 };
 use serde::{Deserialize, Serialize};
+use std::time::Duration;
 
 /// **A measure read by name** — as a number (`Length::theme`, `Theme::number_named`) or as pixels
 /// at a font (`Token::theme`). A plain number answers both; a step answers only at a font, because
@@ -21,6 +22,11 @@ pub trait Measure {
     fn number(&self) -> Option<f32>;
     /// The pixels it is at `font_px` in `theme`.
     fn px(&self, font_px: f32, theme: &super::Theme) -> Option<f32>;
+    /// **The pixels it is at each size variant** — the same for all of them unless the measure is
+    /// written per size ([`BySize`]), so a widget reads the one for its own size at layout.
+    fn px_by_size(&self, font_px: f32, theme: &super::Theme) -> Option<BySize<f32>> {
+        self.px(font_px, theme).map(BySize::all)
+    }
 }
 
 impl Measure for f32 {
@@ -55,6 +61,38 @@ impl<S: super::Scale> Measure for super::Token<S> {
             super::Token::Theme(_) => None,
             token => Some(token.resolve_in(font_px, theme)),
         }
+    }
+}
+
+/// **A widget field read by name as a measure, when it is one.** Every length and number is; a
+/// timing ([`Motion`]) is not, and answers no measure name — a time is read through its field
+/// ([`Timing::theme`](super::Timing::theme)).
+pub trait AsMeasure {
+    /// Whether a field of this type is a measure — so its name is one a measure can hold.
+    const IS_MEASURE: bool;
+    /// The field as a measure, or `None` for a field that is not one.
+    fn as_measure(&self) -> Option<&dyn Measure>;
+}
+
+impl<T: Measure> AsMeasure for T {
+    const IS_MEASURE: bool = true;
+    fn as_measure(&self) -> Option<&dyn Measure> {
+        Some(self)
+    }
+}
+
+/// A count is how many, never how big: its name is not one a measure can hold.
+impl AsMeasure for usize {
+    const IS_MEASURE: bool = false;
+    fn as_measure(&self) -> Option<&dyn Measure> {
+        None
+    }
+}
+
+impl AsMeasure for Motion {
+    const IS_MEASURE: bool = false;
+    fn as_measure(&self) -> Option<&dyn Measure> {
+        None
     }
 }
 
@@ -99,7 +137,11 @@ macro_rules! widget_metrics {
             /// theme's widget measures: the set is closed, so nothing read from outside is kept.
             pub fn measure_name(name: &str) -> Option<&'static str> {
                 match name {
-                    $( $( concat!("widgets.", stringify!($group), ".", stringify!($field)) => {
+                    // A timing is a field too, but no measure: its name is never one a measure
+                    // holds.
+                    $( $( concat!("widgets.", stringify!($group), ".", stringify!($field))
+                        if <$ty as AsMeasure>::IS_MEASURE =>
+                    {
                         Some(concat!("widgets.", stringify!($group), ".", stringify!($field)))
                     } )* )*
                     _ => None,
@@ -111,7 +153,7 @@ macro_rules! widget_metrics {
                 let (group, field) = name.split_once('.')?;
                 match group {
                     $( stringify!($group) => match field {
-                        $( stringify!($field) => Some(&self.$group.$field as &dyn Measure), )*
+                        $( stringify!($field) => self.$group.$field.as_measure(), )*
                         _ => None,
                     }, )*
                     _ => None,
@@ -145,24 +187,11 @@ widget_metrics! {
     }
     /// The measures of the `Badge` widget.
     badge: BadgeMetrics {
-        /// Horizontal padding inside the pill.
-        padding_x: BySize<Space> = BySize::each(
-            Space::Step(Spacing::S1),
-            Space::Step(Spacing::S1),
-            Space::Step(Spacing::S2),
-            Space::Step(Spacing::S2),
-            Space::Step(Spacing::S1),
-        ),
-        /// Vertical padding inside the pill.
-        padding_y: BySize<Space> = BySize::each(
-            Space::Step(Spacing::S0_5),
-            Space::Step(Spacing::S0_5),
-            Space::Step(Spacing::S1),
-            Space::Step(Spacing::S1),
-            Space::Step(Spacing::S0_5),
-        ),
-        /// The chip's text step.
-        font_size: TextToken = TextToken::Step(TextSize::Xs2),
+        /// Horizontal padding inside the pill, in `em` of the text it holds — the text takes the
+        /// font of what holds the pill, so the pill grows with it.
+        padding_x: Space = Space::Em(0.5),
+        /// Vertical padding inside the pill, in `em` of its text.
+        padding_y: Space = Space::Em(0.125),
         /// Glow spread radius.
         glow_radius: Space = Space::Step(Spacing::S3),
         /// **This widget's own adaptation of the glow** — a share of `glow_radius`, the step it
@@ -176,24 +205,11 @@ widget_metrics! {
     }
     /// The measures of the `BadgeButton` widget.
     badge_button: BadgeButtonMetrics {
-        /// Horizontal padding inside the pill.
-        padding_x: BySize<Space> = BySize::each(
-            Space::Step(Spacing::S1),
-            Space::Step(Spacing::S1),
-            Space::Step(Spacing::S2),
-            Space::Step(Spacing::S2),
-            Space::Step(Spacing::S1),
-        ),
-        /// Vertical padding inside the pill.
-        padding_y: BySize<Space> = BySize::each(
-            Space::Step(Spacing::S0_5),
-            Space::Step(Spacing::S0_5),
-            Space::Step(Spacing::S1),
-            Space::Step(Spacing::S1),
-            Space::Step(Spacing::S0_5),
-        ),
-        /// The chip's text step.
-        font_size: TextToken = TextToken::Step(TextSize::Xs2),
+        /// Horizontal padding inside the pill, in `em` of the text it holds — the text takes the
+        /// font of what holds the pill, so the pill grows with it.
+        padding_x: Space = Space::Em(0.5),
+        /// Vertical padding inside the pill, in `em` of its text.
+        padding_y: Space = Space::Em(0.125),
         /// Glow spread radius.
         glow_radius: Space = Space::Step(Spacing::S3),
         /// **This widget's own adaptation of the glow** — a share of `glow_radius`, the step it
@@ -215,10 +231,21 @@ widget_metrics! {
         /// How far the pulse lifts the label, at its peak.
         pulse_text_mix: f32 = 0.10,
     }
+    /// The measures of the window's top and bottom bars — the bar's own air, so an item sets none
+    /// of it: the same distance from the top as from the bottom, whatever it is.
+    bar: BarMetrics {
+        /// Above and below the bar's content: with a chip's frame round it, a bar at a 15 px UI
+        /// font is its default 32 px.
+        padding_y: Space = Space::Step(Spacing::S0_5),
+        /// At the bar's sides.
+        padding_x: Space = Space::Step(Spacing::S2),
+        /// Between the items of one side.
+        gap: Space = Space::Step(Spacing::S2),
+    }
     /// The measures of the `Button` widget.
     button: ButtonMetrics {
-        /// Seconds for a full hover transition.
-        hover_duration: f32 = 0.10,
+        /// A full hover transition. A step of `[motion]`, or a time with its unit.
+        hover_duration: Motion = Motion::Step(Speed::Fast),
         /// Hover glow spread radius — how far the halo reaches (bigger = wider).
         /// Matches the other controls' hover halos (Select/Toggle 16, Checkbox 14);
         /// the previous 30 made a hovered button visibly out of family (user-reported).
@@ -233,18 +260,20 @@ widget_metrics! {
         /// so a resting button reads like every other control (Input/Select ≈ 12), not
         /// like a hovered one.
         rest_glow_radius: Space = Space::Step(Spacing::S3),
-        /// **This widget's own adaptation of the glow** — a share of `rest_glow_radius`, the step it
-        /// is drawn at; the theme's `glow_size` still scales it. Chosen so the glow is today's
+        /// **This widget's own adaptation of the glow** — a share of `rest_glow_radius`, the step
+        /// it is drawn at; the theme's `glow_size` still scales it. Chosen so the glow is today's
         /// 12 px, where `hairline` is 1 px.
         rest_glow: f32 = 1.0,
         /// An outline button's hover halo, as a share of its hover glow (`glow_radius` × `glow`).
         outline_glow: f32 = 0.8,
-        /// Opacity of a **disabled** button's label. It is drawn in the theme `muted` tone at this
-        /// reduced alpha so the disabled state reads clearly on every variant — including the
-        /// transparent Ghost/Link, whose *enabled* rest label is already `muted` (so only the lowered
-        /// alpha distinguishes disabled from a normal low-emphasis button).
-        disabled_content_alpha: f32 = 0.38,
-        /// The button's padding, one step per size: a compact button takes a smaller step.
+        /// Opacity of the `Secondary` variant's **fill** — a faint `muted` tint. `muted` (a
+        /// foreground-family colour that always contrasts the surface and never equals it) instead
+        /// of `surface` gives Secondary a consistent "subtly filled" look on every theme: `surface`
+        /// sits near `background` on some themes (the fill vanishes) and can even equal `border` on
+        /// others (the border vanishes).
+        secondary_fill_alpha: f32 = 0.141,
+        /// The button's padding, one step per size: a compact button takes a smaller step. All of
+        /// it round a button showing only its icon.
         base_padding: BySize<Space> = BySize::each(
             Space::Step(Spacing::S1),
             Space::Step(Spacing::S1),
@@ -252,16 +281,25 @@ widget_metrics! {
             Space::Step(Spacing::S2_5),
             Space::Step(Spacing::S1),
         ),
-        /// Gap between composed content items (icon ↔ label …), as a fraction of the resolved font, so the
-        /// cluster breathes proportionally at every size instead of at a fixed px.
+        /// **The left and right padding of a button showing words** — its step plus one character
+        /// (`calc(<step> + 1ch)`): the room is there for text, so an icon-only button has none.
+        text_padding_x: BySize<Space> = BySize::each(
+            Space::Calc(Calc::add(Term::Step(Spacing::S1), Term::Ch(1.0))),
+            Space::Calc(Calc::add(Term::Step(Spacing::S1), Term::Ch(1.0))),
+            Space::Calc(Calc::add(Term::Step(Spacing::S2), Term::Ch(1.0))),
+            Space::Calc(Calc::add(Term::Step(Spacing::S2_5), Term::Ch(1.0))),
+            Space::Calc(Calc::add(Term::Step(Spacing::S1), Term::Ch(1.0))),
+        ),
+        /// Gap between composed content items (icon ↔ label …), in `em` of the button's own font, so
+        /// the cluster breathes proportionally at every size instead of at a fixed px.
         ///
-        /// `0.5` = **half a character** at the button's own font: the text advance is
-        /// `MONO_ADVANCE_RATIO` (`0.6`) of the font size, so this is a hair under one character width —
-        /// the same optical spacing a space would give between an icon and the word after it, without the
-        /// pair drifting apart. It also keeps the gap consistent with the horizontal padding, which adds
-        /// exactly one character per side.
-        gap_ratio: f32 = 0.5,
-        /// A secondary button's border under the pointer, as a mix from `muted` toward the foreground.
+        /// `0.5em` = **half a character's height**: the text advance is `MONO_ADVANCE_RATIO`
+        /// (`0.6`) of the font size, so this is a hair under one character width — the same optical
+        /// spacing a space would give between an icon and the word after it, without the pair
+        /// drifting apart.
+        gap: Space = Space::Em(0.5),
+        /// A secondary button's border under the pointer, as a mix from `muted` toward the
+        /// foreground.
         secondary_border_mix: f32 = 0.4,
         /// An outline button's fill under the pointer, as an opacity share of the accent.
         outline_fill_alpha: f32 = 0.1,
@@ -269,7 +307,8 @@ widget_metrics! {
         outline_glow_intensity: f32 = 0.6,
         /// A link's text on press, as a mix from the accent toward the foreground.
         link_flash_mix: f32 = 0.7,
-        /// The press flash over a filled button (primary, destructive) — stronger, to read over the fill.
+        /// The press flash over a filled button (primary, destructive) — stronger, to read over the
+        /// fill.
         filled_flash: f32 = 0.95,
         /// The press flash over any other button.
         flash: f32 = 0.6,
@@ -315,10 +354,17 @@ widget_metrics! {
             Space::Step(Spacing::S2),
             Space::Step(Spacing::S1),
         ),
-        /// Label font size.
-        label_font_size: TextToken = TextToken::Step(TextSize::Sm),
-        /// Seconds for a full check/uncheck pop.
-        anim_duration: f32 = 0.10,
+        /// The label's text step, one per size variant — a step below the control's own, as the
+        /// check box's words are secondary to its box.
+        label_font_size: BySize<TextToken> = BySize::each(
+            TextToken::Step(TextSize::Xs2),
+            TextToken::Step(TextSize::Xs),
+            TextToken::Step(TextSize::Xs),
+            TextToken::Step(TextSize::Sm),
+            TextToken::Step(TextSize::Lg),
+        ),
+        /// A full check/uncheck pop. A step of `[motion]`, or a time with its unit.
+        anim_duration: Motion = Motion::Step(Speed::Fast),
         /// Checked-state glow spread radius.
         glow_radius: Space = Space::Step(Spacing::S4),
         /// **This widget's own adaptation of the glow** — a share of `glow_radius`, the step it
@@ -341,10 +387,10 @@ widget_metrics! {
             Space::Step(Spacing::S2),
             Space::Step(Spacing::S1),
         ),
-        /// Gap between composed content items (icon ↔ label …), as a fraction of the resolved font — the
-        /// same half-character rhythm `Button` uses, so an icon+label option and an
-        /// icon+label button read identically.
-        gap_ratio: f32 = 0.5,
+        /// Gap between composed content items (icon ↔ label …), in `em` of the option's own font —
+        /// the same half-character rhythm `Button` uses, so an icon+label option and an icon+label
+        /// button read identically.
+        gap: Space = Space::Em(0.5),
     }
     /// The measures of the `ChromeRegion` widget.
     chrome_region: ChromeRegionMetrics {
@@ -360,14 +406,14 @@ widget_metrics! {
         /// **The selected result's outline** — a flat one-pixel line over the selection's fill, as
         /// a pane's frame.
         selection_border_width: BorderToken = BorderToken::Step(BorderWidth::Thin),
-        /// **How wide a row's shortcuts may grow, in `em`** — a long chord on its line gives way before the
-        /// title loses its room.
+        /// **How wide a row's shortcuts may grow, in `em`** — a long chord on its line gives way
+        /// before the title loses its room.
         shortcuts_max_em: f32 = 20.0,
         /// **How long the panel takes to dissolve in and out** — quick, so it is there as you type.
-        panel_fade_seconds: f32 = 0.1,
-        /// **The panel's greatest height, as a share of the room the overlay gives it** — with its top at
-        /// the overlay's top placement, it ends at about 60% of the window's height, whatever the size says
-        /// about rows; past that the list scrolls.
+        panel_fade: Motion = Motion::Step(Speed::Fast),
+        /// **The panel's greatest height, as a share of the room the overlay gives it** — with its
+        /// top at the overlay's top placement, it ends at about 60% of the window's height,
+        /// whatever the size says about rows; past that the list scrolls.
         panel_height_share: f32 = 0.52,
         /// The panel's width at the small size.
         width_sm: SizeToken = SizeToken::Step(Size::Container(Container::Xl)),
@@ -402,6 +448,27 @@ widget_metrics! {
         /// The menu halo's strength, as a share of the theme's glow strength.
         glow_strength: f32 = 0.3 / 0.55,
     }
+    /// What every control's size variant takes — the text step of its font, one per variant, so a
+    /// smaller control takes a smaller step and never a multiple of the base font.
+    control: ControlMetrics {
+        /// The text step each size variant sets its font to, as a share of the window's base UI
+        /// font: caption and small `xs`, normal `sm`, large `base`, header `xl`.
+        text: BySize<TextToken> = BySize::each(
+            TextToken::Step(TextSize::Xs),
+            TextToken::Step(TextSize::Xs),
+            TextToken::Step(TextSize::Sm),
+            TextToken::Step(TextSize::Base),
+            TextToken::Step(TextSize::Xl),
+        ),
+        /// The press flash over a control, as an opacity share of the foreground — what a control
+        /// that declares no strength of its own shows when it is used.
+        flash: f32 = 0.5,
+        /// Opacity of a **disabled** control's content — a button's label, a checkbox's label. It
+        /// is drawn in the theme `muted` tone at this reduced alpha so the disabled state reads on
+        /// every control, including a transparent Ghost/Link button whose *enabled* rest label is
+        /// already `muted` (only the lowered alpha tells them apart).
+        disabled_content_alpha: f32 = 0.38,
+    }
     /// The measures of the `DockFrame` widget.
     dock_frame: DockFrameMetrics {
         /// The frame's rest halo, as a share of the theme's glow radius (`active_glow_radius`).
@@ -414,6 +481,9 @@ widget_metrics! {
         nav_glow: f32 = 1.0,
         /// The cursor halo's strength.
         nav_glow_intensity: f32 = 0.25,
+        /// The keyboard cursor's outline, as a share of the theme's selection edge — heavier than a
+        /// selected row's edge, so the cursor reads apart from the selection.
+        nav_border_scale: f32 = 2.0,
         /// The keyboard cursor's least outline width — a line step; `nav_border_share` adapts it.
         nav_border_floor: BorderToken = BorderToken::Step(BorderWidth::Medium),
         /// The least outline's share of its step: today's 2.5 px.
@@ -424,9 +494,43 @@ widget_metrics! {
         /// A dot's diameter, as a share of the font — a little more than a `StatusDot`'s,
         /// since a strip's dots are the whole of what it says.
         dot_em: f32 = 0.8,
-        /// How many dots fit across the widget. A strip longer than that shows its middle and cuts the
-        /// ends, which are the items furthest from what is in view.
+        /// How many dots fit across the widget. A strip longer than that shows its middle and cuts
+        /// the ends, which are the items furthest from what is in view.
         capacity: f32 = 9.0,
+    }
+    /// The measures of the marks a drag draws: the chip under the cursor, the insertion line, the
+    /// wash and outline over a target, and the double frame of a swap.
+    drag: DragMetrics {
+        /// The chip's text, as a share of the chip's height…
+        ghost_font_share: f32 = 0.55,
+        /// …never smaller than this…
+        ghost_font_min: TextToken = TextToken::Px(10.0),
+        /// …and never larger than this.
+        ghost_font_max: TextToken = TextToken::Px(15.0),
+        /// The chip's accent fill, as an alpha.
+        ghost_fill_alpha: f32 = 217.0,
+        /// The swap chip's inner frame, in the background colour, as an alpha.
+        ghost_inner_alpha: f32 = 180.0,
+        /// The outline of the chip and of a target something lands onto.
+        mark_width: BorderToken = BorderToken::Px(1.5),
+        /// The accent wash over a target something lands onto, as an alpha.
+        onto_wash_alpha: f32 = 45.0,
+        /// The insertion line before or after a target.
+        line_width: BorderToken = BorderToken::Step(BorderWidth::Medium),
+        /// The insertion line's corner radius.
+        line_radius: Space = Space::Step(Spacing::Px),
+        /// The accent wash over a target being swapped, as an alpha.
+        swap_wash_alpha: f32 = 28.0,
+        /// The swap's outer frame, as a share of the theme's border width…
+        swap_outer_share: f32 = 2.0,
+        /// …never thinner than this.
+        swap_outer_floor: BorderToken = BorderToken::Px(2.5),
+        /// How far in the swap's second frame is drawn, in the chip and over a target.
+        swap_inset: Space = Space::Px(3.0),
+        /// The swap's second frame.
+        swap_inner_width: BorderToken = BorderToken::Step(BorderWidth::Thin),
+        /// The swap's second frame over a target, as an alpha.
+        swap_inner_alpha: f32 = 120.0,
     }
     /// The measures of the `Gauge` widget.
     gauge: GaugeMetrics {
@@ -472,8 +576,8 @@ widget_metrics! {
             Space::Step(Spacing::S2),
             Space::Step(Spacing::S1),
         ),
-        /// Seconds for a full hover transition.
-        hover_duration: f32 = 0.10,
+        /// A full hover transition. A step of `[motion]`, or a time with its unit.
+        hover_duration: Motion = Motion::Step(Speed::Fast),
         /// Hover glow spread + peak intensity (scaled by the theme `glow_size` + hover).
         glow_radius: Space = Space::Step(Spacing::S3),
         /// **This widget's own adaptation of the glow** — a share of `glow_radius`, the step it
@@ -493,6 +597,9 @@ widget_metrics! {
         bar_glow_strength_scale: f32 = 0.3,
         /// Size of the `ActiveMarker::Check` pip.
         check_size: Space = Space::Step(Spacing::S2_5),
+        /// **A row's padding above and below**, in `em` of the row's own font — so a caption-size
+        /// row (a dock's title) gets less than a normal one, with no table per size.
+        padding_y: Space = Space::Em(0.5),
     }
     /// The measures of the `KeyHint` widget.
     key_hint: KeyHintMetrics {
@@ -504,8 +611,8 @@ widget_metrics! {
         /// Keycap glow intensity (scaled by the theme `glow_size`) — soft, not blazing.
         keycap_glow: f32 = 0.45,
         /// How far a keycap's chip must sit from the theme `background` in luminance for a
-        /// background-coloured letter to still read on it. Below this the letter takes the contrasting tone
-        /// instead — see `keycap_glyph_color`.
+        /// background-coloured letter to still read on it. Below this the letter takes the
+        /// contrasting tone instead — see `keycap_glyph_color`.
         keycap_min_glyph_contrast: f32 = 0.15,
         /// Keycap font size as a fraction of the wrapped component's resolved font.
         hint_font_mul: f32 = 1.05,
@@ -513,37 +620,42 @@ widget_metrics! {
         top_inset: Space = Space::Step(Spacing::S0_5),
         /// Inset of a `CenterRight` keycap from the target's right edge.
         right_inset: Space = Space::Step(Spacing::S1_5),
-        /// Keycap font for a **compact** target, as a multiple of the inherited font — smaller, so the chip
-        /// stays proportional to the little button it captions.
+        /// Keycap font for a **compact** target, as a multiple of the inherited font — smaller, so
+        /// the chip stays proportional to the little button it captions.
         hint_compact_mul: f32 = 0.85,
-        /// A target no bigger than this on **both** axes cannot hold a cap without hiding its own content,
-        /// so the cap goes beside it. In units of the inherited font, so it follows a font change.
+        /// A target no bigger than this on **both** axes cannot hold a cap without hiding its own
+        /// content, so the cap goes beside it. In units of the inherited font, so it follows a font
+        /// change.
         hint_compact_max_mul: f32 = 2.4,
         /// The air between a compact target and its caption.
         hint_adjacent_gap: Space = Space::Step(Spacing::S0_5),
-        /// The band from a large target's top edge that a `HintPlacement::TopLeft` cap is centred in, in
-        /// units of the inherited font — roughly one list row, so a tall card gets its letter on the top
-        /// line rather than floating in the middle of the picture.
+        /// The band from a large target's top edge that a `HintPlacement::TopLeft` cap is centred
+        /// in, in units of the inherited font — roughly one list row, so a tall card gets its
+        /// letter on the top line rather than floating in the middle of the picture.
         hint_band_mul: f32 = 2.8,
-        /// Inset from a target's left edge, so the cap sits just inside it rather than on its border.
+        /// Inset from a target's left edge, so the cap sits just inside it rather than on its
+        /// border.
         left_inset: Space = Space::Step(Spacing::S0_5),
         /// A keycap's halo — a step; `keycap_glow_share` adapts it.
         keycap_glow_radius: Space = Space::Step(Spacing::S2),
-        /// The keycap halo's share of its step, at the window's base font: today's 6 px at the default
-        /// 15, where `sm` is 8 px.
+        /// The keycap halo's share of its step, at the window's base font: today's 6 px at the
+        /// default 15, where `sm` is 8 px.
         keycap_glow_share: f32 = 6.0 / 8.0,
     }
     /// The measures of the `Label` widget.
     label: LabelMetrics {
-        /// Decoration thickness as a fraction of the resolved font — so a rule under 10px text is hairline
-        /// and one under a 28px header is proportionate. Floored at 1px so it never vanishes.
+        /// Decoration thickness as a fraction of the resolved font — so a rule under 10px text is
+        /// hairline and one under a 28px header is proportionate, never thinner than
+        /// `decoration_floor`.
         decoration_ratio: f32 = 0.07,
-        /// How far **below the text's centre line** the underline sits, in font units — just clear of the
-        /// descenders of the embedded face.
+        /// The thinnest a decoration line gets, so it never vanishes.
+        decoration_floor: BorderToken = BorderToken::Step(BorderWidth::Thin),
+        /// How far **below the text's centre line** the underline sits, in font units — just clear
+        /// of the descenders of the embedded face.
         underline_offset_ratio: f32 = 0.42,
-        /// How far **above the centre line** the strikethrough sits: a touch high, because a line through
-        /// the exact middle of the box reads as low against lowercase text (whose visual mass sits above the
-        /// box centre).
+        /// How far **above the centre line** the strikethrough sits: a touch high, because a line
+        /// through the exact middle of the box reads as low against lowercase text (whose visual
+        /// mass sits above the box centre).
         strike_offset_ratio: f32 = 0.06,
     }
     /// The measures of the `LandingSlot` widget.
@@ -610,8 +722,12 @@ widget_metrics! {
         /// is drawn at; the theme's `glow_size` still scales it. Chosen so the glow is today's
         /// 12 px, where `hairline` is 1 px.
         glow: f32 = 1.0,
-        /// The air inside the pane, until it names its own.
-        padding: Space = Space::Step(Spacing::S2),
+    }
+    /// The measures of a pane's header (folder, program, buttons).
+    pane_header: PaneHeaderMetrics {
+        /// The air between the pane's frame and the header, above it and at its sides. The pane
+        /// itself is only its frame: what it holds keeps its own distance.
+        inset: Space = Space::Step(Spacing::S1),
     }
     /// The measures of the `Panel` widget.
     panel: PanelMetrics {
@@ -629,8 +745,8 @@ widget_metrics! {
         default_width: SizeToken = SizeToken::Step(Size::S60),
         /// Track height.
         height: Space = Space::Step(Spacing::S2),
-        /// Seconds for the fill to ease a full 0→1 sweep.
-        anim_duration: f32 = 0.25,
+        /// The fill easing a full 0→1 sweep. A step of `[motion]`, or a time with its unit.
+        anim_duration: Motion = Motion::Step(Speed::Slow),
         /// Fill glow radius.
         glow_radius: Space = Space::Step(Spacing::S3),
         /// **This widget's own adaptation of the glow** — a share of `glow_radius`, the step it
@@ -647,15 +763,15 @@ widget_metrics! {
         /// Halo falloff for the resting bare glyph, in logical px. Matches `Icon`'s own so
         /// a rail cell and a standalone glowing icon read the same.
         icon_halo_radius: Space = Space::Step(Spacing::S2),
-        /// **This widget's own adaptation of the glow** — a share of `icon_halo_radius`, the step it
-        /// is drawn at; the theme's `glow_size` still scales it. Chosen so the glow is today's
-        /// 6 px, where `sm` is 8 px.
+        /// **This widget's own adaptation of the glow** — a share of `icon_halo_radius`, the step
+        /// it is drawn at; the theme's `glow_size` still scales it. Chosen so the glow is today's 6
+        /// px, where `sm` is 8 px.
         icon_halo: f32 = 6.0 / 8.0,
         /// Glow radius/intensity of the active cell (scaled by the theme's `glow_size`).
         active_glow_radius: Space = Space::Step(Spacing::S2),
-        /// **This widget's own adaptation of the glow** — a share of `active_glow_radius`, the step it
-        /// is drawn at; the theme's `glow_size` still scales it. Chosen so the glow is today's
-        /// 9 px, where `sm` is 8 px.
+        /// **This widget's own adaptation of the glow** — a share of `active_glow_radius`, the step
+        /// it is drawn at; the theme's `glow_size` still scales it. Chosen so the glow is today's 9
+        /// px, where `sm` is 8 px.
         active_glow: f32 = 9.0 / 8.0,
         active_glow_intensity: f32 = 0.22,
     }
@@ -663,15 +779,16 @@ widget_metrics! {
     row: RowMetrics {
         /// Inset of the active/hover selection pill from the row edges, so its rounded
         /// corners never contend with a rounded container's corners.
-        selection_inset: Space = Space::Step(Spacing::S0_5),
+        selection_inset: Space = Space::Step(Spacing::S1),
         /// Peak halo of the attention pulse border, as a share of the theme's glow radius.
         attention_glow: f32 = 1.2,
         /// A filled row's rest halo, as a share of the theme's glow radius.
         glow: f32 = 1.0,
         /// Width of the left accent bar shown when active.
         bar_width: BorderToken = BorderToken::Step(BorderWidth::Thick),
-        /// The pill cursor's leading bar (`CursorLook::Pill`): its width, where it starts down the row and
-        /// how much of the row it spans, and its corners — a menu entry's look, kept as it was drawn.
+        /// The pill cursor's leading bar (`CursorLook::Pill`): its width, where it starts down the
+        /// row and how much of the row it spans, and its corners — a menu entry's look, kept as it
+        /// was drawn.
         pill_bar_width: BorderToken = BorderToken::Px(2.5),
         pill_bar_from: f64 = 0.2,
         pill_bar_frac: f64 = 0.6,
@@ -728,10 +845,11 @@ widget_metrics! {
     scroll_region: ScrollRegionMetrics {
         /// Visible scrollbar thumb width.
         ///
-        /// The *visible* thickness only. The space the region reserves beside its content is the **grab
-        /// lane** (`THUMB_HIT_W`), which is wider so a slim bar stays easy to hit — so this is the number
-        /// to turn to make the bar look thinner, and `THUMB_HIT_W` the one to turn if it is claiming too
-        /// much room. The clearance between bar and content is whatever is left over (11px today).
+        /// The *visible* thickness only. The space the region reserves beside its content is the
+        /// **grab lane** (`THUMB_HIT_W`), which is wider so a slim bar stays easy to hit — so this
+        /// is the number to turn to make the bar look thinner, and `THUMB_HIT_W` the one to turn if
+        /// it is claiming too much room. The clearance between bar and content is whatever is left
+        /// over (11px today).
         scrollbar_width: BorderToken = BorderToken::Step(BorderWidth::Heavy),
         /// Grab lane width: the visible thumb is `SCROLLBAR_W`, but the
         /// click/hover target is this wide (centered on the right edge) so a thin thumb
@@ -749,33 +867,39 @@ widget_metrics! {
         wheel_step_frac: f64 = 0.1,
         /// How far one **keyboard page** moves, as a fraction of the viewport.
         ///
-        /// Not a whole viewport: a sliver of overlap means the line you were reading is still on screen
-        /// after the jump, which is what every pager does and what makes paging through a list readable.
+        /// Not a whole viewport: a sliver of overlap means the line you were reading is still on
+        /// screen after the jump, which is what every pager does and what makes paging through a
+        /// list readable.
         page_step_frac: f64 = 0.9,
         /// Rest-glow spread radius for a STYLED region (a scrollable panel) — its
         /// share of the theme rest halo; a frameless region has no surface and no glow.
         surface_glow_radius: Space = Space::Step(Spacing::S3),
-        /// **This widget's own adaptation of the glow** — a share of `surface_glow_radius`, the step it
-        /// is drawn at; the theme's `glow_size` still scales it. Chosen so the glow is today's
-        /// 12 px, where `hairline` is 1 px.
+        /// **This widget's own adaptation of the glow** — a share of `surface_glow_radius`, the
+        /// step it is drawn at; the theme's `glow_size` still scales it. Chosen so the glow is
+        /// today's 12 px, where `hairline` is 1 px.
         surface_glow: f32 = 1.0,
-        /// Delay (seconds) before a held track-press starts repeating its paging.
-        track_repeat_delay: f32 = 0.35,
-        /// Interval (seconds) between repeated pages while the track press stays held.
-        track_repeat_interval: f32 = 0.1,
-        /// How long the wheel must be quiet before the gesture counts as finished (seconds).
+        /// How long a held track press waits before it starts repeating its paging.
+        track_repeat_delay: Motion = Motion::Time(Duration::from_millis(350)),
+        /// How long between repeated pages while the track press stays held.
+        track_repeat_interval: Motion = Motion::Time(Duration::from_millis(100)),
+        /// How long the wheel must be quiet before the gesture counts as finished.
         ///
-        /// A wheel reports movement and never reports stopping, so "it ended" can only be inferred from a
-        /// pause. Browsers settle `scrollend` the same way and land on roughly this long — long enough that a
-        /// slow scroll is one gesture, short enough to feel immediate.
-        wheel_idle_end: f32 = 0.12,
+        /// A wheel reports movement and never reports stopping, so "it ended" can only be inferred
+        /// from a pause. Browsers settle `scrollend` the same way and land on roughly this long —
+        /// long enough that a slow scroll is one gesture, short enough to feel immediate.
+        wheel_idle_end: Motion = Motion::Time(Duration::from_millis(120)),
+        /// How quickly a smooth region's view settles where it is going: the time in which it
+        /// covers most of the way (a time constant, not a fixed length), so a target that keeps
+        /// moving is followed without a stop at each move.
+        glide: Motion = Motion::Step(Speed::Fast),
         /// How much of the viewport stays on the content when it is scrolled to an end, as a share.
         keep_in_view: f32 = 0.25,
     }
     /// The measures of the `Select` widget.
     select: SelectMetrics {
-        /// Inner horizontal padding of the trigger — the inset of its label. The option rows are margined
-        /// so their content lands on this same inset, so the label doesn't jump when the list opens.
+        /// Inner horizontal padding of the trigger — the inset of its label. The option rows are
+        /// margined so their content lands on this same inset, so the label doesn't jump when the
+        /// list opens.
         padding_x: BySize<Space> = BySize::each(
             Space::Step(Spacing::S1_5),
             Space::Step(Spacing::S1_5),
@@ -791,8 +915,9 @@ widget_metrics! {
             Space::Step(Spacing::S2),
             Space::Step(Spacing::S1),
         ),
-        /// Fallback option-row height as a multiple of the resolved font, used only before the first
-        /// layout pass has measured the rows (they are `Choice` children and hug their own content).
+        /// Fallback option-row height as a multiple of the resolved font, used only before the
+        /// first layout pass has measured the rows (they are `Choice` children and hug their own
+        /// content).
         row_height_ratio: f64 = 2.0,
         /// Padding around the option list inside the panel.
         panel_padding: Space = Space::Step(Spacing::S1),
@@ -813,8 +938,15 @@ widget_metrics! {
             SizeToken::Step(Size::S5),
             SizeToken::Step(Size::S2),
         ),
-        /// Trigger width when there are no options to hug (a select is sized by its widest option, and an
-        /// empty one would otherwise measure to nothing).
+        /// **The room the rows leave clear on their right** — the trigger's chevron and the open
+        /// list's scrollbar lane, together (`calc(chevron_width + scrollbar_width)`): one measure
+        /// the rows' padding and the trigger's value slot both read.
+        gutter: Space = Space::Calc(Calc::add(
+            Term::Theme(crate::measure!(widgets.select.chevron_width)),
+            Term::Theme(crate::measure!(widgets.select.scrollbar_width)),
+        )),
+        /// Trigger width when there are no options to hug (a select is sized by its widest option,
+        /// and an empty one would otherwise measure to nothing).
         empty_width: BySize<SizeToken> = BySize::each(
             SizeToken::Step(Size::S14),
             SizeToken::Step(Size::S14),
@@ -834,7 +966,8 @@ widget_metrics! {
         chevron_stroke: BorderToken = BorderToken::Step(BorderWidth::Thin),
         /// A stroke's share of its step: today's 1.5 px.
         chevron_stroke_share: f32 = 1.5,
-        /// How far each stroke sits below the one above, and how far the chevron sits above the middle.
+        /// How far each stroke sits below the one above, and how far the chevron sits above the
+        /// middle.
         chevron_step: BorderToken = BorderToken::Step(BorderWidth::Medium),
     }
     /// The measures of the `Separator` widget.
@@ -846,8 +979,10 @@ widget_metrics! {
     spinner: SpinnerMetrics {
         /// Default diameter.
         size: Space = Space::Step(Spacing::S7),
-        /// Seconds for one full revolution of the brightness sweep.
-        period: f32 = 0.9,
+        /// One full revolution of the brightness sweep.
+        period: Motion = Motion::Time(Duration::from_millis(900)),
+        /// How many dots make the ring.
+        dots: usize = 8,
         /// Dot radius as a fraction of the ring radius.
         dot_frac: f64 = 0.16,
         /// Minimum dot alpha (so trailing dots stay faintly visible).
@@ -861,11 +996,11 @@ widget_metrics! {
     }
     /// The measures of the `StatusDot` widget.
     status_dot: StatusDotMetrics {
-        /// **Dot diameter, as a share of the text it sits with** — 9px at the default 15px font. A share of
-        /// the font rather than a pixel count, so the dot follows a font change and a size variant: a
-        /// caption-sized row (or an `Avatar` badge) gets a smaller dot instead of one that
-        /// covers what it marks.
-        dot_em: f32 = 0.6,
+        /// **Dot diameter, as a share of the text it sits with** — 9px at the default 15px font. A
+        /// share of the font rather than a pixel count, so the dot follows a font change and a size
+        /// variant: a caption-sized row (or an `Avatar` badge) gets a smaller dot instead of one
+        /// that covers what it marks.
+        size: SizeToken = SizeToken::Em(0.6),
         /// Glow spread radius.
         glow_radius: Space = Space::Step(Spacing::S2),
         /// **This widget's own adaptation of the glow** — a share of `glow_radius`, the step it
@@ -874,14 +1009,16 @@ widget_metrics! {
         glow: f32 = 1.0,
         /// Glow intensity for active states.
         glow_intensity: f32 = 0.18,
-        /// How much of the muted colour `DotStatus::Dim` keeps — this widget's own measure, as the glow
-        /// numbers above are: a share of the muted colour's own opacity, so it follows the theme's muted.
+        /// How much of the muted colour `DotStatus::Dim` keeps — this widget's own measure, as the
+        /// glow numbers above are: a share of the muted colour's own opacity, so it follows the
+        /// theme's muted.
         dim_share: f32 = 0.45,
     }
     /// The measures of the `Surface` widget.
     surface: SurfaceMetrics {
-        /// How much of the theme's corner radius an outline keeps — this widget's own measure: a frame
-        /// round a few small marks reads as a rectangle, where the chips' full radius would make it a pill.
+        /// How much of the theme's corner radius an outline keeps — this widget's own measure: a
+        /// frame round a few small marks reads as a rectangle, where the chips' full radius would
+        /// make it a pill.
         outline_radius_share: f32 = 0.5,
     }
     /// The measures of the `Tabs` widget.
@@ -902,9 +1039,9 @@ widget_metrics! {
             BorderToken::Step(BorderWidth::Medium),
             BorderToken::Step(BorderWidth::Thin),
         ),
-        /// Gap between a tab's content and its underline. Reserved as a bottom margin on the tabs, so the
-        /// strip measures to "the tallest tab + the underline band" without either the widget or the caller
-        /// computing a height.
+        /// Gap between a tab's content and its underline. Reserved as a bottom margin on the tabs,
+        /// so the strip measures to "the tallest tab + the underline band" without either the
+        /// widget or the caller computing a height.
         underline_gap: BySize<BorderToken> = BySize::each(
             BorderToken::Step(BorderWidth::Thin),
             BorderToken::Step(BorderWidth::Thin),
@@ -912,8 +1049,8 @@ widget_metrics! {
             BorderToken::Step(BorderWidth::Medium),
             BorderToken::Step(BorderWidth::Thin),
         ),
-        /// Seconds for the underline to slide between tabs.
-        anim_duration: f32 = 0.12,
+        /// The underline sliding between tabs. A step of `[motion]`, or a time with its unit.
+        anim_duration: Motion = Motion::Step(Speed::Fast),
         /// Underline glow radius.
         glow_radius: Space = Space::Step(Spacing::S3),
         /// **This widget's own adaptation of the glow** — a share of `glow_radius`, the step it
@@ -943,10 +1080,12 @@ widget_metrics! {
         font_size: TextToken = TextToken::Step(TextSize::Xs),
         /// Vertical inset of a segment divider as a fraction of the chip height.
         divider_inset_frac: f64 = 0.18,
-        /// `Theme.radius` multiplier for the chip corners, clamped to a capsule — so the
-        /// corner radius follows the theme, never hardcoded. A modest, rounded-rect look
-        /// (not a full capsule).
-        radius_mul: f32 = 1.0,
+    }
+    /// The measures of the terminal a pane (or a dock) shows.
+    terminal: TerminalMetrics {
+        /// The air between the frame the terminal sits in and its text, every side — the
+        /// terminal's own: a pane is only its frame. `[appearance.terminal] padding` overrides it.
+        padding: Space = Space::Step(Spacing::S1),
     }
     /// The measures of the `Toast` widget.
     toast: ToastMetrics {
@@ -965,9 +1104,9 @@ widget_metrics! {
         /// Countdown bar thickness. A hairline the card owns, like its bracket frame — thin
         /// enough to read as a timer rather than a second control.
         progress_height: BorderToken = BorderToken::Step(BorderWidth::Thick),
-        /// **How many visible steps the countdown bar empties in.** Each step is one timed wake, so a toast
-        /// costs this many frames over its whole life instead of one every refresh; at a hairline's width
-        /// the steps read as a steady drain.
+        /// **How many visible steps the countdown bar empties in.** Each step is one timed wake, so
+        /// a toast costs this many frames over its whole life instead of one every refresh; at a
+        /// hairline's width the steps read as a steady drain.
         countdown_steps: f32 = 24.0,
         /// Gap between stacked toasts.
         default_gap: Space = Space::Step(Spacing::S2_5),
@@ -978,9 +1117,6 @@ widget_metrics! {
     }
     /// The measures of the `Toggle` widget.
     toggle: ToggleMetrics {
-        /// Pill widgets round harder than boxes: the theme radius is multiplied by this
-        /// (then clamped to the capsule max), so a moderate radius reads as a capsule.
-        pill_radius_mul: f32 = 2.0,
         /// Track width, one size per variant.
         track_width: BySize<SizeToken> = BySize::each(
             SizeToken::Step(Size::S5),
@@ -1005,8 +1141,8 @@ widget_metrics! {
             Space::Step(Spacing::S0_5),
             Space::Step(Spacing::Px),
         ),
-        /// Seconds for a full off↔on slide.
-        anim_duration: f32 = 0.12,
+        /// A full off↔on slide. A step of `[motion]`, or a time with its unit.
+        anim_duration: Motion = Motion::Step(Speed::Fast),
         /// On-state glow spread radius.
         glow_radius: Space = Space::Step(Spacing::S4),
         /// **This widget's own adaptation of the glow** — a share of `glow_radius`, the step it

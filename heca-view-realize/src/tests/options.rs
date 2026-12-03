@@ -137,7 +137,7 @@ fn tabs_node_realizes_choice_children_and_reports_the_chosen_value() {
 
     // A described tree is driven by the keyboard exactly like a hand-built one: an intent goes
     // to the focus owner, so the tab strip has to be holding the keyboard to answer one.
-    heca_grid_ui::reactive::SignalUpdate::set(&tabs.base_mut().focused, true);
+    heca_reactive::SignalUpdate::set(&tabs.base_mut().focused, true);
     heca_grid_ui::dispatch(tabs.as_mut(), &Event::Widget(WidgetIntent::ItemNext));
     let fired = fired.borrow();
     let [intent] = fired.as_slice() else {

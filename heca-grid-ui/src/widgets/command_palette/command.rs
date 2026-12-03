@@ -13,7 +13,7 @@ pub struct Command {
     /// and the blocks dissolve.
     pub(super) group: u16,
     /// The row's title — fixed, or one that changes, followed in place.
-    pub(super) label: crate::builders::TextValue,
+    pub(super) label: crate::builders::LiveValue<String>,
     pub(super) completion: Option<String>,
     pub(super) fallback: bool,
     pub(super) description: Option<String>,
@@ -52,11 +52,11 @@ impl Command {
     /// ```ignore
     /// Command::new(move || pane.get().title, run)
     /// ```
-    pub fn new(label: impl crate::builders::IntoTextValue, on_run: impl Fn() + 'static) -> Self {
+    pub fn new(label: impl crate::builders::IntoLive<String>, on_run: impl Fn() + 'static) -> Self {
         Self {
             id: None,
             group: 0,
-            label: label.into_text_value(),
+            label: label.into_live(),
             completion: None,
             fallback: false,
             description: None,

@@ -5,7 +5,6 @@
 
 use crate::app::terminal_metrics::resolve_terminal_cell_size;
 use crate::app_state::{self, AppState, InputMode};
-use crate::chrome::ChromeConfig;
 #[cfg(test)]
 use crate::pane_name;
 use heca_config::theme::AppConfig;
@@ -32,9 +31,6 @@ fn add_initial_pane(session: &mut Session, view: &mut WindowView) -> PaneId {
     pane_id
 }
 
-/// Apply OS backdrop blur / vibrancy once after window creation, when enabled.
-/// macOS = `NSVisualEffectView`; Windows = acrylic; Linux/other = no-op (the
-/// effect is not portably available). Needs a transparent window (F2b) to show.
 /// The layout's options, read from config — **the one place that mapping lives**.
 ///
 /// Called at startup *and* on every `prefix+Shift+r`, because a setting the user can edit and only
@@ -46,11 +42,8 @@ pub(crate) fn layout_options_from(
 ) -> heca_core::layout::types::LayoutOptions {
     use heca_core::layout::types::CenterFocusedColumn as C;
     heca_core::layout::types::LayoutOptions {
-        gaps: app_config
-            .config
-            .appearance
-            .effective_pane_gap(&app_config.theme, app_config.config.font.size.ui)
-            as f64,
+        gap: app_config.config.appearance.effective_workspace_gap() as f64,
+        padding: app_config.config.appearance.workspace.effective_padding(),
         always_center_single_column: app_config.config.settings.always_center_single_column,
         column_focus: match app_config.config.settings.column_focus {
             heca_config::settings::ColumnFocus::Last => heca_core::layout::types::ColumnFocus::Last,
@@ -77,16 +70,31 @@ pub(crate) fn layout_options_from(
 
 /// **How small the window may be made** — `[settings] window_min_width` / `window_min_height`.
 /// The one place it is set: when the window opens and on every config reload.
-pub(crate) fn apply_window_min_size(
-    window: &Window,
-    settings: &heca_config::settings::SettingsConfig,
-) {
-    let min = settings
-        .window_min_size()
-        .map(|(width, height)| winit::dpi::LogicalSize::new(width as f64, height as f64));
-    window.set_min_inner_size(min);
+pub(crate) fn apply_window_min_size(window: &Window, app_config: &AppConfig) {
+    window.set_min_inner_size(Some(window_min_size(app_config)));
 }
 
+/// **The least size of the window**: what the user set, and never narrower than the panes' least
+/// width plus the gap beside each sidebar — so however narrow the window is made, the panes keep
+/// one column of room inside it and the sidebars are what gives way. A setting of 0 asks for no
+/// minimum of the user's own.
+pub(crate) fn window_min_size(app_config: &AppConfig) -> winit::dpi::LogicalSize<f64> {
+    let (theme, font) = (&app_config.theme, app_config.config.font.size.ui);
+    let (min_width, min_height) = app_config
+        .config
+        .settings
+        .window_min_size()
+        .unwrap_or_default();
+    let px = |space: heca_grid_ui::style::Space| f64::from(space.resolve_in(font, theme));
+    let gap = px(app_config.config.appearance.effective_sidebar_gap());
+    // A gap beside each of the two sidebars, shown or squeezed.
+    let frame_least = px(heca_core::layout::scrolling::least_column_width()) + gap + gap;
+    winit::dpi::LogicalSize::new(f64::from(min_width).max(frame_least), f64::from(min_height))
+}
+
+/// Apply OS backdrop blur / vibrancy once after window creation, when enabled.
+/// macOS = `NSVisualEffectView`; Windows = acrylic; Linux/other = no-op (the
+/// effect is not portably available). Needs a transparent window (F2b) to show.
 pub(crate) fn apply_window_vibrancy(
     window: &Window,
     appearance: &heca_config::appearance::AppearanceConfig,
@@ -235,7 +243,7 @@ pub(crate) async fn init_state(
             .create_window(window_attrs)
             .expect("Failed to create window"),
     );
-    apply_window_min_size(window.as_ref(), &app_config.config.settings);
+    apply_window_min_size(window.as_ref(), app_config);
     apply_window_vibrancy(window.as_ref(), &appearance);
     #[cfg(target_os = "macos")]
     crate::entry::app_icon::show_in_dock();
@@ -288,33 +296,13 @@ pub(crate) async fn init_state(
     let backdrop = Backdrop::new(&device, surface_format);
     let background = BackgroundLayer::new(&device, surface_format, physical.width, physical.height);
 
-    // Before `AppState` exists, so the division is asked for directly rather than through
-    // `ChromeConfig::of` — same rule either way, because there is only the one.
-    let chrome = ChromeConfig::for_window(
-        heca_core::layout::types::Size::new(
-            (physical.width as f32 / scale_factor as f32) as f64,
-            (physical.height as f32 / scale_factor as f32) as f64,
-        ),
-        if app_config.config.settings.show_top_bar {
-            app_config.config.appearance.effective_top_bar_height()
-        } else {
-            0.0
-        },
-        if app_config.config.settings.show_bottom_bar {
-            app_config.config.appearance.effective_bottom_bar_height()
-        } else {
-            0.0
-        },
-        app_config.config.appearance.effective_sidebar_width(),
-        app_config.config.appearance.effective_sidebar_width(),
-        app_config
-            .config
-            .appearance
-            .effective_sidebar_gap(&app_config.theme),
+    // **The panes' box is not known until the window is laid out**, so the view starts at the
+    // whole window. The first frame lays the window grid out and hands the panes their cell
+    // before it places a single pane, so this stand-in is never drawn.
+    let viewport_size = heca_core::layout::types::Size::new(
+        (physical.width as f32 / scale_factor as f32) as f64,
+        (physical.height as f32 / scale_factor as f32) as f64,
     );
-    let pane_area = chrome.content_rect();
-
-    let viewport_size = heca_core::layout::types::Size::new(pane_area.size.w, pane_area.size.h);
     let layout_options = layout_options_from(app_config);
     // One wake in flight at a time: the loop resets the latch as it starts the turn (`BackendWake`).
     let (waker, wake_latch) = crate::server::ServerWaker::latched({
@@ -339,10 +327,8 @@ pub(crate) async fn init_state(
     // first so the ChromeHost can share its event bus.
     // Whether each region is shown is ONE state, `chrome_state.is_visible(region)`. `[settings]
     // show_*` is only where it starts; the toggles flip it and a config reload sets it back.
-    let chrome_state = crate::chrome::SharedChromeState::new(
-        app_config.config.appearance.effective_sidebar_width(),
-        app_config.config.appearance.effective_sidebar_width(),
-    );
+    let chrome_state =
+        crate::chrome::SharedChromeState::from_appearance(&app_config.config.appearance);
     chrome_state.apply_visibility(&crate::chrome::shown_from_settings(
         &app_config.config.settings,
     ));
@@ -454,7 +440,6 @@ pub(crate) async fn init_state(
         layers: crate::chrome::LayerRegistry::default(),
         added_layers: crate::entry::AddedLayers::default(),
         pane_buttons: crate::chrome::PaneButtons::from_startup(),
-        bars_laid_out: crate::chrome::BarsLaidOut::default(),
         pane_chips: crate::chrome::PaneChips::from_startup(),
         pane_lines: crate::chrome::PaneRowLines::from_startup(),
         overlays: crate::chrome::OverlayHost::default(),
@@ -490,15 +475,15 @@ pub(crate) async fn init_state(
         window_occluded: false,
         system_title: crate::entry::app_name::get().to_owned(),
         current_cursor: winit::window::CursorIcon::Default,
-        notification_pick_open: heca_grid_ui::reactive::signal(false),
-        notification_hovered: heca_grid_ui::reactive::signal(false),
+        notification_pick_open: heca_reactive::signal(false),
+        notification_hovered: heca_reactive::signal(false),
         notifications: Vec::new(),
         open_palette: None,
         notification_hover_sent: false,
-        notification_room: heca_grid_ui::reactive::signal(0),
+        notification_room: heca_reactive::signal(0),
         notification_room_sent: 0,
-        toasts: heca_grid_ui::reactive::signal(Vec::new()),
-        notification_max_lines: heca_grid_ui::reactive::signal(
+        toasts: heca_reactive::signal(Vec::new()),
+        notification_max_lines: heca_reactive::signal(
             app_config
                 .config
                 .settings
@@ -627,6 +612,124 @@ mod column_focus_tests {
                 .active_workspace()
                 .and_then(|ws| ws.scroll().active_pane().map(|p| p.id));
             assert_eq!(landed, Some(want), "{text:?} ({:?})", ColumnFocus::Row);
+        }
+    }
+
+    /// **At workspace padding 0 every edge pane's whole frame lies inside the area** — a frame is
+    /// drawn inside its pane's box, so the top pane's top, the bottom stacked pane's bottom, the
+    /// first column's left and the last column's right edge each touch the area's edge, from the
+    /// config text to where the panes are laid out.
+    #[test]
+    fn at_padding_zero_every_edge_panes_whole_frame_lies_inside_the_area() {
+        heca_core::clock::hold();
+        let mut window = Windowed::new(Size::new(1000.0, 800.0), 1.0);
+        window.session.set_options(layout_options_from(&from_toml(
+            "[appearance.pane]\nborder_width = 3.0",
+        )));
+        window.m().add_pane(Pane::new(PaneId(1), ""), None, true);
+        window.m().add_pane(Pane::new(PaneId(2), ""), None, true);
+        window
+            .ws()
+            .scroll_mut()
+            .add_pane_to_column(0, Some(1), Pane::new(PaneId(11), ""), false);
+        heca_core::clock::advance(std::time::Duration::from_secs(5));
+        let layout = window.l();
+        let space = layout.active_workspace().expect("a workspace").scroll();
+        // The window's whole box: no bars or sidebars in this window.
+        let area = heca_core::layout::Rectangle::from_size(Size::new(1000.0, 800.0));
+        let rects: Vec<_> = space
+            .panes_with_positions()
+            .into_iter()
+            .map(|(_, r)| r)
+            .collect();
+        let close = |a: f64, b: f64| (a - b).abs() < 0.01;
+        let left = rects.iter().map(|r| r.loc.x).fold(f64::INFINITY, f64::min);
+        let right = rects.iter().map(|r| r.loc.x + r.size.w).fold(0.0, f64::max);
+        let top = rects.iter().map(|r| r.loc.y).fold(f64::INFINITY, f64::min);
+        let bottom = rects.iter().map(|r| r.loc.y + r.size.h).fold(0.0, f64::max);
+        assert!(close(left, area.loc.x), "left frame at the edge: {rects:?}");
+        assert!(
+            close(right, area.loc.x + area.size.w),
+            "right frame: {rects:?}"
+        );
+        assert!(close(top, area.loc.y), "top frame: {rects:?}");
+        assert!(
+            close(bottom, area.loc.y + area.size.h),
+            "bottom frame: {rects:?}"
+        );
+    }
+
+    /// **At workspace gap 0 and padding 0 two pane frames touch and never overlap, and every frame
+    /// lies whole inside the area** — a frame is drawn inside its pane's box; from the config text:
+    /// wide plain borders and the same with corner brackets, while the focus moves round the panes,
+    /// which moves nothing.
+    #[test]
+    fn at_gap_and_padding_zero_pane_frames_touch_and_never_overlap_from_the_config() {
+        heca_core::clock::hold();
+        let configs = [
+            "[appearance.pane]\nborder_width = 8.0",
+            "[appearance.pane]\nborder_width = 8.0\nborder_style = \"bracketed\"",
+            "[appearance.pane]\nborder_width = 5.0",
+        ];
+        for pane in configs {
+            let text = format!("[appearance.workspace]\ngap = 0\npadding = 0\n{pane}");
+            let options = layout_options_from(&from_toml(&text));
+            let mut window = Windowed::new(Size::new(1000.0, 800.0), 1.0);
+            window.session.set_options(options);
+            window.m().add_pane(Pane::new(PaneId(1), ""), None, true);
+            window.m().add_pane(Pane::new(PaneId(2), ""), None, true);
+            window.ws().scroll_mut().add_pane_to_column(
+                0,
+                Some(1),
+                Pane::new(PaneId(11), ""),
+                false,
+            );
+            let mut seen = None;
+            for step in 0..4 {
+                match step {
+                    1 => drop(window.m().focus_left()),
+                    2 => drop(window.m().focus_down()),
+                    3 => drop(window.m().focus_up()),
+                    _ => {}
+                }
+                heca_core::clock::advance(std::time::Duration::from_secs(5));
+                let layout = window.l();
+                let space = layout.active_workspace().expect("a workspace").scroll();
+                let mut rects: Vec<_> = space.panes_with_positions();
+                rects.sort_by_key(|(id, _)| id.0);
+                let frames: Vec<_> = rects
+                    .iter()
+                    // A frame is drawn inside its pane's box.
+                    .map(|(_, r)| *r)
+                    .collect();
+                let e = 0.01;
+                for f in &frames {
+                    assert!(
+                        f.loc.x >= -e
+                            && f.loc.y >= -e
+                            && f.loc.x + f.size.w <= 1000.0 + e
+                            && f.loc.y + f.size.h <= 800.0 + e,
+                        "{text}: the frame {f:?} lies whole inside the area"
+                    );
+                }
+                for (i, a) in frames.iter().enumerate() {
+                    for b in &frames[i + 1..] {
+                        let w = (a.loc.x + a.size.w).min(b.loc.x + b.size.w) - a.loc.x.max(b.loc.x);
+                        let h = (a.loc.y + a.size.h).min(b.loc.y + b.size.h) - a.loc.y.max(b.loc.y);
+                        assert!(!(w > e && h > e), "{text}: {a:?} and {b:?} share pixels");
+                    }
+                }
+                // Focus moves nothing: the scroll aside, every pane keeps its size and its place
+                // relative to the others.
+                let shape: Vec<_> = rects
+                    .iter()
+                    .map(|(_, r)| (r.loc.x - rects[0].1.loc.x, r.loc.y, r.size.w, r.size.h))
+                    .collect();
+                match &seen {
+                    None => seen = Some(shape),
+                    Some(before) => assert_eq!(before, &shape, "{text}: focus moved a pane"),
+                }
+            }
         }
     }
 }

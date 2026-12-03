@@ -1,0 +1,15 @@
+[package]
+name = "heca-defect"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "heca's one way to report a defect: said loudly in debug builds, logged in release"
+
+[features]
+# `defects(..)`: catch what is reported instead of asserting, so a test can check the message and
+# what the program did next.
+testing = []
+
+[lints]
+workspace = true

@@ -82,7 +82,7 @@ fn a_described_overlay_can_ask_for_the_frost_behind_it() {
         {
             let mut cx = heca_grid_ui::PaintCx::new(&mut scene, &theme)
                 .with_viewport(heca_core::layout::Size::new(800.0, 600.0));
-            w.paint(&mut cx);
+            heca_grid_ui::paint_widget(&w, &mut cx);
         }
         scene
             .iter()

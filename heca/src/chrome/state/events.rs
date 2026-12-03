@@ -229,7 +229,7 @@ pub enum ChromeEvent {
     },
     RegionSizeChanged {
         region: RegionId,
-        size: f32,
+        size: heca_grid_ui::Length,
     },
     /// A pane's terminal viewport state (offset/bottom/scrollback-rows) changed.
     /// Only terminal-backed panes emit this; non-terminal panes never fire it.

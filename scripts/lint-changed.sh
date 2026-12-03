@@ -25,6 +25,9 @@ if [ "$CMD" = "syntax" ] || [ "$CMD" = "clippy" ]; then
   echo "==> scripts/syntax-check.py --base $BASE"
   if [ -z "${DRY_RUN:-}" ]; then
     python3 scripts/syntax-check.py --base "$BASE" || exit 1
+    # Each widget's constructors and properties in docs/widgets.md are written from its code; a
+    # builder added, renamed or removed without rewriting them fails here.
+    python3 scripts/widget-props.py --check || exit 1
   fi
   [ "$CMD" = "syntax" ] && exit 0
 fi

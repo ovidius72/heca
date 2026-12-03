@@ -27,7 +27,11 @@ fn open(
     let owners = Default::default();
     let shortcuts = crate::chrome::ActionShortcuts::default();
     let programs = heca_config::programs::ProgramsConfig::default();
-    let panes = crate::chrome::SharedChromeState::new(280.0, 260.0).panes;
+    let panes = crate::chrome::SharedChromeState::new(
+        heca_grid_ui::Length::Px(280.0),
+        heca_grid_ui::Length::Px(260.0),
+    )
+    .panes;
     let sources = modes::RowSources {
         sessions,
         servers: &[],
@@ -60,7 +64,7 @@ fn open(
             let (chosen, id) = (chosen.clone(), row.id.clone());
             row_command(
                 row,
-                heca_grid_ui::builders::IntoTextValue::into_text_value(row.label.clone()),
+                heca_grid_ui::builders::IntoLive::<String>::into_live(row.label.clone()),
                 0,
                 move || chosen.borrow_mut().push(id.clone()),
             )

@@ -167,32 +167,6 @@ pub(super) fn icon_button(
     })
 }
 
-pub(super) fn item(
-    node: &ViewNode,
-    cx: &mut RealizeCx<'_>,
-) -> Result<heca_grid_ui::WidgetModel, RealizeError> {
-    let emit = cx.emit;
-    Ok({
-        let mut it = Item::new(text_of(node));
-        if let Some(carrier) = press_intent(node) {
-            let emit = emit.clone();
-            it = it.on_click(move |_| emit(carrier.clone()));
-        }
-        // Slots: the row's leading / trailing affordances. It has **no default slot** — its
-        // middle is the label, which comes from `text` — so a child with neither slot name is
-        // ignored rather than silently dropped somewhere it doesn't belong.
-        for (index, child) in node.children.iter().enumerate() {
-            let realized = cx.child(node, index)?;
-            match slot_of(child) {
-                Some("leading") => it = it.leading(realized),
-                Some("trailing") => it = it.trailing(realized),
-                other => warn_unknown_slot(node, child, other, &["leading", "trailing"]),
-            }
-        }
-        heca_grid_ui::WidgetModel::new(it)
-    })
-}
-
 pub(super) fn rail_cell(
     node: &ViewNode,
     cx: &mut RealizeCx<'_>,

@@ -150,8 +150,8 @@ fn a_row_without_actions_has_no_more_button() {
 /// — nowhere else; its box is kept on the others so nothing moves.
 #[test]
 fn the_more_button_shows_on_the_selected_row_which_follows_the_pointer() {
-    use heca_grid_ui::reactive::SignalGet as _;
     use heca_grid_ui::{Event, RawPointer, RawPointerKind};
+    use heca_reactive::SignalGet as _;
     let log: Log = Default::default();
     let mut p = laid_out(
         CommandPalette::new()

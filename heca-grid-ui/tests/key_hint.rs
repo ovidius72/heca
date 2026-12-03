@@ -1,3 +1,4 @@
+use heca_reactive::{Signal, SignalGet as _, SignalUpdate as _, signal};
 mod common;
 
 use heca_grid_ui::FrameWalk as _;
@@ -106,8 +107,12 @@ fn key_hint_is_transparent_to_focus_and_activation() {
     // A focusable child wrapped in a KeyHint must stay reachable + activatable.
     let clicks = Rc::new(Cell::new(0u32));
     let sink = clicks.clone();
-    let mut wrapped =
-        KeyHint::new(Item::new("file.rs").on_click(move |_| sink.set(sink.get() + 1)));
+    let mut wrapped = KeyHint::new(
+        Row::new()
+            .variant(RowVariant::List)
+            .child(Label::new("file.rs"))
+            .on_click(move |_| sink.set(sink.get() + 1)),
+    );
     LayoutEngine::new().compute(&mut wrapped, Size::new(200.0, 60.0));
 
     // Focus traversal recurses through the transparent wrapper to the child.
@@ -169,5 +174,50 @@ fn row_attention_request_pulses_then_settles() {
     assert!(
         settled,
         "attention pulse sequence ends and the row stops animating"
+    );
+}
+
+/// **A letter anchored to a part sits on that part** — a tall target placed `TopRight` against its
+/// header row wears its letter inside that row, wherever the layout put it; anchored to nothing,
+/// the same letter sits against the whole target.
+#[test]
+fn an_anchored_letter_sits_on_its_part() {
+    use heca_grid_ui::widgets::{Flex, HintPlacement};
+
+    let letter_box = |anchor: Option<&str>| {
+        let target = Flex::column()
+            .padding(Spacing::S8)
+            .child(Label::new("work").area("header"))
+            .child(Flex::column().height(heca_grid_ui::style::Size::S96))
+            .hint_placement(HintPlacement::TopRight);
+        let mut target = match anchor {
+            Some(area) => target.hint_anchor(area),
+            None => target,
+        };
+        target.base_mut().hint_label = signal(Some("w".to_string()));
+        LayoutEngine::new().compute(&mut target, heca_grid_ui::Size::new(300.0, 600.0));
+        let header = heca_grid_ui::area(&target, "header")
+            .expect("laid out")
+            .base()
+            .bounds;
+        let scene = common::paint_via_child(&target, &Theme::default());
+        let cap = scene
+            .iter()
+            .find_map(|c| match c {
+                DrawCommand::Text(t) if t.text == "w" => Some(t.rect),
+                _ => None,
+            })
+            .expect("the letter is drawn");
+        (cap, header)
+    };
+    let (cap, header) = letter_box(Some("header"));
+    assert!(
+        cap.loc.y >= header.loc.y && cap.loc.y + cap.size.h <= header.loc.y + header.size.h + 1.0,
+        "inside the header row: {cap:?} in {header:?}",
+    );
+    let (loose, header) = letter_box(None);
+    assert!(
+        loose.loc.y < header.loc.y,
+        "unanchored, against the whole target's top, above the padded row: {loose:?}",
     );
 }

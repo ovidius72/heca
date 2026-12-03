@@ -11,10 +11,10 @@
 use crate::builders::LayoutExt;
 use crate::component::{Base, Component, PaintCx};
 use crate::layout::metrics;
-use crate::reactive::{Signal, SignalGet, signal};
 use crate::style::Spacing;
 use crate::style::{Space, SpaceExt as _};
 use heca_core::layout::{Point, Rectangle, Size};
+use heca_reactive::{Signal, SignalGet, signal};
 
 use super::status_dot::{DotStatus, paint_dot};
 use super::surface::paint_outline;
@@ -39,7 +39,8 @@ pub struct DotStrip {
 impl DotStrip {
     /// An empty strip: no dots, no window.
     pub fn new() -> Self {
-        let mut base = Base::new();
+        let mut base =
+            Base::new().outline(crate::component::Outline::of(crate::component::Edge::Theme));
         // Like a dot, it never gives way: squeezing it would shift every dot off the frame.
         base.style.layout.flex_shrink = Some(0.0);
         Self {
@@ -60,10 +61,11 @@ impl DotStrip {
     ///
     /// No DOM counterpart: the name says it.
     #[heca_grid_ui_macros::host_only("a value that changes, which static data cannot drive")]
-    pub fn state(mut self, state: impl crate::builders::IntoDotStripValue) -> Self {
-        state
-            .into_dot_strip_value()
-            .layout_in(self.state, &mut self.base);
+    pub fn state(
+        mut self,
+        state: impl crate::builders::IntoLive<crate::widgets::DotStripState>,
+    ) -> Self {
+        state.into_live().layout_in(self.state, &mut self.base);
         self
     }
 
@@ -149,7 +151,14 @@ impl Component for DotStrip {
             // In the muted colour rather than the border's: a frame that has to be found among
             // dots needs more than the hairline a panel's edge is.
             let color = cx.theme().colors.muted;
-            paint_outline(cx, frame, color, crate::color::Color::TRANSPARENT, None);
+            paint_outline(
+                cx,
+                &self.base,
+                frame,
+                color,
+                crate::color::Color::TRANSPARENT,
+                None,
+            );
         }
     }
 }

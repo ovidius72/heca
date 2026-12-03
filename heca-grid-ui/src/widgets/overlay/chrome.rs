@@ -6,8 +6,9 @@
 //! must not drift apart.
 
 use crate::component::PaintCx;
+use crate::component::{Base, Edge};
 use crate::layout::metrics;
-use crate::scene::{Border, Glow, Shadow};
+use crate::scene::{Glow, Shadow};
 use crate::style::SpaceExt as _;
 use crate::theme::FrameStyle;
 use heca_core::layout::Rectangle;
@@ -21,12 +22,12 @@ use heca_core::layout::Rectangle;
 /// [`FrameStyle`]/`overlay_frame`.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PanelChrome {
-    /// The widget's preferred edge (color + width) — used **only** when
-    /// `overlay_frame` draws an edge (`Bordered`/`Bracketed`), and ignored under
-    /// [`FrameStyle::None`]. `None` here falls back
-    /// to the theme's neutral `border` color, so the base [`Overlay`](crate::widgets::Overlay)
-    /// still gets an edge when the user asks for one.
-    pub border: Option<Border>,
+    /// The widget's preferred edge colour — used **only** when `overlay_frame` draws an edge
+    /// (`Bordered`/`Bracketed`), and ignored under [`FrameStyle::None`]. `None` here falls back to
+    /// the theme's neutral `border` colour, so the base [`Overlay`](crate::widgets::Overlay) still
+    /// gets an edge when the user asks for one. Its width is the widget's
+    /// [`Edge::Panel`](crate::component::Edge::Panel).
+    pub edge: Option<crate::color::Color>,
     /// Glow on the panel fill. `None` (the base [`Overlay`](crate::widgets::Overlay)) = no halo.
     /// **Not** governed by `overlay_frame`: the halo is the panel's neon identity, not a
     /// frame, so it survives `FrameStyle::None`.
@@ -136,17 +137,14 @@ impl PanelLook {
     /// The frame to draw, from the theme `cx` paints with now.
     pub fn chrome(&self, cx: &PaintCx) -> PanelChrome {
         let t = cx.theme();
-        let border = self
-            .edge
-            .and_then(|edge| edge.resolve(t))
-            .and_then(|colour| cx.border(colour));
+        let edge = self.edge.and_then(|edge| edge.resolve(t));
         let glow = self.glow.map(|glow| Glow {
             color: t.colors.glow,
             radius: t.colors.active_glow_radius * glow.radius,
             intensity: t.colors.active_glow_strength * glow.strength,
         });
         PanelChrome {
-            border,
+            edge,
             glow,
             elevation: self.elevation,
         }
@@ -182,8 +180,8 @@ impl PanelLook {
 /// `overlay_frame` never removes it. Its size comes from
 /// [`chrome.elevation`](PanelChrome::elevation): full for a panel, a quarter of it for
 /// a [`Hover`](PanelElevation::Hover) surface.
-pub fn paint_panel_chrome(cx: &mut PaintCx, rect: Rectangle, chrome: PanelChrome) {
-    let (surface, shadow, shadow_blur, radius, frame, border_color, border_width) = {
+pub fn paint_panel_chrome(cx: &mut PaintCx, base: &Base, rect: Rectangle, chrome: PanelChrome) {
+    let (surface, shadow, shadow_blur, radius, frame, border_color) = {
         let t = cx.theme();
         (
             t.colors.surface,
@@ -192,9 +190,9 @@ pub fn paint_panel_chrome(cx: &mut PaintCx, rect: Rectangle, chrome: PanelChrome
             t.border_radius(),
             t.colors.overlay_frame,
             t.colors.border,
-            t.border_width(),
         )
     };
+    let border_width = cx.edge_width(base, Edge::Panel);
     // One shadow shape for every overlay surface, scaled by how high it sits — so a
     // dialog and a tooltip read as the same material at different depths.
     let depth = chrome.elevation.shadow_scale();
@@ -206,7 +204,11 @@ pub fn paint_panel_chrome(cx: &mut PaintCx, rect: Rectangle, chrome: PanelChrome
             radius: shadow_blur * metrics().overlay.shadow_blur_mult * depth,
             dx: 0.0,
             // At the window's base font: the depth belongs to the surface, not to a control's size.
-            dy: metrics().overlay.shadow_drop.resolve(cx.theme().font_size) * depth,
+            dy: metrics()
+                .overlay
+                .shadow_drop
+                .resolve(cx.theme().font_size())
+                * depth,
         },
     );
     // `overlay_frame` owns the panel's whole EDGE — so `None` really means no
@@ -214,25 +216,21 @@ pub fn paint_panel_chrome(cx: &mut PaintCx, rect: Rectangle, chrome: PanelChrome
     // is its preferred edge *color*, honoured only when the style draws an edge;
     // the fill and the glow are never suppressed (the glow is the panel's neon
     // identity, not a frame).
-    let edge = match frame {
-        // Bracketed / Bordered both draw an edge: the widget's accent border when
-        // it has one, else the theme's neutral border.
-        FrameStyle::Bracketed | FrameStyle::Bordered => chrome.border.or(Some(Border {
-            color: border_color,
-            width: border_width,
-        })),
-        FrameStyle::None => None,
-    };
+    // Bracketed / Bordered both draw an edge (its width is 0 under `none`): the widget's accent
+    // border when it has one, else the theme's neutral border.
+    let edge = cx.edge(base, Edge::Panel, chrome.edge.unwrap_or(border_color));
     cx.rect(rect, surface, edge, radius, chrome.glow);
     // The corner reticle is the extra that distinguishes Bracketed from Bordered.
     if frame == FrameStyle::Bracketed {
-        cx.bracket_frame(rect);
+        let accent = cx.accent();
+        cx.bracket_frame_with(rect, accent, border_width, radius);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::component::Outline;
     use heca_core::layout::{Point, Size};
 
     // ── Shared panel chrome + the `overlay_frame` edge policy ──
@@ -249,7 +247,8 @@ mod tests {
         {
             let mut cx = PaintCx::new(&mut scene, &theme);
             let rect = Rectangle::new(Point::new(10.0, 10.0), Size::new(200.0, 100.0));
-            paint_panel_chrome(&mut cx, rect, chrome);
+            let base = Base::new().outline(Outline::of(Edge::Panel));
+            paint_panel_chrome(&mut cx, &base, rect, chrome);
         }
         scene
             .iter()
@@ -264,10 +263,7 @@ mod tests {
     #[test]
     fn overlay_frame_none_removes_the_edge_entirely() {
         let accent = PanelChrome {
-            border: Some(Border {
-                color: crate::color::Color::rgb(1, 2, 3),
-                width: 2.0,
-            }),
+            edge: Some(crate::color::Color::rgb(1, 2, 3)),
             glow: None,
             elevation: PanelElevation::Panel,
         };
@@ -316,8 +312,10 @@ mod tests {
         {
             let mut cx = PaintCx::new(&mut scene, &theme);
             let rect = Rectangle::new(Point::new(10.0, 10.0), Size::new(200.0, 100.0));
+            let base = Base::new().outline(Outline::of(Edge::Panel));
             paint_panel_chrome(
                 &mut cx,
+                &base,
                 rect,
                 PanelChrome {
                     elevation,

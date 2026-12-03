@@ -84,8 +84,9 @@ pub(crate) fn surface_owns_pointer(window: &mut dyn Component, ev: &Event) -> bo
 /// drifting from the canonical store — a rebuild used as a reset, which takes everything else with
 /// it. Nothing spanning two events could survive: a scrollbar grab, a scroll position, a hover. A
 /// scroll region in the sidebar was impossible for exactly that reason, nothing to do with
-/// scrolling. The drift is handled properly twice over: the tree rebuilds when `chrome_signature`
-/// changes, and `sync_chrome_signals` pushes value-state into its bound signals every frame.
+/// scrolling. The drift is handled properly twice over: the tree rebuilds when
+/// `ChromeShape::signature` changes, and `sync_chrome_signals` pushes value-state into its bound
+/// signals every frame.
 pub(crate) fn deliver(state: &mut crate::app_state::AppState, ev: &Event) -> bool {
     let handled = heca_grid_ui::dispatch(&mut state.window_root, ev) == heca_grid_ui::Handled::Yes;
     // A press may have moved the keyboard: settle it and announce it now, so what the key rules read
@@ -110,7 +111,7 @@ pub(crate) fn open_declared_menu_for_focus(state: &mut crate::app_state::AppStat
     // Only while the dock is where the keys go: a popup a dock opened answers for itself.
     let cursor = match crate::app::input::focused_surface(state) {
         crate::app::input::FocusedSurface::Dock { mount, .. } => {
-            use heca_grid_ui::reactive::SignalGet as _;
+            use heca_reactive::SignalGet as _;
             state.chrome_state.container_cursor(&mount).get()
         }
         _ => None,

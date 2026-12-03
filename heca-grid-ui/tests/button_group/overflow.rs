@@ -29,7 +29,14 @@ fn a_collapsed_group_keeps_the_parent_gap_clear_beside_a_segmented_title() {
             layout.compute(&mut parent, Size::new(f64::from(width), 60.0));
             let tag = parent.base().children[0].base().bounds;
             let actions = parent.base().children[1].as_ref();
-            let gap = parent.base().style.layout.gap.resolve(parent.base().font);
+            // The parent's gap at the UI font this pass laid out at.
+            let theme = heca_theme::Theme::default().with_root_font(font);
+            let gap = parent
+                .base()
+                .style
+                .layout
+                .gap
+                .resolve_in(parent.base().font, &theme);
             for action in actions
                 .base()
                 .children
@@ -291,7 +298,7 @@ fn a_button_the_room_brings_back_paints_nothing_until_it_has_a_box() {
 /// Enter deliver, so a button that did not fit does exactly what it does on screen.
 #[test]
 fn a_menu_row_presses_the_collapsed_button() {
-    use heca_grid_ui::reactive::SignalGet;
+    use heca_reactive::SignalGet;
     use std::cell::{Cell, RefCell};
     use std::rc::Rc;
 

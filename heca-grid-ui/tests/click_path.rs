@@ -5,7 +5,7 @@ mod common;
 
 use common::click_at;
 use heca_grid_ui::prelude::*;
-use heca_grid_ui::widgets::{BadgeButton, Choice, IconButton, Item};
+use heca_grid_ui::widgets::{BadgeButton, Choice, IconButton, Label, Row, RowVariant};
 use heca_grid_ui::{EventKind, LayoutEngine, Point, Size};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -46,7 +46,15 @@ fn wiring_a_click_makes_every_control_focusable_and_one_click_target() {
             "Row",
             Box::new(Row::new().child(Label::new("Go")).on_click(recorder(&log))),
         ),
-        ("Item", Box::new(Item::new("Go").on_click(recorder(&log)))),
+        (
+            "Item",
+            Box::new(
+                Row::new()
+                    .variant(RowVariant::List)
+                    .child(Label::new("Go"))
+                    .on_click(recorder(&log)),
+            ),
+        ),
         (
             "Choice",
             Box::new(Choice::labeled("go", "Go").on_click(recorder(&log))),
@@ -59,13 +67,16 @@ fn wiring_a_click_makes_every_control_focusable_and_one_click_target() {
             "{name} wears a pick letter once wired"
         );
         assert!(
-            control.base().one_click_target,
+            heca_grid_ui::is_one_click_target(control.as_ref()),
             "{name} takes the press for its whole box"
         );
     }
     let plain: Vec<(&str, Box<dyn Component>)> = vec![
         ("Row", Box::new(Row::new())),
-        ("Item", Box::new(Item::new("x"))),
+        (
+            "Item",
+            Box::new(Row::new().variant(RowVariant::List).child(Label::new("x"))),
+        ),
         (
             "IconButton",
             Box::new(IconButton::new(Icon::new(Glyph::Plus))),
@@ -76,7 +87,10 @@ fn wiring_a_click_makes_every_control_focusable_and_one_click_target() {
             !control.focusable(),
             "a {name} with nothing wired is nothing to focus"
         );
-        assert!(!control.base().one_click_target, "and claims no press");
+        assert!(
+            !heca_grid_ui::is_one_click_target(control.as_ref()),
+            "and claims no press"
+        );
     }
 }
 
@@ -93,7 +107,7 @@ fn a_container_with_a_click_handler_still_lets_its_child_button_take_the_press()
         .on_click(recorder(&outer));
     assert!(!shell.focusable(), "a listener is not a keyboard stop");
     assert!(
-        !shell.base().one_click_target,
+        !heca_grid_ui::is_one_click_target(&shell),
         "and does not claim the press"
     );
     LayoutEngine::new().compute(&mut shell, Size::new(400.0, 200.0));

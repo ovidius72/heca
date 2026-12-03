@@ -2,7 +2,7 @@
 //! while the keyboard is anywhere inside it.
 //!
 //! Every focusable *control* in the library already draws its own ring
-//! ([`Button`](super::Button), [`Item`](super::Item), [`IconButton`](super::IconButton) …): they own
+//! ([`Button`](super::Button), [`Row`](super::Row), [`IconButton`](super::IconButton) …): they own
 //! their focus, so they own the affordance. What has no owner is the case where the thing that holds
 //! keyboard focus is **a whole area** rather than a control — a sidebar container that the scroll
 //! keys act on, a panel a mode is aimed at. The focus is not any single widget's: it belongs to the
@@ -32,15 +32,12 @@
 
 use crate::builders::{LayoutExt, Parent, StyleExt};
 use crate::color::Color;
-use crate::component::{Base, Component, PaintCx, paint_child};
-use crate::reactive::SignalGet;
+use crate::component::{Base, Component, PaintCx};
 use crate::style::{Direction, Length};
 
 /// A transparent wrapper that outlines its child while the keyboard is anywhere inside it.
 pub struct FocusScope {
     base: Base,
-    /// Corner radius override; otherwise the theme's control radius.
-    radius: Option<f32>,
     /// Outline colour override; otherwise the theme's effective focus ring.
     color: Option<Color>,
 }
@@ -53,7 +50,7 @@ impl FocusScope {
     }
 
     fn wrap(child: crate::WidgetModel) -> Self {
-        let mut base = Base::container();
+        let mut base = Base::container().radius(heca_theme::RadiusToken::CONTROL);
         // Hug the child so the wrapper's bounds are the child's (the outline is drawn off them),
         // and use a column so a single child still stretches across the cross axis — the same
         // transparency `KeyHint` needs, for the same reason.
@@ -63,22 +60,11 @@ impl FocusScope {
         // …and transparent to layout as well, or a child sized as a share resolves it against this
         // wrapper and quietly becomes its content size (`component::wrap_transparently`).
         crate::component::wrap_transparently(&mut base, child.as_ref());
-        base.children.push(child);
+        let mut base = base.child(child);
         // CSS `:focus-within`: the ring is drawn again whenever the keyboard moves, and asks at paint
         // whether it is inside (the library follows it).
         base.repaint_on(crate::focus::keyboard_moved());
-        Self {
-            base,
-            radius: None,
-            color: None,
-        }
-    }
-
-    /// Corner radius of the outline in logical px (default: the theme's control radius).
-    #[heca_grid_ui_macros::prop]
-    pub fn radius(mut self, px: f32) -> Self {
-        self.radius = Some(px);
-        self
+        Self { base, color: None }
     }
 
     /// Override the outline colour (default: the theme's effective focus ring). Lets a host mark a
@@ -107,14 +93,8 @@ impl Component for FocusScope {
         &mut self.base
     }
 
-    fn paint(&self, cx: &mut PaintCx) {
-        if !self.base.visible.get_untracked() {
-            return;
-        }
-        // The wrapped, still-interactive child first.
-        for child in &self.base.children {
-            paint_child(child.as_ref(), cx);
-        }
+    /// The ring, over the wrapped child.
+    fn paint_over(&self, cx: &mut PaintCx) {
         if !crate::focus::contains_keyboard(self) {
             return;
         }
@@ -127,8 +107,7 @@ impl Component for FocusScope {
         let ring = self
             .color
             .unwrap_or_else(|| cx.theme().colors.effective_focus_ring());
-        let radius = self.radius.unwrap_or_else(|| cx.theme().control_radius());
-        cx.focus_ring(self.base.bounds, ring, radius);
+        cx.focus_ring(self.base.bounds, ring, self.base.corner(cx.theme()));
     }
 }
 

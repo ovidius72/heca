@@ -98,9 +98,15 @@ fn constructor_and_signal_builders_preserve_common_properties_in_either_order() 
         scene(&first, &Theme::default()),
         scene(&last, &Theme::default())
     );
+    // The last builder wins: a fixed text after a bound one shows the fixed text and lets the
+    // caller's signal go.
     let renamed = first.text("Deploy");
-    assert_eq!(text.get_untracked(), "Deploy");
     assert_eq!(renamed.text_summary().as_deref(), Some("Deploy"));
+    assert_eq!(
+        text.get_untracked(),
+        "Release",
+        "the caller's signal is no longer written"
+    );
 }
 
 #[test]
@@ -158,15 +164,16 @@ fn text_and_rule_fit_narrow_layouts_at_different_font_sizes() {
             LayoutEngine::new()
                 .base_font(font)
                 .compute(&mut caption, Size::new(width, 100.0));
-            let theme = Theme {
-                font_size: font,
-                ..Default::default()
-            };
+            let theme = Theme::default().with_font_size(font);
             for command in scene(&caption, &theme) {
                 let rect = match command {
                     DrawCommand::Text(text) => {
                         assert_eq!(text.color, theme.colors.muted);
-                        assert_eq!(text.size, font * WidgetSize::Small.font_scale());
+                        assert_eq!(
+                            text.size,
+                            WidgetSize::Small
+                                .font(&heca_theme::Theme::default().with_root_font(font))
+                        );
                         text.rect
                     }
                     DrawCommand::Rect(rule) => rule.rect,

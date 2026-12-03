@@ -8,7 +8,7 @@ implemented**.)
 
 `heca-grid-ui` is **GPU-free**: a component tree emits a `Scene` (a display
 list of `DrawCommand`s) which `heca-renderer` rasterizes. It is **signal-driven**
-(fine-grained reactivity via a `floem_reactive` facade) and **composable**
+(fine-grained reactivity from the `heca-reactive` crate) and **composable**
 (every widget embeds a `Base` and implements the `Component` trait).
 
 ---
@@ -19,9 +19,9 @@ list of `DrawCommand`s) which `heca-renderer` rasterizes. It is **signal-driven*
 - [Getting started](#getting-started) — depend, build a tree, lay out, paint, render, wire events
 - [Foundations](#foundations) — `Base`, `Component`, **[the event model](#the-event-model--the-framework-resolves-the-pointer-and-walks-the-tree)**, builder traits (incl. **[what every widget gets](#what-every-widget-gets)**), `Style`, [Font sizing](#font-sizing), `Theme`/`GlowLevel`/`Intensity`, **[the glow model](#the-glow-model--who-owns-what)**, **[the focus model](#the-focus-model--ring-visibility)**, `Color`, signals, events, `Action`, `Scene`/`PaintCx`, `Flash`, `Attention`, **[Animations](#animations--how-a-surface-arrives-and-leaves)**, **[Search](#search--matching-ranking-by-use-and-query-history)**
 - [Widgets](#widgets)
-  - Layout: [`Flex`/`Container`](#flex--container), [`Surface`](#surface), [`Card`](#card), [`Pane`](#pane), [`Grid`](#grid), [`TreeLayout`](#treelayout), [`MessageList`](#messagelist), [`Resizable`](#resizable), [`Line`](#line), [`ScrollRegion`](#scrollregion), [`List`](#list), [`ScrollBar`](#scrollbar)
+  - Layout: [`Flex`](#flex), [`Surface`](#surface), [`Card`](#card), [`Pane`](#pane), [`Grid`](#grid), [`TreeLayout`](#treelayout), [`MessageList`](#messagelist), [`Resizable`](#resizable), [`Line`](#line), [`ScrollRegion`](#scrollregion), [`List`](#list), [`ScrollBar`](#scrollbar)
   - Text: [`Label`](#label), [`Caption`](#caption), [`Elapsed`](#elapsed)
-  - Interactive: [`Button`](#button), [`ButtonGroup`](#buttongroup), [`IconButton`](#iconbutton), [`Toggle`](#toggle), [`Checkbox`](#checkbox), [`Input`](#input), [`Tabs`](#tabs), [`Select`](#select), [`Choice`](#choice), [`Item`](#item), [`Row`](#row), [`Tile`](#tile), [`BadgeButton`](#badgebutton)
+  - Interactive: [`Button`](#button), [`ButtonGroup`](#buttongroup), [`IconButton`](#iconbutton), [`Toggle`](#toggle), [`Checkbox`](#checkbox), [`Input`](#input), [`Tabs`](#tabs), [`Select`](#select), [`Choice`](#choice), [`Row`](#row), [`BadgeButton`](#badgebutton)
   - Display: [`Badge`](#badge), [`StatusDot`](#statusdot), [`Avatar`](#avatar), [`Separator`](#separator), [`Spinner`](#spinner), [`Alert`](#alert), [`Toast`](#toast), [`ProgressBar`](#progressbar), [`Gauge`](#gauge), [`Icon`](#icon), [`Image` / `Svg`](#image), [`Tag`](#tag), [`Keycap`](#keycap)
   - Chrome (sidebars/docks): [`ItemGroup`](#itemgroup), [`MarkerGroup`](#markergroup), [`DockFrame`](#dockframe), [`ChromeRegion`](#chromeregion), [`RailCell`](#railcell), [`KeyHint`](#keyhint), [`KeyHintGroup`](#keyhintgroup), [`FocusScope`](#focusscope), [`Keyed`](#keyed), [Props](#props--new-facts-for-a-widget-that-is-already-there), [Cursor](#cursor--what-the-pointer-looks-like-over-a-widget)
   - Overlays: [Opening and closing a surface — `.open`](#opening-and-closing-a-surface--open), [`Overlay`](#overlay) (the base layer), [`Tooltip`](#tooltip), [`Dialog`](#dialog), [`CommandPalette`](#commandpalette), [`ToastStack`](#toaststack)
@@ -101,15 +101,16 @@ Button / ...   ───►  .compute(root,  ───► writes DrawCommands   
 heca-grid-ui = { path = "../heca-grid-ui" }   # for rendering you also want heca-renderer
 ```
 
-Pull the common API in via the prelude:
+Pull the common API in via the prelude, and live values from `heca-reactive`:
 
 ```rust
-use heca_grid_ui::prelude::*;   // widgets, builders, Theme, Color, signals, events, TextAlign, Length…
+use heca_grid_ui::prelude::*;   // widgets, builders, Theme, Color, events, TextAlign, Length…
+use heca_reactive::{Signal, SignalGet, SignalUpdate, signal};   // live values
 ```
 
 The prelude re-exports: all widgets; the builder traits (`LayoutExt`, `StyleExt`,
 `Parent`); `Color`; `Component`/`Event`/`GridKey`/`Handled`/`Modifiers`; `FocusManager`;
-`signal`/`Signal`/`SignalGet`/`SignalUpdate`; `TextAlign`; `Align`/`Direction`/`Justify`/`Length`;
+`TextAlign`; `Align`/`Direction`/`Justify`/`Length`;
 `GlowLevel`/`Intensity`/`Theme`; and the `Action`/`SignalData` change-event types.
 
 ### 2. Build a retained tree
@@ -132,9 +133,9 @@ let mut ui = Flex::column()
 ```rust
 use heca_grid_ui::{LayoutEngine, PaintCx, Scene, Size};
 
-// (a) size the root to the window and compute layout. `base_font` is the size
-//     every widget inherits (see "Font sizing") — pass theme.font_size so a
-//     global font change reflows the whole tree.
+// (a) size the root to the window and compute layout. The theme carries the UI
+//     font every widget inherits (see "Font sizing"): lay out with
+//     `theme.with_font_size(f)` and a font change reflows the whole tree.
 ui.base_mut().style.width  = Length::Px(win_w);
 ui.base_mut().style.height = Length::Px(win_h);
 LayoutEngine::new()
@@ -229,8 +230,8 @@ Embedded by every widget; holds shared state. Access via `component.base()` /
 | `disabled` | `Signal<bool>` | Dimmed + inert + skipped by focus. Set via `LayoutExt::disabled`. |
 | `focused` | `Signal<bool>` | Holds keyboard focus. |
 | `focusable` | `bool` | Whether the widget **opts into** keyboard focus (default `false`). Interactive widgets set it `true` — in the constructor (always-focusable controls) or when a control gets its first click handler (e.g. a `Row`'s `.on_click`). The `Component::focusable()` default is `focusable && !disabled`, so widgets no longer re-implement that check; only genuinely dynamic ones (an overlay focusable only while open) override the method. |
-| `focus_barrier` | `bool` | Whether this widget is the **only** focus target in its subtree — focus traversal visits it but never descends into its children (default `false`). Set by controls that **compose** their content (`Button`, `Item`): a control is one click target, so it must be one Tab stop, whatever it holds. Without it a focusable child (a `Toggle` used as decoration) would take its own Tab stop while being click-dead, since the control consumes the press in its own `event`. Orthogonal to `style.hidden`, which drops a subtree from layout *and* focus. |
-| `focus_visible` | `Signal<bool>` | Keyboard-vs-mouse focus flag (set by `FocusManager`: `advance` → `true`, click-focus → `false`). **Every widget gates its focus ring on `Base::shows_focus_ring()`** (= `focused && focus_visible` — CSS `:focus-visible` semantics), so a mouse click focuses a widget (Enter/Space work, the caret shows) **without** drawing the ring; only keyboard navigation rings. The ring is also removable app-wide via `[appearance] show_focus_border = false` (theme token `show_focus_border`). |
+| `focus_barrier` | `bool` | Whether this widget is the **only** focus target in its subtree — focus traversal visits it but never descends into its children (default `false`). Set by controls that **compose** their content (`Button`, `Row`): a control is one click target, so it must be one Tab stop, whatever it holds. Without it a focusable child (a `Toggle` used as decoration) would take its own Tab stop while being click-dead, since the control consumes the press in its own `event`. Orthogonal to `style.hidden`, which drops a subtree from layout *and* focus. |
+| `focus_visible` | `Signal<bool>` | Keyboard-vs-mouse focus flag (set by `FocusManager`: `advance` → `true`, click-focus → `false`). **The framework draws a widget's focus ring only when `Base::shows_focus_ring()`** (= `focused && focus_visible` — CSS `:focus-visible` semantics; see [What a widget shows of its state](#what-a-widget-shows-of-its-state)), so a mouse click focuses a widget (Enter/Space work, the caret shows) **without** drawing the ring; only keyboard navigation rings. The ring is also removable app-wide via `[appearance] show_focus_border = false` (theme token `show_focus_border`). |
 | `tab_index` | `Option<i32>` | Explicit Tab order (HTML-like). Set via `LayoutExt::tab_index`. |
 | `children` | `Vec<WidgetModel>` | Child components. `heca_grid_ui::unmount_child(root, index)` closes and removes a direct child, returning its modal focus before removal, including programmatic/RPC closes. Out-of-range indices return `None`. |
 | `font` | `f32` | **Resolved** font size in logical px, written by the layout pass (see [Font sizing](#font-sizing)). Widgets read **this** for text + measurement, not `style.font_size`. |
@@ -250,7 +251,6 @@ Embedded by every widget; holds shared state. Access via `component.base()` /
 | `on_event(&mut self, ev) -> Handled` | `No` | Handle an event the children **declined**. Registered [`EventExt`](#what-every-widget-gets) handlers run just before it, so an author's handler can take the event from the widget's own behaviour. |
 | `hit_bounds(&self) -> Option<Rectangle>` | `Some(bounds)` | The rect this widget occupies **for input**, or `None` when it takes none at all. Overridden by a widget that draws a floating panel (a menu, a palette) or that is inert right now (a closed [`Overlay`](#overlay), whose subtree is still laid out). |
 | `after_subtree(&mut self, ev, handled)` | no-op | Called **after this widget's subtree has seen `ev`**, consumed or not — for a container that reports what its own rows did ([`ItemGroup`](#itemgroup), [`DockFrame`](#dockframe)). Observation only: it cannot consume the event or revive a consumed one. |
-| `clips_children(&self) -> bool` | `false` | `true` when the widget clips its children, so a press or move **outside its bounds** must not reach them — content scrolled out of sight stops being clickable. |
 | `wants_visible(&self) -> bool` | `focused` | `true` when an enclosing [`ScrollRegion`](#scrollregion) should **keep this widget in view**. See [following the cursor](#following-the-cursor). |
 | `remeasure(&mut self)` | no-op | Recompute size from the resolved font (`Base::font`). The layout pass calls it on every node after resolving the font (see [Font sizing](#font-sizing)). Font-sized widgets override it. |
 | `on_layout(&mut self)` | no-op | Called post-order once this node's (and its descendants') bounds are freshly computed. Override to **place** children the engine could not put where they are drawn — a [`ScrollRegion`](#scrollregion) re-bakes its scroll offset, a [`Select`](#select) re-places its option rows into the overlay panel. Bounds are natural again on entry, so the widget re-derives its shift from scratch instead of compounding it. |
@@ -384,7 +384,8 @@ the target or an ancestor of it.
 - **an overlay wins over child order**: a dropdown panel drawn above a row that comes *after* it in
   the list still takes the click, because the panel says it occludes that point;
 - **a clipping widget's children are unreachable outside it** — content scrolled out of sight stops
-  being clickable, which is what `clips_children` means.
+  being clickable, which is what a widget's `.overflow(Overflow::Clip | Hidden | Scroll)` means
+  (`Base::cuts_children`).
 
 A widget's own rect is tested **after** its children, and descent does not require the parent to
 contain the point: a [`Select`](#select)'s option list is a child placed outside the trigger it
@@ -432,17 +433,24 @@ the input is spent.
 > did nothing at all while a layer was up, because the layer swallowed it before the host could
 > resolve it.
 
-**`Yes` on a `PointerDown` does three things at once:**
+**`Yes` on a `PointerDown` stops the press, and only the press** — the control's composed content
+never sees it, so it starts no press of its own. Everything after it is a DOM event as a browser
+sends it:
 
-1. **stops the walk** — the control's composed content never sees the press;
-2. **captures the pointer** — every move and the release come back to it wherever the cursor goes
-   (the DOM's `setPointerCapture`, without asking for it);
-3. **claims the click** — the `Click` that press becomes is delivered to it, not to the deepest
-   widget under the cursor.
+1. **the moves and the release** come back to where the press began, wherever the cursor goes (the
+   DOM's `setPointerCapture`, without asking for it), and rise through the widgets around it;
+2. **the click, the double and triple click** are aimed at the deepest widget under the cursor and
+   rise, as a click on a `<span>` inside a `<button>` does — and the **first control that uses one
+   takes it** (it listens to that kind and is usable): a control around it listening to the same
+   kind is not run for it, while containers that are not controls hear it all the way up.
 
-Which is why a control does not write it by hand: it declares `Base::one_click_target` and the
-router does all three, **for the primary button only**. Nine widgets wrote the claim themselves once
-and all nine claimed *every* button — which is how a right-click on a list row reached nothing while
+That is what lets a row hold its own buttons and fields: the button inside a clickable row uses its
+click and the row does not, a field keeps its double click to select a word, and a click in the
+field is the row's while it still puts the keyboard in the field.
+
+A control does not write the stop by hand: the router reads `is_one_click_target(widget)` — a
+control that takes its whole press and is a Tab stop — and stops the press, **for the primary button
+only**. Nine widgets wrote the claim themselves once and all nine claimed *every* button — which is how a right-click on a list row reached nothing while
 the same click on empty space opened a menu.
 
 | Situation | Answer |
@@ -502,7 +510,7 @@ A surface that wants keys must **hold focus**, which it already had to do to dra
 
 | widget | how it says the keyboard is here |
 |---|---|
-| `Input`, `Button`, `Row`, `Item`, `Choice`, `Tabs`, `Terminal` | ordinary focus — a **click** (the router focuses the deepest focusable under the press, in every tree, with nothing declared) or Tab |
+| `Input`, `Button`, `Row`, `Choice`, `Tabs`, `Terminal` | ordinary focus — a **click** (the router focuses the deepest focusable under the press, in every tree, with nothing declared) or Tab |
 | `Overlay`, `ContextMenu`, `CommandPalette` | **follow** their open signal into `Base::focused` (`Base::follow_focus_modal`): open *is* focused, and closing gives the keyboard back to whoever held it |
 | `Select` | opening the list focuses it |
 | `Dialog` | its own `FocusManager` focuses a field or button, so text reaches the field and the dialog hears what the field declined on the way back up |
@@ -656,6 +664,19 @@ Without it the three correct behaviours compose into a wrong one: hover moves th
 cursor card asks to be visible → the region centres it → the card slides out from under the pointer,
 possibly onto another card, which slides again.
 
+<!-- props:CardGrid — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `new()` | An empty grid. |
+| `.row(columns, layout)` | Add a row of cards, laid out left to right by `layout`. |
+| `.row_cursor(lit)` | Bind a signal lit while the cursor is anywhere in the row just added. |
+| `.selected(key)` | Start the cursor on the card with this key, if it is present. |
+
+<!-- /props:CardGrid -->
+
 ### Builder traits
 
 Widgets opt into builder methods by implementing the marker trait (zero boilerplate). All
@@ -665,7 +686,7 @@ return `Self` for chaining.
 
 | Method | Effect |
 |--------|--------|
-| `.direction(Direction)` | Main axis (`Row`/`Column`). |
+| `.direction(Direction)` | Main axis — `Row`, `Column`, or `RowReverse` / `ColumnReverse` (CSS `row-reverse` / `column-reverse`): laid out from the end, while the children's order — Tab order, reading order — stays the written one. Also read from a keyword: `"row-reverse"`. |
 | `.gap(..)` | **Space between children** — a number (pixels) **or** a step of the theme's spacing scale: `.gap(8)`, `.gap(Spacing::S2)`, `.gap("2")`, `.gap("8px")`. In a string a bare number is a step and pixels carry their unit. **Prefer the step**: a theme retunes it, while a pixel gap is a space nobody can retune. |
 | `.justify(Justify)` | Main-axis distribution (`Start`/`Center`/`End`/`SpaceBetween`/`SpaceAround`). |
 | `.align(Align)` | Cross-axis alignment of the **children** (`Start`/`Center`/`End`/`Stretch`). In a `Row` that is vertical; in a `Column`, horizontal; in a [`Grid`](#grid), it is how items sit **vertically inside their cells**. |
@@ -686,11 +707,14 @@ return `Self` for chaining.
 
 #### Writing a size — one vocabulary, native and described alike
 
-Every sizing builder takes `impl Into<Length>`, so a size is written the way it is said:
+Every sizing builder takes `impl Into<Length>`, so a size is written the way it is said. **Name a
+step**: a theme retunes it; a number of pixels nobody can retune.
 
 ```rust
-.width(200)              .width(200.0)     // pixels — integer or decimal
-.width("200px")          .width("200")     // the px suffix is optional
+.width(Size::S6)         .width("6")       // step 6 of the spacing scale: 24 px
+.width(Size::Container(Container::Xl))     // a container step, "xl": 576 px
+.width("200px")                            // pixels, written with their unit
+.width(200)              .width(200.0)     // pixels — a number, not a string
 .width("50%")                              // a fraction of the parent
 .min_width("22em")                        // multiples of the resolved font
 .width("auto")                             // sized by content and flex rules
@@ -700,7 +724,9 @@ Every sizing builder takes `impl Into<Length>`, so a size is written the way it 
 
 | written | means |
 |---|---|
-| `200` / `200.0` / `"200"` / `"200px"` | logical pixels |
+| `Size::S6` / `"6"` / `"xl"` | a step of size — the spacing scale up to 384 px, a container width beyond — read from the theme at every layout |
+| `"200px"` / `200` / `200.0` | logical pixels |
+| `"200"` | **an error that names the steps**: in a string a bare number is a step, and there is no step 200 — the same rule a space follows (`.gap("8")` is step 8). Write `"200px"` for pixels |
 | `"50%"` | a fraction of the parent |
 | `"22em"` | multiples of the widget's resolved font, including its size variant |
 | `"auto"` | sized by content and flex rules |
@@ -750,10 +776,10 @@ Rust: a typo costs its author a differently-sized box rather than taking the hos
 Every spacing builder takes `impl Into<Space>`, so a space is written the way it is said:
 
 ```rust
-.gap(8)                  .gap(8.0)         // pixels — integer or decimal
-.gap("8px")              .gap("8")         // the px suffix is optional
-.gap("2")                                 // a step of the theme's rhythm
-.gap(Spacing::S2)                          // the same step, named
+.gap(Spacing::S2)                          // a step of the spacing scale, typed: prefer this
+.gap("2")                                  // the same step, as a described tree writes it (8 px)
+.gap("8px")                                // pixels carry their unit in a string
+.gap(8)                  .gap(8.0)         // pixels as a number — flagged by the syntax check in widget code
 ```
 
 The builders, all of which take either kind:
@@ -769,24 +795,25 @@ The builders, all of which take either kind:
 
 | written | means |
 |---|---|
-| `8` / `8.0` / `"8"` / `"8px"` | logical pixels, fixed whatever the font does |
+| `8` / `8.0` / `"8px"` | logical pixels. A string without `px` is always a step: `"8"` is step 8 (32 px), never 8 px |
 | `"2"` / `Spacing::S2` | a step of Tailwind's spacing scale — `0` / `px` / `0.5` / `1` / `1.5` / `2` / `2.5` … `96` ([Design system](design-system.md)) |
 
 **Name the step.** A step is the theme's: a theme that wants a denser or an airier look changes the
 step and every gap and padding follows. A number written in a widget is a space nobody can retune.
 Every step and its default is in the [Design system](design-system.md).
 
-`hairline` is about a pixel at the usual font (`0.08` of it, still rounded to a whole pixel) — the air
-between lines that belong to **one block**, such as the lines of text in a card. It is too thin to
-separate two bordered controls, so a [`ButtonGroup`](#buttongroup) uses `xs` (about three pixels) as its
-default `gap`: a destructive button's outline does not sit against its neighbour.
+`px` is one pixel — the air between lines that belong to **one block**, such as the lines of text
+in a card. It is too thin to separate two bordered controls, so a [`ButtonGroup`](#buttongroup)
+keeps `"1"` (4 px) between its buttons' frames: a destructive button's outline does not sit
+against its neighbour.
 
-Use the steps to **group**, which is what they are for: a tight `Xs` inside a label-and-control
-couple, a roomier `Md` between couples. That is a form layout with no arithmetic and no new widget.
+Use the steps to **group**, which is what they are for: a tight `Spacing::S1` inside a
+label-and-control couple, a roomier `Spacing::S3` between couples. That is a form layout with no
+arithmetic and no new widget. A spelling that is no step is told, never a silent zero.
 
 **There is exactly one parser** (`Space: FromStr`), and `Deserialize` calls it — so a call site, a
 plugin's description, an RPC message and `config.toml` can never come to disagree about what
-`"sm"` means. The same arrangement `Length` has, for the same reason.
+`"2"` means. The same arrangement `Length` has, for the same reason.
 
 **Pixels are produced in exactly one place** — `Space::resolve(font)`, reached from the four
 padding-cascade accessors and from `to_taffy(font)`, which is why those take a font. Nothing else
@@ -824,9 +851,8 @@ Described trees say it the same way — see [Spaces on the wire](#spaces-on-the-
 | `.border(Color, width: f32)` | Outline. |
 | `.glow(Color)` | Neon outer glow (default falloff). |
 | `.glow_with(Color, radius: f32, intensity: f32)` | Glow with explicit falloff. |
-| `.radius(f32)` | Corner radius. |
+| `.radius(impl Into<RadiusToken>)` | Its corner (CSS `border-radius`): a step (`Radius::Md`, `"md"`), the pill (`Radius::Full`, `"full"` — half its box), a theme measure (`RadiusToken::CONTROL`, `"control_radius"`; `measure!(border_radius)`, `"border_radius"`) or pixels. Resolved at paint by `Base::corner`; the framework cuts, flashes, dims and rings the widget with it. |
 | `.font_size(TextSize::Sm)` | The text size, as a text step of the base UI font (or pixels, to pin one). See [Font sizing](#font-sizing). |
-| `.font_scale(f32)` | **Deprecated** — a share of the inherited font. Name a text step with `.font_size(..)`; the syntax check refuses a new use. |
 
 > Layout-only `Flex` deliberately does **not** implement `StyleExt` — wrap content in a
 > `Surface`/`Card` to give it a background.
@@ -913,7 +939,7 @@ theme resolves the tone on each paint, including after a theme reload.
 | `TooltipExt` | the tooltip under the pointer — `tooltip`, `tooltip_side`, `tooltip_delay`, … |
 | `HintExt` | the letter it wears while a pick is open — `hintable`, `on_hint`, `hint_placement`, … |
 | `IdentityExt` | who it is — `key`, `scope_key`, `on_props` |
-| `PresenceExt` | whether and how it is there — `hidden`, `visible`, `lock`, `clip_children`, `cursor`, … |
+| `PresenceExt` | whether and how it is there — `hidden`, `visible`, `lock`, `cursor`, … |
 | `ToneExt` | the hue it reads in — `accent`, `content_tone` |
 
 The traits that only fit some widgets stay separate, enforced by the type system: `StyleExt` is
@@ -957,19 +983,22 @@ let row = Row::new()
 | `.on_drag_start(f)` / `.on_drag(f)` / `.on_drag_end(f)` | The drag this widget is the source of. |
 | `.on_drag_enter(f)` / `.on_drag_over(f)` / `.on_drag_leave(f)` / `.on_drop(f)` | A drag over this drop target; `DragEvent::side` says where in it — before or after in **list order**, whichever way the list runs. |
 | `.on(kind, f)` | The general form the rest are sugar over. |
+| `ev.click_part("area")` | Called in a click handler: **click this widget's part in that grid area too** — the DOM's `label.control.click()`. A checkbox row clicks its box when its label is clicked; the part is focused and clicked through the library (its flash, its listener). Nothing happens when a control on the way already used the click, and a forwarded click that comes back is refused with a message. A missing part is a defect, said in debug builds and logged in release. |
 
-**`Base::one_click_target`** — a control declares that the **primary press lands on it, not on the
-content it composes**, and the router applies it during capture. The pointer twin of
-`focus_barrier`: one thing to click, one thing to Tab to, whatever it holds. `Button`, `Row`,
-`Item`, `Choice`, `Checkbox`, `Toggle`, `IconButton`, `BadgeButton` and `RailCell` set it. It claims
-the **left** button only — every other button carries on to whatever answers it, which is what lets
+**`is_one_click_target(widget)`** — the **primary press lands on it, not on the content it
+composes**, and the router applies it during capture. Read, never written: a control
+(`Component::is_control`) that takes its whole press (`Component::takes_whole_press`, `false` for a
+`Toast`, whose own buttons take theirs) and is a Tab stop is one. A `Button` is a stop from the
+start (`Base::tab_stop(true)`), so it owns its press as a `<button>` does; a `Row`, `Choice`,
+`Toggle`, `IconButton`, `BadgeButton`, `RailCell` or checkbox box becomes one when a click is wired,
+and a row with nothing wired lets its children take their press. It claims the **left** button only — every other button carries on to whatever answers it, which is what lets
 a right-click on a row reach a menu instead of dying on the row.
 
 **Handlers run in the bubble phase**, after this widget's descendants have had the event and
 **before** the widget's own `on_event` — so a handler sees what its children declined, and
 `stop_propagation()` keeps the event from the containers around it.
 
-**One click path.** No widget has an action of its own: a `Button`, a `Row`, an `Item` do what
+**One click path.** No widget has an action of its own: a `Button`, a `Row` do what
 their `.on_click(|ev| ..)` handlers say. Mouse, keyboard, letter and code reach those same handlers:
 
 - **the mouse** clicks;
@@ -1010,15 +1039,16 @@ instead of `.on_click(move |ev| ev.dispatch(intent.clone()))` plus a separate `.
 
 #### `intent::send(Intent)` — an action from a callback handed a value
 
-Some widgets hand their callback a value instead of the event: a `DockFrame`'s fold gets the new
-state, a `CardGrid` the card chosen, a `ToastStack` the toast's id, a `ScrollBar` its position.
-Such a callback names its action with `heca_grid_ui::intent::send`:
+Some widgets hand their callback a value instead of the event: a `CardGrid` the card chosen, a
+`ToastStack` the toast's id, a `ScrollBar` its position. Such a callback names its action with
+`heca_grid_ui::intent::send`:
 
 ```rust
-DockFrame::new(name).on_toggle(move |_| {
-    send(Intent::new("toggle_workspace_collapsed").arg("ws_idx", PropValue::Int(i)))
-})
+stack.on_dismiss(|id| send(Intent::new("notification_dismiss_one").arg("id", PropValue::Int(id as i64))))
 ```
+
+A fold needs no callback: `DockFrame` and `ItemGroup` write the new state into the caller's
+`.open(signal)` and send their `.on_toggle(Intent)` with `expanded` added.
 
 It goes where `on_press` and `ev.dispatch` go — the listener of the dock or layer the widget sits
 in, so the action arrives seated and judged as a gesture there — because the framework runs every
@@ -1028,7 +1058,8 @@ widget's handlers, event code and `after_subtree` as that widget. No emitter is 
 click (`EventKind::uses_widget`):
 - a disabled widget is not used;
 - **each use is made by one control**: the innermost control that listens to that kind uses it and
-  shows it was pressed (`Component::show_press`); the controls around it that listen to the same
+  shows it was pressed — the framework lights its press flash ([What a widget shows of its
+  state](#what-a-widget-shows-of-its-state)); the controls around it that listen to the same
   kind do not (closing a notification does not also open it, a row does not flash for the button
   inside it). A control that does not listen to that kind lets it through: a button with only
   `on_click` leaves a right click to the row around it;
@@ -1051,7 +1082,7 @@ keys rise from the focused widget as always.
 > allocate, cast or call those conversions. `realize` accepts a typed SDK builder or a `ViewNode`
 > and returns `Result<WidgetModel, RealizeError>`. The owned model retains the native component's
 > node and behavior, with private allocation. Named slots such as `Dialog::body`, `Dialog::action`,
-> `Item::leading`, `Overlay::panel` and `KeyHint::new` accept the same owned trees.
+> `DockFrame::header`, `Overlay::panel` and `KeyHint::new` accept the same owned trees.
 
 
 <a id="hintable-and-being-pickable"></a>
@@ -1075,7 +1106,7 @@ nothing for the letter to run.
 
 **And a widget nobody can see gets no letter.** A target scrolled out of a clipping ancestor — a
 sidebar row past the fold — is dropped by the candidacy walk, through the same
-`Component::clips_children` that paint and input already honour. Nothing to write:
+`Base::cuts_children` (a widget's `Overflow::Clip`, `Hidden` or `Scroll`) that paint and input already honour. Nothing to write:
 put a widget in a `ScrollRegion` and its letters follow the fold. **A row you can half see keeps
 its letter**, and the keycap is drawn whole rather than cut, so you can still read what to press.
 
@@ -1114,7 +1145,7 @@ symptoms when the wrong one is used: [`hint-architecture.md` § 5a](hint-archite
 **"Actionable" is `Base::activatable`**, set wherever an action is wired: once in `EventExt::on`
 for the generic listeners (`Click`, `DoubleClick`, `Key` — so `on_click`, `on_press`,
 `on_double_click`, `on_key_down`, `on_key_up`). A **control** (`Component::is_control`: `Button`,
-`IconButton`, `BadgeButton`, `Toast`, `Choice`, `RailCell`, `Item`, `Row`) that gets a click
+`IconButton`, `BadgeButton`, `Toast`, `Choice`, `RailCell`, `Row`) that gets a click
 handler also becomes one keyboard stop and one click target, decided there once. Right-click and
 middle-click are deliberately excluded: a right-click opens a context menu rather than doing the
 thing, so it should not spend one of the 52 letters.
@@ -1151,7 +1182,7 @@ in some context — a ⊠ under a "close" verb, a column under "move a pane here
 IconButton::new(Glyph::ChevronDown).on_click(move |_| expand(id))   // nothing
 
 for pane in &column.panes {
-    Item::new(&pane.name).key(pane.id)                             // its own id
+    Row::new().variant(RowVariant::List).child(Label::new(&pane.name)).key(pane.id)                             // its own id
 }
 ```
 
@@ -1185,7 +1216,7 @@ both *a row the cursor stops on* and *a container of the next level*.
 ```rust
 DockFrame::new(&ws.name).key(ws.id)                 // a row, and a container
     .child(MarkerGroup::new().key(col.id)           // a row, and a container
-        .child(Item::new(&pane.name).key(pane.id))) // a leaf row
+        .child(Row::new().variant(RowVariant::List).child(Label::new(&pane.name)).key(pane.id))) // a leaf row
 ```
 
 One property at every level. Nesting is expressed by the tree, exactly as in React's nested lists.
@@ -1293,8 +1324,8 @@ Demanding a name from everyone up front is how you get `"btn1"`, which is worse 
 scoped to its collection — two lists may both have a `key("1")` — which is precisely React's meaning.
 
 **No `Hintable…` prefix on anything.** The identity serves the cursor, the right-click, drag *and* the
-picker; naming it after one of four readers would be wrong, and `HintableItem` would suggest a second
-kind of `Item` rather than a property of the one that exists.
+picker; naming it after one of four readers would be wrong, and `HintableRow` would suggest a second
+kind of `Row` rather than a property of the one that exists.
 
 #### One declaration, four readers
 
@@ -1380,7 +1411,7 @@ separate:
 | | publishes | who pulls it | resolves as |
 |---|---|---|---|
 | **content colour** | `PaintCx::with_content_color(c, …)` | bare text and glyphs — an unstyled `Label`, an `Icon` | own explicit colour → published colour → a theme token (usually `foreground`) |
-| **control tone** | `PaintCx::with_control_tone(c, …)` | **controls**, for their own chrome — a `Button`, an `IconButton` | own `.tone(..)` → published tone → `theme.accent` |
+| **control tone** | `PaintCx::with_control_tone(c, …)` | **controls**, for their own chrome — a `Button`, an `IconButton` | own `.accent(..)` → published tone → `theme.accent` |
 
 **Why not one channel.** Content colour is what a glyph is *painted in*; a control's tone is the
 hue it derives a whole state machine from — its border, its hover sweep, its press flash, its focus
@@ -1404,7 +1435,7 @@ cx.with_control_tone(tone, |cx| {
 A control with an intrinsic semantic hue ignores both — a `Destructive` button stays danger-toned
 inside a success card, the same way `Badge::danger` keeps its colour inside a tinted parent.
 
-**`Style.visual` — appearance.** `fill`, `border`, `glow`, `radius`, `font_size`, `text_size`, `font_scale`.
+**`Style.visual` — appearance.** `fill`, `border`, `glow`, `radius`, `font_size`, `text_size`.
 A description may **never** set these: it carries semantic intent (a variant, a `size`, a colour
 *name*) and the host resolves the pixels from the `Theme`
 (`chrome-and-ui.md` §2.6.1 rule C).
@@ -1421,31 +1452,43 @@ text size as a step name (`"font_size": "sm"`), which arrives as `visual.text_si
 Enums: `Direction{Row,Column}`, `Justify{Start,Center,End,SpaceBetween,SpaceAround}`,
 `Align{Start,Center,End,Stretch}`, `Length{Auto,Px(f32)}`.
 
-> `visual.font_size` defaults to `0.0` = **inherit the theme base font**; `visual.text_size`
+> `visual.font_size` defaults to `0.0` = **inherit the parent's font**; `visual.text_size`
 > defaults to none. See [Font sizing](#font-sizing). **Builder calls are unchanged** —
 > `.gap(..)`, `.fill(..)`, `.font_size(..)` all work exactly as before; only the field path behind
 > them moved, and `LayoutExt`/`StyleExt` write to the correct half for you.
 
 ### Font sizing
 
-Font size is a **theme token inherited by every widget**, resolved centrally during layout
-— there is no per-widget font wiring.
+Font size is **inherited, as in CSS**, and resolved centrally during layout — there is no
+per-widget font wiring, and no widget copies its font onto what it holds.
+
+- **The rule**, for each node: its own font size when it sets one; else the font of the
+  [size variant](#size-variants) it chose itself (`.size(..)` is its own declaration); else its
+  parent's resolved font. The root starts at the default variant's font. So a label inside a badge,
+  a button or a caption row takes their font with nobody handing it over:
+
+  ```rust
+  DockFrame::new("Workspaces")
+      .title_size(WidgetSize::Caption)
+      .header_actions(Badge::neutral(count))     // the badge's text is the caption title's
+  ```
 
 - `.font_size(TextSize::Sm)` names a **text step**: a share of the window's **base UI font**
-  (Tailwind's ratios plus two small steps — `3xs` 0.5, `2xs` 0.625, `xs` 0.75, `sm` 0.875, `base` 1, `lg` 1.125, `xl` 1.25, `2xl` 1.5, `3xl` 1.875, `4xl` 2.25, `5xl` 3). It reads
-  the base font, not the parent's, so a small label inside a small widget is as big as every other
-  small label. A theme value by name works too: `.font_size(TextToken::theme("widgets.badge.font_size"))`.
-- `.font_size(14.0)` pins pixels (`Style.font_size > 0`); avoid it in a widget.
-- `Style.font_scale` is **deprecated**: a share of the inherited font. Name a step instead.
-- `LayoutEngine::new().theme(&theme)` supplies the base. For each node the
-  layout pass computes `resolved = font_size > 0 ? font_size : text_size ? step × base_font : inherited × font_scale × variant`,
-  writes it to **`Base::font`**, then calls **`Component::remeasure()`** so widgets whose
-  dimensions depend on the font (Input/Select height, Button/Tabs/Badge size, Item row,
-  Label box) resize. Widgets read `Base::font` (not `style.font_size`) when painting text.
+  (Tailwind's ratios plus two small steps — `3xs` 0.5, `2xs` 0.625, `xs` 0.75, `sm` 0.875,
+  `base` 1, `lg` 1.125, `xl` 1.25, `2xl` 1.5, `3xl` 1.875, `4xl` 2.25, `5xl` 3). A step reads the
+  base font, not the parent's (CSS `rem`), so every `sm` label is the same size wherever it is. A
+  theme value by name works too: `.font_size(TextToken::theme(measure!(widgets.card.title_size)))`.
+- A widget whose text has its own step sets it **on itself**, never on its child label: a `Tag`,
+  a `Checkbox` declare their text step and their labels and icons inherit it.
+- Padding in `em` (a badge's) is a share of the node's own resolved font, so a badge that inherits
+  a larger font is a larger pill.
+- `LayoutEngine::new().theme(&theme)` supplies the base. The layout pass writes the resolved font
+  to **`Base::font`**, then calls **`Component::remeasure()`**. Widgets read `Base::font` (not
+  `style.font_size`) when painting text.
 
-Result: changing `theme.font_size` (and re-running layout) reflows the entire tree live —
-no tree rebuild, no per-widget `.font_size(...)` calls. Text is the only measure that follows the
-font: spaces, sizes, radii and lines are fixed pixels on the grid ([Design system](design-system.md)).
+Result: laying out with `theme.with_font_size(f)` reflows the entire tree live — no tree rebuild,
+no per-widget `.font_size(...)` calls. Text, spaces and sizes follow the UI font (rem); radii and
+lines are fixed pixels ([Design system](design-system.md)).
 
 ### Size variants
 
@@ -1453,16 +1496,16 @@ font: spaces, sizes, radii and lines are fixed pixels on the grid ([Design syste
 widget's text size **and** a grid step for each of its measures that changes with the size (its
 padding, its box), so the whole affordance grows or shrinks as one. The caller picks a *variant*,
 never pixels; the widget owns the resulting geometry. A measure that changes with the size is
-written once per variant in the theme (`base_padding = { small = "xs", normal = "sm", large = "md" }`)
+written once per variant in the theme (`base_padding = { small = "1", normal = "2", large = "3" }`)
 and read with `self.base.sized(&metrics().button.base_padding)`.
 
-| Variant | text share | old `pad_scale` (deprecated) | Use |
-|---------|-------------|------------|-----|
-| `Caption` | `0.72` | `0.5` | **Supporting text** — a line of metadata under a name (a folder, a branch and its counts), with its glyphs. Say it on the row: `Flex::row().size(WidgetSize::Caption)`; an `Icon` with no px takes the row's font. In a described tree: `"size": "caption"`. |
-| `Small` | `0.8` | `0.5` | Compact controls (sidebar, dense toolbars). |
-| `Normal` *(default)* | `0.9` | `0.9` | The compact baseline for most controls. |
-| `Large` | `1.0` | `1.0` | Roomy controls at the full base font — the historical un-sized look. |
-| `Header` | `1.25` | `0.4` | Emphasized header / info-bar action buttons: glyph out-sizes the body text while a snug padding keeps the button cluster tight. |
+| Variant | text step | Use |
+|---------|-------------|-----|
+| `Caption` | `xs` | **Supporting text** — a line of metadata under a name (a folder, a branch and its counts), with its glyphs. Say it on the row: `Flex::row().size(WidgetSize::Caption)`; an `Icon` with no px takes the row's font. In a described tree: `"size": "caption"`. |
+| `Small` | `xs` | Compact controls (sidebar, dense toolbars). |
+| `Normal` *(default)* | `sm` | The compact baseline for most controls. |
+| `Large` | `base` | Roomy controls at the full base font — the historical un-sized look. |
+| `Header` | `xl` | Emphasized header / info-bar action buttons: glyph out-sizes the body text while a snug padding keeps the button cluster tight. |
 
 **The variant cascades into composed content.** Like the base font, `WidgetSize` is **inherited down
 the tree** by the layout pass: a child that never called `.size(..)` adopts its parent's variant, so
@@ -1487,8 +1530,9 @@ Flex::row()
 `DockFrame::title_size` is built on it: the whole title row follows the frame's title size, so a
 count in `header_actions` is as small as the title beside it, with no size at the call site.
 
-The text share multiplies the inherited base font (applied centrally in layout); each measure's
-own step comes from its per-size entry in the theme. `Header`'s padding is
+Each variant's text is a step of the text scale, `[widgets.control] text` in the theme (by default
+`xs`, `xs`, `sm`, `base`, `xl`), read at the inherited base font in one place in the layout — never
+a multiplier; each measure's own step comes from its per-size entry in the theme. `Header`'s padding is
 deliberately *below* `Small` so an emphasized icon stays large without turning the cluster
 into a row of chunky boxes — this is what the in-pane header action buttons use. Set it per
 widget with `.size(WidgetSize::Header)`; **never** hand-compute the icon/cell size in the
@@ -1525,22 +1569,26 @@ Helper: **`theme.control_radius()`** → `radius × 0.5` (corners for small cont
 > **Never hard-code font family/size, radius, border width or glow** — read them from the
 > theme so a global change scales every widget proportionally.
 
-- **`[spacing]` — the theme's rhythm** (`SpacingScale`): how much air each step of space is, in
-  pixels on Tailwind's spacing scale — `"px"` 1, `"1"` 4, `"2"` 8, `"2.5"` 10, `"3"` 12 … `"96"` 384
-  by default. Widgets name a step (`Spacing::S2`); a theme that wants a
-  denser or an airier look changes these and every gap and padding follows. Every scale and every
-  widget measure is listed in the [Design system](design-system.md).
+- **`[spacing]` — the theme's rhythm** (`SpacingScale`): how much air each step of space is, on
+  Tailwind's spacing scale in rem — a quarter of the UI font per step: `"1"` 4, `"2"` 8, `"2.5"` 10,
+  `"3"` 12 … `"96"` 384 at a 16 px UI font, and `"px"` one pixel at every font. The UI font is the
+  theme's root font (`Theme::root_font`, `GuiTheme::font_size()`), set where the theme meets
+  `[font.size] ui` and the zoom; `Token::resolve_in` reads it for every text, space and size step,
+  so no caller passes it. Widgets name a step (`Spacing::S2`); a theme that wants a denser or an
+  airier look changes these and every gap and padding follows. Every scale and every widget
+  measure is listed in the [Design system](design-system.md).
 
   ```toml
   [spacing]
-  xs = 3.0
-  md = 10.0
+  "3" = "0.625rem"   # follows the font
+  "4" = "14px"       # stays 14 px
   ```
-- **Numbers and counts by name** — `theme.number_named("input.suggestions_width")`,
-  `theme.count_named("input.suggestions")`: every number of the theme answers to its field's name
-  (`group.field` inside a group), as colours do to `color_named` and opacities to `alpha_named`. A
-  builder names one with `Length::theme(..)` / `Count::theme(..)` (see
-  [A theme value, by name](#a-theme-value-by-name--lengththeme-counttheme)).
+- **Numbers by name** — `theme.number_named("input.suggestions_width")`: every number of the theme
+  answers to its field's name (`group.field` inside a group), as colours do to `color_named` and
+  opacities to `alpha_named` — the name a theme file and a description write. Code names a measure
+  by its field, `Length::theme(measure!(input.suggestions_width))`, and a count or a number through
+  its field, `Count::theme(|t| t.input.suggestions)` (see
+  [A theme value — `Length::theme(measure!(..))`, `Count::theme(..)`](#a-theme-value--lengththememeasure-counttheme)).
 - **`GlowLevel{None, Thin, Medium, Large}`** — glow halo size. `.radius_scale()` (0 / 0.5 /
   1.0 / 2.0), `.strength_scale()` (0 / 0.5 / 1.0 / 1.6), `.parse(&str)` (for config.toml),
   `GlowLevel::ALL`, `.label()`. `None` ⇒ no glow.
@@ -1593,7 +1641,7 @@ and any surface given an explicit StyleExt `.glow(..)`, which always **wins over
 fallback).
 
 **Deliberately flat at rest:** Ghost/Link buttons (surface-less — Ghost's fading-in hover
-surface + border glow with the fade), unfilled `Row`/`Item` list rows, `Choice` option rows (the hosting
+surface + border glow with the fade), unfilled `Row` list rows, `Choice` option rows (the hosting
 control owns the surface), the `Tabs` strip (no container surface; the active pill + underline
 glow), `RailCell` (rest = bare icon), frameless `ScrollRegion`, layout shells
 (`Flex`/`ChromeRegion`) — they have no surface, so there is nothing to halo. Disabled controls
@@ -1622,10 +1670,10 @@ a run's vertex count.
 
 | Question | Answer |
 |---|---|
-| When does the ring draw? | Only on **keyboard** focus: every widget gates its ring on `Base::shows_focus_ring()` (= `focused && focus_visible`, CSS `:focus-visible`). A mouse click focuses the widget (Enter/Space work, the caret shows) but never rings; Tab/arrows (`FocusManager::advance`) ring. |
+| When does the ring draw? | Only on **keyboard** focus: the framework draws it only when `Base::shows_focus_ring()` (= `focused && focus_visible`, CSS `:focus-visible`). A mouse click focuses the widget (Enter/Space work, the caret shows) but never rings; Tab/arrows (`FocusManager::advance`) ring. |
 | Can I turn it off? | Yes — `[appearance] show_focus_border = false` (config override → theme `show_focus_border` token, default `true`); live-reloads with `prefix+Shift+r`. |
 | How thick / what color? | `focus_border_width` (`[appearance]`, default `thin` × `focus_border_share` 1.5 = 1.5 px — independent of `border_width` so the ring survives borders-off) and the `focus_ring` theme token (unset ⇒ per-tone derivation via `effective_focus_ring()` / `focus_ring_tone()`). |
-| What does it wrap? | The **control**, not its label: `Checkbox` rings its box only; `Toggle` its track; list rows (`Row`/`Item`/`Choice`) ring their row as the selectable unit. |
+| What does it wrap? | The **control**, not its label: `Checkbox` rings its box only; `Toggle` its track; list rows (`Row`/`Choice`) ring their row as the selectable unit. |
 | What does a click do? | Focuses the deepest focusable under it **without** a ring (mouse focus). Enter/Space work and an `Input`'s caret shows; the ring waits for Tab or the arrows. |
 | What if the focused thing is an **area**, not a control? | Wrap it in [`FocusScope`](#focusscope) — it draws the ring while the keyboard is anywhere inside it, so there is nothing to wire and the ring cannot disagree with where the keys go. A control owns its focus so it draws its own ring; an area the keyboard is *in* (a sidebar dock the scroll keys act on) is outlined by its wrapper. Same outline, same theme tokens. |
 
@@ -1646,7 +1694,7 @@ drawn again (a value its size depends on, such as a label's text) or drawn again
 changes how it looks, such as an icon's glyph). Nothing is written for it:
 
 ```rust
-Label::new("").text(title)                 // a Signal<String>: measured and drawn again on change
+Label::new(title)                 // a Signal<String>: measured and drawn again on change
 Icon::new(Glyph::Folder).glyph(move || if open.get() { Glyph::FolderOpen } else { Glyph::Folder })
 ```
 
@@ -1654,7 +1702,7 @@ Nothing checks the value every frame, and nothing written while the tree is bein
 change. The browser's shape (changing an element's text re-lays it out), Flutter's
 `markNeedsLayout` from a render object's setter, SwiftUI re-running a view's `body` when an
 `@Observable` value it read changes. Inside the library, a builder that takes a live value hands it
-over with `LiveValue::layout_in` / `paint_in` (or `TextValue::layout_in`), which declare what the
+over with `LiveValue::layout_in` / `paint_in`, which declare what the
 widget follows; there is no public call for it, because there is nothing for an author to declare.
 
 ### Events, keys, focus
@@ -1716,8 +1764,8 @@ stay DRY):
 | `.paint_base(&Base)` | Background/border/glow from a base's style. |
 | `.outline(\|cx\| …)` | Paint the closure **over this widget's children**. A widget paints first and its children after, so a frame drawn in `paint` sits *under* whatever the widget holds — a border under a terminal. Drawn here, it is recorded in the scene's **outline band**: after every base command, before the overlay band. The clips open around the call are re-opened for it (and closed after), so it is clipped exactly as it would have been in place — a pane scrolled inside a column keeps its border inside the column. **Inside an overlay or another outline it paints in place** (the overlay band is already on top). `Pane` uses it for its border, glow and brackets, so a pane holding a terminal frames it with nothing for the author to do; a custom widget writes `cx.outline(\|cx\| cx.rect(bounds, Color::TRANSPARENT, border, radius, glow))`. `Scene::base_layer()` returns the base commands then the outline. |
 | `.with_overlay(\|cx\| …)` | Route the closure's draws to the scene's **overlay layer** (painted on top of everything) — used by dropdowns/popovers. Re-entrant: an overlay painted **inside** another overlay's paint (a `Select` in a `Dialog` body) records a **deeper segment**, and `Scene::overlay_segments()` yields segments depth-ordered — the nested panel composites above everything its parent draws, including what the parent paints *after* it. **Inside it the accent is the theme's**, not the container's: a tooltip or a menu opened from a pane that is not the active one keeps the theme's edge — so read `cx.accent()` inside the closure. |
-| `.with_content_color(color, \|cx\| …)` | Paint the closure's subtree with `color` as the **inherited content color** — `color` inheritance in the CSS sense. A control that *composes* its content (`Button`, `Item`) cannot set its children's colors (they are `impl Component`, so it doesn't know their types, and the `Theme` is only reachable in `paint`), so it publishes one state-derived value per frame and the children pull it. Because the control repaints while its hover eases, **the content animates with no per-child wiring**. |
-| `.with_control_tone(color, \|cx\| …)` | The **chrome** counterpart of the line above: publish a hue that **controls** inside the closure derive their own chrome from — border, hover sweep, press flash, focus ring. A [`Button`](#button)/[`IconButton`](#iconbutton) resolves own `.tone(..)` → this → `theme.accent`. Separate from content colour on purpose: six widgets publish a content colour already, and widening that one channel to also re-tint every control would have changed all six at once. **Nothing publishes a tone by default**, so it is retro-compatible by construction. See [the two channels](#two-things-a-container-publishes-to-what-it-holds--content-colour-and-control-tone). |
+| `.with_content_color(color, \|cx\| …)` | Paint the closure's subtree with `color` as the **inherited content color** — `color` inheritance in the CSS sense. A control that *composes* its content (`Button`, `Row`) cannot set its children's colors (they are `impl Component`, so it doesn't know their types, and the `Theme` is only reachable in `paint`), so it publishes one state-derived value per frame and the children pull it. Because the control repaints while its hover eases, **the content animates with no per-child wiring**. |
+| `.with_control_tone(color, \|cx\| …)` | The **chrome** counterpart of the line above: publish a hue that **controls** inside the closure derive their own chrome from — border, hover sweep, press flash, focus ring. A [`Button`](#button)/[`IconButton`](#iconbutton) resolves own `.accent(..)` → this → `theme.accent`. Separate from content colour on purpose: six widgets publish a content colour already, and widening that one channel to also re-tint every control would have changed all six at once. **Nothing publishes a tone by default**, so it is retro-compatible by construction. See [the two channels](#two-things-a-container-publishes-to-what-it-holds--content-colour-and-control-tone). |
 | `.control_tone() -> Option<Color>` | The inherited control tone, if a parent published one. A control with an intrinsic semantic hue (a `Destructive` button) ignores it. |
 | `.content_color() -> Option<Color>` | The inherited content color, if a parent published one. Widgets that render bare text/glyphs resolve: **own explicit color → this → a theme token** (usually `foreground`). A widget with an intrinsic semantic color (`Badge::danger`) ignores it. |
 | `.with_translate(dx, dy, \|cx\| …)` | Paint the closure's subtree **translated** — the same components, drawn somewhere else. Deliberately narrow: a component is laid out in exactly one place, and its bounds are the contract for drawing *and* hit-testing alike. But a control occasionally has to render content it owns but does not hold — a [`Select`](#select) shows the chosen option in its trigger while that option is away in the open list. Nothing can be in two places, so the trigger draws a second **image** of it. What is drawn this way is **not interactive** (no bounds of its own ⇒ not hit-tested, focusable or hoverable); the control's own bounds are the click target. Never use it to *move* a widget — a floating box is moved by `component::place_floating` in `on_layout`, which keeps bounds honest. |
@@ -1771,7 +1819,7 @@ cx.backdrop_blur(self.base.bounds, theme.colors.overlay_frost_radius, 1.0);
 both of these are a widget's own paint. A plugin rendering its own content gets a surface id from the
 host and places it with one builder on its own widget; it never names a `DrawCommand`.
 
-### Asking the host to lay the tree out again — `needs_layout`
+### Asking the host to lay the tree out again — `take_needs_layout`
 
 **A repaint cannot fix a structural change.** When a widget adds or removes children between
 frames — reconciling a host-owned list, revealing a subtree — the widgets *around* it are still
@@ -1797,14 +1845,16 @@ self.base.children.remove(i);
 self.base.mark_needs_layout();
 
 // In the host's frame, BEFORE it decides whether to lay out:
-if heca_grid_ui::needs_layout(&root) {
+if heca_grid_ui::take_needs_layout(&root) {
     layout_dirty = true;
 }
 ```
 
-`needs_layout(root)` walks the tree, clears the flags as it reads them, and answers a **bool** —
-there is nothing to union, because layout is a whole-tree pass. It is the layout twin of the damage
-walk, and a host calls it the same way, once a frame.
+`take_needs_layout(root)` walks the tree, uses up the requests as it reads them, and answers a
+**bool** — there is nothing to union, because layout is a whole-tree pass. It is the layout twin of
+the damage walk, and a host calls it the same way, once a frame. A check that must only look —
+inside the library, or in a test — calls `asks_for_layout(root)`, which leaves every request for
+the host to take.
 
 **Keep the two apart.** They cost different things: a repaint is per-frame and cheap, a layout pass
 re-measures the whole tree. A widget that only changed colour must call `mark_needs_paint` and
@@ -1814,6 +1864,39 @@ nothing else.
 > exit has **played**, which is several frames after the click. Nothing re-laid-out at that moment,
 > so the cards below kept their old positions — and the gap where the card had been simply sat
 > there until an unrelated click happened to trigger a layout.
+
+### Reading a box — `offset_box` / `scroll_size`, now or followed
+
+Every layout leaves each widget two numbers, measured **before any scroll or placement shift** —
+scrolling moves what is painted, never these:
+
+| Reader | DOM | What it is |
+|---|---|---|
+| `base.offset_box()` → `Rectangle` | `offsetLeft` / `offsetTop` / `offsetWidth` / `offsetHeight` | its box, relative to its parent's box |
+| `base.scroll_size()` → `Size` | `scrollWidth` / `scrollHeight` | how far its content reaches from its top-left: the farthest edge of the children it lays out (a placed child and a hidden one are not part of it), never less than its own size |
+| `base.offset_box_signal()` → `ReadSignal<Rectangle>` | a `ResizeObserver` | the same box, as a value to follow |
+| `base.scroll_size_signal()` → `ReadSignal<Size>` | — | the same reach, as a value to follow |
+
+**Which to use where.** Read in `on_layout`, paint or an event — `offset_box()` /
+`scroll_size()`: the pass writes them before the widget's own `on_layout`, so they are this
+layout's there. Follow from a builder or a memo — `offset_box_signal()` / `scroll_size_signal()`:
+the pass publishes them once it is done, only the ones that changed and all together, so a follower
+runs once per layout with every box final, and a scroll wakes nobody.
+
+```rust
+// an underline that follows the selected tab, read from the tab itself
+let tab = selected_tab.base().offset_box_signal();
+underline.left(move || tab.get().loc.x).width(move || tab.get().size.w)
+
+// a region clamping its scroll in its own on_layout, to this layout's content
+let bottom = self.base.scroll_size().h - self.base.bounds.size.h;
+```
+
+A followed box that changes the layout runs it again, and that publishes the boxes again; equal
+values stop it at once. A follower that never settles — its width answering its own box — is
+reported once per occurrence through `defect`, and the boxes it loops on are held at their last
+value, so it stops waking frames; a layout that gives one of them a value the loop never wrote lets
+it go.
 
 ### `clock` — what time it is, for every widget that moves with time
 
@@ -1845,8 +1928,10 @@ the same instants and one frame draws both: four cards flashing cost what one do
 
 ### `Flash`
 
-A reusable press effect: `Flash::new()` / `Flash::with_duration(s)`; `.trigger()` on press,
-`.tick(dt)` each frame (`true` while fading), `.amount()` (0–1) to paint via `cx.flash`.
+The fade a press flash and a [`FlashHandle`](#flashhandle) run on: snaps to `1.0`, fades to `0.0`.
+**A widget does not hold one for its press**: every widget's [`Base`] holds its press flash, and the
+framework lights, fades and draws it — see [What a widget shows of its
+state](#what-a-widget-shows-of-its-state).
 
 ### `FlashHandle`
 
@@ -1892,8 +1977,8 @@ In a **theme file**, the shared settings are:
 ```toml
 [flash]
 enabled = true
-duration_s = 2.0
-pause_s = 1.0
+duration = "2s"
+pause = "1s"
 pulses = 3
 frames_per_second = 15
 border_width_em = 0.12
@@ -1905,11 +1990,12 @@ glow_strength = 0.45
 
 `border_width_em` follows the target's resolved font size. `border_alpha` is the
 peak border opacity, from 0 to 255; `fill_alpha` controls the subtle tint. Glow size
-also follows the font. `duration_s` is the lit fade, `pause_s` the dark interval,
+also follows the font. `duration` is the lit fade, `pause` the dark interval (each a motion step or a
+time with its unit),
 and `pulses` the finite burst count (at least one). `frames_per_second` limits the
 lit fade's redraw frequency; dark pauses sleep until the next pulse through the
 existing widget deadline scheduler. Set `enabled = false` to disable
-these flashes. Invalid duration, pause or width settings produce no animation.
+these flashes. A duration of no time at all, or an invalid width, produces no animation.
 
 An event, plugin command or existing action handler can trigger the same handle:
 
@@ -1984,10 +2070,13 @@ is where "the dissolve **rides** the movement, lagging by a *share* of it" lives
 second duration, so tuning the lead keeps the sequencing.
 
 **Two rules you never write twice.** Entering a surface that is already up is not an arrival (a
-rebuilt surface must not zoom open again), and entering one that is **leaving** does not resurrect
-it (a re-open mid-exit made the map snap back to full opacity and start leaving again). Both live in
-`Presence`, so every host — the layer stack, a plugin panel host, a composing widget — gets them for
-free.
+rebuilt surface must not zoom open again), and entering one that is **leaving** turns it back from
+where it is, in the time it had travelled — never a snap to full, never a restarted arrival. Both
+live in `Presence`, so every host — the layer stack, a plugin panel host, a composing widget — gets
+them for free. A host that **rebuilds** a surface does not show it again: it moves the old tree's
+state over with `take_presence()` / `carry_presence(..)`, so a surface rebuilt while it leaves keeps
+leaving. A gesture you write yourself turns back by implementing `Animate::turn_back`; without it,
+a re-open mid-exit cuts to fully present.
 
 **Writing one is a single new file.** `heca-grid-ui/src/animation/` is one file per animation
 (`fade.rs`, `zoom.rs`, `slide.rs`, `sequence.rs`, `zoom_fade.rs`, and `vocabulary.rs` for the names). A **third party** adds nothing
@@ -2015,6 +2104,42 @@ it **once**, here, where every surface picks it up at the same time.
 opacity, scale and offset are applied to the picture on the way out through `PaintCx`. Nothing is
 re-measured, no bounds move — so a surface mid-animation is still exactly where its bounds say, and
 hit-testing, focus and drag are untouched.
+
+### Moving values — `animate(..)`, `cycle(..)`
+
+A widget moves a single value — a toggle's knob, a tab's underline, a caret's blink — through its
+base, and reads the handle where it draws. It never steps the value: the base keeps the run and the
+frame walk steps it, so a widget written outside the library moves the same way.
+
+```rust
+// CSS `transition`: to each new value of its source
+let knob = base.animate(move || if on.get() { 1.0 } else { 0.0 }, Transition::new(Speed::Fast));
+// CSS `animation`: between two values on its own
+let caret = base
+    .cycle(1.0, 0.0, Cycle::new(blink).easing(Easing::Steps(Steps::None(2))).repeat_forever())
+    .running(focused);
+caret.restart(); // a keystroke: on again, from the start
+// in paint
+let x = track.loc.x + travel * f64::from(knob.get());
+```
+
+| | |
+|---|---|
+| `base.animate(source, Transition)` → `Animated<T>` | follows `source` (a value, a signal, a memo or a function reading signals). A new value runs for the full time from where the value is; going back takes only the share of the way it undoes; the same value changes nothing; no time at all is a cut. |
+| `base.animate_flag(flag, Transition)` → `Animated<f32>` | an amount following a yes-or-no: `0.0` while false, `1.0` while true — a switch's knob, a check mark, a hover glow. |
+| `base.hover_lit()` → `Memo<bool>` | hovered and enabled (CSS `:hover:enabled`), the state a control lights in: `base.animate_flag(base.hover_lit(), ..)`. |
+| `base.cycle(from, to, Cycle)` → `Cycling<T>` | plays from `from` to `to` once, `.repeat(n)` times or `.repeat_forever()`, then rests at `to`. `.running(value)` plays and stops it (stopped: at `from`, no frame); `.restart()` starts it over. |
+| `Transition::new(time)` / `Cycle::new(time)` | the time is a motion step (`Speed::Fast`), a time with its unit or a theme field, read when each run starts. `.easing(Easing::Linear \| Standard \| Steps(..))`, `Standard` by default. |
+| `Steps::End(n)` / `Steps::None(n)` | CSS `steps(n, jump-end)` / `steps(n, jump-none)`; no jumps at all moves at an even pace. |
+| `Interpolate` | what a value needs to move: implemented for `f32`, `f64`, `Color` (the theme's one mixer), `Point`, `Size` and `Rectangle`; a value of your own implements it the same way. |
+
+Nothing moves before the widget is laid out, and nothing moves — and no frame is asked for — while
+the widget or any parent is hidden; shown again, a transition is at its source's value and a cycle
+starts over. Everything the widget follows stops when the widget is dropped.
+
+A value a widget only *shows* is followed with `value.paint_in(signal, &mut base)` (drawn again
+when it changes), `value.layout_in(signal, &mut base)` (measured and drawn again) or
+`value.show_in(signal, &base)` (kept equal) — the doors heca's own builders use.
 
 ### Search — matching, ranking by use, and query history
 
@@ -2214,10 +2339,68 @@ Every widget implements `Component` and embeds `Base`, so all support `.disabled
 `.tab_index(n)`, `.width/.height`, visibility, etc. (via `LayoutExt`). Below, "Builders"
 lists widget-specific methods; layout/style builders come from the traits above.
 
-### Flex / Container
+> **A widget's border is inside its box; its outline is outside it** — the CSS box model with
+> `box-sizing: border-box`
+> ([layout.md § A border is inside the box; an outline is outside it](layout.md#a-border-is-inside-the-box-an-outline-is-outside-it)).
+> A border takes layout space and is part of every size the widget is given; an outline (the
+> focus ring, a selection edge) takes none. What a widget draws round its box is **declared once
+> on its `Base`** — its `Outline`: the edges it may draw and the frame style. Its paint builds each
+> line with `cx.edge(&self.base, edge, colour)` (or reads `cx.edge_width(&self.base, edge)`), which
+> draws a border inside and an outline outside, and the layout reads the border from the same
+> declaration. An edge it did not declare is 0 wide, so nothing is drawn that was not laid out; no
+> widget writes a width of its own.
+>
+> ```rust
+> // in a widget's constructor
+> let base = Base::new().outline(Outline::of(Edge::Theme));                    // a control
+> let base = Base::new().outline(Outline::of(Edge::Selection).or(Edge::Measured(ring_width))); // a row
+> let base = Base::new().outline(Outline::of(Edge::Theme).style(FrameStyle::Bracketed));       // a card
+> // in its paint
+> let border = cx.edge(&self.base, Edge::Theme, colour);
+> ```
+>
+> The borders: `Edge::Theme` (the theme's border), `Edge::Style` (the style's `.border(..)`, worn
+> by every outline), `Edge::ThemeWhenStyled` (the theme's width while the style carries a border),
+> `Edge::Px(w)` (a width of its own) and `Edge::Panel` (a floating panel's edge under the theme's
+> `overlay_frame`). The outlines: `Edge::Selection` (the selection outline), `Edge::Token(t)` (a
+> width of its own), `Edge::Stroke` (a line through the box, half its width each side) and
+> `Edge::Measured(f)` (a measure of its own, from the theme and its font). The catalog check
+> paints every kind and fails when one draws past its box further than its outlines reach.
+>
+> **Every line is built through that one door; no widget places a line by hand** (the syntax
+> check's `border-placement` rule refuses `Border::inside` / `Border::outside` outside the paint
+> context and the scene):
+>
+> ```rust
+> let frame = cx.edge(&self.base, Edge::Theme, colour);        // its own border or outline
+> let style = cx.style_border(&self.base);                     // the border its style asks for
+> let pill = cx.mark(&self.base, Edge::Selection, colour);     // a line round a mark inside its box
+> cx.outlined(chip, fill, colour, width, radius, None);        // a mark over a box, not its frame
+> ```
+>
+> A mark painted on a rect inset into the box — a selected row's pill, a cursor ring — takes its
+> line from `cx.mark`, drawn inside the mark, so it never reaches the box's edge. The style's
+> `.border(colour, width)` stores a `StyleBorder` (colour and width, no side): where it is drawn is
+> the door's. A floating panel's edge is declared where the panel is composed — `Overlay::panel`
+> gives it `Edge::Panel` worn while the overlay is `decorated` (`Outline::worn_while`, a live value),
+> and `Edge::THEME_OUTLINE` is the theme's border width drawn as an outline.
 
-Layout-only flexible box — the workhorse for arranging children. **`Container`** and `container()`
-are aliases. It's the tool for grouping: nest a `Flex` inside a `Flex` to build any arrangement,
+> **A widget composing its own parts writes them in its constructor's expression** —
+> `Base::child`, the same door as `Parent::child`, for a widget that is not a container (an icon
+> button, a checkbox, a tag): it says what it is made of, and its callers still cannot add children
+> to it. A builder that adds to a part goes through the same door (`IntoChildren::attach`), so a
+> list that follows a value (`BoundChildren`) stays in step wherever it lands.
+>
+> ```rust
+> let base = Base::new()
+>     .outline(Outline::of(Edge::Theme))
+>     .radius(RadiusToken::CONTROL)
+>     .child([WidgetModel::new(part), WidgetModel::new(label)]);
+> ```
+
+### Flex
+
+Layout-only flexible box — the workhorse for arranging children. It's the tool for grouping: nest a `Flex` inside a `Flex` to build any arrangement,
 including form fields (see below), so most layouts need no dedicated widget.
 
 ⚠️ **A `Flex` is for a list of LIKE things** — a row of buttons, a column of rows — where the
@@ -2226,7 +2409,7 @@ a toolbar, a list and a status line), it is a [`Grid` with a track template](#gr
 **⭐ THE RULE** there. A flex stack of unlike parts ends up carrying one tuned number per child, and
 a parent that counts its children to tell them apart.
 
-- **Construct**: `Flex::row()`, `Flex::column()`, `container()`.
+- **Construct**: `Flex::row()`, `Flex::column()`.
 - **Direction / distribution**: `.direction(Direction)`; `.justify(Justify)` (main-axis:
   `Start`/`Center`/`End`/`SpaceBetween`/`SpaceAround`/`SpaceEvenly`); `.align(Align)` (cross-axis:
   `Start`/`Center`/`End`/`Stretch` — the default `Stretch` makes an `Auto`-sized child fill the
@@ -2270,8 +2453,21 @@ Flex::column().gap(Spacing::S3)                                 // roomy: betwee
     .child(Checkbox::new().label("Also close its column"));
 ```
 
-A [`Dialog`](#dialog) body already defaults its own children to `gap(Spacing::S3)`, so dropping the
-`field(...)` groups straight into `.body(...)` gives correct form spacing with no per-modal setup.
+A [`Dialog`](#dialog) body puts the dialog's gap between its own children, so dropping the
+`field(...)` groups straight into `.body(...)` gives the roomy spacing between fields with no
+per-modal setup; a `Flex` handed in as one child keeps the gap it declares.
+
+<!-- props:Flex — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `row()` | A row (horizontal main axis). |
+| `column()` | A column (vertical main axis). |
+| `empty()` | A slot with nothing in it — CSS `display: none`: it takes no room and no gap, as an absent element does, so a row without its leading part starts its text where every other row does. |
+
+<!-- /props:Flex -->
 
 ### Surface
 
@@ -2327,8 +2523,22 @@ Surface::new().elevation(ViewElevation::Panel).child(Label::new("3/12"))
 Surface::row().outlined(on_screen).padding(Spacing::S1).gap(Spacing::S1).child(dots)
 ```
 - **Arrangement** (`LayoutExt`, `Parent`): the same `.padding*` / `.pad_*(Spacing)` / `.gap*` /
-  `.width` / `.height` / `.grow` / `.child(..)` as [`Flex`](#flex--container).
+  `.width` / `.height` / `.grow` / `.child(..)` as [`Flex`](#flex).
 - **Traits**: `LayoutExt`, `StyleExt`, `Parent`.
+
+<!-- props:Surface — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `new()` | A vertical surface (column). |
+| `row()` | A horizontal surface (row). |
+| `column()` | A vertical surface (column). Alias for `Surface::new`. |
+| `.elevation(elevation)` | Look like a panel that sits above the page — the same material as a menu, a dialog or the command palette: the theme's `surface` fill, its corner radius, the edge the user's `overlay_border_style` draws, and a drop shado… |
+| `.outlined(outlined)` | Draw it as an outline — a frame round its content with nothing behind it: the theme's border colour and border width, and half its corner radius (a frame, not a pill), read when it is drawn, so a theme reload repaints it… |
+
+<!-- /props:Surface -->
 
 #### Surface or Flex? — decoration vs arrangement
 
@@ -2384,6 +2594,16 @@ Card::new("POWER").background(theme.surface).border(theme.accent, 1.5)
     .child(Label::new("98%").font_size(TextSize::Xl2));
 ```
 
+<!-- props:Card — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `new(title)` | A card with a `title` header label. Add body content with `.child(...)`. The text is fixed or one that changes — the values `Label::new` takes. |
+
+<!-- /props:Card -->
+
 ### Panel
 
 A titled **section** container: an optional heading over body content.
@@ -2420,12 +2640,50 @@ The heading is a real `Label` child, created up front and hidden until a title i
 works whether it is applied before or after the children, which is what a description needs since
 properties are applied after children are attached.
 
+<!-- props:Panel — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `new()` | An untitled panel. Add content with `.child(...)`; add a heading with `title`. |
+| `titled(title)` | A panel with a heading. The same as `Panel::new().title(t)`. |
+| `.title(title)` | Set the heading. An empty title hides the header rather than leaving a blank line. |
+
+<!-- /props:Panel -->
+
 ### Pane
 
 The typed described container is `heca_view::build::Pane::new()`. It accepts arbitrary described
 children and nested layouts through `.child(...)`, with `border_style(ViewFrameStyle)`,
 `border_color(...)` and `blur(...)`. It constructs the same generic frame as the native widget;
 there is no built-in Terminal requirement or automatic header.
+
+> **A pane is only its frame — what it holds keeps its own space.** `Pane::new()` has no padding:
+> the content sits against the border unless the content says otherwise. Each kind of content
+> declares its own measure in the theme and pads itself — the terminal its
+> `widgets.terminal.padding` (overridden by `[appearance.terminal] padding`), the header above it
+> `widgets.pane_header.inset`. A new content (a browser, an editor) does the same: one theme measure
+> of its own, read where it lays itself out. Nothing to register and nothing for the pane to know;
+> a content that declares nothing gets 0.
+>
+> ```rust
+> Pane::new()                                   // the frame: border, glow, radius
+>     .child(
+>         Flex::column()
+>             .padding(Space::theme(measure!(widgets.terminal.padding)))   // the content's own space
+>             .child(terminal),
+>     )
+> ```
+>
+> **Its frame is never cut by what holds it.** The frame is the pane's border, drawn inside its
+> box (CSS `box-sizing: border-box`), and the glow beyond it. What the pane holds is laid out
+> inside the frame — its one width, declared in its `Outline`
+> ([layout.md](layout.md#a-border-is-inside-the-box-an-outline-is-outside-it)) — so at padding 0
+> the frame touches the container's edge, and two panes at gap 0 have frames that touch without
+> overlapping. The glow is given no room; a clipping container lets it through
+> on every side where the pane lies inside it (`PaintCx::frame`), and cuts it only where the pane
+> itself runs out of view.
 
 
 A generic container for sidebars/panels with three **border styles**
@@ -2473,16 +2731,18 @@ width/radius/colour via `bracket_frame_with`.
   `.border(color, width)` is not used on a pane — `.border_width(w)` is the builder that sets it.
 - **Current** (ARIA `aria-current`): `.current(value)` says whether this is the pane the keyboard is in — a `bool`, a
   `Signal<bool>` or a function reading signals, followed in place, nothing rebuilt. While active
-  the frame takes `.active_border_color(c)` and `.active_border_width(w)` (each unset keeps the
-  resting one) and `.active_glow(radius, intensity)` in that colour; what the pane holds is tinted
+  the frame takes `.active_border_color(c)` (unset keeps the resting one) and
+  `.active_glow(radius, intensity)` in that colour, at the same width — a change of focus moves
+  nothing; what the pane holds is tinted
   with the frame colour, and the keyboard lands on the pane when nothing inside holds it.
-- **Blur**: `.blur(radius)` blurs what is drawn behind the pane by `radius` logical px, in scene
+- **Blur**: `.blur(radius)` blurs what is drawn behind the pane by `radius` — a step of the
+  theme's rhythm (`Spacing::S3`), a theme measure, or the user's own measure — in scene
   order — it blurs what lies under it and nothing of what comes after, its own content included. A
   floating pane that should show what is under it says this instead of filling itself.
 - **No built-in title.** The pane is a frame + child container only. The app's pane-info **header**
   is composed *inside* the pane top (see the showcase's in-pane info bar demo), so frame decoration
   and the header stay independent — composing widgets beats a bespoke border-straddling title that
-  fought the transparent terminal pane. The header is a space-between [`Row`](#flex--container)/[`Flex`](#flex--container)
+  fought the transparent terminal pane. The header is a space-between [`Row`](#flex)/[`Flex`](#flex)
   of a segment [`Tag`](#tag) (left) and an [`IconButton`](#iconbutton) cluster (right) — each button a
   tooltip'd pane action (add-pane / move-left / move-right / close).
 - **Traits**: `LayoutExt`, `StyleExt`, `Parent`.
@@ -2494,12 +2754,12 @@ Pane::new().bracketed().border_width(2.0).radius(7.0).border_color(theme.danger)
 // A frame that lights up while its pane has the keyboard.
 Pane::new()
     .border_color(idle).border_width(1.0)
-    .active_border_color(lit).active_border_width(2.0).active_glow(12.0, 0.6)
+    .active_border_color(lit).active_glow(12.0, 0.6)
     .current(move || focused.get() == Some(id))
 
 Pane::new().width(Length::Px(320.0)).gap(2.0).background(theme.surface)
-    .child(Item::new("DASHBOARD").marker(ActiveMarker::Bar).current(true))
-    .child(Item::new("SETTINGS").marker(ActiveMarker::Bar));
+    .child(Row::new().variant(RowVariant::List).child(Label::new("DASHBOARD")).marker(ActiveMarker::Bar).current(true))
+    .child(Row::new().variant(RowVariant::List).child(Label::new("SETTINGS")).marker(ActiveMarker::Bar));
 
 // In-pane info bar: segments (left) + action buttons (right), inside the pane top.
 Pane::new().bordered().background(theme.surface).border(theme.accent, 2.0).padding(8.0)
@@ -2517,6 +2777,27 @@ Pane::new().bordered().background(theme.surface).border(theme.accent, 2.0).paddi
             ),
     );
 ```
+
+<!-- props:Pane — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `new()` | A new vertical (column) pane with the default `FrameStyle::Bordered`. |
+| `row()` | A horizontal (row) pane. |
+| `.border_style(style)` | The kind of border this pane draws — none, a continuous line, or the corner-bracket reticle. It is a border *style*, the way CSS `border-style` is, which is why it is not called `frame`: a caller who reads `.frame(..)` h… |
+| `.bordered()` | — |
+| `.bracketed()` | — |
+| `.frameless()` | — |
+| `.blur(radius)` | Blur what is behind the pane by `radius` — a step of the theme's rhythm, a theme measure by name, or the user's own measure — in scene order, so it blurs what lies under it and nothing of what comes after, its own conten… |
+| `.border_color(color)` | The frame's color, whatever its style: the border of `FrameStyle::Bordered` and the brackets of `FrameStyle::Bracketed`. Unset, a border takes the theme `border` color and brackets the theme `accent`. |
+| `.border_width(width)` | The frame's width (logical px), whatever its style: the border of `FrameStyle::Bordered` and the line under the brackets of `FrameStyle::Bracketed`. Unset, the frame follows the theme's `border_width`. |
+| `.current(active)` | Whether this is the active pane — the one the keyboard is in. The pane follows it in place, nothing rebuilt: its frame takes the `active_*` colour and glow — one width whatever the state, so a change of focus moves nothi… |
+| `.active_border_color(color)` | The frame's colour while the pane is `current`; unset, it keeps `border_color`. `None` leaves it as it was. |
+| `.active_glow(radius, intensity)` | A glow around the frame while the pane is `current`, in the frame's colour: its spread `radius` (logical px) and its `intensity`. |
+
+<!-- /props:Pane -->
 
 #### Opening a managed pane
 
@@ -2762,7 +3043,7 @@ per-child placement. Pure layout (no styling) — the building block for rich co
 >
 > A track is written the way a stylesheet writes it — `"auto"`, `"1fr"`, `"200px"`, `"22"`,
 > `"min-content"` — through one parser shared with the wire, so the line above is the same line a
-> plugin writes in JSON. The `Track::{Px, Fr, Auto, MinContent, MaxContent}` variants still work and
+> plugin writes in JSON. The `Track::{Px, Fr, Auto, MinContent, MaxContent, MinMax}` variants still work and
 > are what the strings parse *to*; you should not need to type one.
 >
 > **A child that needs a particular place says so about itself**, as CSS has it — `grid-column` on
@@ -2790,7 +3071,7 @@ per-child placement. Pure layout (no styling) — the building block for rich co
 >
 > **A part is optional by being absent**, not by a flag: build the template from the parts you have.
 >
-> Use a [`Flex`](#flex--container) for a *list of like things* — a row of buttons, a column of rows
+> Use a [`Flex`](#flex) for a *list of like things* — a row of buttons, a column of rows
 > — where the children are interchangeable and no one of them has a job the others don't.
 
 - **Construct**: `Grid::new()`.
@@ -2853,10 +3134,25 @@ ViewNode::new(WidgetId::Grid)
 
 **Track vocabulary** (parsed by `realize`, case-insensitive, trimmed): `"22px"` (or a bare `22` /
 `PropValue::Int`) → `Px` · `"1fr"` → `Fr` · `"auto"` → `Auto` · `"min"` / `"min-content"` →
-`MinContent` · `"max"` / `"max-content"` → `MaxContent`. **Anything unrecognised degrades to
+`MinContent` · `"max"` / `"max-content"` → `MaxContent` · `"minmax(32px, auto)"` → `MinMax` (at least
+the pixels, at most `auto` / a fraction / pixels / `max-content` — a row that never gets shorter than
+32 and grows with what it holds, as the window's bar rows do). **Anything unrecognised degrades to
 `Auto`** — never a panic, never an error: the model is untrusted input, so a typo costs its author a
 differently-sized track, not a broken host. (No new schema is invented here; CSS grid already has
 this vocabulary and plugin authors know it.)
+
+<!-- props:Grid — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `new()` | An empty grid (no tracks). Add tracks with `.template_row(..)` / `.template_column(..)`. |
+| `.template_row(tracks)` | The row tracks — `"auto 1fr"`, or a list: `["auto", "1fr"]`, `[Track::Auto, ..]`. |
+| `.template_column(tracks)` | The column tracks. Same spellings as `template_row`. |
+| `.template_area(rows)` | Named areas, as a stylesheet writes `grid-template-areas`: one string per row, whitespace-separated cell names, `.` or `_` for an empty cell. One row or a list of them. |
+
+<!-- /props:Grid -->
 
 #### The `areas` template defines the structure — `rows` / `columns` only *size* it
 
@@ -2985,8 +3281,8 @@ view and four beyond each edge are built, and scrolling builds the ones coming i
 the ones leaving it.
 
 ```rust
-use heca_grid_ui::prelude::*;
 use heca_grid_ui::widgets::{Label, List};
+use heca_reactive::signal;
 
 let rooms = signal(vec!["lobby".to_string(), "kitchen".to_string()]);
 let selected = signal(Some(0));
@@ -3056,6 +3352,19 @@ List::new()
 A named field inside an item built later reports to no form. Used by the
 [`CommandPalette`](#commandpalette) for its results.
 
+<!-- props:List — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `new(items)` | A list of `items`. Give it `render_item` to show them. |
+| `.selected(selected)` | The selected position, in your signal. Unset, the list keeps its own. |
+| `.border_width(width)` | The width of the selected row's outline — the same builder `Row::border_width` is. Unset, the theme's ring. |
+| `.visible_items(count)` | How many items it shows before it scrolls — its height is that many of its items, measured, so a list of rows of any height shows exactly that many. |
+
+<!-- /props:List -->
+
 ### ScrollRegion
 
 **Pinned children — what sits on the edges of a list, not in it.** `.pinned(child)` puts a child
@@ -3064,6 +3373,29 @@ later with `.child(..)` still goes before it). Each frame the region tells it wh
 (`Component::scroll_facts`) and does a reveal it asks for (`Component::take_reveal`); a pinned child
 that is a surface passes the pointer through where it draws nothing, so the rows under it stay
 clickable. Described: a child of `scroll` with `slot: "pinned"` — `build::Scroll::new().pinned(..)`.
+
+<!-- props:ScrollRegion — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `new()` | A new vertical scroll region. |
+| `.pinned(child)` | Called when scrolling begins — the first movement of a gesture, or of a run of programmatic scrolls. |
+| `.follow_bottom(follow)` | Keep the bottom visible after content grows, only while already at the bottom. Disabled by default. Scrolling up suspends following; returning to the bottom resumes it. |
+| `.vertical()` | — |
+| `.horizontal()` | — |
+| `.both()` | — |
+| `.overflow_x(overflow)` | What it does past its box across (CSS `overflow-x`): `Scroll` the user moves it, `Hidden` only code does, `Clip` it does not move. The same as `LayoutExt::overflow_x`, reachable from a description. |
+| `.overflow_y(overflow)` | What it does past its box down (CSS `overflow-y`) — see `overflow_x`. |
+| `.visible_children(count)` | How many of its children it shows before it scrolls: its height is that many of its content children, measured — rows of any height show exactly `count` — with its padding around them. |
+| `.scroll_anchor(share)` | Hold the point at this share of the content at the middle of the viewport, on each axis that scrolls — a share or one that changes (a `Signal`, a function reading signals). |
+| `.reveal_align(align)` | Where the followed descendant is put (default `RevealAlign::Minimal`). |
+| `.overscroll(on)` | Let the view move past the ends of its content, so a centred target reaches the middle even when there is nothing on one side of it to fill the space. |
+| `.scrollbars(on)` | Whether a scrollbar may appear (default `true`). |
+| `.smooth_scroll(on)` | Glide the view to where it is going, instead of jumping there — CSS `scroll-behavior: smooth`. How quickly is the theme's `widgets.scroll_region.glide`. |
+
+<!-- /props:ScrollRegion -->
 
 #### EdgeHint
 
@@ -3230,6 +3562,16 @@ without the host knowing where any region sits in the tree.
 draws the ring while the keyboard is inside — so what the ring shows and what the scroll keys reach
 are the same fact, the tree's.
 
+<!-- props:EdgeHint — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `new()` | — |
+
+<!-- /props:EdgeHint -->
+
 ### Scrolling is composed — nest a scroll area where the scrolling belongs
 
 A scroll area **is a container**. Nest one wherever content should scroll, including
@@ -3297,7 +3639,7 @@ regions("sidebar.left").append(git);   // brings its own part; the others keep t
 There is no size method on the provider and no size list on the region — a `fn grow()` on the
 provider and a `template_row` on the region both existed and were removed (P082(F003)/T518). The
 region says only the air between its docks, with `regions(..).gap(..)` (see
-[Providers and regions](#providers-and-regions)); unset, the theme's `"sm"`
+[Providers and regions](#providers-and-regions)); unset, the theme's `"2"`
 step. A rule is drawn between two docks; it asks for no part, so the docks divide what is left
 exactly as asked.
 
@@ -3372,7 +3714,7 @@ let mut grid = ScrollRegion::new()
     .background(theme.colors.surface)     // StyleExt → scrollable panel
     .border(theme.colors.accent, 1.0);
 for i in 1..=25 {
-    grid = grid.child(Item::new(format!("item {i:02}")));
+    grid = grid.child(Row::new().variant(RowVariant::List).child(Label::new(format!("item {i:02}"))));
 }
 grid.scroll_to(0.0);      // vertical
 grid.scroll_to_x(40.0);   // horizontal
@@ -3402,7 +3744,7 @@ region and mounts a realized subtree inside it.
 > component's own cursor action (`workspaces.cursor_up`/`cursor_down`, selection-driven) calls
 > `region.ensure_visible(selected_row.bounds)` (or `scroll_to_child`) after moving
 > the cursor to keep it on screen. The row's visual state stays container-driven
-> via `Item::marker`/`state`. Keyboard *scrolling* of the region is separate: it
+> via `Row::marker` / `current`. Keyboard *scrolling* of the region is separate: it
 > comes from the app's prefix-gated scroll actions, not from the widget. See
 > [`heca-renderer/examples/showcase/main.rs`](../heca-renderer/examples/showcase/main.rs) for
 > the wheel / thumb / click-track / two-axis demo.
@@ -3450,6 +3792,17 @@ Its open registry id is `"caption"`; serialized trees carry the text in the `tex
 native signals stay inside the host and are not serialized. The showcase's Caption example binds
 an input to the caption, including the empty-text case.
 
+<!-- props:Caption — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `new(text)` | A small, muted caption. The line follows the theme's border colour. |
+| `.text(text)` | Set the caption text without replacing its label or rule. What it says — a fixed text or one that changes (a `Signal<String>`, a `Memo<String>`, a function reading signals). Blank text collapses automatically. |
+
+<!-- /props:Caption -->
+
 ### Elapsed
 
 How long ago something happened — "45s", "2m", "3h", "4d" — kept current without rebuilding the
@@ -3479,6 +3832,19 @@ the label would.
 milliseconds arrives exact), so it is ready for a described kind, which is not declared yet.
 `format` is host-only — a function cannot cross as a static property.
 
+<!-- props:Elapsed — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `since(at, label)` | How long ago `at` was, written into `label`. A moment in the future reads as no time at all. |
+| `.at_millis(epoch_ms)` | When it happened, as milliseconds since the Unix epoch — the form a stored record carries. |
+| `.format(format)` | The words for an elapsed time, when the default `compact` is not what the caller shows — its own language, or a longer form. |
+| `.minutes(on)` | Whole minutes only — under a minute reads "<1m", and the words are checked once a minute instead of once a second. |
+
+<!-- /props:Elapsed -->
+
 ### Label
 
 A single text run bound to a `Signal<String>`.
@@ -3487,8 +3853,7 @@ A single text run bound to a `Signal<String>`.
 - **Builders**: `.align(TextAlign)`, `.color(Color or Fill)` (a colour, or a theme colour by name at a
   theme opacity that follows the theme: `.color(Fill::theme("muted").alpha("menu_shortcut"))`),
   `.muted(bool)`, `.font_size(TextSize::Sm)` (a text step of the base UI font; pixels pin a size),
-  `.font_scale(f32)` (**deprecated**, a share of the inherited font), and
-  how the text is set (CSS's names, each with its default):
+  and how the text is set (CSS's names, each with its default):
   - `.font_weight(FontWeight)` — `Regular` (default) · `Medium` · `SemiBold` · `Bold` (CSS
     `font-weight` 400 / 500 / 600 / 700);
   - `.letter_spacing(LetterSpacing)` — `Tight` · `Normal` (default) · `Wide` · `Wider` (CSS
@@ -3499,8 +3864,6 @@ A single text run bound to a `Signal<String>`.
     `text-transform`);
   - `.italic(bool)`, `.underline(bool)`, `.strikethrough(bool)` (default `false`).
 
-  `.bold(bool)` is **deprecated** — it still draws bold (and wins over `font_weight` while on), so
-  code written against it keeps working; write `.font_weight(FontWeight::Bold)`.
 - **Cut text offers itself on hover**: whenever the label cuts its text (below), hovering it shows
   the whole text — after half of the default tooltip rest — and the tooltip goes when the text fits
   again. Nothing to write; a tooltip written by hand, on the label or on anything holding it, wins.
@@ -3514,11 +3877,39 @@ A single text run bound to a `Signal<String>`.
   `.max_lines_signal()` is the live handle and `.with_max_lines_signal(sig)` adopts a caller-owned one
   so several labels share a cap.
 - **Accessors**: `.text_signal() -> Signal<String>` (set it to update reactively),
-  `.font_weight_signal() -> Signal<FontWeight>`, and `.italic_signal()`, `.underline_signal()`,
-  `.strikethrough_signal()` (`Signal<bool>`). Set one to restyle the label **in place**, with no
-  rebuild: an enclosing widget drives it for a state-dependent look — this is how [`Item`](#item)
-  bolds its label while active (the inherited paint context carries a color, but not a weight), and
-  how a link underlines on hover. (`.bold_signal()` is deprecated with `.bold`.)
+  `.italic_signal()`, `.underline_signal()`, `.strikethrough_signal()` (`Signal<bool>`). Set one
+  to restyle the label **in place**, with no rebuild: an enclosing widget drives it for a
+  state-dependent look — how a link underlines on hover. A weight that changes is handed to
+  `.font_weight(..)`, or inherited: a list [`Row`](#row) declares bold for its text while current.
+
+<!-- props:Label — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `new(text)` | A label showing `text` — fixed (`"Save"`, a `String`) or one that changes (a `Signal<String>`, a `Memo<String>`, a function reading signals), the same values `text` takes. DOM `textContent`, SwiftUI `Text(verbatim:)`. |
+| `.text(text)` | What it says — a fixed text, or one that changes: a `Signal<String>` (shared: writing it changes the label), a `Memo<String>`, or a function reading signals. |
+| `.truncate(mode)` | Which end is lost when the text does not fit — or `Ellipsis::None` to keep the natural width and overflow instead. |
+| `.wrap(wrap)` | Reflow the text onto as many lines as it needs, breaking on word boundaries. |
+| `.preserve_whitespace(preserve)` | Preserve spaces and explicit newlines when wrapping (default false). Useful for source excerpts and editable text. The layout and paint share the same wrapper. |
+| `.max_lines(n)` | Cap a wrapping label at `n` lines. Text that needs more ends its last line with `…`, so the reader knows there is more, and the label stops growing. |
+| `.with_max_lines_signal(max_lines)` | Take the line cap from a caller-owned signal instead of this label's own, so one cap can drive several labels — a card's title and body share one. |
+| `.marks(indices)` | Draw these source character indices as marks — accented and bold — leaving the rest of the text in the label's own colour. |
+| `.muted(muted)` | Draw in the theme's muted colour — secondary text, like a description under a title. |
+| `.mark_color(color)` | The colour marked characters are drawn in. Unset ⇒ the theme accent. |
+| `.align(align)` | Text horizontal alignment. |
+| `.color(color)` | Explicit text color — a colour, or a theme colour by name at a theme opacity, which follows the theme (`Fill::theme("muted").alpha("menu_shortcut")`). |
+| `.font_weight(weight)` | How heavy the glyphs are — CSS `font-weight`: `Regular` (the default), `Medium`, `SemiBold` or `Bold`. Each is a real face of the embedded family; a font the user configures gives its nearest installed weight. |
+| `.letter_spacing(spacing)` | The air after every letter — CSS `letter-spacing`, as a step of the font size: `Tight`, `Normal` (the default), `Wide` or `Wider`. A small uppercase heading reads best `Wide`. |
+| `.line_height(height)` | How tall one line is — CSS `line-height`, as a step of the font size: `Tight`, `Normal` (the default), `Relaxed` or `Loose`. The text sits in the middle of its line; a wrapping label stacks its lines this far apart. |
+| `.transform(transform)` | The case the text is shown in — CSS `text-transform`: `None` (the default), `Uppercase`, `Lowercase` or `Capitalize`. |
+| `.italic(italic)` | Render the label slanted — a synthesized oblique, not a separate face (see the module docs): the glyphs are sheared, so the advances (and the monospace grid) are untouched. |
+| `.underline(underline)` | Draw a rule under the text. A decoration, not a font attribute: the label paints it as a rect in its own resolved color, so it tints with the label (including a parent's inherited content color). |
+| `.strikethrough(strikethrough)` | Draw a rule through the text (a struck-out / completed item). |
+| `.font_size(size)` | The font size — a text step (`TextSize::Sm`), a theme measure, or pixels; see `StyleExt::font_size`. `None` leaves it as it was: the surface's own size. |
+
+<!-- /props:Label -->
 
 #### How the text is set — font, shape, decoration
 
@@ -3566,7 +3957,7 @@ An empty label has a zero-width run and draws no rule at all.
 
 **Color is inherited when unset.** With no explicit `.color(..)` the label paints in the
 [content color](#scene--drawcommand--paintcx-for-building-widgets) published by an enclosing control
-(`Button`, `Item`, `Choice`), falling back to `theme.foreground` when there is none. That is what
+(`Button`, `Row`, `Choice`), falling back to `theme.foreground` when there is none. That is what
 makes a label composed inside a button track that button's hover/disabled state with no wiring
 between the two. Calling `.color(..)` opts out of the inheritance.
 
@@ -3651,9 +4042,10 @@ a `Signal<String>` to `.text(..)` to share it (see "A text that may change"); de
 static `text` instead. Layout and painting use the same wrapper, including source character indices.
 
 ```rust
-use heca_grid_ui::{Label, reactive::signal};
+use heca_grid_ui::Label;
+use heca_reactive::signal;
 let value = signal(String::from("two  spaces\nand a newline"));
-let label = Label::new("").text(value).wrap(true).preserve_whitespace(true);
+let label = Label::new(value).wrap(true).preserve_whitespace(true);
 ```
 
 ```rust
@@ -3684,6 +4076,32 @@ shrinking it just eats the control: the box narrows around a glyph that does not
 too thin to click. You get this wherever the button is put, including a plain `Flex` — the author
 does not have to know to ask. A container may hold a *worded* button rigid for its own reasons
 (`ButtonGroup` does), and the button never writes that declaration back.
+
+<!-- props:Button — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `empty()` | An empty primary button — no content. Compose it with `child` / `icon`. |
+| `new(label)` | A primary button showing `label` — sugar for `empty` plus a bold `Label` child. |
+| `primary(label)` | Append an already-boxed component — the seam for a subtree built by a mapper (`realize(&ViewNode)` returns `crate::WidgetModel`, which is not itself `Component` and so goes through the same builder). |
+| `secondary(label)` | — |
+| `destructive(label)` | — |
+| `outline(label)` | — |
+| `ghost(label)` | — |
+| `link(label)` | — |
+| `variant_of()` | Which variant this button is, so a container can tell one that was left at the default from one that named its own — see `ButtonGroup::variant`. |
+| `.icon(glyph)` | Prepend a leading `Icon` — sugar for a child, so `Button::new("Save").icon(Glyph::Check)` holds `[Icon, Label]`. The icon inherits the button's state color and size variant. |
+| `.current(on)` | Mark the button as held on (toggled). When `true` it paints a persistent tone-tinted wash and a firm border under whatever its variant draws — the held version of a hover frame, matching the `Toggle` on-state — so it rea… |
+| `.accent(c)` | The hue this button reads in, overriding what its variant would use — its content, its hover wash and its held-on frame. |
+| `.icon_only(on)` | Show only the icon, keeping the words. The label is not drawn and takes no space, and the button becomes square — the horizontal room a `Button` reserves exists for text, so a button with none is a button that is too wid… |
+| `.variant(variant)` | Set the variant. |
+| `.font_size(size)` | The font size — a text step (`TextSize::Sm`), a theme measure, or pixels; see `StyleExt::font_size`. |
+| `.glow(enabled)` | Enable or disable the glow — both the hover glow and the faint theme rest glow (`interaction.control_rest_glow`). Default: enabled. |
+| `.bordered(enabled)` | Show or hide the border (default: shown for bordered variants). |
+
+<!-- /props:Button -->
 
 #### The two ways to build a Button — same widget, same retained tree
 
@@ -3860,6 +4278,19 @@ ButtonGroup::new()
     .child(Button::new("Close").icon(Glyph::Minus).on_click(close))
 ```
 
+<!-- props:ButtonGroup — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `new()` | An empty group. |
+| `.child(button)` | Add an action. Its text is its label in the menu and its words on hover; its icon, if it has one, is what it shows once there is no room for words. |
+| `.variant(variant)` | The variant the buttons in this group take — declared once here rather than repeated on each child, because a group is one control and a row of buttons at different variants is not something anyone wants by accident. |
+| `.display(display)` | Whether the buttons show their words (default `Display::Auto`). |
+
+<!-- /props:ButtonGroup -->
+
 #### Its children are `Button`s, and that is the point
 
 Typed to `Button` deliberately — the same way [`Select`](#select) types its options to
@@ -3997,16 +4428,16 @@ the keyboard.
 The icon-only cousin of `Button` — a compact, clickable icon affordance for toolbars/headers.
 Ghost at rest (just the icon); an animated tone-tinted hover frame (+ optional glow) fades in,
 with a press flash and keyboard focus ring. Hugs its icon + padding by default; pin a square
-with `.cell(px)`. Focusable once `.on_click(...)` is set.
+with `.cell(Size::S6)`. Focusable once `.on_click(...)` is set.
 
 - **Construct**: `IconButton::new(Icon)`.
-- **Builders**: `.cell(px)` (pin a square), `.size(WidgetSize)` (size variant — see
+- **Builders**: `.cell(side)` (pin a square, its side a step or a theme measure), `.size(WidgetSize)` (size variant — see
   [Size variants](#size-variants); `Header` is the emphasized one for info-bar / pane-header
-  buttons), `.tone(Color)` (hover/press hue, default accent),
+  buttons), `.accent(Color)` (hover/press hue, default the theme accent — `ToneExt`),
   `.glow(bool)`, `.current(bool)`, `.on_click(impl Fn() + 'static)`.
 - **Header buttons**: for an emphasized icon in a pane/info-bar header, use
   `IconButton::new(Icon::new(g).color(c)).size(WidgetSize::Header)` — **no** explicit icon px
-  and **no** `.cell(...)`. The button self-sizes from the variant (glyph `1.25×` the bar font
+  and **no** `.cell(...)`. The button self-sizes from the variant (glyph at the variant's `xl` text step
   + a snug cluster padding) so the whole cluster scales with the bar font. Never hand-compute
   the icon/cell size in the caller.
 - **`.current(true)`**: held-on (toggled) status — a persistent tone-tinted fill + firm border
@@ -4016,10 +4447,24 @@ with `.cell(px)`. Focusable once `.on_click(...)` is set.
 - **Accessor**: `.hovered() -> Signal<bool>`.
 
 ```rust
-IconButton::new(Icon::new(Glyph::Close).color(theme.danger).size(20.0))
-    .tone(theme.danger)
+IconButton::new(Icon::new(Glyph::Close).color(theme.danger))
+    .accent(theme.danger)
     .on_click(|_| close());
 ```
+
+<!-- props:IconButton — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `new(icon)` | A new icon button wrapping `icon`, centered. |
+| `.cell(side)` | Pin a square button whose side is `side` — a step (`Size::S6`), a theme measure or an `em` length, the values every size builder takes — with the icon centred; otherwise it hugs the icon. |
+| `.accent(c)` | Override the hover/press hue (default: the hue a container published, else theme accent). |
+| `.glow(enabled)` | Enable or disable the hover glow (default: enabled). |
+| `.current(on)` | Mark the button as held on (toggled). When `true` it paints a persistent tone-tinted fill + firm border (the held version of its hover frame, matching the `Toggle` on-state) so it reads as an active *status* rather than… |
+
+<!-- /props:IconButton -->
 
 ### Toggle
 
@@ -4028,7 +4473,7 @@ the faint theme rest glow — `interaction.control_rest_glow` — while off). Fo
 Space/Enter or click flips it.
 
 - **Construct**: `Toggle::new()` (off).
-- **Builders**: `.on(bool)` (initial state), `.on_change(impl Fn(Action))`.
+- **Builders**: `.on(value)` (a `bool` or the caller's `Signal<bool>`, both ways), `.on_change(impl Fn(Action))`.
 - **Accessors**: `.state() -> Signal<bool>`, `.is_on() -> bool`.
 - **Emits**: `"toggle-change"` / `SignalData::Bool`.
 
@@ -4038,16 +4483,29 @@ Toggle::new().on(true).on_change(|a| {
 });
 ```
 
+<!-- props:Toggle — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `new()` | A new toggle, off by default. |
+| `.on(on)` | Whether it is on — fixed, or the caller's own state: a `Signal<bool>` is kept equal both ways, so setting it flips the toggle and a click writes it (a controlled input). |
+
+<!-- /props:Toggle -->
+
 ### Checkbox
 
 Bordered box with a pop-in accent indicator, plus an optional **clickable label** on
-either side. Focusable; Space/Enter or a click anywhere on box/label toggles it. The
-**box** (not the label) carries the faint theme rest glow (`interaction.control_rest_glow`),
-and the keyboard focus ring wraps the **box only** — the standard control ring; the label
-stays clickable but un-ringed.
+either side — HTML's `<label>` with its `<input type="checkbox">`. A row of two parts laid out by
+the library: the **box** is the control (one Tab stop; flashed, dimmed while disabled and ringed by
+the library, on the box only, and it carries the faint rest glow), and a `Label` that takes the rest
+of the row and leaves it while empty (no room, no gap). A click on the label clicks the box
+(`ev.click_part`); the checkbox's one pick letter is the row's and clicks the box the same way;
+the `activate` keys flip the focused box. While disabled the box is dimmed and the label muted.
 
 - **Construct**: `Checkbox::new()`.
-- **Builders**: `.checked(bool)`, `.label(text)`, `.label_side(LabelSide)` (`Right` default,
+- **Builders**: `.checked(value)` (a `bool` or the caller's `Signal<bool>`, both ways), `.label(text)`, `.label_side(LabelSide)` (`Right` default,
   `Left`), `.on_change(impl Fn(Action))`.
 - **Accessors**: `.state() -> Signal<bool>`, `.is_checked() -> bool`.
 - **Emits**: `"checkbox-change"` / `SignalData::Bool`.
@@ -4057,6 +4515,19 @@ Checkbox::new().checked(true).label("ENCRYPT")
     .on_change(|a| println!("{a:?}"));
 Checkbox::new().label("LEFT LABEL").label_side(LabelSide::Left);
 ```
+
+<!-- props:Checkbox — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `new()` | A new checkbox, unchecked and label-less by default. |
+| `.checked(checked)` | Whether it is checked — fixed, or the caller's own state: a `Signal<bool>` is kept equal both ways, so setting it checks the box and a click writes it (a controlled input). |
+| `.label(label)` | The label beside the box — fixed or live; clicking it flips the checkbox. Empty, the label leaves the row and the checkbox is the box alone. |
+| `.label_side(side)` | Which side the label sits on (default `LabelSide::Right`) — the row laid out from its end for a label on the left (CSS `row-reverse`), so the box stays the first Tab stop either way. |
+
+<!-- /props:Checkbox -->
 
 ### Line
 
@@ -4096,6 +4567,21 @@ let connection = ViewNode::new(WidgetId::Line)
 The typed SDK has the same five setters on `heca_view::build::Line`. See the **connections and text**
 row at the start of the [showcase](../heca-renderer/examples/showcase/page/connections_and_text.rs).
 
+<!-- props:Line — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `new()` | A horizontal segment; the caller supplies its layout box. |
+| `.start_x(share)` | Starting horizontal share (default zero). |
+| `.start_y(share)` | Starting vertical share (default one half). |
+| `.end_x(share)` | Ending horizontal share (default one). |
+| `.end_y(share)` | Ending vertical share (default one half). |
+| `.arrows(arrows)` | Arrow placement (default none). Size follows the resolved font. |
+
+<!-- /props:Line -->
+
 ### TreeLayout
 
 A parent above a row of equally shared branches. Grid and Flex size the content; the tree draws
@@ -4128,6 +4614,17 @@ let tree = ViewNode::new(WidgetId::TreeLayout)
         .child(ViewNode::new(WidgetId::Label).text("Two"))
         .child(ViewNode::new(WidgetId::Label).text("Nested")));
 ```
+
+<!-- props:TreeLayout — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `new(parent)` | Place `parent` above an initially empty row of branches. Content supplies its own controls. |
+| `.branch(child)` | Append an equally weighted branch. No application-specific node or identifier is required. |
+
+<!-- /props:TreeLayout -->
 
 ### Resizable
 
@@ -4168,6 +4665,17 @@ let composer = ViewNode::new(WidgetId::Resizable)
     .prop("max_height", PropValue::Float(240.0))
     .child(ViewNode::new(WidgetId::Input).prop("multiline", PropValue::Bool(true)));
 ```
+
+<!-- props:Resizable — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `new(content)` | Wrap any content. Starts at natural height and preserves the content's pixel minimum. |
+| `.grip(glyph)` | Replace the default diagonal corner strokes with an icon. Colors and size follow the theme. |
+
+<!-- /props:Resizable -->
 
 ### MessageList
 
@@ -4212,6 +4720,19 @@ let list = ViewNode::new(WidgetId::MessageList)
         .prop("wrap", PropValue::Bool(true)));
 ```
 
+<!-- props:MessageList — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `new()` | Empty list. Its scrolling child fills whatever viewport the parent gives it. |
+| `.message(text)` | Append a wrapped text entry (also the `message` property for a described list). The text is fixed or one that changes — the values `Label::new` takes. |
+| `.entry(entry)` | Append arbitrary composed content. Descriptions use ordinary children. |
+| `.visible_lines(lines)` | Bound the viewport to this many text lines (at least one), instead of its parent height. Unset by default. This limits the viewport, not the size or number of entries. |
+
+<!-- /props:MessageList -->
+
 ### Input
 
 Editable text field, single-line by default, with a blinking caret, placeholder, and a full
@@ -4220,7 +4741,7 @@ rest glow (`interaction.control_rest_glow`).
 
 - **Construct**: `Input::new()`.
 - **Builders**: `.value(text)` (initial), `.placeholder(text)` — a fixed text or one that changes (a
-  `Signal<String>`, a `Memo`, a closure via `TextValue`), which the field follows with nothing
+  `Signal<String>`, a `Memo`, a closure returning a `String`), which the field follows with nothing
   rebuilt: `Input::new().placeholder(mode)` and later `mode.set("Search panes".into())` —, `.font_size(f32)` (else inherits;
   field height tracks the font), `.on_change(impl Fn(Action))`, `.clearable(bool)` (default
   `false`). Plus the shared `LayoutExt`:
@@ -4312,6 +4833,23 @@ ViewNode::new(WidgetId::Input)
     .prop("placeholder", PropValue::Text("filter containers…".into()));
 ```
 
+<!-- props:Input — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `new()` | A new empty input. |
+| `.font_size(size)` | The font size — a text step (`TextSize::Sm`), a theme measure, or pixels; see `StyleExt::font_size`. |
+| `.value(value)` | Set the initial text (caret lands at the end). |
+| `.placeholder(placeholder)` | The placeholder shown while empty and unfocused — a fixed text, or one that changes (a `Signal<String>`, a `Memo`, a closure returning a `String`), which the field follows with nothing rebuilt: a search field whose hint… |
+| `.placeholder_on_focus(show)` | Keep an empty field's placeholder visible while focused (default false). |
+| `.clearable(clearable)` | An × at the field's right end that empties it — shown while the field holds text, gone when it is empty, with the `IconButton`'s hover from the theme. |
+| `.multiline(multiline)` | Enable a growing, wrapping multi-line field (default false). Enter inserts a newline. |
+| `.max_lines(lines)` | Override the theme's maximum visible lines. At least one; extra content scrolls. |
+
+<!-- /props:Input -->
+
 #### Multi-line Input
 
 Use `.multiline(true)` on the same Input. It shares the existing selection, editing, IME commit,
@@ -4369,8 +4907,8 @@ list, the keys and the replacement — so the caller writes one line.
 | Part | Meaning |
 |---|---|
 | `trigger: char` | The character that opens the list, at the start of the text or after whitespace (`mail@x` is an address, not a mention) |
-| `items` | A fixed `Vec<T>` or one that changes — a `Signal<Vec<T>>`, a `Memo`, a function reading signals (`IntoSuggestions`) — followed while the list is open |
-| `row: Fn(&T) -> component` | How an item's row looks: any composed widgets |
+| `items` | A fixed `Vec<T>` (`T: Clone + PartialEq`) or one that changes — a `Signal<Vec<T>>`, a `Memo`, a function reading signals (`IntoLive<Vec<T>>`) — followed while the list is open |
+| `row: Fn(Signal<T>) -> component` | How an item's row looks: any composed widgets. The row is kept by the text its item inserts and is handed the item **as a value that changes** — bind to it (`Label::new(move \|\| m.get().name)`) so new data for that item reaches the same row in place; a row that reads it once shows it as it was |
 | `insert: Fn(&T) -> String` | The text that replaces the word when the item is chosen, trigger included (`"@bob "`); the search matches against it, the trigger left off |
 
 While the list is open it answers the list intents, from whatever keys `[keys.widgets]` binds:
@@ -4389,13 +4927,18 @@ has no room below, stays inside the window, and is drawn above the page.
 use heca_grid_ui::{Input, Label};
 let composer = Input::new()
     .multiline(true)
-    .suggest('@', members, |m: &Member| Label::new(&m.handle), |m| format!("@{} ", m.handle));
+    .suggest(
+        '@',
+        members,
+        |m: Signal<Member>| Label::new(move || m.get().name),
+        |m| format!("@{} ", m.handle),
+    );
 ```
 
 `suggest` is host-only: its parts are functions, which a description cannot carry.
 
 **Theme settings.** `[input]` in a colour-theme file contains `width` (240 logical px), `padding`
-(10 logical px, size-scaled), `caret_width` (1.5 logical px), `blink_period` (1 second; non-positive
+(10 logical px, size-scaled), `caret_width` (1.5 logical px), `blink_period` (`"1s"`; `"0ms"`
 means steady), `glow_radius` (12 logical px), and `max_lines` (6). These are shared defaults, never
 copied into callers. `LayoutEngine::new().theme(&theme)` gives layout the same metrics as painting;
 `base_font` remains available for font-only callers. Font size still comes from the UI font config.
@@ -4466,6 +5009,20 @@ Props `realize` reads: `selected` (`Int`). Children: `Choice` nodes (a non-`Choi
 ignored). The `change` intent carries the chosen option's **value**, not its index — see
 [Options are children](#options-are-children-select--tabs--choice).
 
+<!-- props:Tabs — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `empty()` | An empty tab strip — add tabs with `tab`. |
+| `new(labels)` | New tabs from plain-text `labels`; the first is selected. |
+| `.tab(choice)` | Append a composed tab. |
+| `.font_size(size)` | The font size — a text step (`TextSize::Sm`), a theme measure, or pixels; see `StyleExt::font_size`. |
+| `.selected(index)` | Select an initial tab (clamped to the tab count). Call it after the tabs. |
+
+<!-- /props:Tabs -->
+
 ### Select
 
 Single-select dropdown — the first **overlay** widget. The trigger shows the current value; the open
@@ -4492,7 +5049,12 @@ The open panel is **opaque**: it consumes pointer moves over itself, so widgets 
 up as hovered.
 
 The trigger **width hugs the widest option** (the engine measures the real rows — icons included —
-instead of counting characters), and its text follows the font and its measures the size variant. The open
+instead of counting characters): the list's layer sits in the trigger's flow for its width only. An
+empty select keeps `widgets.select.empty_width` until it has options. The trigger's **height is one
+line** (`1lh`) plus `widgets.select.padding_y` and its border, as a native `<select>`'s is, whatever
+the options hold: the chosen option is drawn in the trigger's one-line value slot, and an option
+taller than a line (heca has none today) is cut there. Its text follows the font and its measures
+the size variant. The open
 panel **flips above** the trigger when there's no room below, **caps** its visible rows to what fits
 in the `PaintCx` viewport, and **scrolls** internally (scrollbar; wheel / keyboard) for longer lists.
 The panel's geometry comes from the shared placement authority
@@ -4512,7 +5074,7 @@ it, and the list keeps that row in view as it moves.
   control keeps the row's `state()` signal so it can flip the selection **in place** (a
   `WidgetModel` would have erased it), and the rows of a select genuinely *are* options.
 - **Builders**: `.selected(index)` (initial, clamped — call it **after** the options),
-  `.font_size(f32)` (else inherits), `.on_change(impl Fn(Action))`, plus `LayoutExt`.
+  `.font_size(TextSize::Sm)` (else inherits), `.on_change(impl Fn(Action))`, plus `LayoutExt`.
 - **Accessors**: `.state() -> Signal<usize>`, `.index() -> usize`, `.selected_label() -> String` —
   the chosen option's [text summary](#component-trait), i.e. its content's accessible name (`"HIGH"`
   for an `Icon` + `Label("HIGH")` option). Use it to read the current value as text.
@@ -4578,6 +5140,20 @@ above when there is no room — and drawing the accent edge with its 16 px, 0.1 
 keyboard with the control, so a press on an option does not blur the select. Inside a scrolled page
 the list hangs from where the trigger is on screen, and below a dock's edge it is still clickable.
 
+<!-- props:Select — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `empty()` | An empty select — add options with `option`. |
+| `new(options)` | A new select over plain-text `options`; the first is selected. |
+| `.option(choice)` | Append a composed option. |
+| `.font_size(size)` | The font size — a text step (`TextSize::Sm`), a theme measure, or pixels; see `StyleExt::font_size`. |
+| `.selected(index)` | Select an initial option (clamped to the option count). Call it after the options. |
+
+<!-- /props:Select -->
+
 #### Where the rows live
 
 The options are the children of a [`ScrollRegion`](#scrollregion) — the control's `list` part —
@@ -4615,7 +5191,7 @@ is what lets a declarative author receive `{"value": "high"}` instead of an opaq
 - **Accessors**: `.value() -> &str`, `.state() -> Signal<bool>` (selected — flip it in place, no
   rebuild), `.hovered() -> Signal<bool>`.
 - **Chrome only**: it paints the selected pill / hover tint / press flash / focus ring from the
-  `Theme` (the same interaction tokens as `Item`), and **publishes its state color** so unstyled
+  `Theme` (the same interaction tokens as a list `Row`), and **publishes its state color** so unstyled
   `Label`/`Icon` children tint with the selection — a child with its own color keeps it.
 - **A list's cursor**: a container that moves one keyboard cursor over its options (a
   [`Select`](#select)) shows it on the option under it — a highlight under the option's own pill —
@@ -4627,19 +5203,32 @@ is what lets a declarative author receive `{"value": "high"}` instead of an opaq
   each option takes its own `on_click`, and its hover is set by the library on the option itself
   (`Tabs` gives each tab a click that selects it; `Select` reads which row is hovered).
 
-#### `Choice` vs [`Item`](#item) — when to use which
+<!-- props:Choice — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `new(value)` | A new option standing for `value`, with no content — compose it with `child`. |
+| `labeled(value, label)` | Sugar for the common case: an option standing for `value`, showing `label`. |
+| `.selected(selected)` | Set the selected (chosen) state. |
+| `.reveal_when(allowed)` | Bring the cursor into view only while `allowed` is `true` (see the field). |
+
+<!-- /props:Choice -->
+
+#### `Choice` vs a list [`Row`](#row) — when to use which
 
 Both are selectable, both compose their content, both are a single Tab stop. They differ in shape
 and purpose:
 
-| | [`Item`](#item) | [`Choice`](#choice) |
+| | [`Row`](#row) (`RowVariant::List`) | [`Choice`](#choice) |
 |---|---|---|
 | Shape | a **row**: leading · label · trailing, fixed row height | **any content**, hugging it |
 | Carries | a label | a **value** — the thing chosen |
 | Marker | `ActiveMarker` (bar / check) | a selected pill |
 | Use for | sidebar / menu lists that look like rows | choosing among **alternatives** (`Select`, `Tabs`) |
 
-**Rule of thumb:** building a list of rows → `Item`. The user is **picking one of several** → `Choice`.
+**Rule of thumb:** building a list of rows → `Row` with `RowVariant::List`. The user is **picking one of several** → `Choice`.
 
 ```rust
 // Sugar — a plain text option.
@@ -4678,78 +5267,9 @@ sugar → a `Label` child; with children, **children win**, the same precedence 
 inside a `Select`/`Tabs` the container gives the option its click (a tab's selects it), so a
 `press` there is ignored rather than half-wired. See [Options are children](#options-are-children-select--tabs--choice).
 
-### Item
-
-Generic list/menu/sidebar **row**: an optional leading slot, a label, and an optional trailing
-slot, with hover, active (selected), and click-to-activate states. Slots accept any component
-(a `StatusDot`, a kbd-hint `Label`, a `>` chevron, …). The active/hover highlight is an inset pill
-(rounds with the theme radius, so it tucks inside a rounded `Pane`). Becomes focusable/clickable
-once something listens to its click.
-
-**Its size comes from the theme, like a CSS box.** The air at the sides is the `Md` spacing step,
-above and below the `Sm` step, between a slot and the label the `Sm` step — all relative to the font,
-so a font or size change moves them together. There is **no fixed height**: a row is its content plus
-that air, so a taller slot makes a taller row. **An empty slot takes no room** — a row without a
-leading part starts its label exactly where another row's leading part starts, so the content of
-every row in a list lines up. Parts placed beside rows by the library (a
-[`DockFrame`](#dockframe)'s title row, its leading part, its header actions) start and end at the
-same air, from the same source, so they line up with the rows without a spacer.
-
-**Content is composed** (like [`Button`](#button)): the label is a real `Label` child that grows to
-fill the middle, so the row draws only its chrome. Its **state color** (active → accent, muted →
-muted, else foreground) is published via `PaintCx::with_content_color` and inherited by the label
-and any unstyled slot icon; the **bold-when-active** weight rides the label's own `bold` signal.
-The row is a single Tab stop ([`Base.focus_barrier`](#base)) — its slots are content, not
-independent focus targets.
-
-- **Construct**: `Item::new(label)`.
-- **Builders**: `.leading(impl IntoComponent)`, `.trailing(impl IntoComponent)`,
-  `.leading_bordered(bool)` / `.trailing_bordered(bool)` (chip frame around a slot),
-  `.current(bool)`, `.marker(ActiveMarker)`, `.muted(bool)` (section-header look),
-  `.font_size(f32)`, `.on_click(|ev| ..)` / `.on_press(Intent)`.
-- **Accessors**: `.state() -> Signal<bool>` (active), `.label_signal() -> Signal<String>`.
-- **`ActiveMarker{None, Bar, Check}`** — how the active state reads: `Bar` = vivid left bar
-  (sidebar), `Check` = small pip (menu), `None` = tinted bg + accent label only (dropdown).
-
-```rust
-// single-select sidebar: share each row's `active` signal, set on click
-let rows = ["DASHBOARD", "PROFILE", "SETTINGS"];
-// Item::new(label).marker(ActiveMarker::Bar).leading(StatusDot::online())
-//     .on_click(move |_| select(i))   // host flips this row's state on, others off
-```
-
-> **Single-select pattern**: `Item` deliberately does **not** self-select — clicking only
-> runs its click handlers, so a single source of truth can own which row is active (set the
-> clicked row's `state()` to `true`, the rest to `false`). This keeps multi-select possible.
-
-> **`Item` or [`Choice`](#choice)?** Both are selectable, both compose their content, both are one
-> Tab stop — but they answer different questions. An `Item` is a **row** (leading · label · trailing,
-> fixed height, `ActiveMarker`): use it when you are building a list that looks like rows. A `Choice`
-> is **any content plus a value**: use it when the user is **picking one of several alternatives**.
-> Full comparison + rule of thumb: [`Choice` vs `Item`](#choice-vs-item--when-to-use-which).
-
-**Declarative** (`WidgetId::Item`):
-
-```rust
-ViewNode::new(WidgetId::Item)
-    .text("main.rs")                                        // the label (the row's middle)
-    .on_press(Intent::new("open_file"))
-    .child(ViewNode::new(WidgetId::StatusDot)
-        .prop("slot", PropValue::Text("leading".into())))   // ← leading slot
-    .child(ViewNode::new(WidgetId::Badge)
-        .text("M")
-        .prop("slot", PropValue::Text("trailing".into()))); // ← trailing slot
-```
-
-- **Props**: `text` (the label). **Event**: `press`.
-- **Slots** (see [Named child slots](#named-child-slots-the-slot-prop)): `leading`, `trailing` — each
-  takes an arbitrary subtree. There is **no default slot**: the row's middle *is* the label, which
-  comes from `text`, so a child with no `slot` (or an unknown one) is **ignored** rather than dropped
-  somewhere it doesn't belong. It is debug-logged, never a panic.
-
 ### Row
 
-`Item`'s open cousin: interactive chrome (hover tint, active/selected outline +
+A selectable shell around any content: interactive chrome (hover tint, active/selected outline +
 `ActiveMarker`, press flash, focus ring, its click handlers on click / Enter / Space) wrapped around
 **any** children — e.g. a multi-line [`Grid`](#grid) of `Label`/`Icon`/`Badge`. Use it for rich,
 clickable, selectable Dock rows. Hover follows the row's own background. Selection uses the theme's
@@ -4800,8 +5320,10 @@ readability. The fill and border use `interaction.row_active_fill` and `row_acti
   Row::new().background(..).radius(..).padding(Spacing::S3)    // all by hand, no variant
   ```
 
-  **Style set by hand wins**: a background or radius set at any point beats the variant's, and a
-  padding set after it beats its air. A new variant is added only when the same look is wanted in
+  **Style set by hand wins**: a background set at any point beats the variant's. Its corner and
+  its air are the variant's own and are set by `.variant(..)`, so a `.radius(..)` or
+  `.padding(..)` written **after** it wins and one written before it is replaced — the last builder
+  wins, as everywhere. A new variant is added only when the same look is wanted in
   more than one place; anything else is written with the style builders.
 - **Accessors**: `.state() -> Signal<bool>` (active), `.nav_state() -> Signal<bool>` (nav
   cursor) — bind either so the host flips it in place without a rebuild. **In a dock you write nothing for the cursor:** for every dock that moves a cursor
@@ -4880,82 +5402,33 @@ row that nothing can activate should not look like a control.
 > does the action still make sense?*) before declaring a new id for a click.
 
 ```rust
-let row = Row::new().background(color.with_alpha(22)).radius(theme.control_radius())
+let row = Row::new().background(color.with_alpha(22)).radius(RadiusToken::CONTROL)
     .child(/* a Grid of icon + title + Tag + Badge */)
     .on_click(move |_| select(i));
 ```
 
-### Tile
+<!-- props:Row — written by scripts/widget-props.py; do not edit by hand -->
 
-**A thing, said in a line or a few** — a status pip, an icon, a title with a quieter suffix, and any
-number of lines under it. The shape of a sidebar pane card, a file in a list, a container in a
-Docker panel; it knows nothing about any of them.
+**Constructors and properties** (from the code):
 
-```text
- ● ▣ Neovim (nvim)        ← the head: status · icon · title · suffix
-   🗀 ~/projects/heca      ← a line
-   ⎇ main  +2  ~3         ← another line
-```
+| | what it does |
+|---|---|
+| `new()` | A new (horizontal) row. Add content with `.child(...)`; make it clickable/selectable with `on_click`. |
+| `.variant(variant)` | Its background at rest, from the theme (`RowVariant`): `Tinted` for a card that lifts just off a dock, `Filled` for a solid box. Sets the look's padding; |
+| `.highlight(c)` | Override the hover/active highlight hue. Fill and border strength still follow the theme's interaction tokens, so choosing a hue cannot turn selection into an opaque panel. |
+| `.previous_tint(c)` | The colour of the "you were just here" mark, overriding the theme's row-scale `previous_background`. |
+| `.attention(req)` | Bind a host-owned "needs attention" request signal. When the host sets it `true`, the row flashes `ATTENTION_PULSES` times (and the signal is consumed back to `false`). |
+| `.reveal_when(allowed)` | Gate this row's request to be scrolled into view on a live signal. |
+| `.attention_color(c)` | Color of the attention pulse (default: the theme `warning` hue). |
+| `.current(active)` | Whether this row is the selected one — a `bool`, or a value that changes (a `Signal<bool>`, a `Memo<bool>`, a function reading signals), which the row follows in place. |
+| `.marker(marker)` | How the active state is indicated (default `ActiveMarker::Bar`). |
+| `.border_width(width)` | The width of the outline the selected row draws (`nav_selected`), the same builder `Pane::border_width` is. |
+| `.previous(on)` | Mark this row as the one a back-and-forth binding would return to — the pane `prefix+i` toggles back to, the workspace `prefix+Shift+l` does. |
+| `.cursor_fill(on)` | Mark the cursor with a fill alone — no outline, no glow: the row under the cursor takes the theme's `nav_fill`, strong enough to read on its own. |
+| `.cursor_look(look)` | How the cursor is marked — the theme's ring (default), a fill alone, or a menu entry's pill. See `CursorLook`. |
+| `.nav_selected(on)` | Set the sidebar-nav cursor state — a hollow outline shown distinctly from the filled `active` pill (e.g. the workspaces sidebar highlights the nav cursor while the real focused pane keeps its pill). |
 
-**It only arranges.** Every part is a widget you build and keep, so the signals you hold — a title
-that renames, a pip that changes status, a line that appears when a directory arrives — update the
-tile in place with no rebuild. **Selection is not its job**: put it in a [`Row`](#row) for the
-selected pill, the cursor outline, the attention flash and the click.
-
-| builder | what goes there | unset |
-|---|---|---|
-| `.status(..)` | the pip at the front — usually a [`StatusDot`](#statusdot), which never gives way | no pip, no gap |
-| `.icon(..)` | after the pip — usually an [`Icon`](#icon) | no icon, no gap |
-| `.title(..)` | usually a bold [`Label`](#label). The part that gives way when narrow — give it `.truncate(..)` to cut with `…` | nothing |
-| `.suffix(..)` | a quieter word on the title's line, centred on it — a `(program)`, a count. Pass a [`Visibility`](#visibility) to show it only sometimes | nothing |
-| `.line(..)` | a line under the head; call again for another, they stack in order | — |
-
-Every builder takes any widget (`impl IntoComponent`). Order does not matter: the parts always sit
-pip · icon · title · suffix. Spacing is the theme's rhythm (`sm` along the head, `xs` between lines),
-so a theme retunes it.
-
-⚠️ **Add a line always, and let it hide itself.** A line with nothing to say yet should be a
-`Visibility` attached from the start, whose signal you flip. Added only once it has something to say,
-it can never appear later without a rebuild — which is how a card showed its path or not depending on
-timing.
-
-**Why the head is a `Flex` row, not a `Grid`.** Every head part is optional, and a missing one must
-leave no track and no gap. A flex row's gap falls only between the items it lays out; a grid keeps an
-empty track and still spends a gap on each side of it.
-
-**Native:**
-
-```rust
-Row::new().on_click(move |_| open()).child(
-    Tile::new()
-        .status(StatusDot::online())
-        .icon(Icon::new(Glyph::FileCode))
-        .title(Label::new("Neovim").font_weight(FontWeight::Bold))
-        .suffix(Label::new("(nvim)").size(WidgetSize::Small))
-        .line(Visibility::new().visible(cwd.is_some()).child(folder_line))
-        .line(Visibility::new().visible(branch.is_some()).child(git_line)),
-)
-```
-
-**Declarative** (`WidgetId::Tile`) — every part is a child, placed by its `slot` prop. A child with
-**no slot is a line** (the default slot); an unknown slot is debug-logged and becomes a line.
-
-```rust
-use heca_view::build::*;
-
-Row::new().on_press(Intent::new("docker.open")).child(
-    Tile::new()
-        .child(StatusDot::new().prop("slot", "status"))
-        .child(Icon::new().glyph(ViewGlyph::Terminal).prop("slot", "icon"))
-        .child(Label::new("nginx").font_weight(ViewFontWeight::Bold).prop("slot", "title"))
-        .child(Label::new("(web)").prop("slot", "suffix"))
-        .child(Label::new("up 3 days")),                 // a line
-)
-```
-
-Slots: `status`, `icon`, `title`, `suffix`; anything else (or nothing) is a line. No properties of its
-own — it is all children. heca's sidebar pane row and the showcase's PANES dock both mount it, so the
-two cannot drift (F003/P082/T491).
+<!-- /props:Row -->
 
 ### Avatar
 
@@ -4975,9 +5448,9 @@ doing, the **picture** what it is (a program's logo, a person's photo).
 | builder | what it does | default |
 |---|---|---|
 | `Avatar::new(name)` | the tile for `name`: its first letter, upper-cased. An empty name shows an empty tile | — |
-| `.tone(Tone)` | the fill, a theme tone (`Accent`, `Muted`, `Warning`, `Success`, `Danger`) | `Accent` |
-| `.outline(..)` | an edge round the tile in a tone, as wide as the theme's border. Takes `Tone`, `Option<Tone>` (`None`: no ring), or a `Signal` / `Memo` of one — a live value changes the ring in place (`IntoToneValue`) | no ring |
-| `.src(..)` | a picture instead of the letter: as tall as the text, centred in the tile with the room a letter has round it. Takes a file path, `Option<ImageSource>` (`None`: the letter), or a `Signal` / `Memo` of one — a live value changes the tile in place (`IntoPictureValue`) | the letter |
+| `.tint(Tone)` | the fill, a theme tone (`Accent`, `Muted`, `Warning`, `Success`, `Danger`) | `Accent` |
+| `.outline(..)` | an edge round the tile in a tone, as wide as the theme's border. Takes `Tone`, `Option<Tone>` (`None`: no ring), or a `Signal` / `Memo` of one — a live value changes the ring in place (`IntoLive<Option<Tone>>`) | no ring |
+| `.src(..)` | a picture instead of the letter: as tall as the text, centred in the tile with the room a letter has round it. Takes a file path, `Option<ImageSource>` (`None`: the letter), or a `Signal` / `Memo` of one — a live value changes the tile in place (`IntoLive<Option<ImageSource>>`) | the letter |
 | `.size(WidgetSize)` | the shared size variant; the letter and picture follow it | `Normal` |
 
 **How it is built** (THE SYNTAX): two named parts, `letter` and `picture`, in a centring `Flex` row, one
@@ -5008,12 +5481,25 @@ Avatar::new("bob")
 ```rust
 use heca_view::build::*;
 
-Avatar::new("bob").tone("muted").outline("warning")
+Avatar::new("bob").tint("muted").outline("warning")
 Avatar::new("claude").src("icons/claude.svg")
 ```
 
 Props `realize` reads: `text` (the name), `tone`, `ring`, `picture`, `size`. Showcase: "Avatar", under
 "StatusDot · Badge".
+
+<!-- props:Avatar — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `new(name)` | The tile for `name`: its first letter, upper-cased, on the theme's accent. An empty name shows an empty tile. |
+| `.tint(tone)` | The fill, in a theme tone — resolved at paint, so a theme reload restyles it. Use it for what kind of thing the tile stands for. Default: `Tone::Accent`. The same name as `Keycap::tint`, SwiftUI's `.tint`. |
+| `.outline(tone)` | A ring round the tile, in a theme tone — the box's edge, as wide as the theme's border. Use it for a second fact the fill does not carry (how the thing is doing). |
+| `.src(picture)` | A picture instead of the letter — an image file path or source, or `None` for the letter, fixed or live (a `Signal`, a `Memo`): a live one changes the tile in place. It fills the tile as the letter does. |
+
+<!-- /props:Avatar -->
 
 ### ScrollBar
 
@@ -5045,9 +5531,8 @@ let bar = ScrollBar::new()
 ```
 
 **Described ScrollBar.** The typed SDK exposes the same control through serializable
-`scroll_height`, `client_height` and `scroll_top` inputs — the native builders' names. The older
-`content_extent`, `viewport_extent` and `offset` are still accepted and deprecated; when a
-description gives both, the new name wins. The host adapter applies them to the native signals
+`scroll_height`, `client_height` and `scroll_top` inputs — the native builders' names. The host
+adapter applies them to the native signals
 through `Component::set_props`; signals themselves stay inside the host.
 
 ```rust
@@ -5066,6 +5551,19 @@ control through the same native props seam, preserving its signal and form reade
 Use [`Scroll`](#scrollregion) when the content itself should own scrolling, clipping and keyboard
 navigation. Use `ScrollBar` when a separate content owner supplies those extents and offset.
 
+<!-- props:ScrollBar — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `new()` | A new scrollbar. Width is fixed; hosts set the height via layout/bounds. |
+| `.scroll_height(extent)` | How long the content is, in any unit (rows, px, items) — fixed, or a value that changes, followed in place. The DOM's `scrollHeight` of the content this bar scrolls. |
+| `.client_height(extent)` | How much of the content is in view, in the same unit — fixed or changing. The DOM's `clientHeight`. |
+| `.scroll_top(offset)` | How far down the view is, from the top of the content — fixed or changing. The DOM's `scrollTop`. A drag on the bar reports the new offset through `on_change`. |
+
+<!-- /props:ScrollBar -->
+
 ### Badge
 
 Self-sizing neon pill for status/metadata (display-only).
@@ -5076,6 +5574,23 @@ Self-sizing neon pill for status/metadata (display-only).
 ```rust
 Badge::success("ONLINE");  Badge::outline("BETA");
 ```
+
+<!-- props:Badge — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `new(label)` | A new accent badge showing `label`. |
+| `accent(label)` | Convenience constructors, one per variant. |
+| `neutral(label)` | — |
+| `success(label)` | — |
+| `warning(label)` | — |
+| `danger(label)` | — |
+| `outline(label)` | — |
+| `.variant(variant)` | Set the variant — fixed, or one that changes (a `Signal`, a `Memo`, a function reading signals), followed in place: |
+
+<!-- /props:Badge -->
 
 ### BadgeButton
 
@@ -5092,6 +5607,23 @@ mode toggles.
 ```rust
 BadgeButton::accent("144 lines above").on_click(|_| jump_to_live_bottom());
 ```
+
+<!-- props:BadgeButton — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `new(label)` | A new accent badge button showing `label`. |
+| `accent(label)` | Convenience constructors, one per badge variant. |
+| `neutral(label)` | — |
+| `success(label)` | — |
+| `warning(label)` | — |
+| `danger(label)` | — |
+| `outline(label)` | — |
+| `.variant(variant)` | Set the visual variant. |
+
+<!-- /props:BadgeButton -->
 
 ### Splitter
 
@@ -5112,6 +5644,20 @@ Splitter::new().orientation(Vertical).line(true).on_resize(Intent::new("mypanel.
 It paints nothing unless `line(true)`. Where it sits in the tree is where it is on screen: a widget
 laid over it covers it. `grab(..)` widens the zone past its box so a thin gap stays reachable at any
 zoom.
+
+<!-- props:Splitter — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `vertical()` | An edge that runs up and down — between two things side by side. It moves left and right. |
+| `horizontal()` | An edge that runs left and right — between two things stacked. It moves up and down. |
+| `.orientation(orientation)` | Which way the edge runs — the builder behind `vertical` / `horizontal`, so a described splitter can choose without two kinds. |
+| `.line(line)` | Draw a thin rule along the edge, in the theme's border colour. |
+| `.grab(reach)` | — |
+
+<!-- /props:Splitter -->
 
 ### StatusDot
 
@@ -5147,6 +5693,23 @@ right for text and for a card carrying a design width and wrong for a circle: sq
 a dot flattens it rather than making it smaller. So it declares `flex_shrink(0.0)` for itself, and a
 transparent wrapper around it inherits that refusal.
 
+<!-- props:StatusDot — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `new(status)` | A new dot with the given `status`. |
+| `online()` | Convenience constructors, one per status. |
+| `warning()` | — |
+| `error()` | — |
+| `offline()` | — |
+| `dim()` | — |
+| `active()` | — |
+| `.status(status)` | What the dot shows — a status, or one that changes (a `Signal`, a `Memo`, a function reading signals), followed in place: |
+
+<!-- /props:StatusDot -->
+
 ### DotStrip
 
 A row of dots with a **still window** over it — a map of a long strip of things and of how much of
@@ -5172,6 +5735,17 @@ strip are cut a whole dot at a time.
 // The bottom bar's columns: one dot per column, the focused one lit, the viewport the frame.
 DotStrip::new().state(cx.state().column_dots())
 ```
+
+<!-- props:DotStrip — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `new()` | An empty strip: no dots, no window. |
+| `.state(state)` | Show this state — a value, or one that changes (a `Signal`, a `Memo`, a function reading signals), followed in place: the dots move and the frame resizes when it changes, with nothing rebuilt. |
+
+<!-- /props:DotStrip -->
 
 ### Separator
 
@@ -5211,6 +5785,19 @@ generated surface — there is no list of names in `realize`.
 > sized `Surface` hardcodes both and stops following a theme reload, which is why this is a widget
 > and not something to compose.
 
+<!-- props:Separator — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `horizontal()` | A horizontal rule (spans the container width). |
+| `vertical()` | A vertical rule (spans the container height). |
+| `.orientation(orientation)` | Which way the line runs (default `Horizontal`) — the builder behind `horizontal` / `vertical`, so a described separator can choose without the vocabulary needing two kinds. |
+| `.length(len)` | Cut the line to an explicit length (px) instead of spanning the whole container. |
+
+<!-- /props:Separator -->
+
 ### Spinner
 
 Indeterminate loading ring (dots with a rotating brightness sweep). Animated — return its
@@ -5239,6 +5826,16 @@ Spinner::new()                              // the default ring
 Spinner::new().width(16.0).height(16.0)     // sized like anything else
 ```
 
+<!-- props:Spinner — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `new()` | A new spinner at the default size. |
+
+<!-- /props:Spinner -->
+
 ### Alert
 
 Callout surface: colored left bar + title + optional body, themed by variant (display-only).
@@ -5249,6 +5846,22 @@ Callout surface: colored left bar + title + optional body, themed by variant (di
 ```rust
 Alert::warning("LINK UNSTABLE").body("retrying handshake…");
 ```
+
+<!-- props:Alert — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `new(title)` | A new info alert with `title`. Add body text with `body`. |
+| `info(title)` | Convenience constructors, one per variant. |
+| `success(title)` | — |
+| `warning(title)` | — |
+| `danger(title)` | — |
+| `.variant(variant)` | Set the variant. |
+| `.body(body)` | Set the body text (shown on a second line). |
+
+<!-- /props:Alert -->
 
 ### Toast
 
@@ -5313,7 +5926,7 @@ column cannot consult the width the card was actually given. What follows from t
   `[settings.notification_system] max_lines`; the card holds no number of its own.
 - **The action button hugs its label**; the title and body fill the column.
 - **The severity tone is published, not painted on**: the icon and the title inherit it (the same
-  mechanism `Item` uses for its row colour), so anything composed into the card follows it. The
+  mechanism a list `Row` uses for its row colour), so anything composed into the card follows it. The
   body line is the theme `muted` token, and the × is `muted` at rest, `foreground` under the pointer.
 - **The action and the × take their own press** and stop it there; `on_click` fires for a press they
   declined, which is what "the whole card" means.
@@ -5397,6 +6010,34 @@ ViewNode::new(WidgetId::Toast)
 > [`ToastStack`](#toaststack) + `ToastSpec` (which is plain data it can push, time out and dedup).
 > Realizing a `Toast` node just renders a card wherever you put it.
 
+<!-- props:Toast — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `new(title)` | A new info toast showing `title`. Add body text with `body`, an action with `action`, severity via the convenience constructors, and wire dismissal with `on_dismiss`. |
+| `info(title)` | Convenience constructors, one per severity. |
+| `success(title)` | — |
+| `warning(title)` | — |
+| `danger(title)` | — |
+| `.severity(severity)` | Set the severity (hue + default leading glyph). |
+| `.icon(glyph)` | Override the leading glyph (default: the severity glyph). |
+| `.no_icon()` | — |
+| `.body(body)` | The card's body — anything you composed. A `Flex`, a `Grid`, a realized subtree: the card gives it the column under the title and lets the engine lay it out. |
+| `.body_text(body)` | Sugar for the common body: small text that wraps onto as many lines as it needs, up to the card's `max_lines`. It builds the `Label` the caller would have built, so there is one code path and not two. |
+| `.action(action)` | Add an action — a real control, appended to the row under the body. |
+| `.position(position)` | Where this card sits in the box that holds it — a corner or an edge, resolved to auto margins by the engine. Unset, it sits wherever its parent puts it. |
+| `.dismissible(on)` | Whether the × dismiss affordance is shown (default `true`). |
+| `.progress(on)` | Show a countdown bar that depletes over the toast's lifetime (default `false`). |
+| `.countdown(lifetime)` | — |
+| `.countdown_paused(paused)` | Bind the hold-still signal the stack reports hover into, so the bar freezes with the deadline while the pointer rests on a card and resumes when it leaves. |
+| `.max_lines(n)` | The most lines the title and the `body_text` may each take; text that needs more ends with `…`. Unset, they take as many as they need. |
+| `.default_open(open)` | Whether it starts on screen. Order-independent with `animation`, exactly as an `Overlay`'s is. |
+| `.animation(animation)` | — |
+
+<!-- /props:Toast -->
+
 ### ProgressBar
 
 Determinate progress track whose accent fill eases toward a value via `tick`.
@@ -5430,6 +6071,17 @@ animates toward it rather than jumping, with nothing declared — which is why t
 "animate" property to set. There is no declarative `.set(..)` or `.state()`: both are live host
 signals kept inside the host. A described bar changes by being re-described.
 
+<!-- props:ProgressBar — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `new()` | A new bar at 0. |
+| `.value(value)` | How far along it is, `0.0..=1.0` — fixed, or the caller's own value: a `Signal<f32>` is kept equal both ways. Before the bar is first laid out the fill starts there; after, it moves there. |
+
+<!-- /props:ProgressBar -->
+
 ### Gauge
 
 Segmented Tron energy meter; lit segments grow with the value and shift colour
@@ -5442,6 +6094,17 @@ Segmented Tron energy meter; lit segments grow with the value and shift colour
 ```rust
 Gauge::new().value(0.85);
 ```
+
+<!-- props:Gauge — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `new()` | A new gauge at 0. |
+| `.value(value)` | Set the initial value (clamped to `0.0..=1.0`). |
+
+<!-- /props:Gauge -->
 
 ### Icon
 
@@ -5508,6 +6171,21 @@ ViewNode::new(WidgetId::Icon).prop("icon", PropValue::Glyph("git_branch".into())
   > `FolderSimplePlus`, `PlusSquare`, `StackPlus`, `StackMinus`, `ColumnsPlusLeft`,
   > `ColumnsPlusRight`, `SquareHalf`, `SquareSplitHorizontal`, `SquareHalfBottom`
 
+<!-- props:Icon — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `new(glyph)` | A new icon for a named `Glyph`. |
+| `.glyph(glyph)` | No DOM word; SwiftUI `Image(systemName:)`. |
+| `.size(size)` | Explicit glyph size (overrides the inherited font size): a step (`Size::Icon`), a theme measure (`SizeToken::theme(measure!(widgets.dock_frame.rail_icon_size))`) or pixels, read at every layout. |
+| `.color(c)` | Primary-layer color (default: theme foreground). The secondary layer follows it (dimmed) unless set via `secondary_color`. |
+| `.secondary_color(c)` | Explicit secondary-layer color (default: the primary color at the theme's `icon_secondary_alpha`). |
+| `.glow(glow)` | Give the glyph the theme's resting halo (default `false` — flat). |
+
+<!-- /props:Icon -->
+
 ### Image
 
 A local image widget, shared by native UI, described trees and plugin-authored UI. SVG, PNG and
@@ -5530,6 +6208,28 @@ Image::from_bytes(include_bytes!("../assets/logo.png").as_slice());
 `Svg` is an **alias of Image**, not a second widget, decoder or cache. `Svg::new(svg_text)` and
 `Image::new(svg_text)` take SVG **contents**. `Image::load(filename)` takes a local **path**. The file
 format is detected from its contents, so callers do not branch on filename extensions.
+
+<!-- props:Image — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `new(svg)` | Inline SVG. `Svg::new` is this same constructor, exposed as a convenience alias. |
+| `load(path)` | Load a local file asynchronously. Relative paths start at the creation directory unless `asset_root` is set. Format detection reads the contents, not the filename extension. |
+| `from_bytes(bytes)` | Decode embedded SVG or bitmap bytes asynchronously, through the same cache as files. |
+| `from_source(source)` | — |
+| `.src(read)` | The picture follows a value the host keeps — `read` is run again whenever a signal it reads changes, and the image loads what it gives, in place (a logo that arrives later, a photo that changes). |
+| `.source(path)` | Replace the source with a local filename. |
+| `.svg(svg)` | Replace the source with inline SVG text. |
+| `.asset_root(root)` | Resolve relative filenames against this explicit directory, such as a plugin package root. |
+| `.fit(fit)` | Contain (default), cover or stretch the picture inside its laid-out box. |
+| `.color(color)` | CSS `currentColor` for SVGs; unset inherits the enclosing control or theme foreground. Bitmap pixels and explicit SVG brand colours are preserved. |
+| `.alt(alt)` | Accessible description, also used as the image's identity in the widget tree. |
+| `.placeholder(view)` | A composable loading view. Hidden after the request settles. |
+| `.fallback(view)` | A composable error view. It does not hide the error from `state_signal`. |
+
+<!-- /props:Image -->
 
 #### Sources and paths
 
@@ -5719,6 +6419,18 @@ for &g in Glyph::ALL { /* Icon::new(g) … */ }
 > makes about a glyph standing alone versus one inside a lit control — a plugin describes what the
 > icon **is**, and the host decides how it is lit, the same split that keeps colors out of props.
 
+<!-- props:NfIcon — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `new(glyph)` | A new icon for a named `NfGlyph`. |
+| `.size(px)` | Explicit glyph size in logical px (overrides the inherited font size). |
+| `.color(c)` | Glyph color (default: the enclosing control's content color, else the theme foreground). |
+
+<!-- /props:NfIcon -->
+
 ### LandingSlot
 
 A place something can land, outlined, with a letter in the middle when a key picks it. One widget for
@@ -5753,6 +6465,23 @@ LandingSlot::new().edge(true).line(EdgeLine::Upright(0.0)).accepting("pane").key
 
 Host-only: `.reach` and `.line` are positions the host's layout works out each frame, not values a
 description carries.
+
+<!-- props:LandingSlot — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `new()` | An empty placeholder: a faint wash with an accent outline. |
+| `.filled(filled)` | Outline something that is already there instead of marking an empty place: no wash, the thing underneath stays readable. |
+| `.edge(edge)` | A line instead of a place: the box is drawn as one thin line along its middle — faint at rest, bright and thicker while a drag is over it — in the theme's `drag_edge_color` (accent when unset) and `drag_edge_width`. |
+| `.reach(reach)` | — |
+| `.line(line)` | Where the line runs inside the box — for an edge whose box is the whole area a drop counts in, with the line at one side of it. |
+| `.label(label)` | The letter drawn in the middle — the key that picks this place. |
+| `.accepting(kind)` | Take drops of `kind`, for a place that is only there for the length of a drag — the owner seats it when places open, so it is shown from the start. |
+| `.while_dragging(kind)` | Exist only while a drag of `kind` is in flight. It accepts that kind, is hidden until the drag begins and hidden again when it ends — told by the framework, so nothing hands it a flag. |
+
+<!-- /props:LandingSlot -->
 
 ### Keycap
 
@@ -5794,6 +6523,18 @@ now (a disabled menu entry's letter); fixed or a value that changes.
 Keycap::new("r").variant(KeycapVariant::Bordered).size(WidgetSize::Caption).tint(quiet)
 ```
 
+<!-- props:Keycap — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `new(cap)` | A key: its text (`"K"`, `"Esc"`, `"F5"`) or a Nerd Font key glyph (`NfGlyph::Command`). |
+| `.variant(variant)` | The chip's look — `Filled` (the default: a solid glowing chip, legible over anything) or `Bordered` (a quiet outlined chip for a key shown on a panel of its own, a palette row or a menu). |
+| `.tint(tone)` | The chip's hue, by meaning — the accent when unset; `Tone::Muted` for a key that cannot be used right now (a disabled menu entry's letter). Fixed, or one that changes, followed in place: |
+
+<!-- /props:Keycap -->
+
 ### Tag
 
 Every text segment reveals its full value in a tooltip, including after live updates.
@@ -5821,6 +6562,27 @@ A bordered metadata chip — git branch / path / filter, hue-configurable and do
 Tag::new("main").leading(Icon::new(Glyph::GitBranch).size(13.0))
     .segment_text("5 +152 -12").color(theme.warning);
 ```
+
+<!-- props:Tag — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `new(label)` | A new chip whose first segment shows `label`. Add a leading icon with `leading`, or further segments with `segment`. The text is fixed or one that changes — the values `Label::new` takes. |
+| `from_label(label)` | A first segment with a configured label (for example, path truncation or a semantic tone). |
+| `.leading(c)` | Set the leading slot of the first segment — typically an `Icon`. |
+| `.segment(c)` | Append a segment (its own composed content, e.g. a row of `Icon`/`Label`). A thin divider is drawn before it. |
+| `.segment_shrink(shrink)` | Whether the most recently added segment may give up width. Short identifiers can keep their natural width while path or description segments absorb the squeeze. |
+| `.append_to_segment(idx, c)` | Append a component inside the segment at `idx` (no new segment, no divider), so it sits right next to that segment's existing content — e.g. a small dimmed suffix after a label. Out-of-range `idx` is a no-op. |
+| `.segment_text(label)` | Append a text segment. Use `segment_label_with` to compose leading content beside a configured label. The text is fixed or one that changes — the values `Label::new` takes. |
+| `.segment_text_keyed(label, key)` | The same, naming the words so a host can change them later without rebuilding the tag (`set_text_by_key`). A pane header does this: the program it shows changes twice per command, and rebuilding for it blinks the whole b… |
+| `.segment_label(label)` | Append a configured label. The segment's tooltip follows the label's full value, even when its visible text is shortened or updated in place. |
+| `.segment_label_with(label, leading)` | Append a configured label and ordinary leading content, with automatic conversion. |
+| `.color(c)` | Pill hue for the fill, border and dividers (default: the theme muted token). |
+| `.label(label)` | What the first segment says — a fixed text or one that changes (a `Signal<String>`, a `Memo<String>`, a function reading signals), followed in place. |
+
+<!-- /props:Tag -->
 
 ### Visibility
 
@@ -5881,6 +6643,18 @@ Visibility::new().visible(move || facts().git.is_some()).child(git_row)
 > something are properties of **every** widget, and the wrapper cannot be put around a widget a
 > typed container holds. Same rule as [`Tooltip`](#tooltip) and [`KeyHint`](#keyhint).
 
+<!-- props:Visibility — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `new()` | An empty wrapper, shown. Give it its child with `child` and say whether it shows with `visible`: |
+| `.visible(visible)` | Whether the child shows (default `true`) — a `bool`, or a value that changes (a `Signal<bool>`, a `Memo<bool>`, a function reading signals), followed in place. Hidden means gone from the layout, not only unpainted. |
+| `.child(child)` | The one widget it shows and hides. A second call replaces the first: a `Visibility` wraps one thing — wrap a `Flex` to hide several together. |
+
+<!-- /props:Visibility -->
+
 #### The two ways of not showing something
 
 They are CSS's two, and they are **not** interchangeable:
@@ -5914,15 +6688,41 @@ Label::new("No rooms yet").hidden(move || !rooms.with(Vec::is_empty))   // displ
 StatusDot::error().visible(failed)                                      // visibility, failed: Signal<bool>
 ```
 
+**Out while empty — `.hidden_while_empty(true)`** (CSS `:empty { display: none }`): a part that only
+has a place when something is in it follows its children — a child added, or a list that empties,
+brings it in or takes it out on the next layout. A dialog's action row is one; described, it is
+the `hidden_while_empty` prop on any node.
+
+```rust
+Flex::row().area(ACTIONS).hidden_while_empty(true).child(actions.map(make_button))
+```
+
+#### Where a caller's children go — `Base::content_area` (HTML `<slot>`)
+
+A widget whose callers' children belong in one of its own parts (a frame's body, a dialog's body
+and action row) names that part **once**, on its base; `Parent::child` and `child_in_slot` put the
+children there, and the widget writes no `child` of its own. The nearest part with that area wins,
+so a frame held in another frame's header keeps its own body.
+
+```rust
+Base::new()
+    .child([WidgetModel::new(Flex::column().area(BODY)), WidgetModel::new(Flex::row().area(ACTIONS))])
+    .content_area(BODY)                          // `.child(..)` lands here
+    .named_content_area("actions", ACTIONS)      // `.child_in_slot("actions", ..)` lands here
+```
+
+`impl Parent for MyWidget {}` is then the whole of it. Attaching children by hand into a part is
+refused by the syntax check (`hand-slot`).
+
 #### A text that may change — `.text(..)`, `.label(..)`, `.value(..)`
 
 The same rule for words: one builder takes a fixed text **or** one that changes, never a second
 `with_*_signal` builder. `Label::text`, `Caption::text`, `Tag::label` and `Input::value` take
-`impl IntoTextValue` — a `&str`, a `String`, a `Signal<String>`, a `Memo<String>` or a function
-reading signals:
+`impl IntoLive<String>` — a `&str`, a `String`, a `Signal<String>`, a `Memo<String>` or a function
+returning a `String`:
 
 ```rust
-Label::new("").text(title)                                // title: Signal<String> — followed
+Label::new(title)                                // title: Signal<String> — followed
 Tag::new("").label(move || format!("{}/{}", at.get(), n.get()))   // derived from other signals
 Input::new().value(query)                                 // query: Signal<String> — shared both ways
 ```
@@ -5941,7 +6741,7 @@ value into another is exactly what THE SYNTAX check rejects.
 | builder | value |
 | --- | --- |
 | `Row::active`, `Row::previous`, `Row::nav_selected` | `bool` |
-| `MarkerGroup::active`, `MarkerGroup::nav_selected`, `DockFrame::active` / `previous` / `nav_selected` / `expanded`, `ItemGroup::expanded`, `Item::active`, `RailCell::active`, `Choice::selected` | `bool` |
+| `MarkerGroup::active`, `MarkerGroup::nav_selected`, `DockFrame::active` / `previous` / `nav_selected` / `expanded`, `ItemGroup::expanded`, `RailCell::active`, `Choice::selected` | `bool` |
 | `.disabled(..)` (every widget), `.hidden(..)`, `.visible(..)` | `bool` |
 | `Label::bold` / `italic` / `underline` / `strikethrough` | `bool` |
 | `.content_tone(..)` (every widget), `Keycap::tone`, `Avatar::ring` | `Option<Tone>` |
@@ -5950,7 +6750,7 @@ value into another is exactly what THE SYNTAX check rejects.
 | `Badge::variant` | `BadgeVariant` |
 | `Label::text`, `Command::new(label, ..)`, `.tooltip(..)` (also a `Memo<String>`) | text |
 | `width` / `height` / `min_*` / `max_*` | `Length`, or a theme measure by name |
-| `List::visible_items`, `ScrollRegion::visible_children` | `usize`, or a theme count by name |
+| `List::visible_items`, `ScrollRegion::visible_children` | `usize`, or a theme count (`Count::theme(\|t\| t.input.suggestions)`) |
 
 ```rust
 Row::new()
@@ -5960,45 +6760,58 @@ Badge::neutral("3").variant(move || if here() { BadgeVariant::Accent } else { Ba
 Button::new("Save").disabled(move || name.get().trim().is_empty())
 ```
 
-A fixed value still works everywhere (`.current(true)`), so nothing written before changes. The old
-`content_tone_signal` is kept and marked deprecated: `.content_tone(signal)` is the form to write.
+A fixed value works everywhere (`.current(true)`), and a value that changes as well:
+`.content_tone(signal)`.
 
-**Web names, and the old ones.** A state builder takes the web's name for what it says; the old name
-still works, marked deprecated, so code and descriptions written against it keep running (D19):
+**Web names.** A state builder takes the web's name for what it says; the old names are removed:
 
-| write | old name | the web's |
-| --- | --- | --- |
-| `.current(..)` | `.active(..)` | ARIA `aria-current` |
-| `.open(..)` | `.expanded(..)` | HTML `<details open>` |
-| `.src(..)` | `.picture(..)` (`Avatar`), `.source_from(..)` (`Image`) | HTML `<img src>` |
-| `.outline(..)` | `.ring(..)` (`Avatar`) | CSS `outline` |
-| `.tint(..)` | `.tone(..)` (`Keycap`) | SwiftUI `.tint` |
+| write | the web's |
+| --- | --- |
+| `.current(..)` | ARIA `aria-current` |
+| `.open(..)` | HTML `<details open>` |
+| `.src(..)` (`Avatar`, `Image`) | HTML `<img src>` |
+| `.outline(..)` (`Avatar`) | CSS `outline` |
+| `.tint(..)` (`Keycap`) | SwiftUI `.tint` |
 
 `.glyph(..)`, `.previous(..)`, `.status(..)` and `.state(..)` keep their names: none has a web
 counterpart. `Badge`'s `variant` keeps its name: besides the colours it holds `Outline`, which drops the fill — a
 structure, not a tint.
 
-**Adding a builder of a new type.** A new "fixed or changing" type is one line in
-`heca-grid-ui/src/builders/live_value.rs`: `live_value_of!(IntoMyValue, into_my_value, MyType)`. It
-writes the four doors (the value, a `Signal`, a `Memo`, a function) and tells `#[prop]` which fixed
-type a description brings, so the builder is authorable with nothing added to the macro.
+**One door for every live value: `impl IntoLive<T>`.** Every builder above takes it — the value, a
+`Signal<T>`, a `Memo<T>`, or a function returning a `T`, plus the few spellings a type has besides
+(a `&str` for a `String`, `0.8` for an `f32`, `"50%"` for a `Length`), each listed with its reason in
+`heca-grid-ui/src/builders/live_value.rs`. **A function returns the property's own type exactly**
+(`move || Some(size)` for an `Option<WidgetSize>`, a `String` and never a `&str`): with one door for
+every function, Rust cannot accept a function of a neighbouring type beside it.
 
-#### A theme value, by name — `Length::theme(..)`, `Count::theme(..)`
+**The last builder wins.** Calling a builder again replaces what it followed — `.width(a).width(b)`
+follows only `b`, and `a` changing does nothing — and a fixed value detaches a bound signal:
+`.text(signal).text("Deploy")` shows "Deploy" and no longer writes the caller's signal. What a
+widget follows lives in its own scope and goes with the widget.
 
-A size or a count a widget takes from the theme is **named**, never copied by hand: the layout reads
-it from the theme the window is laid out with, so a theme reload changes it and a plugin writes the
-same line.
+**Adding a builder of a new type** is two lines and no new trait: the type in `own_value!` (the value
+itself, for good), and a `FromProp` impl for what a description brings (or `#[derive(PropName)]` for
+an enum carried by its variant's name). `#[prop]` emits `<T as FromProp>::from_prop(..)` and knows no
+type by name. A trait of a type's own (`IntoMyValue`) is refused by THE SYNTAX check.
+
+#### A theme value — `Length::theme(measure!(..))`, `Count::theme(..)`
+
+A size or a count a widget takes from the theme is **named by its field**, never copied
+by hand: the layout reads it from the theme the window is laid out with, so a theme reload changes
+it and a plugin writes the same line.
 
 ```rust
-Flex::column().min_width(Length::theme("input.suggestions_width"))   // a measure of the theme's
-List::new(items).visible_items(Count::theme("input.suggestions"))     // a count of the theme's
+Flex::column().min_width(Length::theme(measure!(input.suggestions_width)))   // a measure
+List::new(items).visible_items(Count::theme(|t| t.input.suggestions))         // a count
 ```
 
-The names are the theme's own fields — `"pane_padding"`, `"border_radius"`, or `group.field` inside
-a group (`"input.suggestions_width"`, `"spacing.md"`, `"flash.duration_s"`); the full list is what
-`Theme::number_named` and `Theme::count_named` answer (a test fails if a number of the theme does not
-answer to its name). A name the theme does not have leaves a size automatic and a count at one. A
-colour by name is [`Fill::theme(..)`](#theme-glowlevel--intensity), the same rule for colours.
+`measure!(group.field)` names the theme's own field, so the compiler checks it: a misspelt field
+does not build, and neither does one that is not a measure (a time — read it through
+[`Timing::theme`](theming.md#times)). What it holds travels as the field's name (`"input.suggestions_width"`,
+`"widgets.panel.padding"`), the same name a theme file and a description write; a description's
+name is read by the one measure parser, which keeps only names the theme has. A count
+is read through its field by a function, so it has no name to misspell. A colour by name is
+[`Fill::theme(..)`](#theme-glowlevel--intensity).
 
 #### Where the keyboard goes — `.follow_focus(..)`, `.follow_focus_modal(..)`
 
@@ -6044,20 +6857,20 @@ authoring path — so the "keep the box" half silently did not exist for a descr
 
 ### ItemGroup
 
-A collapsible group: a header `Item` (label + chevron) over a set of rows. Collapsing folds the
+A collapsible group: a header row (chevron + label) over a set of rows. Collapsing folds the
 rows out of layout (`display: none`); a hidden subtree is never painted or Tab-focused.
 
 - **Construct**: `ItemGroup::new(label)`. Add rows with `.child(...)`.
-- **Builders**: `.open(bool)`, `.on_toggle(impl Fn(Action))` (`Action::value("group-toggle",
-  Bool)`).
-- **Accessors**: `.state() -> Signal<bool>` (expanded).
+- **Builders**: `.open(value)` (the caller's value: a `Signal<bool>` is written by every fold; a
+  fixed or derived value is shown), `.on_toggle(Intent)` (the action a fold sends, with
+  `expanded`, the new state).
 
 **Native:**
 
 ```rust
 ItemGroup::new("src")
-    .child(Item::new("main.rs"))
-    .child(Item::new("lib.rs"));
+    .child(Row::new().variant(RowVariant::List).child(Label::new("main.rs")))
+    .child(Row::new().variant(RowVariant::List).child(Label::new("lib.rs")));
 ```
 
 **Declarative:**
@@ -6067,12 +6880,24 @@ ViewNode::new(WidgetId::ItemGroup)
     .text("src")                                    // the header label
     .prop("expanded", PropValue::Bool(true))
     .on("toggle", Intent::new("fold_group"))        // fires with args {"expanded": false}
-    .child(ViewNode::new(WidgetId::Item).text("main.rs"))
-    .child(ViewNode::new(WidgetId::Item).text("lib.rs"));
+    .child(ViewNode::new(WidgetId::Row).child(ViewNode::new(WidgetId::Label).text("main.rs")))
+    .child(ViewNode::new(WidgetId::Row).child(ViewNode::new(WidgetId::Label).text("lib.rs")));
 ```
 
 Props `realize` reads: `text` (header), `expanded` (Bool, default `true`). Children: the rows (the group's own header is prepended by the widget). Event: **`toggle`** — the intent carries the state it
 moved to in `args["expanded"]`, so one binding tells you which way it went.
+
+<!-- props:ItemGroup — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `new(label)` | A new open group titled `label`. Add rows with `child`. The text is fixed or one that changes — the values `Label::new` takes. |
+| `.open(open)` | Whether it is open — the caller's value. A `Signal<bool>` is written when the header folds it; a fixed or derived value is shown, and a fold shows the other state until that value changes. Default: open. |
+| `.on_toggle(intent)` | The action a fold sends, for an open state an action owns. Sent with `expanded`, the new state, to the listener of whatever holds the group — as `on_press` sends its action. |
+
+<!-- /props:ItemGroup -->
 
 ### MarkerGroup
 
@@ -6116,12 +6941,26 @@ MarkerGroup::new()
 ViewNode::new(WidgetId::MarkerGroup)
     .prop("active", PropValue::Bool(true))
     .prop("nav_selected", PropValue::Bool(false))
-    .child(ViewNode::new(WidgetId::Item).text("pane 1"))
-    .child(ViewNode::new(WidgetId::Item).text("pane 2"));
+    .child(ViewNode::new(WidgetId::Row).child(ViewNode::new(WidgetId::Label).text("pane 1")))
+    .child(ViewNode::new(WidgetId::Row).child(ViewNode::new(WidgetId::Label).text("pane 2")));
 ```
 
 Props `realize` reads: `active` (Bool), `nav_selected` (Bool). Children: the rows. **No events** — the
 marker bar is an indicator; the rows inside carry their own intents.
+
+<!-- props:MarkerGroup — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `new()` | A new (empty) group. Add rows with `.child(...)`. |
+| `.current(active)` | Set the active state (brightens the bar). |
+| `.marker(visible)` | Show the column marker and its grip gutter. Hidden markers reserve no space and do not intercept pointer input intended for child rows. |
+| `.gutter(space)` | Space reserved for the group marker and grip — a step of the spacing scale. |
+| `.nav_selected(on)` | Set the sidebar-nav cursor state (full-opacity bar, no active glow). |
+
+<!-- /props:MarkerGroup -->
 
 ### DockFrame
 
@@ -6142,43 +6981,45 @@ away to a single centered `Icon` while the region is collapsed to a rail.
 
   | Variant | Title row | Use |
   |---|---|---|
-  | `Dock` (default) | grip, **chevron on the left**, leading part, title · header actions | a dock in a chrome region |
-  | `Section` | the `leading` part right before the title, **chevron at the right end**, no grip · header actions | a group in a list (a team with its members) |
-  | a title row of your own (`.header`) | your content, **chevron at the right end** · header actions | anything else |
+  | `Dock` (default) | grip, **chevron on the left**, title · header actions | a dock in a chrome region |
+  | `Section` | title, **chevron at the right end**, no grip · header actions | a group in a list (a team with its members) |
 
+  A title row of your own (`.header`) takes the title's place: the variant puts the grip and the
+  chevron round it the same way. A part before the title (an avatar, an icon, a number) is written
+  in that header, beside the title. The variant may be a value that changes: the parts move in place.
   Only the title row differs; the body is laid out the same in every case. **Whether the body's rows
   are indented is the caller's decision**, written in the content it gives (e.g.
   `.child(Flex::column().padding_left(Spacing::S4).child(rows))`) — the frame never indents it.
 
 - **Everything lines up with the rows, with nothing written by the caller.** The first part of the
-  title row (a `Dock`'s grip, a `Section`'s leading part, the first thing in your own `.header`)
-  starts where an [`Item`](#item) row's content starts; the header actions end where a row's trailing
+  title row (a `Dock`'s grip, the first thing of a `Section`'s title or of your own `.header`)
+  starts where a [`List`](#row) row's content starts; the header actions end where a row's trailing
   part ends, so a count in the title row sits in the same column as the badges under it; your own
   title row is given a row's air above and below, so it is as tall as a `Dock`'s. The parts of the
-  title row are centred on it. Every inset is a theme step taken from `Item`, never a number, so a
+  title row are centred on it. The title row **is** a `Row` in its `List` variant, so every inset
+is that row's theme step, never a number, so a
   spacer beside a badge is never needed — and would now double the air.
 
-- **Builders**: `.variant(DockFrameVariant)`,
-  `.leading(impl Component)` (the part before the title — avatar, icon, image — inside the title
-  row and centred on it: right before the title in a `Section`, after the chevron in a `Dock`,
-  before a `.header` of your own),
-  `.header(impl Component)` (**a title row of your own** — any widget; the frame still folds: a
-  click on it folds the body and the chevron stays at its end; controls inside it keep their own
-  input),
+- **Builders**: `.variant(DockFrameVariant)` (fixed or a value that changes),
+  `.header(impl Component)` (**a title row of your own** in the title's place — any widget, an
+  avatar or icon beside a title included; the frame still folds: a click on it folds the body, and
+  the variant places the grip and the chevron round it; controls inside it keep their own input),
   `.header_actions(impl Component)` (the slot at the right of the title row, e.g. a search field or count
   `Badge`; a click on it never folds. With your own `.header` it is usually not needed — put the
   actions inside your header — but the two may be used together),
-  `.collapsible(bool)` (default `true`; `false` keeps the body open, hides the chevron and a click
-  folds nothing), `.grip(bool)` (default `true`; a `Dock`'s grip — a `Section` has none), `.grip_glyph(text)` (default `⠿` — `DockFrame::GRIP`, the reorder handle every reorderable list shares; set one only for a handle that means something else; takes an `Option`, and `None` keeps the glyph; described: `heca_view::build::DockFrame::new(..).grip_glyph(..)`, the `grip_glyph` property), `.title_size(WidgetSize)` (the title row alone, text and padding, **and everything in `header_actions`** — a count beside a caption title is a caption badge, with no size at the call site; a row of a list nested in a dock reads smaller than the dock's header without shrinking what it holds),
-  `.open(bool)`, `.on_toggle(impl Fn(Action))` (`"dock-toggle"`),
-  `.rail(Signal<RegionMode>, Glyph)` (fold to an icon in `CollapsedRail`),
+  `.collapsible(bool)` (fixed or a value that changes; default `true`; `false` keeps the body open, hides the chevron and a click
+  folds nothing), `.grip(bool)` (fixed or a value that changes; default `true`; a `Dock`'s grip — a `Section` has none), `.grip_glyph(text)` (default `⠿` — `DockFrame::GRIP`, the reorder handle every reorderable list shares; set one only for a handle that means something else; takes an `Option` or a value that changes, and `None` shows the default; described: `heca_view::build::DockFrame::new(..).grip_glyph(..)`, the `grip_glyph` property), `.title_size(WidgetSize)` (the title row alone, text and padding, **and everything in `header_actions`** — a count beside a caption title is a caption badge, with no size at the call site; a row of a list nested in a dock reads smaller than the dock's header without shrinking what it holds),
+  `.open(value)` (the caller's value: a `Signal<bool>` is written by every fold; a fixed or derived
+  value is shown), `.on_toggle(Intent)` (the action a fold sends, with `expanded`, the new state),
+  `.frameless(value)` (fixed or a value that changes),
+  `.rail(Signal<RegionMode>, glyph)` (fold to an icon in `CollapsedRail`),
   `.current(bool)` (paint a faint accent **wash** over the whole frame — alpha =
   `Theme::active_wash_alpha` — to mark it as the current/active dock, e.g. the active workspace;
   off by default. The same opacity controls the previous-workspace background and never dims
   content, badges or navigation outlines),
   `.nav_selected(bool)` (a hollow accent **border** marking the sidebar-nav cursor on a
   workspace frame — distinct from the filled active wash).
-- **Accessors**: `.state() -> Signal<bool>` (expanded), `.active_state() -> Signal<bool>` (the wash flag), `.nav_state() -> Signal<bool>` (the nav-cursor outline flag) — bind them to flip
+- **Accessors**: `.active_state() -> Signal<bool>` (the wash flag), `.nav_state() -> Signal<bool>` (the nav-cursor outline flag) — bind them to flip
   the look in place without rebuilding the tree. **In a dock you write nothing for the cursor:** for every dock that moves a cursor
   (`keyboard_navigable`), heca lights the one whose `.key(..)` the cursor is on and darkens the
   rest (`heca_grid_ui::select_key_in_scope`, by key, inside that dock only).
@@ -6202,13 +7043,16 @@ let mode = sidebar.mode_signal();
 let files = DockFrame::new("EXPLORER")
     .rail(mode, Glyph::FolderOpen)
     .header_actions(Badge::accent("3"))
-    .child(ItemGroup::new("src").child(Item::new("main.rs")));
+    .child(ItemGroup::new("src").child(Row::new().variant(RowVariant::List).child(Label::new("main.rs"))));
 
 // A group in a list, title row written by hand; the frame still folds it.
 let team = DockFrame::new("Development")
     .variant(DockFrameVariant::Section)
-    .leading(Icon::new(Glyph::Folder))
-    .header(Flex::row().gap(Spacing::S1).child([Label::new("Development"), Label::new("3")]))
+    .header(Flex::row().gap(Spacing::S2).child([
+        WidgetModel::new(Icon::new(Glyph::Folder)),
+        WidgetModel::new(Label::new("Development").grow(1.0)),
+        WidgetModel::new(Label::new("3")),
+    ]))
     .child(members);
 ```
 
@@ -6228,7 +7072,7 @@ ViewNode::new(WidgetId::DockFrame)
     .child(ViewNode::new(WidgetId::Badge)
         .text("3")
         .prop("slot", PropValue::Text("header_actions".into())))     // ← the header-actions slot
-    .child(ViewNode::new(WidgetId::Item).text("main.rs"));   // ← no slot ⇒ body (the default)
+    .child(ViewNode::new(WidgetId::Row).child(ViewNode::new(WidgetId::Label).text("main.rs")));   // ← no slot ⇒ body (the default)
 ```
 
 - **Props**: `text` (title), `expanded` (Bool, default `true`), `frameless`, `active`,
@@ -6243,6 +7087,31 @@ ViewNode::new(WidgetId::DockFrame)
 - **`.rail(..)` is host-only** — it binds a host-owned `Signal<RegionMode>`, and static serializable
   data does not carry a Rust signal. This binding stays inside the host; the widget itself is
   available to descriptions. Shared rail-state binding remains an adapter gap in T398.
+
+<!-- props:DockFrame — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `new(title)` | A new expanded frame titled `title`. Add body content with `.child(...)` and header controls with `.header_actions(...)`. |
+| `.variant(variant)` | How the title row is laid out (`DockFrameVariant`): `Dock` (the default) or `Section` for a group in a list — title first, chevron at the end. The body is the same in both. |
+| `.header(c)` | A title row written by the caller — any widget, composed as it likes, in the title's place: the variant still puts the grip and the chevron round it, and the frame still owns folding — a click on the row folds the body. |
+| `.collapsible(collapsible)` | Whether the header folds the body (default `true`). `false`: no chevron, the body stays open and a click on the header folds nothing. |
+| `.grip(grip)` | Whether a `Dock`'s title row shows the grip (default `true`). A `Section` has none. |
+| `.grip_glyph(glyph)` | The glyph the grip shows (default `⠿`, the reorder handle every reorderable list shares). Set one only for a handle that genuinely means something else: |
+| `.title_size(size)` | The size of the title row alone — its text, its padding and everything in `header_actions`; fixed, or a value that changes. The body keeps its own size. |
+| `.frameless(frameless)` | Drop the corner-bracket frame (and tighten the content inset) — fixed, or a value that changes. Use when the dock is hosted inside an already-framed container — e.g. a sidebar shell. |
+| `.open(open)` | Whether it is open — the caller's value. A `Signal<bool>` is written when the title row folds it, so the caller always holds what is shown; |
+| `.on_toggle(intent)` | The action a fold sends, for an open state an action owns (a workspace folded through its action, so keys and scripts fold it the same way). |
+| `.header_actions(c)` | The Dock's own affordances at the right of the title row — a search field, a count. Controls keep their own input and focus; clicking one does not fold the dock. Given again, it replaces what was there. |
+| `.fold_hint_tone(tone)` | What the fold control's letter means, for the theme to colour. |
+| `.current(active)` | Mark the frame active (the current one). A state background is painted only when the theme enables `active_wash_alpha`; it is off by default. Defaults to inactive. |
+| `.previous(on)` | Mark this frame as the workspace a back-and-forth binding would return to (`prefix+Shift+l`). The faintest wash of the selection colour, under the active one, so a frame that is both reads as active. |
+| `.nav_selected(on)` | Mark the frame as the sidebar-nav cursor — a hollow accent border, shown distinctly from the active wash. Defaults to off. |
+| `.rail(mode, glyph)` | Make the frame rail-aware: while the hosting region's `RegionMode` is `RegionMode::CollapsedRail`, it shows `glyph` (a centred `Icon`) instead of its title row and body. |
+
+<!-- /props:DockFrame -->
 
 ### ChromeRegion
 
@@ -6270,6 +7139,22 @@ let sidebar = ChromeRegion::vertical().expanded_size(320.0).rail_size(64.0)
     .dock(explorer).dock(source_control);
 sidebar.toggle();   // or the host sets mode_signal() from a key / RPC
 ```
+
+<!-- props:ChromeRegion — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `vertical()` | A vertical region — a left/right sidebar. Stacks Docks top-to-bottom; collapse shrinks its width. |
+| `horizontal()` | A horizontal region — a top/bottom bar. Stacks Docks left-to-right; collapse shrinks its height. |
+| `.mode(mode)` | Set the initial display mode. |
+| `.with_mode_signal(mode)` | Bind the region to a caller-owned `RegionMode` signal instead of its internal one, so a host can drive collapse/expand from a central layout store and share the *same* signal with the region's rail-aware Docks via `DockF… |
+| `.expanded_size(px)` | Expanded extent along the collapsing axis (sidebar width / bar height, px). |
+| `.rail_size(px)` | Collapsed icon-rail extent along the collapsing axis (px). |
+| `.dock(c)` | Host a Dock (typically a `DockFrame`). |
+
+<!-- /props:ChromeRegion -->
 
 ### RailCell
 
@@ -6316,6 +7201,18 @@ ViewNode::new(WidgetId::RailCell)
     .prop("icon", PropValue::Glyph("terminal".into()))
     .on_press(Intent::new("focus_pane").arg("pane_id", PropValue::Int(id)));
 ```
+
+<!-- props:RailCell — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `new(icon)` | A new cell wrapping `icon`, centered in a square. Make it clickable/keyboard-activatable with `on_click`. |
+| `.cell_size(px)` | Square cell extent in logical px (default 40). |
+| `.current(active)` | Set the active (selected/current) state. |
+
+<!-- /props:RailCell -->
 
 ### KeyHint
 
@@ -6372,7 +7269,8 @@ with no downcasting.
 
   > ⚠️ **Those four are on every widget too**, as `.hint_placement`, `.hint_size`, `.hint_color`
   > and `.hint_offset_y` (plus `.hint_outside(bool)`, which only the widget form has: the letter
-  > beside the widget, never over it — see the `hint_outside` row below) — the slot they write
+  > beside the widget, never over it — see the `hint_outside` row below — and `.hint_anchor(area)`,
+  > which places the letter against a named part, a dock's header row) — the slot they write
   > (`Base::hint_style`) was always universal, and now
   > the way to set it is. **Prefer them; wrap only when there is no widget to declare on.** The
   > wrapper's four delegate to them, so there is one writer per field rather than two that drift.
@@ -6420,12 +7318,28 @@ Bind neither and the node is not a pick target; bind only `press` and a pick doe
 | `hint_size` | number | *(from the font)* | cap font size in logical px. An integer is accepted as well as a fraction. |
 | `hint_color` | colour **token name** | `accent` | cap tint, glow included. A token, never a hex literal, so it follows a theme change. |
 | `hint_tone` | `"accent"` \| `"muted"` \| `"warning"` \| `"success"` \| `"danger"` | `accent` | **what the cap means**, left for the theme to colour. `muted` is a structural control — fold this, close that — rather than somewhere to navigate. Prefer it over `hint_color`: a widget composing itself has no theme at build time to take a literal from. |
-| `hint_offset_y` | number | `0` | nudge applied after placement; positive moves the cap down. |
+| `hint_offset_y` | space | `0` | nudge applied after placement; positive moves the cap down. A step (`"2"`) follows the UI font and the zoom. |
+| `hint_anchor` | text | — | the named part (`area`) the cap is placed against instead of the whole widget — CSS anchor positioning; a tall dock wears its letter on its header row this way, aligned by the layout. |
 | `hint_outside` | bool | unset | `true` puts the cap **beside** the node, never over it (a `"top_left_corner"` cap: above the start, else left, else below, wherever there is room; any other: a caption below, flipped above near the bottom edge); `false` keeps it over the node whatever its size. Unset, the size decides: a node too small to cover gets it beside, anything larger over itself. |
 
 **Placement does not make a node pickable.** Anything actionable already wears a letter with nothing
 declared — these only say where it goes, so a node with nothing to act on styles a letter it will
 never show.
+
+<!-- props:KeyHint — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `new(child)` | Wrap `child`. Bind the hint text with `hint`. |
+| `.hint(hint)` | Bind the host-owned hint signal. The app sets `Some(letter)` when a pick/jump mode opens (from key or RPC) and clears it on exit. |
+| `.placement(placement)` | Where the keycap sits over the target (default `HintPlacement::TopCenter`). |
+| `.size(px)` | Explicit keycap font size in logical px (overrides the font-derived size). |
+| `.color(c)` | Override the keycap color (default: theme `accent`). The glow follows it too. |
+| `.offset_y(offset)` | Nudge the keycap down after placement (positive = down) — a step or a theme measure, as `HintExt::hint_offset_y`. Use it to drop a `TopCenter` cap from a tall target's top edge onto its header row. |
+
+<!-- /props:KeyHint -->
 
 #### Which widgets get a letter
 
@@ -6647,8 +7561,8 @@ widget picker all spend letters in the same order.
 ```rust
 let picker = KeyHintGroup::new(
     Flex::column()
-        .child(Item::new("one").on_click(|_| choose(1)))
-        .child(Item::new("two").on_click(|_| choose(2))),
+        .child(Row::new().variant(RowVariant::List).child(Label::new("one")).on_click(|_| choose(1)))
+        .child(Row::new().variant(RowVariant::List).child(Label::new("two")).on_click(|_| choose(2))),
 )
 .open("mypanel.pick")              // config binds the key to this name
 .letters("asdfghjkl".chars());     // optional — home row only, for a small panel
@@ -6687,6 +7601,19 @@ same widget and re-post itself forever.
 
 
 <a id="two-verbs-over-one-tree"></a>
+
+<!-- props:KeyHintGroup — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `new(child)` | Wrap `child`. Say what opens it with `open`. |
+| `.open(by)` | What opens this picker — your `Signal<bool>`, or the name of the action that opens it: |
+| `.letters(letters)` | — |
+| `.scope(scope)` | Which scope this picker letters. Unset — the default — means the ordinary set: every target that named no scope, which is how every picker that exists today behaves. |
+
+<!-- /props:KeyHintGroup -->
 #### Two verbs over one tree — `hint_scope` and `KeyHintGroup::scope`
 
 One surface can mean more than one thing by a letter. A map of cards means *go there*; the ⊠ on each
@@ -6789,7 +7716,7 @@ set, focused and unfocused.)
   dynamically built subtree (a `realize`d tree, a provider's render seam). Name it with
   `.scope_key("id")` for the host to find it.
 - **Builders**:
-  - `.radius(px)` — corner radius of the outline. Default: the theme's `control_radius()`.
+  - `.radius(..)` — the corner of the outline, the style builder every widget has (`StyleExt::radius`). Default: the controls' corner (`RadiusToken::CONTROL`).
   - `.color(Color)` — outline colour. Default: `effective_focus_ring()` (the `focus_ring` token, or
     the accent shifted toward `foreground`). Override to mark a *kind* of focus distinctly, the way
     `KeyHint::color` distinguishes kinds of pick target.
@@ -6841,6 +7768,18 @@ let editor = FocusScope::new(Input::new().placeholder("Notes"))
 No per-placement focus registration is required. Heca also wraps mounted docks with a scope
 and dock-pick keycap; see [chrome-and-ui.md](chrome-and-ui.md) → chrome keyboard focus.
 
+<!-- props:FocusScope — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `new(child)` | Wrap `child`; it outlines itself while the keyboard is anywhere inside. |
+| `.color(c)` | Override the outline colour (default: the theme's effective focus ring). Lets a host mark a different *kind* of focus distinctly while keeping `FocusScope` itself target-agnostic. |
+| `.keeps_keyboard(keeps)` | Keep the keyboard here, never on a control inside — for an area with its own cursor, whose keys (`Enter`, `j`/`k`) act on that cursor. Clicking a row still clicks it; the keys that follow still come to the area. |
+
+<!-- /props:FocusScope -->
+
 ### Keyed
 
 A child that is **rebuilt only when its key changes**. Content that comes from state is often built
@@ -6865,6 +7804,16 @@ header.texts(vec![("hdr.seg:location".into(), facts.cwd())]);
   builds for it — a rebuilt parent gets its child back.
 - Host-only: it holds the caller's closures and state, so it is not described declaratively.
 
+<!-- props:Keyed — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `new()` | Nothing built yet. |
+
+<!-- /props:Keyed -->
+
 ### Children that follow a value
 
 `.child(..)` is the one door for children, and it also takes a **list mapped to widgets**: the
@@ -6881,15 +7830,34 @@ Flex::column().child(shown.map(|view| &view.rooms, RoomRow::new))
 ```
 
 - `signal.map(make)` on a `Signal<Vec<T>>`, `shown.map(pick, make)` on a `ServiceState` (heca).
-  `T: Clone + PartialEq`. The general form both are built on is `BoundChildren::new(read, make)`,
+  `T: Clone + Eq + Hash`: each item is its own key, and keys are hashed so a list of ten thousand
+  follows a change as fast as a list of ten. Items that cannot hash (a float inside) name a key
+  with `keyed`. The general form both are built on is `BoundChildren::new(read, make)`,
   where `read` is any function that reads values that change.
 - **A list the component may not have** is an `Option`, exactly as an optional widget is:
   `.child(report.map(|signal| signal.map(build_line)))` — `None` attaches nothing. No always-present
   empty signal is needed just to have something to hand over.
-- **Which child an item keeps**: an item is its own identity. An item equal to one already shown
-  keeps that child wherever it moved — focus, hover, its own scroll and state included; a gone item
-  loses its child; a new one gets one; an item whose data changed is a new item and its child is
-  made again.
+- **Which child an item keeps**: with `map`, an item is its own identity. An item equal to one
+  already shown keeps that child wherever it moved — focus, hover, its own scroll and state
+  included; a gone item loses its child; a new one gets one; an item whose data changed is a new
+  item and its child is made again.
+- **Keyed: a child per key, made once, that follows its data** — React's `key`, SwiftUI's
+  `ForEach(id:)`, Flutter's `Key`, SolidJS's `<For>`. `signal.keyed(key, make)` names each item's
+  identity with `key` (a `K: Clone + Eq + Hash`), and `make` builds the child for a new key from its item **as a value that
+  changes** (`Signal<T>`). When the data of an item changes, the same child stays — its focus,
+  scroll, hover and own state — and follows the new data through its builders; a new key mounts a
+  child, a gone key unmounts its child (`on_mount` / `on_unmount` fire), and the children follow
+  the list's order. The general form is `BoundChildren::keyed(read, key, make)`.
+  **`make` binds to the value it is handed, it never reads it once**: a kept child is never made
+  again, so `Label::new(move || column.get().title)` follows its item while
+  `Label::new(column.get_untracked().title)` shows the first title for ever.
+  ```rust
+  let columns = signal(vec![Column { id: 3, width: 0.5 }]);
+  Flex::row().child(columns.keyed(
+      |column| column.id,
+      |column| Card::new("").width(move || Length::Percent(column.get().width)),
+  ))
+  ```
 - The children sit **directly in the container**, in the place `.child(..)` was called — between the
   children written before and after it — so a `Flex` gap, a `Grid` track and a hint letter treat them
   like any other child.
@@ -6920,7 +7888,7 @@ says what it takes, typed to the model it understands, and gets its own `Base` s
 reconcile its own children from what it is handed:
 
 ```rust
-let workspace = Flex::column().clip_children(true)
+let workspace = Flex::column().overflow(Overflow::Clip)
     .on_props(|model: &WorkspaceModel, base| { /* place base.children from model */ });
 // each frame, from whoever owns it:
 let took = workspace.set_props(&model);   // false = wrong type, or the widget takes none
@@ -6934,8 +7902,14 @@ let took = workspace.set_props(&model);   // false = wrong type, or the widget t
   children with: a child still wanted at the same version is kept as it is; one built from another
   version is built afresh. The child carries its version (`Base::built_from`), so the parent keeps
   no table of what each was built from.
-- `.clip_children(true)` — CSS `overflow: hidden` on any widget: what it holds is not drawn or hit
-  past its edge, and the engine does not squeeze it to fit. With a `.radius(..)` the cut has round
+- `.overflow(..)` — CSS `overflow` on any widget, in its style (a description writes
+  `"overflow": "clip"`). `Overflow::Clip`: what it holds is not drawn, hit or lettered past its
+  edge, and its children size as usual (a chip whose segments shrink); as an item it keeps its
+  content as its minimum. `Overflow::Hidden`: cut the same way, a scroll container moved by code
+  and never by the user — its content keeps its own size, and as a flex item it has no content
+  minimum (a dot strip; a dialog's body). `Overflow::Scroll`: the same, moved by the user (a
+  viewport). A placed child (`at_rect`,
+  `fill_parent`) is out of the flow and keeps the rect it names either way. With a `.radius(..)` the cut has round
   corners, and content the host draws itself (a terminal, an image) follows them too. The framework
   applies the cut to each child as it draws it, so it holds however a widget draws its children,
   and the picture of a dragged widget is cut where the picture is. A widget whose cut is not its
@@ -6983,8 +7957,7 @@ has, so **no widget opts in and no host paints on their behalf**.
 
 | builder | what it does |
 | --- | --- |
-| `.tooltip(..)` | what this widget says on hover — **words** (they wrap and keep their line breaks: `"zsh\npane-1"` is two lines), a **`Signal<String>`** the bubble follows live without the widget being rebuilt, or a **whole widget** (a segmented `Tag`, a row of parts). One door: `impl IntoTip`, which takes an `Option` of any of these too (`None` = no tooltip, the widget left as it was). Unset = it says nothing, and costs nothing. |
-| `.tooltip_signal(Signal<String>)` | the same as `.tooltip(signal)`, which is the form to write; kept so code written against it keeps working. |
+| `.tooltip(..)` | what this widget says on hover — **words** (they wrap and keep their line breaks: `"zsh\npane-1"` is two lines), a **`Signal<String>`** or **`Memo<String>`** the bubble follows live without the widget being rebuilt, or a **whole widget** (a segmented `Tag`, a row of parts). One door: `impl IntoTip`, which takes an `Option` of any of these too (`None` = no tooltip, the widget left as it was). Unset = it says nothing, and costs nothing. |
 | `.tooltip_side(TooltipSide)` | which side to prefer (`Top` default). Flipped automatically when there is no room, so it is a preference, not a placement. No-op with no tooltip declared. |
 | `.tooltip_delay(seconds)` | a rest of its own, for a real exception — it no longer follows the default. No-op with no tooltip declared. |
 | `.tooltip_quick(true)` | half of the default rest — a name instead of a number, for a tip the reader goes to the pointer for. No-op with no tooltip declared. In a described tree: `.prop("tooltip_quick", PropValue::Bool(true))`. |
@@ -6994,8 +7967,9 @@ All of them are on `TooltipExt`, so they apply to **every** widget — and `tool
 widget as the content is native-only: a description carries words.
 
 **One default rest for the whole app.** How long the pointer must rest is set once by the host —
-`heca_grid_ui::widgets::tooltip::set_default_delay(seconds)` (`0.5` until it is called); heca sets it
-from the user's `[appearance] tooltip_delay_ms`, at start and on reload. Every tooltip that did not ask
+`heca_grid_ui::widgets::tooltip::set_default_delay(timing)` (`"500ms"` until it is called); heca sets
+it from the user's `[appearance] tooltip_delay`, at start and on reload. A quick tip waits
+`QUICK_SHARE` (half) of it — a share, so a shorter default shortens it too. Every tooltip that did not ask
 for its own rest reads it when the pointer rests, so a changed setting reaches tooltips already
 built. No caller passes a delay.
 
@@ -7027,6 +8001,18 @@ that keeps their line breaks. Nothing in it is measured by hand, so whatever it 
 framed with the accent edge at `tooltip_border`, the theme's glow at `GlowLevel::Thin` and a hover
 bubble's shallow shadow (`PanelElevation::Hover`). A long tip wraps inside the window rather than
 running off it.
+
+<!-- props:Tooltip — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `new(child, text)` | Wrap `child`, showing `text` on hover — fixed words, or words that change (a `Signal<String>`, a `Memo<String>`), followed in place. |
+| `.side(side)` | Which side of the target to anchor to (default `TooltipSide::Top`). |
+| `.delay(delay)` | How long the pointer rests before the bubble appears: a step, a time with its unit, or a theme field (default: the host's `[appearance] tooltip_delay`). |
+
+<!-- /props:Tooltip -->
 
 #### The wrapper — for a region that is not a widget
 
@@ -7061,10 +8047,11 @@ so a tooltip cannot drift away from the rest of the overlay family:
   and `PanelElevation::Hover` — the shared shadow at a quarter depth, because the full panel
   shadow is larger than a ~30px bubble.
 
-- **Construct the wrapper**: `Tooltip::new(child, text)`, or
-  `Tooltip::new_signal(child, Signal<String>)` for a reactive label.
+- **Construct the wrapper**: `Tooltip::new(child, text)` — fixed words, or words that change (a
+  `Signal<String>`, a `Memo<String>`), followed in place.
 - **Wrapper builders**: `.side(TooltipSide)` (`Top` | `Bottom` | `Left` | `Right`, default `Top`),
-  `.delay(seconds)` (hover delay before reveal, default `0.5`) — the same two values the
+  `.delay(..)` (how long the pointer rests before the bubble: a step, a time with its unit or a
+  theme field; default the host's `[appearance] tooltip_delay`) — the same two values the
   `.tooltip_side` / `.tooltip_delay` builders set on any widget.
 - **`TooltipSide` is `BesideSide`** — the same type, re-exported under the name that reads better
   at a call site. There is one four-sided vocabulary, not two.
@@ -7114,7 +8101,7 @@ ViewNode::new(WidgetId::Label)
 
 The slot is taken by `realize` before the node's own kind is built, so no kind knows it exists.
 
-There is no declarative `tooltip_signal`: a signal is a live host value, and a description has no way
+A description has no live tooltip: a signal is a live host value, and a description has no way
 to name one. A described tooltip whose words change is a re-described node, until a described value
 can be bound (P085(F003)/T360).
 
@@ -7265,12 +8252,53 @@ semantics itself: nested-overlay-first routing, outside-click callback, blocking
   the positions and the frame below, and `.on_close(impl Fn())` (every surface: run on each close —
   see [Opening and closing a surface](#opening-and-closing-a-surface--open)).
 
+<!-- props:Overlay — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `new()` | A new (closed) blocking overlay with an empty panel slot. |
+| `.panel(panel)` | Set the panel — the single child this layer centers and decorates. The caller owns the panel's internal layout (padding, gaps, children); the overlay owns the chrome around it. Replaces any previous panel. |
+| `.panel_size(width, height)` | — |
+| `.blocking(blocking)` | Layer policy: `true` (default) = modal — dimming scrim + outside input swallowed; `false` = light layer — no scrim, outside input falls through. |
+| `.blur(blur)` | Blur what is behind this surface. The counterpart of the scrim: a scrim tints what is underneath, a frost takes its detail away, and a surface may want either, both or neither. |
+| `.decorated(decorated)` | Whether the panel is drawn as a panel — its own fill, border and shadow, the material every dialog and menu wears (`paint_panel_chrome`). Default `true`: a dialog is a panel on the dimmed page. |
+| `.position(position)` | — |
+| `.anchored(rect)` | Anchor the panel to a trigger `rect` (dropdown/popover placement): below, flipped above when no room, left-edge aligned, clamped into the viewport — see `place_anchored`. Uses the theme's `widgets.overlay.anchor_gap`; |
+| `.panel_edge(edge)` | The colour of the panel's edge, a theme colour by name at a theme opacity (`Fill::theme("accent").alpha("panel_border")`) or a plain colour. Unset, the edge is the theme's neutral border. |
+| `.panel_glow(glow)` | A halo round the panel: the theme's glow scaled by this panel's own multipliers — a `GlowLevel` for the common pairs, or a `PanelGlow` a surface measured for itself. The user's glow size scales the result. |
+| `.panel_elevation(elevation)` | How far the panel is lifted off the page — a full panel, or a bubble just above its target (a smaller shadow). |
+| `.beside(rect, side, gap)` | Put the panel beside `rect`, on `side` — a tooltip's bubble: flipped to the opposite side when there is no room, clamped into the window. `gap` is the air between them. |
+| `.at_point(point, inset, centered)` | Put the panel at `point` — a menu where it was asked for: its top-left there (centred on it when `centered`), `inset` in from the window's edges. |
+| `.in_flow()` | — |
+| `.at_point_to(point, inset, centered)` | Put the panel at a point that moves — given as a signal of it (viewport coordinates), read each time the panel is placed. What a menu opened where it was asked for uses: the point is set before it opens. |
+| `.corner(corner)` | Put the panel in a corner or at an edge of the window — a stack of notifications. |
+| `.anchored_to(rect)` | Anchor the panel to a trigger that moves — a field's caret, a row that scrolls — given as a signal of its rect (viewport coordinates). |
+| `.keyboard(takes)` | Whether opening takes the keyboard (default `true`). |
+| `.default_open(open)` | Whether it starts up. A surface *born* open is already there and plays no arrival. |
+| `.open(by)` | What opens this surface — a signal of your own, or the name of an action that opens it. |
+| `.default_focus(name)` | Which control the keyboard starts on, by the name that control goes by. |
+| `.item_keys(on)` | The arrows across the panel move the keyboard, as Tab does — `item_next` / `item_previous` in `[keys.widgets]` (←/→ and `Ctrl+l`/`Ctrl+h` by default). |
+| `.animation(animation)` | How this surface arrives and leaves. |
+
+<!-- /props:Overlay -->
+
 #### Where the panel goes
 
 `Center` (the default) and `Top` fill the window and lay the panel out there. Every other position
 **places the panel itself**, once layout is final (`on_placed`), against the window: the layer hugs
 its panel, and the panel is kept inside the window, narrowed to it when it is too big (a long tip
 wraps instead of running off the screen).
+
+**The panel's edge is the panel's border** — while the overlay is decorated the panel wears
+`Edge::Panel`, drawn inside the panel's box (`box-sizing: border-box`), so what the panel holds is
+laid out inside the edge and the window never cuts it; the layer that holds the panel wears
+nothing. `Overlay::PANEL` names the panel, the box the overlay places and frames:
+
+```rust
+let panel = heca_grid_ui::area(&page, Overlay::PANEL)   // a select's list, a menu, a dialog
+```
 
 | builder | where | used by |
 | --- | --- | --- |
@@ -7380,13 +8408,13 @@ keyed on it, no declaration outside the tree.
 - **Positioning**: `.position(OverlayPosition)` picks how the panel is placed —
   `OverlayPosition::Center` (default: fill the viewport, taffy-center the panel — the modal
   [`Dialog`](#dialog) case), `OverlayPosition::Top` (centred across, its top edge at
-  `TOP_POSITION_FRAC` of the window's height — 12% — so a list that grows downward has room below
+  the theme's `widgets.overlay.top_position_frac` of the window's height — 12% — so a list that grows downward has room below
   it; in a short window it moves up only as far as it must to keep the overlay's
-  `VIEWPORT_MARGIN` under it, and never above that margin either; the math is the free function
+  `widgets.overlay.viewport_margin` under it, and never above that margin either; the math is the free function
   `place_top(panel, viewport)`), or `OverlayPosition::Anchored { anchor, gap }` (dropdown/popover:
   below the trigger rect, flipped above when there's no room, left-edge aligned, clamped into the
   viewport). `.anchored(rect)` is sugar for the anchored mode with the default gap
-  (`DEFAULT_ANCHOR_GAP`); `.set_anchor(rect)` re-anchors in place (a host following a moved
+  (the theme's `widgets.overlay.anchor_gap`); `.set_anchor(rect)` re-anchors in place (a host following a moved
   trigger). Anchored placement is baked into the panel child's bounds on layout (the subtree-shift
   trick — so paint and hit-testing follow), and it is idempotent. Pair an anchored overlay with
   `.blocking(false)` for a light-dismiss popover. `.anchored_to(signal)` takes the trigger's rect
@@ -7457,8 +8485,8 @@ keyed on it, no declaration outside the tree.
   dissolving map as coverage refused every act on the pane it exists to let you choose.)
 - **Showing and hiding**: `show()` / `close()` / `toggle()` — on the widget, and on `Component` so a
   host can drive one it only holds as `WidgetModel`. All three are safe at any time: opening
-  something already up is not an arrival, and one already on its way out is not resurrected (those
-  rules live in `Presence`, so no caller repeats them).
+  something already up is not an arrival, and one on its way out turns back from where it is
+  (those rules live in `Presence`, so no caller repeats them).
   ```rust
   let mut o = Overlay::new().panel(body);                       // no animation — that is fine
   let mut o = Overlay::new().panel(body).animation(Animation::ZoomFade);
@@ -7574,7 +8602,7 @@ layer own placement, chrome, scrim, and dismissal. This is what [`Dialog`](#dial
 
 ```rust
 use heca_grid_ui::prelude::*;
-use heca_grid_ui::widgets::{Overlay, OverlayPosition, DEFAULT_ANCHOR_GAP};
+use heca_grid_ui::widgets::{Overlay, OverlayPosition};
 
 // A light-dismiss popover anchored under its trigger.
 let popover = Overlay::new()
@@ -7632,9 +8660,11 @@ Same overlay contract as [`Select`](#select): `overlay_active` + `focusable` onl
 routes input here first. **The keyboard and the pointer are the composed `Overlay`'s** — Tab, the arrows
 across the buttons (`Overlay::item_keys`), Esc (`on_dismiss`), a press outside (`on_outside_click`) and
 the panel kept inside the window; the dialog adds one thing only a dialog knows: Enter, when nothing
-focused took it, presses the primary (first) action. The panel is **built the first time it is
-needed** (the first layout, event or question about the keyboard), once every builder has run, and
-nothing is reached into after.
+focused took it, presses the primary (first) action. The overlay and its panel are **built in
+`new()`**; every builder after it sets a value the panel follows (`danger`, `default_action`,
+`open`, `dismissible`), and its callers' children go in the panel's parts through its slots — the
+body is its default slot (HTML `<slot>`), the action row its `"actions"` slot
+(`<slot name="actions">`).
 `Dialog` carries no result closures: a button's own `on_click` is the action, and dismissal
 is a callback the host points at its overlay-close path (e.g. emit `CloseOverlay`).
 
@@ -7683,11 +8713,17 @@ the dialog) and `Activate` commits its row.
 > tried and reverted).
 
 - **Construct**: `Dialog::new(title).child(content).action(button)`. Children and actions can be
-  added in either order: the panel uses named Grid areas for its title, body and actions. Repeated
-  `.child(...)` calls append body content; arrays/`Vec` need a common type, and different types use
-  chained calls. `.body(...)` remains a compatibility alias for `.child(...)`.
+  added in either order: `.child(..)` fills the body slot, `.action(..)` the actions slot — the
+  same door as `.child_in_slot(Dialog::ACTIONS, button)`. Repeated `.child(...)` calls append body
+  content; arrays/`Vec` need a common type, and different types use chained calls. `.body(...)`
+  remains a compatibility alias for `.child(...)`.
   Buttons sit in a right-aligned row in action call order; the first action remains primary.
-  An empty title leaves no title row, and absent body/actions leave no empty tracks or gaps.
+  An empty title leaves no title row, and the body and the action row are
+  `hidden_while_empty(true)`: absent, they leave no empty tracks or gaps.
+- **The body lays out its children the CSS way**: a column that stretches each child to its width
+  and puts the dialog's gap (`DIALOG_GAP`) **between** them. It writes nothing into a caller's
+  child: a body `Flex` that needs space between its own children declares its own `.gap(..)`, and a
+  scrolled body that should take the room left in a sized panel declares `.grow(1.0)`.
 - **Builders**: `.danger(bool)` (a destructive question — the body's text takes the theme's danger colour; title and buttons keep theirs), `.dismissible(bool)` (default `true`; `false` = forced-decision — `Dismiss`/scrim
   swallowed without dismissing), `.on_dismiss(impl Fn())` (fired on `WidgetIntent::Dismiss` / scrim),
   `.open(signal | "action")` (what opens it — see
@@ -7739,6 +8775,25 @@ let dialog = Dialog::new("Delete pane?")
 > as callbacks — in `heca` the buttons emit `SubmitOverlay` and `on_dismiss` emits `CloseOverlay`, so
 > one intent path resolves the overlay for click, KeyHint pick, and RPC alike. The developer only
 > lists buttons; nav, tooltips, and KeyHint targets come from the widget + the centralized button path.
+
+<!-- props:Dialog — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `new(title)` | A new (closed) dialog titled `title`. Add content with `child` and buttons with `action`, in either order. Content-sized panels start at a preferred `22em` width, grow for larger content, and give way to the viewport cap… |
+| `.panel_size(width, height)` | — |
+| `.panel_max_width(width)` | Override the theme's readable width cap. The viewport still limits narrow windows. |
+| `.body(children)` | Compatibility spelling for `child`: body content, one or many children. |
+| `.danger(on)` | A destructive question: the body says its consequence in the theme's danger colour. |
+| `.action(button)` | Append an action button (a real `Button` the caller has already wired with its `on_click` + hint target). Buttons live in a right-aligned row along the panel bottom, in call order; |
+| `.default_action(key)` | Which action the keyboard starts on, named by that button's `key`. |
+| `.dismissible(on)` | `false` forces an explicit choice — a press outside is swallowed without dismissing (Esc still cancels). Pair with a cancel button so there's always a non-destructive way out. |
+| `.default_open(open)` | Set the initial open state. A dialog born open puts the keyboard on its first control, without the ring — so Enter works at once, and the ring waits for keyboard navigation. |
+| `.open(by)` | What opens this dialog — a signal of your own, or the name of an action that opens it. |
+
+<!-- /props:Dialog -->
 
 #### Declaring a modal from data — host code **and** plugins
 
@@ -7840,6 +8895,28 @@ keyboard selection. Hover refresh is not movement; actual pointer movement still
 and clicking still activates it. Hosts use the shared raw `Recheck` event after tree changes,
 not a fabricated device move. Widgets need no private first-move flags or distance thresholds.
 
+<!-- props:CommandPalette — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `new()` | A new, empty (closed) palette. |
+| `.command(c)` | Add a command. |
+| `.panel_size(size)` | How roomy the panel is: `Small` / `Normal` / `Large` decide its maximum width and how many rows it shows, and nothing else — the text stays at reading size at every size, which is why this is its own property rather than… |
+| `.menu_tip(text)` | The tooltip of a row's ⋯ button when it opens the row's menu (a row with one entry names that entry instead) — a fixed text, or one that changes. Default: `"Open context menu"`. |
+| `.placeholder(text)` | The empty-query placeholder — a fixed text, or one that changes (a `Signal<String>`, a function reading signals), which the query field follows with nothing rebuilt: a palette whose hint names the list it is in changes t… |
+| `.open(by)` | What opens the palette — your `Signal<bool>`, or the name of the action that opens it (`.open("palette.open")`: a key, RPC, a plugin). |
+| `.query(text)` | Open with the query already filled in — including its sigil, which is how a caller opens the palette in a mode: `"@"` is the pane list, `"@nvim"` is the pane list already narrowed. |
+| `.default_open(open)` | Set the initial open state. |
+| `.search(model)` | The search memory this palette ranks and recalls from — a host-owned store, so what the user has searched and chosen survives the palette being rebuilt on every open. |
+| `.mode_with_commands(sigil, scope, commands)` | Declare a mode and all its commands together. |
+| `.query_in(scope, text)` | Prefill a query in a declared mode, using its registered sigil. |
+| `.mode(sigil, scope)` | Declare a mode: typing `sigil` as the query's first character switches the list to the commands of `scope`, and the palette's memory to that scope's. |
+| `.match_description_in(scope)` | Also match the description of this mode's rows, not only their title. |
+
+<!-- /props:CommandPalette -->
+
 #### Palette API
 
 | Builder or method | Behaviour and default |
@@ -7907,6 +8984,28 @@ still what is matched. Given as a way to make it, for the same reason.
 Command::new("work", run).trailing(|| Badge::accent("pro"))
 Command::new("crimson", run).content(|| Flex::row().child([swatch, Label::new("crimson")]))
 ```
+
+<!-- props:Command — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `.completion(text)` | Text inserted into the query by the configurable `complete` binding, without running. Matching uses this value, so a decorated label does not hide a valid suggestion. |
+| `.fallback(yes)` | Offer this command after matching suggestions, such as creating a new value. Default false; the search score still orders commands within each category. |
+| `.current(current)` | Mark this row as the one the user is already on — the focused pane, the active workspace. It is drawn in the accent, so you can see where you are in a list of near-identical names before choosing where to go. |
+| `.preselect(preselect)` | Start the selection on this row, when the palette opens with nothing typed. |
+| `.mode(scope)` | Which mode this command belongs to, named by the scope the palette declared for it (`CommandPalette::mode`). Unset, it belongs to the default mode. |
+| `.description(text)` | An optional second line, muted — what the command does. |
+| `.path(path)` | A single-line path below the title. Preserve its tail and expose the full value in a tooltip. |
+| `.detail(text)` | A separate single-line metadata row below the description or path. |
+| `.id(id)` | A stable identity, so past choices can rank this command. Usually the action's name. |
+| `.group(group)` | Which block this command sorts into while the query is empty — lower first. |
+| `.context_menu(menu)` | What else can be done with this row — a session row's Rename, Terminate, Delete. The row gets a ⋯ button at its end while it is selected, and the menu opens from it, from a right-click on the row, and from the keyboard's… |
+| `.icon(glyph)` | An optional leading icon. |
+| `.keys(chord)` | Add one binding, as the caps of its chord — `[Text("λ"), Nf(Shift), Text("e")]` draws `[λ] [⇧] [e]` at the right edge of the row. |
+
+<!-- /props:Command -->
 
 #### Native composition
 
@@ -8279,6 +9378,22 @@ toasts.update(|v| v.push(
 
 Dialog panels use the theme’s `[dialog] max_width_em` cap (40 font units) and remain bounded by narrow windows. The common `.max_width(..)` overrides that cap. Legacy `.panel_size(width, height)` and `.panel_max_width(width)` remain compatibility aliases. Width, height and constraints belong to the visible panel; the modal scrim and input coverage still fill the viewport. The composed Overlay preserves explicit panel maximum dimensions.
 
+<!-- props:ToastStack — written by scripts/widget-props.py; do not edit by hand -->
+
+**Constructors and properties** (from the code):
+
+| | what it does |
+|---|---|
+| `new(items)` | A new stack bound to the host's `items` signal (the render list it owns). |
+| `.position(position)` | Where in the window the stack sits (default `ToastPosition::TopRight`). |
+| `.gap(gap)` | Gap between stacked toasts (logical px). |
+| `.margin(margin)` | Inset from the viewport edges (logical px). |
+| `.hovered_signal(hovered)` | Report whether the pointer is resting on a card, into a signal the host owns. |
+| `.room_signal(room)` | Report how many cards fit the window's height into a signal the host owns: the cards laid out tell how tall one is, and the window how tall the column may be. |
+| `.max_lines_signal(max_lines)` | The most lines a card's title and body may each take, read from a signal the host owns (a config value) at the moment each card is built. Without one, a card takes as many lines as its text needs. |
+
+<!-- /props:ToastStack -->
+
 ## Providers and regions
 
 This section documents the **Heca host API** (`heca`), separate from the GPU-free widget library.
@@ -8476,12 +9591,12 @@ struct Title;
 impl BarItem for Title {
     fn id(&self) -> &str { "title" }                       // what config and RPC address
     fn build(&self, cx: &ChromeCtx<'_>) -> WidgetModel {   // built with the context a dock gets
-        Label::new("").text(cx.state().window_title()).into()  // binds a signal, follows it in place
+        Label::new(cx.state().window_title()).into()  // binds a signal, follows it in place
     }
 }
 
 bars("bar.bottom").end(|| Title);                     // start | center | end
-bars("bar.bottom").start(Title.order(2).flex(1.0));   // where it sits and how wide: on the item
+bars("bar.bottom").start(Title.order(2).flex(1.0));   // where it sits, and a share of the room left
 bars("bar.bottom").remove("status");                  // by id, wherever it is
 bars("bar.bottom").retain(|id| id != "title");
 ```
@@ -8489,12 +9604,15 @@ bars("bar.bottom").retain(|id| id != "title");
 | What | Where it is said |
 |---|---|
 | which items a bar holds, and the part of each | `bars(..).start / center / end`, queued and applied as the window starts and every frame |
-| where an item sits and how wide it is | `.order(..)` and `.flex(..)` on the item, or on the item as it is added (that wins) |
+| where an item sits | `.order(..)` on the item, or on the item as it is added (that wins) |
+| how wide it is | its content, as in the DOM; a fixed width is the item's own `.width(..)` on what it builds |
+| a share of the room its part has left | `.flex(n)` on the item, or on the item as it is added (that wins): `2` is twice an item at `1`, `0` is as wide as its content |
 | the user's say | `[[bar_items]]` ([configuration](configuration.md#what-the-bars-hold)) — beats the code's |
 | a change from a script | `bar.add`, `bar.move`, `bar.remove` — beats everything until a restart |
 
 The order is read at every step: RPC, then the user's `[[bar_items]]`, then what the placer said, then
-the item's own. No method takes an index: an item inserted by a plugin would shift everyone after it.
+the item's own. **The bar never sizes an item**: an item with no `flex` is as wide as its content,
+and `flex` only divides what the part has left once every item took its own width. No method takes an index: an item inserted by a plugin would shift everyone after it.
 
 **The shell.** A bar is a `Surface` holding a `Grid` of three tracks, `1fr auto 1fr`, with a `Flex` row
 in each (the parts `start`, `center`, `end`): the middle track is as wide as its items and the two
@@ -8540,7 +9658,7 @@ field is — both halves:
 - **Layout**: `padding`, `margin` (+ per-axis and per-side), `gap`, `align`, `align_self`,
   `justify`, `justify_items`, `justify_self`, `direction`, `width`, `height`, min/max sizes,
   `flex` (n parts of the parent — [Shares](layout.md#shares)), `order` ([Order](layout.md#order)), `flex_grow`, `flex_shrink`, `hidden`, `grid_cell`, `size`.
-- **Appearance**: `fill`, `border`, `glow`, `accent`, `radius`, `font_size` (a text step name or pixels), `font_scale` (deprecated).
+- **Appearance**: `fill`, `border`, `glow`, `accent`, `radius`, `font_size` (a text step name or pixels).
 
 `realize` never enumerates them — it merges by name against each half's own fields. Add a field to
 either and a description can set it with **no change to the mapper**.
@@ -8591,7 +9709,7 @@ ViewNode::new(WidgetId::VStack)
     .prop("padding", PropValue::Int(12))                     // px
     .prop("width",   PropValue::Text("50%".into()))          // "auto" | 240 | "50%"
     .prop("justify", PropValue::Text("space_between".into())) // enums by name, snake_case
-    .prop("gap", PropValue::Text("md".into()))                // a theme step on the grid
+    .prop("gap", PropValue::Text("2".into()))                 // a spacing step: "2" = 8 px
 ```
 
 The merge lands **on top of** the constructed widget, so a widget's own constructor settings survive
@@ -8607,12 +9725,11 @@ form, the same two a call site writes (full reference: [Writing a space](#writin
 ```jsonc
 "gap": 8          // eight pixels
 "gap": "8px"      // the same
-"gap": "sm"       // a step of the theme's rhythm — none | xs | sm | md | lg
+"gap": "2"        // a step of the spacing scale: "0", "px", "0.5", "1" … "96" ("2" = 8 px)
 ```
 
-**Prefer the step.** It is resolved from the inherited font when the tree is laid out, so it
-follows a font, size-variant or zoom change with nothing rewritten; a pixel count is tuned for one
-font size and wrong at every other.
+**Prefer the step.** It is the theme's: a theme that retunes `[spacing] "2"` changes every gap that
+names it, with nothing rewritten; a pixel count is fixed wherever it is written.
 
 A value neither form can read is ignored and the widget keeps its own default, like every other
 property here — one bad value costs only itself.
@@ -8727,7 +9844,7 @@ one the largest, never wrapped. So an epoch time in milliseconds (`Elapsed::at_m
 > as an empty button holding them (an arbitrary tree, any depth); a **childless** node falls back to
 > its scalar sugar — `text` → a bold `Label`, `icon` → a leading `Icon` — which builds the very same
 > children. See [Button → the two ways to build one](#the-two-ways-to-build-a-button--same-widget-same-retained-tree).
-> A widget with **several places** for children (an `Item`'s leading/trailing, a `DockFrame`'s
+> A widget with **several places** for children (a `DockFrame`'s
 > header) takes a `slot` prop on the child — see
 > [Named child slots](#named-child-slots-the-slot-prop).
 
@@ -8759,8 +9876,6 @@ one the largest, never wrapped. So an epoch time in milliseconds (`Elapsed::at_m
 | **`MarkerGroup`** | `active` (Bool), `nav_selected` (Bool), **+ children** | — (an indicator) |
 | **`Grid`** | `columns` / `rows` / `areas` (List of CSS-like strings), `align` + `justify_items`; per-**child**: `area`, `column`/`row` (CSS lines), `column_span`/`row_span`, `align_self` / `justify_self` | — |
 | **`DockFrame`** | `text` (title), `expanded` / `frameless` / `active` / `nav_selected` (Bool); **slots**: `header`, else body | `toggle` |
-| **`Item`** | `text` (label); **slots**: `leading`, `trailing` (no default) | `press` |
-| **`Tile`** | no props; **slots**: `status`, `icon`, `title`, `suffix` — any other child is a line (the default slot) | — (put it in a `Row`) |
 | **`Toast`** | `text` (title), `severity`, `icon`, `body`, `action_text`, `dismissible` | `press` · `dismiss` · `action` |
 
 **The event vocabulary** is three names: **`press`** (activated), **`change`** (the value changed),
@@ -8796,7 +9911,7 @@ with an explicit error instead of an empty placeholder. See
 ### Named child slots (the `slot` prop)
 
 Some widgets have **more than one place to put a child**: a [`DockFrame`](#dockframe) has a header
-and a body, an [`Item`](#item) has a leading and a trailing slot. `ViewNode.children` is one flat
+and a body, and a `header_actions` place at the right of its title row. `ViewNode.children` is one flat
 `Vec`, so the **child says where it goes**, with a `slot` prop:
 
 ```rust
@@ -8805,8 +9920,8 @@ ViewNode::new(WidgetId::DockFrame)
     .child(ViewNode::new(WidgetId::Badge)
         .text("3")
         .prop("slot", PropValue::Text("header_actions".into())))   // ← the header-actions slot
-    .child(ViewNode::new(WidgetId::Item).text("src"))    // ← no slot ⇒ the body (default)
-    .child(ViewNode::new(WidgetId::Item).text("tests"));
+    .child(ViewNode::new(WidgetId::Row).child(ViewNode::new(WidgetId::Label).text("src")))    // ← no slot ⇒ the body (default)
+    .child(ViewNode::new(WidgetId::Row).child(ViewNode::new(WidgetId::Label).text("tests")));
 ```
 
 This needs **zero** model surgery — no `slots: Map<..>` on the node, no second child vector, and the
@@ -8815,8 +9930,8 @@ JSON stays flat — and it generalizes to every future slotted widget for free.
 Two rules, both of which keep `realize` total for untrusted input:
 
 - **A widget may have a default slot.** `DockFrame`'s is the body, so an unslotted child lands there.
-  `Item` has **none** — its middle is the label, which comes from `text` — so a child with no slot is
-  **ignored** rather than dropped somewhere it doesn't belong.
+  A widget without one ignores a child with no slot rather than dropping it somewhere it doesn't
+  belong.
 - **An unknown slot name is not an error.** It is debug-logged, and the child falls back to the
   widget's default slot (or is ignored, where there is none). A plugin's typo costs it a misplaced
   child, never a panic.
@@ -9387,8 +10502,7 @@ impl Component for Reticle {
     fn base(&self) -> &Base { &self.base }
     fn base_mut(&mut self) -> &mut Base { &mut self.base }
     fn paint(&self, cx: &mut PaintCx) {
-        let ring = cx.theme().colors.effective_focus_ring();
-        cx.focus_ring(self.base.bounds, ring, cx.theme().colors.control_radius());
+        cx.bracket_frame(&self.base, self.base.bounds);
     }
 }
 impl LayoutExt for Reticle {}   // opt into .width/.height/.padding/… for free
@@ -9397,13 +10511,47 @@ impl LayoutExt for Reticle {}   // opt into .width/.height/.padding/… for free
 Embed `Base`, implement `Component` (override `paint` and, for input,
 [`on_event_capture`/`on_event`](#the-event-model--the-framework-resolves-the-pointer-and-walks-the-tree) — **never a
 child walk**, `dispatch` does that — plus `tick` for animation and `remeasure` if the widget's size
-depends on the font, read from `self.base.font`), and opt into builder traits. Reuse `PaintCx` helpers (`rect`, `focus_ring`, `bracket_frame`, `text`, `flash`, `dim`)
+depends on the font, read from `self.base.font`), and opt into builder traits. Reuse `PaintCx` helpers (`rect`, `bracket_frame`, `text`)
 and theme tokens (`radius`/`border_width`/`glow_size`) so the Tron look stays consistent and DRY.
+Its press flash, its dim and its focus ring are not drawn by it — see below.
 
-If the widget is **interactive**, set `base.focusable = true` (in the constructor for an
-always-focusable control, or by `EventExt::on` when a control gets its first click handler, for one that is
-interactive only once a callback is wired) — do **not** re-implement `Component::focusable()`. The
-trait default already returns `base.focusable && !disabled`; override the method only for genuinely
+### What a widget shows of its state
+
+**The framework draws what a widget shows of its state, over it, after
+[`paint_over`](#painting-a-widget-draws-itself-the-framework-draws-its-children)**: its press flash,
+its dim while disabled and its focus ring, in that order, on its box with its declared corner
+(`Base::corner`), moved with its arrival and exit. The browser draws `:active`, `:disabled` and
+`:focus-visible` the same way for every element. No widget draws them, so none can draw one twice,
+forget one, or draw it with a corner of its own. A widget only says what it shows, on its `Base`:
+
+| Builder | CSS | Default | What it says |
+|---|---|---|---|
+| `.press_strength(Option<PressStrength>)` | `:active` | the theme's `[widgets.control] flash` | How strong its press flash is, read from the theme at paint (`Some(\|theme\| theme.colors.widgets.toast.flash)`); `None` draws none — a link, whose text flashes instead, reading `Base::press_amount()`. |
+| `.dims_when_disabled(bool)` | `:disabled` | off | Whether it is drawn dimmed while disabled — the form controls' look. |
+| `.focus_ring(bool)` | `outline: none` | on | Whether it is ringed while the keyboard has it; `false` for a surface that shows focus its own way (a dialog, a terminal, a grid with a cursor). |
+| `.focus_ring_tone(Option<Tone>)` | `outline-color` | the theme's ring | The ring's tone, shifted for contrast — a destructive button rings in danger. |
+| `.tab_stop(bool)` | `tabindex="0"` | off | A keyboard stop before anything listens to it — a `Button`, an `Input`. Focusable only; a click wired later makes a control a stop by itself. |
+
+Two readers go with them: **`Base::usable()`** — not disabled, so a disabled element is not used by a
+click, a key or a pick (each door reads it) — and **`Base::corner_at(theme, size)`**, the declared
+corner for a box of another size, a part painted inside the widget (a toggle's knob).
+
+```rust
+let base = Base::new()
+    .outline(Outline::of(Edge::Theme))
+    .radius(RadiusToken::CONTROL)
+    .dims_when_disabled(true);
+```
+
+The press flash is lit only on the control that uses an event (see the event rules above) and only
+for a control (`Component::is_control`) that is not disabled. The ring is drawn only for a
+focusable widget whose focus came from the keyboard.
+
+**A keyboard stop is declared, never written.** A control becomes one when a click is wired to it
+(`EventExt::on`); one that is a stop from the start — a `Button`, an `Input`, a terminal — says
+`Base::tab_stop(true)` (HTML `tabindex="0"`). A control that is a stop is also
+[one click target](#handled--the-answer-every-widget-gives-and-what-it-costs). Do **not** re-implement `Component::focusable()`:
+the trait default already returns `base.focusable && !disabled`; override the method only for genuinely
 dynamic focusability (e.g. an overlay focusable only while its `open` signal is set).
 
 ### Drag and drop

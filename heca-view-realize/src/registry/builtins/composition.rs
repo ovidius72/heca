@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 pub(super) fn pane(node: &ViewNode, cx: &mut RealizeCx<'_>) -> Result<Pane, RealizeError> {
     let mut pane = with_props(Pane::new(), node, cx.theme());
-    pane.base_mut().children.extend(cx.children(node)?);
+    pane.base_mut().fill_content(None, cx.children(node)?);
     Ok(pane)
 }
 
@@ -47,6 +47,6 @@ pub(super) fn chrome_region(
         ViewOrientation::Horizontal => ChromeRegion::horizontal(),
     };
     let mut region = with_props(region, node, cx.theme());
-    region.base_mut().children.extend(cx.children(node)?);
+    region.base_mut().fill_content(None, cx.children(node)?);
     Ok(region)
 }

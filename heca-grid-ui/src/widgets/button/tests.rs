@@ -2,7 +2,7 @@ use super::*;
 use crate::builders::EventExt;
 use crate::component::{Component, Event, Handled, dispatch};
 use crate::event::WidgetIntent;
-use crate::reactive::SignalUpdate;
+use heca_reactive::SignalUpdate;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -43,4 +43,60 @@ fn a_disabled_button_ignores_the_activate_key() {
         Handled::No,
     );
     assert_eq!(fired.get(), 0);
+}
+
+/// How far two hover amounts may differ and still be the same frame's.
+const SAME: f32 = 1e-3;
+
+fn laid_out_button() -> Button {
+    use crate::FrameWalk as _;
+    let mut button = Button::new("Save");
+    crate::layout::LayoutEngine::new()
+        .compute(&mut button, heca_core::layout::Size::new(200.0, 100.0));
+    button.tick(0.0);
+    button
+}
+
+/// The theme's time for the whole hover, in seconds.
+fn full_hover() -> f32 {
+    let metrics = crate::layout::metrics();
+    metrics.seconds(metrics.button.hover_duration)
+}
+
+/// **The hover lights at an even pace and fades back from wherever it got to.**
+#[test]
+fn the_hover_lights_and_fades_from_where_it_is() {
+    use crate::FrameWalk as _;
+    let full = full_hover();
+    let mut button = laid_out_button();
+    button.base().pointer.hovered.set(true);
+    assert!(button.tick(full / 4.0));
+    assert!(
+        (button.hover.get() - 0.25).abs() < SAME,
+        "even pace: {}",
+        button.hover.get()
+    );
+    button.base().pointer.hovered.set(false);
+    assert!(button.tick(full / 8.0));
+    assert!(
+        (button.hover.get() - 0.125).abs() < SAME,
+        "{}",
+        button.hover.get()
+    );
+    button.tick(full / 8.0 + SAME);
+    assert!(
+        button.hover.get().abs() < SAME,
+        "at rest after the way it undid"
+    );
+}
+
+/// **A disabled button does not light**, hovered or not.
+#[test]
+fn a_disabled_button_does_not_light() {
+    use crate::FrameWalk as _;
+    let mut button = laid_out_button();
+    button.base().disabled.set(true);
+    button.base().pointer.hovered.set(true);
+    assert!(!button.tick(full_hover()), "nothing moves");
+    assert!(button.hover.get().abs() < SAME);
 }

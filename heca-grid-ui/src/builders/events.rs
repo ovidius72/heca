@@ -312,14 +312,12 @@ pub fn listen(
     if matches!(kind, K::Click | K::DoubleClick | K::Key) {
         widget.base_mut().activatable = true;
     }
-    // **A control with a click is one keyboard stop and one click target** — a button, a row.
-    // Asked of the widget's kind, not of every widget with a handler: the dock wrapper and the
-    // pane shell listen to clicks to focus themselves and must not claim the press.
+    // **A control with a click is one keyboard stop** — a button, a row — and so one click
+    // target (`is_one_click_target`). Asked of the widget's kind, not of every widget with a
+    // handler: the dock wrapper and the pane shell listen to clicks to focus themselves and must
+    // not become a stop or claim the press.
     if kind.presses_widget() && widget.is_control() {
-        let whole = widget.takes_whole_press();
-        let b = widget.base_mut();
-        b.focusable = true;
-        b.one_click_target = whole;
+        widget.base_mut().set_tab_stop(true);
     }
     widget
         .base_mut()

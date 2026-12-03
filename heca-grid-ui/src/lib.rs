@@ -9,7 +9,8 @@
 //!   stays headless and unit-testable. (Same boundary as `heca-core`.)
 //! - **Composition over inheritance.** Every widget embeds a [`Base`] and
 //!   implements [`Component`] — "extends base" the idiomatic-Rust way.
-//! - **Reactive.** Fine-grained signals via the [`reactive`] facade.
+//! - **Reactive.** Every property takes a fixed value or a live one from [`heca_reactive`];
+//!   the widget follows it in place.
 //! - **Flex layout.** Widget layout via `taffy`, through [`Style`] (component
 //!   layout only — not the window-manager layout, which lives in `heca-core`).
 //!
@@ -17,8 +18,8 @@
 //! use heca_grid_ui::prelude::*;
 //!
 //! let ui = Flex::row()
-//!     .gap(8.0)
-//!     .padding(12.0)
+//!     .gap(Spacing::S2)
+//!     .padding(Spacing::S3)
 //!     .child(Label::new("STATUS"))
 //!     .child(Label::new("ONLINE"));
 //! ```
@@ -49,7 +50,6 @@ pub mod menu;
 pub mod nav;
 pub mod order;
 pub mod pointer;
-pub mod reactive;
 pub mod reconcile;
 pub mod scene;
 pub mod search;
@@ -67,24 +67,27 @@ pub use heca_core::layout::{Point, Rectangle, Size};
 
 pub use action::{Action, SignalData};
 pub use animation::{
-    Animate, Animation, AnimationFrame, Fade, Presence, Sequence, Slide, SlideFrom, Zoom, ZoomFade,
-    smoothstep,
+    Animate, Animated, Animation, AnimationFrame, Cycle, Cycling, Easing, Fade, Interpolate,
+    Presence, Sequence, Slide, SlideFrom, Steps, Transition, Zoom, ZoomFade, smoothstep,
 };
 pub use builders::{
-    BoundChildren, DragExt, EventExt, FlashExt, FocusExt, HintExt, IdentityExt, IntoTextValue,
+    BoundChildren, DragExt, EventExt, FlashExt, FocusExt, HintExt, IdentityExt, IntoLive,
     LayoutExt, MapChildren, MenuExt, Parent, PlaceExt, PresenceExt, StyleExt, ToneExt, TooltipExt,
 };
 pub use color::Color;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
 pub use component::{
-    Base, Component, Event, FrameWake, FrameWalk, GridKey, Handled, Modifiers, PaintCx,
-    WidgetIntent, WidgetModel, area, area_slot, click, collect_damage, deliver, dispatch,
-    frame_served, frame_waker, holds_keyboard, install_frame_request, nearest_on_path,
-    needs_layout, node_at, node_at_mut, nodes_on_path, overlay_occluded_at, paint_child,
-    place_floating, request_frame, shift_subtree, slot_in, unmount_child,
+    Base, Component, Edge, Event, FrameWake, FrameWalk, GridKey, Handled, Modifiers, Outline,
+    PaintCx, PressStrength, WidgetIntent, WidgetModel, area, area_slot, asks_for_layout, click,
+    collect_damage, deliver, dispatch, frame_reach, frame_served, frame_waker, holds_keyboard,
+    install_frame_request, is_one_click_target, nearest_on_path, node_at, node_at_mut,
+    nodes_on_path, overlay_occluded_at, paint_child, paint_widget, place_floating, request_frame,
+    shift_subtree, slot_in, take_needs_layout, unmount_child,
 };
 pub use cursor::{Cursor, cursor_at};
 pub use drag::{DropAction, DropHit, DropSide, Flow, resolve_at, source_at};
-pub use effects::{Attention, Eased, Flash};
+pub use effects::{Attention, Flash};
 pub use event::typed_text;
 pub use event::{
     DragEvent, EventCx, EventKind, Handlers, PointerButton, PointerEvent, RawPointer,
@@ -95,6 +98,8 @@ pub use focus::{
     focus_scope, focus_widget_by_id, keyboard_area, keyboard_holder, keyboard_owner, page_scope,
     release_scope, replace_child, settle_focus,
 };
+/// Report a defect — see [`heca_defect`]: stops a debug build, logs `heca: …` in release.
+pub use heca_defect::defect;
 pub use hint::{
     DeclaredAction, Hint, SurfaceHints, clear_hints, collect_actions, collect_hints,
     collect_hints_by_surface, collect_hints_by_surface_scoped, collect_hints_scoped, fire_action,
@@ -117,27 +122,28 @@ pub use scene::{
 };
 pub mod prop;
 pub mod props;
-pub use heca_grid_ui_macros::{PropName, prop, props};
-pub use prop::{PropInput, PropName, SetProp};
+pub use heca_grid_ui_macros::{PropName, prop, props, view};
+/// A theme measure named by its field, checked by the compiler — see [`heca_theme::measure!`].
+pub use heca_theme::{MeasureName, Radius, RadiusToken, measure};
+pub use prop::{FromProp, PropInput, PropName, SetProp};
 pub use style::{
     Align, Direction, Fill, FontWeight, GridCell, Justify, Layout, Length, LetterSpacing,
-    LineHeight, Spacing, Style, TextTransform, ThemeFill, Track, Visual, WidgetSize,
+    LineHeight, Overflow, Spacing, Style, TextTransform, ThemeFill, Track, Visual, WidgetSize,
 };
-pub use theme::{FrameStyle, GlowLevel, Intensity, Theme};
+pub use theme::{FrameStyle, GlowLevel, Intensity, Motion, Speed, Theme, Timing};
 pub use tone::Tone;
 pub use widgets::{
     ActiveMarker, Alert, AlertVariant, Avatar, Badge, BadgeButton, BadgeVariant, Button,
     ButtonVariant, Caption, Card, Checkbox, Choice, ChromeRegion, Command, CommandPalette,
-    Container, CursorLook, Dialog, DockFrame, DockFrameVariant, DotStatus, DotStrip, DotStripState,
+    CursorLook, Dialog, DockFrame, DockFrameVariant, DotStatus, DotStrip, DotStripState,
     Elapsed, ElapsedFormat, Ellipsis, Flex, FocusScope, Gauge, Glyph, Grid, HintPlacement, Icon,
-    IconButton, Image, ImageFit, ImageState, Input, Item, ItemGroup, KeyCap, KeyHint, KeyHintGroup,
+    IconButton, Image, ImageFit, ImageState, Input, ItemGroup, KeyCap, KeyHint, KeyHintGroup,
     Keycap, KeycapVariant, Label, LabelSide, LandingSlot, Line, MarkerGroup, MessageFeed,
     MessageList, NfGlyph, NfIcon, Orientation, Overlay, OverlayPosition, Pane, Panel, ProgressBar,
-    RailCell, RegionMode, Resizable, RevealAlign, Row, RowVariant, ScrollAxes, ScrollBar,
-    ScrollInfo, ScrollRegion, Select, Separator, Spinner, Splitter, StatusDot, Surface, Svg, Tabs,
-    Tag, Tile, Toast, ToastAction, ToastPosition, ToastSeverity, ToastSpec, ToastStack, Toggle,
-    Tooltip, TooltipSide, TreeLayout, Visibility, container, keycap_size, keycap_size_nf,
-    paint_keycap, paint_keycap_nf,
+    RailCell, RegionMode, Resizable, RevealAlign, Row, RowVariant, ScrollBar, ScrollInfo,
+    ScrollRegion, Select, Separator, Spinner, Splitter, StatusDot, Surface, Svg, Tabs, Tag, Toast,
+    ToastAction, ToastPosition, ToastSeverity, ToastSpec, ToastStack, Toggle, Tooltip, TooltipSide,
+    TreeLayout, Visibility, keycap_size, keycap_size_nf, paint_keycap, paint_keycap_nf,
 };
 
 /// Common imports for building UIs.
@@ -145,10 +151,11 @@ pub mod prelude {
     pub use crate::FlashHandle;
     pub use crate::action::{Action, SignalData};
     pub use crate::animation::{
-        Animate, Animation, AnimationFrame, Fade, Sequence, Slide, SlideFrom, Zoom, ZoomFade,
+        Animate, Animated, Animation, AnimationFrame, Cycle, Cycling, Easing, Fade, Interpolate,
+        Sequence, Slide, SlideFrom, Steps, Transition, Zoom, ZoomFade,
     };
     pub use crate::builders::{
-        BoundChildren, DragExt, EventExt, FlashExt, FocusExt, HintExt, IdentityExt, IntoTextValue,
+        BoundChildren, DragExt, EventExt, FlashExt, FocusExt, HintExt, IdentityExt, IntoLive,
         LayoutExt, MapChildren, MenuExt, Parent, PlaceExt, PresenceExt, StyleExt, ToneExt,
         TooltipExt,
     };
@@ -164,26 +171,24 @@ pub mod prelude {
     };
     pub use crate::keymap::{KeyChord, Keymap};
     pub use crate::nav::{child_name, collect_keys, identity_of, key_at, node_with_key};
-    pub use crate::reactive::{Signal, SignalGet, SignalUpdate, signal};
     pub use crate::scene::{TextAlign, TextStyle};
     pub use crate::style::{
         Align, Direction, Fill, FontWeight, GridCell, Justify, Length, LetterSpacing, LineHeight,
         SpaceExt as _, Spacing, TextTransform, ThemeFill, Track, WidgetSize,
     };
-    pub use crate::theme::{FrameStyle, GlowLevel, Intensity, Theme};
+    pub use crate::theme::{FrameStyle, GlowLevel, Intensity, Motion, Speed, Theme, Timing};
     pub use crate::tone::Tone;
     pub use crate::widgets::{
         ActiveMarker, Alert, AlertVariant, Avatar, Badge, BadgeButton, BadgeVariant, Button,
         ButtonGroup, ButtonVariant, Caption, Card, Checkbox, Choice, ChromeRegion, Command,
-        CommandPalette, Container, ContextMenu, Dialog, DockFrame, DockFrameVariant, DotStatus,
+        CommandPalette, ContextMenu, Dialog, DockFrame, DockFrameVariant, DotStatus,
         DotStrip, DotStripState, Elapsed, ElapsedFormat, Ellipsis, Flex, FocusScope, Gauge, Glyph,
-        Grid, HintPlacement, Icon, IconButton, Input, Item, ItemGroup, KeyHint, KeyHintGroup,
-        Keycap, Label, LabelSide, LandingSlot, Line, MarkerGroup, MenuEntry, MenuItem, MessageFeed,
+        Grid, HintPlacement, Icon, IconButton, Input, ItemGroup, KeyHint, KeyHintGroup, Keycap,
+        Label, LabelSide, LandingSlot, Line, MarkerGroup, MenuEntry, MenuItem, MessageFeed,
         MessageList, NfGlyph, NfIcon, Orientation, Pane, ProgressBar, RailCell, RegionMode,
-        Resizable, RevealAlign, Row, RowVariant, ScrollAxes, ScrollBar, ScrollInfo, ScrollRegion,
-        Select, Separator, Spinner, StatusDot, Surface, Tabs, Tag, Tile, Toast, ToastAction,
-        ToastPosition, ToastSeverity, ToastSpec, ToastStack, Toggle, Tooltip, TooltipSide,
-        TreeLayout, Visibility, container,
+        Resizable, RevealAlign, Row, RowVariant, ScrollBar, ScrollInfo, ScrollRegion, Select,
+        Separator, Spinner, StatusDot, Surface, Tabs, Tag, Toast, ToastAction, ToastPosition,
+        ToastSeverity, ToastSpec, ToastStack, Toggle, Tooltip, TooltipSide, TreeLayout, Visibility,
     };
 }
 

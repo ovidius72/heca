@@ -18,10 +18,12 @@ use super::{AnimationFrame, AnimationModel};
 /// - **Entering something already up is not an arrival.** A surface is rebuilt and re-entered
 ///   whenever what it shows changes underneath it; replaying the arrival there made the exposé zoom
 ///   open on every keystroke.
-/// - **A surface on its way out is not resurrected.** Its exit was already decided; arriving
-///   mid-exit made the map snap back to full opacity and start leaving again. The
-///   exposé hits this on the ordinary path: it dismisses itself and *then* focuses the pane you
-///   chose, and focusing rebuilds it.
+/// - **Shown again on its way out, it turns back from where it is** — the exit becomes an arrival
+///   taking only the time it had travelled, never a snap to full and never a restarted arrival.
+///   A *rebuild* is not a re-show: the host hands the fresh tree this whole value
+///   ([`Component::carry_presence`](crate::Component::carry_presence)), so a surface rebuilt while
+///   it leaves keeps leaving — the exposé dismisses itself and *then* focuses the pane you chose,
+///   and focusing rebuilds it.
 ///
 /// A host also hands this whole value over when it **rebuilds** a surface, so a gesture in flight
 /// carries across to the new tree instead of starting again — see
@@ -57,20 +59,23 @@ impl Presence {
         self.animation.is_some()
     }
 
-    /// **Begin arriving.** Returns whether the surface is (now, or already) up — `false` only when
-    /// it refused, which is when it is still leaving.
-    pub fn enter(&mut self) -> bool {
-        if self.is_leaving() {
-            return false;
-        }
+    /// **Begin arriving** — or, on its way out, turn back from where it is. Already up, nothing
+    /// replays.
+    pub fn enter(&mut self) {
         if self.open {
-            return true;
+            return;
         }
         self.open = true;
+        let leaving = self.is_leaving();
+        // The exit it turns back from is no longer one to settle.
+        self.exit_pending = false;
         if let Some(animation) = &mut self.animation {
-            animation.enter();
+            if leaving {
+                animation.turn_back();
+            } else {
+                animation.enter();
+            }
         }
-        true
     }
 
     /// **Begin leaving.** Returns whether the surface may go **now** — `true` when it declared no
@@ -106,6 +111,18 @@ impl Presence {
     /// `.default_open(true).animation(..)` and `.animation(..).default_open(true)` are the same surface.
     pub fn assume_open(&mut self, open: bool) {
         self.open = open;
+    }
+
+    /// **Take over what `from` was doing** — a surface built late adopting what its stand-in was
+    /// told before it existed. One that carries an animation (a gesture in flight, carried across
+    /// a rebuild) is taken whole; one with none only says whether it is up, and this keeps its own
+    /// gesture.
+    pub(crate) fn adopt(&mut self, from: Presence) {
+        if from.is_animated() {
+            *self = from;
+        } else {
+            self.open = from.open;
+        }
     }
 
     /// Is the surface up? (A leaving one is **not** — it is on screen, but dismissed.)
@@ -166,7 +183,7 @@ mod tests {
     fn a_surface_with_no_animation_comes_and_goes_at_once() {
         let mut p = Presence::new();
         assert!(!p.is_animated());
-        assert!(p.enter());
+        p.enter();
         assert!(p.is_open());
         assert!(p.leave(), "it may go now");
         assert!(!p.is_leaving());
@@ -180,11 +197,11 @@ mod tests {
         let mut p = Presence::new();
         p.set_animation(Animation::Fade.build());
         p.enter();
-        while p.tick(0.05) {}
+        crate::testing::settle(|| p.tick(0.05));
 
         assert!(!p.leave(), "not yet — it is playing");
         assert!(p.is_leaving());
-        while p.tick(0.05) {}
+        crate::testing::settle(|| p.tick(0.05));
         assert!(!p.is_leaving(), "…and it lets go at the end");
     }
 
@@ -192,7 +209,9 @@ mod tests {
     #[test]
     fn entering_an_open_surface_replays_nothing() {
         let mut p = Presence::new();
-        p.set_animation(Some(AnimationModel::new(Fade::new().seconds(0.2))));
+        p.set_animation(Some(AnimationModel::new(
+            Fade::new().duration(crate::animation::millis(200)),
+        )));
         p.enter();
         p.tick(0.05);
         p.tick(0.05);
@@ -205,26 +224,28 @@ mod tests {
         );
     }
 
-    /// **A surface on its way out is not resurrected** — the rule a host used to have to know.
+    /// **Shown again on its way out, it turns back from where it is** — no snap to full, no
+    /// restarted arrival, and the exit it left is not reported as finished.
     #[test]
-    fn entering_a_leaving_surface_does_not_cancel_its_exit() {
+    fn entering_a_leaving_surface_turns_it_back() {
         let mut p = Presence::new();
-        p.set_animation(Some(AnimationModel::new(Fade::new().seconds(0.2))));
+        p.set_animation(Some(AnimationModel::new(
+            Fade::new().duration(crate::animation::millis(200)),
+        )));
         p.enter();
-        while p.tick(0.05) {}
+        crate::testing::settle(|| p.tick(0.05));
 
         p.leave();
         p.tick(0.05);
         let mid = p.frame().opacity;
         assert!(mid < 1.0, "on its way out: {mid}");
 
-        assert!(!p.enter(), "it refuses");
-        assert_eq!(
-            p.frame().opacity,
-            mid,
-            "the exit carries on from where it was"
-        );
-        assert!(p.is_leaving());
+        p.enter();
+        assert!(p.is_open() && !p.is_leaving(), "it is arriving again");
+        assert!((p.frame().opacity - mid).abs() < 1e-4, "from where it was");
+        assert!(p.tick(0.049), "coming back");
+        assert!(!p.tick(0.002), "in the 50 ms it had gone");
+        assert!(!p.take_finished_exit(), "no exit finished");
     }
 
     /// **An exit that animates reports, exactly once, the frame it ends** — the moment a surface
@@ -236,7 +257,9 @@ mod tests {
     #[test]
     fn an_animated_exit_reports_finishing_once() {
         let mut p = Presence::new();
-        p.set_animation(Some(AnimationModel::new(Fade::new().seconds(0.2))));
+        p.set_animation(Some(AnimationModel::new(
+            Fade::new().duration(crate::animation::millis(200)),
+        )));
         p.enter();
         assert!(!p.take_finished_exit(), "nothing has left yet");
 
@@ -262,7 +285,9 @@ mod tests {
         assert!(!p.take_finished_exit());
 
         let mut animated = Presence::new();
-        animated.set_animation(Some(AnimationModel::new(Fade::new().seconds(0.2))));
+        animated.set_animation(Some(AnimationModel::new(
+            Fade::new().duration(crate::animation::millis(200)),
+        )));
         animated.tick(1.0);
         assert!(!animated.take_finished_exit());
     }

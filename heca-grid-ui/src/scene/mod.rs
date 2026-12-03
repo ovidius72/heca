@@ -11,7 +11,7 @@
 //! HiDPI crispness — consistent with the project's "f64 logical, f32 at the GPU
 //! boundary" rule.
 
-use heca_core::layout::Rectangle;
+use heca_core::layout::{Point, Rectangle, Size};
 
 /// A retained list of draw commands, rebuilt each repaint.
 ///
@@ -44,6 +44,9 @@ pub struct Scene {
     /// How many [`begin_outline`](Scene::begin_outline) calls are open **inside** an outline or an
     /// overlay, where there is nothing to lift the draws over: they paint in place.
     outline_nested: usize,
+    /// The clips a frame piece closed to draw outside them, opened again where it ends — see
+    /// [`begin_frame`](Scene::begin_frame).
+    frame_reopen: Option<Vec<Rectangle>>,
     /// Clip rects currently open in the **base** layer, so an outline can open the same ones.
     base_clips: Vec<Rectangle>,
     /// Start index in `overlay` of the currently open segment.
@@ -120,13 +123,37 @@ impl Scene {
     /// **Inside an overlay, or another outline, it paints in place**: the overlay band is already
     /// above, and the outer outline is already last.
     pub fn begin_outline(&mut self) {
+        self.begin_frame(None);
+    }
+
+    /// **[`begin_outline`](Scene::begin_outline) for a frame drawn around `around`, reaching
+    /// `reach` past it** (both in scene pixels) — a border drawn outside a box, a glow. Each clip
+    /// open around it lets the frame through for that reach on every side where `around` lies
+    /// inside the clip: what holds a widget never cuts the widget's own frame. A side where the box
+    /// already crosses the clip (a column scrolled half out of view) is cut where it was, so a frame
+    /// never shows for something its container hides.
+    pub fn begin_frame(&mut self, around: Option<(Rectangle, f32)>) {
         if self.to_overlay || self.to_outline {
             self.outline_nested += 1;
             return;
         }
         self.to_outline = true;
+        let open = self.base_clips.clone();
+        // A frame is landed inside the clips its widget sits in, and clips only ever narrow: to
+        // draw past them it closes them for its piece, opens the grown ones, and opens the real
+        // ones again at the end, so what follows is cut exactly as before.
+        if around.is_some() {
+            for _ in &open {
+                self.outline.push(DrawCommand::PopClip);
+            }
+            self.frame_reopen = Some(open.clone());
+        }
         // A replay of already-tracked clips: appended directly so they are not tracked twice.
-        for rect in self.base_clips.clone() {
+        for rect in open {
+            let rect = match around {
+                Some((around, reach)) => let_frame_through(rect, around, reach),
+                None => rect,
+            };
             self.outline.push(DrawCommand::PushClip(rect));
         }
     }
@@ -161,6 +188,9 @@ impl Scene {
         self.to_outline = false;
         for _ in 0..self.base_clips.len() {
             self.outline.push(DrawCommand::PopClip);
+        }
+        for rect in self.frame_reopen.take().unwrap_or_default() {
+            self.outline.push(DrawCommand::PushClip(rect));
         }
     }
 
@@ -232,6 +262,7 @@ impl Scene {
         self.to_overlay = false;
         self.to_outline = false;
         self.outline_nested = 0;
+        self.frame_reopen = None;
         self.base_clips.clear();
         self.seg_start = 0;
         self.overlay_depth = 0;
@@ -293,11 +324,26 @@ mod damage;
 mod runs;
 
 pub use commands::{
-    ArrowHeads, Border, BracketCmd, DrawCommand, FontRole, Glow, HostCmd, HostDraw, LineCmd,
-    RectCmd, Rounded, ScanlineCmd, Shadow, TextAlign, TextCmd, TextStyle,
+    ArrowHeads, Border, BorderPlacement, BracketCmd, DrawCommand, FontRole, Glow, HostCmd,
+    HostDraw, LineCmd, RectCmd, Rounded, ScanlineCmd, Shadow, TextAlign, TextCmd, TextStyle,
 };
 pub use damage::SceneDamage;
 pub use runs::{BackdropAt, BaseRun, Escape, HostWork, ImageAt, SurfaceAt};
 
 #[cfg(test)]
 mod tests;
+
+/// `clip` grown by `reach` past `around` on each side where `around` lies inside it — see
+/// [`Scene::begin_frame`].
+fn let_frame_through(clip: Rectangle, around: Rectangle, reach: f32) -> Rectangle {
+    let reach = f64::from(reach.max(0.0));
+    let (cl, ct) = (clip.loc.x, clip.loc.y);
+    let (cr, cb) = (cl + clip.size.w, ct + clip.size.h);
+    let (al, at) = (around.loc.x, around.loc.y);
+    let (ar, ab) = (al + around.size.w, at + around.size.h);
+    let left = if al >= cl { cl.min(al - reach) } else { cl };
+    let top = if at >= ct { ct.min(at - reach) } else { ct };
+    let right = if ar <= cr { cr.max(ar + reach) } else { cr };
+    let bottom = if ab <= cb { cb.max(ab + reach) } else { cb };
+    Rectangle::new(Point::new(left, top), Size::new(right - left, bottom - top))
+}

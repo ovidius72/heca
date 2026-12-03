@@ -6,6 +6,7 @@ license.workspace = true
 description = "Unified theme types and bundled palettes for heca"
 
 [dependencies]
+heca-defect = { path = "../heca-defect" }
 serde = { version = "1", features = ["derive"] }
 toml = "0.8"
 dirs = "6"

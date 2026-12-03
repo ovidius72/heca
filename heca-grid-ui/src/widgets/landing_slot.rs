@@ -9,12 +9,13 @@
 use crate::builders::{EventExt, LayoutExt};
 use crate::color::Color;
 use crate::component::{Base, Component, PaintCx};
+use crate::component::{Edge, Outline};
 use crate::layout::metrics;
-use crate::reactive::{SignalGet, SignalUpdate};
-use crate::scene::{Border, TextAlign, TextStyle};
+use crate::scene::{TextAlign, TextStyle};
 use crate::style::SpaceExt as _;
 use crate::style::{Length, Space, Spacing};
 use heca_core::layout::{Point, Rectangle, Size};
+use heca_reactive::{SignalGet, SignalUpdate};
 
 /// Alpha of the wash over an empty placeholder.
 const WASH: u8 = 28;
@@ -46,7 +47,7 @@ pub struct LandingSlot {
 impl LandingSlot {
     /// An empty placeholder: a faint wash with an accent outline.
     pub fn new() -> Self {
-        let mut base = Base::new();
+        let mut base = Base::new().outline(Outline::of(Edge::Measured(slot_edge_width)));
         base.style.layout.width = Length::Percent(1.0);
         base.style.layout.height = Length::Percent(1.0);
         Self {
@@ -214,6 +215,14 @@ impl Default for LandingSlot {
     }
 }
 
+/// **The width of the edge a landing slot draws round its box** — the theme's border, never
+/// thinner than the slot's own floor at its font. Its [`Edge::Measured`]: the paint and the room
+/// kept for it read it alike.
+fn slot_edge_width(theme: &heca_theme::Theme, font: f32) -> f32 {
+    crate::theme::edge_width(theme)
+        .max(metrics().landing_slot.edge_floor.resolve(font) * metrics().landing_slot.edge_share)
+}
+
 impl Component for LandingSlot {
     fn base(&self) -> &Base {
         &self.base
@@ -273,13 +282,7 @@ impl Component for LandingSlot {
         cx.rect(
             bounds,
             wash,
-            Some(Border {
-                color: accent,
-                width: cx.theme().border_width().max(
-                    metrics().landing_slot.edge_floor.resolve(self.base.font)
-                        * metrics().landing_slot.edge_share,
-                ),
-            }),
+            cx.edge(&self.base, Edge::Measured(slot_edge_width), accent),
             cx.theme().border_radius(),
             None,
         );

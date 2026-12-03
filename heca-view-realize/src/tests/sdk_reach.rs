@@ -43,7 +43,6 @@ fn every_widget_property_is_reachable_from_the_sdk() {
         ("Tabs", "font_size", "on Style already"),
         ("Item", "font_size", "on Style already"),
         ("Label", "font_size", "on Style already"),
-        ("Label", "font_scale", "on Style already"),
     ];
 
     let sdk = sdk_source();

@@ -55,7 +55,7 @@ pub(crate) fn write_at(path: &Path, exe: &Path) -> std::io::Result<()> {
     if std::fs::read_to_string(path).is_ok_and(|now| now == wanted) {
         return Ok(());
     }
-    heca_config::state_file::write_bytes(path, wanted.as_bytes())?;
+    heca_config::state_file::write_atomically(path, wanted.as_bytes())?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -66,7 +66,7 @@ pub(crate) fn write_at(path: &Path, exe: &Path) -> std::io::Result<()> {
 
 /// **The launcher, pointed at this heca** — its path, for an integration to store.
 pub(crate) fn refresh() -> std::io::Result<PathBuf> {
-    let path = heca_config::state_file::data_path("integrations")
+    let path = heca_config::state_file::data_folder("integrations")
         .ok_or_else(|| std::io::Error::other("no data folder for heca's launcher"))?
         .join(NAME);
     write_at(&path, &std::env::current_exe()?)?;

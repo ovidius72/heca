@@ -11,7 +11,6 @@
 //! what goes in it and what is done with what comes out.
 
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use heca_core::layout::SessionId;
@@ -33,7 +32,7 @@ pub(crate) struct Loaded {
 
 /// The server's saved-sessions file, and when it is next due to be written.
 pub(crate) struct SessionStore {
-    path: PathBuf,
+    file: heca_config::state_file::StateFile,
     delay: Duration,
     /// The text the file holds now, as this server last read or wrote it.
     on_disk: Option<String>,
@@ -52,8 +51,8 @@ impl SessionStore {
         identity: &ServerIdentity,
         settings: &heca_config::settings::SettingsConfig,
     ) -> Option<Self> {
-        let path = match identity.own_file("sessions.json") {
-            Ok(path) => path,
+        let file = match identity.own_file("sessions.json") {
+            Ok(file) => file,
             Err(why) => {
                 if settings.save_sessions {
                     eprintln!("[heca] this server's sessions will not be saved: {why}");
@@ -62,15 +61,13 @@ impl SessionStore {
             }
         };
         if !settings.save_sessions {
-            if let Err(error) = std::fs::remove_file(&path)
-                && error.kind() != std::io::ErrorKind::NotFound
-            {
-                eprintln!("[heca] could not remove {}: {error}", path.display());
+            if let Err(error) = file.remove() {
+                eprintln!("[heca] could not remove {file}: {error}");
             }
             return None;
         }
         Some(Self {
-            path,
+            file,
             delay: Duration::from_millis(settings.session_save_delay_ms),
             on_disk: None,
             due: None,
@@ -90,29 +87,16 @@ impl SessionStore {
             },
             problems,
         };
-        let text = match std::fs::read_to_string(&self.path) {
-            Ok(text) => text,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return empty(Vec::new()),
-            Err(error) => {
-                return empty(vec![format!(
-                    "{} cannot be read ({error})",
-                    self.path.display()
-                )]);
-            }
-        };
-        match Saved::decode(&text) {
-            Ok((saved, problems)) => {
+        match self.file.read(Saved::decode) {
+            heca_config::state_file::Read::Missing => empty(Vec::new()),
+            heca_config::state_file::Read::Read {
+                value: (saved, problems),
+                text,
+            } => {
                 self.on_disk = Some(text);
                 Loaded { saved, problems }
             }
-            Err(why) => {
-                let aside = aside(&self.path);
-                let moved = match std::fs::rename(&self.path, &aside) {
-                    Ok(()) => format!("; it was kept as {}", aside.display()),
-                    Err(error) => format!("; it could not be moved aside ({error})"),
-                };
-                empty(vec![format!("{}: {why}{moved}", self.path.display())])
-            }
+            heca_config::state_file::Read::Unusable(why) => empty(vec![why]),
         }
     }
 
@@ -136,39 +120,34 @@ impl SessionStore {
     /// **Write `saved`**, atomically, unless the file already says exactly that.
     pub(crate) fn save(&mut self, saved: &Saved) {
         self.due = None;
-        let (text, left_out) = saved.encode();
+        let (text, left_out) = match saved.encode() {
+            Ok(encoded) => encoded,
+            Err(error) => {
+                if !std::mem::replace(&mut self.write_failed, true) {
+                    eprintln!("[heca] could not save sessions to {}: {error}", self.file);
+                }
+                return;
+            }
+        };
         for (id, why) in left_out {
             if self.left_out.insert(id) {
                 eprintln!("[heca] session {} is not saved: {why}", id.0);
             }
         }
         // A file deleted while the server runs is written again, whatever this server last wrote.
-        if self.on_disk.as_deref() == Some(&text) && self.path.exists() {
+        if self.on_disk.as_deref() == Some(&text) && self.file.exists() {
             return;
         }
-        match heca_config::state_file::write_bytes(&self.path, text.as_bytes()) {
+        match self.file.write_bytes(text.as_bytes()) {
             Ok(()) => {
                 self.on_disk = Some(text);
                 self.write_failed = false;
             }
             Err(error) => {
                 if !std::mem::replace(&mut self.write_failed, true) {
-                    eprintln!(
-                        "[heca] could not save sessions to {}: {error}",
-                        self.path.display()
-                    );
+                    eprintln!("[heca] could not save sessions to {}: {error}", self.file);
                 }
             }
         }
     }
-}
-
-/// Where a file nobody can read is kept: beside it, with `.unreadable` added.
-fn aside(path: &Path) -> PathBuf {
-    let mut name = path
-        .file_name()
-        .map(std::ffi::OsStr::to_owned)
-        .unwrap_or_default();
-    name.push(".unreadable");
-    path.with_file_name(name)
 }

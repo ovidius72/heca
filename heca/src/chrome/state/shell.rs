@@ -8,13 +8,21 @@ use super::*;
 /// per region for all four regions, so a sidebar has no second hidden/shown state to keep in step.
 #[derive(Clone, Debug)]
 pub(crate) struct RegionState {
-    pub(crate) size: Signal<f32>,
+    pub(crate) size: Signal<heca_grid_ui::Length>,
 }
 
 impl RegionState {
-    fn new(size: f32) -> Self {
+    fn new(size: heca_grid_ui::Length) -> Self {
         Self { size: signal(size) }
     }
+}
+
+/// **The width the user set for a sidebar**, as the measure the sidebar is laid out at — the
+/// config's logical pixels, turned into a `Length` here and nowhere else.
+fn configured_sidebar_width(
+    appearance: &heca_config::appearance::AppearanceConfig,
+) -> heca_grid_ui::Length {
+    heca_grid_ui::Length::Px(appearance.effective_sidebar_width())
 }
 
 /// Container-agnostic **shell** chrome state + the mounted containers' states.
@@ -50,8 +58,8 @@ pub struct SharedChromeState {
     /// resets. Shared, so a clone of this store aliases the same signals.
     container_scroll: std::rc::Rc<std::cell::RefCell<HashMap<String, Signal<f32>>>>,
     /// The container the last focus announcement named, kept **only** so a change is announced once
-    /// ([`announce_focused_container`](Self::announce_focused_container)). Nothing reads it to decide
-    /// where keys go: the window tree is the one record of where the keyboard is.
+    /// ([`announce_focused_container`](Self::announce_focused_container)). Nothing reads it to
+    /// decide where keys go: the window tree is the one record of where the keyboard is.
     announced_container: Signal<Option<String>>,
     /// **Every session the server holds**, as this window last heard — what
     /// `cx.state().sessions()` follows. Written by [`set_sessions`](Self::set_sessions) only, which
@@ -78,7 +86,8 @@ pub struct SharedChromeState {
     /// right-click target and drag are readers of that one declaration.
     container_cursor: std::rc::Rc<std::cell::RefCell<HashMap<String, Signal<Option<String>>>>>,
     /// **Which placements are folded to their header**, per mount — only meaningful while the
-    /// region shows headers (more than one dock in it). Written by `chrome.container.toggle_collapsed`.
+    /// region shows headers (more than one dock in it). Written by
+    /// `chrome.container.toggle_collapsed`.
     container_collapsed: std::rc::Rc<std::cell::RefCell<HashMap<String, bool>>>,
     /// **The row a dock's cursor came from when it stepped onto the header**, per mount — where
     /// stepping down from the header goes back to.
@@ -170,8 +179,9 @@ impl SharedChromeState {
     /// page (`None` for none). Emits [`ChromeEvent::ContainerFocusChanged`] only when it differs
     /// from the last announcement, and remembers a dock as the one that held the keyboard last.
     ///
-    /// Written by the host's focus settle from the window tree, which is where keyboard focus lives.
-    /// It is not a second place to put it: nothing asks this store which dock has the keyboard.
+    /// Written by the host's focus settle from the window tree, which is where keyboard focus
+    /// lives. It is not a second place to put it: nothing asks this store which dock has the
+    /// keyboard.
     pub fn announce_focused_container(&self, container: Option<String>) {
         if self.announced_container.get_untracked() == container {
             return;
@@ -280,7 +290,7 @@ impl SharedChromeState {
     /// applies `[settings] show_*` through [`apply_visibility`](Self::apply_visibility), the same
     /// call a config reload makes. Signals are created here — requires the reactive runtime,
     /// available on the UI thread at `AppState` construction.
-    pub fn new(left_width: f32, right_width: f32) -> Self {
+    pub fn new(left_width: heca_grid_ui::Length, right_width: heca_grid_ui::Length) -> Self {
         let events = ChromeEventBus::default();
         Self {
             events: events.clone(),
@@ -299,6 +309,13 @@ impl SharedChromeState {
             container_collapsed: std::rc::Rc::new(std::cell::RefCell::new(HashMap::new())),
             header_return: std::rc::Rc::new(std::cell::RefCell::new(HashMap::new())),
         }
+    }
+
+    /// **The store for a window opening with `appearance`** — both sidebars at the width the user
+    /// set.
+    pub(crate) fn from_appearance(appearance: &heca_config::appearance::AppearanceConfig) -> Self {
+        let width = configured_sidebar_width(appearance);
+        Self::new(width, width)
     }
 
     pub fn events(&self) -> ChromeEventBus {
@@ -335,23 +352,40 @@ impl SharedChromeState {
         changed
     }
 
-    pub fn left_size(&self) -> f32 {
+    /// **Whether `region` is shown, as a value that changes** — what a part of the window frame
+    /// follows to show or hide itself with no rebuild.
+    pub(crate) fn shown(&self, region: RegionId) -> Signal<bool> {
+        self.visible[region]
+    }
+
+    pub fn left_size(&self) -> heca_grid_ui::Length {
         self.left.size.get()
     }
-    pub fn right_size(&self) -> f32 {
+    pub fn right_size(&self) -> heca_grid_ui::Length {
         self.right.size.get()
     }
 
-    pub fn set_left_size(&self, size: f32) {
+    pub fn set_left_size(&self, size: heca_grid_ui::Length) {
         self.resize(&self.left, RegionId::LeftSidebar, size);
     }
-    pub fn set_right_size(&self, size: f32) {
+    pub fn set_right_size(&self, size: heca_grid_ui::Length) {
         self.resize(&self.right, RegionId::RightSidebar, size);
     }
 
+    /// **Both sidebars at the width the user set** (`[appearance.sidebar] width`) — where the app
+    /// starts and what a config reload sets back, one call for both.
+    pub(crate) fn apply_sidebar_width(
+        &self,
+        appearance: &heca_config::appearance::AppearanceConfig,
+    ) {
+        let width = configured_sidebar_width(appearance);
+        self.set_left_size(width);
+        self.set_right_size(width);
+    }
+
     /// Set a sidebar's size, announcing it only when it really changed.
-    fn resize(&self, sidebar: &RegionState, region: RegionId, size: f32) {
-        if (sidebar.size.get_untracked() - size).abs() <= f32::EPSILON {
+    fn resize(&self, sidebar: &RegionState, region: RegionId, size: heca_grid_ui::Length) {
+        if sidebar.size.get_untracked() == size {
             return;
         }
         sidebar.size.set(size);

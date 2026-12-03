@@ -47,11 +47,14 @@ value_set! {
 }
 
 value_set! {
-    /// Which way a scroll region scrolls — mirrors grid-ui `ScrollAxes`.
-    pub enum ViewScrollAxes {
-        Vertical => "vertical",
-        Horizontal => "horizontal",
-        Both => "both",
+    /// What a box does with what it holds past its edge on one axis (CSS `overflow-x` /
+    /// `overflow-y`) — mirrors grid-ui `Overflow`. On a scroll region, `scroll` is moved by the
+    /// user and `hidden` by code alone.
+    pub enum ViewOverflow {
+        Visible => "visible",
+        Clip => "clip",
+        Hidden => "hidden",
+        Scroll => "scroll",
     }
 }
 
@@ -191,6 +194,8 @@ impl From<ViewFontSize> for PropValue {
 pub enum ViewSpace {
     /// Logical pixels, fixed whatever the font does.
     Px(f32),
+    /// A share of the node's own font — CSS `em`, written `"0.5em"`.
+    Em(f32),
     /// A step of the theme's rhythm.
     Step(ViewSpacing),
 }
@@ -235,6 +240,13 @@ impl std::str::FromStr for ViewSpace {
         {
             return Ok(ViewSpace::Step(*step));
         }
+        if let Some(share) = t.strip_suffix("em") {
+            return share
+                .trim_end()
+                .parse::<f32>()
+                .map(ViewSpace::Em)
+                .map_err(|_| ViewSpaceParseError);
+        }
         // Pixels carry their unit: a bare `"4"` is the step, so `"13"` (no such step) is not a
         // guess at pixels — the rule the widget library's `Space` follows.
         t.strip_suffix("px")
@@ -276,6 +288,7 @@ impl From<ViewSpace> for PropValue {
     fn from(s: ViewSpace) -> Self {
         match s {
             ViewSpace::Px(v) => PropValue::Float(v as f64),
+            ViewSpace::Em(v) => PropValue::Text(format!("{v}em")),
             ViewSpace::Step(step) => step.into(),
         }
     }

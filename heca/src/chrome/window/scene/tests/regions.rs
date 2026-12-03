@@ -180,7 +180,10 @@ impl Provider for Sized {
 fn docks_that_say_nothing_split_the_region_equally_whatever_they_hold() {
     use heca_grid_ui::{LayoutEngine, Size};
 
-    let chrome = SharedChromeState::new(280.0, 260.0);
+    let chrome = SharedChromeState::new(
+        heca_grid_ui::Length::Px(280.0),
+        heca_grid_ui::Length::Px(260.0),
+    );
     let mut host = super::ChromeHost::new(chrome.events());
     host.register(
         super::RegionId::LeftSidebar,
@@ -245,7 +248,10 @@ fn docks_that_say_nothing_split_the_region_equally_whatever_they_hold() {
 fn a_dock_says_its_own_size_and_the_region_honours_it() {
     use heca_grid_ui::{LayoutEngine, Size};
 
-    let chrome = SharedChromeState::new(280.0, 260.0);
+    let chrome = SharedChromeState::new(
+        heca_grid_ui::Length::Px(280.0),
+        heca_grid_ui::Length::Px(260.0),
+    );
     let mut host = super::ChromeHost::new(chrome.events());
     host.register(
         super::RegionId::LeftSidebar,
@@ -498,7 +504,10 @@ fn a_second_placement_of_a_container_is_its_own_letter_target() {
 #[test]
 fn docks_are_carried_by_the_move_key_and_land_beside_each_other() {
     use crate::providers::ChromeCtx;
-    let chrome = SharedChromeState::new(280.0, 260.0);
+    let chrome = SharedChromeState::new(
+        heca_grid_ui::Length::Px(280.0),
+        heca_grid_ui::Length::Px(260.0),
+    );
     let mut host = super::ChromeHost::new(chrome.events());
     for id in ["first", "second"] {
         host.register(
@@ -564,11 +573,11 @@ fn docks_are_carried_by_the_move_key_and_land_beside_each_other() {
 
     let empty = super::build_sidebar_shell(
         super::RegionId::RightSidebar,
-        280.0,
-        600.0,
+        heca_grid_ui::Length::Px(280.0),
+        false,
         &super::SidebarLook {
             background: heca_grid_ui::Color::TRANSPARENT,
-            gap: 8.0,
+            gap: heca_grid_ui::style::Space::Px(8.0),
             border_style: heca_config::appearance::BorderStyle::Bordered,
             border_width: 1.0,
             border_radius: 12.0,
@@ -598,7 +607,10 @@ fn docks_are_carried_by_the_move_key_and_land_beside_each_other() {
 #[test]
 fn docks_sharing_a_region_have_headers_and_fold() {
     use crate::providers::ChromeCtx;
-    let chrome = SharedChromeState::new(280.0, 260.0);
+    let chrome = SharedChromeState::new(
+        heca_grid_ui::Length::Px(280.0),
+        heca_grid_ui::Length::Px(260.0),
+    );
     let mut host = super::ChromeHost::new(chrome.events());
     for id in ["first", "second"] {
         host.register(
@@ -630,7 +642,7 @@ fn docks_sharing_a_region_have_headers_and_fold() {
     }
     for seat in [first, second] {
         assert!(
-            seat.base().drag_by_handle,
+            seat.base().drag_by_handle.get_untracked(),
             "a headed dock is picked up by its grip"
         );
         assert!(
@@ -672,7 +684,7 @@ fn docks_sharing_a_region_have_headers_and_fold() {
     )
     .expect("one dock");
     assert!(
-        body.base().drag_by_handle,
+        body.base().drag_by_handle.get_untracked(),
         "alone too, it has its header, and its grip carries it"
     );
 }

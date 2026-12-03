@@ -1,4 +1,5 @@
 use super::*;
+use heca_reactive::{SignalGet as _, SignalUpdate as _, signal};
 
 /// **The stack enables the countdown bar for a spec that carries a lifetime** — the host sets
 /// `ToastSpec::countdown(..)` and the stack turns the widget's `progress` prop on, so a timed toast
@@ -230,9 +231,9 @@ fn a_dismissed_card_asks_for_the_relayout_that_moves_the_others_up() {
     let mut stack = ToastStack::new(items);
     settled_stack(&mut stack, Size::new(800.0, 600.0));
     // Clear whatever the arrivals asked for; we are testing the dismissal.
-    let _ = heca_grid_ui::needs_layout(&stack);
+    let _ = heca_grid_ui::take_needs_layout(&stack);
     assert!(
-        !heca_grid_ui::needs_layout(&stack),
+        !heca_grid_ui::take_needs_layout(&stack),
         "a settled stack keeps asking for layout"
     );
 
@@ -241,19 +242,19 @@ fn a_dismissed_card_asks_for_the_relayout_that_moves_the_others_up() {
     stack.tick(0.0);
     assert_eq!(stack.cards().len(), 3, "it should still be leaving");
     assert!(
-        !heca_grid_ui::needs_layout(&stack),
+        !heca_grid_ui::take_needs_layout(&stack),
         "nothing structural has happened yet — the card is still on screen, playing its exit",
     );
 
     // Play the exit out. The frame the card actually leaves the tree is the frame that must ask.
-    while stack.tick(1.0 / 60.0) {}
+    heca_grid_ui::testing::settle(|| stack.tick(1.0 / 60.0));
     assert_eq!(stack.cards().len(), 2, "the card should be gone");
     assert!(
-        heca_grid_ui::needs_layout(&stack),
+        heca_grid_ui::take_needs_layout(&stack),
         "the card left the tree and nobody asked for a layout — the cards below it stay put",
     );
     assert!(
-        !heca_grid_ui::needs_layout(&stack),
+        !heca_grid_ui::take_needs_layout(&stack),
         "the flag is cleared as it is read"
     );
 }
@@ -343,7 +344,7 @@ fn a_dropped_card_plays_its_exit_before_it_goes() {
         2,
         "the dropped card went the frame its id did — its exit had nothing to play over",
     );
-    while stack.tick(1.0 / 60.0) {}
+    heca_grid_ui::testing::settle(|| stack.tick(1.0 / 60.0));
     assert_eq!(
         stack.cards().len(),
         1,

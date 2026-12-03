@@ -5,12 +5,15 @@
 use crate::builders::LayoutExt;
 use crate::component::{Base, Component, PaintCx};
 use crate::layout::metrics;
-use crate::reactive::{Signal, SignalGet, SignalUpdate, signal};
 use crate::scene::Glow;
 use crate::style::Length;
 use crate::style::SpaceExt as _;
+use heca_reactive::{Signal, SignalGet, SignalUpdate, signal};
 
 // Per-widget glow, intended: this widget's own measure, still scaled by `glow_size`.
+
+/// The theme measure the dot is as wide and as tall as.
+const DOT_SIZE: crate::MeasureName = crate::measure!(widgets.status_dot.size);
 
 /// Semantic status, mapped to theme tokens at paint time.
 #[derive(
@@ -58,6 +61,10 @@ impl StatusDot {
     /// A new dot with the given `status`.
     pub fn new(status: DotStatus) -> Self {
         let mut base = Base::new();
+        // The theme's dot size, a share of the dot's font — read by name at every layout, so a
+        // reloaded theme resizes it.
+        base.style.layout.width = Length::theme(DOT_SIZE);
+        base.style.layout.height = Length::theme(DOT_SIZE);
         // **It never gives way.** Everything shrinks by default, which is right for text and for a
         // card carrying a design width — and wrong for a pip: squeezing one axis of a circle does
         // not make it smaller, it flattens it, and a tight sidebar row left this drawn as a 3px
@@ -99,10 +106,8 @@ impl StatusDot {
     ///
     /// No DOM counterpart: a status pip has no web element; the name says it.
     #[heca_grid_ui_macros::host_only("a value that changes, which static data cannot drive")]
-    pub fn status(mut self, status: impl crate::builders::IntoStatusValue) -> Self {
-        status
-            .into_status_value()
-            .paint_in(self.status, &mut self.base);
+    pub fn status(mut self, status: impl crate::builders::IntoLive<crate::DotStatus>) -> Self {
+        status.into_live().paint_in(self.status, &mut self.base);
         self
     }
 
@@ -133,14 +138,6 @@ impl Component for StatusDot {
     }
     fn base_mut(&mut self) -> &mut Base {
         &mut self.base
-    }
-
-    /// The theme's dot size, in `em` of the dot's font — read at every layout, so a reloaded theme
-    /// resizes it.
-    fn remeasure(&mut self) {
-        let dot = Length::Em(metrics().status_dot.dot_em);
-        self.base.style.layout.width = dot;
-        self.base.style.layout.height = dot;
     }
 
     fn paint(&self, cx: &mut PaintCx) {
@@ -181,7 +178,7 @@ pub(super) fn paint_dot(cx: &mut PaintCx, rect: heca_core::layout::Rectangle, st
         radius: (metrics()
             .status_dot
             .glow_radius
-            .resolve(cx.theme().font_size)
+            .resolve(cx.theme().font_size())
             * metrics().status_dot.glow),
         intensity: metrics().status_dot.glow_intensity,
     });

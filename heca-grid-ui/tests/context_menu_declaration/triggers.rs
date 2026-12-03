@@ -1,4 +1,5 @@
 use super::*;
+use heca_reactive::SignalUpdate as _;
 
 /// The **keyboard** trigger: the same declaration, found from focus rather than from a position,
 /// and anchored on the widget instead of on the pointer.
@@ -161,7 +162,7 @@ fn a_hint_is_declared_on_the_wrapper_and_the_framework_finds_and_runs_it() {
 /// whatever is behind the field.
 #[test]
 fn the_keyboard_trigger_opens_the_menu_of_the_item_the_focused_widget_names() {
-    use heca_grid_ui::reactive::{SignalGet as _, SignalUpdate as _, signal};
+    use heca_reactive::{SignalGet as _, SignalUpdate as _, signal};
     let opened = recording_sink();
     let selected = signal(Some(1usize));
     let row = |name: &str| {

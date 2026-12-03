@@ -2,9 +2,9 @@
 
 use std::rc::Rc;
 
-use heca_grid_ui::reactive::{SignalGet, SignalUpdate};
 use heca_grid_ui::widgets::{Caption, ContextMenu, Grid, Menu, MenuItem};
 use heca_grid_ui::{MenuExt, WidgetModel};
+use heca_reactive::{SignalGet, SignalUpdate};
 
 use super::{
     Terminal,
@@ -255,7 +255,7 @@ mod tests {
             })
             .unwrap();
         assert_eq!(text.align, heca_grid_ui::scene::TextAlign::Start);
-        assert_eq!(text.size, theme.font_size * WidgetSize::Small.font_scale());
+        assert_eq!(text.size, WidgetSize::Small.font(&theme.colors));
         assert_eq!(text.color, theme.colors.muted);
         let edge = scene
             .iter()
@@ -335,10 +335,7 @@ mod tests {
                     layout.compute(&mut root, Size::new(width, 200.0));
                     let header = heca_grid_ui::area(&root, HEADER_AREA).unwrap();
                     let mut scene = heca_grid_ui::Scene::new();
-                    let theme = heca_grid_ui::Theme {
-                        font_size: font,
-                        ..Default::default()
-                    };
+                    let theme = heca_grid_ui::Theme::default().with_font_size(font);
                     heca_grid_ui::paint_child(
                         header,
                         &mut heca_grid_ui::PaintCx::new(&mut scene, &theme),

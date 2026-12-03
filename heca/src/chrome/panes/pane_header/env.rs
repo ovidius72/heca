@@ -11,7 +11,6 @@ use super::*;
 /// nothing in it is refreshed per frame — **do not add a per-frame field**. What is true of the pane
 /// right now travels beside it, as the [`PaneHeaderInput`] the pane is handed.
 pub(crate) struct HeaderEnv {
-    pub(super) theme: GuiTheme,
     pub(super) segment_names: Vec<String>,
     pub(super) action_names: Vec<String>,
     pub(super) chips: crate::chrome::panes::pane_items::PaneChips,
@@ -77,7 +76,6 @@ fn show_pane_header(
 ) {
     let segments = env.chips.shown(&env.segment_names);
     let actions = env.buttons.shown(&env.action_names);
-    let font = env.theme.font_size;
     let facts = crate::chrome::panes::pane_items::PaneFacts::of(
         input.pane_id,
         &env.programs,
@@ -97,7 +95,7 @@ fn show_pane_header(
         shortcuts: &env.shortcuts,
         catalog: &env.catalog,
     };
-    let key = pane_header_key(&content, font);
+    let key = pane_header_key(&content);
     // **The words travel beside the tree, not inside its identity**: they are written onto the tree
     // by the key of the chip that shows each, so a command changing the program it shows moves the
     // words and nothing else.

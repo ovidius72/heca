@@ -11,7 +11,10 @@ use super::*;
 fn enter_and_space_in_the_focused_workspaces_dock_are_left_to_the_dock() {
     use heca_grid_ui::{GridKey, Handled, KeyPress, LayoutEngine, Modifiers, Size};
     let theme = GuiTheme::default();
-    let chrome = SharedChromeState::new(280.0, 260.0);
+    let chrome = SharedChromeState::new(
+        heca_grid_ui::Length::Px(280.0),
+        heca_grid_ui::Length::Px(260.0),
+    );
     let tree = one_pane_tree(1);
     let body = region_body(
         &tree,

@@ -163,7 +163,7 @@ pub fn handle_notification_pick(
     state: &mut AppState,
     _action: &WmAction,
 ) -> crate::actions::ActionResult {
-    use heca_grid_ui::reactive::{SignalGet, SignalUpdate};
+    use heca_reactive::{SignalGet, SignalUpdate};
     let open = state.notification_pick_open.get_untracked();
     state.notification_pick_open.set(!open);
     Ok(())

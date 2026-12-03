@@ -1,36 +1,40 @@
-//! [`Spinner`] — an indeterminate loading indicator. A display widget animated
-//! via [`FrameWalk::tick`](crate::FrameWalk::tick). The scene has no rotation primitive, so the spinner
+//! [`Spinner`] — an indeterminate loading indicator. A display widget whose sweep is the
+//! library's [`Cycle`](crate::Cycle), repeated for as long as it is shown. The scene has no rotation primitive, so the spinner
 //! is a **ring of dots** (placed with sin/cos) whose brightness sweeps around
 //! the circle — a rotating glow without rotating any geometry.
 
 use crate::builders::LayoutExt;
 use crate::component::{Base, Component, PaintCx};
 use crate::layout::metrics;
-use crate::reactive::SignalGet;
 use crate::scene::Glow;
 use crate::style::Length;
 use crate::style::SpaceExt as _;
 use heca_core::layout::{Point, Rectangle, Size};
-
-/// Number of dots in the ring.
-const DOTS: usize = 8;
+use heca_reactive::SignalGet;
 
 /// An indeterminate spinner.
 pub struct Spinner {
     base: Base,
-    /// Sweep phase in `0.0..1.0`, advanced by `tick`.
-    phase: f32,
+    /// Sweep phase in `0.0..1.0`, going round for ever.
+    phase: crate::Cycling<f32>,
 }
 
 impl Spinner {
     /// A new spinner at the default size.
     pub fn new() -> Self {
-        let base = Base::new();
-        let widget = Self { base, phase: 0.0 };
+        let mut base = Base::new();
+        let phase = base.cycle(
+            0.0,
+            1.0,
+            crate::Cycle::new(crate::Timing::theme(|theme| theme.widgets.spinner.period))
+                .easing(crate::Easing::Linear)
+                .repeat_forever(),
+        );
+        let widget = Self { base, phase };
         // Read from the theme at every layout, so a reloaded theme re-measures it.
         widget
-            .width(Length::theme("widgets.spinner.size"))
-            .height(Length::theme("widgets.spinner.size"))
+            .width(Length::theme(crate::measure!(widgets.spinner.size)))
+            .height(Length::theme(crate::measure!(widgets.spinner.size)))
     }
 }
 
@@ -53,14 +57,16 @@ impl Component for Spinner {
         let ring_r = (b.size.w.min(b.size.h) / 2.0) * (1.0 - metrics().spinner.dot_frac);
         let dot_r = ring_r * metrics().spinner.dot_frac * 2.0;
 
-        for i in 0..DOTS {
-            let frac = i as f32 / DOTS as f32;
+        // The theme's count; none draws nothing.
+        let dots = crate::style::Count::theme(|theme| theme.widgets.spinner.dots).get();
+        for i in 0..dots {
+            let frac = i as f32 / dots as f32;
             let angle = frac * std::f32::consts::TAU;
             let dx = (angle.cos() as f64) * ring_r;
             let dy = (angle.sin() as f64) * ring_r;
 
             // Brightness sweeps around: the dot nearest the phase is brightest.
-            let mut t = self.phase - frac;
+            let mut t = self.phase.get() - frac;
             t -= t.floor();
             let brightness =
                 metrics().spinner.min_alpha + (1.0 - metrics().spinner.min_alpha) * (1.0 - t);
@@ -86,18 +92,6 @@ impl Component for Spinner {
             );
         }
     }
-
-    // syntax-ok: kept until this widget follows its values through the library
-    fn advance(&mut self, dt: f32) -> bool {
-        if !self.base.visible.get_untracked() {
-            return false;
-        }
-        self.phase = (self.phase + dt / metrics().spinner.period).rem_euclid(1.0);
-        // Damage just the spinner's own rect each frame, so its animation doesn't
-        // force a whole-scene redraw.
-        self.base.mark_needs_paint();
-        true
-    }
 }
 
 impl Default for Spinner {
@@ -107,3 +101,35 @@ impl Default for Spinner {
 }
 
 impl LayoutExt for Spinner {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::FrameWalk as _;
+    use heca_reactive::SignalUpdate as _;
+
+    /// How far two phases may differ and still be the same frame's.
+    const SAME: f32 = 1e-3;
+
+    fn period() -> f32 {
+        let metrics = metrics();
+        metrics.seconds(metrics.spinner.period)
+    }
+
+    /// **It sweeps round at an even pace for as long as it is shown, and rests while hidden.**
+    #[test]
+    fn it_sweeps_while_shown() {
+        let mut spinner = Spinner::new();
+        crate::layout::LayoutEngine::new().compute(&mut spinner, Size::new(100.0, 100.0));
+        spinner.tick(0.0);
+        assert!(spinner.tick(period() / 4.0));
+        assert!(
+            (spinner.phase.get() - 0.25).abs() < SAME,
+            "even pace: {}",
+            spinner.phase.get()
+        );
+        assert!(spinner.tick(period()), "round again: it does not stop");
+        spinner.base().visible.set(false);
+        assert!(!spinner.tick(period() / 4.0), "hidden, nothing moves");
+    }
+}

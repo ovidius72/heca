@@ -9,8 +9,8 @@
 use std::time::{Duration, SystemTime};
 
 use crate::component::{Base, Component};
-use crate::reactive::{Signal, SignalGet, SignalUpdate};
 use crate::widgets::Label;
+use heca_reactive::{Signal, SignalGet, SignalUpdate};
 
 const MINUTE: u64 = 60;
 const HOUR: u64 = 60 * MINUTE;

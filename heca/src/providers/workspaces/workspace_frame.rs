@@ -36,7 +36,6 @@ impl WorkspaceFrame<'_> {
         reg: &mut DockRegistries<'_>,
     ) -> heca_grid_ui::widgets::DockFrame {
         let ws = self.workspace;
-        let theme = seams.theme;
         let ws_idx = ws.ws_idx;
         // Its identity, for keys; `ws_idx` stays for the actions, which act on a position.
         let ws_id = ws.ws_id;
@@ -62,9 +61,10 @@ impl WorkspaceFrame<'_> {
                 false => BadgeVariant::Neutral,
             }
         });
-        // The header toggle records the workspace in the toggle sink; the app flips
-        // its collapsed state (canonical, in `chrome_state.workspaces`) and the tree
-        // rebuilds (F4.3). Collapse is read back from that same shared state.
+        // Folding sends the workspace's action; the app flips its collapsed state (canonical, in
+        // `chrome_state.workspaces`), and the frame follows that same state.
+        let numbers = seams.ws_state.workspace_numbers;
+        let collapsed = seams.ws_state.collapsed_ws;
         let mut dock = DockFrame::new(ws.name.clone())
             // **What the fold control's letter means** — this is the file that assigns the
             // vocabulary: a workspace's own letter is `warning` a few lines down, a pane's is the
@@ -77,25 +77,26 @@ impl WorkspaceFrame<'_> {
             .title_size(heca_grid_ui::style::WidgetSize::Caption)
             .frameless(true)
             .gap(Spacing::S1) // tighten the workspace header → body spacing
-            .open(!seams.ws_state.is_collapsed(ws_id))
+            .open(move || !heca_reactive::SignalWith::with(&collapsed, |set| set.contains(&ws_id)))
             // Folding names its action; the dock's listener sends it seated on this dock.
-            .on_toggle(move |_| {
-                heca_grid_ui::intent::send(
-                    crate::chrome::Intent::new("toggle_workspace_collapsed")
-                        .arg("ws_idx", crate::chrome::PropValue::Int(ws_idx as i64)),
-                );
-            })
+            .on_toggle(
+                crate::chrome::Intent::new("toggle_workspace_collapsed")
+                    .arg("ws_idx", crate::chrome::PropValue::Int(ws_idx as i64)),
+            )
             .header_actions(badge)
-            // Its number, as a key would name it — shown while `workspace_numbers` is on.
-            .leading({
-                let numbers = seams.ws_state.workspace_numbers;
-                // The title row's size and the theme accent: an index beside the name, never read
-                // as part of it, and still easy to find (muted, it all but disappeared on a dark
-                // theme).
-                Label::new(workspace_number(ws_idx))
-                    .content_tone(Tone::Accent)
-                    .hidden(move || !heca_grid_ui::reactive::SignalGet::get(&numbers))
-            });
+            // Its number, as a key would name it — shown while `workspace_numbers` is on — then
+            // its name. The number takes the theme accent: an index beside the name, never read as
+            // part of it, and still easy to find.
+            .header(
+                Flex::row().align("center").gap(Spacing::S2).child([
+                    heca_grid_ui::WidgetModel::new(
+                        Label::new(workspace_number(ws_idx))
+                            .content_tone(Tone::Accent)
+                            .hidden(move || !heca_reactive::SignalGet::get(&numbers)),
+                    ),
+                    heca_grid_ui::WidgetModel::new(Label::new(ws.name.clone()).grow(1.0)),
+                ]),
+            );
         // **The frame follows focus itself**: active while it holds the active pane, "previous" while
         // it is the workspace back-and-forth would return to — both read from the store's signals
         // through the frame's own builders, so nothing is written into it. The theme may enable a
@@ -141,9 +142,10 @@ impl WorkspaceFrame<'_> {
             .accepts(["pane", "column"])
             .draggable_as(crate::chrome::WORKSPACE_DRAG_KIND)
             .accepts_beside([crate::chrome::WORKSPACE_DRAG_KIND]);
-        // Columns stacked with a clear gap between them (the gap + bar mark each column);
-        // panes inside a column are tight. Floating panes have no column.
-        let mut cols = Flex::column().gap(Spacing::S2);
+        // Columns stacked tighter than the panes inside one: each column's own marker bar is what
+        // tells them apart, so the gap only keeps two bars from touching. Floating panes have no
+        // column.
+        let mut cols = Flex::column().gap(Spacing::S0_5);
         for column in &ws.columns {
             cols = cols.child(ColumnGroup { column, ws_idx }.build(seams, reg));
         }
@@ -157,13 +159,13 @@ impl WorkspaceFrame<'_> {
         // for any widget carrying one — so wrapping bought a node in the tree and nothing else.
         //
         // The tone says what the target IS and the theme colours it: a workspace reads distinctly
-        // from a pane, without this file naming a colour. Top-right like the pane cards, nudged
-        // down onto the title row so it lines up with the name.
+        // from a pane, without this file naming a colour. Top-right like the pane cards, placed
+        // against the dock's header row, so the layout lines it up with the name.
         dock.child(cols)
             .on_hint(seams.picks(row_hint(workspace_key(ws_id))))
             .hint_tone(Tone::Warning)
             .hint_placement(HintPlacement::TopRight)
-            .hint_offset_y((theme.font_size * 0.45) as f64)
+            .hint_anchor(DockFrame::HEADER)
     }
 }
 
@@ -246,7 +248,7 @@ mod tests {
     /// change them after the frame is built and it follows, with nothing handed to the host.
     #[test]
     fn a_frame_follows_both_of_its_states() {
-        use heca_grid_ui::reactive::SignalGet;
+        use heca_reactive::SignalGet;
         let mut fx = Fixture::default();
         let tree = testing::tree();
         let frame = {

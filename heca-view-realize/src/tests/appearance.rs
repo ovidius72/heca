@@ -28,7 +28,7 @@ fn a_description_can_override_the_whole_of_visual() {
         visual.fill,
         Some(heca_grid_ui::Color::rgb(0xff, 0x88, 0x00))
     );
-    assert_eq!(visual.radius, 12.0);
+    assert_eq!(visual.radius, heca_grid_ui::RadiusToken::from(12.0));
     assert_eq!(visual.font_size, 18.0);
 }
 
@@ -50,7 +50,11 @@ fn an_unset_appearance_field_is_left_alone() {
         &mut FormBindings::default(),
     )
     .expect("valid described test widget");
-    assert_eq!(one_field.base().style.visual.radius, 9.0, "the one it set");
+    assert_eq!(
+        one_field.base().style.visual.radius,
+        heca_grid_ui::RadiusToken::from(9.0),
+        "the one it set"
+    );
     assert_eq!(
         one_field.base().style.visual.fill,
         plain.base().style.visual.fill,
@@ -140,7 +144,7 @@ fn a_token_reaches_a_widgets_own_colour_builder() {
         let mut scene = Scene::new();
         {
             let mut cx = PaintCx::new(&mut scene, theme);
-            w.paint(&mut cx);
+            heca_grid_ui::paint_widget(&w, &mut cx);
         }
         scene
     };
@@ -246,15 +250,18 @@ fn a_described_node_stretches_to_its_parent_like_css() {
         heca_grid_ui::LayoutEngine::new()
             .compute(&mut parent, heca_core::layout::Size::new(600.0, 400.0));
         let child = &parent.base().children[0];
+        let theme = heca_grid_ui::Theme::default();
         let inner = child
             .base()
             .children
             .last()
             .map(|c| c.base().bounds.size.w)
             .unwrap_or_default();
-        // The child plus the node's own padding a side — the theme's, at the node's font.
+        // The child plus the node's own padding and border a side — the padding the theme's, at
+        // the node's font; the border part of the box (`box-sizing: border-box`).
         let padding = f64::from(child.base().style.layout.padding.resolve(child.base().font));
-        (child.base().bounds.size.w, inner + 2.0 * padding)
+        let border = f64::from(child.base().border_width(&theme.colors));
+        (child.base().bounds.size.w, inner + 2.0 * (padding + border))
     };
 
     let panel = |b: build::Panel| {

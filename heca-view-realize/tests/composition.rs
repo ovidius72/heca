@@ -1,11 +1,11 @@
 //! Generic wrappers have the same composition, geometry and input on both authoring paths.
 
-use heca_grid_ui::builders::{LayoutExt, Parent};
-use heca_grid_ui::reactive::SignalGet;
+use heca_grid_ui::builders::{LayoutExt, Parent, StyleExt};
 use heca_grid_ui::{
     Button, ChromeRegion, Component, DrawCommand, Event, Flex, FocusScope, FrameStyle, Label,
     LayoutEngine, PaintCx, Pane, RegionMode, Scene, Size, Theme, WidgetIntent,
 };
+use heca_reactive::SignalGet;
 use heca_view::build::{self as view, Parent as _, Style as _};
 use heca_view::{Intent, ViewFrameStyle, ViewNode, ViewRegionMode};
 use heca_view_realize::{FormBindings, IntentEmitter, realize};
@@ -15,7 +15,7 @@ fn scene(widget: &mut dyn Component, size: Size) -> Vec<DrawCommand> {
     LayoutEngine::new().compute(widget, size);
     let theme = Theme::default();
     let mut scene = Scene::new();
-    widget.paint(&mut PaintCx::new(&mut scene, &theme));
+    heca_grid_ui::paint_widget(widget, &mut PaintCx::new(&mut scene, &theme));
     scene.iter().cloned().collect()
 }
 

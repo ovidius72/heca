@@ -1,15 +1,16 @@
 //! [`ZoomFade`] — a surface that shrinks away, with the dissolve riding the shrink.
 
 use super::{Animate, AnimationFrame, Fade, Sequence, Zoom};
+use heca_theme::Speed;
 
-/// How long the gesture takes, in seconds.
+/// How long the gesture takes: the theme's normal step.
 ///
 /// niri's own overview animation is in this range: long enough to read as one picture pulling
 /// back, short enough that opening a map never feels like waiting. The dissolve **matches** the
 /// movement rather than being shorter — one that finishes first leaves the last of the movement
 /// playing on an already-invisible surface, and one that finishes after leaves a still picture
 /// fading on nothing. Either reads as a step.
-const DURATION: f32 = 0.2;
+const DURATION: Speed = Speed::Normal;
 
 /// How much of the shrink plays before the dissolve joins it, as a **share** of it.
 ///
@@ -37,17 +38,17 @@ pub struct ZoomFade(Sequence);
 impl ZoomFade {
     /// The gesture as it ships.
     pub fn new() -> Self {
-        Self::from(Zoom::new().from(1.3).seconds(DURATION))
+        Self::from(Zoom::new().from(1.3).duration(DURATION))
     }
 
     /// The same gesture, starting from a different distance — `from` below `1.0` grows in from
     /// smaller, above it pulls back from larger.
     pub fn from_scale(from: f32) -> Self {
-        Self::from(Zoom::new().from(from).seconds(DURATION))
+        Self::from(Zoom::new().from(from).duration(DURATION))
     }
 
     fn from(zoom: Zoom) -> Self {
-        Self(Sequence::new(zoom, Fade::out().seconds(DURATION)).lag(LAG))
+        Self(Sequence::new(zoom, Fade::out().duration(DURATION)).lag(LAG))
     }
 }
 
@@ -66,6 +67,9 @@ impl Animate for ZoomFade {
     }
     fn cancel(&mut self) {
         self.0.cancel();
+    }
+    fn turn_back(&mut self) {
+        self.0.turn_back();
     }
     fn tick(&mut self, dt: f32) -> bool {
         self.0.tick(dt)
@@ -94,7 +98,9 @@ mod tests {
         assert!(g.is_leaving());
         assert_eq!(g.frame().opacity, 1.0, "solid as it starts to move");
 
-        g.tick(DURATION * LAG + 0.02);
+        // Just past the lag: the share of the shrink that plays before the dissolve joins it.
+        let lag = crate::layout::metrics().seconds(DURATION) * LAG;
+        g.tick(lag * (1.0 + LAG));
         let mid = g.frame();
         assert!(mid.opacity < 1.0, "dissolving: {}", mid.opacity);
         assert!(mid.scale > 1.0, "…while still moving: {}", mid.scale);

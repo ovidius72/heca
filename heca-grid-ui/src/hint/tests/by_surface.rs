@@ -203,7 +203,7 @@ fn a_named_nodes_words_are_rewritten_in_place() {
     use crate::builders::IdentityExt as _;
     use crate::widgets::Label;
 
-    use crate::reactive::SignalGet as _;
+    use heca_reactive::SignalGet as _;
 
     let app = Label::new("zsh").key("hdr.seg:AppName");
     let branch = Label::new("main").key("hdr.seg:GitBranch");

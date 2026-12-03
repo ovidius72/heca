@@ -103,7 +103,7 @@ impl WorkspacesContainerState {
 
     /// `[appearance.sidebar] agent_session_line`, set only when it changes.
     pub(crate) fn set_agent_session_line(&self, line: heca_config::appearance::AgentSessionLine) {
-        use heca_grid_ui::reactive::{SignalGet as _, SignalUpdate as _};
+        use heca_reactive::{SignalGet as _, SignalUpdate as _};
         if self.agent_session_line.get_untracked() != line {
             self.agent_session_line.set(line);
         }
@@ -115,7 +115,7 @@ impl WorkspacesContainerState {
         &self,
         current: bool,
     ) -> crate::chrome::panes::pane_items::PaneLineSet {
-        use heca_grid_ui::reactive::SignalGet as _;
+        use heca_reactive::SignalGet as _;
         let view = self.pane_view.get();
         self.pane_views
             .with(|views| views.lines(view, current).clone())
@@ -123,25 +123,25 @@ impl WorkspacesContainerState {
 
     /// The `pane_view` last followed, `None` before the first sync.
     pub(crate) fn configured_pane_view(&self) -> Option<heca_config::appearance::PaneView> {
-        use heca_grid_ui::reactive::SignalGet as _;
+        use heca_reactive::SignalGet as _;
         self.configured_pane_view.get_untracked()
     }
 
     pub(crate) fn set_configured_pane_view(&self, view: heca_config::appearance::PaneView) {
-        use heca_grid_ui::reactive::SignalUpdate as _;
+        use heca_reactive::SignalUpdate as _;
         self.configured_pane_view.set(Some(view));
     }
 
     /// The view the cards show now.
     pub(crate) fn pane_view(&self) -> heca_config::appearance::PaneView {
-        use heca_grid_ui::reactive::SignalGet as _;
+        use heca_reactive::SignalGet as _;
         self.pane_view.get_untracked()
     }
 
     /// **Switch the cards to `view`** — and say so (`sidebar.pane_view.changed`). Nothing when it
     /// is the view already.
     pub(crate) fn set_pane_view(&self, view: heca_config::appearance::PaneView) {
-        use heca_grid_ui::reactive::{SignalGet as _, SignalUpdate as _};
+        use heca_reactive::{SignalGet as _, SignalUpdate as _};
         if self.pane_view.get_untracked() != view {
             self.pane_view.set(view);
             self.events.emit(ChromeEvent::SidebarPaneViewChanged {
@@ -152,7 +152,7 @@ impl WorkspacesContainerState {
 
     /// Mirror `[appearance.sidebar] workspace_numbers`. Written only when it differs.
     pub(crate) fn set_workspace_numbers(&self, shown: bool) {
-        use heca_grid_ui::reactive::{SignalGet as _, SignalUpdate as _};
+        use heca_reactive::{SignalGet as _, SignalUpdate as _};
         if self.workspace_numbers.get_untracked() != shown {
             self.workspace_numbers.set(shown);
         }
@@ -160,7 +160,7 @@ impl WorkspacesContainerState {
 
     /// Mirror every view's lines. Written only when they differ, so an unchanged reload costs nothing.
     pub(crate) fn set_pane_views(&self, views: crate::chrome::panes::pane_items::PaneViews) {
-        use heca_grid_ui::reactive::{SignalGet as _, SignalUpdate as _};
+        use heca_reactive::{SignalGet as _, SignalUpdate as _};
         if self.pane_views.get_untracked() != views {
             self.pane_views.set(views);
         }

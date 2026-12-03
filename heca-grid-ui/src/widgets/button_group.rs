@@ -20,10 +20,10 @@
 //! the one path every way of pressing a button goes through. Not a copy of the handler, and not a second
 //! handler on the group: the same one, so the visible button and the menu row cannot drift.
 
+use crate::builders::IntoChildren as _;
 use crate::builders::{EventExt, LayoutExt, PlaceExt, StyleExt, TooltipExt};
-use crate::component::{Base, Component, PaintCx, paint_child};
+use crate::component::{Base, Component};
 use crate::layout::metrics;
-use crate::reactive::SignalGet;
 use crate::style::SpaceExt as _;
 use crate::style::{Align, Direction, Justify};
 use crate::widgets::button::ButtonVariant;
@@ -282,21 +282,14 @@ impl Component for ButtonGroup {
         let mut style = self.base.style.layout.to_taffy(self.base.font);
         if let Some((font, width)) = self.overflow_width.get()
             && font == self.base.font
-            && let taffy::Dimension::Length(minimum) = style.min_size.width
         {
-            style.min_size.width = taffy::Dimension::Length(minimum.max(width as f32));
+            let minimum = match style.min_size.width.expand() {
+                taffy::ExpandedLengthPercentageAuto::Length(minimum) => minimum,
+                _ => 0.0,
+            };
+            style.min_size.width = taffy::LengthPercentageAuto::length(minimum.max(width as f32));
         }
         style
-    }
-
-    fn paint(&self, cx: &mut PaintCx) {
-        if !self.base.visible.get_untracked() {
-            return;
-        }
-        cx.paint_base(&self.base);
-        for child in &self.base.children {
-            paint_child(child.as_ref(), cx);
-        }
     }
 
     /// **What fits is what the layout placed inside the box.**
@@ -314,6 +307,7 @@ impl Component for ButtonGroup {
             && !trigger.base().style.layout.hidden
             && trigger.base().bounds.size.w > 0.0
         {
+            // Its box: a frame round it takes no layout space.
             let minimum = (self.base.font, trigger.base().bounds.size.w);
             if self.overflow_width.replace(Some(minimum)) != Some(minimum) {
                 // End-aligned children can spill left out of a smaller group and consume the
@@ -323,6 +317,8 @@ impl Component for ButtonGroup {
         }
         // The left edge of the box the parent gave this group.
         let left = self.base.bounds.loc.x;
+        // Where a button starts: its box, as the layout placed it (a frame takes no space).
+        let drawn_from = |c: &crate::WidgetModel| c.base().bounds.loc.x;
 
         // **Words first, and from the same question**: with words on, does anything land outside?
         // A button with no icon has nothing to fall back to, so its words stay whatever the room.
@@ -338,7 +334,7 @@ impl Component for ButtonGroup {
                 .children
                 .iter()
                 .filter(|c| !c.base().style.layout.hidden && c.base().bounds.size.w > 0.0)
-                .filter(|c| c.base().bounds.loc.x < left - EPS)
+                .filter(|c| drawn_from(c) < left - EPS)
                 .count()
         };
         // While the words are up, remember how far the row reached — read off the last button the
@@ -417,7 +413,7 @@ impl Component for ButtonGroup {
                 .children
                 .iter()
                 .find(|c| !c.base().style.layout.hidden && c.base().bounds.size.w > 0.0)
-                .map(|c| c.base().bounds.loc.x)
+                .map(drawn_from)
                 .unwrap_or(left);
             let slack = first - left;
             let widest = self
@@ -548,9 +544,7 @@ impl ButtonGroup {
         });
         // Nothing is declared about picking it. It is a button: a letter reaches it for that
         // reason alone, and picking it runs this same click.
-        self.base
-            .children
-            .push(crate::WidgetModel::new(trigger.area(OVERFLOW_AREA)));
+        crate::WidgetModel::new(trigger.area(OVERFLOW_AREA)).attach(&mut self.base);
     }
 
     fn set_trigger(&mut self, needed: bool) {

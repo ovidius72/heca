@@ -3,6 +3,261 @@
 use super::*;
 
 impl Base {
+    /// **How far its outlines reach past its box**, in whole logical pixels — what its
+    /// [`outline`](Self::outline) draws outside the box (a selection edge, a ring), taking no layout
+    /// space, like a CSS `outline`. The glow and the focus ring are not counted.
+    pub fn outline_reach(&self, theme: &heca_theme::Theme) -> f32 {
+        self.outline.reach(theme, self)
+    }
+
+    /// **The width of its own border**, in whole logical pixels — CSS `border`: drawn inside its box
+    /// and part of it, so the layout lays what it holds out inside it
+    /// ([`Outline::border`](crate::component::Outline::border)).
+    pub fn border_width(&self, theme: &heca_theme::Theme) -> f32 {
+        self.outline.border(theme, self)
+    }
+
+    /// **Draws `outline` round its box** — what a widget declares in its constructor.
+    ///
+    /// ```ignore
+    /// let base = Base::new().outline(Outline::of(Edge::Theme));
+    /// ```
+    pub fn outline(mut self, outline: crate::component::Outline) -> Self {
+        self.outline = outline;
+        self
+    }
+
+    /// **A widget composing its own parts** — what its constructor holds, in order, through the
+    /// same door as [`Parent::child`](crate::builders::Parent::child). For a widget that is not a
+    /// container (an icon button, a checkbox, a tag): it says what it is made of, and its callers
+    /// still cannot add children to it.
+    ///
+    /// ```ignore
+    /// let base = Base::new()
+    ///     .outline(Outline::of(Edge::Theme))
+    ///     .radius(RadiusToken::CONTROL)
+    ///     .child([WidgetModel::new(part), WidgetModel::new(label)]);
+    /// ```
+    pub fn child(mut self, parts: impl crate::builders::IntoChildren) -> Self {
+        parts.attach(&mut self);
+        self
+    }
+
+    /// **Where its callers' children go** — HTML `<slot>`: the part in area `name`, found at any
+    /// depth among this widget's own parts. What its constructor says, once; every caller's
+    /// [`child`](crate::builders::Parent::child) then lands there, and the widget writes no
+    /// `child` of its own.
+    ///
+    /// ```ignore
+    /// let base = Base::new()
+    ///     .child([WidgetModel::new(header), WidgetModel::new(Flex::column().area(BODY))])
+    ///     .content_area(BODY);
+    /// ```
+    pub fn content_area(self, area: &'static str) -> Self {
+        self.slot_area(None, area, false)
+    }
+
+    /// **Where the children a caller puts in slot `name` go** — HTML `<slot name="..">`: the part
+    /// in area `area`. A caller fills it with
+    /// [`child_in_slot`](crate::builders::Parent::child_in_slot); a widget's own builder for that
+    /// slot (a dialog's `action`) goes through the same door.
+    ///
+    /// ```ignore
+    /// let base = Base::new()
+    ///     .child([WidgetModel::new(body), WidgetModel::new(Flex::row().area(ACTIONS))])
+    ///     .content_area(BODY)
+    ///     .named_content_area("actions", ACTIONS);
+    /// ```
+    pub fn named_content_area(self, name: &'static str, area: &'static str) -> Self {
+        self.slot_area(Some(name), area, false)
+    }
+
+    /// **A named slot that holds one thing** — the part before a row's title, a frame's header
+    /// actions: a caller's [`child_in_slot`](crate::builders::Parent::child_in_slot) **replaces**
+    /// what it holds, so the last fill wins, children that followed a value included. The
+    /// declaration says so once; no caller has to know.
+    ///
+    /// ```ignore
+    /// let base = Base::new()
+    ///     .child([WidgetModel::new(Flex::row().area(LEAD)), WidgetModel::new(title)])
+    ///     .single_content_area(Item::LEADING, LEAD);
+    /// item.child_in_slot(Item::LEADING, avatar)      // in place of what was there
+    /// ```
+    pub fn single_content_area(self, name: &'static str, area: &'static str) -> Self {
+        self.slot_area(Some(name), area, true)
+    }
+
+    /// Slot `slot` is filled in the part in `area`; said again, the last declaration wins.
+    fn slot_area(mut self, slot: Option<&'static str>, area: &'static str, single: bool) -> Self {
+        self.content_areas.retain(|declared| declared.slot != slot);
+        self.content_areas
+            .push(super::ContentArea { slot, area, single });
+        self
+    }
+
+    /// **The base the children for `slot` are put in** — the part its content area names, or this
+    /// one for the default slot of a widget that names none. A slot or a part that is not there is
+    /// a defect, said loudly; the children then stay on this widget rather than vanish.
+    fn content_mut(&mut self, slot: Option<&str>) -> &mut Base {
+        let area = self
+            .content_areas
+            .iter()
+            .find(|declared| declared.slot == slot)
+            .map(|declared| declared.area);
+        let Some(area) = area else {
+            debug_assert!(slot.is_none(), "this widget has no slot named {slot:?}");
+            return self;
+        };
+        let Some(path) = self.nearest_area(area) else {
+            debug_assert!(false, "content area {area:?} names no part of this widget");
+            return self;
+        };
+        path.into_iter()
+            .fold(self, |base, step| base.children[step].base_mut())
+    }
+
+    /// **Put `children` in slot `slot`** (`None` the default one), as the slot was declared: beside
+    /// what it holds, or in place of it for a [single](Self::single_content_area) slot — what it
+    /// held then goes, children that followed a value included. The one door of
+    /// [`child`](crate::builders::Parent::child) and
+    /// [`child_in_slot`](crate::builders::Parent::child_in_slot).
+    pub fn fill_content(
+        &mut self,
+        slot: Option<&str>,
+        children: impl crate::builders::IntoChildren,
+    ) {
+        let single = self
+            .content_areas
+            .iter()
+            .any(|declared| declared.slot == slot && declared.single);
+        let part = self.content_mut(slot);
+        if single {
+            part.children.clear();
+            part.bound.clear();
+        }
+        children.attach(part);
+    }
+
+    /// **The way to the nearest part in area `name`**, level by level — the shallowest one wins, so
+    /// a widget's own part is found before a part of the same name inside a widget it holds (a
+    /// frame in another frame's header has a body too).
+    fn nearest_area(&self, name: &str) -> Option<Vec<usize>> {
+        let mut level: Vec<(Vec<usize>, &Base)> = vec![(Vec::new(), self)];
+        while !level.is_empty() {
+            let mut next = Vec::new();
+            for (path, base) in level {
+                for (step, child) in base.children.iter().enumerate() {
+                    let mut way = path.clone();
+                    way.push(step);
+                    if child.base().grid_area.as_deref() == Some(name) {
+                        return Some(way);
+                    }
+                    next.push((way, child.base()));
+                }
+            }
+            level = next;
+        }
+        None
+    }
+
+    /// **The corner this widget declares** (CSS `border-radius`) — what its constructor says, the
+    /// way [`outline`](Self::outline) says what it draws; a caller's
+    /// [`StyleExt::radius`](crate::builders::StyleExt::radius) replaces it. Read back as pixels by
+    /// [`corner`](Self::corner).
+    ///
+    /// ```ignore
+    /// let base = Base::new().outline(Outline::of(Edge::Theme)).radius(RadiusToken::CONTROL);
+    /// ```
+    pub fn radius(mut self, radius: impl Into<heca_theme::RadiusToken>) -> Self {
+        self.style.visual.radius = radius.into();
+        self
+    }
+
+    /// **How strong its press flash is drawn** — a reading of the theme, so a reload re-weighs a
+    /// widget already on screen; `None` draws no flash, for a widget that shows its press its own
+    /// way ([`press_amount`](Self::press_amount)). Unset, a control flashes at the theme's
+    /// `[widgets.control] flash`. The framework lights, fades and draws it.
+    ///
+    /// ```ignore
+    /// let base = Base::new().press_strength(Some(|theme| theme.colors.widgets.toast.flash));
+    /// ```
+    pub fn press_strength(mut self, strength: Option<PressStrength>) -> Self {
+        self.press_strength = strength;
+        self
+    }
+
+    /// **Whether it is drawn dimmed while disabled** — the form controls' look, the browser's own
+    /// `:disabled` style for a control. Off unless declared; the framework draws it over the widget
+    /// and what it holds, with its corner.
+    ///
+    /// ```ignore
+    /// let base = Base::new().radius(RadiusToken::CONTROL).dims_when_disabled(true);
+    /// ```
+    pub fn dims_when_disabled(mut self, dims: bool) -> Self {
+        self.dims_when_disabled = dims;
+        self
+    }
+
+    /// **One Tab stop for the whole control** — focus never descends into what it composes (a
+    /// row's label and slots), declared once on the control's own base.
+    ///
+    /// ```ignore
+    /// let base = Base::new().focus_barrier(true).child([leading, label, trailing]);
+    /// ```
+    pub fn focus_barrier(mut self, on: bool) -> Self {
+        self.focus_barrier = on;
+        self
+    }
+
+    /// **Whether the keyboard stops on it** — HTML `tabindex="0"`: Tab and a click give it the
+    /// keyboard while it is enabled. A control that listens to a click is one already (the click
+    /// door says so); a widget that takes the keyboard of its own — a text field, a tab strip, a
+    /// terminal, a button with nothing wired to it yet, as a `<button>` is — declares it here.
+    ///
+    /// ```ignore
+    /// let base = Base::new().tab_stop(true);
+    /// ```
+    pub fn tab_stop(mut self, stop: bool) -> Self {
+        self.set_tab_stop(stop);
+        self
+    }
+
+    /// The one writer of whether the keyboard stops on it: [`tab_stop`](Self::tab_stop), and the
+    /// click door for a control that listens to a click.
+    pub(crate) fn set_tab_stop(&mut self, stop: bool) {
+        self.focusable = stop;
+    }
+
+    /// **Whether it is ringed while the keyboard has it** — CSS `:focus-visible`'s outline, on by
+    /// default for every focusable widget. `false` is CSS `outline: none`, for a surface that shows
+    /// where the keyboard is its own way (a dialog, a terminal, a grid with a cursor).
+    ///
+    /// ```ignore
+    /// let base = Base::new().focus_ring(false);
+    /// ```
+    pub fn focus_ring(mut self, ring: bool) -> Self {
+        self.focus_ring = ring;
+        self
+    }
+
+    /// **The tone of its focus ring** — CSS `outline-color`: the tone shifted for contrast, so the
+    /// ring matches what it surrounds (a destructive button rings in danger). `None` takes the
+    /// theme's ring.
+    ///
+    /// ```ignore
+    /// let base = Base::new().focus_ring_tone(Some(Tone::Danger));
+    /// ```
+    pub fn focus_ring_tone(mut self, tone: Option<crate::Tone>) -> Self {
+        self.focus_ring_tone = tone;
+        self
+    }
+
+    /// **How lit its press flash is now**, `0.0` to `1.0` — for a widget that shows its press its
+    /// own way (a link's text, a chip's colours) and declares no flash of its own.
+    pub fn press_amount(&self) -> f32 {
+        self.press.amount()
+    }
+
     /// A part owned by this container, without crossing into a nested component's template.
     pub(crate) fn child_in_area(&mut self, name: &str) -> Option<&mut crate::WidgetModel> {
         self.children
@@ -50,7 +305,7 @@ impl Base {
         }
     }
 
-    /// **Seat `surface` above everything else this widget holds, in the slot `key`** — how a window
+    /// **Seat `surface` above everything else this widget holds, under the name `key`** — how a window
     /// puts a dialog, a menu or a palette on screen. Re-seating under the same key replaces it.
     ///
     /// The seat is the holder's, written on the surface's **own box**: out of the flow at the
@@ -69,15 +324,21 @@ impl Base {
             width: Length::Auto,
             height: Length::Auto,
         });
-        self.fill_slot(key, surface);
+        base.seat = Some(key.to_owned());
+        let seated = self
+            .children
+            .iter_mut()
+            .find(|child| child.base().seat.as_deref() == Some(key));
+        match seated {
+            Some(seated) => *seated = surface,
+            None => crate::builders::IntoChildren::attach(surface, self),
+        }
     }
 
-    /// **The seat a host put this surface in**, when it was seated above the page — its slot, read
-    /// only for a [`surface`](Self::surface). A part in a widget's slot is not a surface and
-    /// answers `None`.
+    /// **The name a host seated this surface above the page under**, if it was seated — what the
+    /// keyboard walks read to know a key is the surface's and not the page's behind it.
     pub fn surface_seat(&self) -> Option<&str> {
-        self.surface.then_some(())?;
-        self.slot.as_deref()
+        self.seat.as_deref()
     }
 
     /// [`child_in_area`](Self::child_in_area) to read — for what only looks at a part, such as
@@ -88,6 +349,18 @@ impl Base {
             .find(|child| child.base().grid_area.as_deref() == Some(name))
     }
 
+    /// **Whether a use reaches it** — HTML's rule that a disabled element is not used: no click of
+    /// any button, no run of them, no press from a key or a pick letter. The one place the rule is
+    /// written; every door that uses a widget asks it.
+    ///
+    /// It is not "is there anything to press": that is [`activatable`](Self::activatable), asked
+    /// beside it only where a press is made up (a key or a pick pressing a control). Kept apart on
+    /// purpose — a control that listens only to a right or a triple click is never activatable, yet
+    /// an enabled one is used.
+    pub fn usable(&self) -> bool {
+        !self.disabled.get_untracked()
+    }
+
     /// **Does this widget declare anything the pointer could mean on it?** A handler, a focus
     /// stop, a drag or drop role, a cursor, a tooltip, a menu, a hint, or something painted (fill,
     /// border, glow). A box with none of these is layout only: where no child is, nothing is under
@@ -96,7 +369,6 @@ impl Base {
         let v = &self.style.visual;
         self.handlers.is_some()
             || self.focusable
-            || self.one_click_target
             || self.draggable
             || self.drop_target
             || self.cursor.is_some()
@@ -158,14 +430,22 @@ impl Base {
             width: crate::Length::Auto,
             height: crate::Length::Auto,
         });
-        base
+        // A layer over the window holds the keyboard for what it shows; a ring round the whole
+        // window would mark nothing.
+        base.focus_ring(false)
     }
 
     /// A new base with default style and an empty child list.
     pub fn new() -> Self {
         Self {
             style: Style::default(),
+            outline: crate::component::Outline::default(),
             flash: None,
+            press: crate::effects::Flash::new(),
+            press_strength: Some(super::control_press),
+            dims_when_disabled: false,
+            focus_ring: true,
+            focus_ring_tone: None,
             grid_area: None,
             node: None,
             layout_tree: Cell::new(0),
@@ -178,7 +458,6 @@ impl Base {
             focus_visible: signal(false),
             focusable: false,
             focus_barrier: false,
-            one_click_target: false,
             pointer_transparent: false,
             tab_index: None,
             children: Vec::new(),
@@ -186,7 +465,7 @@ impl Base {
             drag_gate: None,
             drag_kind: None,
             drag_chip: false,
-            drag_by_handle: false,
+            drag_by_handle: heca_reactive::signal(false),
             drag_handle: false,
             drop_target: false,
             accepts: Vec::new(),
@@ -198,6 +477,7 @@ impl Base {
             keyboard_to: None,
             focus_fallback: signal(false),
             font: 15.0,
+            font_weight: crate::style::FontWeight::Regular,
             root_font: 15.0,
             input_style: heca_theme::InputStyle::default(),
             dialog_style: heca_theme::DialogStyle::default(),
@@ -206,7 +486,6 @@ impl Base {
             pointer: crate::pointer::PointerState::new(),
             handlers: None,
             props: None,
-            clip_children: false,
             built_from: None,
             cursor: None,
             context_menu: None,
@@ -215,8 +494,11 @@ impl Base {
             active_descendant: None,
             surface: false,
             slot: None,
+            seat: None,
+            content_areas: Vec::new(),
+            hidden_while_empty: false,
             presence: crate::animation::Presence::new(),
-            open: crate::reactive::signal(false),
+            open: heca_reactive::signal(false),
             lock: false,
             captures_keyboard: None,
             hint: None,
@@ -231,7 +513,7 @@ impl Base {
             hintable: true,
             activatable: false,
             transparent: false,
-            hint_label: crate::reactive::signal(None),
+            hint_label: heca_reactive::signal(None),
             hint_style: crate::widgets::HintStyle::default(),
             actions: Vec::new(),
             mounted: Cell::new(false),
@@ -239,13 +521,24 @@ impl Base {
             // A fresh widget is laid out by the pass that mounts it; it has nothing to re-request.
             needs_layout: std::rc::Rc::new(Cell::new(false)),
             watches: Vec::new(),
+            followers: Default::default(),
             arrived: None,
             reactions: Vec::new(),
+            scope: heca_reactive::Scope::new(),
+            runs: Vec::new(),
+            run_starts: Vec::new(),
+            hover_lit: std::cell::OnceCell::new(),
+            offset_box: Rectangle::new(Point::new(0.0, 0.0), Size::default()),
+            content_size: Size::default(),
+            offset_box_signal: std::cell::OnceCell::new(),
+            scroll_size_signal: std::cell::OnceCell::new(),
+            content_size_signal: std::cell::OnceCell::new(),
+            open_due: None,
             bound: Vec::new(),
             hidden_value: None,
-            gap_value: None,
+            weight_value: None,
+            space_values: Vec::new(),
             size_variant_value: None,
-            font_scale_value: None,
             size_values: Vec::new(),
         }
     }
@@ -301,9 +594,48 @@ impl Base {
     /// ([`hidden`](crate::builders::PresenceExt::hidden)). Run by the layout pass on every node, so
     /// the frame in which the value changed also lays the widget in or out.
     pub(crate) fn apply_hidden_value(&mut self) {
-        if let Some(hidden) = self.hidden_value.clone() {
-            self.set_hidden(hidden.now());
+        let authored = self.hidden_value.as_ref().map(|hidden| hidden.now());
+        // `:empty` is asked after the children that follow a value are in step, so a list that
+        // just emptied takes its holder out on the same pass.
+        if self.hidden_while_empty {
+            self.set_hidden(authored.unwrap_or(false) || self.holds_nothing());
+        } else if let Some(hidden) = authored {
+            self.set_hidden(hidden);
         }
+    }
+
+    /// **Declare the weight of its text** — fixed or followed; the layout pass resolves it and hands
+    /// it to every text inside that declares none (CSS `font-weight`). A change lays it out again,
+    /// because bold text is wider.
+    pub(crate) fn declare_font_weight(
+        &mut self,
+        weight: crate::builders::LiveValue<crate::style::FontWeight>,
+    ) {
+        if weight.changes() {
+            let watched = weight.clone();
+            self.relayout_on(move || {
+                watched.now();
+            });
+        }
+        self.weight_value = Some(weight);
+    }
+
+    /// **Whether it holds nothing to show**: no children, or only parts that are themselves
+    /// empty while empty — a row whose one part is a slot nobody filled is as empty as a row with
+    /// no part at all. Read off the tree as it stands, so it is right on the pass that asks.
+    fn holds_nothing(&self) -> bool {
+        self.children.iter().all(|child| {
+            let part = child.base();
+            part.hidden_while_empty && part.holds_nothing()
+        })
+    }
+
+    /// **Out of the layout while it holds no children** — what
+    /// [`hidden_while_empty`](crate::builders::PresenceExt::hidden_while_empty) says, for a node
+    /// already built and boxed (a description's prop).
+    pub fn set_hidden_while_empty(&mut self, on: bool) {
+        self.hidden_while_empty = on;
+        self.mark_needs_layout();
     }
 
     pub fn set_hidden(&mut self, hidden: bool) {
@@ -362,14 +694,57 @@ impl Base {
     /// ([`LiveValue::layout_in`](crate::builders::LiveValue)), so a value handed over is followed
     /// with nothing written by hand.
     pub(crate) fn relayout_on(&mut self, read: impl Watched) {
-        self.watches.push((read.into_read(), true));
+        self.watches.push(Watch {
+            read: read.into_read(),
+            relayout: true,
+            key: None,
+        });
+    }
+
+    /// [`relayout_on`](Self::relayout_on), **for `key`**: said again for the same key — a size
+    /// builder called twice — it replaces what that key followed rather than adding to it.
+    pub(crate) fn relayout_on_as<K: PartialEq + 'static>(&mut self, key: K, read: impl Watched) {
+        self.unfollow(&key);
+        self.watches.push(Watch {
+            read: read.into_read(),
+            relayout: true,
+            key: Some(Box::new(key)),
+        });
+    }
+
+    /// **Run `make` as what this widget follows for `key`** — its effects live until the widget is
+    /// dropped or a later call for the same key replaces them. The one door a builder that may be
+    /// called again sets up a follower through.
+    pub(crate) fn follow_as<K: PartialEq + 'static, R: 'static>(
+        &self,
+        key: K,
+        make: impl FnOnce() -> R,
+    ) -> R {
+        self.followers.replace(self.scope, Box::new(key), make)
+    }
+
+    /// **Stop what this widget follows for `key`** — what has started. See
+    /// [`unfollow`](Self::unfollow) for one not started yet as well.
+    pub(crate) fn stop_following<K: PartialEq + 'static>(&self, key: &K) {
+        self.followers.drop_key(key);
+    }
+
+    /// **Stop what this widget follows for `key`**, started or not.
+    pub(crate) fn unfollow<K: PartialEq + 'static>(&mut self, key: &K) {
+        self.stop_following(key);
+        self.watches
+            .retain(|watch| !watch.key.as_ref().is_some_and(|held| held.same(key)));
     }
 
     /// **This widget shows what `read` reads: when any of it changes, the widget is drawn again**,
     /// with no new layout — for a value that changes how it looks, never its size (a glyph in a
     /// box of fixed size, a colour). See [`relayout_on`](Self::relayout_on).
     pub(crate) fn repaint_on(&mut self, read: impl Watched) {
-        self.watches.push((read.into_read(), false));
+        self.watches.push(Watch {
+            read: read.into_read(),
+            relayout: false,
+            key: None,
+        });
     }
 
     /// **A frame requester for background work whose result this widget shows** (an image being
@@ -380,10 +755,6 @@ impl Base {
         crate::frame_waker().marking(arrived)
     }
 
-    /// **Start following what this widget declared it shows** — run by the layout pass the first
-    /// time it measures the widget. Not earlier: the values written while a tree is being built
-    /// (a button writing its label's text) are not changes, and a widget being built is measured
-    /// anyway, so following them then would only ask for frames nobody needs.
     /// **After `read` gives a new value, run `act` on this widget with it** — once, in the next
     /// frame, never otherwise. The mechanism behind the public `on_change(value, ..)`:
     /// SwiftUI `.onChange(of:perform:)`, React `useEffect(fn, [deps])`. `W` is the widget whose base
@@ -397,25 +768,363 @@ impl Base {
         read: impl Fn() -> T + 'static,
         act: impl Fn(&mut W, T) + 'static,
     ) {
-        self.reactions
-            .push(crate::component::Reaction::new(read, act));
+        let reaction =
+            heca_reactive::with_scope(self.scope, || crate::component::Reaction::new(read, act));
+        self.reactions.push(reaction);
     }
 
+    /// **Start following what this widget declared it shows** — run by the layout pass the first
+    /// time it measures the widget. Not earlier: the values written while a tree is being built
+    /// (a button writing its label's text) are not changes, and a widget being built is measured
+    /// anyway, so following them then would only ask for frames nobody needs. The sources of the
+    /// values it moves are followed from the same moment, for the same reason.
     pub(crate) fn start_watching(&mut self) {
-        for (read, relayout) in self.watches.drain(..) {
-            let (layout, paint) = (self.needs_layout.clone(), self.needs_paint.clone());
-            crate::reactive::create_effect(move |seen: Option<()>| {
-                read();
-                // The first run only learns what it reads.
-                if seen.is_some() {
-                    if relayout {
-                        layout.set(true);
+        let scope = self.scope;
+        if self.open_due.is_none() {
+            // **Its open flag drives its arrival and exit**, whoever writes it: the frame walk shows
+            // or closes the widget when the flag and its presence disagree. The first value counts
+            // too, so a flag raised before the first layout is not lost.
+            let (open, due) = (self.open, std::rc::Rc::new(std::cell::Cell::new(None)));
+            let said = due.clone();
+            heca_reactive::with_scope(scope, || {
+                heca_reactive::create_effect(move |seen: Option<()>| {
+                    said.set(Some(heca_reactive::SignalGet::get(&open)));
+                    if seen.is_some() {
+                        request_frame();
                     }
-                    paint.set(true);
-                    request_frame();
-                }
+                })
             });
+            self.open_due = Some(due);
         }
+        for start in self.run_starts.drain(..) {
+            heca_reactive::with_scope(scope, start);
+        }
+        for Watch {
+            read,
+            relayout,
+            key,
+        } in std::mem::take(&mut self.watches)
+        {
+            let (layout, paint) = (self.needs_layout.clone(), self.needs_paint.clone());
+            let watch = move || {
+                heca_reactive::create_effect(move |seen: Option<()>| {
+                    read();
+                    // The first run only learns what it reads.
+                    if seen.is_some() {
+                        if relayout {
+                            layout.set(true);
+                        }
+                        paint.set(true);
+                        request_frame();
+                    }
+                })
+            };
+            match key {
+                Some(key) => self.followers.replace(scope, key, watch),
+                None => heca_reactive::with_scope(scope, watch),
+            }
+        }
+    }
+
+    /// **A value moving to each new value of `source`** — CSS `transition`, SwiftUI
+    /// `.animation(_, value:)`. Read the handle where the widget draws; the widget is drawn again on
+    /// every frame the value moves, and nothing steps it by hand:
+    ///
+    /// ```ignore
+    /// // a toggle's knob, in its constructor:
+    /// let knob = base.animate(move || if on.get() { 1.0 } else { 0.0 }, Transition::new(Speed::Fast));
+    /// ```
+    ///
+    /// It starts at the source's value. A new value runs for the full time from where it is; going
+    /// back to where it came from takes only the share of the way it undoes; the same value
+    /// changes nothing; no time at all is a cut. While the widget is not shown nothing moves and no
+    /// frame is asked for: shown again, it is at its source's value.
+    pub fn animate<T: crate::animation::Interpolate>(
+        &mut self,
+        source: impl crate::builders::IntoLive<T>,
+        how: crate::animation::Transition,
+    ) -> crate::animation::Animated<T> {
+        use crate::animation::run::{Moving, TransitionRun, follow_source};
+        let source = source.into_live();
+        let out = heca_reactive::signal(source.now_untracked());
+        self.repaint_on(out);
+        if source.changes() {
+            let state = std::rc::Rc::new(std::cell::RefCell::new(Moving::new(out, how)));
+            let follows = std::rc::Rc::downgrade(&state);
+            self.run_starts
+                .push(Box::new(move || follow_source(follows, source)));
+            self.runs.push(Box::new(TransitionRun(state)));
+        }
+        crate::animation::Animated {
+            value: out.read_only(),
+        }
+    }
+
+    /// **A value settling toward `source`** — the motion of a view following a target that keeps
+    /// moving (a cursor, a streaming log). Each frame covers the same share of what is left to the
+    /// source as it is now, so a source that moves every few milliseconds is followed with no stop
+    /// at each move; see [`Glide`](crate::animation::Glide). Like [`animate`](Self::animate): it
+    /// moves only while shown, asks for frames only while it moves, and stops with the widget.
+    ///
+    /// ```ignore
+    /// let shift = base.glide(target, Glide::new(Speed::Fast));
+    /// shift.snap(); // a wheel notch: there now
+    /// ```
+    pub fn glide<T: crate::animation::Distance>(
+        &mut self,
+        source: impl crate::builders::IntoLive<T>,
+        how: crate::animation::Glide,
+    ) -> crate::animation::Gliding<T> {
+        use crate::animation::run::{GlideRun, Settling, follow_glide};
+        let source = source.into_live();
+        let out = heca_reactive::signal(source.now_untracked());
+        let snaps = heca_reactive::signal(());
+        self.repaint_on(out);
+        if source.changes() {
+            let state = std::rc::Rc::new(std::cell::RefCell::new(Settling::new(out, how)));
+            let follows = std::rc::Rc::downgrade(&state);
+            self.run_starts
+                .push(Box::new(move || follow_glide(follows, source, snaps)));
+            self.runs.push(Box::new(GlideRun(state)));
+        }
+        crate::animation::Gliding {
+            value: out.read_only(),
+            snaps,
+        }
+    }
+
+    /// What the open flag said since the last frame, taken so it is acted on once.
+    pub(crate) fn take_open_due(&self) -> Option<bool> {
+        self.open_due.as_ref().and_then(|due| due.take())
+    }
+
+    /// **An amount following a yes-or-no** — `0.0` while `flag` is false, `1.0` while it is true,
+    /// moving between them as [`animate`](Self::animate) moves any value. What a switch's knob, a
+    /// check mark or a hover glow reads where it draws:
+    ///
+    /// ```ignore
+    /// let lit = base.animate_flag(base.hover_lit(), Transition::new(Speed::Fast));
+    /// ```
+    pub fn animate_flag(
+        &mut self,
+        flag: impl crate::builders::IntoLive<bool>,
+        how: crate::animation::Transition,
+    ) -> crate::animation::Animated<f32> {
+        let amount = flag.into_live().map(|on| if on { 1.0 } else { 0.0 });
+        self.animate(amount, how)
+    }
+
+    /// **Where this element's text colour is held** ([`content_tone`](crate::builders::ToneExt::content_tone)) —
+    /// made in the widget's scope the first time it is set, and drawing the widget again whenever
+    /// it changes.
+    pub(crate) fn content_tone_target(&mut self) -> Signal<Option<crate::Tone>> {
+        if let Some(held) = self.content_tone {
+            return held;
+        }
+        let held = heca_reactive::with_scope(self.scope, || heca_reactive::signal(None));
+        self.repaint_on(held);
+        self.content_tone = Some(held);
+        held
+    }
+
+    /// **Hovered and enabled** — CSS `:hover:enabled`, the state a control lights in. One value per
+    /// widget, made the first time it is asked for and followed wherever it is read.
+    pub fn hover_lit(&self) -> heca_reactive::Memo<bool> {
+        *self.hover_lit.get_or_init(|| {
+            let (hovered, disabled) = (self.pointer.hovered, self.disabled);
+            heca_reactive::with_scope(self.scope, || {
+                heca_reactive::create_memo(move |_| hovered.get() && !disabled.get())
+            })
+        })
+    }
+
+    /// **Its box, relative to its parent's box, before scroll and placement shifts** — CSS's
+    /// `offsetLeft` / `offsetTop` / `offsetWidth` / `offsetHeight`, read now. The layout pass
+    /// writes it before this widget's `on_layout`, so it is current there, in paint and in an
+    /// event; scrolling or an arrival moves what is painted, never this.
+    ///
+    /// **Which to use where:** read in `on_layout`, paint or an event — `offset_box()`; follow from
+    /// a builder or a memo — [`offset_box_signal`](Self::offset_box_signal).
+    ///
+    /// ```ignore
+    /// fn on_layout(&mut self) {
+    ///     let header = self.header.base().offset_box();
+    ///     self.body_top = header.loc.y + header.size.h;
+    /// }
+    /// ```
+    pub fn offset_box(&self) -> Rectangle {
+        self.offset_box
+    }
+
+    /// **How far its content reaches, from its top-left** — CSS's `scrollWidth` / `scrollHeight`,
+    /// read now: the farthest edge of the children it lays out, never less than its own size. A
+    /// placed child (out of the flow) and a hidden one are not part of it. Written by the layout
+    /// pass with [`offset_box`](Self::offset_box), and like it, before scroll shifts.
+    ///
+    /// **Which to use where:** read in `on_layout`, paint or an event — `scroll_size()`; follow
+    /// from a builder or a memo — [`scroll_size_signal`](Self::scroll_size_signal).
+    ///
+    /// ```ignore
+    /// fn on_layout(&mut self) {
+    ///     let bottom = self.base().scroll_size().h - self.base().bounds.size.h;
+    /// }
+    /// ```
+    pub fn scroll_size(&self) -> Size {
+        self.content_size.at_least(self.offset_box.size)
+    }
+
+    /// **How far its content reaches, from its top-left, NOT floored at its own size** — what
+    /// centring reads: content smaller than the box shows here as smaller, where
+    /// [`scroll_size`](Self::scroll_size) reports the box. The same children count: the ones it
+    /// lays out, not a placed or a hidden one. Written by the layout pass with
+    /// [`offset_box`](Self::offset_box), before scroll shifts.
+    ///
+    /// **Which to use where:** read in `on_layout`, paint or an event — `content_size()`; follow
+    /// from a builder or a memo — [`content_size_signal`](Self::content_size_signal).
+    ///
+    /// ```ignore
+    /// fn on_layout(&mut self) {
+    ///     let slack = self.base().bounds.size.h - self.base().content_size().h;
+    /// }
+    /// ```
+    pub fn content_size(&self) -> Size {
+        self.content_size
+    }
+
+    /// **[`offset_box`](Self::offset_box) as a value to follow** — what a builder or a memo reads.
+    /// The layout pass publishes it once per pass, only when it changed, and all together, so a
+    /// follower runs after every box in the tree is final and sees no box new beside one old; a
+    /// scroll wakes nobody.
+    ///
+    /// **Which to use where:** follow from a builder or a memo — `offset_box_signal()`; read in
+    /// `on_layout`, paint or an event — [`offset_box`](Self::offset_box).
+    ///
+    /// Asked for before it was published, it asks for one more layout pass, which publishes it.
+    ///
+    /// ```ignore
+    /// // an underline that follows the selected tab, read from the tab itself
+    /// let tab = selected_tab.base().offset_box_signal();
+    /// underline.left(move || tab.get().loc.x).width(move || tab.get().size.w)
+    /// ```
+    pub fn offset_box_signal(&self) -> heca_reactive::ReadSignal<Rectangle> {
+        self.offset_box_signal
+            .get_or_init(|| self.published(self.offset_box))
+            .read_only()
+    }
+
+    /// **[`scroll_size`](Self::scroll_size) as a value to follow** — published with
+    /// [`offset_box_signal`](Self::offset_box_signal), in the same batch.
+    ///
+    /// **Which to use where:** follow from a builder or a memo — `scroll_size_signal()`; read in
+    /// `on_layout`, paint or an event — [`scroll_size`](Self::scroll_size).
+    ///
+    /// ```ignore
+    /// let reach = region.base().scroll_size_signal();
+    /// let can_scroll = move || reach.get().h > region_height.get();
+    /// ```
+    pub fn scroll_size_signal(&self) -> heca_reactive::ReadSignal<Size> {
+        self.scroll_size_signal
+            .get_or_init(|| self.published(self.scroll_size()))
+            .read_only()
+    }
+
+    /// **[`content_size`](Self::content_size) as a value to follow** — published with
+    /// [`offset_box_signal`](Self::offset_box_signal), in the same batch.
+    ///
+    /// **Which to use where:** follow from a builder or a memo — `content_size_signal()`; read in
+    /// `on_layout`, paint or an event — [`content_size`](Self::content_size).
+    ///
+    /// ```ignore
+    /// let content = region.base().content_size_signal();
+    /// let fits = move || content.get().h <= region_height.get();
+    /// ```
+    pub fn content_size_signal(&self) -> heca_reactive::ReadSignal<Size> {
+        self.content_size_signal
+            .get_or_init(|| self.published(self.content_size))
+            .read_only()
+    }
+
+    /// A value the layout pass will publish, made in this widget's scope — and one more pass
+    /// asked for, so it is published before anything is drawn from it.
+    fn published<T: 'static>(&self, before: T) -> heca_reactive::Signal<T> {
+        self.mark_needs_layout();
+        heca_reactive::with_scope(self.scope, || heca_reactive::signal(before))
+    }
+
+    /// The published box, if anything asked for it — the layout pass's half.
+    pub(crate) fn published_box(&self) -> Option<heca_reactive::Signal<Rectangle>> {
+        self.offset_box_signal.get().copied()
+    }
+
+    /// The published content reach, if anything asked for it — the layout pass's half.
+    pub(crate) fn published_scroll_size(&self) -> Option<heca_reactive::Signal<Size>> {
+        self.scroll_size_signal.get().copied()
+    }
+
+    /// The published content size, if anything asked for it — the layout pass's half.
+    pub(crate) fn published_content_size(&self) -> Option<heca_reactive::Signal<Size>> {
+        self.content_size_signal.get().copied()
+    }
+
+    /// **A value moving from `from` to `to` on its own** — CSS `animation`. It plays from the
+    /// moment it is made, once unless the cycle repeats, and rests at `to`; read the handle where
+    /// the widget draws:
+    ///
+    /// ```ignore
+    /// let sweep = base.cycle(0.0, 1.0, Cycle::new(period).easing(Easing::Linear).repeat_forever());
+    /// ```
+    ///
+    /// [`Cycling::running`](crate::animation::Cycling::running) plays and stops it,
+    /// [`Cycling::restart`](crate::animation::Cycling::restart) starts it over. While the widget is
+    /// not shown it does not move and asks for no frame; shown again, it starts from `from`.
+    pub fn cycle<T: crate::animation::Interpolate>(
+        &mut self,
+        from: T,
+        to: T,
+        how: crate::animation::Cycle,
+    ) -> crate::animation::Cycling<T> {
+        use crate::animation::run::{CycleRun, FirstRun, Looping, follow_control};
+        use heca_reactive::SignalGet as _;
+        let out = heca_reactive::signal(from.clone());
+        self.repaint_on(out);
+        let state = std::rc::Rc::new(std::cell::RefCell::new(Looping::new(out, from, to, how)));
+        let playing = heca_reactive::signal(true);
+        let restarts = heca_reactive::signal(());
+        let (plays, restarted) = (
+            std::rc::Rc::downgrade(&state),
+            std::rc::Rc::downgrade(&state),
+        );
+        // Followed from the first layout, as everything a widget shows: whether it plays is applied
+        // then, so a cycle told not to run never starts.
+        self.run_starts.push(Box::new(move || {
+            follow_control(
+                plays,
+                move || playing.get(),
+                FirstRun::Applies,
+                |looping, on| Some(looping.play(on)),
+            );
+            follow_control(
+                restarted,
+                move || restarts.get(),
+                FirstRun::Learns,
+                |looping, ()| looping.restart(),
+            );
+        }));
+        self.runs.push(Box::new(CycleRun(state)));
+        crate::animation::Cycling {
+            value: out.read_only(),
+            playing,
+            restarts,
+            running_follower: crate::component::followers::FollowerSlot::new(self.scope),
+        }
+    }
+
+    /// **Step the values it moves by `dt` seconds** — the frame walk's, after presence. `shown`:
+    /// this widget and every ancestor are shown, as the walk worked out. `true` while any of them still moves.
+    pub(crate) fn step_runs(&mut self, dt: f32, shown: bool) -> bool {
+        self.runs
+            .iter()
+            .fold(false, |moving, run| run.step(dt, shown) | moving)
     }
 
     /// Whether this widget's tree changed and wants a layout pass.
@@ -423,31 +1132,23 @@ impl Base {
         self.needs_layout.get() || self.bound.iter().any(crate::builders::Bound::is_dirty)
     }
 
-    /// Clear the relayout flag — [`needs_layout`] does this as it walks.
+    /// Clear the relayout flag — [`take_needs_layout`](crate::component::take_needs_layout) does
+    /// this as it walks.
     pub fn clear_needs_layout(&self) {
         self.needs_layout.set(false);
     }
 
-    /// **The pixels of a measure at this widget's size variant** — the step the theme gives the
-    /// variant (`[widgets.button] base_padding = { small = "xs", normal = "sm" }`), resolved. What a
-    /// widget reads instead of multiplying one measure by its variant, so a smaller control takes a
-    /// smaller grid step and nothing lands off the grid.
-    pub fn sized<S: heca_theme::Scale>(
-        &self,
-        by: &heca_theme::BySize<heca_theme::Token<S>>,
-    ) -> f32 {
+    /// **The pixels of a measure for this widget** — at its own font and its own size variant, the
+    /// way the layout reads its padding: a theme measure written per size
+    /// (`[widgets.tabs] underline_height = { small = "thin", normal = "medium" }`) gives this size's
+    /// step, an `em` is a share of this font. For what paint draws that the layout does not place.
+    ///
+    /// ```ignore
+    /// let thickness = self.base.resolve(BorderToken::Theme(measure!(widgets.tabs.underline_height)));
+    /// ```
+    pub fn resolve<S: heca_theme::Scale>(&self, token: heca_theme::Token<S>) -> f32 {
         use crate::style::SpaceExt as _;
-        self.style.layout.size.pick(by).resolve(self.font)
-    }
-
-    /// The widget's size-variant multiplier — the form before a measure per variant.
-    #[deprecated(note = "give the measure one step per variant and read it with `Base::sized`")]
-    pub fn size_scale(&self) -> f32 {
-        #[expect(
-            deprecated,
-            reason = "the deprecated form forwards to the deprecated multiplier"
-        )]
-        self.style.layout.size.pad_scale()
+        token.resolve_at(self.font, self.style.layout.size)
     }
 
     /// Whether the keyboard **focus ring** should draw: focused AND the focus is
@@ -489,12 +1190,15 @@ impl Base {
         };
         self.on_close_wired = true;
         let open = self.open;
-        crate::reactive::create_effect(move |was: Option<bool>| {
-            let now = crate::reactive::SignalGet::get(&open);
-            if was == Some(true) && !now {
-                on_close();
-            }
-            now
+        // In the widget's scope: it stops listening when the widget goes.
+        heca_reactive::with_scope(self.scope, || {
+            heca_reactive::create_effect(move |was: Option<bool>| {
+                let now = heca_reactive::SignalGet::get(&open);
+                if was == Some(true) && !now {
+                    on_close();
+                }
+                now
+            });
         });
     }
 
@@ -530,15 +1234,6 @@ impl Base {
         // widget — see [`Base::follow_focus`].
         self.sync_focus_follow();
         self.wire_on_close();
-        let tone_changed = self.content_tone.is_some_and(|tone| {
-            let next = tone.get_untracked();
-            if self.style.visual.content_tone == next {
-                return false;
-            }
-            self.style.visual.content_tone = next;
-            self.mark_needs_paint();
-            true
-        });
         // Background work this widget shows has finished ([`layout_wake`](Self::layout_wake)).
         if self
             .arrived
@@ -559,21 +1254,28 @@ impl Base {
             self.mark_needs_paint();
         }
         if finished_exit {
-            crate::reactive::SignalUpdate::set(&self.visible, false);
+            heca_reactive::SignalUpdate::set(&self.visible, false);
         }
-        animating || tone_changed
+        animating
     }
 
-    /// **Where this widget's content goes** — [`bounds`](Self::bounds) less its own padding on each
-    /// side, the CSS content box. A widget that draws its own content (a label's text) draws it
-    /// here: drawing into the whole box put a padded label's text against its left edge, so a
-    /// letter given room on both sides sat to one side of it.
+    /// **Where this widget's content goes** — [`bounds`](Self::bounds) less its own border and
+    /// padding on each side, the CSS content box. A widget that draws its own content (a label's
+    /// text) draws it here: drawing into the whole box put a padded label's text against its left
+    /// edge, so a letter given room on both sides sat to one side of it.
     pub fn content_rect(&self) -> Rectangle {
         let b = self.bounds;
         let l = &self.style.layout;
         let font = self.font;
-        let (left, right) = (l.pad_left(font) as f64, l.pad_right(font) as f64);
-        let (top, bottom) = (l.pad_top(font) as f64, l.pad_bottom(font) as f64);
+        let border = f64::from(self.border_width(&crate::layout::laid_out().1));
+        let (left, right) = (
+            l.pad_left(font) as f64 + border,
+            l.pad_right(font) as f64 + border,
+        );
+        let (top, bottom) = (
+            l.pad_top(font) as f64 + border,
+            l.pad_bottom(font) as f64 + border,
+        );
         Rectangle::new(
             Point::new(b.loc.x + left, b.loc.y + top),
             Size::new(
@@ -625,6 +1327,8 @@ impl Drop for Base {
         {
             let _ = h.run(&Event::Unmount);
         }
+        // Everything this widget followed stops listening with it.
+        self.scope.dispose();
     }
 }
 
@@ -635,9 +1339,9 @@ pub(crate) trait Watched {
     fn into_read(self) -> Box<dyn Fn()>;
 }
 
-impl<T: 'static> Watched for crate::reactive::Signal<T> {
+impl<T: 'static> Watched for heca_reactive::Signal<T> {
     fn into_read(self) -> Box<dyn Fn()> {
-        use crate::reactive::SignalWith;
+        use heca_reactive::SignalWith;
         Box::new(move || self.with(|_| ()))
     }
 }
@@ -645,5 +1349,67 @@ impl<T: 'static> Watched for crate::reactive::Signal<T> {
 impl<F: Fn() + 'static> Watched for F {
     fn into_read(self) -> Box<dyn Fn()> {
         Box::new(self)
+    }
+}
+
+impl Base {
+    /// **Whether this widget cuts what it holds to its box** — its
+    /// [`Overflow`](crate::Overflow) is `Clip` or `Scroll`.
+    ///
+    /// Without it, content scrolled out of a [`ScrollRegion`](crate::widgets::ScrollRegion) stays
+    /// clickable where it *would* have been: its bounds are real, it simply isn't drawn. **Three
+    /// walks ask it**, and each one that forgets shows the same defect from a different angle:
+    /// paint (the clip itself), input ([`hit_test`](crate::pointer::hit_test) — a row past the fold
+    /// is not clickable) and the **picker** ([`hint`](crate::hint) — a row past the fold gets no
+    /// letter, and its keycap is not drawn over the bars). A fourth walk over the tree asks it too.
+    pub fn cuts_children(&self) -> bool {
+        self.style.layout.cuts()
+    }
+
+    /// **`cut` opened on each axis this widget does not cut** — that axis takes `outer`'s extent,
+    /// or the whole plane when nothing outside cuts. The one answer to "where is what it holds
+    /// cut", asked by paint (with the clip in force), the pointer and the picker, so an axis left
+    /// open is open for all three.
+    pub fn cut_open_where_uncut(&self, cut: Rectangle, outer: Option<Rectangle>) -> Rectangle {
+        let outer = outer.unwrap_or_else(crate::component::plane);
+        let layout = &self.style.layout;
+        let (x, w) = match layout.overflow_x.cuts() {
+            true => (cut.loc.x, cut.size.w),
+            false => (outer.loc.x, outer.size.w),
+        };
+        let (y, h) = match layout.overflow_y.cuts() {
+            true => (cut.loc.y, cut.size.h),
+            false => (outer.loc.y, outer.size.h),
+        };
+        Rectangle::new(
+            heca_core::layout::Point::new(x, y),
+            heca_core::layout::Size::new(w, h),
+        )
+    }
+}
+
+impl Base {
+    /// **Its corner, in pixels** — its declared [`radius`](crate::style::Visual::radius) resolved
+    /// against the theme and held to half its box, so `full` is a pill whatever its size. The one
+    /// place a corner becomes pixels: its frame, its cut, its flash, its dim and its focus ring all
+    /// read it.
+    pub fn corner(&self, theme: &crate::theme::Theme) -> f32 {
+        self.corner_at(theme, self.bounds.size)
+    }
+
+    /// **Its declared corner, on a box of `size` inside it** — the same reading as
+    /// [`corner`](Self::corner), held to half of that box: a part it draws in its own shape (a
+    /// toggle's knob in its track) rounds as it does.
+    ///
+    /// ```ignore
+    /// let knob_corner = self.base.corner_at(cx.theme(), knob.size);
+    /// ```
+    pub fn corner_at(&self, theme: &crate::theme::Theme, size: heca_core::layout::Size) -> f32 {
+        let half = (size.w.min(size.h) / 2.0) as f32;
+        self.style
+            .visual
+            .radius
+            .resolve_in(self.font, &theme.colors)
+            .min(half.max(0.0))
     }
 }

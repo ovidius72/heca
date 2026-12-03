@@ -2,44 +2,45 @@
 //! accessors a host reads (the selected index and its label).
 
 use super::*;
+use crate::builders::IntoChildren as _;
 use crate::builders::Parent;
 use crate::builders::{LayoutExt, PlaceExt};
-use crate::component::Component;
-use crate::reactive::signal;
+use crate::component::{Edge, Outline};
 use crate::style::Fill;
-use crate::style::{Align, Direction, Spacing};
+use crate::style::{Align, Length, Space, Spacing};
 use crate::widgets::choice::Choice;
-use crate::widgets::{Flex, Overlay, ScrollRegion};
+use crate::widgets::{Flex, Grid, Overlay, ScrollRegion};
+use heca_reactive::signal;
 
 #[heca_grid_ui_macros::props]
 impl Select {
     /// An empty select — add options with [`option`](Select::option).
     pub fn empty() -> Self {
-        let mut base = Base::new();
-        base.focusable = true; // keyboard-focusable when enabled (Component::focusable)
+        let mut base = Base::new()
+            .outline(Outline::of(Edge::Theme))
+            .radius(heca_theme::RadiusToken::CONTROL)
+            .dims_when_disabled(true)
+            .tab_stop(true);
         // One control = one Tab stop: focus never descends into the options.
         base.focus_barrier = true;
-        // The open list sits in the control's own flow, as a row: it takes the control's width
-        // (the control is as wide as its widest option, which the engine measures there), and the
-        // trigger's fixed height does not squeeze it. `on_layout` then moves the finished list to
-        // its panel place, as every floating box is moved.
-        base.style.layout.direction = Direction::Row;
-        // Hug the widest option instead of stretching to fill a column parent (the width is
-        // `Auto`, and the default cross-axis alignment is `Stretch`).
-        base.style.layout.align_self = Some(Align::Start);
         let vis_rows = signal(MAX_VISIBLE);
+        let open = signal(false);
+        let trigger = signal(heca_core::layout::Rectangle::from_size(Size::new(0.0, 0.0)));
+        let options = signal(0_usize);
+        // The open list: the options as a column the engine lays out, scrolling past
+        // `vis_rows` rows.
         let list = ScrollRegion::new()
             .visible_children(vis_rows)
-            .padding_y(crate::style::Space::theme("widgets.select.panel_padding"))
+            .padding_y(crate::style::Space::theme(crate::measure!(
+                widgets.select.panel_padding
+            )))
             .gap(Spacing::S0)
             .grow(1.0)
             .align_self(Align::Start)
             .area(LIST_AREA);
-        // The list's layer: light, the keyboard left with the control, kept in the control's flow
-        // so the control is as wide as the list, hung from the trigger, in the accent edge and
-        // halo of an open control. The layer names its panel; the list inside keeps its own name.
-        let open = signal(false);
-        let trigger = signal(heca_core::layout::Rectangle::from_size(Size::new(0.0, 0.0)));
+        // The list's layer: light, the keyboard left with the control, hung from the trigger, in the
+        // accent edge and halo of an open control. In the control's flow for its WIDTH only — the
+        // control is as wide as its widest option, and as tall as one line.
         let layer = Overlay::new()
             .blocking(false)
             .keyboard(false)
@@ -49,9 +50,22 @@ impl Select {
             .panel_glow(list_glow())
             .open(open)
             .panel(Flex::column().child(list));
-        base.children.push(crate::WidgetModel::new(layer));
-        let mut select = Self {
-            base,
+        // **The trigger is one line plus its padding**, as a native `<select>` is: its value slot is
+        // one line tall and stops short of the chevron, and the layer shares the slot's one cell so
+        // it gives the width and takes no height. A tall option echoed in the slot is cut there.
+        let value = Flex::row()
+            .min_height(Length::Lh(1.0))
+            .margin_right(Space::theme(crate::measure!(widgets.select.gutter)))
+            .area(VALUE_AREA)
+            .row(1)
+            .column(1);
+        let cell = Grid::new()
+            .template_row("auto")
+            .template_column("auto")
+            .child(crate::WidgetModel::new(value))
+            .child(crate::WidgetModel::new(layer.row(1).column(1)));
+        Self {
+            base: base.child(crate::WidgetModel::new(cell)),
             option_states: Vec::new(),
             option_cursors: Vec::new(),
             selected: signal(0),
@@ -61,10 +75,20 @@ impl Select {
             vis_rows,
             trigger,
             natural_h: Vec::new(),
+            options,
             on_change: None,
-        };
-        select.remeasure();
-        select
+        }
+        // Hug the widest option instead of stretching to fill a column parent.
+        .align_self(Align::Start)
+        .padding_y(Space::theme(crate::measure!(widgets.select.padding_y)))
+        // An empty select has nothing to hug, so it keeps the theme's width until it has options.
+        .min_width(move || {
+            if options.get() == 0 {
+                Length::theme(crate::measure!(widgets.select.empty_width))
+            } else {
+                Length::Auto
+            }
+        })
     }
 
     /// A new select over plain-text `options`; the first is selected.
@@ -88,16 +112,24 @@ impl Select {
     /// would have thrown that away. It is also the contract — the rows of a select **are** options.
     #[heca_grid_ui_macros::host_only("a composed value, not a scalar — built from `children`")]
     pub fn option(mut self, choice: Choice) -> Self {
-        let choice = choice.reveal_when(self.by_keyboard);
+        // The row's box spans the whole list, so its pill, its hover tint and its hit rect reach the
+        // edges; its content starts on the trigger's inset and stops short of the chevron and the
+        // scrollbar lane.
+        let choice = choice
+            .reveal_when(self.by_keyboard)
+            .align_self(Align::Stretch)
+            .padding_left(Space::theme(crate::measure!(widgets.select.padding_x)))
+            .padding_right(Space::Calc(heca_theme::Calc::add(
+                heca_theme::Term::Theme(crate::measure!(widgets.select.gutter)),
+                heca_theme::Term::Theme(crate::measure!(widgets.choice.base_padding)),
+            )));
         self.option_states.push(choice.state());
         self.option_cursors.push(choice.cursor_state());
         if let Some(list) = self.list_mut() {
-            list.base_mut()
-                .children
-                .push(crate::WidgetModel::new(choice));
+            crate::WidgetModel::new(choice).attach(list.base_mut());
         }
+        self.options.update(|count| *count += 1);
         self.sync_option_states();
-        self.remeasure();
         self
     }
 
@@ -106,7 +138,6 @@ impl Select {
     #[heca_grid_ui_macros::prop]
     pub fn font_size(mut self, size: impl Into<crate::style::TextToken>) -> Self {
         crate::builders::set_font_size(&mut self, size);
-        self.remeasure();
         self
     }
 

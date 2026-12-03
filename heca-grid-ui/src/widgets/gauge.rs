@@ -6,11 +6,11 @@
 use crate::builders::LayoutExt;
 use crate::component::{Base, Component, PaintCx};
 use crate::layout::metrics;
-use crate::reactive::{Signal, SignalGet, SignalUpdate, signal};
 use crate::scene::Glow;
 use crate::style::Length;
 use crate::style::SpaceExt as _;
 use heca_core::layout::{Point, Rectangle, Size};
+use heca_reactive::{Signal, SignalGet, SignalUpdate, signal};
 
 /// Number of segments.
 const SEGMENTS: usize = 12;
@@ -32,8 +32,8 @@ impl Gauge {
         };
         // Read from the theme at every layout, so a reloaded theme re-measures it.
         widget
-            .width(Length::theme("widgets.gauge.default_width"))
-            .height(Length::theme("widgets.gauge.height"))
+            .width(Length::theme(crate::measure!(widgets.gauge.default_width)))
+            .height(Length::theme(crate::measure!(widgets.gauge.height)))
     }
 
     /// Set the initial value (clamped to `0.0..=1.0`).

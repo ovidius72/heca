@@ -112,7 +112,6 @@ builtin_shortcuts! {
     Alert => "alert",
     Toast => "toast",
     RailCell => "rail_cell",
-    Item => "item",
     Separator => "separator",
     Line => "line",
     Splitter => "splitter",
@@ -121,6 +120,5 @@ builtin_shortcuts! {
     Progress => "progress",
     NfIcon => "nf_icon",
     ButtonGroup => "button_group",
-    Tile => "tile",
     Avatar => "avatar",
 }

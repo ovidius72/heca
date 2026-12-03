@@ -2,6 +2,15 @@
 
 use super::*;
 
+/// **The border a style asks for** — its colour and width, CSS `border-color` and `border-width`.
+/// Where it is drawn is not the style's to say: the paint builds it through
+/// [`PaintCx::style_border`](crate::component::PaintCx::style_border), inside the box.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct StyleBorder {
+    pub color: Color,
+    pub width: f32,
+}
+
 /// The **appearance** half of [`Style`] — the pixels. The [`Theme`](crate::theme::Theme) supplies
 /// every default; a description may override any of it.
 ///
@@ -22,7 +31,7 @@ pub struct Visual {
     /// names a token too, but resolves it when the tree is built, so this is not serialized.
     #[serde(skip)]
     pub fill_theme: Option<ThemeFill>,
-    pub border: Option<Border>,
+    pub border: Option<StyleBorder>,
     pub glow: Option<Glow>,
     /// **The accent this widget and everything inside it paints its chrome with** — CSS's
     /// inherited custom property, for a hue.
@@ -41,27 +50,15 @@ pub struct Visual {
     /// The alternative it replaces is painting the subtree under a **swapped theme**, which needs a
     /// separate paint call per subtree and is what stops a container from painting its own children.
     pub accent: Option<Color>,
-    /// **The colour of the text inside this widget, by meaning** — CSS's inherited `color`.
-    ///
-    /// Everything inside that paints text or a glyph without a colour of its own — a `Label`, an
-    /// `Icon` — uses it; a control that colours its own content (a `Button`, a selected `Choice`)
-    /// keeps its own. Named as a [`Tone`](crate::Tone) rather than a colour because a widget has no
-    /// theme until paint. Applied to the subtree by `paint_child`, so nothing inside opts in.
-    pub content_tone: Option<crate::Tone>,
-    pub radius: f32,
+    /// **Its corner** (CSS `border-radius`): a step of the theme's corners, `full` for a pill (half
+    /// the box), a theme measure such as the controls' corner, or pixels. Resolved at paint by
+    /// [`Base::corner`](crate::Base::corner), so it follows the theme and the box.
+    pub radius: heca_theme::RadiusToken,
     /// Explicit font size in logical px. `0.0` = inherit the theme base font.
     pub font_size: f32,
     /// **The font as a text step** (`TextSize::Sm`) or a theme measure by name — a share of the
-    /// window's base UI font, resolved at layout. Set by `font_size(..)` with anything but pixels;
-    /// beats [`font_scale`](Self::font_scale).
+    /// window's base UI font, resolved at layout. Set by `font_size(..)` with anything but pixels.
     pub text_size: Option<heca_theme::TextToken>,
-    /// Multiplier applied to the inherited base font (header ≈ 2.0, caption ≈ 0.8,
-    /// body = 1.0). Ignored when [`font_size`](Self::font_size) is set explicitly.
-    ///
-    /// A raw multiplier, so it is host-only: the semantic route a description *can* take is
-    /// [`Layout::size`] (`Small`/`Normal`/`Big`), which scales font and padding together and
-    /// cascades to children.
-    pub font_scale: f32,
 }
 
 impl Default for Visual {
@@ -72,13 +69,11 @@ impl Default for Visual {
             border: None,
             glow: None,
             accent: None,
-            content_tone: None,
-            radius: 0.0,
+            radius: heca_theme::RadiusToken::default(),
             // 0.0 = inherit the theme's `font_size`; a widget's `.font_size(x)`
             // (x > 0) overrides it. Resolved centrally during layout.
             font_size: 0.0,
             text_size: None,
-            font_scale: 1.0,
         }
     }
 }

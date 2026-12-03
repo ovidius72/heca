@@ -81,11 +81,8 @@ impl ScrollRegion {
         if !matches!(cause, Some(Event::PointerMove(_) | Event::PointerDown(_))) {
             return;
         }
-        let (x, y) = self.desired_shift();
-        if let Some((ex, ey)) = self.eased.as_mut() {
-            ex.snap(x);
-            ey.snap(y);
-        }
+        self.aim();
+        self.shift.snap();
     }
     /// Report a movement: `scroll_start` if this began one, then `scroll` — and arm the idle timer
     /// that ends a wheel gesture, which has no release to end it.
@@ -96,7 +93,7 @@ impl ScrollRegion {
         }
         // A gesture with a release ends on that release; a wheel ends on silence.
         self.wheel_idle = matches!(cause, Some(Event::Scroll(_)) | None)
-            .then_some(metrics().scroll_region.wheel_idle_end);
+            .then_some(metrics().seconds(metrics().scroll_region.wheel_idle_end));
         self.fire(self.on_scroll.as_deref(), cause);
     }
     /// Act on a keyboard scroll intent, or decline it.
@@ -135,12 +132,13 @@ impl ScrollRegion {
             WidgetIntent::ScrollToRightEdge => (false, f64::MAX),
             _ => return Handled::No,
         };
-        let room = if vertical {
-            self.max_offset()
+        let (room, by_user) = if vertical {
+            (self.max_offset(), self.user_scrolls_y())
         } else {
-            self.max_offset_x()
+            (self.max_offset_x(), self.user_scrolls_x())
         };
-        if room <= 0.0 {
+        // A `Hidden` axis is moved by code alone: the scroll keys pass it by.
+        if room <= 0.0 || !by_user {
             return Handled::No;
         }
         let target = target.clamp(0.0, room) as f32;

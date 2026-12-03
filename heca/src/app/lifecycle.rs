@@ -224,7 +224,7 @@ pub(crate) fn handle_about_to_wait(event_loop: &ActiveEventLoop, state: &mut App
     // The server owns the clock: it expires cards and hands back a projection on its own turn. The
     // window only tells it when the pointer settles on or leaves the stack — once per change, not
     // every frame — and the server decides what that costs.
-    use heca_grid_ui::reactive::SignalGet;
+    use heca_reactive::SignalGet;
     let hovered = state.notification_hovered.get_untracked();
     if hovered != state.notification_hover_sent {
         state.notification_hover_sent = hovered;

@@ -1,3 +1,4 @@
+use heca_reactive::{SignalGet as _, SignalUpdate as _, signal};
 mod common;
 
 use heca_grid_ui::prelude::*;
@@ -218,9 +219,10 @@ fn a_wrapping_label_reflows_and_its_height_follows_its_width() {
         narrow.windows(2).all(|p| p[1].1 > p[0].1),
         "each line sits below the last: {narrow:?}",
     );
-    // Taffy rounds each box to whole pixels, so allow a pixel of slack rather than exact equality.
+    // Taffy rounds each box to whole pixels: the one-line box is a line rounded once, so the lines
+    // stacked differ from it by up to half a pixel each.
     assert!(
-        (narrow_h - wide_h * narrow.len() as f64).abs() <= 1.5,
+        (narrow_h - wide_h * narrow.len() as f64).abs() <= 0.5 * narrow.len() as f64 + 0.5,
         "{} lines must measure about {} px, got {narrow_h}",
         narrow.len(),
         wide_h * narrow.len() as f64,
@@ -500,8 +502,9 @@ fn label_weight_and_slant_are_font_attributes_decorations_are_rects() {
     let rule = rules[0];
     let mid = bounds.loc.y + bounds.size.h / 2.0;
     assert!(rule.loc.y > mid, "the underline sits below the text centre");
+    // The run is as wide as the text; the box is that width rounded to a whole pixel.
     assert!(
-        (rule.size.w - bounds.size.w).abs() < 0.5,
+        (rule.size.w - bounds.size.w).abs() < 1.0,
         "it spans the text run, which for a Start-aligned label is its whole box",
     );
     assert!(

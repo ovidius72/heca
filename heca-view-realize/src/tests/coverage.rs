@@ -169,7 +169,6 @@ const VALUE_TYPES: &[&str] = &[
     "Orientation",
     "DotStatus",
     "RevealAlign",
-    "ScrollAxes",
     "ScrollInfo",
     "ToastAction",
     "ToastPosition",
@@ -213,7 +212,7 @@ fn every_registered_widget_realizes_to_a_live_widget() {
         let mut scene = Scene::new();
         {
             let mut cx = PaintCx::new(&mut scene, &theme);
-            widget.paint(&mut cx);
+            heca_grid_ui::paint_widget(&widget, &mut cx);
         }
         let alive = !widget.base().children.is_empty() || !scene.is_empty();
 

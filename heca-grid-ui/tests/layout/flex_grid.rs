@@ -1,4 +1,5 @@
 use super::*;
+use heca_reactive::Signal;
 
 #[test]
 fn row_lays_children_left_to_right_with_gap() {
@@ -277,8 +278,8 @@ fn a_margin_can_be_set_per_axis() {
 #[test]
 fn a_card_grid_walks_three_axes_and_returns_the_callers_key() {
     use heca_grid_ui::WidgetIntent;
-    use heca_grid_ui::reactive::{SignalGet, signal};
     use heca_grid_ui::widgets::{CardGrid, Flex, GridCell, Label};
+    use heca_reactive::{SignalGet, signal};
 
     let lit: Vec<Signal<bool>> = (0..5).map(|_| signal(false)).collect();
     let chosen = std::rc::Rc::new(std::cell::RefCell::new(String::new()));
@@ -351,4 +352,89 @@ fn a_card_grid_walks_three_axes_and_returns_the_callers_key() {
     assert_eq!(chosen.borrow().as_str(), "d");
     heca_grid_ui::dispatch(&mut grid, &Event::Widget(WidgetIntent::Dismiss));
     assert!(dismissed.get());
+}
+
+/// **A hidden part in an `auto` track leaves no row** (CSS `display: none`: the track has nothing
+/// to size to, so it collapses) — and the others keep their areas, because each says where it
+/// goes rather than being placed in order. A window frame with its top bar hidden starts its middle
+/// at the top.
+#[test]
+fn a_hidden_part_in_an_auto_track_leaves_no_row() {
+    use heca_grid_ui::builders::PresenceExt as _;
+    let hidden = heca_reactive::signal(true);
+    let mut grid = Grid::new()
+        .template_column("1fr")
+        .template_row("auto 1fr auto")
+        .template_area(["top", "middle", "bottom"])
+        .width(Length::FULL)
+        .height(Length::FULL)
+        .child(fixed_box(100.0, 30.0).area("top").hidden(hidden))
+        .child(Flex::column().area("middle"))
+        .child(fixed_box(100.0, 20.0).area("bottom"));
+    LayoutEngine::new().compute(&mut grid, Size::new(100.0, 200.0));
+    let middle = grid.base().children[1].base().bounds;
+    let bottom = grid.base().children[2].base().bounds;
+    assert!(
+        middle.loc.y.abs() < 0.5,
+        "the middle starts at the top: {}",
+        middle.loc.y
+    );
+    assert!(
+        (middle.size.h - 180.0).abs() < 0.5,
+        "and takes all but the bottom: {}",
+        middle.size.h
+    );
+    assert!(
+        (bottom.loc.y - 180.0).abs() < 0.5,
+        "the bottom keeps its row: {}",
+        bottom.loc.y
+    );
+}
+
+/// A column too short for what it holds: a first part holding 300, then a part of 20, in 200.
+fn short_column(overflow: heca_grid_ui::Overflow, grows: bool) -> Flex {
+    let first = Flex::column()
+        .overflow(overflow)
+        .child(fixed_box(100.0, 300.0));
+    let first = if grows { first.grow(1.0) } else { first };
+    Flex::column()
+        .width(Length::FULL)
+        .height(Length::FULL)
+        .child(first)
+        .child(fixed_box(100.0, 20.0).area("after"))
+}
+
+/// Where the part after the first one starts.
+fn start_of_the_part_after(mut column: Flex) -> f64 {
+    LayoutEngine::new().compute(&mut column, Size::new(100.0, 200.0));
+    let after = heca_grid_ui::area(&column, "after")
+        .expect("the part after")
+        .base()
+        .bounds;
+    after.loc.y
+}
+
+/// **A flex item that is a scroll container gives way to its parent, growing or not** — CSS gives
+/// `overflow: hidden | scroll` no automatic minimum, so a column too short for it keeps the next
+/// part inside.
+#[test]
+fn a_scroll_container_has_no_content_minimum_growing_or_not() {
+    for grows in [true, false] {
+        let start = start_of_the_part_after(short_column(heca_grid_ui::Overflow::Hidden, grows));
+        assert!(
+            start <= 200.5,
+            "grows {grows}: the part after starts inside: {start}"
+        );
+    }
+}
+
+/// **A box that only clips keeps its content as its minimum** — CSS `overflow: clip` is not a
+/// scroll container, so text inside it is never squeezed under the line below.
+#[test]
+fn a_clipping_box_keeps_its_content_minimum() {
+    let start = start_of_the_part_after(short_column(heca_grid_ui::Overflow::Clip, true));
+    assert!(
+        start >= 299.5,
+        "the clipping part keeps its content height: {start}"
+    );
 }

@@ -2,9 +2,9 @@
 //! reaches the measure, the cut, the wrap and the paint together, so the box and the glyphs never
 //! disagree.
 
+use heca_reactive::SignalGet as _;
 mod common;
 
-use heca_grid_ui::FrameWalk as _;
 use heca_grid_ui::font::MONO_ADVANCE_RATIO;
 use heca_grid_ui::prelude::*;
 use heca_grid_ui::{LayoutEngine, Size, Theme};
@@ -134,38 +134,14 @@ fn a_transform_changes_what_is_shown_not_what_the_label_holds() {
 
 #[test]
 fn font_weight_reaches_the_run_and_the_old_bold_still_draws_bold() {
-    let (label, _) = laid_out(Label::new("Title").font_weight(FontWeight::SemiBold));
+    let weight = heca_reactive::signal(FontWeight::SemiBold);
+    let (mut label, _) = laid_out(Label::new("Title").font_weight(weight));
     assert_eq!(runs(&label)[0].style.weight, FontWeight::SemiBold);
 
-    // The weight is a signal: a parent re-weights the label in place, no rebuild.
-    label.font_weight_signal().set(FontWeight::Medium);
+    // A followed weight re-weights the label in place, no rebuild.
+    heca_reactive::SignalUpdate::set(&weight, FontWeight::Medium);
+    LayoutEngine::new().compute(&mut label, Size::new(300.0, 60.0));
     assert_eq!(runs(&label)[0].style.weight, FontWeight::Medium);
-
-    #[allow(deprecated, reason = "the old builder must keep drawing bold")]
-    let (old, _) = laid_out(Label::new("Title").bold(true));
-    assert_eq!(runs(&old)[0].style.weight, FontWeight::Bold);
-}
-
-/// An active `Item` bolds its label through the weight signal, and gives the weight back when it
-/// stops being active.
-#[test]
-fn an_active_item_bolds_its_label_and_lets_go() {
-    let weight = |item: &Item| {
-        runs(item)
-            .into_iter()
-            .find(|run| run.text == "row")
-            .map(|run| run.style.weight)
-            .expect("the item paints its label")
-    };
-    let mut item = Item::new("row");
-    LayoutEngine::new().compute(&mut item, Size::new(300.0, 60.0));
-    assert_eq!(weight(&item), FontWeight::Regular);
-    item.state().set(true);
-    item.tick(0.0);
-    assert_eq!(weight(&item), FontWeight::Bold);
-    item.state().set(false);
-    item.tick(0.0);
-    assert_eq!(weight(&item), FontWeight::Regular);
 }
 
 /// Spacing and line height are steps of the font size: double the font, double the step — no caller
@@ -177,7 +153,7 @@ fn the_steps_follow_the_font_size() {
             // Twenty characters, so a step that did not scale would be off by many pixels.
             Label::new("abcdefghijklmnopqrst")
                 .truncate(Ellipsis::None)
-                .font_size(size)
+                .font_size(heca_grid_ui::style::TextToken::Px(size))
                 .letter_spacing(LetterSpacing::Wide),
         );
         label.base().bounds.size.w

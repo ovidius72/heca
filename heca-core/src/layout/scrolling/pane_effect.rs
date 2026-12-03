@@ -70,10 +70,10 @@ impl ScrollingSpace {
         pane: Pane,
         working_height: f64,
     ) -> Option<PaneEffect> {
-        let gaps = self.options.gaps;
+        let gap = self.options.gap_between();
         let column = self.columns.get_mut(col)?;
         let row = row.map_or(column.panes.len(), |row| row.min(column.panes.len()));
-        column.make_room_for_one_more(working_height, gaps);
+        column.make_room_for_one_more(working_height, gap);
         column.add_pane_at(row, pane);
         Some(PaneEffect::Inserted { col, row })
     }

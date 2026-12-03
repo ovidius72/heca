@@ -23,12 +23,13 @@
 //! `Ctrl+h`/`Ctrl+l`, Enter, Esc), delivered field-first: a focused [`Input`](super::Input) types
 //! and moves its caret before the dialog hears what it declined.
 
-use crate::builders::{IntoChildren, LayoutExt, Parent};
+use crate::builders::{LayoutExt, Parent};
 use crate::component::Base;
 use crate::style::Spacing;
 
 mod builders;
 mod component;
+mod panel;
 
 // ── The dialog panel recipe ───────────────────────────────────────────────────────────────
 //
@@ -52,21 +53,28 @@ const TITLE_AREA: &str = "dialog-title";
 const BODY_AREA: &str = "dialog-body";
 const ACTIONS_AREA: &str = "dialog-actions";
 const LAYOUT_AREA: &str = "dialog-layout";
+/// The part at the head of the action row that holds the primary action, the one Enter presses
+/// when the dialog names none.
+const PRIMARY_AREA: &str = "dialog-primary";
 
 /// A centered overlay panel over a scrim, holding real child components.
 ///
 /// Structure: a full-viewport passthrough whose one child — built the first time it is needed,
 /// once every builder has run — is a **blocking [`Overlay`](crate::widgets::Overlay)** (scrim,
 /// chrome, centering, the keyboard: Tab, the arrows across the buttons, Esc, a press outside) over
-/// the **panel**: a padded box holding a Grid of named title, body and action areas. The action row
-/// is a right-aligned [`Flex`](crate::widgets::Flex) row of the caller's
+/// the **panel**: a padded box holding a column of named title, body and action areas. The action
+/// row is a right-aligned [`Flex`](crate::widgets::Flex) row of the caller's
 /// [`Button`](super::Button)s. Nothing is reached into after it is built.
 pub struct Dialog {
     base: Base,
     /// Caller-owned panel style (`panel_size`, `panel_max_width`), handed to the panel when built.
     authored_style: crate::style::Style,
-    /// What the panel is built from.
-    spec: std::rc::Rc<std::cell::RefCell<builders::Spec>>,
+    /// The caller's panel style, shared with the panel, which reads it as it lays itself out.
+    panel_style: std::rc::Rc<std::cell::RefCell<crate::style::Style>>,
+    /// Whether its body reads in danger — followed by the body's tone.
+    danger: heca_reactive::Signal<bool>,
+    /// The action the keyboard starts on and Enter presses, by its key — shared with the panel.
+    default_action: std::rc::Rc<std::cell::RefCell<Option<String>>>,
     /// When `false`, a press outside is swallowed but does not dismiss — a forced-decision dialog
     /// (the user must pick a button; Esc still cancels). Default `true`.
     dismissible: std::rc::Rc<std::cell::Cell<bool>>,
@@ -79,14 +87,14 @@ pub struct Dialog {
 /// variant, which stays on the dialog itself so the overlay and the panel inherit it, as every
 /// widget's children inherit theirs.
 impl LayoutExt for Dialog {
-    fn size(mut self, size: impl crate::builders::IntoSizeVariantValue) -> Self {
+    fn size(
+        mut self,
+        size: impl crate::builders::IntoLive<Option<crate::style::WidgetSize>>,
+    ) -> Self {
         crate::builders::set_size_variant(&mut self, size);
         self
     }
 }
 
-impl Parent for Dialog {
-    fn child(self, children: impl IntoChildren) -> Self {
-        Dialog::child(self, children)
-    }
-}
+/// Its callers' children go in its body; [`action`](Dialog::action) fills the actions slot.
+impl Parent for Dialog {}

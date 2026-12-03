@@ -69,14 +69,16 @@ impl Animation {
         }
     }
 
-    /// **How long one arrival or exit takes.** Zero is a cut.
+    /// **How long one arrival or exit takes**: a step, a time with its unit, or a theme field
+    /// (`Timing::theme(|t| t.widgets.command_palette.panel_fade)`). No time is a cut.
     ///
     /// A [`Custom`](Animation::Custom) animation owns its own timing and is returned unchanged.
-    pub fn seconds(self, seconds: f32) -> Self {
+    pub fn duration(self, timing: impl Into<heca_theme::Timing>) -> Self {
+        let timing = timing.into();
         match self {
-            Self::Fade => Self::of(Fade::new().seconds(seconds)),
-            Self::Zoom => Self::of(Zoom::new().seconds(seconds)),
-            Self::Slide => Self::of(Slide::new().seconds(seconds)),
+            Self::Fade => Self::of(Fade::new().duration(timing)),
+            Self::Zoom => Self::of(Zoom::new().duration(timing)),
+            Self::Slide => Self::of(Slide::new().duration(timing)),
             other => other,
         }
     }

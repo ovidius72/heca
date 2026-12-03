@@ -3,48 +3,36 @@
 use super::*;
 use crate::layout::metrics;
 
+/// **Whether a child of a region is content** — what scrolls — rather than a layer over it: every
+/// child not placed over the region (a [pinned](ScrollRegion::pinned) one is placed), hidden ones
+/// included. The one rule every walk of the region's children asks.
+pub(super) fn is_content(child: &dyn Component) -> bool {
+    !crate::component::is_positioned(child)
+}
+
 impl ScrollRegion {
-    /// Total content extent along the scroll axis (max child **natural** bottom
-    /// relative to this region's top, never less than the viewport height).
-    /// Uses `+ applied_offset` to recover natural positions from the shifted
-    /// bounds.
-    /// How many children are content — everything before the [pinned](Self::pinned) ones.
-    pub(super) fn content_len(&self) -> usize {
-        self.base.children.len().saturating_sub(self.pinned)
+    /// The content children — what scrolls: every child that [is content](is_content).
+    pub(super) fn content(&self) -> impl Iterator<Item = &crate::WidgetModel> {
+        self.base
+            .children
+            .iter()
+            .filter(|child| is_content(child.as_ref()))
     }
 
-    /// The content children — what scrolls.
-    pub(super) fn content(&self) -> &[crate::WidgetModel] {
-        self.base.children.split_at(self.content_len()).0
-    }
-
+    /// Total content extent along the scroll axis — the region's
+    /// [`scroll_size`](crate::component::Base::scroll_size), never less than the viewport height.
+    /// Read now, so it is this layout's even inside the region's own `on_layout`.
     pub(super) fn content_extent(&self) -> f64 {
-        let vp = self.base.bounds;
-        let off = self.applied_offset;
-        let mut max_bottom = vp.loc.y + vp.size.h;
-        for c in self.content() {
-            let b = c.base().bounds;
-            // natural bottom = shifted bottom + applied shift.
-            let bottom = b.loc.y + b.size.h + off;
-            if bottom > max_bottom {
-                max_bottom = bottom;
-            }
-        }
-        (max_bottom - vp.loc.y).max(vp.size.h)
+        self.base.scroll_size().h
     }
-    /// The **raw** content extent along each axis — what the children actually occupy, with no
-    /// floor at the viewport. [`content_extent`](Self::content_extent) clamps to the viewport
-    /// because that is what the scroll maths wants; centring needs the unclamped truth, since the
-    /// whole question is *how much smaller than the viewport the content is*.
+    /// The **raw** content extent along each axis — how far the content reaches, with no floor at
+    /// the viewport: the region's [`content_size`](crate::component::Base::content_size), the one
+    /// measure the layout pass publishes. [`content_extent`](Self::content_extent) clamps to the
+    /// viewport because that is what the scroll maths wants; centring and an anchor need the
+    /// unclamped truth.
     pub(super) fn raw_extent(&self) -> (f64, f64) {
-        let vp = self.base.bounds;
-        let (mut right, mut bottom) = (vp.loc.x, vp.loc.y);
-        for c in self.content() {
-            let b = c.base().bounds;
-            right = right.max(b.loc.x + b.size.w + self.applied_offset_x);
-            bottom = bottom.max(b.loc.y + b.size.h + self.applied_offset);
-        }
-        (right - vp.loc.x, bottom - vp.loc.y)
+        let reach = self.base.content_size();
+        (reach.w, reach.h)
     }
     /// How far to push the content down and right so it sits in the **middle of a region it does
     /// not fill** — `(0, 0)` unless [`reveal_align`](Self::reveal_align) is
@@ -128,14 +116,14 @@ impl ScrollRegion {
         }
         (
             pad(
-                self.axes.is_horizontal(),
+                self.scrolls_x(),
                 vp.loc.x,
                 vp.size.w,
                 content_w,
                 target.map(|r| (r.loc.x, r.size.w)),
             ),
             pad(
-                self.axes.is_vertical(),
+                self.scrolls_y(),
                 vp.loc.y,
                 vp.size.h,
                 content_h,
@@ -156,7 +144,7 @@ impl ScrollRegion {
         // unconditionally it handed a full viewport of travel in each direction to a map with
         // nothing off screen, so the wheel carried the whole picture out of the window and there
         // was no way back but the keyboard.
-        match self.overscroll && self.axes.is_vertical() && max > 0.0 {
+        match self.overscroll && self.scrolls_y() && max > 0.0 {
             true => (-self.base.bounds.size.h, max + self.base.bounds.size.h),
             false => (0.0, max),
         }
@@ -164,7 +152,7 @@ impl ScrollRegion {
     /// The horizontal counterpart of [`offset_bounds_y`](Self::offset_bounds_y).
     pub(super) fn offset_bounds_x(&self) -> (f64, f64) {
         let max = self.max_offset_x();
-        match self.overscroll && self.axes.is_horizontal() && max > 0.0 {
+        match self.overscroll && self.scrolls_x() && max > 0.0 {
             true => (-self.base.bounds.size.w, max + self.base.bounds.size.w),
             false => (0.0, max),
         }
@@ -174,7 +162,7 @@ impl ScrollRegion {
     /// user can scroll the last row fully **above** the bar instead of leaving it
     /// half-hidden in the gutter — the effective viewport is `viewport_h − gutter`.
     pub(super) fn max_offset(&self) -> f64 {
-        if !self.axes.is_vertical() {
+        if !self.scrolls_y() {
             return 0.0;
         }
         let reserve = if self.scrollbars && self.h_overflow() {
@@ -184,27 +172,16 @@ impl ScrollRegion {
         };
         (self.content_extent() + reserve - self.base.bounds.size.h).max(0.0)
     }
-    /// Total content extent along the **horizontal** axis (max child natural right
-    /// relative to this region's left, never less than the viewport width). Uses
-    /// `+ applied_offset_x` to recover natural positions from the shifted bounds.
+    /// Total content extent along the **horizontal** axis — the region's
+    /// [`scroll_size`](crate::component::Base::scroll_size), never less than the viewport width.
     pub(super) fn content_extent_x(&self) -> f64 {
-        let vp = self.base.bounds;
-        let off = self.applied_offset_x;
-        let mut max_right = vp.loc.x + vp.size.w;
-        for c in self.content() {
-            let b = c.base().bounds;
-            let right = b.loc.x + b.size.w + off;
-            if right > max_right {
-                max_right = right;
-            }
-        }
-        (max_right - vp.loc.x).max(vp.size.w)
+        self.base.scroll_size().w
     }
     /// Largest valid horizontal offset (≥ 0). Always 0 when the horizontal axis is
     /// disabled. Reserves the vertical bar's gutter (when it shows) so the last
     /// column can clear the bar.
     pub(super) fn max_offset_x(&self) -> f64 {
-        if !self.axes.is_horizontal() {
+        if !self.scrolls_x() {
             return 0.0;
         }
         let reserve = if self.scrollbars && self.v_overflow() {
@@ -218,11 +195,11 @@ impl ScrollRegion {
     /// Independent of the horizontal bar, so each bar can size the other's track
     /// (leaving the corner empty) without recursing through `thumb_rect`.
     pub(super) fn v_overflow(&self) -> bool {
-        self.axes.is_vertical() && self.content_extent() > self.base.bounds.size.h + 0.5
+        self.user_scrolls_y() && self.content_extent() > self.base.bounds.size.h + 0.5
     }
     /// Whether the horizontal axis currently overflows (→ a horizontal scrollbar shows).
     pub(super) fn h_overflow(&self) -> bool {
-        self.axes.is_horizontal() && self.content_extent_x() > self.base.bounds.size.w + 0.5
+        self.user_scrolls_x() && self.content_extent_x() > self.base.bounds.size.w + 0.5
     }
     /// The vertical scrollbar thumb rect (in viewport space), or `None` when the
     /// content fits. The track stops short of the horizontal bar's gutter when both
@@ -454,7 +431,7 @@ impl ScrollRegion {
                     self.track_repeat = Some(TrackRepeat {
                         horizontal: false,
                         pos: *pos,
-                        next_in: metrics().scroll_region.track_repeat_delay,
+                        next_in: metrics().seconds(metrics().scroll_region.track_repeat_delay),
                     });
                     return Handled::Yes;
                 }
@@ -472,13 +449,13 @@ impl ScrollRegion {
                     self.track_repeat = Some(TrackRepeat {
                         horizontal: true,
                         pos: *pos,
-                        next_in: metrics().scroll_region.track_repeat_delay,
+                        next_in: metrics().seconds(metrics().scroll_region.track_repeat_delay),
                     });
                     return Handled::Yes;
                 }
             }
             // Not a scrollbar gesture: let it through. The children are walked by `dispatch`,
-            // and `clips_children` already stops a press outside the viewport reaching content
+            // and the region's `Overflow::Scroll` already stops a press outside the viewport reaching content
             // that has been scrolled out of sight.
             Handled::No
         }
@@ -543,7 +520,7 @@ impl ScrollRegion {
                 Handled::Yes
             } else {
                 // No drag in flight: the children get it (walked by `dispatch`, and skipped
-                // entirely when the cursor is outside this region — see `clips_children`).
+                // entirely when the cursor is outside this region — see `Overflow::Scroll`).
                 Handled::No
             }
         }
@@ -556,11 +533,8 @@ impl ScrollRegion {
         let Some(count) = self.visible_children.as_ref().map(|n| n.now_untracked()) else {
             return;
         };
-        let content = self.content();
-        let (Some(first), Some(last)) = (
-            content.first(),
-            content.get(count.min(content.len()).saturating_sub(1)),
-        ) else {
+        let (Some(first), Some(last)) = (self.content().next(), self.content().take(count).last())
+        else {
             return;
         };
         let (first, last, own) = (first.base().bounds, last.base().bounds, self.base.bounds);

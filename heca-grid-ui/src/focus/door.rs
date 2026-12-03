@@ -8,8 +8,9 @@
 //! holder lets go, and the claimant is the only one left.
 
 use crate::component::Base;
-use crate::reactive::{Signal, SignalGet, SignalUpdate};
+use heca_reactive::{Signal, SignalGet, SignalUpdate};
 use std::cell::Cell;
+use std::rc::Rc;
 
 thread_local! {
     /// Hands out the identities widgets are remembered by (see [`Base::focus_id`]).
@@ -29,14 +30,18 @@ pub(super) enum Claim {
     Follow,
 }
 
-/// A host signal a widget's focus follows, and what happens when it lets go.
+/// How a widget follows a host signal for focus: what happens when it lets go. The signal itself
+/// is followed by the widget's focus follower.
 #[derive(Clone, Copy)]
 pub(super) struct Follow {
-    signal: Signal<bool>,
     /// A modal gives focus back to whoever had it when it took it (a dialog returns the keyboard to
     /// the control that opened it). A region does not: leaving a dock puts the keyboard on the panes.
     pub(super) modal: bool,
 }
+
+/// What a widget's focus follower is kept by among its followers.
+#[derive(PartialEq)]
+struct FocusFollow;
 
 /// What [`Base`] remembers about its own focus.
 #[derive(Default)]
@@ -47,6 +52,9 @@ pub(crate) struct FocusDoor {
     pub(super) follows: Cell<Option<Follow>>,
     /// The value of the followed signal last acted on, so only a *change* moves focus.
     followed: Cell<bool>,
+    /// What the followed signal said since it was last acted on — written by the follower when the
+    /// signal changes, so a widget at rest reads no signal at all.
+    due: Rc<Cell<Option<bool>>>,
     /// The followed signal turned false: whatever held the keyboard inside me must let go.
     pub(super) released: Cell<bool>,
     /// Whether I held the keyboard myself at that moment (rather than something inside me).
@@ -81,7 +89,7 @@ impl Base {
     /// where the keyboard is ([`keyboard_moved`](crate::focus::keyboard_moved)) — CSS
     /// `:focus-within`, kept by the library rather than checked by each widget every frame.
     fn set_focused(&self, focused: bool) {
-        use crate::reactive::{SignalGet, SignalUpdate};
+        use heca_reactive::{SignalGet, SignalUpdate};
         if self.focused.get_untracked() != focused {
             self.focused.set(focused);
             super::moved::tell();
@@ -122,23 +130,40 @@ impl Base {
     /// **Stop following.** The widget's keyboard is its own again — for a surface that turns out not
     /// to take the keyboard after all (`Overlay::keyboard(false)`).
     pub(crate) fn stop_focus_follow(&mut self) {
-        self.focus_door.follows.set(None);
-        self.focus_door.followed.set(false);
+        self.stop_following(&FocusFollow);
+        let door = &self.focus_door;
+        door.follows.set(None);
+        door.followed.set(false);
+        door.due.set(None);
     }
 
+    /// Follow `signal` — the one follower of this widget's focus: following another replaces it,
+    /// so the signal it followed before moves nothing any more.
     fn follow(&mut self, signal: Signal<bool>, modal: bool) {
         let door = &self.focus_door;
-        door.follows.set(Some(Follow { signal, modal }));
+        door.follows.set(Some(Follow { modal }));
         door.followed.set(false);
+        let due = door.due.clone();
+        self.follow_as(FocusFollow, move || {
+            heca_reactive::create_effect(move |seen: Option<()>| {
+                // The first value counts too: a signal already true is acted on.
+                due.set(Some(signal.get()));
+                if seen.is_some() {
+                    crate::component::request_frame();
+                }
+            });
+        });
     }
 
     /// Bring a followed widget up to date with its signal. A no-op for every other widget.
     pub(crate) fn sync_focus_follow(&self) {
         let door = &self.focus_door;
-        let Some(follow) = door.follows.get() else {
+        if door.follows.get().is_none() {
+            return;
+        }
+        let Some(now) = door.due.take() else {
             return;
         };
-        let now = follow.signal.get_untracked();
         if now == door.followed.replace(now) {
             return;
         }

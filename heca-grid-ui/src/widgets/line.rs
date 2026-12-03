@@ -1,5 +1,6 @@
 //! A segment inside a layout box. Positions are fractions of that box, so resizing keeps it joined.
 
+use crate::component::{Edge, Outline};
 use crate::scene::{ArrowHeads, LineCmd};
 use crate::{Base, Component, LayoutExt, PaintCx, Point};
 
@@ -36,7 +37,7 @@ impl Line {
     /// A horizontal segment; the caller supplies its layout box.
     pub fn new() -> Self {
         Self {
-            base: Base::new(),
+            base: Base::new().outline(Outline::of(Edge::Stroke)),
             start_x: 0.0,
             start_y: 0.5,
             end_x: 1.0,
@@ -107,7 +108,7 @@ impl Component for Line {
             start: point(self.start_x, self.start_y),
             end: point(self.end_x, self.end_y),
             color: cx.content_color().unwrap_or_else(|| cx.accent()),
-            width: cx.theme().border_width(),
+            width: cx.edge_width(&self.base, Edge::Stroke),
             arrows: self.arrows,
             arrow_size: self.base.font,
         });

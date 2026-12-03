@@ -26,11 +26,7 @@ pub(crate) struct PaneShellModel {
     /// The frame of the pane with the keyboard: the theme's `pane_active_border`.
     pub(crate) active_border_color: heca_grid_ui::Color,
     pub(crate) border_width: f32,
-    /// `[appearance.pane] active_border_width`, else `border_width`.
-    pub(crate) active_border_width: f32,
     pub(crate) border_radius: f32,
-    /// Inner padding reserved for the content that draws inside the frame.
-    pub(crate) content_inset: f32,
     /// The halo an **active** pane wears: its falloff radius and strength, from the theme's
     /// `active_glow_radius` / `active_glow_strength`.
     pub(crate) active_glow: (f32, f32),
@@ -41,13 +37,31 @@ pub(crate) struct PaneShellModel {
     pub(crate) move_modifier: heca_config::theme::ModifierKey,
 }
 
-/// How a floating pane covers what is under it.
+/// How a floating pane covers what is under it: it fills itself, or blurs what lies beneath.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct FloatLook {
-    /// The fill, when the pane is solid.
-    pub(crate) background: heca_grid_ui::Color,
-    /// Blur what lies beneath by this many logical px instead of filling; `0.0` is solid.
-    pub(crate) frost: f32,
+pub(crate) enum FloatLook {
+    /// Filled with this colour.
+    Solid(heca_grid_ui::Color),
+    /// What lies beneath, blurred by this measure.
+    Frosted(heca_grid_ui::style::Space),
+}
+
+impl FloatLook {
+    /// The colour it fills itself with — `None` when it is frosted.
+    pub(crate) fn fill(self) -> Option<heca_grid_ui::Color> {
+        match self {
+            Self::Solid(colour) => Some(colour),
+            Self::Frosted(_) => None,
+        }
+    }
+
+    /// How far it blurs what lies beneath — `None` when it is solid.
+    pub(crate) fn frost(self) -> Option<heca_grid_ui::style::Space> {
+        match self {
+            Self::Frosted(radius) => Some(radius),
+            Self::Solid(_) => None,
+        }
+    }
 }
 
 impl PaneShellModel {
@@ -62,7 +76,7 @@ impl PaneShellModel {
         // is active by itself (`Pane::active`), so focusing one never rebuilds it — a rebuild lost
         // any gesture in flight, such as the press half of a right-click.
         format!(
-            "{}|{:?}|{:?}|{:?}|{:?}|{}|{}|{}|{}|{:?}",
+            "{}|{:?}|{:?}|{:?}|{:?}|{}|{}|{:?}",
             self.pane_id.0,
             self.frame,
             // Colours change with the theme only — a theme switch rebuilds the frames.
@@ -70,9 +84,7 @@ impl PaneShellModel {
             self.active_border_color,
             self.active_glow,
             self.border_width,
-            self.active_border_width,
             self.border_radius,
-            self.content_inset,
             self.float,
         )
     }

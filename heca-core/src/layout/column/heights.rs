@@ -25,10 +25,10 @@ impl Column {
     ///
     /// The preferences are scaled rather than dropped, so the proportions the user dragged survive
     /// as far as the column still allows.
-    pub fn make_room_for_one_more(&mut self, working_height: f64, gaps: f64) {
+    pub fn make_room_for_one_more(&mut self, working_height: f64, gap: f64) {
         let after = self.panes.len() + 1;
-        let room_before = self.room(working_height, gaps);
-        let available = working_height - gaps * (after as f64 + 1.0);
+        let room_before = self.room(working_height, gap);
+        let available = room_for(after, working_height, gap);
         let floor = MIN_PANE_HEIGHT.min(available / after as f64).max(1.0);
         let pixels = |pane: &Pane| pane.height_share.map(|share| share * room_before);
         let pinned: f64 = self.panes.iter().filter_map(pixels).sum();
@@ -57,17 +57,17 @@ impl Column {
         }
     }
 
-    /// The room a column's panes share: its height less the gaps around and between them.
-    fn room(&self, working_height: f64, gaps: f64) -> f64 {
-        working_height - gaps * (self.panes.len() as f64 + 1.0)
+    /// The room a column's panes share: its height less the gaps between them.
+    fn room(&self, working_height: f64, gap: f64) -> f64 {
+        room_for(self.panes.len(), working_height, gap)
     }
 
     /// Give pane `idx` a height of `height` logical px, as a share of the room this column has in
     /// `working_height` — so it keeps its proportion when the window changes size. The one place
     /// pixels become a share; nothing else is told how tall a pane is. Nothing happens when the
     /// column has no room to measure against.
-    pub fn set_pane_height(&mut self, idx: usize, height: f64, working_height: f64, gaps: f64) {
-        let room = self.room(working_height, gaps);
+    pub fn set_pane_height(&mut self, idx: usize, height: f64, working_height: f64, gap: f64) {
+        let room = self.room(working_height, gap);
         if room <= 0.0 {
             return;
         }
@@ -81,14 +81,13 @@ impl Column {
     /// content holds no window's pixels.
     ///
     /// This is NIRI's height distribution algorithm simplified.
-    pub fn pane_heights(&self, working_height: f64, gaps: f64) -> Vec<f64> {
+    pub fn pane_heights(&self, working_height: f64, gap: f64) -> Vec<f64> {
         let pane_count = self.panes.len();
         if pane_count == 0 {
             return Vec::new();
         }
 
-        let total_gaps = gaps * (pane_count as f64 + 1.0);
-        let available_height = working_height - total_gaps;
+        let available_height = room_for(pane_count, working_height, gap);
 
         let mut sizes = vec![Size::default(); pane_count];
         let mut height_left = available_height;
@@ -183,7 +182,7 @@ impl Column {
         pane_idx: usize,
         delta: f64,
         working_height: f64,
-        gaps: f64,
+        gap: f64,
     ) {
         if self.panes.len() <= 1 || pane_idx >= self.panes.len() {
             return;
@@ -191,7 +190,7 @@ impl Column {
         // Name the divider by the pane **above** it — `mouse::resize::divider_at`'s convention —
         // so "grow that pane" and "move this boundary down" are the same statement.
         let above = pane_idx.min(self.panes.len() - 2);
-        self.resize_pane_height(above, delta, working_height, gaps);
+        self.resize_pane_height(above, delta, working_height, gap);
     }
 
     /// Grow pane `pane_idx` by `delta` logical px, **taking the space from the pane on the other
@@ -224,7 +223,7 @@ impl Column {
         pane_idx: usize,
         delta: f64,
         working_height: f64,
-        gaps: f64,
+        gap: f64,
     ) {
         if self.panes.len() <= 1 || pane_idx >= self.panes.len() {
             return;
@@ -238,11 +237,11 @@ impl Column {
         } else {
             pane_idx - 1
         };
-        let room = self.room(working_height, gaps);
+        let room = self.room(working_height, gap);
         if room <= 0.0 {
             return;
         }
-        let heights = self.pane_heights(working_height, gaps);
+        let heights = self.pane_heights(working_height, gap);
         // The pane's **actual current** height in this window, so a pane that was still
         // auto-sized (an even split) does not jump on the first drag delta.
         let height_of = |idx: usize| heights.get(idx).copied().unwrap_or(0.0);
@@ -262,4 +261,10 @@ impl Column {
         self.panes[pane_idx].height_share = Some((mine + delta) / room);
         self.panes[other].height_share = Some((theirs - delta) / room);
     }
+}
+
+/// **The room `panes` stacked panes share in `working_height`** — CSS `gap`: one gap between each
+/// two, none above the first or below the last (that space is the area's padding).
+fn room_for(panes: usize, working_height: f64, gap: f64) -> f64 {
+    working_height - gap * panes.saturating_sub(1) as f64
 }

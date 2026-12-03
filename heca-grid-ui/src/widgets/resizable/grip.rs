@@ -43,7 +43,7 @@ impl Component for CornerGrip {
     }
     fn taffy_style(&self) -> taffy::Style {
         let mut style = self.grid.taffy_style();
-        let side = taffy::Dimension::Length(self.base().font);
+        let side = taffy::Dimension::length(self.base().font);
         if self.base().style.layout.width == Length::Auto {
             style.size.width = side;
         }
@@ -53,7 +53,7 @@ impl Component for CornerGrip {
         style
     }
     fn paint(&self, cx: &mut PaintCx) {
-        self.grid.paint(cx);
+        crate::component::paint_widget(&self.grid, cx);
     }
 }
 impl LayoutExt for CornerGrip {}

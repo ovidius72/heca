@@ -2,7 +2,7 @@
 //! keyboard, so a widget whose look depends on where the keyboard is (CSS `:focus-within`: a
 //! region's ring) follows it like any other value instead of asking every frame.
 
-use crate::reactive::{Signal, SignalUpdate, signal};
+use heca_reactive::{Signal, SignalUpdate, signal};
 
 thread_local! {
     static MOVED: Signal<u64> = signal(0);

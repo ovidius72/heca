@@ -15,9 +15,9 @@ use heca_grid_ui::SignalData;
 use heca_grid_ui::builders::{EventExt, FocusExt, LayoutExt, Parent, PresenceExt, TooltipExt};
 use heca_grid_ui::component::PaintCx;
 use heca_grid_ui::event::EventKind;
-use heca_grid_ui::reactive::{Signal, SignalGet, SignalUpdate, SignalWith, signal};
 use heca_grid_ui::style::{Length, Spacing, WidgetSize};
 use heca_grid_ui::widgets::{Flex, Glyph, Icon, IconButton, Input, Label, PanelElevation, Surface};
+use heca_reactive::{Signal, SignalGet, SignalUpdate, SignalWith, signal};
 
 use super::input::{Search, TerminalInput};
 use super::shared::Shared;
@@ -251,8 +251,7 @@ pub(super) fn search_bar(shared: Rc<Shared>) -> Flex {
         .padding(Spacing::S2)
         .gap(Spacing::S1)
         .child(
-            Label::new("")
-                .text(count)
+            Label::new(count)
                 .muted(true)
                 .size(WidgetSize::Caption)
                 .align_self("end")

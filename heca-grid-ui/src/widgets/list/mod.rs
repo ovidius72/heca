@@ -3,8 +3,8 @@
 //! `ListView.builder`, SwiftUI's `List`.
 //!
 //! ```
-//! use heca_grid_ui::prelude::*;
 //! use heca_grid_ui::widgets::{Label, List};
+//! use heca_reactive::signal;
 //!
 //! let rooms = signal(vec!["lobby".to_string(), "kitchen".to_string()]);
 //! let selected = signal(Some(0));
@@ -39,9 +39,9 @@ use std::rc::Rc;
 use crate::builders::{EventExt, IntoComponent, LayoutExt, Parent};
 use crate::component::Base;
 use crate::event::EventKind;
-use crate::reactive::{Signal, SignalGet, SignalUpdate, signal};
 use crate::style::{Direction, Length, Spacing};
 use crate::widgets::{Flex, Row, ScrollRegion};
+use heca_reactive::{Signal, SignalGet, SignalUpdate, signal};
 
 use slot::{Measured, Slot};
 
@@ -50,7 +50,7 @@ type RenderItem<T> = Rc<dyn Fn(&T, usize) -> crate::WidgetModel>;
 type ItemMenu<T> = Rc<dyn Fn(&T, usize) -> Option<crate::widgets::ContextMenu>>;
 
 /// **A long list that builds only what is on screen** — see the module docs.
-pub struct List<T: Clone + PartialEq + 'static> {
+pub struct List<T: Clone + Eq + std::hash::Hash + 'static> {
     base: Base,
     items: Signal<Vec<T>>,
     render: Option<RenderItem<T>>,
@@ -84,7 +84,7 @@ pub struct List<T: Clone + PartialEq + 'static> {
     row_ids: Rc<std::cell::RefCell<std::collections::HashMap<usize, u64>>>,
 }
 
-impl<T: Clone + PartialEq + 'static> List<T> {
+impl<T: Clone + Eq + std::hash::Hash + 'static> List<T> {
     /// A list of `items`. Give it [`render_item`](Self::render_item) to show them.
     pub fn new(items: Signal<Vec<T>>) -> Self {
         let mut base = Base::container();
@@ -181,8 +181,8 @@ impl<T: Clone + PartialEq + 'static> List<T> {
     /// container lets it be.
     ///
     /// HTML `<select size>`: how many rows show.
-    pub fn visible_items(mut self, count: impl crate::builders::IntoCountValue) -> Self {
-        let count = count.into_count_value();
+    pub fn visible_items(mut self, count: impl crate::builders::IntoLive<usize>) -> Self {
+        let count = count.into_live();
         if count.changes() {
             // The height is that many items: a new count is a new layout.
             let watched = count.clone();
@@ -274,18 +274,17 @@ impl<T: Clone + PartialEq + 'static> List<T> {
         let region = ScrollRegion::new()
             .width(Length::FULL)
             .shrink(1.0)
-            .min_height(0.0)
             .child(content);
         self.scroll = Some(region.scroll_offset());
         self.base.children = vec![crate::WidgetModel::new(region)];
     }
 }
 
-impl<T: Clone + PartialEq + 'static> LayoutExt for List<T> {}
+impl<T: Clone + Eq + std::hash::Hash + 'static> LayoutExt for List<T> {}
 
 /// **What a description may set on a list** — written out because the list is generic over its
 /// items, which the generating macro does not take; the same two lists it would produce.
-impl<T: Clone + PartialEq + 'static> crate::prop::SetProp for List<T> {
+impl<T: Clone + Eq + std::hash::Hash + 'static> crate::prop::SetProp for List<T> {
     const PROP_NAMES: &'static [&'static str] = &["border_width"];
     const HOST_ONLY_BUILDERS: &'static [&'static str] = &[
         // A closure; a description's items are its children.

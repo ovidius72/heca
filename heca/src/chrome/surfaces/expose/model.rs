@@ -254,7 +254,10 @@ mod tests {
         let mut ws = s.ws();
         ws.scroll_mut()
             .add_pane_to_column(0, None, Pane::new(PaneId(3), "c"), false);
-        let (h, gaps) = (ws.scroll().area().size.h, ws.scrolling.options.gaps);
+        let (h, gaps) = (
+            ws.scroll().area().size.h,
+            ws.scrolling.options.gap_between(),
+        );
         ws.scrolling.columns[0].move_pane_boundary(0, 120.0, h, gaps);
 
         let rows = model(s.l(), |p| p.title.clone(), false);

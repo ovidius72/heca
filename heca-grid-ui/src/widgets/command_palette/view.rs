@@ -19,14 +19,12 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use super::metrics::panel_metrics;
+use super::row::row;
 use crate::animation::Animation;
 use crate::builders::{FocusExt, LayoutExt, Parent};
-use crate::reactive::{Signal, SignalGet, SignalUpdate};
 use crate::style::{Length, Spacing, WidgetSize};
-use crate::widgets::{
-    Ellipsis, Flex, Glyph, Grid, Icon, Input, KeyCap, Keycap, KeycapVariant, Label, List, Overlay,
-    OverlayPosition,
-};
+use crate::widgets::{Flex, Glyph, Input, KeyCap, List, Overlay, OverlayPosition};
+use heca_reactive::{Signal, SignalGet, SignalUpdate};
 
 /// What a row shows, kept by the palette for as long as its command exists — so a row that leaves
 /// the results and comes back is built again from the same signals, and a rename or a re-mark
@@ -104,9 +102,9 @@ pub(super) fn view(state: &ViewState) -> Overlay {
                 }
             })
             // A flat one-pixel line over the selection's fill, as a pane's frame.
-            .border_width(crate::style::BorderToken::theme(
-                "widgets.command_palette.selection_border_width",
-            ))
+            .border_width(crate::style::BorderToken::theme(crate::measure!(
+                widgets.command_palette.selection_border_width
+            )))
             // As many rows as the palette's size shows before it scrolls.
             .visible_items(move || panel_metrics(size.get()).1)
     };
@@ -140,142 +138,8 @@ pub(super) fn view(state: &ViewState) -> Overlay {
         .panel(body)
         .on_outside_click(move || open.set(false))
         // A quick dissolve in and out — quicker than the default, so it is there as you type.
-        .animation(Animation::Fade.seconds(metrics().command_palette.panel_fade_seconds))
+        .animation(Animation::Fade.duration(heca_theme::Timing::theme(|t| {
+            t.widgets.command_palette.panel_fade
+        })))
         .open(state.open)
-}
-
-/// What one result row shows — the [`List`] puts it in the row it selects.
-fn row(
-    data: &RowData,
-    index: usize,
-    selected: Signal<Option<usize>>,
-    menu_tip: Signal<String>,
-) -> Grid {
-    let is_selected = move || selected.get() == Some(index);
-    let title = Label::new("")
-        .text(data.title)
-        .marks(data.title_marks)
-        .truncate(Ellipsis::End);
-    let first_line: crate::WidgetModel = match &data.trailing {
-        Some(make) => crate::WidgetModel::new(
-            Grid::new()
-                .template_column("1fr auto")
-                .align("center")
-                .gap(Spacing::S2)
-                .child([crate::WidgetModel::new(title), make()]),
-        ),
-        None => crate::WidgetModel::new(title),
-    };
-    // `min_width(0)`: the text column may be handed less than its text is wide — CSS's grid item
-    // `min-width: 0` — so a long title is cut and a description cut or reflowed instead of running
-    // into the shortcuts' column.
-    let mut text = Flex::column().min_width(0.0).child(first_line);
-    if let Some((description, path)) = &data.description {
-        let label = Label::new(description.clone())
-            .muted(true)
-            .marks(data.description_marks);
-        // A path is cut from its start and never reflows; a description reflows while its row is
-        // the selected one — that reflow, moving the rows below it, is the selection's visual.
-        text = text.child(if *path {
-            label.truncate(Ellipsis::Start)
-        } else {
-            label.truncate(Ellipsis::End).wrap(is_selected)
-        });
-    }
-    if let Some(detail) = &data.detail {
-        text = text.child(
-            Label::new(detail.clone())
-                .muted(true)
-                .truncate(Ellipsis::End),
-        );
-    }
-    // **One shortcut per line**, right-aligned: side by side, `^h ^← λh λ←` read as one long
-    // chord, and nobody could tell where one binding ended and the next began. A shortcut of
-    // several keys stays together on its line.
-    let shortcuts = Flex::column()
-        .align("end")
-        .gap(Spacing::S1)
-        .max_width(|| Length::Em(metrics().command_palette.shortcuts_max_em))
-        .child(
-            data.chords
-                .iter()
-                .map(|chord| {
-                    crate::WidgetModel::new(
-                        Flex::row().gap(Spacing::S1).child(
-                            chord
-                                .iter()
-                                .map(|key| {
-                                    crate::WidgetModel::new(
-                                        Keycap::new(key.clone())
-                                            .variant(KeycapVariant::Bordered)
-                                            .size(WidgetSize::Small),
-                                    )
-                                })
-                                .collect::<Vec<_>>(),
-                        ),
-                    )
-                })
-                .collect::<Vec<_>>(),
-        );
-    Grid::new()
-        .template_column("auto 1fr auto auto")
-        .align("start")
-        .gap(Spacing::S2)
-        .width(Length::FULL)
-        .child([
-            match data.icon {
-                Some(glyph) => crate::WidgetModel::new(Icon::new(glyph)),
-                // No icon: the column holds nothing, and the text starts at the row's edge.
-                None => crate::WidgetModel::new(Flex::row()),
-            },
-            crate::WidgetModel::new(text),
-            crate::WidgetModel::new(shortcuts),
-            match &data.menu {
-                // On the selected row — and the row under the pointer is the selected one: the list
-                // selects what the pointer moves onto.
-                Some(menu) => crate::WidgetModel::new(more_button(menu, is_selected, menu_tip)),
-                // No menu: the column holds nothing.
-                None => crate::WidgetModel::new(Flex::row()),
-            },
-        ])
-}
-
-/// **The ⋯ at the end of a row with a menu** — the same icon button a pane's header uses (a
-/// `Button` showing only its icon), outlined so it reads as a control and never as a key: the
-/// keycaps beside it are chips, this is a framed button that brightens to the accent on hover.
-/// Centred on the row's height. Drawn while the row is the selected one (the list selects the row
-/// the pointer moves onto), its box kept the rest of the time so the row does not move. It opens the menu where
-/// it was clicked; a menu of one entry is not opened — the button runs that entry, and its words
-/// (shown on hover) name it.
-fn more_button(
-    menu: &crate::widgets::ContextMenu,
-    shown: impl Fn() -> bool + 'static,
-    menu_tip: Signal<String>,
-) -> Flex {
-    use crate::builders::{EventExt, PresenceExt};
-    let items = menu.menu().clone().into_items();
-    let single = (items.len() == 1)
-        .then(|| items.into_iter().next())
-        .flatten();
-    let words = single
-        .as_ref()
-        .and_then(|item| item.label_text().map(str::to_string))
-        .unwrap_or_else(|| menu_tip.get_untracked());
-    let menu = menu.clone();
-    let button = crate::widgets::Button::new(words)
-        .icon(Glyph::DotsThree)
-        .icon_only(true)
-        .variant(crate::widgets::ButtonVariant::Outline)
-        .size(WidgetSize::Small)
-        .visible(shown)
-        // A button's click is its own: the row is not chosen by it.
-        .on_click(move |ev| match &single {
-            Some(item) => item.activate(),
-            None => menu.show(ev.event()),
-        });
-    // Apart from the keycaps by a step of the theme's spacing, and centred on the row.
-    Flex::row()
-        .padding_left(Spacing::S1)
-        .align_self("center")
-        .child(button)
 }

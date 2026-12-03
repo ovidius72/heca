@@ -4,7 +4,7 @@
 use super::*;
 use crate::component::{Component, Event, Handled, WidgetIntent};
 
-impl<T: Clone + PartialEq + 'static> List<T> {
+impl<T: Clone + Eq + std::hash::Hash + 'static> List<T> {
     /// Move the selection by one row, the keyboard's way: it brings the row into view.
     fn step(&mut self, down: bool) {
         let len = self.items.get_untracked().len();
@@ -91,7 +91,7 @@ impl<T: Clone + PartialEq + 'static> List<T> {
     }
 }
 
-impl<T: Clone + PartialEq + 'static> Component for List<T> {
+impl<T: Clone + Eq + std::hash::Hash + 'static> Component for List<T> {
     fn base(&self) -> &Base {
         &self.base
     }

@@ -10,7 +10,6 @@ with_event!(
     Button { on_press => Press }
     IconButton { on_press => Press }
     BadgeButton { on_press => Press }
-    Item { on_press => Press }
     RailCell { on_press => Press }
     Choice { on_press => Press }
     Input { on_change => Change, on_submit => Submit }
@@ -29,5 +28,5 @@ with_event!(
 );
 
 with_text!(
-    Caption, Label, Button, Panel, Input, Choice, Item, Toast, Alert, ItemGroup, DockFrame,
+    Caption, Label, Button, Panel, Input, Choice, Toast, Alert, ItemGroup, DockFrame,
 );

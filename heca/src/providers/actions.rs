@@ -237,7 +237,7 @@ fn verb_of(action: &str) -> &str {
 
 /// Where placement `mount`'s cursor is.
 fn cursor_of(store: &crate::chrome::SharedChromeState, mount: &str) -> Option<String> {
-    use heca_grid_ui::reactive::SignalGet as _;
+    use heca_reactive::SignalGet as _;
     store.container_cursor(mount).get_untracked()
 }
 

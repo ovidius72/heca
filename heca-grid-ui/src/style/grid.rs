@@ -16,6 +16,46 @@ pub enum Track {
     MinContent,
     /// Grow to the maximum the content wants.
     MaxContent,
+    /// **At least so many pixels, at most the other size** — CSS `minmax(32px, auto)`: a bar row
+    /// that is never shorter than 32 and grows with what it holds.
+    MinMax(f32, TrackMax),
+}
+
+/// **The upper size of a [`Track::MinMax`]** — `auto`, a fraction, pixels or `max-content`, as CSS
+/// allows in the second place of `minmax(..)`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum TrackMax {
+    /// Fixed logical pixels.
+    Px(f32),
+    /// A fraction of the leftover free space.
+    Fr(f32),
+    /// As tall or wide as the content.
+    Auto,
+    /// The most the content wants.
+    MaxContent,
+}
+
+impl TrackMax {
+    /// The upper size a track names, when it can be one (`minmax`'s second place).
+    fn of(track: Track) -> Option<Self> {
+        match track {
+            Track::Px(v) => Some(Self::Px(v)),
+            Track::Fr(v) => Some(Self::Fr(v)),
+            Track::Auto => Some(Self::Auto),
+            Track::MaxContent => Some(Self::MaxContent),
+            Track::MinContent | Track::MinMax(..) => None,
+        }
+    }
+
+    /// As a stylesheet writes it.
+    fn css(self) -> String {
+        match self {
+            Self::Px(v) => format!("{v}px"),
+            Self::Fr(v) => format!("{v}fr"),
+            Self::Auto => "auto".to_string(),
+            Self::MaxContent => "max-content".to_string(),
+        }
+    }
 }
 
 /// **A track list, in whichever shape the caller holds it** — one stylesheet line (`"auto 1fr"`),
@@ -88,7 +128,7 @@ impl std::str::FromStr for Track {
     type Err = TrackParseError;
 
     /// **The one parser**, and the vocabulary CSS already has: `"auto"`, `"1fr"`, `"22px"`, `"22"`,
-    /// `"min-content"` / `"min"`, `"max-content"` / `"max"`.
+    /// `"min-content"` / `"min"`, `"max-content"` / `"max"`, `"minmax(32px, auto)"`.
     ///
     /// [`Deserialize`] calls this, so a described grid and a native one can never come to disagree
     /// about what `"1fr"` means, and Rust code can write `"1fr"` just as a plugin's JSON does.
@@ -103,6 +143,17 @@ impl std::str::FromStr for Track {
             _ => {}
         }
         let low = t.to_ascii_lowercase();
+        if let Some(inside) = low
+            .strip_prefix("minmax(")
+            .and_then(|rest| rest.strip_suffix(')'))
+        {
+            let (min, max) = inside.split_once(',').ok_or(TrackParseError)?;
+            let Track::Px(min) = min.parse::<Track>()? else {
+                return Err(TrackParseError);
+            };
+            let max = TrackMax::of(max.parse::<Track>()?).ok_or(TrackParseError)?;
+            return Ok(Track::MinMax(min, max));
+        }
         if let Some(fr) = low.strip_suffix("fr") {
             return fr
                 .trim()
@@ -116,6 +167,32 @@ impl std::str::FromStr for Track {
             .map(Track::Px)
             .map_err(|_| TrackParseError)
     }
+}
+
+/// **The items of a track list**, split at the spaces outside brackets — so `minmax(32px, auto)` and
+/// `repeat(2, 1fr)` stay one item each, as CSS reads them.
+fn top_level_items(list: &str) -> impl Iterator<Item = &str> {
+    let mut depth = 0_i32;
+    let mut start = None;
+    let mut items = Vec::new();
+    for (at, ch) in list.char_indices() {
+        match ch {
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            _ => {}
+        }
+        if ch.is_whitespace() && depth <= 0 {
+            if let Some(from) = start.take() {
+                items.push(&list[from..at]);
+            }
+        } else if start.is_none() {
+            start = Some(at);
+        }
+    }
+    if let Some(from) = start {
+        items.push(&list[from..]);
+    }
+    items.into_iter()
 }
 
 /// What [`Track`]'s `from_str` returns when a string is no track size at all.
@@ -163,6 +240,7 @@ impl Serialize for Track {
             Track::Auto => s.serialize_str("auto"),
             Track::MinContent => s.serialize_str("min-content"),
             Track::MaxContent => s.serialize_str("max-content"),
+            Track::MinMax(min, max) => s.serialize_str(&format!("minmax({min}px, {})", max.css())),
         }
     }
 }
@@ -203,26 +281,23 @@ impl Track {
     /// is not a thing in CSS and is not one here.
     pub fn list(template: &str) -> Vec<Track> {
         let mut out = Vec::new();
-        let mut rest = template;
-        while let Some(at) = rest.to_ascii_lowercase().find("repeat(") {
-            out.extend(rest[..at].split_whitespace().map(Track::from));
-            let after = &rest[at + "repeat(".len()..];
-            let Some(close) = after.find(')') else {
-                // Unclosed: read what is there as ordinary tracks rather than dropping it.
-                out.extend(after.split_whitespace().map(Track::from));
-                return out;
+        for item in top_level_items(template) {
+            let low = item.to_ascii_lowercase();
+            let Some(inside) = low
+                .strip_prefix("repeat(")
+                .and_then(|rest| rest.strip_suffix(')'))
+            else {
+                out.push(Track::from(item));
+                continue;
             };
-            let (inside, tail) = after.split_at(close);
             if let Some((count, tracks)) = inside.split_once(',') {
                 let times = count.trim().parse::<usize>().unwrap_or(1).min(512);
-                let unit: Vec<Track> = tracks.split_whitespace().map(Track::from).collect();
+                let unit: Vec<Track> = top_level_items(tracks).map(Track::from).collect();
                 for _ in 0..times {
                     out.extend(unit.iter().copied());
                 }
             }
-            rest = &tail[1..];
         }
-        out.extend(rest.split_whitespace().map(Track::from));
         out
     }
 
@@ -240,6 +315,18 @@ impl Track {
             Track::Auto => auto(),
             Track::MinContent => min_content(),
             Track::MaxContent => max_content(),
+            Track::MinMax(min, max) => {
+                use taffy::style::{MaxTrackSizingFunction as Max, MinTrackSizingFunction as Min};
+                minmax(
+                    length::<f32, Min>(min),
+                    match max {
+                        TrackMax::Px(v) => length::<f32, Max>(v),
+                        TrackMax::Fr(v) => fr::<f32, Max>(v),
+                        TrackMax::Auto => auto::<Max>(),
+                        TrackMax::MaxContent => max_content::<Max>(),
+                    },
+                )
+            }
         }
     }
 }

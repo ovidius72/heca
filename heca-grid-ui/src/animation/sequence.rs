@@ -106,6 +106,17 @@ impl Animate for Sequence {
         self.follow.cancel();
     }
 
+    /// Both parts turn back from where each is. A follower whose exit was still waiting for its
+    /// lag never left, so it only stops waiting.
+    fn turn_back(&mut self) {
+        self.lead.turn_back();
+        match self.pending.take() {
+            Some(pending) if pending.leaving => {}
+            _ if self.follow.is_leaving() => self.follow.turn_back(),
+            _ => {}
+        }
+    }
+
     fn tick(&mut self, dt: f32) -> bool {
         let mut running = self.lead.tick(dt);
         // Burn the wait first, and spend only what is left of this frame on the follower — so a lag
@@ -155,12 +166,67 @@ mod tests {
     use super::super::{Fade, Zoom};
     use super::*;
 
+    /// **Turned back while its follower still waits for the lag**, the lead comes back from where
+    /// it is and the follower, which never left, stays whole: nothing dissolves on the way back.
+    #[test]
+    fn turning_back_inside_the_lag_leaves_the_follower_whole() {
+        let mut exit = Sequence::new(
+            Zoom::new()
+                .from(0.8)
+                .duration(crate::animation::millis(200)),
+            Fade::out().duration(crate::animation::millis(200)),
+        )
+        .lag(0.5);
+        exit.leave();
+        exit.tick(0.05); // a quarter of the shrink; the dissolve waits until 100 ms
+        let scale = exit.frame().scale;
+        exit.turn_back();
+        assert!(!exit.is_leaving(), "it is arriving");
+        assert!(
+            (exit.frame().scale - scale).abs() < 1e-4,
+            "the shrink turns back with no jump"
+        );
+        assert!(exit.tick(0.049), "still coming back");
+        assert_eq!(exit.frame().opacity, 1.0, "the follower never left");
+        assert!(!exit.tick(0.002), "back in the 50 ms it had gone");
+        assert_eq!(exit.frame().scale, 1.0);
+    }
+
+    /// **Turned back after the follower joined**, both parts come back from where each is.
+    #[test]
+    fn turning_back_past_the_lag_turns_both_back() {
+        let mut exit = Sequence::new(
+            Zoom::new()
+                .from(0.8)
+                .duration(crate::animation::millis(200)),
+            Fade::out().duration(crate::animation::millis(200)),
+        )
+        .lag(0.5);
+        exit.leave();
+        exit.tick(0.15); // the dissolve has run 50 ms
+        let before = exit.frame();
+        exit.turn_back();
+        let after = exit.frame();
+        assert!(
+            (after.scale - before.scale).abs() < 1e-4
+                && (after.opacity - before.opacity).abs() < 1e-4
+        );
+        assert!(exit.tick(0.149), "the shrink is 150 ms from life size");
+        assert!(!exit.tick(0.002));
+        assert_eq!((exit.frame().scale, exit.frame().opacity), (1.0, 1.0));
+    }
+
     /// The exposé's exit, as one object: it shrinks, the dissolve joins part of the way through,
     /// and the surface is held until **both** have played out.
     #[test]
     fn the_follower_rides_the_lead_and_the_whole_gesture_holds_the_surface() {
-        let mut exit =
-            Sequence::new(Zoom::new().from(0.8).seconds(0.2), Fade::out().seconds(0.2)).lag(0.5); // half of the shrink plays first
+        let mut exit = Sequence::new(
+            Zoom::new()
+                .from(0.8)
+                .duration(crate::animation::millis(200)),
+            Fade::out().duration(crate::animation::millis(200)),
+        )
+        .lag(0.5); // half of the shrink plays first
 
         exit.leave();
         assert!(
@@ -197,7 +263,7 @@ mod tests {
         assert!(exit.tick(0.06));
         assert!(exit.is_leaving(), "the shrink is over, the gesture is not");
 
-        while exit.tick(0.05) {}
+        crate::testing::settle(|| exit.tick(0.05));
         assert!(
             !exit.is_leaving(),
             "…and it releases the surface only at the end"
@@ -210,8 +276,16 @@ mod tests {
     /// the lead-in with nothing else edited — the drift a second duration would introduce.
     #[test]
     fn the_lag_follows_the_lead_it_is_a_share_of() {
-        let short = Sequence::new(Zoom::new().seconds(0.2), Fade::out().seconds(0.2)).lag(0.5);
-        let long = Sequence::new(Zoom::new().seconds(0.4), Fade::out().seconds(0.2)).lag(0.5);
+        let short = Sequence::new(
+            Zoom::new().duration(crate::animation::millis(200)),
+            Fade::out().duration(crate::animation::millis(200)),
+        )
+        .lag(0.5);
+        let long = Sequence::new(
+            Zoom::new().duration(crate::animation::millis(400)),
+            Fade::out().duration(crate::animation::millis(200)),
+        )
+        .lag(0.5);
         assert_eq!(short.wait(), 0.1);
         assert_eq!(long.wait(), 0.2, "the same share of a longer lead");
     }
@@ -220,16 +294,23 @@ mod tests {
     #[test]
     fn sequences_compose_and_a_cut_never_holds_anything() {
         let mut nested = Sequence::new(
-            Sequence::new(Zoom::new().seconds(0.1), Fade::out().seconds(0.1)).lag(0.5),
-            Fade::out().seconds(0.0),
+            Sequence::new(
+                Zoom::new().duration(crate::animation::millis(100)),
+                Fade::out().duration(crate::animation::millis(100)),
+            )
+            .lag(0.5),
+            Fade::out().duration(crate::animation::millis(0)),
         )
         .lag(0.5);
         nested.leave();
         assert!(nested.is_leaving());
-        while nested.tick(0.05) {}
+        crate::testing::settle(|| nested.tick(0.05));
         assert!(!nested.is_leaving(), "every part played out");
 
-        let mut cut = Sequence::new(Zoom::new().seconds(0.0), Fade::out().seconds(0.0));
+        let mut cut = Sequence::new(
+            Zoom::new().duration(crate::animation::millis(0)),
+            Fade::out().duration(crate::animation::millis(0)),
+        );
         cut.leave();
         assert!(!cut.is_leaving(), "nothing to wait for");
     }

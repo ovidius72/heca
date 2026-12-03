@@ -126,7 +126,7 @@ impl ApplicationHandler for App {
                         -(p.y as f32) / scale,
                     ),
                 };
-                let line = state.theme.font_size * heca_grid_ui::font::MONO_LINE_RATIO;
+                let line = state.theme.font_size() * heca_grid_ui::font::MONO_LINE_RATIO;
                 let raw = state
                     .raw(RawPointerKind::Wheel, PointerButton::Left)
                     .with_wheel(turn, line, state.shift);

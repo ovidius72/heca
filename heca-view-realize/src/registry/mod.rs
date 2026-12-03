@@ -82,7 +82,7 @@ impl WidgetDefinition {
             .extend(T::PROP_NAMES.iter().map(|name| (*name).to_string()));
         self.metadata.native_bindings = T::HOST_ONLY_BUILDERS;
         self.validators.push(Rc::new(|node, theme| {
-            for property in T::DEPRECATED_PROPS.iter().chain(T::PROP_NAMES) {
+            for property in T::PROP_NAMES {
                 let Some(value) = node.props.get(*property) else {
                     continue;
                 };

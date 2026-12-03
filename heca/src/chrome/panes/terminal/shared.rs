@@ -47,7 +47,7 @@ pub(super) struct Shared {
     /// What an extension asked of it, if it placed it by name (`demo.terminal("shell")`).
     pub(super) declared: RefCell<Option<Declared>>,
     pub(super) mouse_grabbed: Cell<bool>,
-    pub(super) title: heca_grid_ui::reactive::Signal<String>,
+    pub(super) title: heca_reactive::Signal<String>,
     pub(super) custom_title: RefCell<Option<String>>,
     pub(super) rename: RefCell<super::title::RenamePresentation>,
     /// Its search: whether the bar is open, the query, and the matches it was told to show.

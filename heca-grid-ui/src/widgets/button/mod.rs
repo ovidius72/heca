@@ -11,7 +11,7 @@
 //! | Ghost | no border/bg at rest → **opaque bg + border fade in**, glowing with the fade |
 //! | Link | text only → **underline** appears |
 //!
-//! Hover progress animates over time via [`FrameWalk::tick`](crate::FrameWalk::tick). Glow and border
+//! The hover amount moves through the library's [`Transition`](crate::Transition). Glow and border
 //! are toggleable (`.glow(bool)`, `.bordered(bool)`).
 //!
 //! **Rest glow.** Every bordered variant (Primary / Secondary / Destructive / Outline)
@@ -23,27 +23,18 @@
 //!
 //! **Disabled look.** When `disabled`, a button drops its vivid accent/danger chrome to the
 //! theme `muted` tone and draws its label in `muted` at a reduced alpha
-//! (`widgets.button.disabled_content_alpha`). This reads clearly as inactive on **every** variant —
+//! (`widgets.control.disabled_content_alpha`). This reads clearly as inactive on **every** variant —
 //! including the transparent Ghost/Link, where a background scrim would be invisible — and is
 //! fully theme-driven (no hardcoded colours). Disabled buttons are also inert and unfocusable.
 
 use crate::builders::{LayoutExt, Parent};
 use crate::component::Base;
-use crate::effects::Flash;
 use crate::widgets::Glyph;
 
 mod builders;
 mod component;
 
 // Per-widget glow, intended: this widget's own measure, still scaled by `glow_size`.
-/// Opacity of the `Secondary` variant's **fill** — a faint `theme.muted` tint. Using `muted`
-/// (a foreground-family token that always contrasts the surface and never equals it) instead of
-/// `theme.surface` gives Secondary a consistent "subtly filled" identity on **every** theme:
-/// `surface` sits near `background` on some themes (fill vanishes) and can even equal `theme.border`
-/// on others (border vanishes). A widget-level constant like `widgets.button.disabled_content_alpha`; promote to a
-/// theme token if it needs per-theme tuning.
-const SECONDARY_FILL_ALPHA: u8 = 36;
-
 /// Visual variant of a [`Button`] (GridCN/shadcn set).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, heca_grid_ui_macros::PropName)]
 pub enum ButtonVariant {
@@ -108,20 +99,18 @@ fn alpha(p: f32) -> u8 {
 /// contains. An interactive child would render but never receive its own clicks or focus.
 ///
 /// **Disabled look.** When `disabled`, the chrome drops to the theme `muted` tone and the content
-/// color fades to `muted` at `widgets.button.disabled_content_alpha`, which reads on every variant — including
+/// color fades to `muted` at `widgets.control.disabled_content_alpha`, which reads on every variant — including
 /// the transparent Ghost/Link, where a background scrim would be invisible.
 pub struct Button {
     base: Base,
     variant: ButtonVariant,
     show_glow: bool,
     show_border: bool,
-    /// Animated hover amount, 0.0 (rest) → 1.0 (hovered). The *state* is
+    /// The hover amount, 0.0 (rest) → 1.0 (hovered), moving to each new state. The *state* is
     /// [`Base::hovered`](crate::component::Base::hovered), kept by the pointer router; this is
-    /// only how far the visual has eased toward it.
-    progress: f32,
-    /// Press flash effect (brightens on press, fades out).
-    flash: Flash,
-    /// **Held on** — a toggled *status*, not a transient hover. See [`active`](Self::active).
+    /// only how far the visual has moved toward it.
+    hover: crate::Animated<f32>,
+    /// **Held on** — a toggled *status*, not a transient hover. See [`current`](Self::current).
     active: bool,
     /// Showing only its icon. See [`icon_only`](Self::icon_only).
     icon_only: bool,

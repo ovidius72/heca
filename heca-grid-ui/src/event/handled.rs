@@ -35,17 +35,17 @@ use super::{Event, EventCx};
 /// `Escape`, did nothing at all while a layer was up — the layer swallowed it and the host never
 /// got to resolve it. **Claim what you act on. Nothing else.**
 ///
-/// # `Yes` on a [`PointerDown`](Event::PointerDown) does three things
+/// # `Yes` on a [`PointerDown`](Event::PointerDown) stops the press, and only the press
 ///
-/// 1. **stops the walk** — this widget's composed content never sees the press;
-/// 2. **captures the pointer** — every move, and the release, come back to this widget wherever
-///    the cursor goes (the DOM's `setPointerCapture`, without asking);
-/// 3. **claims the click** — the [`Click`](Event::Click) that press turns into is delivered to
-///    this widget rather than to the deepest thing under the cursor.
+/// This widget's composed content never sees the press, so it starts no press of its own. What
+/// follows is a DOM event as a browser sends it: the moves and the release come back to where the
+/// press began wherever the cursor goes (the DOM's `setPointerCapture`, without asking) and rise
+/// from there; the [`Click`](Event::Click) and its doubles are aimed at the deepest widget under
+/// the cursor and rise, and the first control that uses one takes it.
 ///
-/// That is why a control does not write this by hand: it declares
-/// [`Base::one_click_target`](crate::component::Base::one_click_target) and the router does all
-/// three, **for the primary button only**. Nine widgets once wrote the claim themselves and all
+/// That is why a control does not write this by hand: the router reads
+/// [`is_one_click_target`](crate::component::is_one_click_target) and stops the press, **for the
+/// primary button only**. Nine widgets once wrote the claim themselves and all
 /// nine claimed *every* button — which is how a right-click on a list row reached nothing at all,
 /// while the same click on empty space opened a menu.
 ///

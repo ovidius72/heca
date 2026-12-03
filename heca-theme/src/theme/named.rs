@@ -5,6 +5,11 @@
 use super::Theme;
 use crate::Color;
 
+use super::widgets::Measure as _;
+
+/// How one of the theme's own measures is read: its pixels in this theme at this font.
+type ReadMeasure = fn(&Theme, f32) -> Option<f32>;
+
 impl Theme {
     /// **The colour this theme gives `name`**, the name being the colour's own field (`"surface"`,
     /// `"accent"`, `"border"`, …) — the **effective** colour: one the theme derives when it leaves
@@ -66,34 +71,73 @@ impl Theme {
 }
 
 impl Theme {
+    /// **The measures of the theme itself, outside `[widgets]` — one table, name to reading.**
+    /// [`px_named`](Self::px_named) reads a measure through it and the one token parser keeps a
+    /// name only when it is here, so a token written with one of these names travels and returns as
+    /// itself, and a new theme measure is one line.
+    pub const OWN_MEASURES: &'static [(&'static str, ReadMeasure)] = &[
+        ("border_radius", |t, font| t.border_radius.px(font, t)),
+        // A small control's corner: a share of the surfaces' corner, so it follows the theme's.
+        ("control_radius", |t, font| Some(t.control_radius_at(font))),
+        // The round corner: a share of the surfaces' corner, held to half the widget's box.
+        ("round_radius", |t, font| Some(t.round_radius_at(font))),
+        ("border_width", |t, font| t.border_width.px(font, t)),
+        ("focus_border_width", |t, font| {
+            Some(t.focus_ring_width(font))
+        }),
+        ("input.padding", |t, font| t.input.padding.px(font, t)),
+        ("sidebar_label_font_size", |t, font| {
+            t.sidebar_label_font_size.px(font, t)
+        }),
+        ("sidebar_button_font_size", |t, font| {
+            t.sidebar_button_font_size.px(font, t)
+        }),
+        ("hint_font_size", |t, font| t.hint_font_size.px(font, t)),
+    ];
+
+    /// The name of one of the theme's own measures, as [`OWN_MEASURES`](Self::OWN_MEASURES) holds it.
+    pub fn own_measure_name(name: &str) -> Option<&'static str> {
+        Self::OWN_MEASURES
+            .iter()
+            .find(|(own, _)| *own == name)
+            .map(|(own, _)| *own)
+    }
+
+    /// **The measure `name` at each size variant, at `font_px`** — a widget measure written per
+    /// size ([`BySize`](super::BySize)) gives each size its own; every other measure is the same at
+    /// all of them. What a widget laid out at a size reads ([`Token::resolve_by_size`]).
+    ///
+    /// [`Token::resolve_by_size`]: super::Token::resolve_by_size
+    pub fn px_named_by_size(&self, name: &str, font_px: f32) -> Option<super::BySize<f32>> {
+        match name.strip_prefix("widgets.") {
+            Some(field) => self.widgets.measure_named(field)?.px_by_size(font_px, self),
+            None => self.px_named(name, font_px).map(super::BySize::all),
+        }
+    }
+
     /// **The pixels this theme gives the measure `name`, at `font_px`** — one of its widget
-    /// measures, a step resolved at that font (`"widgets.panel.padding"`), or any number
-    /// [`number_named`](Self::number_named) answers. What [`Token::theme`](super::Token::theme)
-    /// reads when it is laid out.
+    /// measures, a step resolved at that font (`"widgets.panel.padding"`), one of its own
+    /// ([`OWN_MEASURES`](Self::OWN_MEASURES)), or any number [`number_named`](Self::number_named)
+    /// answers. What [`Token::theme`](super::Token::theme) reads when it is laid out.
     pub fn px_named(&self, name: &str, font_px: f32) -> Option<f32> {
         if let Some(field) = name.strip_prefix("widgets.") {
             return self.widgets.measure_named(field)?.px(font_px, self);
         }
-        let px = |token: &dyn super::widgets::Measure| token.px(font_px, self);
-        match name {
-            "border_radius" => px(&self.border_radius),
-            "border_width" => px(&self.border_width),
-            "focus_border_width" => {
-                px(&self.focus_border_width).map(|width| width * self.focus_border_share)
-            }
-            "pane_padding" => px(&self.pane_padding),
-            "input.padding" => px(&self.input.padding),
-            "sidebar_label_font_size" => px(&self.sidebar_label_font_size),
-            "sidebar_button_font_size" => px(&self.sidebar_button_font_size),
-            "hint_font_size" => px(&self.hint_font_size),
-            _ => self.number_named(name),
+        if let Some(field) = name.strip_prefix("spacing.") {
+            use super::Scale as _;
+            return super::Spacing::named(field)
+                .map(|step| self.spacing.px(step, self.root_font()));
+        }
+        match Self::OWN_MEASURES.iter().find(|(own, _)| *own == name) {
+            Some((_, read)) => read(self, font_px),
+            None => self.number_named(name),
         }
     }
 
     /// **The number this theme gives `name`** — a share it holds (`"focus_border_share"`,
-    /// `"active_glow_strength"`), or one of its groups' (`"input.suggestions_width"`, `"spacing.md"`,
-    /// `"flash.duration_s"`), the name being the field's own. What a builder given a theme value by
-    /// name (`Length::theme("input.suggestions_width")`) reads when it is laid out. `None` for a
+    /// `"active_glow_strength"`), or one of its groups' (`"input.suggestions_width"`,
+    /// `"flash.border_width_em"`), the name being the field's own. What a builder given a theme value by
+    /// name (`Length::theme(measure!(input.suggestions_width))`) reads when it is laid out. `None` for a
     /// name that is not a number of the theme.
     ///
     /// Read at layout, so it is a plain match; the test `every_number_answers_to_its_own_name` fails
@@ -101,6 +145,7 @@ impl Theme {
     pub fn number_named(&self, name: &str) -> Option<f32> {
         Some(match name {
             "focus_border_share" => self.focus_border_share,
+            "round_radius_share" => self.round_radius_share,
             "icon_secondary_alpha" => self.icon_secondary_alpha,
             "active_wash_alpha" => self.active_wash_alpha,
             "active_glow_radius" => self.active_glow_radius,
@@ -113,21 +158,17 @@ impl Theme {
             "shadow.alpha" => self.shadow.alpha,
             "shadow.blur" => self.shadow.blur,
             "dialog.max_width_em" => self.dialog.max_width_em,
-            "flash.duration_s" => self.flash.duration_s,
-            "flash.pause_s" => self.flash.pause_s,
             "flash.border_width_em" => self.flash.border_width_em,
             "flash.glow_radius_em" => self.flash.glow_radius_em,
             "flash.glow_strength" => self.flash.glow_strength,
             "input.width" => self.input.width,
             "input.caret_width" => self.input.caret_width,
-            "input.blink_period" => self.input.blink_period,
             "input.glow_radius" => self.input.glow_radius,
             "input.suggestions_width" => self.input.suggestions_width,
             _ => {
                 let (table, field) = name.split_once('.')?;
                 return match table {
                     "widgets" => self.widgets.number_named(field),
-                    "spacing" => self.spacing.number_named(field),
                     "radius" => self.radius.number_named(field),
                     "text" => self.text.number_named(field),
                     "border_widths" => self.border_widths.number_named(field),
@@ -135,20 +176,6 @@ impl Theme {
                     _ => None,
                 };
             }
-        })
-    }
-
-    /// **The count this theme gives `name`** — how many of something it allows
-    /// (`"input.suggestions"`, `"input.max_lines"`, `"flash.pulses"`). What a builder given a count
-    /// by name (`Count::theme("input.suggestions")`) reads when it is laid out. `None` for a name
-    /// that is not a count of the theme.
-    pub fn count_named(&self, name: &str) -> Option<usize> {
-        Some(match name {
-            "input.max_lines" => self.input.max_lines,
-            "input.suggestions" => self.input.suggestions,
-            "flash.pulses" => self.flash.pulses as usize,
-            "flash.frames_per_second" => usize::from(self.flash.frames_per_second),
-            _ => return None,
         })
     }
 
@@ -218,10 +245,11 @@ mod tests {
     /// **Every colour of the theme answers to its own field name**, with the colour the theme
     /// holds — found by walking the serialized theme, so a colour added to the theme and not to
     /// [`Theme::color_named`] fails here.
-    /// **Every number and count of the theme answers to its own name** — its field's name, or
-    /// `group.field` inside one of its groups — found by walking the serialized theme, so a number
-    /// added to the theme and not to [`Theme::number_named`] / [`Theme::count_named`] fails here.
-    /// The interaction alphas answer to [`Theme::alpha_named`] instead.
+    /// **Every number of the theme answers to its own name** — its field's name, or `group.field`
+    /// inside one of its groups — found by walking the serialized theme, so a number added to the
+    /// theme and not to [`Theme::number_named`] fails here. The interaction alphas answer to
+    /// [`Theme::alpha_named`] instead; a count has no name, because code reads it through its
+    /// field.
     #[test]
     fn every_number_answers_to_its_own_name() {
         let theme = Theme::default();
@@ -235,11 +263,24 @@ mod tests {
                 assert_eq!(theme.number_named(&name), Some(*f as f32), "{name}");
                 checked += 1;
             }
-            // An integer is a count, or one of the opacities a group holds.
+            // An integer is one of the opacities a group holds, answering to its name — or a count,
+            // which code reads through its field and no name.
             toml::Value::Integer(i) => {
-                let as_count = theme.count_named(&name) == Some(*i as usize);
-                let as_alpha = theme.alpha_named(&name).map(i64::from) == Some(*i);
-                assert!(as_count || as_alpha, "{name} answers to neither");
+                if let Some(alpha) = theme.alpha_named(&name) {
+                    assert_eq!(i64::from(alpha), *i, "{name}");
+                    checked += 1;
+                }
+            }
+            // A widget's time (`"fast"`, `"350ms"`) is a motion and never a measure: it reads as
+            // one and answers no measure name.
+            toml::Value::String(text)
+                if name.starts_with("widgets.") && text.parse::<crate::Motion>().is_ok() =>
+            {
+                assert_eq!(
+                    theme.px_named(&name, 15.0),
+                    None,
+                    "{name} is a time, not a measure"
+                );
                 checked += 1;
             }
             // A measure written as a step (`"sm"`) answers in pixels at a font — any string a

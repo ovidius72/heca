@@ -3,6 +3,7 @@
 //! inside a page scrolled under it.
 
 use super::*;
+use heca_reactive::SignalUpdate as _;
 
 const WINDOW: Size = Size::new(800.0, 600.0);
 
@@ -21,7 +22,8 @@ fn open_at(top: f32) -> (Rectangle, Rectangle) {
     click_at(&mut page, centre, heca_grid_ui::PointerButton::Left);
     LayoutEngine::new().compute(&mut page, WINDOW);
     let trigger = page.base().children[0].base().bounds;
-    let list = heca_grid_ui::area(&page, "list")
+    // The list's panel — the framed box the layer places, its edge inside it.
+    let list = heca_grid_ui::area(&page, heca_grid_ui::widgets::Overlay::PANEL)
         .expect("the select's list")
         .base()
         .bounds;
@@ -77,7 +79,10 @@ fn inside_a_scrolled_page_the_list_hangs_from_the_trigger_on_screen() {
     click_at(&mut page, centre, heca_grid_ui::PointerButton::Left);
     LayoutEngine::new().compute(&mut page, WINDOW);
     let trigger = page.base().children[0].base().children[1].base().bounds;
-    let list = heca_grid_ui::area(&page, "list").unwrap().base().bounds;
+    let list = heca_grid_ui::area(&page, heca_grid_ui::widgets::Overlay::PANEL)
+        .unwrap()
+        .base()
+        .bounds;
     assert!(
         trigger.loc.y < 300.0,
         "the page has moved the trigger up by its scroll: {trigger:?}"

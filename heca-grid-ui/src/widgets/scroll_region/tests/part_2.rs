@@ -41,16 +41,18 @@ fn scroll_to_child_brings_a_direct_child_into_view() {
 /// regression).
 #[test]
 fn on_layout_reclamps_a_stale_offset_when_the_viewport_grows() {
-    let mut r = region_with_children(&[60.0, 60.0]); // vp 100, content 120
+    // vp 100, content 120
+    let viewport = heca_reactive::signal(crate::style::Length::Px(100.0));
+    let mut r = laid_out(
+        bare(ScrollRegion::new())
+            .width(200.0)
+            .height(move || viewport.get())
+            .child([row_of(60.0), row_of(60.0)]),
+    );
     r.scroll_to(20.0); // at max
-    // The viewport grows past the content; layout restamps natural bounds.
-    r.base.bounds = Rectangle::new(Point::new(0.0, 0.0), Size::new(200.0, 200.0));
-    let mut y = 0.0;
-    for c in r.base.children.iter_mut() {
-        c.base_mut().bounds = Rectangle::new(Point::new(0.0, y), Size::new(200.0, 60.0));
-        y += 60.0;
-    }
-    r.on_layout();
+    // The viewport grows past the content, and the next layout puts the natural bounds back.
+    viewport.set(crate::style::Length::Px(200.0));
+    relayout(&mut r);
     // Offset re-clamped to the new max (0): content back at the top, not left
     // shifted off-screen.
     assert!(r.scroll_offset.get_untracked().abs() < f32::EPSILON);
@@ -97,27 +99,27 @@ fn held_track_press_repeats_paging_until_released() {
 }
 #[test]
 fn horizontal_extent_and_max_offset() {
-    let r = h_region_with_widths(ScrollAxes::Both, &[80.0, 80.0]); // content 160, vp 100
+    let r = h_region_with_widths(crate::Overflow::Scroll, &[80.0, 80.0]); // content 160, vp 100
     assert!((r.content_extent_x() - 160.0).abs() < f64::EPSILON);
     assert!((r.max_offset_x() - 60.0).abs() < f64::EPSILON);
 }
 #[test]
 fn horizontal_axis_off_means_no_horizontal_scroll() {
     // A vertical-only region ignores horizontal overflow entirely.
-    let r = h_region_with_widths(ScrollAxes::Vertical, &[80.0, 80.0]);
+    let r = h_region_with_widths(crate::Overflow::Clip, &[80.0, 80.0]);
     assert_eq!(r.max_offset_x(), 0.0);
     assert!(r.h_thumb_rect().is_none());
 }
 #[test]
 fn horizontal_thumb_appears_only_when_content_overflows() {
-    let fits = h_region_with_widths(ScrollAxes::Horizontal, &[40.0, 40.0]); // 80 ≤ 100
+    let fits = h_region_with_widths(crate::Overflow::Scroll, &[40.0, 40.0]); // 80 ≤ 100
     assert!(fits.h_thumb_rect().is_none());
-    let over = h_region_with_widths(ScrollAxes::Horizontal, &[80.0, 80.0]); // 160 > 100
+    let over = h_region_with_widths(crate::Overflow::Scroll, &[80.0, 80.0]); // 160 > 100
     assert!(over.h_thumb_rect().is_some());
 }
 #[test]
 fn scroll_to_x_clamps_to_bounds() {
-    let mut r = h_region_with_widths(ScrollAxes::Both, &[80.0, 80.0]); // max_x 60
+    let mut r = h_region_with_widths(crate::Overflow::Scroll, &[80.0, 80.0]); // max_x 60
     assert!(
         (r.scroll_to_x(1000.0) - 60.0).abs() < f32::EPSILON,
         "clamped to max"
@@ -128,21 +130,16 @@ fn scroll_to_x_clamps_to_bounds() {
 /// scrollable consumes it and the outer region stays put (innermost wins).
 #[test]
 fn nested_region_consumes_the_wheel_before_the_outer_one() {
-    // Outer: 200×100 viewport, vertical content 300 (scrollable).
-    let mut outer = ScrollRegion::new();
-    outer.base.bounds = Rectangle::new(Point::new(0.0, 0.0), Size::new(200.0, 100.0));
     // Inner region at the top of the outer content: 100×50 viewport, content 200.
-    let mut inner = ScrollRegion::new();
-    inner.base.bounds = Rectangle::new(Point::new(0.0, 0.0), Size::new(100.0, 50.0));
-    let mut tall = crate::widgets::Flex::column();
-    tall.base_mut().bounds = Rectangle::new(Point::new(0.0, 0.0), Size::new(100.0, 200.0));
-    inner.base.children.push(crate::WidgetModel::new(tall));
+    let inner = bare(ScrollRegion::new())
+        .width(100.0)
+        .height(50.0)
+        .shrink(0.0)
+        .child(block(100.0, 200.0));
     let inner_offset = inner.scroll_offset();
-    outer.base.children.push(crate::WidgetModel::new(inner));
-    // Filler that makes the OUTER content overflow too.
-    let mut filler = crate::widgets::Flex::column();
-    filler.base_mut().bounds = Rectangle::new(Point::new(0.0, 50.0), Size::new(200.0, 250.0));
-    outer.base.children.push(crate::WidgetModel::new(filler));
+    // Outer: 200×100 viewport, vertical content 300 (scrollable) — a filler below the inner
+    // region makes the OUTER content overflow too.
+    let mut outer = sized(ScrollRegion::new().child(inner).child(block(200.0, 250.0)));
 
     // The wheel is routed by position now: over the inner region, it is the inner region's.
     let pos = Point::new(10.0, 10.0);
@@ -170,11 +167,12 @@ fn nested_region_consumes_the_wheel_before_the_outer_one() {
 /// horizontal thumb when it overflows — the axes gate both scrollbars.
 #[test]
 fn horizontal_only_region_gates_both_scrollbars() {
-    let mut r = ScrollRegion::new().horizontal();
-    r.base.bounds = Rectangle::new(Point::new(0.0, 0.0), Size::new(100.0, 100.0));
-    let mut child = crate::widgets::Flex::column();
-    child.base_mut().bounds = Rectangle::new(Point::new(0.0, 0.0), Size::new(300.0, 500.0));
-    r.base.children.push(crate::WidgetModel::new(child));
+    let r = laid_out(
+        bare(ScrollRegion::new().horizontal())
+            .width(100.0)
+            .height(100.0)
+            .child(block(300.0, 500.0)),
+    );
     assert!(
         r.thumb_rect().is_none(),
         "vertical axis disabled → no vertical thumb"
@@ -232,14 +230,14 @@ fn a_wheel_gesture_ends_after_the_idle_timeout_and_not_before() {
     crate::component::dispatch(&mut r, &wheel(0.0, 1.0));
 
     assert!(
-        r.tick(metrics().scroll_region.wheel_idle_end / 2.0),
+        r.tick(metrics().seconds(metrics().scroll_region.wheel_idle_end) / 2.0),
         "still pending: keep the frames coming"
     );
     assert!(
         !log.borrow().iter().any(|(k, _)| *k == "end"),
         "half the idle time is not the end of a gesture",
     );
-    r.tick(metrics().scroll_region.wheel_idle_end);
+    r.tick(metrics().seconds(metrics().scroll_region.wheel_idle_end));
     assert_eq!(log.borrow().last(), Some(&("end", false)), "settled");
     assert!(
         !r.tick(1.0),
@@ -295,14 +293,21 @@ fn the_payload_carries_the_whole_picture() {
 }
 #[test]
 fn releasing_one_request_does_not_reveal_an_unchanged_fallback() {
-    let mut r = region_with_children(&[40.0, 400.0, 40.0]);
-    let mut first = crate::widgets::Row::new().nav_selected(true);
-    let mut last = crate::widgets::Row::new().nav_selected(true);
+    let first = crate::widgets::Row::new()
+        .nav_selected(true)
+        .height(40.0)
+        .shrink(0.0);
+    let last = crate::widgets::Row::new()
+        .nav_selected(true)
+        .height(40.0)
+        .shrink(0.0);
     let first_nav = first.nav_state();
-    first.base_mut().bounds = r.base.children[0].base().bounds;
-    last.base_mut().bounds = r.base.children[2].base().bounds;
-    r.base.children[0] = crate::WidgetModel::new(first);
-    r.base.children[2] = crate::WidgetModel::new(last);
+    let mut r = sized(
+        ScrollRegion::new()
+            .child(first)
+            .child(row_of(400.0))
+            .child(last),
+    );
     r.follow_revealed();
     r.scroll_to(100.0);
 
@@ -318,14 +323,22 @@ fn releasing_one_request_does_not_reveal_an_unchanged_fallback() {
 
 #[test]
 fn a_fallback_that_requests_again_is_revealed() {
-    let mut r = region_with_children(&[40.0, 400.0, 40.0]);
-    let mut first = crate::widgets::Row::new().nav_selected(true);
-    let mut last = crate::widgets::Row::new().nav_selected(true);
+    let first = crate::widgets::Row::new()
+        .nav_selected(true)
+        .height(40.0)
+        .shrink(0.0);
+    let last = crate::widgets::Row::new()
+        .nav_selected(true)
+        .height(40.0)
+        .shrink(0.0);
     let (first_nav, last_nav) = (first.nav_state(), last.nav_state());
-    first.base_mut().bounds = r.base.children[0].base().bounds;
-    last.base_mut().bounds = r.base.children[2].base().bounds;
-    r.base.children[0] = crate::WidgetModel::new(first);
-    r.base.children[2] = crate::WidgetModel::new(last);
+    let last_box = last.base().offset_box_signal();
+    let mut r = sized(
+        ScrollRegion::new()
+            .child(first)
+            .child(row_of(400.0))
+            .child(last),
+    );
     r.follow_revealed();
     r.scroll_to(100.0);
     first_nav.set(false);
@@ -335,9 +348,11 @@ fn a_fallback_that_requests_again_is_revealed() {
     last_nav.set(true);
     r.follow_revealed();
 
+    // Its bottom at the viewport's bottom, wherever the layout put it.
+    let in_view = last_box.get().loc.y + last_box.get().size.h - r.base.bounds.size.h;
     assert_eq!(
-        r.scroll_offset.get_untracked(),
-        380.0,
+        f64::from(r.scroll_offset.get_untracked()),
+        in_view,
         "a renewed navigation request still brings its row into view"
     );
 }
@@ -347,18 +362,26 @@ fn a_fallback_that_requests_again_is_revealed() {
 /// a row); the view stays. A key afterwards resumes following it.
 #[test]
 fn a_pointer_press_pauses_following_a_target_it_only_pushed() {
-    let mut r = region_with_children(&[40.0, 400.0, 40.0]);
-    let mut row = crate::widgets::Row::new().nav_selected(true);
-    row.base_mut().bounds = r.base.children[2].base().bounds;
-    r.base.children[2] = crate::WidgetModel::new(row);
+    // Content grows above the selected row, pushing it down — a list gaining a row.
+    let above = heca_reactive::signal(crate::style::Length::Px(400.0));
+    let row = crate::widgets::Row::new()
+        .nav_selected(true)
+        .height(40.0)
+        .shrink(0.0);
+    let mut r = sized(
+        ScrollRegion::new()
+            .child(row_of(40.0))
+            .child(growing(above))
+            .child(row),
+    );
     r.follow_revealed();
     let at = r.scroll_offset.get_untracked();
 
     r.on_event_capture(&Event::PointerDown(crate::event::PointerEvent::at(
         Point::new(10.0, 10.0),
     )));
-    r.base.children[2].base_mut().bounds.loc.y += 200.0;
-    r.follow_revealed();
+    above.set(crate::style::Length::Px(600.0));
+    relayout(&mut r);
     assert_eq!(
         r.scroll_offset.get_untracked(),
         at,
@@ -366,8 +389,8 @@ fn a_pointer_press_pauses_following_a_target_it_only_pushed() {
     );
 
     r.on_event_capture(&Event::TextInput("x".into()));
-    r.base.children[2].base_mut().bounds.loc.y += 20.0;
-    r.follow_revealed();
+    above.set(crate::style::Length::Px(620.0));
+    relayout(&mut r);
     assert!(
         r.scroll_offset.get_untracked() > at,
         "typing resumes following it"
@@ -376,15 +399,24 @@ fn a_pointer_press_pauses_following_a_target_it_only_pushed() {
 
 #[test]
 fn manual_scrolling_pauses_reflow_following_until_typing_moves_the_target() {
-    let mut r = region_with_children(&[40.0, 400.0, 40.0]);
-    let mut row = crate::widgets::Row::new().nav_selected(true);
-    row.base_mut().bounds = r.base.children[2].base().bounds;
-    r.base.children[2] = crate::WidgetModel::new(row);
+    // Content grows above the selected row, pushing it down — a list gaining a row.
+    let above = heca_reactive::signal(crate::style::Length::Px(400.0));
+    let row = crate::widgets::Row::new()
+        .nav_selected(true)
+        .height(40.0)
+        .shrink(0.0);
+    let row_box = row.base().offset_box_signal();
+    let mut r = sized(
+        ScrollRegion::new()
+            .child(row_of(40.0))
+            .child(growing(above))
+            .child(row),
+    );
     r.follow_revealed();
     r.scroll_to(100.0);
 
-    r.base.children[2].base_mut().bounds.loc.y += 20.0;
-    r.follow_revealed();
+    above.set(crate::style::Length::Px(420.0));
+    relayout(&mut r);
     assert_eq!(
         r.scroll_offset.get_untracked(),
         100.0,
@@ -392,11 +424,118 @@ fn manual_scrolling_pauses_reflow_following_until_typing_moves_the_target() {
     );
 
     r.on_event_capture(&Event::TextInput("x".into()));
-    r.base.children[2].base_mut().bounds.loc.y += 20.0;
+    above.set(crate::style::Length::Px(440.0));
+    relayout(&mut r);
+    // Its bottom at the viewport's bottom, wherever the layout put it.
+    let in_view = row_box.get().loc.y + row_box.get().size.h - r.base.bounds.size.h;
+    assert_eq!(
+        f64::from(r.scroll_offset.get_untracked()),
+        in_view,
+        "typing resumes following a moving cursor"
+    );
+}
+
+/// **A pinned child is not content**: it is placed over the viewport, so a scroll never moves it,
+/// it adds nothing to how far the content reaches, and a reveal it asks for moves nothing.
+#[test]
+fn a_pinned_child_is_not_content() {
+    // A selected row asks to be revealed — so if the region took it for content, the reveal
+    // would scroll back to it.
+    let pinned = crate::widgets::Row::new().nav_selected(true);
+    let mut r = sized(
+        ScrollRegion::new()
+            .child([row_of(60.0), row_of(60.0)])
+            .pinned(pinned),
+    );
+    assert_eq!(
+        r.max_offset(),
+        20.0,
+        "content 120 in 100: the pinned child adds nothing"
+    );
+    r.scroll_to(20.0);
     r.follow_revealed();
+    let placed = r
+        .base
+        .children
+        .iter()
+        .find(|child| crate::component::is_positioned(child.as_ref()))
+        .expect("the pinned child");
+    assert_eq!(
+        placed.base().bounds.loc.y,
+        0.0,
+        "never shifted by the scroll"
+    );
     assert_eq!(
         r.scroll_offset.get_untracked(),
-        420.0,
-        "typing resumes following a moving cursor"
+        20.0,
+        "its reveal moved nothing"
+    );
+}
+/// A region 100 wide moved across by code only, four columns of 50 in it, held by `share`.
+fn anchored(share: impl crate::builders::IntoLive<f32>) -> ScrollRegion {
+    let columns: Vec<crate::widgets::Flex> = (0..4)
+        .map(|_| crate::widgets::Flex::column().width(50.0).shrink(0.0))
+        .collect();
+    laid_out(
+        bare(ScrollRegion::new())
+            .overflow_x(crate::Overflow::Hidden)
+            .overflow_y(crate::Overflow::Clip)
+            .smooth_scroll(true)
+            .scroll_anchor(share)
+            .direction(crate::style::Direction::Row)
+            .width(100.0)
+            .height(100.0)
+            .child(columns),
+    )
+}
+/// **The anchored share sits at the middle of the viewport** — `0.375` of 200 is 75, the
+/// viewport's middle is 50, so the content is moved 25 left — and the first place is taken at
+/// once.
+#[test]
+fn an_anchor_puts_its_share_of_the_content_at_the_middle() {
+    let mut r = anchored(0.375);
+    r.sync_shift();
+    assert!(
+        (r.applied_offset_x - 25.0).abs() < 1e-6,
+        "{}",
+        r.applied_offset_x
+    );
+}
+/// **A point before the start can be centred too** — the first column's middle, `0.125`, wants
+/// the content moved 25 right: an anchor is not an offset clamped at the start.
+#[test]
+fn an_anchor_centres_the_first_item_past_the_start() {
+    let mut r = anchored(0.125);
+    r.sync_shift();
+    assert!(
+        (r.applied_offset_x + 25.0).abs() < 1e-6,
+        "{}",
+        r.applied_offset_x
+    );
+}
+/// **A new share glides there** over several frames, through the region's own glide.
+#[test]
+fn a_changed_anchor_glides_to_its_new_place() {
+    let share = heca_reactive::signal(0.375_f32);
+    let mut r = anchored(share);
+    r.sync_shift();
+    // One frame on screen first: a glide nobody has seen yet is simply there when shown.
+    r.tick(1.0 / 60.0);
+    share.set(0.875);
+    r.tick(1.0 / 60.0);
+    assert!(
+        r.applied_offset_x < 125.0,
+        "not there on the first frame: {}",
+        r.applied_offset_x
+    );
+    let mut frames = 0;
+    while r.tick(1.0 / 60.0) && frames < 240 {
+        frames += 1;
+    }
+    assert!(frames > 1, "over several frames");
+    assert!(
+        (r.applied_offset_x - 125.0).abs() < 0.5,
+        "and arrived: {}",
+        r.applied_offset_x
     );
 }

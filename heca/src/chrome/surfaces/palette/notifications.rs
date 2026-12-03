@@ -280,7 +280,11 @@ mod tests {
         let owners = Default::default();
         let shortcuts = crate::chrome::ActionShortcuts::default();
         let programs = heca_config::programs::ProgramsConfig::default();
-        let panes = crate::chrome::SharedChromeState::new(280.0, 260.0).panes;
+        let panes = crate::chrome::SharedChromeState::new(
+            heca_grid_ui::Length::Px(280.0),
+            heca_grid_ui::Length::Px(260.0),
+        )
+        .panes;
         let rows = entries(&history(), WALL);
         let sources = modes::RowSources {
             sessions: &[],
@@ -306,7 +310,7 @@ mod tests {
                 let id = row.id.clone();
                 row_command(
                     row,
-                    heca_grid_ui::builders::IntoTextValue::into_text_value(row.label.clone()),
+                    heca_grid_ui::builders::IntoLive::<String>::into_live(row.label.clone()),
                     0,
                     move || chosen.borrow_mut().push(id.clone()),
                 )
@@ -334,8 +338,8 @@ mod tests {
         LayoutEngine::new().compute(palette, size);
         let theme = Theme::default();
         let mut scene = Scene::new();
-        heca_grid_ui::Component::paint(
-            &*palette,
+        heca_grid_ui::paint_widget(
+            palette,
             &mut PaintCx::new(&mut scene, &theme).with_viewport(size),
         );
         scene

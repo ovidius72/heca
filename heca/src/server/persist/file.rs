@@ -64,11 +64,6 @@ pub(crate) struct Saved {
     pub sessions: Vec<SavedSession>,
 }
 
-#[derive(Deserialize)]
-struct Header {
-    version: u32,
-}
-
 #[derive(Serialize)]
 struct Written<'a> {
     version: u32,
@@ -88,7 +83,8 @@ struct Read {
 impl Saved {
     /// This as the text of the file, and what could not be written: a session whose data has no
     /// JSON form (a path that is not text) is left out of the file rather than stopping the rest.
-    pub(super) fn encode(&self) -> (String, Vec<(SessionId, String)>) {
+    /// `Err` when the file as a whole has no JSON form.
+    pub(super) fn encode(&self) -> Result<(String, Vec<(SessionId, String)>), String> {
         let mut left_out = Vec::new();
         let sessions = self
             .sessions
@@ -107,23 +103,15 @@ impl Saved {
             recent: &self.recent,
             sessions,
         };
-        let text = serde_json::to_string_pretty(&written).expect("a list of JSON values is JSON");
-        (text, left_out)
+        let text = serde_json::to_string_pretty(&written)
+            .map_err(|error| format!("the file could not be written as JSON ({error})"))?;
+        Ok((text, left_out))
     }
 
     /// The sessions in `text`, and a line for everything that was left out. `Err` is a file that
     /// cannot be read at all: not JSON, or a version this build does not know.
     pub(super) fn decode(text: &str) -> Result<(Self, Vec<String>), String> {
-        let header: Header =
-            serde_json::from_str(text).map_err(|error| format!("it is not readable ({error})"))?;
-        if header.version != VERSION {
-            return Err(format!(
-                "it is version {}, and this heca reads version {VERSION}",
-                header.version
-            ));
-        }
-        let read: Read =
-            serde_json::from_str(text).map_err(|error| format!("it is not readable ({error})"))?;
+        let read: Read = heca_config::state_file::decode_json(text, VERSION)?;
         let mut problems = Vec::new();
         let mut saved = Self {
             next_session: read.next_session,

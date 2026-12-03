@@ -9,11 +9,11 @@ pub(super) fn build(_cx: &DemoCx<'_>) -> Flex {
             .gap(Spacing::S3)
             .align("center")
             .child(Avatar::new("ada").size(size))
-            .child(Avatar::new("pi").tone(Tone::Success).size(size))
+            .child(Avatar::new("pi").tint(Tone::Success).size(size))
             .child(Avatar::new("bob").outline(Tone::Warning).size(size))
             .child(
                 Avatar::new("dee")
-                    .tone(Tone::Muted)
+                    .tint(Tone::Muted)
                     .outline(Tone::Accent)
                     .size(size),
             )

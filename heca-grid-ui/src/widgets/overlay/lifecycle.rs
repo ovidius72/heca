@@ -4,16 +4,13 @@ use super::*;
 
 impl Overlay {
     /// **Put it on screen.** If an [`animation`](Overlay::animation) was declared it plays;
-    /// if not, it is simply up. Already up, or still on its way out, and nothing happens.
+    /// if not, it is simply up. Already up, nothing happens; on its way out, it turns back from
+    /// where it is.
     ///
     /// Opening is also where the keyboard is placed, when the surface said where it should go —
     /// here rather than at construction, because a surface is built once and opened many times.
     pub fn show(&mut self) {
-        // Refuses while the exit is still playing, exactly as `Presence::enter` does — asked here
-        // so the open flag is not raised on a surface that is still going away.
-        if self.base.presence.is_leaving() {
-            return;
-        }
+        // On its way out, this turns it back from where it is — the rule lives in `Presence`.
         self.base.open.set(true);
         self.settle();
     }
@@ -24,12 +21,13 @@ impl Overlay {
     /// a caller says [`show`](Overlay::show), or the open flag is simply set — by
     /// [`SurfaceHandle`], by [`open`](Overlay::open), by a host binding its own state.
     /// Reacting in the verb alone is what left the second way half-done: the arrival played,
-    /// because [`tick`](crate::FrameWalk::tick) follows the flag every frame, but the keyboard was never
+    /// because the frame walk follows the flag every frame, but the keyboard was never
     /// put where the surface said, because that lived in `show` and nothing else called it. A
     /// surface raised by a signal came up with the keyboard nowhere.
     ///
     /// So the rule lives here and is asked at both moments: `show` runs it at once (the keyboard
-    /// must not wait for the next frame), and `tick` runs it every frame for everyone else.
+    /// must not wait for the next frame), and the frame walk calls `show` when the flag was set
+    /// by anyone else.
     pub(super) fn settle(&mut self) {
         let was_open = self.base.presence.is_open();
         self.base.presence.follow(self.base.open.get_untracked());

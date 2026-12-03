@@ -83,7 +83,7 @@ fn settle_closed_palette(state: &mut AppState, registry: &ActionRegistry) {
     let Some(up) = state.open_palette.as_ref() else {
         return;
     };
-    if heca_grid_ui::reactive::SignalGet::get_untracked(&up.open) {
+    if heca_reactive::SignalGet::get_untracked(&up.open) {
         return;
     }
     let id = up.id;

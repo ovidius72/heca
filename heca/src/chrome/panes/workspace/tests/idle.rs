@@ -3,14 +3,12 @@
 
 use super::*;
 use heca_grid_ui::FrameWalk as _;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// What a frame asked of the host.
 #[derive(Debug, PartialEq)]
 struct Asked {
     /// Frames requested while it ran.
-    frames: usize,
+    frames: u32,
     /// A widget reported itself mid-animation.
     animating: bool,
     /// Seconds until a widget wants drawing, if any does.
@@ -29,19 +27,15 @@ const QUIET: Asked = Asked {
 /// A window holding the workspace and its terminals, driven the way the host drives a frame.
 struct Window {
     root: Flex,
-    asked: Arc<AtomicUsize>,
+    frames: heca_grid_ui::testing::Frames,
     terminals: Vec<crate::chrome::panes::terminal::Terminal>,
     /// The pane with the keyboard, as the frames follow it.
-    active: heca_grid_ui::reactive::Signal<Option<PaneId>>,
+    active: heca_reactive::Signal<Option<PaneId>>,
 }
 
 impl Window {
     fn new() -> (Self, WorkspaceModel) {
-        let asked = Arc::new(AtomicUsize::new(0));
-        let count = asked.clone();
-        heca_grid_ui::install_frame_request(move || {
-            count.fetch_add(1, Ordering::SeqCst);
-        });
+        let frames = heca_grid_ui::testing::Frames::count();
         let mut root = crate::chrome::new_window_root();
         let seams = seams();
         let active = seams.pane.active_pane;
@@ -61,7 +55,7 @@ impl Window {
         (
             Self {
                 root,
-                asked,
+                frames,
                 terminals,
                 active,
             },
@@ -84,7 +78,7 @@ impl Window {
             .iter()
             .fold(false, |any, t| t.show(&viewport) | any);
         Asked {
-            frames: self.asked.swap(0, Ordering::SeqCst),
+            frames: self.frames.asked(),
             animating,
             wake: self.root.next_redraw(),
             controls_changed,
@@ -110,7 +104,7 @@ fn viewport() -> crate::chrome::panes::terminal::Viewport {
 
 /// The model with `pane` focused: its column's focus follows, and it is the active one.
 fn focused_on(window: &Window, mut model: WorkspaceModel, pane: u64) -> WorkspaceModel {
-    use heca_grid_ui::reactive::SignalUpdate as _;
+    use heca_reactive::SignalUpdate as _;
     window.active.set(Some(PaneId(pane)));
     for column in &mut model.columns {
         if column.panes.iter().any(|p| p.pane_id == PaneId(pane)) {

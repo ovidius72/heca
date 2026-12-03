@@ -2,10 +2,10 @@ use super::{Menu, MenuAnchor};
 use super::{ROWS, menu_glow};
 use crate::builders::{LayoutExt, Parent, PlaceExt};
 use crate::component::{Base, Component, Event, GridKey, Handled, WidgetIntent};
-use crate::reactive::{Signal, SignalGet, SignalUpdate, signal};
 use crate::style::Fill;
 use crate::widgets::{Flex, Overlay};
 use heca_core::layout::{Point, Rectangle};
+use heca_reactive::{Signal, SignalGet, SignalUpdate, signal};
 use std::rc::Rc;
 
 /// **A named presenter for one [`Menu`], shown on right-click or the host's `open_content_context_menu`.**
@@ -96,7 +96,9 @@ impl ContextMenu {
     /// the intents they resolve to go to the focus owner and bubble, so an open menu is on the
     /// path and a closed one is not. Its layer leaves the keyboard here (`keyboard(false)`).
     fn menu_base(open: Signal<bool>) -> Base {
-        let mut base = Base::new();
+        // The keyboard is in the menu while it is open; its cursor row shows where, not a ring
+        // round the menu.
+        let mut base = Base::new().focus_ring(false);
         base.follow_focus_modal(open);
         // **A menu locks because it is a menu.** It demands a choice, so nothing behind it is
         // reachable while it is up — even though its panel is small. Without that, a prefix
@@ -185,28 +187,34 @@ impl ContextMenu {
     fn realize(&mut self) {
         self.assign_quick_picks();
         let selected = self.selected;
-        let rows: Vec<crate::WidgetModel> = self
-            .menu
-            .items
-            .iter()
-            .enumerate()
-            .map(|(i, item)| {
-                let chosen = move || selected.get() == i;
-                crate::WidgetModel::new(item.build_row(chosen))
-            })
-            .collect();
         let column = Flex::column()
-            .padding(crate::style::Space::theme("widgets.context_menu.padding"))
-            .min_width(crate::Length::theme("widgets.context_menu.min_width"))
-            .max_width(crate::Length::theme("widgets.context_menu.max_width"))
+            .padding(crate::style::Space::theme(crate::measure!(
+                widgets.context_menu.padding
+            )))
+            .min_width(crate::Length::theme(crate::measure!(
+                widgets.context_menu.min_width
+            )))
+            .max_width(crate::Length::theme(crate::measure!(
+                widgets.context_menu.max_width
+            )))
             .area(ROWS)
-            .child(rows);
+            .child(
+                self.menu
+                    .items
+                    .iter()
+                    .enumerate()
+                    .map(|(i, item)| {
+                        let chosen = move || selected.get() == i;
+                        crate::WidgetModel::new(item.build_row(chosen))
+                    })
+                    .collect::<Vec<_>>(),
+            );
         let layer = Overlay::new()
             .blocking(false)
             .keyboard(false)
             .at_point_to(
                 self.anchor,
-                crate::style::Space::theme("widgets.context_menu.anchor_inset"),
+                crate::style::Space::theme(crate::measure!(widgets.context_menu.anchor_inset)),
                 self.centered,
             )
             .panel_edge(Fill::theme("accent").alpha("panel_border"))
@@ -218,17 +226,19 @@ impl ContextMenu {
         self.selected.set(self.enabled_from(0, true).unwrap_or(0));
     }
 
-    /// The name the column of rows carries — what finds the panel inside a tree.
-    pub const PANEL: &'static str = ROWS;
+    /// The name the menu's panel carries — the framed box the rows are laid out in, its edge
+    /// inside it — what finds the panel inside a tree.
+    pub const PANEL: &'static str = crate::widgets::Overlay::PANEL;
 
     /// **The rows, in order** — real children, laid out by the engine. Empty until the menu opens.
     pub fn rows(&self) -> &[crate::WidgetModel] {
         crate::component::area(self, ROWS).map_or(&[], |column| column.base().children.as_slice())
     }
 
-    /// **Where the panel is on screen** — the box the rows stack in. Empty before the menu opens.
+    /// **Where the panel is on screen** — the framed box, its edge inside it, the rows inside
+    /// that. Empty before the menu opens.
     pub fn panel_bounds(&self) -> Rectangle {
-        crate::component::area(self, ROWS).map_or_else(
+        crate::component::area(self, Self::PANEL).map_or_else(
             || Rectangle::from_size(heca_core::layout::Size::new(0.0, 0.0)),
             |column| column.base().bounds,
         )

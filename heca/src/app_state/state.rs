@@ -208,10 +208,6 @@ pub struct AppState {
     /// Every pane header button there is, by name — heca's own and the ones other crates added.
     /// Client state: it is about what a window draws.
     pub(crate) pane_buttons: crate::chrome::PaneButtons,
-    /// **How tall each bar's content was when last laid out** — what a bar needs beyond its
-    /// configured height (a larger UI font). The bar heights the window is divided by take it
-    /// ([`tab_bar_height`](Self::tab_bar_height)). Client state: it is about what a window draws.
-    pub(crate) bars_laid_out: crate::chrome::BarsLaidOut,
     /// Every pane header chip there is, by name. Client state, like the buttons.
     pub(crate) pane_chips: crate::chrome::PaneChips,
     /// Every sidebar pane-row line there is, by name. Client state, like the buttons and chips.
@@ -371,7 +367,7 @@ pub struct AppState {
     /// stays. The stack reports the fact and nothing more — it has no clock and does not know what
     /// a card's lifetime is; `NotificationRuntime::set_hovered` decides what it costs, which is
     /// that a card being read must not retire under the cursor reaching for its button.
-    pub notification_hovered: heca_grid_ui::reactive::Signal<bool>,
+    pub notification_hovered: heca_reactive::Signal<bool>,
     /// **The notifications the server last said are on show** — the projection this window received
     /// ([`crate::notification::NotificationView`]). The source of truth the toast signal is built
     /// from, and what the action relay resolves a pressed key back to its `Intent` through (the
@@ -382,22 +378,22 @@ pub struct AppState {
     pub(crate) notification_hover_sent: bool,
     /// **How many cards fit the window**, as the stack measured it (`0` until it has), and the
     /// number last sent to the server, which decides how many show.
-    pub(crate) notification_room: heca_grid_ui::reactive::Signal<usize>,
+    pub(crate) notification_room: heca_reactive::Signal<usize>,
     pub(crate) notification_room_sent: usize,
     /// **The cards the toast stack draws** — this window's signal, built from the notification
     /// projection the server sent ([`notifications`](Self::notifications)) by
     /// [`rebuild_toasts`](Self::rebuild_toasts) whenever a fresh projection arrives.
-    pub toasts: heca_grid_ui::reactive::Signal<Vec<heca_grid_ui::widgets::ToastSpec>>,
+    pub toasts: heca_reactive::Signal<Vec<heca_grid_ui::widgets::ToastSpec>>,
     /// The command palette that was opened last, while it is still open — so a fresher palette can
     /// replace it and keep what was typed (`chrome::open_command_palette`).
     pub(crate) open_palette: Option<crate::chrome::OpenPalette>,
     /// **The most lines a notification card's title and body may each take** —
     /// `[settings.notification_system] max_lines`, re-applied on reload. Read by the mounted
     /// `ToastStack` when it builds each card.
-    pub notification_max_lines: heca_grid_ui::reactive::Signal<usize>,
+    pub notification_max_lines: heca_reactive::Signal<usize>,
     /// Whether the scoped `notification.pick` picker is open. `KeyHintGroup::open` on the
     /// toast surface reads this directly. In addition to global `prefix+/`, not instead.
-    pub notification_pick_open: heca_grid_ui::reactive::Signal<bool>,
+    pub notification_pick_open: heca_reactive::Signal<bool>,
 }
 
 impl AppState {

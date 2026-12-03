@@ -67,7 +67,7 @@ fn both_modes_keep_configured_editing_shortcuts_and_selection_replacement() {
 fn multiline_caret_and_select_all_match_the_painted_text_at_every_size() {
     use heca_grid_ui::font::{MONO_ADVANCE_RATIO, MONO_LINE_RATIO};
     let mut theme = Theme::default();
-    theme.colors.input.blink_period = 0.0;
+    theme.colors.input.blink_period = heca_grid_ui::Motion::Time(std::time::Duration::ZERO);
     for width in [110.0, 240.0] {
         for size in [WidgetSize::Small, WidgetSize::Normal, WidgetSize::Large] {
             let mut input = Input::new()

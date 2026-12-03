@@ -30,7 +30,7 @@ pub struct Keycap {
     cap: KeyCap,
     variant: KeycapVariant,
     /// The chip's hue — `None` is the accent.
-    tone: crate::reactive::Signal<Option<crate::Tone>>,
+    tone: heca_reactive::Signal<Option<crate::Tone>>,
 }
 
 #[heca_grid_ui_macros::props]
@@ -44,7 +44,7 @@ impl Keycap {
             base,
             cap: cap.into(),
             variant: KeycapVariant::default(),
-            tone: crate::reactive::signal(None),
+            tone: heca_reactive::signal(None),
         }
     }
 
@@ -67,17 +67,9 @@ impl Keycap {
     ///
     /// No DOM or Flutter word; the nearest is SwiftUI `.tint(_:)`.
     #[heca_grid_ui_macros::prop]
-    pub fn tint(mut self, tone: impl crate::builders::IntoToneValue) -> Self {
-        tone.into_tone_value().paint_in(self.tone, &mut self.base);
+    pub fn tint(mut self, tone: impl crate::builders::IntoLive<Option<crate::Tone>>) -> Self {
+        tone.into_live().paint_in(self.tone, &mut self.base);
         self
-    }
-
-    /// The old name of [`tint`](Self::tint), kept so code and descriptions written against it
-    /// still work. `tint` is the web name: the colour it is drawn in.
-    #[deprecated(note = "renamed `tint`")]
-    #[heca_grid_ui_macros::prop]
-    pub fn tone(self, tone: impl crate::builders::IntoToneValue) -> Self {
-        self.tint(tone)
     }
 
     /// The key this chip shows.
@@ -121,7 +113,7 @@ impl Component for Keycap {
     }
 
     fn paint(&self, cx: &mut PaintCx) {
-        let color = crate::reactive::SignalGet::get_untracked(&self.tone)
+        let color = heca_reactive::SignalGet::get_untracked(&self.tone)
             .map(|tone| tone.resolve(cx.theme()));
         self.cap
             .paint(cx, self.base.bounds, self.base.font, color, self.variant);

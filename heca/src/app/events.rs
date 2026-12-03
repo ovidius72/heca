@@ -8,7 +8,7 @@ use crate::app::input::{KeyInputContext, handle_keyboard_input};
 use crate::app::interaction::{InteractionIntent, InteractionSource, dispatch_action};
 use crate::app::keyboard::{build_event_combo, is_prefix_match};
 use crate::app::mutations::{MutationKind, after_mutation_change};
-use crate::app::render::{render_frame, update_session_viewport};
+use crate::app::render::render_frame;
 use crate::app::terminal_host::notify_window_focus_changed;
 use crate::app::terminal_metrics::refresh_terminal_cell_size;
 use crate::app_state::AppState;
@@ -143,7 +143,8 @@ pub(crate) fn handle_window_event(
             state
                 .background
                 .resize(&state.device, phys.width, phys.height);
-            update_session_viewport(state);
+            // The panes' box follows on the next frame, which lays the window grid out for the new
+            // size before it places a pane.
             after_mutation_change(state, MutationKind::Config);
         }
         // Drawing waits for a surface the system does not give a hidden window; what changed while

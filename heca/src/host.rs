@@ -8,8 +8,8 @@
 //!
 //! Today this wraps the in-process [`SharedChromeState`] (the event bus + reactive
 //! store). The same surface is what the WASM bridge will marshal across
-//! the host boundary later, so plugins never touch the internal `floem_reactive`
-//! signals directly — they react via events and read via these selectors. The
+//! the host boundary later, so plugins never touch the internal live values
+//! directly — they react via events and read via these selectors. The
 //! remaining host-API namespaces (`app.actions`, `app.overlay`,
 //! `app.regions`) are not built.
 
@@ -94,7 +94,7 @@ impl<'a> StateView<'a> {
     /// Keyed by **mount id** — `BuildCx::container_id` — so placing the same container twice gives
     /// each placement its own scroll position, the way rendering a component twice does. The
     /// *content* still comes from the shared store; only this instance-local position is per mount.
-    pub fn container_scroll(&self, container: &str) -> heca_grid_ui::reactive::Signal<f32> {
+    pub fn container_scroll(&self, container: &str) -> heca_reactive::Signal<f32> {
         self.state.container_scroll(container)
     }
 
@@ -107,10 +107,7 @@ impl<'a> StateView<'a> {
     ///
     /// Keyed by mount id like the scroll offset and the keyboard target, so two placements of one
     /// container answer independently.
-    pub fn container_cursor(
-        &self,
-        container: &str,
-    ) -> heca_grid_ui::reactive::Signal<Option<String>> {
+    pub fn container_cursor(&self, container: &str) -> heca_reactive::Signal<Option<String>> {
         self.state.container_cursor(container)
     }
 
@@ -136,16 +133,14 @@ impl<'a> StateView<'a> {
     /// room stored by one is found by the other. `workspace.focused` is raised when it changes.
     pub fn active_workspace(
         &self,
-    ) -> heca_grid_ui::reactive::Signal<Option<crate::entry::service::WorkspaceKey>> {
+    ) -> heca_reactive::Signal<Option<crate::entry::service::WorkspaceKey>> {
         self.state.workspaces.active_workspace()
     }
 
     /// **Every session the server holds**, terminated ones included, as a value to follow: a list
     /// bound to it (`Flex::column().child(sessions.map(SessionRow::new))`) follows sessions being
     /// made, renamed and deleted. `session.changed` says what happened each time.
-    pub fn sessions(
-        &self,
-    ) -> heca_grid_ui::reactive::Signal<Vec<crate::entry::service::SessionEntry>> {
+    pub fn sessions(&self) -> heca_reactive::Signal<Vec<crate::entry::service::SessionEntry>> {
         self.state.sessions()
     }
 
@@ -155,11 +150,11 @@ impl<'a> StateView<'a> {
     ///
     /// ```ignore
     /// let name = cx.state().active_workspace_name();
-    /// Label::new("").text(move || name.get().unwrap_or_default())
+    /// Label::new(move || name.get().unwrap_or_default())
     /// ```
     ///
     /// `workspace.name.changed` is raised when it changes.
-    pub fn active_workspace_name(&self) -> heca_grid_ui::reactive::Signal<Option<String>> {
+    pub fn active_workspace_name(&self) -> heca_reactive::Signal<Option<String>> {
         self.state.bars.workspace_name()
     }
 
@@ -167,7 +162,7 @@ impl<'a> StateView<'a> {
     /// split into the segments the line shows by the one rule that knows how (`chrome_status`).
     /// Mirrored once a frame, so an item bound to it follows a focus or a mode change with nothing
     /// rebuilt.
-    pub fn status_segments(&self) -> heca_grid_ui::reactive::Signal<Vec<String>> {
+    pub fn status_segments(&self) -> heca_reactive::Signal<Vec<String>> {
         self.state.bars.status()
     }
 
@@ -175,19 +170,19 @@ impl<'a> StateView<'a> {
     /// the stretch of them in view in column units (`1.5..3.0` is half the second column and all the
     /// third): a [`DotStrip`](heca_grid_ui::widgets::DotStrip) follows it as columns are added,
     /// closed, focused and scrolled.
-    pub fn column_dots(&self) -> heca_grid_ui::reactive::Signal<heca_grid_ui::DotStripState> {
+    pub fn column_dots(&self) -> heca_reactive::Signal<heca_grid_ui::DotStripState> {
         self.state.bars.dots()
     }
 
     /// **This window's own title** (the session folder, numbered from the second window on), as a
     /// value to follow.
-    pub fn window_title(&self) -> heca_grid_ui::reactive::Signal<String> {
+    pub fn window_title(&self) -> heca_reactive::Signal<String> {
         self.state.bars.window_title()
     }
 
     /// **The title of the window this one follows**, while it is following one — `None` while
     /// independent.
-    pub fn window_follow(&self) -> heca_grid_ui::reactive::Signal<Option<String>> {
+    pub fn window_follow(&self) -> heca_reactive::Signal<Option<String>> {
         self.state.bars.window_follow()
     }
 
@@ -243,7 +238,7 @@ impl<'a> StateView<'a> {
     /// distinctly. Worked out from that placement's cursor key, which is the one record of it;
     /// observe changes via `ChromeEvent::ContainerCursorChanged`.
     pub fn sidebar_selection(&self) -> Option<crate::chrome::SidebarSelection> {
-        use heca_grid_ui::reactive::SignalGet as _;
+        use heca_reactive::SignalGet as _;
         let mount = self.state.focused_container()?;
         let key = self.state.container_cursor(&mount).get_untracked()?;
         self.state.workspaces.tree().selection_of(&key)
@@ -291,7 +286,10 @@ mod tests {
     use std::rc::Rc;
 
     fn store() -> SharedChromeState {
-        SharedChromeState::new(300.0, 300.0)
+        SharedChromeState::new(
+            heca_grid_ui::Length::Px(300.0),
+            heca_grid_ui::Length::Px(300.0),
+        )
     }
 
     #[test]
@@ -394,7 +392,7 @@ mod tests {
             ],
             "the same list twice says nothing"
         );
-        use heca_grid_ui::reactive::SignalGet as _;
+        use heca_reactive::SignalGet as _;
         assert!(
             app.state().sessions().get_untracked().is_empty(),
             "the list after the last change"

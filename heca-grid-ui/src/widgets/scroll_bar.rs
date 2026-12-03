@@ -10,11 +10,11 @@ use crate::action::{Action, SignalData};
 use crate::builders::LayoutExt;
 use crate::component::{Base, Component, Event, Handled, PaintCx};
 use crate::layout::metrics;
-use crate::reactive::{Signal, SignalGet, SignalUpdate, signal};
 use crate::scene::Glow;
 use crate::style::SpaceExt as _;
 use crate::style::{Direction, Length};
 use heca_core::layout::{Point, Rectangle, Size};
+use heca_reactive::{Signal, SignalGet, SignalUpdate, signal};
 
 // Per-widget glow, intended: this widget's own measure, still scaled by `glow_size`.
 
@@ -48,7 +48,7 @@ impl ScrollBar {
             on_change: None,
         };
         // Read from the theme at every layout, so a reloaded theme re-measures it.
-        widget.width(Length::theme("widgets.scroll_bar.width"))
+        widget.width(Length::theme(crate::measure!(widgets.scroll_bar.width)))
     }
 
     /// **How long the content is**, in any unit (rows, px, items) — fixed, or a value that changes,
@@ -58,9 +58,9 @@ impl ScrollBar {
     /// ScrollBar::new().scroll_height(240.0).client_height(48.0).scroll_top(move || offset.get())
     /// ```
     #[heca_grid_ui_macros::prop]
-    pub fn scroll_height(mut self, extent: impl crate::builders::IntoNumberValue) -> Self {
+    pub fn scroll_height(mut self, extent: impl crate::builders::IntoLive<f32>) -> Self {
         extent
-            .into_number_value()
+            .into_live()
             .paint_in(self.content_extent, &mut self.base);
         self
     }
@@ -68,9 +68,9 @@ impl ScrollBar {
     /// **How much of the content is in view**, in the same unit — fixed or changing. The DOM's
     /// `clientHeight`.
     #[heca_grid_ui_macros::prop]
-    pub fn client_height(mut self, extent: impl crate::builders::IntoNumberValue) -> Self {
+    pub fn client_height(mut self, extent: impl crate::builders::IntoLive<f32>) -> Self {
         extent
-            .into_number_value()
+            .into_live()
             .paint_in(self.viewport_extent, &mut self.base);
         self
     }
@@ -79,10 +79,8 @@ impl ScrollBar {
     /// `scrollTop`. A drag on the bar reports the new offset through
     /// [`on_change`](Self::on_change).
     #[heca_grid_ui_macros::prop]
-    pub fn scroll_top(mut self, offset: impl crate::builders::IntoNumberValue) -> Self {
-        offset
-            .into_number_value()
-            .paint_in(self.offset, &mut self.base);
+    pub fn scroll_top(mut self, offset: impl crate::builders::IntoLive<f32>) -> Self {
+        offset.into_live().paint_in(self.offset, &mut self.base);
         self
     }
 

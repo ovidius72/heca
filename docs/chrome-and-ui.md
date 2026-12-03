@@ -474,7 +474,7 @@ pub enum OverlaySide { Above, Below, Start, End }
 ```
 
 **`OverlayFuture<T>` — single-threaded reality.** heca's UI is single-threaded
-(`floem_reactive`, `Rc`), so this is **not** a `Send`/`Sync` executor future. It
+(`heca-reactive`'s live values and `Rc` belong to the UI thread), so this is **not** a `Send`/`Sync` executor future. It
 is a host one-shot handle whose result is delivered on the UI thread. First-party
 providers may equivalently pass an `FnOnce(T)` completion; both map to the same
 host stack entry. For the WASM bridge (Phase 9) the call marshals as a
@@ -1195,7 +1195,7 @@ This is the eventual developer-facing contract.
 > first-party in `heca/src/host.rs` (`App::on` / `App::state()`), over the Phase 0
 > event bus + reactive store. `App` is a cheap clone of `SharedChromeState`;
 > `state.host()` hands one out. Plugins/providers **react via events and read via
-> selectors — never the internal `floem_reactive` signals** — which is exactly the
+> selectors — never the internal live values** — which is exactly the
 > boundary the WASM bridge (Phase 9) will marshal. `app.actions.*`, `app.overlay.*`,
 > and `app.regions.*` remain future phases.
 

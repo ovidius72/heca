@@ -4,13 +4,14 @@
 
 use crate::builders::LayoutExt;
 use crate::component::{Base, Component, PaintCx};
+use crate::component::{Edge, Outline};
 use crate::font::MONO_LINE_RATIO;
 use crate::layout::metrics;
-use crate::reactive::{Signal, SignalGet, signal};
 use crate::scene::{Glow, TextAlign, TextStyle};
 use crate::style::Length;
 use crate::style::SpaceExt as _;
 use heca_core::layout::{Point, Rectangle, Size};
+use heca_reactive::{Signal, SignalGet, signal};
 
 // Per-widget glow, intended: this widget's own measure, still scaled by `glow_size`.
 
@@ -40,7 +41,9 @@ pub struct Alert {
 impl Alert {
     /// A new info alert with `title`. Add body text with [`body`](Alert::body).
     pub fn new(title: impl Into<String>) -> Self {
-        let base = Base::new();
+        let base = Base::new()
+            .outline(Outline::of(Edge::Theme))
+            .radius(heca_theme::RadiusToken::CONTROL);
         let mut alert = Self {
             base,
             title: signal(title.into()),
@@ -49,7 +52,7 @@ impl Alert {
         };
         alert.remeasure();
         // Read from the theme at every layout, so a reloaded theme re-measures it.
-        alert.width(Length::theme("widgets.alert.default_width"))
+        alert.width(Length::theme(crate::measure!(widgets.alert.default_width)))
     }
 
     /// Convenience constructors, one per variant.
@@ -115,7 +118,7 @@ impl Component for Alert {
             (
                 t.colors.foreground,
                 t.colors.muted,
-                t.control_radius(),
+                self.base.corner(t),
                 t.colors.interaction.tag_fill,
             )
         };
@@ -132,7 +135,7 @@ impl Component for Alert {
         // Surface: dark fill tinted by the variant, bordered (theme-width; gone
         // when borders are off). Theme rest glow toned to the variant, so the
         // alert honors the `glow_size` setting at rest like every surface.
-        let border = cx.border(color);
+        let border = cx.edge(&self.base, Edge::Theme, color);
         let glow = cx
             .rest_glow(metrics().alert.glow_radius.resolve(self.base.font) * metrics().alert.glow)
             .map(|g| Glow { color, ..g });

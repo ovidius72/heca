@@ -4,8 +4,6 @@
 //! theme token at paint time. Nothing here holds a colour, so a theme reload re-tones every card
 //! that is already on screen.
 
-use crate::color::Color;
-use crate::theme::Theme;
 use crate::widgets::Glyph;
 
 /// Severity of a [`Toast`](super::Toast), mapped to theme tokens at paint time.
@@ -40,19 +38,18 @@ impl ToastSeverity {
         }
     }
 
-    /// This severity's hue, read from the theme it is being drawn against.
-    ///
-    /// Asked at paint, never stored: a card built under one theme and still on screen after a
-    /// reload must say what the *current* theme says, and a colour captured at build time cannot.
+    /// **This severity's tone, by meaning** — the library's one [`Tone`](crate::Tone), so its colour
+    /// is read from the theme it is drawn against ([`Tone::resolve`](crate::Tone::resolve)) and
+    /// a card still on screen after a reload says what the current theme says.
     #[heca_grid_ui_macros::host_only(
         "carries no value — a property needs one; the equivalent is an explicit setting"
     )]
-    pub(crate) fn tone(self, theme: &Theme) -> Color {
+    pub(crate) fn as_tone(self) -> crate::Tone {
         match self {
-            ToastSeverity::Info => theme.colors.accent,
-            ToastSeverity::Success => theme.colors.success,
-            ToastSeverity::Warning => theme.colors.warning,
-            ToastSeverity::Danger => theme.colors.danger,
+            ToastSeverity::Info => crate::Tone::Accent,
+            ToastSeverity::Success => crate::Tone::Success,
+            ToastSeverity::Warning => crate::Tone::Warning,
+            ToastSeverity::Danger => crate::Tone::Danger,
         }
     }
 }

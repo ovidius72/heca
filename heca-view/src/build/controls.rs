@@ -1,5 +1,5 @@
 use super::{Parent, Style};
-use crate::{PropValue, ViewGlyph, ViewLabelSide, ViewMarker, ViewNode, ViewVariant, WidgetId};
+use crate::{PropValue, ViewGlyph, ViewLabelSide, ViewNode, ViewVariant, WidgetId};
 
 builder!(
     /// A theme-driven segment, optionally with arrowheads.
@@ -70,18 +70,6 @@ impl ScrollBar {
     pub fn scroll_top(self, value: f32) -> Self {
         self.prop("scroll_top", value)
     }
-    #[deprecated(note = "use `scroll_height` (DOM `scrollHeight`)")]
-    pub fn content_extent(self, value: f32) -> Self {
-        self.prop("content_extent", value)
-    }
-    #[deprecated(note = "use `client_height` (DOM `clientHeight`)")]
-    pub fn viewport_extent(self, value: f32) -> Self {
-        self.prop("viewport_extent", value)
-    }
-    #[deprecated(note = "use `scroll_top` (DOM `scrollTop`)")]
-    pub fn offset(self, value: f32) -> Self {
-        self.prop("offset", value)
-    }
 }
 
 builder!(
@@ -99,17 +87,11 @@ builder!(
     RailCell => RailCell
 );
 
-builder!(
-    /// A single selectable list row.
-    Item => Item
-);
-
 impl Parent for Tabs {}
 impl Parent for Choice {}
 impl Parent for Button {}
 impl Parent for Select {}
 impl Parent for ButtonGroup {}
-impl Parent for Item {}
 
 impl Button {
     /// A leading icon.
@@ -134,11 +116,6 @@ impl Button {
     pub fn current(self, on: bool) -> Self {
         self.prop("current", on)
     }
-    /// The old name of [`current`](Self::current); `current` is the web name: ARIA `aria-current`.
-    #[deprecated(note = "renamed `current`")]
-    pub fn active(self, on: bool) -> Self {
-        self.current(on)
-    }
     /// **Show only the icon, keeping the words** — the label is not drawn and takes no space, and
     /// the button becomes square, since the horizontal room a button reserves exists for text. The
     /// words are still carried: they are what it says on hover, and what its row reads if a button
@@ -160,11 +137,6 @@ impl IconButton {
     /// Show as the current one.
     pub fn current(self, on: bool) -> Self {
         self.prop("current", on)
-    }
-    /// The old name of [`current`](Self::current); `current` is the web name: ARIA `aria-current`.
-    #[deprecated(note = "renamed `current`")]
-    pub fn active(self, on: bool) -> Self {
-        self.current(on)
     }
 }
 
@@ -268,34 +240,6 @@ impl ButtonGroup {
     }
 }
 
-impl Item {
-    /// Show as the current one.
-    pub fn current(self, on: bool) -> Self {
-        self.prop("current", on)
-    }
-    /// The old name of [`current`](Self::current); `current` is the web name: ARIA `aria-current`.
-    #[deprecated(note = "renamed `current`")]
-    pub fn active(self, on: bool) -> Self {
-        self.current(on)
-    }
-    /// How the active state is shown.
-    pub fn marker(self, m: ViewMarker) -> Self {
-        self.prop("marker", m)
-    }
-    /// Dim the row.
-    pub fn muted(self, on: bool) -> Self {
-        self.prop("muted", on)
-    }
-    /// Draw a border around the leading slot.
-    pub fn leading_bordered(self, on: bool) -> Self {
-        self.prop("leading_bordered", on)
-    }
-    /// Draw a border around the trailing slot.
-    pub fn trailing_bordered(self, on: bool) -> Self {
-        self.prop("trailing_bordered", on)
-    }
-}
-
 impl RailCell {
     /// The cell's square size in px.
     pub fn cell_size(self, px: f32) -> Self {
@@ -304,11 +248,6 @@ impl RailCell {
     /// Show as the current one.
     pub fn current(self, on: bool) -> Self {
         self.prop("current", on)
-    }
-    /// The old name of [`current`](Self::current); `current` is the web name: ARIA `aria-current`.
-    #[deprecated(note = "renamed `current`")]
-    pub fn active(self, on: bool) -> Self {
-        self.current(on)
     }
 }
 

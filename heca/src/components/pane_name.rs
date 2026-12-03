@@ -72,23 +72,20 @@ impl PaneName {
         // **Cut at the end**: a name's beginning is what tells two panes apart (`server`/`serverb`),
         // so the tail is the half to lose. A path would want the other end — that is `FolderLine`'s
         // decision to make, not this one's.
-        let mut widget = Label::new(self.text).font_weight(self.weight);
-        // Unset means inherit the enclosing control's state colour, which is what lets one name
-        // follow selection instead of one name existing per state.
-        if let Some(c) = self.color {
-            widget = widget.color(c);
-        }
-        let mut widget = widget
+        Label::new(self.text)
+            .font_weight(self.weight)
+            // Unset means inherit the enclosing control's state colour, which is what lets one name
+            // follow selection instead of one name existing per state.
+            .color(self.color)
             .truncate(Ellipsis::End)
             // **Never wider than what holds it.** A *centred* child is sized by its content and is
             // free to overflow its container — which is how the exposé's cards, whose column
             // centres this, kept drawing a full name out of a card far too narrow for it. CSS's
             // `max-width: 100%`, said once here rather than at each surface.
-            .max_width(Length::FULL);
-        if let Some(size) = self.font_size {
-            widget = widget.font_size(size);
-        }
-        widget
+            .max_width(Length::FULL)
+            // Unset, the surface's own size.
+            // syntax-ok: the caller's own text size (a step or a theme measure), passed through.
+            .font_size(self.font_size)
     }
 }
 
@@ -99,7 +96,7 @@ mod tests {
     use heca_grid_ui::builders::{LayoutExt, Parent};
     use heca_grid_ui::theme::Theme as GuiTheme;
     use heca_grid_ui::widgets::Flex;
-    use heca_grid_ui::{Component, DrawCommand, LayoutEngine, PaintCx, Scene};
+    use heca_grid_ui::{DrawCommand, LayoutEngine, PaintCx, Scene};
 
     fn built(text: &str) -> Label {
         PaneName::new(text).build()
@@ -110,7 +107,7 @@ mod tests {
     fn it_shows_the_name() {
         let name = built("editor");
         assert_eq!(
-            heca_grid_ui::reactive::SignalGet::get_untracked(&name.text_signal()),
+            heca_reactive::SignalGet::get_untracked(&name.text_signal()),
             "editor",
         );
     }
@@ -133,7 +130,7 @@ mod tests {
 
             let mut scene = Scene::new();
             let theme = GuiTheme::default();
-            root.paint(&mut PaintCx::new(&mut scene, &theme));
+            heca_grid_ui::paint_widget(&root, &mut PaintCx::new(&mut scene, &theme));
 
             for cmd in scene.iter() {
                 if let DrawCommand::Text(t) = cmd {

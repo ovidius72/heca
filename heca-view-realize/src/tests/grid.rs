@@ -102,16 +102,17 @@ fn grid_node_realizes_tracks_areas_and_per_child_placement() {
     heca_grid_ui::LayoutEngine::new().compute(grid.as_mut(), heca_grid_ui::Size::new(300.0, 200.0));
     let children = &grid.base().children;
 
-    // The `icon` area spans both rows of column 1 (it appears twice in the template).
+    // The `icon` area is the first column: laid out, the icon stands at the grid's start — and
+    // its own style still names the area, never a cell written into it.
+    assert_eq!(
+        children[0].base().bounds.loc,
+        grid.base().bounds.loc,
+        "laid out, the icon stands in the cell its area names",
+    );
     assert_eq!(
         children[0].base().style.layout.grid_cell,
-        Some(heca_grid_ui::GridCell {
-            col: 1,
-            row: 1,
-            col_span: 1,
-            row_span: 2
-        }),
-        "laid out, the name became the cell the template gives it",
+        None,
+        "and the layout never writes a cell into the child's own style",
     );
     assert_eq!(
         children[1].base().style.layout.grid_cell,
@@ -220,18 +221,6 @@ fn label_text_attributes_are_authorable() {
     assert_eq!(rules, 1, "the strikethrough, drawn as a rect (not shaped)");
 }
 
-/// **A description written with the old `bold` still draws bold** — the property is kept for
-/// descriptions that predate `font_weight`.
-#[test]
-fn the_old_bold_property_still_draws_bold() {
-    use heca_grid_ui::{FontWeight, TextStyle};
-    let node = ViewNode::new(WidgetId::Label)
-        .text("x")
-        .prop("bold", PropValue::Bool(true));
-    let (_, style, _) = painted_label(&node);
-    assert_eq!(style, TextStyle::REGULAR.weight(FontWeight::Bold));
-}
-
 /// Realize a described label, lay it out and paint it: its text run's words and style, and how many
 /// rects (decorations) it drew. `realize` hands back a `WidgetModel`, so the state is read through
 /// the scene.
@@ -250,7 +239,7 @@ fn painted_label(node: &ViewNode) -> (String, heca_grid_ui::TextStyle, usize) {
     let mut scene = Scene::new();
     {
         let mut cx = PaintCx::new(&mut scene, &theme);
-        label.paint(&mut cx);
+        heca_grid_ui::paint_widget(&label, &mut cx);
     }
     let (text, style) = scene
         .iter()

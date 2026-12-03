@@ -1,5 +1,6 @@
 //! A row's background at rest, by name — `RowVariant` — and the hand-set style that wins over it.
 
+use heca_reactive::{SignalGet as _, SignalUpdate as _, signal};
 mod common;
 
 use heca_grid_ui::prelude::*;
@@ -104,4 +105,67 @@ fn a_row_follows_a_live_active_value() {
     selected.set(Some(0));
     assert!(first.state().get_untracked(), "the selection moved to it");
     assert!(!second.state().get_untracked(), "and away from this one");
+}
+
+/// **The selected row's pill keeps its line inside the row** — the pill is a mark painted on a rect
+/// inset into the row, so its line is drawn inside that rect and never reaches the row's edge.
+#[test]
+fn the_selected_pill_draws_its_line_inside_the_row() {
+    let card = Row::new().variant(RowVariant::Tinted).current(true);
+    let mut root = Flex::column().child(card.child(Label::new("zsh")));
+    LayoutEngine::new().compute(&mut root, Size::new(300.0, 100.0));
+    let bounds = root.base().children[0].base().bounds;
+    let scene = common::paint_via_child(&root, &Theme::default());
+    let pill = scene
+        .iter()
+        .find_map(|cmd| match cmd {
+            DrawCommand::Rect(r) if r.rect != bounds => r.border.map(|line| (r.rect, line)),
+            _ => None,
+        })
+        .expect("the selected row draws a pill with a line");
+    let (rect, line) = pill;
+    assert_eq!(line.placement, heca_grid_ui::scene::BorderPlacement::Inside);
+    assert!(
+        rect.loc.x >= bounds.loc.x && rect.loc.y >= bounds.loc.y,
+        "the pill {rect:?} sits inside the row {bounds:?}"
+    );
+}
+
+/// **A list row's text reads bold while the row is current** — published by the row, taken by every
+/// text inside that declares no weight of its own, and given back when the row stops being current.
+#[test]
+fn a_list_rows_text_is_bold_while_it_is_current_and_a_text_with_its_own_weight_keeps_it() {
+    use heca_grid_ui::style::FontWeight;
+    let current = heca_reactive::signal(false);
+    let mut row = Row::new()
+        .variant(RowVariant::List)
+        .current(current)
+        .child(Label::new("name"))
+        .child(Label::new("own").font_weight(FontWeight::Medium));
+    let weight_of = |row: &mut Row, text: &str| {
+        LayoutEngine::new().compute(row, Size::new(300.0, 60.0));
+        common::texts(&common::paint(row, &Theme::default()))
+            .into_iter()
+            .find(|run| run.text == text)
+            .map(|run| run.style.weight)
+            .expect("the row paints its text")
+    };
+    assert_eq!(weight_of(&mut row, "name"), FontWeight::Regular);
+    heca_reactive::SignalUpdate::set(&current, true);
+    assert_eq!(
+        weight_of(&mut row, "name"),
+        FontWeight::Bold,
+        "current: bold"
+    );
+    assert_eq!(
+        weight_of(&mut row, "own"),
+        FontWeight::Medium,
+        "its own weight wins"
+    );
+    heca_reactive::SignalUpdate::set(&current, false);
+    assert_eq!(
+        weight_of(&mut row, "name"),
+        FontWeight::Regular,
+        "and gives it back"
+    );
 }

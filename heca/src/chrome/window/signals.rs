@@ -5,9 +5,9 @@
 //! - [`sync_chrome_state`] pushes the **session** into the reactive store — what is active, what is
 //!   collapsed, what a pane is running. The store is what components and plugins read.
 //! - [`sync_chrome_signals`] pushes the **store** into the retained widget tree, through the signals
-//!   a component registered while building itself. This is what lets focus move without rebuilding
-//!   anything: `chrome_signature` deliberately excludes focus, so a state read at build time would
-//!   freeze for the session.
+//!   a component registered while building itself. This is what lets focus move without
+//!   rebuilding anything: `ChromeShape::signature` deliberately excludes focus, so a state read at
+//!   build time would freeze for the session.
 //!
 //! [`ChromeSignals`] is the list a component fills in as it builds. **A state that changes with
 //! focus must be published here**, a line after the value it was built with — the mistake that
@@ -17,10 +17,10 @@
 
 use crate::chrome::*;
 
-/// Handles to the retained chrome tree's **value** signals — the state that changes
-/// without a structural change. Collected during [`build_chrome_root`], so these values are
-/// **not** in [`chrome_signature`] and a change no longer rebuilds the tree. Rebuilt with the tree
-/// on structural change.
+/// Handles to the retained chrome tree's **value** signals — the state that changes without a
+/// structural change. Collected during [`build_chrome_root`], so these values are **not** in
+/// [`ChromeShape::signature`] and a change no longer rebuilds the tree. Rebuilt with the tree on
+/// structural change.
 ///
 /// Nothing is collected here today: the bars' values live in the chrome store
 /// (`BarState`) and each item binds them itself.
@@ -174,7 +174,10 @@ mod tests {
 
     #[test]
     fn sync_pane_runtime_state_projects_session_runtime_into_store() {
-        let chrome = SharedChromeState::new(280.0, 260.0);
+        let chrome = SharedChromeState::new(
+            heca_grid_ui::Length::Px(280.0),
+            heca_grid_ui::Length::Px(260.0),
+        );
         let mut window = Windowed::new(Size::new(1280.0, 800.0), 1.0);
         {
             window.m().add_pane(
@@ -245,7 +248,10 @@ mod tests {
 
     #[test]
     fn sync_pane_runtime_state_prunes_removed_panes() {
-        let chrome = SharedChromeState::new(280.0, 260.0);
+        let chrome = SharedChromeState::new(
+            heca_grid_ui::Length::Px(280.0),
+            heca_grid_ui::Length::Px(260.0),
+        );
         let mut window = Windowed::new(Size::new(1280.0, 800.0), 1.0);
         window.m().add_pane(
             heca_core::layout::Pane::new(PaneId(10), "editor"),

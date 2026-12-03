@@ -12,10 +12,10 @@ use super::input::Seams;
 use heca_config::appearance::ScrollbarVisibility;
 use heca_config::theme::ModifierKey;
 use heca_grid_ui::builders::{EventExt, LayoutExt};
-use heca_grid_ui::reactive::{Signal, SignalGet, SignalUpdate};
 use heca_grid_ui::style::Length;
 use heca_grid_ui::widgets::{BadgeButton, ScrollBar};
 use heca_grid_ui::{Component, SignalData};
+use heca_reactive::{Signal, SignalGet, SignalUpdate};
 
 /// **What a terminal's viewport looks like right now**, as plain data: how many rows it shows, how
 /// many the backend keeps, how far up it is scrolled — and which of the two controls the user
@@ -153,13 +153,16 @@ impl Controls {
     /// container's own top-right corner — a layout, not a measurement.
     pub(super) fn build(intents: &IntentSlot) -> (Self, [heca_grid_ui::WidgetModel; 2]) {
         let to_bottom = intents.clone();
-        let mut badge = BadgeButton::accent("0 lines above").on_click(move |ev| {
-            if let Some(i) = to_bottom.borrow().as_ref() {
-                for intent in i.scroll.to_bottom() {
-                    ev.dispatch(intent);
+        // A small chip over the text: its text takes the caption step, not the terminal's font.
+        let mut badge = BadgeButton::accent("0 lines above")
+            .size(heca_grid_ui::style::WidgetSize::Caption)
+            .on_click(move |ev| {
+                if let Some(i) = to_bottom.borrow().as_ref() {
+                    for intent in i.scroll.to_bottom() {
+                        ev.dispatch(intent);
+                    }
                 }
-            }
-        });
+            });
         badge.base_mut().visible.set(false);
 
         let to_offset = intents.clone();

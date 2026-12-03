@@ -14,7 +14,7 @@ fn painted(ring: &mut FocusScope, theme: &Theme) -> Vec<RectCmd> {
     let mut scene = Scene::new();
     {
         let mut cx = PaintCx::new(&mut scene, theme);
-        ring.paint(&mut cx);
+        crate::component::paint_widget(ring, &mut cx);
     }
     scene
         .iter()

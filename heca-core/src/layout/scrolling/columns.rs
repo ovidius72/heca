@@ -59,7 +59,7 @@ impl ScrollingMut<'_> {
         }
 
         let before = self.reader().positions();
-        let height = self.view.area.size.h;
+        let height = self.area().size.h;
         let Some(effect) = self.space.insert_pane(col_idx, pane_idx, pane, height) else {
             return;
         };
@@ -153,7 +153,7 @@ impl ScrollingMut<'_> {
             return false;
         };
         let before = self.reader().positions();
-        let height = self.view.area.size.h;
+        let height = self.area().size.h;
         let Some(effects) = self
             .space
             .move_pane_along(col, row, dir, new_column_id, height)

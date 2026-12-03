@@ -1,3 +1,4 @@
+use heca_reactive::SignalGet as _;
 mod common;
 
 use heca_grid_ui::FrameWalk as _;
@@ -24,7 +25,7 @@ fn drag_in(widget: &mut Resizable, delta: f64, theme: &Theme) {
     common::press_at(widget, from, PointerButton::Left);
     heca_grid_ui::dispatch(widget, &Event::pointer_moved(to));
     widget.tick(0.0);
-    assert!(heca_grid_ui::needs_layout(widget));
+    assert!(heca_grid_ui::take_needs_layout(widget));
     LayoutEngine::new()
         .theme(theme)
         .compute(widget, Size::new(500.0, 500.0));
@@ -38,10 +39,7 @@ fn an_input_cannot_be_dragged_below_one_readable_line_at_any_theme_font() {
         common::give_keyboard(&mut input);
         let mut widget = Resizable::new(input).width(220.0);
         for font in [12.0, 24.0] {
-            let theme = Theme {
-                font_size: font,
-                ..Default::default()
-            };
+            let theme = Theme::default().with_font_size(font);
             LayoutEngine::new()
                 .theme(&theme)
                 .compute(&mut widget, Size::new(500.0, 500.0));
@@ -94,6 +92,7 @@ fn resizing_respects_both_limits_and_keeps_the_editor_and_scrollbar_alive() {
     );
     drag(&mut widget, 400.0);
     assert_eq!(widget.base().bounds.size.h, 160.0);
+    // Its frame is drawn outside it and takes no layout space.
     assert_eq!(
         widget.base().children[0].base().bounds.size.h,
         160.0,
@@ -193,5 +192,8 @@ fn content_with_its_own_height_fills_the_dragged_height() {
         widget.base().children[0].base().bounds.size.h,
     );
     assert!(box_h > 40.0, "the drag made the box taller");
-    assert_eq!(content_h, box_h, "the content fills it");
+    assert_eq!(
+        content_h, box_h,
+        "the content fills it: its frame takes no layout space"
+    );
 }

@@ -24,7 +24,7 @@
 //! `[keys.widgets]`, `Escape` by default), a choice, a click outside, or `close_overlay` from RPC.
 
 use crate::component::Component;
-use crate::reactive::{Signal, SignalUpdate};
+use heca_reactive::{Signal, SignalUpdate};
 
 /// **What opens a surface**: a state to follow, or an action that opens it. See the module docs.
 #[derive(Clone)]
@@ -73,9 +73,9 @@ impl<F: Fn() -> bool + 'static> IntoOpen for F {
     }
 }
 
-impl IntoOpen for crate::reactive::Memo<bool> {
+impl IntoOpen for heca_reactive::Memo<bool> {
     fn into_open(self) -> Open {
-        use crate::reactive::SignalGet;
+        use heca_reactive::SignalGet;
         Open::Value(crate::builders::LiveValue::live(move || self.get()))
     }
 }
@@ -100,7 +100,7 @@ impl Open {
         match self {
             Open::State(state) => follow(surface, state),
             Open::Value(value) => {
-                value.show_in(own);
+                value.show_in(own, surface.base());
                 follow(surface, own)
             }
             Open::Action(action) => {

@@ -98,12 +98,6 @@ pub trait SetProp: Sized {
     /// value cannot come from static data. Recorded so the guard can tell a considered omission
     /// from an oversight.
     const HOST_ONLY_BUILDERS: &'static [&'static str];
-    /// **Old names kept beside their new ones** — `active` beside `current`. A description
-    /// written against one still works: it is applied and checked like a property, before the
-    /// properties, so the new name wins when a description says both. Not in
-    /// [`PROP_NAMES`](Self::PROP_NAMES), so nothing new is written with it.
-    const DEPRECATED_PROPS: &'static [&'static str] = &[];
-
     /// Apply a property. Unknown key or unusable value ⇒ unchanged.
     fn set_prop(self, key: &str, value: &PropInput) -> Self;
 
@@ -124,7 +118,7 @@ pub trait SetProp: Sized {
     /// `get` is asked for each property in turn and returns `None` for ones the caller lacks.
     fn apply_props(self, get: impl Fn(&str) -> Option<PropInput>) -> Self {
         let mut widget = self;
-        for key in Self::DEPRECATED_PROPS.iter().chain(Self::PROP_NAMES) {
+        for key in Self::PROP_NAMES {
             if let Some(value) = get(key) {
                 widget = widget.set_prop(key, &value);
             }
@@ -140,50 +134,143 @@ pub trait PropName: Sized {
     fn from_prop_name(name: &str) -> Option<Self>;
 }
 
+/// **A value a description can bring for a builder** — read from its [`PropInput`]. Every type a
+/// described builder takes answers here, once: `#[props]` emits `<T as FromProp>::from_prop(..)`
+/// and knows no type by name, so a new type is one impl below (or a `#[derive(PropName)]` for an
+/// enum carried by its variant's name) and nothing in the macro. `None`: the value does not fit,
+/// and the widget keeps its own.
+pub trait FromProp: Sized {
+    /// This value from what a description brought, or `None` when it does not fit.
+    fn from_prop(value: &PropInput) -> Option<Self>;
+}
+
+impl FromProp for bool {
+    fn from_prop(value: &PropInput) -> Option<Self> {
+        value.as_bool()
+    }
+}
+
+impl FromProp for f64 {
+    /// At full precision — every narrower number is read from this one.
+    fn from_prop(value: &PropInput) -> Option<Self> {
+        value.as_f64()
+    }
+}
+
+impl FromProp for f32 {
+    fn from_prop(value: &PropInput) -> Option<Self> {
+        value.as_f32()
+    }
+}
+
+/// A whole number of each width: rounded and held in the type's range ([`PropInput::as_whole`]).
+macro_rules! from_whole {
+    ($($t:ty),*) => {$(
+        impl FromProp for $t {
+            fn from_prop(value: &PropInput) -> Option<Self> {
+                value.as_whole::<$t>()
+            }
+        }
+    )*};
+}
+from_whole!(u8, u16, u32, u64, usize, i8, i16, i32, i64, isize);
+
+impl FromProp for String {
+    fn from_prop(value: &PropInput) -> Option<Self> {
+        value.as_text().map(str::to_owned)
+    }
+}
+
+impl FromProp for heca_theme::Color {
+    /// `#rgb`, `#rrggbb` or `#rrggbbaa`, through the colour's own parser. A theme colour's name
+    /// never arrives here: the host resolves it to hex first, where it has the theme.
+    fn from_prop(value: &PropInput) -> Option<Self> {
+        value.as_text().and_then(|text| text.parse().ok())
+    }
+}
+
+impl FromProp for crate::image::ImageSource {
+    /// A picture by its file path — what a description brings for one.
+    fn from_prop(value: &PropInput) -> Option<Self> {
+        value
+            .as_text()
+            .map(|path| crate::image::ImageSource::file(path.to_owned()))
+    }
+}
+
+impl FromProp for crate::style::Fill {
+    /// A colour, whatever the theme — a theme colour's name is resolved to hex by the host first.
+    fn from_prop(value: &PropInput) -> Option<Self> {
+        heca_theme::Color::from_prop(value).map(Self::Color)
+    }
+}
+
+impl FromProp for heca_theme::Timing {
+    /// A motion step (`"fast"`) or a time with its unit (`"500ms"`), through the motion's one
+    /// parser. A theme field is named in code only, so it never comes from data.
+    fn from_prop(value: &PropInput) -> Option<Self> {
+        value
+            .as_text()
+            .and_then(|text| text.parse::<heca_theme::Motion>().ok())
+            .map(Self::Motion)
+    }
+}
+
+impl<S: heca_theme::Scale> FromProp for heca_theme::Token<S> {
+    /// A number is pixels; a text goes through the token's one parser — a step's name, a theme
+    /// measure's name, or pixels with `px` — the same reading a theme file gets.
+    fn from_prop(value: &PropInput) -> Option<Self> {
+        match value {
+            PropInput::Number(_) => value.as_f32().map(Self::from),
+            PropInput::Text(text) => text.parse().ok(),
+            PropInput::Bool(_) => None,
+        }
+    }
+}
+
+impl<T: FromProp> FromProp for Option<T> {
+    /// The `Some` half: a description brings a value or leaves the property out.
+    fn from_prop(value: &PropInput) -> Option<Self> {
+        T::from_prop(value).map(Some)
+    }
+}
+
+impl<T: PropName> FromProp for T {
+    /// An enum, by its variant's name (`"space_between"`).
+    fn from_prop(value: &PropInput) -> Option<Self> {
+        value.as_text().and_then(T::from_prop_name)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::widgets::{Input, ScrollAxes, ScrollRegion};
+    use crate::Overflow;
+    use crate::component::Component as _;
+    use crate::widgets::{Input, ScrollRegion};
 
     /// The generated surface IS the builder list — nobody wrote these names down.
-    /// `placeholder` and `axes` are the two capabilities that existed in the widgets for months
+    /// `placeholder` and `overflow_x` are two capabilities that existed in the widgets for months
     /// and could not be reached from a description; they are reachable here for free.
     #[test]
     fn the_generated_surface_comes_from_the_builders() {
         assert!(Input::PROP_NAMES.contains(&"placeholder"));
         assert!(Input::PROP_NAMES.contains(&"value"));
-        assert!(ScrollRegion::PROP_NAMES.contains(&"axes"));
+        assert!(ScrollRegion::PROP_NAMES.contains(&"overflow_x"));
     }
 
-    /// **A renamed property keeps its old name working**: the old name is still applied
-    /// and checked, but only the new one is a property, so nothing new is written with the old.
+    /// **A renamed property is its new name only**: the old one is removed, never kept beside it.
     #[test]
-    fn a_renamed_property_keeps_its_old_name_beside_the_new() {
+    fn a_renamed_property_answers_to_its_new_name_only() {
         use crate::widgets::{Avatar, DockFrame, Keycap, Row};
-        for (props, deprecated, new, old) in [
-            (Row::PROP_NAMES, Row::DEPRECATED_PROPS, "current", "active"),
-            (
-                DockFrame::PROP_NAMES,
-                DockFrame::DEPRECATED_PROPS,
-                "open",
-                "expanded",
-            ),
-            (
-                Avatar::PROP_NAMES,
-                Avatar::DEPRECATED_PROPS,
-                "src",
-                "picture",
-            ),
-            (
-                Avatar::PROP_NAMES,
-                Avatar::DEPRECATED_PROPS,
-                "outline",
-                "ring",
-            ),
-            (Keycap::PROP_NAMES, Keycap::DEPRECATED_PROPS, "tint", "tone"),
+        for (props, new, old) in [
+            (Row::PROP_NAMES, "current", "active"),
+            (DockFrame::PROP_NAMES, "open", "expanded"),
+            (Avatar::PROP_NAMES, "src", "picture"),
+            (Avatar::PROP_NAMES, "outline", "ring"),
+            (Keycap::PROP_NAMES, "tint", "tone"),
         ] {
             assert!(props.contains(&new) && !props.contains(&old), "{new}");
-            assert!(deprecated.contains(&old), "{old}");
         }
     }
 
@@ -201,21 +288,22 @@ mod tests {
     /// An enum property arrives by name, resolved from the enum's own variants.
     #[test]
     fn an_enum_property_arrives_by_name() {
-        let both = ScrollRegion::new().set_prop("axes", &PropInput::Text("both".into()));
-        assert_eq!(both.clone_axes(), ScrollAxes::Both);
-        assert!(ScrollAxes::VARIANT_NAMES.contains(&"horizontal"));
+        let across = ScrollRegion::new().set_prop("overflow_x", &PropInput::Text("scroll".into()));
+        assert_eq!(across.base().style.layout.overflow_x, Overflow::Scroll);
+        assert!(Overflow::VARIANT_NAMES.contains(&"hidden"));
     }
 
     /// Total for untrusted input: an unknown key, an unknown enum name and a wrong-typed value
     /// all leave the widget exactly as it was.
     #[test]
     fn bad_input_leaves_the_widget_alone() {
+        let across = |r: &ScrollRegion| r.base().style.layout.overflow_x;
         let d = ScrollRegion::new();
-        assert_eq!(d.clone_axes(), ScrollAxes::Vertical);
-        let a = ScrollRegion::new().set_prop("axes", &PropInput::Text("sideways".into()));
-        assert_eq!(a.clone_axes(), ScrollAxes::Vertical, "unknown variant name");
+        assert_eq!(across(&d), Overflow::Clip);
+        let a = ScrollRegion::new().set_prop("overflow_x", &PropInput::Text("sideways".into()));
+        assert_eq!(across(&a), Overflow::Clip, "unknown variant name");
         let b = ScrollRegion::new().set_prop("nonexistent", &PropInput::Bool(true));
-        assert_eq!(b.clone_axes(), ScrollAxes::Vertical, "unknown key");
+        assert_eq!(across(&b), Overflow::Clip, "unknown key");
         let c = Input::new().set_prop("placeholder", &PropInput::Bool(true));
         assert_eq!(c.placeholder_str(), "", "wrong type for the builder");
     }

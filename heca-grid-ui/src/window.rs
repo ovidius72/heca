@@ -28,8 +28,9 @@ pub struct WindowContext {
     intent: Option<crate::intent::IntentSink>,
     drop: Option<crate::drag::sink::DropSink>,
     viewport: Size,
+    /// The theme its last layout used — carrying the window's own UI font, so two windows never
+    /// share one.
     theme: Rc<heca_theme::Theme>,
-    base_font: f32,
 }
 
 impl WindowContext {
@@ -44,7 +45,6 @@ impl WindowContext {
             drop: crate::drag::sink::drop_sink(),
             viewport,
             theme,
-            base_font: crate::layout::base_font(),
         }
     }
 
@@ -55,7 +55,6 @@ impl WindowContext {
         crate::intent::set_intent_sink(self.intent.clone());
         crate::drag::sink::set_drop_sink(self.drop.clone());
         crate::layout::set_laid_out(self.viewport, self.theme.clone());
-        crate::layout::set_base_font(self.base_font);
     }
 
     /// **The turn is over**: keep what its layout left behind (the room, the theme) for the next.
@@ -63,7 +62,6 @@ impl WindowContext {
         let (viewport, theme) = crate::layout::laid_out();
         self.viewport = viewport;
         self.theme = theme;
-        self.base_font = crate::layout::base_font();
     }
 }
 
@@ -73,6 +71,30 @@ mod tests {
     use std::cell::RefCell;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    /// **Each window keeps its own UI font** — a window laid out at 14 and one at 20 each read
+    /// their own on their turn, through the theme their last layout used, so one never takes the
+    /// other's stale value.
+    #[test]
+    fn each_window_reads_its_own_ui_font_on_its_turn() {
+        let mut windows: Vec<WindowContext> = [14.0, 20.0]
+            .into_iter()
+            .map(|font| {
+                let mut root = crate::widgets::Flex::column();
+                crate::LayoutEngine::new()
+                    .theme(&crate::Theme::default().with_font_size(font))
+                    .compute(&mut root, Size::new(100.0, 100.0));
+                WindowContext::capture()
+            })
+            .collect();
+        for _ in 0..2 {
+            for (window, font) in windows.iter_mut().zip([14.0, 20.0]) {
+                window.enter();
+                assert_eq!(crate::layout::base_font(), font, "its own font");
+                window.leave();
+            }
+        }
+    }
 
     /// **Each window's requests reach that window** — a frame asked for, a menu shown and an action
     /// sent while window two has its turn go to window two's hooks, and window one's again on its

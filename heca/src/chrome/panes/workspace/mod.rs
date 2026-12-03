@@ -8,15 +8,23 @@
 //! workspace keeps a child that is still there, builds one that arrived, drops one that left, and
 //! places each from the model's rects.
 
+mod column;
 mod dividers;
+mod edge;
 mod find;
+mod float;
 mod gather;
 mod model;
+mod pick_mark;
 mod seat;
 
+use column::build_column;
+use edge::build_edge;
 pub(crate) use find::{offer_to_columns, pane_node, pane_node_mut, workspace_node};
+use float::build_float;
 pub(crate) use gather::gather;
 pub(crate) use model::{PaneEntry, PickMark, WorkspaceModel};
+use pick_mark::pick_mark;
 pub(crate) use seat::{clear_workspace, seat_workspace};
 
 use std::cell::Cell;
@@ -26,12 +34,12 @@ use std::rc::Rc;
 use heca_core::layout::{PaneId, Rectangle};
 use heca_grid_ui::component::Base;
 use heca_grid_ui::style::Placement;
-use heca_grid_ui::widgets::{Flex, LandingSlot, Splitter};
-use heca_grid_ui::{Component, IdentityExt, Length, PresenceExt, reconcile};
+use heca_grid_ui::widgets::{Flex, LandingSlot};
+use heca_grid_ui::{Component, IdentityExt, LayoutExt, Length, reconcile};
 
 use crate::chrome::HeaderEnv;
-use crate::chrome::panes::column::{ColumnCallbacks, ColumnShell, ColumnShellModel};
-use crate::chrome::panes::pane::{PaneCallbacks, PaneShell, PaneShellModel};
+use crate::chrome::panes::column::{ColumnCallbacks, ColumnShellModel};
+use crate::chrome::panes::pane::{PaneCallbacks, PaneShellModel};
 
 /// **The workspace's identity in the window root.** Found by this, never by position.
 pub(crate) const WORKSPACE_KEY: &str = "heca.workspace";
@@ -59,7 +67,7 @@ pub(crate) fn workspace(seams: WorkspaceSeams) -> Flex {
     let working = Rc::new(Cell::new(0.0_f32));
     Flex::column()
         .key(WORKSPACE_KEY)
-        .clip_children(true)
+        .overflow(heca_grid_ui::Overflow::Clip)
         .on_props(move |model: &WorkspaceModel, base| {
             working.set(model.working_width);
             place(&seams, &working, model, base)
@@ -230,17 +238,6 @@ fn pick_column_key(col: heca_core::layout::ColumnId) -> String {
     format!("pick:col:{}", col.0)
 }
 
-/// A mark of the open pick, built: an empty place with its letter, or an outline round a column. It
-/// decorates — a press goes through to what is under it.
-fn pick_mark(mark: &PickMark, name: &str) -> heca_grid_ui::WidgetModel {
-    let slot = match mark {
-        PickMark::Gap { letter, .. } => LandingSlot::new().edge(true).label(letter.to_string()),
-        PickMark::Row { letter, .. } => LandingSlot::new().edge(true).label(letter.to_string()),
-        PickMark::Column(_) => LandingSlot::new().filled(true),
-    };
-    heca_grid_ui::WidgetModel::new(slot.pointer_transparent(true).key(name))
-}
-
 /// Where a pick mark sits, in window coordinates.
 fn pick_rect(mark: &PickMark, model: &WorkspaceModel) -> Option<Rectangle> {
     let place = |kind| model.places.iter().find(|p| p.kind == kind).map(|p| p.rect);
@@ -257,69 +254,6 @@ fn pick_rect(mark: &PickMark, model: &WorkspaceModel) -> Option<Rectangle> {
             )
         }),
     }
-}
-
-/// The grab zone of one edge, which tells the seams how far it was dragged.
-fn build_edge(seams: &WorkspaceSeams, working: &Rc<Cell<f32>>, edge: dividers::Edge) -> Splitter {
-    match edge {
-        dividers::Edge::Column { col } => column_edge(seams, working, col, 1.0),
-        // The column's left border: dragging it left makes the column wider.
-        dividers::Edge::ColumnStart { col } => column_edge(seams, working, col, -1.0),
-        dividers::Edge::Pane { col, pane } => {
-            let resize = seams.resize_pane.clone();
-            Splitter::horizontal().on_resize(move |px| resize(col, pane, px as f64))
-        }
-    }
-}
-
-/// An edge that resizes column `col`: a drag of `px` changes its width by `px` times `sign`, as a
-/// share of the working width.
-fn column_edge(seams: &WorkspaceSeams, working: &Rc<Cell<f32>>, col: usize, sign: f32) -> Splitter {
-    let (resize, working) = (seams.resize_column.clone(), working.clone());
-    Splitter::vertical().on_resize(move |px| {
-        let width = working.get();
-        if width > 0.0 {
-            resize(col, f64::from(sign * px / width));
-        }
-    })
-}
-
-/// One column and the panes it holds.
-fn build_column(
-    seams: &WorkspaceSeams,
-    model: &WorkspaceModel,
-    column: &ColumnShellModel,
-) -> heca_grid_ui::WidgetModel {
-    let contents = column
-        .panes
-        .iter()
-        .filter_map(|p| content_of(seams, model, p.pane_id).map(|content| (p.pane_id, content)))
-        .collect();
-    heca_grid_ui::WidgetModel::new(
-        ColumnShell {
-            model: column,
-            cb: &seams.column,
-            pane_cb: &seams.pane,
-            contents,
-        }
-        .build(),
-    )
-}
-
-/// One floating pane.
-fn build_float(
-    seams: &WorkspaceSeams,
-    model: &WorkspaceModel,
-    pane: &PaneShellModel,
-) -> heca_grid_ui::WidgetModel {
-    heca_grid_ui::WidgetModel::new(
-        PaneShell {
-            model: pane,
-            cb: &seams.pane,
-            content: content_of(seams, model, pane.pane_id),
-        }
-        .build(),
-    )
 }
 
 fn content_of(

@@ -12,7 +12,7 @@ fn button_derives_border_width_and_radius_from_theme() {
 
     let mut btn = Button::primary("OK");
     LayoutEngine::new()
-        .base_font(theme.font_size)
+        .base_font(theme.font_size())
         .compute(&mut btn, Size::new(300.0, 80.0));
     let scene = common::paint(&btn, &theme);
 
@@ -40,7 +40,7 @@ fn button_derives_border_width_and_radius_from_theme() {
     theme.colors.border_width = 0.0.into();
     let mut btn = Button::primary("OK");
     LayoutEngine::new()
-        .base_font(theme.font_size)
+        .base_font(theme.font_size())
         .compute(&mut btn, Size::new(300.0, 80.0));
     let scene = common::paint(&btn, &theme);
     let bg = scene
@@ -65,11 +65,16 @@ fn bracket_frame_zero_border_draws_nothing_nonzero_draws_reticle() {
     let mut theme = Theme::default();
     theme.colors.border_width = 0.0.into();
     let rect = Rectangle::new(Point::new(10.0, 10.0), Size::new(200.0, 120.0));
+    // A widget framed in the theme's border, in corner brackets.
+    let base = heca_grid_ui::Base::new().outline(
+        heca_grid_ui::Outline::of(heca_grid_ui::Edge::Theme)
+            .style(heca_grid_ui::theme::FrameStyle::Bracketed),
+    );
 
     let mut scene = Scene::new();
     {
         let mut cx = PaintCx::new(&mut scene, &theme);
-        cx.bracket_frame(rect);
+        cx.bracket_frame(&base, rect);
     }
     assert!(scene.is_empty(), "border_width == 0 draws no frame at all");
 
@@ -79,7 +84,7 @@ fn bracket_frame_zero_border_draws_nothing_nonzero_draws_reticle() {
     let mut scene = Scene::new();
     {
         let mut cx = PaintCx::new(&mut scene, &theme);
-        cx.bracket_frame(rect);
+        cx.bracket_frame(&base, rect);
     }
     let bright_corners = scene.iter().filter(|c| matches!(
         c, DrawCommand::Rect(r) if r.border.is_some_and(|b| b.color == theme.colors.accent && b.width > 0.0)

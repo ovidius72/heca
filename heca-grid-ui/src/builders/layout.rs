@@ -4,6 +4,33 @@ use crate::component::Component;
 use crate::style::{Align, Direction, Justify};
 
 /// Arrangement builders: how a container lays out itself and its children.
+/// **Anything that is a widget, read** — a widget, a widget held as `dyn Component` or in a
+/// [`WidgetModel`](crate::WidgetModel). What [`paint_widget`](crate::paint_widget) and
+/// [`paint_child`](crate::paint_child) take, so a call reads `paint_widget(&x, cx)` whatever `x`
+/// holds (and `paint_widget(x, cx)` when `x` is already a reference, as for any `&T`).
+pub trait AsWidget {
+    /// The widget.
+    fn widget(&self) -> &dyn Component;
+}
+
+impl<C: Component> AsWidget for C {
+    fn widget(&self) -> &dyn Component {
+        self
+    }
+}
+
+impl AsWidget for dyn Component + '_ {
+    fn widget(&self) -> &dyn Component {
+        self
+    }
+}
+
+impl AsWidget for crate::WidgetModel {
+    fn widget(&self) -> &dyn Component {
+        &**self
+    }
+}
+
 /// **What a layout builder writes to** — the widget itself, or the widget a
 /// [`WidgetModel`](crate::WidgetModel) holds — so a composite can give a child it was handed
 /// (`pinned(child)`, `Resizable::new(content)`) its place with the same builders, rather than by
@@ -43,7 +70,10 @@ pub trait LayoutExt: LayoutTarget + Sized {
     /// ```ignore
     /// Flex::row().size(move || compact.get().then_some(WidgetSize::Small)).child(actions)
     /// ```
-    fn size(mut self, size: impl crate::builders::IntoSizeVariantValue) -> Self {
+    fn size(
+        mut self,
+        size: impl crate::builders::IntoLive<Option<crate::style::WidgetSize>>,
+    ) -> Self {
         crate::builders::set_size_variant(self.layout_target(), size);
         self
     }
@@ -54,6 +84,28 @@ pub trait LayoutExt: LayoutTarget + Sized {
             .authored_style_mut()
             .layout
             .aspect_ratio = (ratio.is_finite() && ratio > 0.0).then_some(ratio);
+        self
+    }
+    /// **Never narrower than tall** — a box holding a short content (a count, an initial) is as
+    /// wide as it is tall, a circle when its corners are round; a longer one grows wider, a pill.
+    /// The height is its content's plus its own vertical padding and border, so the floor follows
+    /// the font and the size.
+    ///
+    /// The CSS idiom it replaces is `min-width: calc(1lh + 2 * <padding-y>)`, written for each
+    /// badge by hand:
+    ///
+    /// ```ignore
+    /// Badge::neutral("3")                     // a circle
+    /// Flex::row().min_width_to_height().child(Label::new("12"))
+    /// ```
+    ///
+    /// The height is read from the content's own definite height (a label's line, an icon's box);
+    /// a child sized only by the space it is given sets no floor.
+    fn min_width_to_height(mut self) -> Self {
+        self.layout_target()
+            .authored_style_mut()
+            .layout
+            .min_width_to_height = true;
         self
     }
     /// Main-axis direction.
@@ -79,8 +131,8 @@ pub trait LayoutExt: LayoutTarget + Sized {
     ///
     /// **The value may change** — a `Signal<Space>`, a `Memo<Space>` or a function reading values is
     /// followed from the next layout, as a size is: CSS `gap`.
-    fn gap(mut self, v: impl crate::builders::IntoSpaceValue) -> Self {
-        crate::builders::set_gap(self.layout_target(), v);
+    fn gap(mut self, v: impl crate::builders::IntoLive<crate::style::Space>) -> Self {
+        crate::builders::set_space(self.layout_target(), crate::builders::SpaceField::Gap, v);
         self
     }
     /// Outer margin on all sides — a number of pixels or a step, like [`gap`](Self::gap).
@@ -238,9 +290,28 @@ pub trait LayoutExt: LayoutTarget + Sized {
             .justify_self = Some(a.into());
         self
     }
-    /// **Inner padding on all sides** — pixels or a step, exactly as [`gap`](LayoutExt::gap).
-    fn padding(mut self, p: impl Into<crate::style::Space>) -> Self {
-        self.layout_target().authored_style_mut().layout.padding = p.into();
+    /// **Inner padding on all sides** — pixels or a step, exactly as [`gap`](LayoutExt::gap), and
+    /// like it a value that may change: a `Signal<Space>`, a `Memo` or a function reading values is
+    /// followed from the next layout (CSS `padding`).
+    ///
+    /// ```ignore
+    /// Flex::column().padding(move || if rail.get() { Spacing::S1 } else { Spacing::S2 })
+    /// ```
+    fn padding(mut self, p: impl crate::builders::IntoLive<crate::style::Space>) -> Self {
+        // The shorthand, as in CSS: every side takes it, so what an axis or a side said before is
+        // gone; one said after it still wins.
+        let layout = &mut self.layout_target().authored_style_mut().layout;
+        layout.padding_x = None;
+        layout.padding_y = None;
+        layout.padding_left = None;
+        layout.padding_right = None;
+        layout.padding_top = None;
+        layout.padding_bottom = None;
+        crate::builders::set_space(
+            self.layout_target(),
+            crate::builders::SpaceField::Padding,
+            p,
+        );
         self
     }
     /// **Inner padding per axis**: `x` left+right, `y` top+bottom. Pixels or a step, each.
@@ -306,14 +377,15 @@ pub trait LayoutExt: LayoutTarget + Sized {
         self
     }
     /// Width along the main/cross axis, in any of the spellings a size is written in:
-    /// `.width(200)` / `.width("200px")` px, `.width("50%")` a fraction of the parent,
+    /// `.width(Size::S6)` / `.width("6")` a step of size, `.width("200px")` / `.width(200)` px
+    /// (`"200"` is an error: in a string a bare number is a step), `.width("50%")` a fraction of the parent,
     /// `.width("auto")` content-sized, `.width(Length::HALF)` the same fraction without a number
     /// to mistype. See [`Length`](crate::style::Length) for the whole vocabulary.
     ///
     /// **Setting neither width nor height already fills the parent** across the cross axis, exactly
     /// as CSS `align-items: stretch` does — so `.width(Length::FULL)` on a child that fills says
     /// nothing, and is better left off.
-    fn width(mut self, value: impl crate::builders::IntoLengthValue) -> Self {
+    fn width(mut self, value: impl crate::builders::IntoLive<crate::style::Length>) -> Self {
         crate::builders::set_size(
             self.layout_target(),
             crate::builders::SizeField::Width,
@@ -323,7 +395,7 @@ pub trait LayoutExt: LayoutTarget + Sized {
     }
     /// Height along the main/cross axis — the same spellings as [`width`](LayoutExt::width),
     /// fixed or following a value.
-    fn height(mut self, value: impl crate::builders::IntoLengthValue) -> Self {
+    fn height(mut self, value: impl crate::builders::IntoLive<crate::style::Length>) -> Self {
         crate::builders::set_size(
             self.layout_target(),
             crate::builders::SizeField::Height,
@@ -331,12 +403,40 @@ pub trait LayoutExt: LayoutTarget + Sized {
         );
         self
     }
-    /// Flex grow factor (share of remaining space).
-    /// Permission to **shrink** below the natural size, the other half of a share.
+    /// **What it does with what it holds past its box, on both axes** (CSS `overflow`): `Clip`
+    /// cuts it and lets the children size as usual (a chip whose segments shrink); `Hidden` cuts it
+    /// and lets code move it; `Scroll` cuts it and lets the user move it (a viewport). See
+    /// [`Overflow`](crate::Overflow).
     ///
-    /// `flex_grow` distributes only *positive* free space, so growing alone never divides a region:
-    /// a child keeps its content size and the row overflows. A true share is grow + a zero base
-    /// size + this (CSS `flex: 1 1 0`).
+    /// ```ignore
+    /// Flex::row().overflow(Overflow::Clip).child(segment)
+    /// ```
+    fn overflow(self, overflow: crate::Overflow) -> Self {
+        self.overflow_x(overflow).overflow_y(overflow)
+    }
+
+    /// **What it does with what it holds past its box across** (CSS `overflow-x`); the other axis
+    /// keeps what it says. A strip cut at its ends and open above and below:
+    ///
+    /// ```ignore
+    /// Flex::row().overflow_x(Overflow::Hidden).child(dots)
+    /// ```
+    fn overflow_x(mut self, overflow: crate::Overflow) -> Self {
+        self.layout_target().authored_style_mut().layout.overflow_x = overflow;
+        self
+    }
+
+    /// **What it does with what it holds past its box down** (CSS `overflow-y`); the other axis
+    /// keeps what it says.
+    ///
+    /// ```ignore
+    /// Flex::column().overflow_y(Overflow::Scroll).child(rows)
+    /// ```
+    fn overflow_y(mut self, overflow: crate::Overflow) -> Self {
+        self.layout_target().authored_style_mut().layout.overflow_y = overflow;
+        self
+    }
+
     /// **Let children that do not fit start a new line** (CSS `flex-wrap: wrap`).
     ///
     /// Off by default: most rows are a slot, a label and a slot, where a second line would be
@@ -347,6 +447,8 @@ pub trait LayoutExt: LayoutTarget + Sized {
         self
     }
 
+    /// Permission to **shrink** below the natural size (CSS `flex-shrink`). A share
+    /// ([`flex`](LayoutExt::flex)) already has it.
     fn shrink(mut self, s: f32) -> Self {
         self.layout_target().authored_style_mut().layout.flex_shrink = Some(s);
         self
@@ -354,7 +456,7 @@ pub trait LayoutExt: LayoutTarget + Sized {
 
     /// Floor for the height — a row that must stay legible however many share the space.
     /// Same spellings as [`width`](LayoutExt::width), fixed or following a value.
-    fn min_height(mut self, value: impl crate::builders::IntoLengthValue) -> Self {
+    fn min_height(mut self, value: impl crate::builders::IntoLive<crate::style::Length>) -> Self {
         crate::builders::set_size(
             self.layout_target(),
             crate::builders::SizeField::MinHeight,
@@ -365,7 +467,7 @@ pub trait LayoutExt: LayoutTarget + Sized {
 
     /// Floor for the width. Same spellings as [`width`](LayoutExt::width), fixed or following a
     /// value — a list whose narrowest width is the theme's.
-    fn min_width(mut self, value: impl crate::builders::IntoLengthValue) -> Self {
+    fn min_width(mut self, value: impl crate::builders::IntoLive<crate::style::Length>) -> Self {
         crate::builders::set_size(
             self.layout_target(),
             crate::builders::SizeField::MinWidth,
@@ -376,7 +478,7 @@ pub trait LayoutExt: LayoutTarget + Sized {
 
     /// Ceiling for the height — a box that may not grow past it however tall its content is.
     /// Same spellings as [`width`](LayoutExt::width).
-    fn max_height(mut self, value: impl crate::builders::IntoLengthValue) -> Self {
+    fn max_height(mut self, value: impl crate::builders::IntoLive<crate::style::Length>) -> Self {
         crate::builders::set_size(
             self.layout_target(),
             crate::builders::SizeField::MaxHeight,
@@ -391,7 +493,7 @@ pub trait LayoutExt: LayoutTarget + Sized {
     /// ceiling so one long row does not stretch it across the screen. Past the ceiling the content
     /// is the child's problem — a [`Label`](crate::widgets::Label) with
     /// [`truncate`](crate::widgets::Label::truncate) cuts, anything else overflows.
-    fn max_width(mut self, value: impl crate::builders::IntoLengthValue) -> Self {
+    fn max_width(mut self, value: impl crate::builders::IntoLive<crate::style::Length>) -> Self {
         crate::builders::set_size(
             self.layout_target(),
             crate::builders::SizeField::MaxWidth,
@@ -400,6 +502,11 @@ pub trait LayoutExt: LayoutTarget + Sized {
         self
     }
 
+    /// **Take what is left, starting from the content** — CSS `flex-grow` alone: the child is as
+    /// big as its content, then takes `g` of the space the siblings leave (a spacer pushing them to
+    /// the ends, a label filling the rest of a row). For `n` parts of the whole, whatever each holds,
+    /// use [`flex`](LayoutExt::flex). Like a part, a growing child whose content scrolls is held by
+    /// its parent: its content never opens it past the room it was given.
     fn grow(mut self, g: f32) -> Self {
         self.layout_target().authored_style_mut().layout.flex_grow = g;
         self
@@ -420,9 +527,12 @@ pub trait LayoutExt: LayoutTarget + Sized {
     /// ```
     ///
     /// - **`n > 0`** — `n` parts of what the parent has, along its direction (height in a column,
-    ///   width in a row). `1` beside `3` is a quarter and three quarters. A child holding more
-    ///   than its part keeps its part and scrolls or clips inside it; it never pushes its
-    ///   neighbours out.
+    ///   width in a row). `1` beside `3` is a quarter and three quarters. In a parent that is as
+    ///   big as its content there is nothing to divide, so a part starts from its own content and
+    ///   takes what is left (CSS `flex: <n> 1 0%`). A child whose content
+    ///   scrolls or is clipped keeps its part however much it holds; any other child never gets
+    ///   less than its content (CSS `min-height: auto`) — one that must keep its part whatever it
+    ///   holds says `.min_height(Length::ZERO)` too, as in CSS.
     /// - **`0`** — as big as its content (CSS `flex: none`).
     /// - **in a [`Grid`](crate::widgets::Grid)** — nothing. The grid's own tracks size its cells,
     ///   as in CSS. Place a grid child with `.row` / `.column` / `.area` instead.
@@ -430,7 +540,7 @@ pub trait LayoutExt: LayoutTarget + Sized {
     /// **Why not [`grow`](LayoutExt::grow)?** `grow` is CSS `flex-grow` alone: it divides only the
     /// space left after every child took its content, so two children asked for 2:1 but holding
     /// different amounts land at 606/294 in 900px. `flex` is grow **plus** a zero start and
-    /// permission to shrink — CSS `flex: <n> 1 0` — which is what "n parts" means.
+    /// permission to shrink — CSS `flex: <n> 1 0%` — which is what "n parts" means.
     ///
     /// Declarative form: the `flex` property, `{"flex": 3}`. Stored in
     /// [`Layout::flex`](crate::style::Layout::flex), applied during layout against the real parent.
@@ -488,13 +598,11 @@ pub trait LayoutExt: LayoutTarget + Sized {
     /// ```
     ///
     /// HTML `disabled`.
-    fn disabled(mut self, disabled: impl super::IntoBoolValue) -> Self {
+    fn disabled(mut self, disabled: impl super::IntoLive<bool>) -> Self {
         // Off looks different: whoever writes the value, the widget is drawn again.
         let target = self.layout_target();
         let state = target.base().disabled;
-        disabled
-            .into_bool_value()
-            .paint_in(state, target.base_mut());
+        disabled.into_live().paint_in(state, target.base_mut());
         self
     }
     /// Explicit Tab-order index (like HTML `tabindex`): indexed widgets are

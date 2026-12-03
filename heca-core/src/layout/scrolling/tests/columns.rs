@@ -70,7 +70,11 @@ fn toggle_active_column_zoom_restores_previous_width() {
         space.columns[0].zoom_restore_width,
         Some(ColumnWidth::Proportion(0.5))
     );
-    assert_eq!(space.r().column_width(0), 984.0);
+    assert_eq!(
+        space.r().column_width(0),
+        1000.0,
+        "the whole area: no gap at its edges"
+    );
 
     assert!(space.m().toggle_active_column_zoom());
     assert_eq!(space.columns[0].width, ColumnWidth::Proportion(0.5));

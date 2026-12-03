@@ -5,21 +5,33 @@ impl Input {
         self.text.get_untracked().chars().count()
     }
 
+    /// The caret's full blink, in seconds, in the window's theme; no time at all is a steady caret.
+    pub(super) fn blink_period(&self) -> f32 {
+        crate::layout::metrics().seconds(self.base.input_style.blink_period)
+    }
+
     pub(super) fn caret_visible(&self) -> bool {
-        let phase = crate::clock::since(self.blink_origin)
-            .as_secs_f32()
-            .rem_euclid(self.base.input_style.blink_period.max(f32::MIN_POSITIVE));
-        self.base.input_style.blink_period <= 0.0
-            || phase < self.base.input_style.blink_period / 2.0
+        let period = self.blink_period();
+        period <= 0.0
+            || crate::clock::since(self.blink_origin)
+                .as_secs_f32()
+                .rem_euclid(period)
+                < period / 2.0
     }
 
     pub(super) fn chars_vec(&self) -> Vec<char> {
         self.text.get_untracked().chars().collect()
     }
 
-    /// Inner padding scaled by the size variant (matches `remeasure` + paint).
+    /// Inner padding, the input style's step for its size variant (matches `remeasure` + paint).
     pub(super) fn pad(&self) -> f64 {
-        f64::from(self.base.sized(&self.base.input_style.padding))
+        let step = self
+            .base
+            .style
+            .layout
+            .size
+            .pick(&self.base.input_style.padding);
+        f64::from(self.base.resolve(step))
     }
 
     /// Remove the selected range (if any) from `chars`, moving the caret to its
@@ -29,8 +41,8 @@ impl Input {
             let e = e.min(chars.len());
             let s = s.min(e);
             chars.drain(s..e);
-            self.cursor = s;
-            self.anchor = None;
+            self.cursor.set(s);
+            self.anchor.set(None);
             true
         } else {
             false
@@ -51,8 +63,8 @@ impl Input {
     /// Empty the field, wherever the caret is, and report it like any edit. An empty field stays
     /// as it is and reports nothing.
     pub(super) fn clear(&mut self) {
-        self.anchor = None;
-        self.cursor = 0;
+        self.anchor.set(None);
+        self.cursor.set(0);
         if !self.text.get_untracked().is_empty() {
             self.commit(String::new());
         }
@@ -64,8 +76,8 @@ impl Input {
         }
         let mut chars = self.chars_vec();
         self.drain_selection(&mut chars);
-        let at = self.cursor.min(chars.len());
-        self.cursor = at + text.chars().count();
+        let at = self.cursor.get_untracked().min(chars.len());
+        self.cursor.set(at + text.chars().count());
         chars.splice(at..at, text.chars());
         self.commit(chars.into_iter().collect());
     }
@@ -73,9 +85,9 @@ impl Input {
     pub(super) fn insert(&mut self, c: char) {
         let mut chars = self.chars_vec();
         self.drain_selection(&mut chars);
-        let i = self.cursor.min(chars.len());
+        let i = self.cursor.get_untracked().min(chars.len());
         chars.insert(i, c);
-        self.cursor = i + 1;
+        self.cursor.set(i + 1);
         self.commit(chars.into_iter().collect());
     }
 
@@ -98,16 +110,16 @@ impl Input {
             self.commit(chars.into_iter().collect());
             return;
         }
-        if self.cursor == 0 {
+        if self.cursor.get_untracked() == 0 {
             return;
         }
         let start = match gran {
-            Granularity::Char => self.cursor - 1,
-            Granularity::Word => prev_word_boundary(&chars, self.cursor),
+            Granularity::Char => self.cursor.get_untracked() - 1,
+            Granularity::Word => prev_word_boundary(&chars, self.cursor.get_untracked()),
             Granularity::Line => self.line_start(),
         };
-        chars.drain(start..self.cursor.min(chars.len()));
-        self.cursor = start;
+        chars.drain(start..self.cursor.get_untracked().min(chars.len()));
+        self.cursor.set(start);
         self.commit(chars.into_iter().collect());
     }
 
@@ -118,15 +130,15 @@ impl Input {
             self.commit(chars.into_iter().collect());
             return;
         }
-        if self.cursor >= chars.len() {
+        if self.cursor.get_untracked() >= chars.len() {
             return;
         }
         let end = match gran {
-            Granularity::Char => self.cursor + 1,
-            Granularity::Word => next_word_boundary(&chars, self.cursor),
+            Granularity::Char => self.cursor.get_untracked() + 1,
+            Granularity::Word => next_word_boundary(&chars, self.cursor.get_untracked()),
             Granularity::Line => self.line_end(),
         };
-        chars.drain(self.cursor..end.min(chars.len()));
+        chars.drain(self.cursor.get_untracked()..end.min(chars.len()));
         self.commit(chars.into_iter().collect());
     }
 }

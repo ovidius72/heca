@@ -4,9 +4,10 @@
 use super::*;
 use crate::color::Color;
 use crate::component::Component;
-use crate::reactive::Signal;
-use crate::style::{Align, Direction, Justify};
+use crate::component::{Edge, Outline};
+use crate::style::{Align, Direction, Justify, Space};
 use crate::widgets::{Icon, Label};
+use heca_reactive::Signal;
 
 #[heca_grid_ui_macros::props]
 impl Button {
@@ -16,9 +17,11 @@ impl Button {
     /// [`new`](Self::new) is the common case (a single label); this is the entry point when the
     /// content is a tree.
     pub fn empty() -> Self {
-        let mut base = Base::new();
-        base.focusable = true; // keyboard-focusable when enabled (Component::focusable)
-        base.one_click_target = true; // and one click target (Base::one_click_target)
+        // A Tab stop with nothing wired to it yet, as a `<button>` is — and so one click target
+        // (`is_one_click_target`): its press is its own before anything listens.
+        let mut base = Base::new()
+            .radius(heca_theme::RadiusToken::CONTROL)
+            .tab_stop(true);
         // One control = one Tab stop: focus never descends into composed content.
         base.focus_barrier = true;
         // Content is laid out as a centered row; padding/gap derive from the size variant in
@@ -26,21 +29,31 @@ impl Button {
         base.style.layout.direction = Direction::Row;
         base.style.layout.align = Align::Center;
         base.style.layout.justify = Justify::Center;
-        let mut button = Self {
+        // An even pace toward the lit state (`:hover:enabled`), from wherever it is.
+        let hover = base.animate_flag(
+            base.hover_lit(),
+            crate::Transition::new(crate::Timing::theme(|theme| {
+                theme.widgets.button.hover_duration
+            }))
+            .easing(crate::Easing::Linear),
+        );
+        Self {
             base,
             variant: ButtonVariant::Primary,
             show_glow: true,
             show_border: true,
-            progress: 0.0,
-            flash: Flash::new(),
+            hover,
             active: false,
             icon_only: false,
             dangerous: false,
             label: String::new(),
             glyph: None,
-        };
-        button.remeasure();
-        button
+        }
+        .declare_look()
+        // The theme's padding and gap, read at the button's own size and font at every layout.
+        .padding(Space::Theme(crate::measure!(widgets.button.base_padding)))
+        .padding_x(Self::padding_x_for(false))
+        .gap(Space::Theme(crate::measure!(widgets.button.gap)))
     }
 
     /// A primary button showing `label` — sugar for [`empty`](Self::empty) plus a bold
@@ -111,21 +124,13 @@ impl Button {
     /// than a button that merely exists. Hover and press still layer on top, so an engaged button
     /// still brightens under the cursor.
     ///
-    /// **The same state, and the same tokens, as [`IconButton::active`](crate::widgets::IconButton::active)**
+    /// **The same state, and the same tokens, as [`IconButton::current`](crate::widgets::IconButton::current)**
     /// — a pane's zoom and float buttons look identical whether they are drawn as icons or as
     /// icons with words, which is what lets a [`ButtonGroup`](crate::widgets::ButtonGroup) hold them.
     #[heca_grid_ui_macros::prop]
     pub fn current(mut self, on: bool) -> Self {
         self.active = on;
         self
-    }
-
-    /// The old name of [`current`](Self::current), kept so code and descriptions written against it
-    /// still work. `current` is the web name: ARIA `aria-current`.
-    #[deprecated(note = "renamed `current`")]
-    #[heca_grid_ui_macros::prop]
-    pub fn active(self, on: bool) -> Self {
-        self.current(on)
     }
 
     /// **Which variant this button is**, so a container can tell one that was left at the default
@@ -167,7 +172,7 @@ impl Button {
     pub fn variant(mut self, variant: ButtonVariant) -> Self {
         self.variant = variant;
         self.dangerous = variant == ButtonVariant::Destructive;
-        self
+        self.declare_look()
     }
 
     /// **The font size** — a text step (`TextSize::Sm`), a theme measure, or pixels; see
@@ -191,11 +196,42 @@ impl Button {
     #[heca_grid_ui_macros::prop]
     pub fn bordered(mut self, enabled: bool) -> Self {
         self.show_border = enabled;
-        self
+        self.declare_look()
     }
 
     /// The hover-state signal.
     pub fn hovered(&self) -> Signal<bool> {
         self.base.pointer.hovered
+    }
+}
+
+impl Button {
+    /// **What its variant declares on its base**, the one place it is said: what it draws round its
+    /// box — the held-on frame at the selection width, and, when it shows a border and is not a
+    /// link, the theme's border; how strong its press flash is — stronger over a filled button so
+    /// it reads over the fill, none for a link, whose text flashes instead; and the tone of its
+    /// focus ring — a destructive button rings in its own danger, so the cue matches its border.
+    fn declare_look(mut self) -> Self {
+        let held = Outline::of(Edge::Selection);
+        let outline = match self.show_border && self.variant != ButtonVariant::Link {
+            true => held.or(Edge::Theme),
+            false => held,
+        };
+        let strength: Option<crate::component::PressStrength> = match self.variant {
+            ButtonVariant::Link => None,
+            ButtonVariant::Primary | ButtonVariant::Destructive => {
+                Some(|theme| theme.colors.widgets.button.filled_flash)
+            }
+            ButtonVariant::Secondary | ButtonVariant::Outline | ButtonVariant::Ghost => {
+                Some(|theme| theme.colors.widgets.button.flash)
+            }
+        };
+        let ring = (self.variant == ButtonVariant::Destructive).then_some(crate::Tone::Danger);
+        self.base = self
+            .base
+            .outline(outline)
+            .press_strength(strength)
+            .focus_ring_tone(ring);
+        self
     }
 }

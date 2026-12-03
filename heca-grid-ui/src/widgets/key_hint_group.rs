@@ -55,11 +55,10 @@
 //!   "children": [ { "kind": "Row", "events": { "hint": { "action": "docker.restart" } } } ] }
 //! ```
 
-use crate::PaintCx;
 use crate::component::{Base, Component};
 use crate::event::{Event, Handled, WidgetIntent};
-use crate::reactive::{Signal, SignalGet, SignalUpdate, signal};
 use crate::style::{Direction, Length};
+use heca_reactive::{Signal, SignalGet, SignalUpdate, signal};
 
 /// **The letters a picker hands out when its caller does not say otherwise**, in order.
 ///
@@ -111,7 +110,7 @@ impl KeyHintGroup {
         // …and transparent to layout as well (`component::wrap_transparently`), so a picker over a
         // subtree sized as a share does not turn that share into a content size.
         crate::component::wrap_transparently(&mut base, child.as_ref());
-        base.children.push(child);
+        let mut base = base.child(child);
         let open = signal(false);
         Self::letter_on_change(&mut base, open);
         Self {
@@ -317,15 +316,6 @@ impl Component for KeyHintGroup {
                 Handled::Yes
             }
             _ => Handled::No,
-        }
-    }
-
-    fn paint(&self, cx: &mut PaintCx) {
-        if !self.base.visible.get_untracked() {
-            return;
-        }
-        for child in &self.base.children {
-            crate::component::paint_child(child.as_ref(), cx);
         }
     }
 }
