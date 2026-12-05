@@ -71,6 +71,24 @@
           "number": 5,
           "title": "Inconsistencies 2026-12-01: README.md:81 sends contributors to AGENTS.md → docs/development.md (D26); docs/development.md says where heca registers its own docks (heca/src/app/startup.rs, regions(..).append before mount_pending) and how a dock is added; widgets.md Button says .on_click(impl Fn()) but code takes FnMut(&mut EventCx) — fix the text; widgets.md PanePicker example forwards keys to its Input (contradicts \"no container forwards events\") — rewrite",
           "checked": false
+        },
+        {
+          "id": "f725dad9-807d-44ab-9686-54181e338025-check-006-the-agents-md-rewrite-itself-was-done-in-p114-f013-t598-agents-md-agent-only-its-content-moved-to-docs-components-md-and-the-matching-docs-pages-what-remains-here-is-docs-widgets-md-extending-heca-md-and-plugins-md",
+          "number": 6,
+          "title": "The AGENTS.md rewrite itself was done in P114(F013)/T598 (AGENTS.md agent-only; its content moved to docs/components.md and the matching docs pages). What remains here is docs/widgets.md, extending-heca.md and plugins.md.",
+          "checked": false
+        },
+        {
+          "id": "f725dad9-807d-44ab-9686-54181e338025-check-007-docs-widgets-md-cardgrid-has-only-a-cardgrid-described-entry-add-the-native-entry-every-builder-native-declarative-example-like-every-other-widget",
+          "number": 7,
+          "title": "docs/widgets.md: CardGrid has only a \"CardGrid — described\" entry — add the native entry (every builder, native + declarative example), like every other widget.",
+          "checked": false
+        },
+        {
+          "id": "f725dad9-807d-44ab-9686-54181e338025-check-008-loose-docs-outside-docs-d26-root-plan-md-files-backlog-md-session-notes-niri-compatibility-review-md-agent-integration-plans-book-and-src-developer-md-agents-md-this-file-planning-archive-move-what-is-still-true-into-docs-or-a-planner-decision-delete-the-rest",
+          "number": 8,
+          "title": "Loose docs outside docs/ (D26): root *-plan.md files, BACKLOG.md, SESSION-NOTES, niri-compatibility-review.md, agent-integration/, plans/, book/ and src/developer.md (\"AGENTS.md ← This file\"), .planning/archive — move what is still true into docs/ or a planner decision, delete the rest.",
+          "checked": false
         }
       ],
       "subtasks": [],
@@ -80,13 +98,13 @@
       "startedAt": "",
       "completedAt": "",
       "createdAt": "2026-12-01T10:47:22.007Z",
-      "updatedAt": "2026-12-01T15:58:14.378Z",
+      "updatedAt": "2026-12-01T18:19:51.202Z",
       "sessionInfo": [],
       "activeOwnerSession": ""
     }
   ],
   "createdAt": "2026-12-01T10:46:24.093Z",
-  "updatedAt": "2026-12-01T15:58:14.378Z",
+  "updatedAt": "2026-12-01T18:19:51.202Z",
   "handoff": "",
   "handoffUpdatedAt": "",
   "handoffAudit": null,

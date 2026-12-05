@@ -46,7 +46,14 @@
       "statusLog": [],
       "decisions": [],
       "acceptedDecisions": [],
-      "checklist": [],
+      "checklist": [
+        {
+          "id": "6007cc4a-b2fd-4a5d-9622-5087ab894123-check-001-l6-from-the-old-agents-md-known-issues-table-column-is-pending-fullscreen-is-pending-maximized-heca-core-src-layout-column-mod-rs-29-31-read-at-53-55-have-no-writer-no-action-sets-them-either-wire-niri-s-fullscreen-maximize-column-actions-or-delete-the-flags-and-sizingmode-fullscreen-tabbed-display-and-width-height-presets-are-already-gone",
+          "number": 1,
+          "title": "L6 (from the old AGENTS.md known-issues table): `Column.is_pending_fullscreen` / `is_pending_maximized` (heca-core/src/layout/column/mod.rs:29-31, read at :53-55) have no writer — no action sets them. Either wire niri's fullscreen/maximize-column actions or delete the flags and `SizingMode::Fullscreen`. Tabbed display and width/height presets are already gone.",
+          "checked": false
+        }
+      ],
       "subtasks": [],
       "dependsOn": [],
       "pauseSnapshot": null,
@@ -54,7 +61,7 @@
       "startedAt": "",
       "completedAt": "",
       "createdAt": "2026-07-01T18:14:28.688Z",
-      "updatedAt": "2026-11-23T14:30:04.708Z",
+      "updatedAt": "2026-12-01T18:16:55.394Z",
       "sessionInfo": [],
       "activeOwnerSession": ""
     },
@@ -73,7 +80,14 @@
       "statusLog": [],
       "decisions": [],
       "acceptedDecisions": [],
-      "checklist": [],
+      "checklist": [
+        {
+          "id": "dd0b334f-38d3-46c9-8c5e-991fbb3fae05-check-001-l2-from-the-old-agents-md-known-issues-table-proportion-widths-not-persistent-interactive-resize-now-writes-the-stored-proportion-heca-core-src-layout-scrolling-effect-rs-95-and-update-all-column-widths-is-gone-confirm-in-the-live-app-resize-a-column-then-the-window-and-mark-l2-fixed-in-niri-compatibility-review-md",
+          "number": 1,
+          "title": "L2 (from the old AGENTS.md known-issues table, \"proportion widths not persistent\"): interactive resize now writes the stored proportion (heca-core/src/layout/scrolling/effect.rs:95) and `update_all_column_widths` is gone — confirm in the live app (resize a column, then the window) and mark L2 fixed in niri-compatibility-review.md.",
+          "checked": false
+        }
+      ],
       "subtasks": [],
       "dependsOn": [],
       "pauseSnapshot": null,
@@ -81,7 +95,7 @@
       "startedAt": "",
       "completedAt": "",
       "createdAt": "2026-07-01T18:14:28.688Z",
-      "updatedAt": "2026-11-17T15:11:46.465Z",
+      "updatedAt": "2026-12-01T18:16:56.965Z",
       "sessionInfo": [],
       "activeOwnerSession": ""
     },
@@ -197,7 +211,7 @@
     }
   ],
   "createdAt": "2026-07-01T18:09:59.861Z",
-  "updatedAt": "2026-11-23T14:30:10.163Z",
+  "updatedAt": "2026-12-01T18:16:56.965Z",
   "handoff": "",
   "handoffUpdatedAt": "",
   "handoffAudit": null,

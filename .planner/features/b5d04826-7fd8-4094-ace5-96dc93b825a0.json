@@ -13,7 +13,16 @@
   "endDate": "",
   "workDone": "",
   "workRemaining": "La pipeline base è merged. Il tentativo di visual tuning (compositor-05) è stato rifiutato; la review finale/compositor-06 è differita e non è lavoro attivo in questo momento.",
-  "acceptedDecisions": [],
+  "acceptedDecisions": [
+    {
+      "id": "4cd16dd6-f813-43ad-ab85-30f014e106eb",
+      "title": "Compositor blur refactor plan, kept verbatim",
+      "decision": "The compositor blur refactor plan written before the planner lives in the planner's docs: .planner/docs/legacy-plans/compositor-blur-refactor-plan.md.",
+      "rationale": "Plans outside the planner go stale and are mistaken for current state; the planner is the one source of truth (P114(F013)/T598 C12, local-path rule). Moved word for word so no detail is lost.",
+      "implementationNotes": "Only change from the original: the absolute path to the rust skill now names the skill (.agents/skills/rust/SKILL.md). The original was removed from the repository root in the same task.",
+      "acceptedAt": "2026-12-01T19:50:24.123Z"
+    }
+  ],
   "phaseIds": [
     "2e48e3d1-0cff-4ead-863f-c36ff1077178",
     "743fd127-624a-44e4-83e8-370a53cc1beb",
@@ -22,6 +31,6 @@
   "dependsOn": [],
   "statusLog": [],
   "createdAt": "2026-07-01T18:08:37.398Z",
-  "updatedAt": "2026-07-01T20:07:37.857973Z",
+  "updatedAt": "2026-12-01T19:50:24.123Z",
   "sessionInfo": []
 }

@@ -268,6 +268,12 @@
           "number": 5,
           "title": "Tests per component + pick-by-letter; Antonio eye check",
           "checked": false
+        },
+        {
+          "id": "6c383684-61e7-4d8b-8fb0-07d03b04e686-check-006-component-takes-the-app-the-72-lines-in-heca-src-chrome-where-a-component-takes-the-whole-appstate-outside-its-surface-s-mod-rs-syntax-check-rule-each-surface-rebuilt-with-one-controller-in-mod-rs-that-reads-state-and-hands-values-to-its-components-0-findings-left-moved-here-from-t598-c15-with-antonio-s-word-2026-12-01",
+          "number": 6,
+          "title": "component-takes-the-app: the 72 lines in heca/src/chrome where a component takes the whole `&AppState` outside its surface's mod.rs (syntax-check rule) — each surface rebuilt with one controller in mod.rs that reads state and hands values to its components; 0 findings left (moved here from T598 C15 with Antonio's word, 2026-12-01)",
+          "checked": false
         }
       ],
       "subtasks": [],
@@ -277,7 +283,7 @@
       "startedAt": "",
       "completedAt": "",
       "createdAt": "2026-12-01T10:47:21.708Z",
-      "updatedAt": "2026-12-01T10:47:21.708Z",
+      "updatedAt": "2026-12-01T20:07:55.461Z",
       "sessionInfo": [],
       "activeOwnerSession": ""
     },
@@ -409,7 +415,7 @@
     }
   ],
   "createdAt": "2026-12-01T10:46:23.762Z",
-  "updatedAt": "2026-12-01T15:58:14.589Z",
+  "updatedAt": "2026-12-01T20:07:55.461Z",
   "handoff": "",
   "handoffUpdatedAt": "",
   "handoffAudit": null,

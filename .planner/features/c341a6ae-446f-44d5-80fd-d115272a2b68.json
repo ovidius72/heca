@@ -117,6 +117,14 @@
       "rationale": "Antonio asked for regions usable at runtime (\"region('name').append().remove().get().at_index() etc.. da potere richiamare in ogni momento anche dai plugins\") and for the same on providers (\"deve essere possibile avere un riferimento e chiamare i suoi metodi\"). The append/remove half landed in PR #333; nothing in the planner covered handles, index access or the thread limit (searched 2026-11-20).",
       "implementationNotes": "Goes with decision a7f74a7c (the dock as a `Dock::new(..)` component): the handle's methods are that component's properties, applied through the host. Host side today: ChromeHost::apply_pending (heca/src/chrome/docks/host/placing.rs) applies the queue every frame from handle_about_to_wait; ChromeHost::provider(id) is the internal lookup. WASM plugins need the adapter of P022(F003)/T075 for any of this.",
       "acceptedAt": "2026-11-20T19:34:56.336Z"
+    },
+    {
+      "id": "2bf361c0-1b3c-4f59-bda5-7260c4be13ae",
+      "title": "Components: `#[view]` struct, `Name::new(required)` + builders; props are values and Intents",
+      "decision": "A component is a props struct with `#[heca_grid_ui::view]` and `impl View { fn render(&self) }`. It is created with `Name::new(required props)`; `#[optional]` props get builders; `.key/.area/.grow` work like on any widget (no struct literals at call sites). render() runs once per mount (D2), re-runs only on new props, keyed children are carried. A tracked read inside render() panics in debug/test naming component and line (D3). Props are data: LiveValue/Signal/Memo for state, Intent for behaviour (never closures), so props are PartialEq. A component never reads AppStore/AppState or app machinery (seams, registries, closure contexts) — the surface's controller passes values (D5/D6).",
+      "rationale": "D1–D6 of docs/ui-model.md, made concrete. `::new()` lets layout builders apply to a component (a struct literal cannot); Intent props keep components comparable and plugin-reachable.",
+      "implementationNotes": "Rejected: convenience slot-widgets (Item with leading/trailing holes) — compose instead; a Slot/display:contents widget. Work left: P114(F013)/T608 for heca compositions still taking seams/registries.",
+      "acceptedAt": "2026-12-03T19:42:20.783Z"
     }
   ],
   "phaseIds": [
@@ -139,8 +147,12 @@
     }
   ],
   "createdAt": "2026-11-18T18:34:46.404Z",
-  "updatedAt": "2026-12-01T15:59:19.648Z",
+  "updatedAt": "2026-12-03T21:45:55.732Z",
   "sessionInfo": [
+    {
+      "sessionId": "mcp-process:fc5884f1-9cb3-47bc-9201-8b6266f39088",
+      "createdAt": "2026-12-01T17:45:13.910Z"
+    },
     {
       "sessionId": "mcp-process:6c681965-8eec-405b-87f9-b2710e560d26",
       "createdAt": "2026-11-30T20:05:31.217Z"
