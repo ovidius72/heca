@@ -22,17 +22,48 @@ pub(super) fn run(input: impl Read, driver: &str, event: &str, limit: usize) -> 
     }
 }
 
-/// Read the native event, bounded by `limit`.
-fn read_native(input: impl Read, limit: usize) -> io::Result<serde_json::Map<String, Value>> {
-    let mut bytes = Vec::new();
-    input.take(limit as u64 + 1).read_to_end(&mut bytes)?;
-    if bytes.len() > limit {
-        return Err(io::Error::other("native event exceeds max_report_bytes"));
-    }
-    let Value::Object(native) = serde_json::from_slice::<Value>(&bytes)? else {
-        return Err(io::Error::other("native event must be a JSON object"));
-    };
+/// The fields of a native event that cross into heca's report.
+const FORWARDED: [&str; 4] = ["turn_id", "model", "session_id", "session_title"];
+
+/// The fields read to complete the report but not forwarded themselves: the model a switch names,
+/// the mark of a turn's end, and where the conversation log is.
+const CONSULTED: [&str; 3] = ["to_model", "stop_hook_active", "transcript_path"];
+
+/// **Read the native event, keeping only the fields the report uses.** Everything else is skipped
+/// as it is read and never held: a hook after a tool carries the tool's whole answer — an image
+/// read is hundreds of kilobytes — and its size says nothing about the report, which stays bounded
+/// by `max_report_bytes` where it is written.
+fn read_native(input: impl Read) -> io::Result<serde_json::Map<String, Value>> {
+    let Kept(native) = serde_json::from_reader(io::BufReader::new(input))?;
     Ok(native)
+}
+
+/// A native event's object with only the [`FORWARDED`] and [`CONSULTED`] fields; anything that is
+/// not an object is refused.
+struct Kept(serde_json::Map<String, Value>);
+
+impl<'de> serde::Deserialize<'de> for Kept {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Fields;
+        impl<'de> serde::de::Visitor<'de> for Fields {
+            type Value = Kept;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a native event as a JSON object")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<Kept, A::Error> {
+                let mut kept = serde_json::Map::new();
+                while let Some(key) = map.next_key::<String>()? {
+                    if FORWARDED.contains(&key.as_str()) || CONSULTED.contains(&key.as_str()) {
+                        kept.insert(key, map.next_value::<Value>()?);
+                    } else {
+                        map.next_value::<serde::de::IgnoredAny>()?;
+                    }
+                }
+                Ok(Kept(kept))
+            }
+        }
+        deserializer.deserialize_map(Fields)
+    }
 }
 
 fn session_of(native: &serde_json::Map<String, Value>) -> Option<&str> {
@@ -52,7 +83,7 @@ fn receive_remembered(
     if !super::sessions::any_for(folder, driver) {
         return Ok(());
     }
-    let Ok(native) = read_native(input, limit) else {
+    let Ok(native) = read_native(input) else {
         return Ok(());
     };
     let Some(connection) =
@@ -81,7 +112,7 @@ fn receive(
     if reports.endpoint.is_none() || !reports.events.contains_key(event) {
         return Ok(());
     }
-    let native = read_native(input, reports.limit)?;
+    let native = read_native(input)?;
     // Remember where this session reports, for its hooks that run outside heca.
     if let (Some(id), Some(endpoint)) = (session_of(&native), &reports.endpoint) {
         let connection = super::sessions::Connection {
@@ -197,12 +228,7 @@ fn forward(
     }
     // Native hooks also contain prompts, paths and permission settings. Only the contract's
     // session fields cross this boundary; the configured driver owns the event and status.
-    native.retain(|key, _| {
-        matches!(
-            key.as_str(),
-            "turn_id" | "model" | "session_id" | "session_title"
-        )
-    });
+    native.retain(|key, _| FORWARDED.contains(&key.as_str()));
     native.insert("event".into(), Value::String(event.into()));
     reports.report(Value::Object(native))
 }

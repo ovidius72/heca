@@ -46,6 +46,29 @@ fn native_payload_forwards_only_metadata_and_cannot_override_the_configured_repo
     assert!(!String::from_utf8(bytes).unwrap().contains("private prompt"));
 }
 
+/// **A hook after a tool reports however large the tool's answer is.** A hook after an image read
+/// carries the image — far more than one report may hold — and the report needs none of it.
+#[test]
+fn an_event_larger_than_a_report_still_reports_its_metadata() {
+    let root = tempfile::tempdir().unwrap();
+    let reports = reports(root.path());
+    let image = "A".repeat(reports.limit * 100);
+    let native = json!({"session_id":"session-a", "model":"native-model",
+        "tool_name":"Read", "tool_response":{"type":"image", "data": image}});
+    receive(
+        Cursor::new(native.to_string()),
+        "example",
+        "Stop",
+        &reports,
+        &root.path().join("sessions"),
+    )
+    .unwrap();
+    let bytes = fs::read(reports.endpoint.as_ref().unwrap()).unwrap();
+    let report: AgentState = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(report.session_id.as_deref(), Some("session-a"));
+    assert!(bytes.len() < reports.limit);
+}
+
 #[test]
 fn disabled_events_do_not_read_input_and_closed_endpoints_are_not_recreated() {
     struct Unreadable;

@@ -17,17 +17,47 @@ fn serve(mut input: impl BufRead, mut output: impl Write, reports: &Reports) -> 
         if read == 0 {
             return Ok(());
         }
-        if bytes.len() > reports.limit {
-            return Err(io::Error::other("MCP request exceeds max_report_bytes"));
-        }
-        let response = match serde_json::from_slice::<Value>(&bytes) {
-            Ok(request) => dispatch(request, reports),
-            Err(_) => Some(error(Value::Null, -32700, "invalid JSON request")),
+        // **One request too large is refused, and the connection goes on.** Ending the server here
+        // would silence every later report of the session over one line it cannot read.
+        let response = if bytes.len() > reports.limit {
+            if bytes.last() != Some(&b'\n') {
+                skip_line(&mut input)?;
+            }
+            Some(error(
+                Value::Null,
+                -32600,
+                "request exceeds max_report_bytes",
+            ))
+        } else {
+            match serde_json::from_slice::<Value>(&bytes) {
+                Ok(request) => dispatch(request, reports),
+                Err(_) => Some(error(Value::Null, -32700, "invalid JSON request")),
+            }
         };
         if let Some(response) = response {
             serde_json::to_writer(&mut output, &response)?;
             output.write_all(b"\n")?;
             output.flush()?;
+        }
+    }
+}
+
+/// Read and drop the rest of the current line, holding none of it.
+fn skip_line(input: &mut impl BufRead) -> io::Result<()> {
+    loop {
+        let buffer = input.fill_buf()?;
+        if buffer.is_empty() {
+            return Ok(());
+        }
+        match buffer.iter().position(|&byte| byte == b'\n') {
+            Some(end) => {
+                input.consume(end + 1);
+                return Ok(());
+            }
+            None => {
+                let length = buffer.len();
+                input.consume(length);
+            }
         }
     }
 }

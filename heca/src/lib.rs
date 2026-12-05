@@ -901,7 +901,8 @@ pub fn run(app_name: impl Into<String>) {
     heca_core::backend::terminal::keep_from_panes(heca_config::state_file::HOST_ONLY_ENV);
     if let Some(result) = heca_core::agent::launcher::run_if_requested() {
         let code = result.unwrap_or_else(|error| {
-            eprintln!("[heca] agent launch: {error}");
+            // The private entry runs either an agent launch or one of its reports.
+            eprintln!("[heca] agent integration: {error}");
             1
         });
         std::process::exit(code);

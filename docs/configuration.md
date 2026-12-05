@@ -863,7 +863,7 @@ Automatic setup uses the existing Bash, Zsh and Fish integration on Unix; it doe
 Only the terminal identity, reporting environment and report files are temporary. Launches do not
 inject native settings, hook definitions or plugin lists. Explicit install/update/uninstall are the
 only operations that change native configuration, preserving unrelated entries.
-The master `[settings.agents] enabled = false` disables all reporting setup. `max_report_bytes` limits each incoming report;
+The master `[settings.agents] enabled = false` disables all reporting setup. `max_report_bytes` limits each report heca receives (a native event larger than that still reports: only the fields the report uses are kept);
 `channel_capacity` limits queued reports and transitions, keeping the latest when full.
 `launch_timeout_ms` bounds the wait for per-run setup. `launched_status` (default `"waiting_input"`) is
 the status an agent shows the moment it starts, before its own first report — OpenCode and Codex
