@@ -78,8 +78,14 @@ jobs:
         shell: bash
         # hdiutil on GitHub's macOS machines sometimes fails with "Resource busy" while making a
         # .dmg; a second or third attempt succeeds, so the step tries up to three times.
+        #
+        # appimagetool refuses an AppDir whose `AppRun` not every user can run, and cargo-packager
+        # keeps the `AppRun` it downloads with mode 0744 and copies it from there. Before each attempt
+        # the downloaded tools are made runnable by everyone; on a fresh machine the first attempt
+        # downloads them, fails on that check, and the next one finds them fixed.
         run: |
           for attempt in 1 2 3; do
+            chmod a+rx "$HOME"/.cache/.cargo-packager/AppImage/* 2>/dev/null || true
             cargo packager -p heca --release --target ${{ matrix.target }} -f ${{ matrix.formats }} -o "$GITHUB_WORKSPACE/dist" && exit 0
             echo "::warning::Packaging attempt $attempt failed; retrying."
             sleep 10
