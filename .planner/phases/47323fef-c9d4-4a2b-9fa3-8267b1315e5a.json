@@ -1,0 +1,97 @@
+{
+  "id": "47323fef-c9d4-4a2b-9fa3-8267b1315e5a",
+  "featureId": "c341a6ae-446f-44d5-80fd-d115272a2b68",
+  "number": 116,
+  "shortId": "9WTLR",
+  "priority": 4,
+  "slug": "ui-model-3-actions-by-name-one-declaration-one-path-no-wmaction-enum",
+  "title": "UI model 3 — actions by name: one declaration, one path, no WmAction enum",
+  "discussedAt": "",
+  "contextReady": false,
+  "contextReadyReason": "",
+  "summary": "Every action — heca's, an extension's, a plugin's — declared once by name with label, args, policy and handler; WmAction and its name↔variant tables go.",
+  "description": "Reference: docs/ui-model.md — D11, D12, D19.\n\nCurrent state: a built-in action lives in six places — `WmAction` variant (heca/src/input/action.rs, 182 variants, 808 lines), the name→variant match (`input/build.rs` build_action, `input/names.rs` action_from_name), the handler (`heca/src/handlers/`), the registration by kind (`heca/src/app/registry/actions/mod.rs`, 119 `registry.register` calls), the descriptor (`heca/src/actions/builtins/`), the policy arm (`app/interaction.rs` action_policy). Extensions and plugins use a second path by name (`register_dynamic`, `extension.action(\"x\")…run(..)`, 24 files). An unknown name logs a debug line and does nothing (docs/widgets.md).\n\nWork: declare heca's own actions with the one declaration extensions use (name, label, description, icon, category, args, policy, confirm, handler), category by category; keys, config, RPC, palette and menus resolve by name; at the end remove WmAction, WmActionKind, action_from_name / build_action matching and per-kind registration (two paths coexist only inside this phase). Unknown action: an error naming it from the command line / RPC, a notification in the GUI; key bindings checked after every action is registered (D12). Names and arguments unchanged (`focus_pane`, `focus_dock`, `cursor_to` … — scripts, key files and heca-pro send them). Agree any public type removal with heca-pro first (D19). Related tasks to align: P035(F003)/T058, P022(F003)/T071, P051(F003)/T078, P080(F003)/T335 and T338.",
+  "descriptionUpdatedAt": "2026-12-01T10:46:23.532Z",
+  "notes": "",
+  "goals": [],
+  "nonGoals": [],
+  "dependencies": [],
+  "dependsOn": [],
+  "risks": [],
+  "openQuestions": [],
+  "decisions": [],
+  "acceptedDecisions": [],
+  "completionCriteria": [],
+  "taskIds": [
+    "797afa36-c281-42ea-bf1d-a915c733465d"
+  ],
+  "tasks": [
+    {
+      "id": "797afa36-c281-42ea-bf1d-a915c733465d",
+      "phaseId": "47323fef-c9d4-4a2b-9fa3-8267b1315e5a",
+      "number": 600,
+      "shortId": "9HDY5",
+      "priority": 1,
+      "shortName": "actions-by-name-heca-s-actions",
+      "title": "Actions by name: heca's actions declared like extensions', WmAction removed, unknown names reported",
+      "status": "planned",
+      "description": "Execution task for phase P116(F013) — read the phase description and docs/ui-model.md (D11, D12, D19).\n\nInventory: 182 WmAction variants (heca/src/input/action.rs), 119 registry.register calls (heca/src/app/registry/actions/mod.rs), action_from_name (input/names.rs), build_action (input/build.rs), descriptors (actions/builtins/), action_policy (app/interaction.rs), confirm owner mapping (handlers/confirm.rs, T538 canceled into this). Extensions' path: extension.action(..)…run(..) and register_dynamic. Names and args unchanged. Unknown action: CLI/RPC error naming it, GUI notification; bindings checked once every action is registered.",
+      "descriptionUpdatedAt": "2026-12-01T10:47:21.474Z",
+      "notes": "",
+      "statusLog": [],
+      "decisions": [],
+      "acceptedDecisions": [],
+      "checklist": [
+        {
+          "id": "797afa36-c281-42ea-bf1d-a915c733465d-check-001-contract-one-action-declaration-for-heca-extensions-plugins-name-label-args-policy-confirm-handler-agreed-and-told-to-heca-pro",
+          "number": 1,
+          "title": "Contract: one action declaration for heca, extensions, plugins (name, label, args, policy, confirm, handler) — agreed and told to heca-pro",
+          "checked": false
+        },
+        {
+          "id": "797afa36-c281-42ea-bf1d-a915c733465d-check-002-migrate-heca-s-actions-category-by-category-keys-config-rpc-palette-menus-resolve-by-name",
+          "number": 2,
+          "title": "Migrate heca's actions category by category; keys/config/RPC/palette/menus resolve by name",
+          "checked": false
+        },
+        {
+          "id": "797afa36-c281-42ea-bf1d-a915c733465d-check-003-unknown-action-cli-error-gui-notification-bindings-validated-after-startup",
+          "number": 3,
+          "title": "Unknown action: CLI error / GUI notification; bindings validated after startup",
+          "checked": false
+        },
+        {
+          "id": "797afa36-c281-42ea-bf1d-a915c733465d-check-004-remove-wmaction-wmactionkind-action-from-name-build-action-matching-per-kind-registration",
+          "number": 4,
+          "title": "Remove WmAction, WmActionKind, action_from_name/build_action matching, per-kind registration",
+          "checked": false
+        },
+        {
+          "id": "797afa36-c281-42ea-bf1d-a915c733465d-check-005-align-p035-t058-p022-t071-p051-t078-p080-t335-t338",
+          "number": 5,
+          "title": "Align P035/T058, P022/T071, P051/T078, P080/T335/T338",
+          "checked": false
+        }
+      ],
+      "subtasks": [],
+      "dependsOn": [],
+      "pauseSnapshot": null,
+      "pauseHistory": [],
+      "startedAt": "",
+      "completedAt": "",
+      "createdAt": "2026-12-01T10:47:21.406Z",
+      "updatedAt": "2026-12-01T10:47:21.406Z",
+      "sessionInfo": [],
+      "activeOwnerSession": ""
+    }
+  ],
+  "createdAt": "2026-12-01T10:46:23.441Z",
+  "updatedAt": "2026-12-01T10:47:21.406Z",
+  "handoff": "",
+  "handoffUpdatedAt": "",
+  "handoffAudit": null,
+  "handoffReadAt": "",
+  "handoffHistory": [],
+  "statusLog": [],
+  "sessionInfo": []
+}

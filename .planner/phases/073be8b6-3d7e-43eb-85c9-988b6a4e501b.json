@@ -123,7 +123,14 @@
       "statusLog": [],
       "decisions": [],
       "acceptedDecisions": [],
-      "checklist": [],
+      "checklist": [
+        {
+          "id": "0c306a56-589d-4782-bde5-ff482dd3013a-check-001-align-with-the-ui-model-d1-d4-d15-the-expos-is-a-component-with-its-controller-its-mode-and-query-are-its-own-state-signals-and-it-is-not-rebuilt-on-session-changes-the-defect-disappears-by-construction-p117",
+          "number": 1,
+          "title": "Align with the UI model (D1-D4, D15): the exposé is a component with its controller, its mode and query are its own state (signals), and it is not rebuilt on session changes — the defect disappears by construction (P117)",
+          "checked": false
+        }
+      ],
       "subtasks": [],
       "dependsOn": [],
       "pauseSnapshot": null,
@@ -131,7 +138,7 @@
       "startedAt": "",
       "completedAt": "",
       "createdAt": "2026-08-21T10:27:16.707Z",
-      "updatedAt": "2026-08-21T10:27:16.707Z",
+      "updatedAt": "2026-12-01T10:46:46.067Z",
       "sessionInfo": [],
       "activeOwnerSession": ""
     },
@@ -273,6 +280,12 @@
           "number": 7,
           "title": "Antonio's eye check in the app",
           "checked": false
+        },
+        {
+          "id": "80345705-9fcb-4bb9-96ab-d1f3a3b7bb76-check-008-align-with-the-ui-model-d1-d6-d20-build-the-new-map-as-components-with-render-values-from-appstore-through-one-controller-files-under-600-800-lines-p117",
+          "number": 8,
+          "title": "Align with the UI model (D1-D6, D20): build the new map as components with render(), values from AppStore through one controller, files under 600/800 lines (P117)",
+          "checked": false
         }
       ],
       "subtasks": [],
@@ -282,13 +295,13 @@
       "startedAt": "",
       "completedAt": "",
       "createdAt": "2026-11-25T16:28:28.511Z",
-      "updatedAt": "2026-11-25T16:36:20.680Z",
+      "updatedAt": "2026-12-01T10:46:46.241Z",
       "sessionInfo": [],
       "activeOwnerSession": ""
     }
   ],
   "createdAt": "2026-08-21T10:26:33.762Z",
-  "updatedAt": "2026-11-25T16:36:20.680Z",
+  "updatedAt": "2026-12-01T10:46:46.241Z",
   "handoff": "",
   "handoffUpdatedAt": "",
   "handoffAudit": null,

@@ -38,11 +38,20 @@
       "priority": 3,
       "shortName": "collapse-flavours",
       "title": "Two collapse flavours, declared per Provider",
-      "status": "planned",
+      "status": "canceled",
       "description": "A LIST provider (workspaces and similar) ENUMERATES — one cell per item when collapsed. A TOOL provider (a Docker panel) FOLDS — the whole provider becomes a single icon. The Provider declares which it is; the host applies it. Still one description, still write once.",
       "descriptionUpdatedAt": "2026-07-26T11:44:50.918444Z",
       "notes": "",
-      "statusLog": [],
+      "statusLog": [
+        {
+          "id": "0e58fe01-a456-4800-9ad5-92a65e26b0a0-check-001-planned-canceled",
+          "date": "2026-12-01T10:45:36.368Z",
+          "fromStatus": "planned",
+          "toStatus": "canceled",
+          "title": "P083 canceled with Antonio on 2026-12-01: the collapsed rail is not in the app (a region is Expanded or Hidden), and the write-once Group/Item content model with mode-awareness in realize() conflicts with the agreed component model (render() once per mount, docs/ui-model.md D1-D4). A rail, if ever wanted, is designed again on that model.",
+          "description": "P083 canceled with Antonio on 2026-12-01: the collapsed rail is not in the app (a region is Expanded or Hidden), and the write-once Group/Item content model with mode-awareness in realize() conflicts with the agreed component model (render() once per mount, docs/ui-model.md D1-D4). A rail, if ever wanted, is designed again on that model."
+        }
+      ],
       "decisions": [],
       "acceptedDecisions": [],
       "checklist": [
@@ -72,7 +81,7 @@
       "startedAt": "",
       "completedAt": "",
       "createdAt": "2026-07-26T11:44:50.918444Z",
-      "updatedAt": "2026-07-26T11:44:50.918444Z",
+      "updatedAt": "2026-12-01T10:45:36.368Z",
       "sessionInfo": [],
       "activeOwnerSession": ""
     },
@@ -84,11 +93,20 @@
       "priority": 1,
       "shortName": "provider-content-model",
       "title": "The write-once Group/Item content model",
-      "status": "planned",
+      "status": "canceled",
       "description": "A Provider describes its content ONCE as a semantic tree of Groups and Items. Each node carries its meaning a single time: an Item has icon, label, status, intent and expanded-only actions; a Group has identity, collapsed, and children nested to any depth. The author NEVER writes an expanded tree and a collapsed tree — that double authoring is what this rejects, and it would fall on every plugin too.",
       "descriptionUpdatedAt": "2026-07-26T11:44:50.918444Z",
       "notes": "",
-      "statusLog": [],
+      "statusLog": [
+        {
+          "id": "16871aea-041e-45f4-9dd7-ecce60ffa38d-check-001-planned-canceled",
+          "date": "2026-12-01T10:45:36.837Z",
+          "fromStatus": "planned",
+          "toStatus": "canceled",
+          "title": "P083 canceled with Antonio on 2026-12-01: the collapsed rail is not in the app, and the write-once Group/Item content model conflicts with the agreed component model (render() once per mount, docs/ui-model.md D1-D4).",
+          "description": "P083 canceled with Antonio on 2026-12-01: the collapsed rail is not in the app, and the write-once Group/Item content model conflicts with the agreed component model (render() once per mount, docs/ui-model.md D1-D4)."
+        }
+      ],
       "decisions": [],
       "acceptedDecisions": [],
       "checklist": [
@@ -118,7 +136,7 @@
       "startedAt": "",
       "completedAt": "",
       "createdAt": "2026-07-26T11:44:50.918444Z",
-      "updatedAt": "2026-07-26T11:44:50.918444Z",
+      "updatedAt": "2026-12-01T10:45:36.837Z",
       "sessionInfo": [],
       "activeOwnerSession": ""
     },
@@ -130,11 +148,20 @@
       "priority": 4,
       "shortName": "railcell-widget-work",
       "title": "RailCell text label + nav_selected, and Glyph::Stack",
-      "status": "planned",
+      "status": "canceled",
       "description": "Verified NOT built 2026-07-26: `RailCell` has no `nav_selected` (0 hits in rail_cell.rs) and `Glyph::Stack` does not exist — `Glyph::FolderSimple` already does. Extend RailCell to show a short text label for the name/number styles, add `nav_selected` mirroring Row / MarkerGroup / DockFrame, and add the Stack glyph. All styling from Theme — no literals.",
       "descriptionUpdatedAt": "2026-07-26T11:44:50.918444Z",
       "notes": "",
-      "statusLog": [],
+      "statusLog": [
+        {
+          "id": "373ef265-b0e5-4199-8bcc-5cf32fd786f8-check-001-planned-canceled",
+          "date": "2026-12-01T10:45:37.366Z",
+          "fromStatus": "planned",
+          "toStatus": "canceled",
+          "title": "P083 canceled with Antonio on 2026-12-01: RailCell is not mounted in the app and the rail is not planned; extensions to it are designed again only if a rail comes back on the new component model.",
+          "description": "P083 canceled with Antonio on 2026-12-01: RailCell is not mounted in the app and the rail is not planned; extensions to it are designed again only if a rail comes back on the new component model."
+        }
+      ],
       "decisions": [],
       "acceptedDecisions": [],
       "checklist": [
@@ -176,7 +203,7 @@
       "startedAt": "",
       "completedAt": "",
       "createdAt": "2026-07-26T11:44:50.918444Z",
-      "updatedAt": "2026-07-26T11:44:50.918444Z",
+      "updatedAt": "2026-12-01T10:45:37.366Z",
       "sessionInfo": [],
       "activeOwnerSession": ""
     },
@@ -188,11 +215,20 @@
       "priority": 5,
       "shortName": "rail-config-and-behaviour",
       "title": "The two config settings + click, right-click and KeyHint behaviour",
-      "status": "planned",
+      "status": "canceled",
       "description": "`workspace_collapsed_style` and `pane_collapsed_style`, both `[appearance]`, typed snake_case enums defaulting to \"icon\", both added to config.default.toml and the README.\n\nBehaviour: a workspace cell click TOGGLES its pane list and does NOT switch workspace; a pane cell click focuses that pane. Right-click shows the SAME context menu as the expanded form — reuse the existing builders. The universal picker stamps letters over the cells. Column-target picks are unavailable while collapsed — an accepted limitation.",
       "descriptionUpdatedAt": "2026-07-26T11:44:50.918444Z",
       "notes": "",
-      "statusLog": [],
+      "statusLog": [
+        {
+          "id": "89ba55be-c2d1-4406-a4fb-0888b58d98b7-check-001-planned-canceled",
+          "date": "2026-12-01T10:45:37.813Z",
+          "fromStatus": "planned",
+          "toStatus": "canceled",
+          "title": "P083 canceled with Antonio on 2026-12-01: the rail's config settings and behaviour are moot while the app has no collapsed rail.",
+          "description": "P083 canceled with Antonio on 2026-12-01: the rail's config settings and behaviour are moot while the app has no collapsed rail."
+        }
+      ],
       "decisions": [],
       "acceptedDecisions": [],
       "checklist": [
@@ -234,7 +270,7 @@
       "startedAt": "",
       "completedAt": "",
       "createdAt": "2026-07-26T11:44:50.918444Z",
-      "updatedAt": "2026-07-26T11:44:50.918444Z",
+      "updatedAt": "2026-12-01T10:45:37.813Z",
       "sessionInfo": [],
       "activeOwnerSession": ""
     },
@@ -246,11 +282,20 @@
       "priority": 2,
       "shortName": "realize-per-mode",
       "title": "Mode-awareness lives in exactly one place: realize()",
-      "status": "planned",
+      "status": "canceled",
       "description": "The host renders the one tree for the region's current mode. Expanded → Group becomes a `DockFrame`, Item becomes a `Row` with all extras. Collapsed → a `RailCell` per node, recursively, with expanded-only extras omitted. This must NOT be duplicated across widgets or in the author's code.",
       "descriptionUpdatedAt": "2026-07-26T11:44:50.918444Z",
       "notes": "",
-      "statusLog": [],
+      "statusLog": [
+        {
+          "id": "9417690f-e416-42e4-b4a2-8dce72068de3-check-001-planned-canceled",
+          "date": "2026-12-01T10:45:38.271Z",
+          "fromStatus": "planned",
+          "toStatus": "canceled",
+          "title": "P083 canceled with Antonio on 2026-12-01: mode-awareness in realize() belongs to the write-once rail model, which conflicts with the agreed component model (docs/ui-model.md D1-D4).",
+          "description": "P083 canceled with Antonio on 2026-12-01: mode-awareness in realize() belongs to the write-once rail model, which conflicts with the agreed component model (docs/ui-model.md D1-D4)."
+        }
+      ],
       "decisions": [],
       "acceptedDecisions": [],
       "checklist": [
@@ -280,18 +325,35 @@
       "startedAt": "",
       "completedAt": "",
       "createdAt": "2026-07-26T11:44:50.918444Z",
-      "updatedAt": "2026-07-26T11:44:50.918444Z",
+      "updatedAt": "2026-12-01T10:45:38.271Z",
       "sessionInfo": [],
       "activeOwnerSession": ""
     }
   ],
   "createdAt": "2026-07-26T11:29:06.784Z",
-  "updatedAt": "2026-11-17T14:03:00.264Z",
+  "updatedAt": "2026-12-01T10:45:38.271Z",
   "handoff": "",
   "handoffUpdatedAt": "",
   "handoffAudit": null,
   "handoffReadAt": "",
   "handoffHistory": [],
-  "statusLog": [],
+  "statusLog": [
+    {
+      "id": "b4f5380f-1aed-4c1c-bfa2-aab5a9e4ab2c",
+      "date": "2026-12-01T10:45:36.446Z",
+      "fromStatus": "draft",
+      "toStatus": "planned",
+      "title": "draft → planned",
+      "description": ""
+    },
+    {
+      "id": "3b11e99d-9385-4f97-8ce6-350ea4809f78",
+      "date": "2026-12-01T10:45:38.319Z",
+      "fromStatus": "planned",
+      "toStatus": "rejected",
+      "title": "planned → rejected",
+      "description": ""
+    }
+  ],
   "sessionInfo": []
 }

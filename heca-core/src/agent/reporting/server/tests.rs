@@ -145,5 +145,29 @@ fn stdio_handles_handshake_notifications_errors_and_the_configured_limit() {
     );
     assert_eq!(replies[2]["error"]["code"], -32601);
     assert_eq!(replies[3]["error"]["code"], -32700);
-    assert!(serve(Cursor::new(vec![b'x'; 4097]), Vec::new(), &reports).is_err());
+}
+
+/// **A request larger than the limit is refused and the session keeps reporting.** The server
+/// answers it with an error and reads the next request, instead of ending the connection.
+#[test]
+fn an_oversized_request_is_refused_and_the_next_one_is_answered() {
+    let root = tempfile::tempdir().unwrap();
+    let reports = reports(root.path(), "reports", 4096);
+    let input = "x".repeat(4096 * 10)
+        + "\n"
+        + &json!({"jsonrpc":"2.0", "id":2, "method":"tools/list"}).to_string()
+        + "\n";
+    let mut output = Vec::new();
+    serve(Cursor::new(input), &mut output, &reports).unwrap();
+    let replies: Vec<Value> = String::from_utf8(output)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(replies.len(), 2);
+    assert_eq!(replies[0]["error"]["code"], -32600);
+    assert_eq!(
+        replies[1]["result"]["tools"][0]["name"],
+        ReportingHelper::TOOL
+    );
 }

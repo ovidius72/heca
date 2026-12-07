@@ -1302,7 +1302,7 @@ dependencies = [
 
 [[package]]
 name = "heca"
-version = "0.1.0-6"
+version = "0.1.0-7"
 dependencies = [
  "arboard",
  "dirs",
@@ -1342,7 +1342,7 @@ dependencies = [
 
 [[package]]
 name = "heca-config"
-version = "0.1.0-6"
+version = "0.1.0-7"
 dependencies = [
  "dirs",
  "heca-theme",
@@ -1355,7 +1355,7 @@ dependencies = [
 
 [[package]]
 name = "heca-core"
-version = "0.1.0-6"
+version = "0.1.0-7"
 dependencies = [
  "anyhow",
  "heca-theme",
@@ -1384,7 +1384,7 @@ dependencies = [
 
 [[package]]
 name = "heca-grid-ui"
-version = "0.1.0-6"
+version = "0.1.0-7"
 dependencies = [
  "heca-core",
  "heca-defect",
@@ -1402,7 +1402,7 @@ dependencies = [
 
 [[package]]
 name = "heca-grid-ui-macros"
-version = "0.1.0-6"
+version = "0.1.0-7"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1418,7 +1418,7 @@ dependencies = [
 
 [[package]]
 name = "heca-renderer"
-version = "0.1.0-6"
+version = "0.1.0-7"
 dependencies = [
  "bytemuck",
  "cosmic-text",
@@ -1450,7 +1450,7 @@ dependencies = [
 
 [[package]]
 name = "heca-theme"
-version = "0.1.0-6"
+version = "0.1.0-7"
 dependencies = [
  "dirs",
  "heca-defect",
@@ -1461,7 +1461,7 @@ dependencies = [
 
 [[package]]
 name = "heca-view"
-version = "0.1.0-6"
+version = "0.1.0-7"
 dependencies = [
  "serde",
  "serde_json",
@@ -1469,7 +1469,7 @@ dependencies = [
 
 [[package]]
 name = "heca-view-realize"
-version = "0.1.0-6"
+version = "0.1.0-7"
 dependencies = [
  "heca-core",
  "heca-grid-ui",

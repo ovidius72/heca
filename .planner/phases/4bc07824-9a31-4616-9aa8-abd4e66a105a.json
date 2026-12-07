@@ -58,11 +58,8 @@
     "d302653b-b6c1-4c78-b2d5-a75ebfaccda4",
     "47bac95b-66c4-469a-8bae-222f9d3c45bb",
     "7f282428-8598-49de-b593-25e76bef37f8",
-    "89939913-c7bb-4e78-9ae7-f2092fbcda30",
-    "ed87d7cf-e9d6-436f-93bb-b82c673405ef",
     "992e7c43-e182-4a7c-9068-a99b0d17a456",
     "d72fd89e-2ea6-4dd9-b0a6-21beb72991b4",
-    "bc8f64dd-7925-4f48-8ca6-d786b7c5d949",
     "07672f5a-c213-40f4-a75c-fdeca95760fe"
   ],
   "tasks": [
@@ -562,108 +559,6 @@
       "activeOwnerSession": ""
     },
     {
-      "id": "89939913-c7bb-4e78-9ae7-f2092fbcda30",
-      "phaseId": "4bc07824-9a31-4616-9aa8-abd4e66a105a",
-      "number": 453,
-      "shortId": "ADH77",
-      "priority": 7,
-      "shortName": "step-6-a-floating-pane-is-the",
-      "title": "Step 6 — a floating pane is the same component, not a second path",
-      "status": "planned",
-      "description": "CURRENT-STATE AUDIT — 2026-10-25, main code HEAD 6e3e6d36\n\nThe historical render.rs/paint_terminal_pane_shell locations below are superseded. Current tiled and floating composition both construct chrome/panes/pane/shell::PaneShell (column/shell.rs and workspace/mod.rs). The shared-shell structure is already present; verify what remains rather than implement a second replacement component.\n\nPreserve the acceptance below for frame, blur, header, shared letters, picks, float/unfloat and the existing action policy. Open managed content remains T452's work; audit parity of that shared content seam when it lands. Source sharing alone is not visual/runtime completion evidence. Status remains planned until the residual verification is recorded.\n\nHISTORICAL DEFECT AND PRESERVED ACCEPTANCE\n\nSTEP 6 of P094. Depends on step 4.\n\npaint_terminal_pane_shell is called from TWO sites — heca/src/app/render.rs:691 (tiled) and :902\n(floating) — and the floating path additionally has its own blur capture, its own stencil and its own\nbackdrop pass (see the render order documented in AGENTS.md: floating blur capture -> floating\nstencil -> floating backdrop + content). heca-core keeps floating panes in a separate list\n(Workspace::floating_panes) with their own position/size, and the letter pass in render.rs:951 has a\nSECOND loop just for them.\n\nThe PRIMARY RULE is one path: two paths over one input cannot stay identical, and nothing fails when\nthey drift — the tests exercise one and the user sees the other.\n\nBUILD: a floating pane mounts the SAME pane component from step 4, given a different rect and told it\nis floating. Its extra GPU passes stay in the renderer where they belong; they are how it is\nrasterized, not a different kind of pane. The floating-specific letter loop in render.rs goes with the\nrest of that pass.\n\nWATCH: ActionPolicy::Floating already restricts which actions are allowed while a floating pane is\nactive (only FocusedPaneLocal + Global). The pane component dispatches actions; it must not\nsecond-guess that policy with a check of its own — the router answers it.\n\nVERIFICATION: Antonio drives. Float a pane (prefix+f), check the frame, the blur, the header and the\nletter; pick it with prefix+q and prefix+/; unfloat and check it returns to its slot.\n\nApproved prerequisite: consume the same open managed-content seam delivered by T452; source parity already exists for the terminal shell, so audit the actual residual and record runtime evidence before closure.\n\nCurrent-state caveat: InputMode::Search.terminal is actually read by app_state/keyboard_terminal.rs:18 and the app/terminal_host/search path. Its older checklist wording is not evidence that the field is dead. Review a tree-owned replacement without changing keyboard/search targeting semantics; remove the field only when that replacement covers every current reader. T455 must migrate the remaining hint geometry before the last shared pane_outer_frames users can disappear.",
-      "descriptionUpdatedAt": "2026-10-25T14:03:12.707Z",
-      "notes": "",
-      "statusLog": [],
-      "decisions": [],
-      "acceptedDecisions": [],
-      "checklist": [
-        {
-          "id": "89939913-c7bb-4e78-9ae7-f2092fbcda30-check-001-delete-app-terminal-host-pane-outer-frames-frames-rs-once-its-last-users-migrate-to-the-tree-chrome-panes-pane-mod-rs-70-sync-panes-chrome-hint-targets-rs-316-t455-s-item-chrome-panes-pane-header-inputs-rs-58-shared-with-t450-t455-work",
-          "number": 1,
-          "title": "Delete app/terminal_host/pane_outer_frames (frames.rs) once its last users migrate to the tree: chrome/panes/pane/mod.rs:70 sync_panes + chrome/hint/targets.rs:316 (T455's item) + chrome/panes/pane_header/inputs.rs:58 — shared with T450/T455 work",
-          "checked": false
-        },
-        {
-          "id": "89939913-c7bb-4e78-9ae7-f2092fbcda30-check-002-review-the-currently-used-inputmode-search-terminalid-against-tree-owned-keyboard-search-targeting-migrate-its-real-keyboard-terminal-search-readers-before-removing-it-preserving-current-search-focus-and-input-behavior",
-          "number": 2,
-          "title": "Review the currently used InputMode::Search TerminalId against tree-owned keyboard/search targeting; migrate its real keyboard_terminal/search readers before removing it, preserving current search focus and input behavior.",
-          "checked": false
-        }
-      ],
-      "subtasks": [],
-      "dependsOn": [
-        "7f282428-8598-49de-b593-25e76bef37f8"
-      ],
-      "pauseSnapshot": null,
-      "pauseHistory": [],
-      "startedAt": "",
-      "completedAt": "",
-      "createdAt": "2026-08-18T14:18:01.461Z",
-      "updatedAt": "2026-11-30T16:45:27.112Z",
-      "sessionInfo": [
-        {
-          "sessionId": "mcp-process:a33d593e-a061-44d8-a992-fc4798ed5fe2",
-          "createdAt": "2026-11-30T16:44:14.546Z"
-        }
-      ],
-      "activeOwnerSession": ""
-    },
-    {
-      "id": "ed87d7cf-e9d6-436f-93bb-b82c673405ef",
-      "phaseId": "4bc07824-9a31-4616-9aa8-abd4e66a105a",
-      "number": 454,
-      "shortId": "YWBS9",
-      "priority": 8,
-      "shortName": "step-7-a-second-content-kind-s",
-      "title": "Step 7 — prove open Component composition with a second pane content",
-      "status": "planned",
-      "description": "STEP 7 of P094. Execute after the shared T398 API and T452/T453 managed integration. Prove the open pane-content contract established by P094 accepted decision 502849a5-af36-4331-8788-249dd6629c28 with a second, non-terminal component.\n\nCONTRACT TO PROVE\nRendering and ordinary child composition reuse heca_grid_ui::Component, Parent and IntoChildren. Do not invent a pane-only UI/content trait. Only genuinely missing managed lifecycle/restoration capabilities belong to T452; arbitrary UI content is not required to implement a PTY backend. No closed PaneKind/content-kind enum or exhaustive Terminal/Browser/Editor dispatch. Adding this component must not require changes to Pane or Column to recognize it.\n\nPUBLIC AUTHORING\nUse ordinary constructors and fluent child composition, with actual existing constructor/layout spellings:\nPane::new().child(Terminal::new(\"shell\"))\nPane::new().child(MyComponent::new())\nPane::new().child(Grid::new().template_row(\"auto 1fr\").child(header).child(body))\nFor heterogeneous native children, chained .child(component_a).child(component_b) is the agreed API. Document that arrays/Vec accept a common element type; do not require a new heterogeneous-array helper. No author-side Box::new, Box parameters/returns, casts, into_component calls or manual type-erasure conversions merely to compose/place content. Named areas are supported through template_area and each child's area builder; header above body uses template_row, not template_column. A pane neither counts children nor infers a header from their positions.\n\nBUILD THE SMALLEST SECOND CONTENT\nChoose the smallest meaningful example with Antonio before implementation; a browser placeholder or an agent panel are options, not a requirement to build Browser or IDE. Follow AGENTS.md section 0b-bis and the second-caller move rule. The component must:\n- have no header, proving Pane reserves no header space;\n- compose ordinary widgets (Grid/Flex, ScrollRegion, Label/Button as needed), proving the same pane contract accepts native widget content as well as Terminal's externally rendered surface;\n- own its scrolling through ScrollRegion and its input through the existing tree event model, without pane/host event forwarding or per-placement registration;\n- render within the bounds its parent supplies, including nested/multiple children where appropriate.\n\nReuse the same component implementation in a managed pane and a sidebar dock, without copying its composition or adding a second rendering path. Inspect heca/examples/extend_heca.rs first: main already has a right-sidebar Notes dock containing demo.terminal(\"shell\") (commit 1298145f). This is reusable Terminal-in-dock evidence, not evidence that arbitrary managed pane content is already delivered. Reuse that example to prove the public Terminal::new(\"shell\") API for native live Rust components after T452. Keep the plugin-oriented namespaced factory as a supported identity-bearing surface: Antonio explicitly accepts extension(\"demo\").terminal(\"shell\") for plugins. Prove the native direct constructor from an external library-consumer crate, and separately prove equivalent typed plugin authoring through the scoped handle, heca-view descriptions and host realization. Do not require one constructor spelling across both surfaces or create a second terminal process/rendering mechanism. A sandbox plugin never returns heca::Terminal, a live Component or an arbitrary native trait implementation to the host. Terminal already owns its scrollback controls; do not wrap it in a second ScrollRegion.\n\nBOUNDARY AND EVIDENCE\nA native reusable component implements Component; a sandbox-plugin composition produces a typed/serializable subtree of host-exposed widgets. Reuse the host's realized components and behaviors, not Rust objects across that boundary. Document which native type and which SDK builder the examples import, which Terminal SDK/factory support the prerequisite work must add, and which owner-binding/identity decisions remain unresolved. Compile/realizer coverage is evidence for the authoring contract only. Do not claim a real third-party WASM plugin run before P022 delivers its runtime; keep native, described and actual sandbox verification clearly distinguished.\n\n\nDOCUMENTATION AND VERIFICATION\nUpdate docs/widgets.md with the existing Component/Parent/IntoChildren contract and native plus described/declarative examples for Terminal and the second content, using public constructors delivered by P067/T398 and managed placement delivered by T452. Explicitly document chained child calls for differing types and array/Vec constraints, plus headerless and named-area compositions. Update the existing AGENTS.md structure example where needed; do not create a separate documentation file (Antonio, 2026-08-17).\n\nAdd meaningful headless composition/layout and public-API compile coverage: ordinary constructors, heterogeneous chained children, a nested layout and a headerless component, without author-side boxing/casts/conversions. Verify focus/input, resize and scrolling through the shared mechanisms. Reuse T452's creation/lifecycle/restoration contract and T398's global widget registry/public-API work; do not implement competing contracts here.\n\nVisual acceptance remains Antonio-driven: Terminal and the second content side by side in one column, both pickable through prefix+/, zoomable and floatable, with the same second component implementation also mounted in a sidebar dock. Record which behaviors were verified in a real run and which remain unverified.\n\nApproved dependency chain: T398 -> T450 -> T452 -> T453, with T455 input acceptance, then this second-content proof. Public standalone constructors belong solely to T398. Keep the explicit native versus described/sandbox evidence limits.",
-      "descriptionUpdatedAt": "2026-10-25T13:57:23.155Z",
-      "notes": "",
-      "statusLog": [],
-      "decisions": [],
-      "acceptedDecisions": [],
-      "checklist": [
-        {
-          "id": "ed87d7cf-e9d6-436f-93bb-b82c673405ef-check-001-agree-build-the-smallest-second-ordinary-widget-component-with-no-header-and-its-own-scrolling-using-existing-mechanisms",
-          "number": 1,
-          "title": "Agree/build the smallest second ordinary-widget component with no header and its own scrolling using existing mechanisms.",
-          "checked": false
-        },
-        {
-          "id": "ed87d7cf-e9d6-436f-93bb-b82c673405ef-check-002-reuse-that-component-implementation-in-managed-panes-floats-and-a-dock-without-copying-its-composition-or-adding-host-routing",
-          "number": 2,
-          "title": "Reuse that component implementation in managed panes/floats and a dock without copying its composition or adding host routing.",
-          "checked": false
-        },
-        {
-          "id": "ed87d7cf-e9d6-436f-93bb-b82c673405ef-check-003-compile-native-public-constructor-child-examples-and-verify-the-equivalent-typed-described-path-with-explicit-sandbox-runtime-evidence-limits",
-          "number": 3,
-          "title": "Compile native public constructor/child examples and verify the equivalent typed described path with explicit sandbox-runtime evidence limits.",
-          "checked": false
-        },
-        {
-          "id": "ed87d7cf-e9d6-436f-93bb-b82c673405ef-check-004-record-headless-layout-input-tests-and-antonio-driven-side-by-side-picker-zoom-float-dock-acceptance-update-existing-canonical-docs",
-          "number": 4,
-          "title": "Record headless layout/input tests and Antonio-driven side-by-side/picker/zoom/float/dock acceptance; update existing canonical docs.",
-          "checked": false
-        }
-      ],
-      "subtasks": [],
-      "dependsOn": [
-        "7f282428-8598-49de-b593-25e76bef37f8",
-        "89939913-c7bb-4e78-9ae7-f2092fbcda30"
-      ],
-      "pauseSnapshot": null,
-      "pauseHistory": [],
-      "startedAt": "",
-      "completedAt": "",
-      "createdAt": "2026-08-18T14:18:11.385Z",
-      "updatedAt": "2026-11-30T16:45:27.492Z",
-      "sessionInfo": [],
-      "activeOwnerSession": ""
-    },
-    {
       "id": "992e7c43-e182-4a7c-9068-a99b0d17a456",
       "phaseId": "4bc07824-9a31-4616-9aa8-abd4e66a105a",
       "number": 455,
@@ -741,64 +636,6 @@
       "completedAt": "2026-10-24T11:54:37.828Z",
       "createdAt": "2026-08-18T14:39:14.577Z",
       "updatedAt": "2026-10-24T11:54:37.828Z",
-      "sessionInfo": [],
-      "activeOwnerSession": ""
-    },
-    {
-      "id": "bc8f64dd-7925-4f48-8ca6-d786b7c5d949",
-      "phaseId": "4bc07824-9a31-4616-9aa8-abd4e66a105a",
-      "number": 457,
-      "shortId": "SXCLG",
-      "priority": 9,
-      "shortName": "step-8-one-picker-not-seven-a",
-      "title": "Step 8 — one picker, not seven: a picker is a widget, and InputMode stops naming entities",
-      "status": "planned",
-      "description": "REWRITTEN 2026-11-24 after a review against main (Antonio approved). Full text — current state, what is new since, and the original 2026-08-18 plan verbatim — in .planner/docs/t457-one-picker.md. READ IT before starting.\n\nSummary: `InputMode` (heca/src/app_state/input_mode.rs) is still a closed list of 7 pick modes (PaneSelect, PaneSwap, PaneTake, WorkspacePick, ColumnPick, DockPick, HintPick), each with its own handler in heca/src/app/input/pick_modes.rs, so a plugin cannot add a pick. The destination is unchanged: a picker is a KeyHintGroup that letters widgets, its continuation is the caller's, and the modes, their candidate collectors (app/selection.rs) and the by-key letter door (`offer_hint_by_key`) go away. New since: `List` and palette lists open to extensions (T469) are the shape for list-like picks (workspaces, docks); KeyHintGroup now opens with `.open(..)`. T145 (column pick) builds on this picker. Decide with Antonio which picks become palette lists and which stay letters before building.",
-      "descriptionRef": ".planner/docs/t457-one-picker.md",
-      "descriptionUpdatedAt": "2026-11-24T09:35:47.028Z",
-      "notes": "",
-      "statusLog": [],
-      "decisions": [],
-      "acceptedDecisions": [],
-      "checklist": [
-        {
-          "id": "bc8f64dd-7925-4f48-8ca6-d786b7c5d949-check-001-reuse-keyhintgroup-and-the-settled-intent-filter-mechanisms-for-pane-and-general-picks-preserve-policy-source-semantics",
-          "number": 1,
-          "title": "Reuse KeyHintGroup and the settled intent/filter mechanisms for pane and general picks; preserve policy/source semantics.",
-          "checked": false
-        },
-        {
-          "id": "bc8f64dd-7925-4f48-8ca6-d786b7c5d949-check-002-move-swap-take-move-continuations-onto-the-common-picker-and-remove-legacy-modes-candidate-letter-delivery-paths-only-after-covered",
-          "number": 2,
-          "title": "Move swap/take/move continuations onto the common picker and remove legacy modes/candidate/letter-delivery paths only after covered.",
-          "checked": false
-        },
-        {
-          "id": "bc8f64dd-7925-4f48-8ca6-d786b7c5d949-check-003-prove-the-t454-second-content-can-own-be-selected-by-a-picker-without-adding-an-entity-case-to-the-core",
-          "number": 3,
-          "title": "Prove the T454 second content can own/be selected by a picker without adding an entity case to the core.",
-          "checked": false
-        },
-        {
-          "id": "bc8f64dd-7925-4f48-8ca6-d786b7c5d949-check-004-verify-native-described-picker-behavior-and-antonio-driven-matching-prefix-q-prefix-presentation-and-swap-take-flows",
-          "number": 4,
-          "title": "Verify native/described picker behavior and Antonio-driven matching prefix+q/prefix+/ presentation and swap/take flows.",
-          "checked": false
-        }
-      ],
-      "subtasks": [],
-      "dependsOn": [
-        "ed87d7cf-e9d6-436f-93bb-b82c673405ef",
-        "787ba99d-c2e9-4dd0-bd28-323ec208c898",
-        "ec2f214b-e40d-41f9-ab60-f3aacd2b6821",
-        "e9253856-83ee-43d9-afb4-728eed62b301"
-      ],
-      "pauseSnapshot": null,
-      "pauseHistory": [],
-      "startedAt": "",
-      "completedAt": "",
-      "createdAt": "2026-08-18T20:36:37.910Z",
-      "updatedAt": "2026-11-24T09:35:47.026Z",
       "sessionInfo": [],
       "activeOwnerSession": ""
     },
@@ -906,7 +743,7 @@
   ],
   "createdAt": "2026-08-18T14:16:10.152Z",
   "updatedAt": "2026-11-30T16:45:27.492Z",
-  "handoff": "# T450 implementation verified; native header and rename review pending\n\nCreated at: 2026-08-28\nUpdated at: 2026-11-04T16:35:31.274Z\nReason: Preserve verified T450 implementation while awaiting Antonio's native review and window-opening approval; the task remains in-progress with no Git publication authorized.\nP094(F011)/T450 is in-progress, implementation ready for Antonio's native review,5/7 checked. Resume with C6/C7, not another task. Canonical planner ONLY /Users/antonio/projects/heca/.planner. Source /Users/antonio/projects/heca-feat-450, branch feat/t450-terminal-header, base9eb233c3 including merged T545/PR305. No commit/push/PR permission.\n\n## Current and partial state\nT517/T398 public foundation is merged; do not rebuild it. T448/T449/T451/T456 stay done. T450 now has generic PaneShell<C>/IntoChildren without a header field, terminal-owned Grid composition in chrome/panes/terminal/content.rs, and header data without pane_outer_frames/host width. Retain the existing Tag/Label left ellipsis/full tooltips and Keyed text/shape updates. Width was already ignored by the old header key; its dead parameter is removed rather than reintroducing buckets. Nested keyboard_to delegation is fixed in grid-ui/focus/handed with missing/hidden/disabled/self-area tests; no event forwarding.\nAntonio approved task decision d3901720-0607-4fa3-a439-d8747a3eae67: optional terminal title bar and its Rename menu, existing dialog, no new shortcut. Native Terminal::new(\"logs\").title(\"Logs\").header(true) returns ordinary Grid; keep a clone for rename/run/search. The described Terminal.header(true) uses the same host composition. Named custom labels are server metadata, owner-normalized across numeric client/server ids and sent to peers/new attachments. Precedence is user label > declaration.title > identity. Pane-owned terminal rename aliases the existing pane name/prefix+>, never a competing second name. Live Terminate/Restart captures this metadata; disk recovery remains T527.\nChanged owners: pane/shell, terminal/content.rs and title.rs, header inputs/key, workspace/column composition, grid-ui children/focus, shared rename/catalog/action routes, backend_store/titles.rs, server handlers/change/frame metadata, client/titles.rs, typed Terminal SDK/factory, docs/widgets.md and extend_heca.\nCurrent exact tree passed cargo test --workspace --quiet:2862 passed/92 suites/116 ignored; workspace all-target/all-feature Clippy -D warnings; RUSTDOCFLAGS=\"-D warnings\" cargo doc --workspace --no-deps; cargo build -p heca --example extend_heca; git diff --check. Only unchanged block0.1.6 future-warning and existing socket-probe diagnostics. Native UI and actual WASM are NOT claimed. Built example /Users/antonio/projects/heca/target/debug/examples/extend_heca.\n\n## Preservation constraints\nChat Italian, code/docs English. No commit or push without explicit permission, including planner/main; the earlier automatic-publication wording does not grant it. Keep other agents' dirty main/worktrees intact. Task implementation stays in its own heca-feat-<task> worktree; after approved PR/merge remove its folder/worktree/branch before the next task. Verified DONE precedes the code PR, but native acceptance must happen first.\nUse existing Component/Parent/IntoChildren, Grid/Flex/Surface, registry/catalog and capture/target/bubble. No Box/cast authoring, closed content enum, pane-only trait, extra terminal ScrollRegion, duplicated backend starter, hand-computed fitting or caller input forwarding. Preserve T449 process/resource identity, padding, input/search/link/scrollback and scene ordering, config-driven header actions/segments and live tooltips. Genuine WM drag/edge geometry stays WM-owned.\nT360/F012/P022 keep their owners; I009 is IDEA ONLY. P105/T527 owns JSON/harness resume; T452 consumes the shared managed lifecycle contract. T550 tabs are P106 with only their recorded prerequisites. Old heca-rendering worktree/checkpoint/stash directions are historical, not current execution authority; do not replay T286 or restore backup WIP blindly.\n\n## Supporting documents\nExisting .planner/docs/p094-pane-hosts-any-app.md is the phase contract; .planner/docs/p067-widget-model-and-registry.md is shared foundation background. Canonical task description/accepted decision/notes/checklist carry current T450 execution. Public API: docs/widgets.md, linked Provider/region guides. No new manual checkpoint document was created.\n\n## Blockers and risks\nC6/C7 need Antonio's real run: unchanged pane bar, correct owning-pane buttons/live tips, slow narrowing/left ellipsis/full tooltip, hidden header without a gap; pane prefix+> rename unchanged; dock Scratch shell title, right-click Rename, submit and Cancel/Escape without terminal reset. Automated UI host failed to start; do not claim screenshot/runtime acceptance.\nNo T450 window/server has been launched. An async question asks whether to open ONE isolated review window; await the answer and never use another agent's running app. Freeze/copy the built binary before starting it; a shared cargo target can be rebuilt by someone else.\nT455 still owns hint/pane geometry and actual tree input acceptance; T453 owns floating/Search parity and removal only after real readers migrate. Historical 07d28af9 click/header/divider/overlaid-float cursor symptoms are an acceptance matrix, not proven current bugs or fixes. Verify paired press/release, context targeting, zoom/occlusion, focus-follows-mouse, float/unfloat/frame/blur/letter/return slot when those tasks run.\n\n## How to resume\n1. Read P094(F011)/T450 full and this handoff; verify exact worktree/diff and the native-window approval answer. Do not restart T398 or select T527. Current MCP owner is mcp-process:80c7a347-1c2b-4500-ac1a-2fc174887129; recover only through official session lifecycle if needed.\n2. If Antonio approves, prepare the isolated extend_heca --standalone review using his real config/shell expectations and private runtime/data, with the Notes/Scratch shell dock. Do not touch other servers. Record binary/path/PID/config and actual operator results in the task.\n3. Fix any reproduced issue in its owning component/library, then rerun relevant tests/Clippy. Mark C6/C7 and task DONE only after native acceptance. Await explicit commit/push/PR permission, verify merge and safely clean the worktree.\n4. Continue the recorded P094 priority/dependency order: T455, T452, T453, T454, T457. T454's smallest second content and T457's pending sidebar/picker interaction need their own agreed choices. P105 can consume T452 later without a second registry or full Browser/IDE implementation.",
+  "handoff": "",
   "handoffUpdatedAt": "2026-11-04T16:35:31.274Z",
   "handoffAudit": {
     "version": 1,
@@ -1142,7 +979,13 @@
     ]
   },
   "handoffReadAt": "2026-11-04T16:36:57.944Z",
-  "handoffHistory": [],
+  "handoffHistory": [
+    {
+      "file": "handoff-archive/4bc07824-9a31-4616-9aa8-abd4e66a105a-2026-12-01T15-58-15-141Z.md",
+      "clearedAt": "2026-12-01T15:58:15.141Z",
+      "reason": "phase-done"
+    }
+  ],
   "statusLog": [
     {
       "id": "84937f85-5263-465d-93b7-507feb8c84a8",
@@ -1158,6 +1001,14 @@
       "fromStatus": "planned",
       "toStatus": "in-progress",
       "title": "planned → in-progress",
+      "description": ""
+    },
+    {
+      "id": "c8e5e4c8-4895-453c-b511-111baa37854b",
+      "date": "2026-12-01T15:58:15.206Z",
+      "fromStatus": "in-progress",
+      "toStatus": "done",
+      "title": "in-progress → done",
       "description": ""
     }
   ],

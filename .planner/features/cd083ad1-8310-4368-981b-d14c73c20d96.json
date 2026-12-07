@@ -13,7 +13,16 @@
   "endDate": "",
   "workDone": "",
   "workRemaining": "",
-  "acceptedDecisions": [],
+  "acceptedDecisions": [
+    {
+      "id": "4e0bc493-18ca-44e1-b945-2778f3254660",
+      "title": "Grid-UI styling foundation proposal from before the planner, kept verbatim",
+      "decision": "The Grid-UI styling foundation proposal written before the planner lives in the planner's docs: .planner/docs/legacy-plans/gridui-styling-foundation-proposal.md. (The old .planning folder was deleted on Antonio's word, 2026-12-01.)",
+      "rationale": "Plans outside the planner go stale and are mistaken for current state; the planner is the one source of truth (P114(F013)/T598 C12, local-path rule). Moved word for word so no detail is lost.",
+      "implementationNotes": "Only change from the original: absolute paths into one computer were rewritten as repository-relative paths (the worktree path now reads \"a worktree of this repository\"). The original was removed from the repository in the same task.",
+      "acceptedAt": "2026-12-01T19:50:21.671Z"
+    }
+  ],
   "phaseIds": [
     "ef538743-f412-443d-811b-9e02b66106c1",
     "cb8f1203-9ae5-431d-8e7d-07dad2804396",
@@ -41,6 +50,6 @@
     }
   ],
   "createdAt": "2026-07-01T18:08:37.398Z",
-  "updatedAt": "2026-10-25T14:20:15.293Z",
+  "updatedAt": "2026-12-01T20:22:10.932Z",
   "sessionInfo": []
 }

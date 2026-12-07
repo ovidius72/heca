@@ -17,7 +17,8 @@ declare_settings! {
     pub struct AgentsConfig {
         /// Connect enabled programs to their installed reporting integration in Heca terminals.
         pub enabled: bool,
-        /// Maximum size of one incoming report, in bytes.
+        /// Maximum size of one report heca receives, in bytes. A native hook event may be larger: only
+        /// the fields the report uses are kept from it.
         pub max_report_bytes: usize,
         /// Maximum number of reports waiting for the terminal owner.
         pub channel_capacity: usize,

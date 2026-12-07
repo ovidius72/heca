@@ -1,5 +1,5 @@
 {
-  "nextIdeaNumber": 36,
+  "nextIdeaNumber": 37,
   "ideas": [
     {
       "id": "cdc1a35d-f07a-4b94-855f-ab7bd49cc792",
@@ -275,6 +275,16 @@
       "promotion": null,
       "createdAt": "2026-11-28T17:41:07.234Z",
       "updatedAt": "2026-11-28T17:41:07.234Z"
+    },
+    {
+      "id": "694740db-82e2-4eb6-a6a9-42d3cff79de0",
+      "number": 36,
+      "shortId": "NTTYM",
+      "title": "Public on_connected_move builder — only if a real case appears",
+      "description": "Future feature, if needed. Decided 2026-12-01 with Antonio (accepted decision on P114(F013), \"Lifecycle API\").\n\nWhat: a public lifecycle builder, on any widget, that runs when a component is moved in the tree while staying mounted (a dock to the other sidebar, a pane tiled ↔ floating, a reorder) — the DOM's connectedMoveCallback (called by moveBefore instead of disconnected + connected), one moment, not Flutter's deactivate/activate pair. What it returns closes at the next move or at unmount, like on_mount.\n\nWhy it is not public now: the move itself is built in P114(F013)/T604 as library-internal — it keeps the component and its state and rewires what depends on the place (keyboard scope, hint letters, the container's published colour/tone), so no author has to do anything. A public API stays forever (heca-pro, plugins), must be documented and tested, and invites hand-written position logic per widget — the kind of copy the UI model removes. No real case was found on 2026-12-01.\n\nWhy adding it later is cheap: lifecycle moments are builders the library provides for every widget, so a new one is added in one place and no widget changes. Antonio's worry (\"if we need it we must rewrite every widget\") holds only for per-widget trait methods, which were rejected.\n\nWhen to promote: the first component that must DO something (not just show something different — that is a live value) when it changes place. Note: chrome.container.placement.changed is not its equivalent — it fires only when a dock changes region (not on a reorder, a float/unfloat or a parent change inside a dock).",
+      "promotion": null,
+      "createdAt": "2026-12-01T14:41:28.758Z",
+      "updatedAt": "2026-12-01T14:41:28.758Z"
     }
   ]
 }

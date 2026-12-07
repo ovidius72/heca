@@ -316,7 +316,10 @@ installed command registration. The host reads bounded JSON from stdin and selec
 configured event map supplies the status and driver identity. Missing reporting environments,
 disabled events and closed terminal endpoints do not produce reports. MCP and command hooks share
 the same validation and append path, and neither changes the program's permission decisions.
-The configured `max_report_bytes` bounds native command input and the resulting report.
+The configured `max_report_bytes` bounds the resulting report. A native command event is read
+keeping only the fields the report uses (`session_id`, `session_title`, `turn_id`, `model`, and
+`to_model`, `stop_hook_active`, `transcript_path` to complete it); the rest — a tool's whole
+answer, an image included — is skipped as it is read, so an event of any size still reports.
 
 Bundled integration changes require an explicit update through the installer. Rebuilding Heca
 does not rewrite an installed integration or personal settings.

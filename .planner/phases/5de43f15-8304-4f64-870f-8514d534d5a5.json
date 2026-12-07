@@ -325,6 +325,12 @@
           "number": 7,
           "title": "Test queued subscriber follow-ups and re-entrancy behavior; run the scoped test and Clippy gates.",
           "checked": false
+        },
+        {
+          "id": "893b625c-4818-4fd3-be49-8776303e8ecf-check-008-align-with-the-ui-model-d8-the-events-focus-selection-dispatch-are-appstore-live-values-and-events-raised-by-the-store-no-per-consumer-hooks-p115",
+          "number": 8,
+          "title": "Align with the UI model (D8, THE EVENTS): focus/selection/dispatch are AppStore live values AND events raised by the store; no per-consumer hooks (P115)",
+          "checked": false
         }
       ],
       "subtasks": [],
@@ -334,7 +340,7 @@
       "startedAt": "",
       "completedAt": "",
       "createdAt": "2026-07-28T12:25:20.627Z",
-      "updatedAt": "2026-10-23T23:47:38.984Z",
+      "updatedAt": "2026-12-01T10:46:45.688Z",
       "sessionInfo": [],
       "activeOwnerSession": ""
     },
@@ -473,6 +479,12 @@
           "number": 11,
           "title": "Test a described widget updates from its binding without a tree rebuild; document the reusable API, run scoped checks and have Antonio verify it in the app.",
           "checked": false
+        },
+        {
+          "id": "3b8117d2-e01d-4a89-84b9-641c33d3a50e-check-012-align-with-the-ui-model-d2-d15-d18-a-plugin-s-own-state-is-the-description-side-counterpart-of-a-component-s-signal-values-it-binds-update-properties-in-place-without-re-describing-render-still-runs-once-per-mount",
+          "number": 12,
+          "title": "Align with the UI model (D2, D15, D18): a plugin's own state is the description-side counterpart of a component's signal; values it binds update properties in place without re-describing; render() still runs once per mount",
+          "checked": false
         }
       ],
       "subtasks": [],
@@ -482,7 +494,7 @@
       "startedAt": "",
       "completedAt": "",
       "createdAt": "2026-07-28T17:34:40.542Z",
-      "updatedAt": "2026-10-23T23:47:39.215Z",
+      "updatedAt": "2026-12-01T10:46:45.891Z",
       "sessionInfo": [],
       "activeOwnerSession": ""
     },
@@ -526,7 +538,7 @@
     }
   ],
   "createdAt": "2026-07-01T18:09:59.861Z",
-  "updatedAt": "2026-10-23T23:48:11.010Z",
+  "updatedAt": "2026-12-01T10:46:45.891Z",
   "handoff": "# P085 remaining work: events, values and namespace ownership\n\nCreated at: 2026-08-03\nUpdated at: 2026-10-23T23:48:11.010Z\nReason: Antonio approved correcting the restored planner records before implementation resumes. Preserve current task ownership, real checklists, source paths and status for the next agent.\nP085(F003) is a planning checkpoint, not a task start. Eight of eleven tasks are done; P085(F003)/T357, T359 and T360 are planned. P097(F003) is done (eight tasks done, T498 canceled). Select the next task through the live recommendation; do not use the old instruction to resume T495.\n\n## What was being done\nT351-T356 delivered focused component input, provider kind/actions/perform, row identity, per-kind bindings and the workspace migration. T358 delivered palette/RPC access; T368 fixed the sidebar drag regression. Preserve the existing shared action path, policy/confirmation gate and per-mount identity. The prior T358 evidence recorded a guard against toggling an already-focused dock when following up with an action, and RPC's keyboard-context behavior; verify the current implementation before changing it. This planning correction changes no code and claims no new implementation verification. Existing completion evidence for T353/T368 is retained.\n\n## Files touched\nOnly planner records and .planner/docs/p085-component-contract.md were updated by this correction. That document preserves the full phase contract and Docker worked example. Current source entry points are heca/src/chrome/state/{shell,workspaces,events}.rs, heca/src/app/interaction/{dispatch,route,view_intent}.rs, heca/src/providers/mod.rs, heca/src/host.rs, heca-view/src/node.rs, heca-view-realize/src/lib.rs and docs/chrome-and-ui.md. The store/event/interaction files were split into folders; do not use the old .rs paths.\n\n## Blockers\nNo implementation task was started by this review. T357 must reuse ContainerCursorChanged; adding another selection event would duplicate current behavior. T506 must enforce read-only results because StateView currently includes a scroll setter and returns mutable signal handles. Exact public namespace syntax remains to be agreed before code. Historical branch distances and warning counts are unverified and intentionally removed.\n\n## Next steps\nT357 owns focus/cursor observation and accepted ActionDispatched notification, documentation and tests. T360 owns the per-mount value store, change notifications, ProviderCx writes, serializable ViewNode bindings and the WorkspacesContainerState ownership review. T359 remains the visual two-container integration verification and asks Antonio whether the second placement stays. T506 owns public namespace reads and consumes the other tasks' results without absorbing their implementation checklists. Preserve current priorities/statuses; no dependency edges were invented.\n\n## Recent decisions\nAntonio approved this ownership and checklist correction on 2026-10-24. The canonical accepted decision on this phase supersedes legacy suggestions to add StateView selectors or duplicate T357/T360 work inside T506. Widgets answer gestures; components declare semantics. ViewNode stays data: host-side realization binds runtime signals. The earlier handoff's palette bottom-margin problem was already recorded as fixed; do not reopen it as unfinished work without a current reproduction.\n\n## How to resume\nRead AGENTS.md, F003, this phase, its accepted decision and the exact recommended task before starting implementation. Read T357/T360/T506 together when coordinating shared interfaces. Reopen the current source locations above; preserve other worktrees and inspect ownership before editing. Run ./scripts/lint-changed.sh test and ./scripts/lint-changed.sh with changed crates, not a workspace-wide build. Antonio drives visual checks, especially T359 and binding updates without rebuild. A test pass does not replace those visual checks.",
   "handoffUpdatedAt": "2026-10-23T23:48:11.010Z",
   "handoffAudit": {
