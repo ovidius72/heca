@@ -30,7 +30,8 @@ impl Overlay {
     /// by anyone else.
     pub(super) fn settle(&mut self) {
         let was_open = self.base.presence.is_open();
-        self.base.presence.follow(self.base.open.get_untracked());
+        let open = self.base.open.get_untracked();
+        self.base.presence.follow(open);
         if !was_open && self.base.presence.is_open() {
             // A completed exit hid the surface. Every opening path returns through this edge.
             self.base.visible.set(true);

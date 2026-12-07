@@ -146,7 +146,7 @@ fn the_catalog_paints_nothing_outside_the_window_it_is_given() {
         let mut scene = Scene::new();
         {
             let mut cx = PaintCx::new(&mut scene, &theme).with_viewport(Size::new(w, 900.0));
-            built.ui.paint(&mut cx);
+            heca_grid_ui::paint_widget(&built.ui, &mut cx);
         }
         let window = heca_core::layout::Rectangle::new(
             heca_core::layout::Point::default(),

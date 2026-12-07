@@ -233,8 +233,9 @@ impl IntoChildren for BoundChildren {
     }
 
     fn attach(self, base: &mut Base) {
+        let start = base.children.len();
         base.bound.push(Bound {
-            start: base.children.len(),
+            start,
             len: 0,
             dirty: self.dirty,
             place: self.place,

@@ -22,8 +22,6 @@ heca-theme = { path = "../heca-theme" }
 heca-view = { path = "../heca-view" }
 heca-reactive = { path = "../heca-reactive" }
 taffy = "0.16"
-# Grows the stack on demand in the recursive layout build, so a deep tree never overflows it.
-stacker = "0.1"
 serde = { version = "1", features = ["derive"] }
 heca-grid-ui-macros = { path = "../heca-grid-ui-macros" }
 

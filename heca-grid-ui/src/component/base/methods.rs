@@ -437,7 +437,7 @@ impl Base {
 
     /// A new base with default style and an empty child list.
     pub fn new() -> Self {
-        Self {
+        Self(Box::new(super::BaseFields {
             style: Style::default(),
             outline: crate::component::Outline::default(),
             flash: None,
@@ -540,7 +540,7 @@ impl Base {
             space_values: Vec::new(),
             size_variant_value: None,
             size_values: Vec::new(),
-        }
+        }))
     }
 
     /// Whether the pointer is over this widget **or a descendant** — the CSS `:hover` rule.

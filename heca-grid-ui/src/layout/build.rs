@@ -209,11 +209,7 @@ impl LayoutEngine {
                 font: Some(font),
                 font_weight: Some(weight),
             };
-            // A tree may be as deep as its author nests it: each level asks for more stack only
-            // when it is close to running out, so no depth overflows the thread it is laid out on.
-            child_nodes.push(stacker::maybe_grow(STACK_RED_ZONE, STACK_GROWTH, || {
-                self.build(child.as_mut(), size)
-            })?);
+            child_nodes.push(self.build(child.as_mut(), size)?);
         }
         // **`order` moves where a child is laid out, not where it is in the tree** (CSS). Only the
         // list handed to the engine is sorted — stable, so ties and children that said nothing keep
@@ -357,12 +353,6 @@ impl LayoutEngine {
 /// to the child's, and applied to the taffy style the child is laid out with
 /// ([`lay_out_as_its_parent_says`]). Never written into the child's own style: what its author
 /// wrote stays as it was written, and the next pass reads it fresh.
-/// How close to the end of the stack a level of the build may come before it asks for more.
-/// Wide enough for one level's own frame, which is large in an unoptimised build.
-const STACK_RED_ZONE: usize = 1024 * 1024;
-/// How much more stack a level asks for when it does.
-const STACK_GROWTH: usize = 8 * 1024 * 1024;
-
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct FromParent {
     /// The parent's main axis.

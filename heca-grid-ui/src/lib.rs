@@ -135,15 +135,15 @@ pub use tone::Tone;
 pub use widgets::{
     ActiveMarker, Alert, AlertVariant, Avatar, Badge, BadgeButton, BadgeVariant, Button,
     ButtonVariant, Caption, Card, Checkbox, Choice, ChromeRegion, Command, CommandPalette,
-    CursorLook, Dialog, DockFrame, DockFrameVariant, DotStatus, DotStrip, DotStripState,
-    Elapsed, ElapsedFormat, Ellipsis, Flex, FocusScope, Gauge, Glyph, Grid, HintPlacement, Icon,
-    IconButton, Image, ImageFit, ImageState, Input, ItemGroup, KeyCap, KeyHint, KeyHintGroup,
-    Keycap, KeycapVariant, Label, LabelSide, LandingSlot, Line, MarkerGroup, MessageFeed,
-    MessageList, NfGlyph, NfIcon, Orientation, Overlay, OverlayPosition, Pane, Panel, ProgressBar,
-    RailCell, RegionMode, Resizable, RevealAlign, Row, RowVariant, ScrollBar, ScrollInfo,
-    ScrollRegion, Select, Separator, Spinner, Splitter, StatusDot, Surface, Svg, Tabs, Tag, Toast,
-    ToastAction, ToastPosition, ToastSeverity, ToastSpec, ToastStack, Toggle, Tooltip, TooltipSide,
-    TreeLayout, Visibility, keycap_size, keycap_size_nf, paint_keycap, paint_keycap_nf,
+    CursorLook, Dialog, DockFrame, DockFrameVariant, DotStatus, DotStrip, DotStripState, Elapsed,
+    ElapsedFormat, Ellipsis, Flex, FocusScope, Gauge, Glyph, Grid, HintPlacement, Icon, IconButton,
+    Image, ImageFit, ImageState, Input, ItemGroup, KeyCap, KeyHint, KeyHintGroup, Keycap,
+    KeycapVariant, Label, LabelSide, LandingSlot, Line, MarkerGroup, MessageFeed, MessageList,
+    NfGlyph, NfIcon, Orientation, Overlay, OverlayPosition, Pane, Panel, ProgressBar, RailCell,
+    RegionMode, Resizable, RevealAlign, Row, RowVariant, ScrollBar, ScrollInfo, ScrollRegion,
+    Select, Separator, Spinner, Splitter, StatusDot, Surface, Svg, Tabs, Tag, Toast, ToastAction,
+    ToastPosition, ToastSeverity, ToastSpec, ToastStack, Toggle, Tooltip, TooltipSide, TreeLayout,
+    Visibility, keycap_size, keycap_size_nf, paint_keycap, paint_keycap_nf,
 };
 
 /// Common imports for building UIs.
@@ -181,14 +181,14 @@ pub mod prelude {
     pub use crate::widgets::{
         ActiveMarker, Alert, AlertVariant, Avatar, Badge, BadgeButton, BadgeVariant, Button,
         ButtonGroup, ButtonVariant, Caption, Card, Checkbox, Choice, ChromeRegion, Command,
-        CommandPalette, ContextMenu, Dialog, DockFrame, DockFrameVariant, DotStatus,
-        DotStrip, DotStripState, Elapsed, ElapsedFormat, Ellipsis, Flex, FocusScope, Gauge, Glyph,
-        Grid, HintPlacement, Icon, IconButton, Input, ItemGroup, KeyHint, KeyHintGroup, Keycap,
-        Label, LabelSide, LandingSlot, Line, MarkerGroup, MenuEntry, MenuItem, MessageFeed,
-        MessageList, NfGlyph, NfIcon, Orientation, Pane, ProgressBar, RailCell, RegionMode,
-        Resizable, RevealAlign, Row, RowVariant, ScrollBar, ScrollInfo, ScrollRegion, Select,
-        Separator, Spinner, StatusDot, Surface, Tabs, Tag, Toast, ToastAction, ToastPosition,
-        ToastSeverity, ToastSpec, ToastStack, Toggle, Tooltip, TooltipSide, TreeLayout, Visibility,
+        CommandPalette, ContextMenu, Dialog, DockFrame, DockFrameVariant, DotStatus, DotStrip,
+        DotStripState, Elapsed, ElapsedFormat, Ellipsis, Flex, FocusScope, Gauge, Glyph, Grid,
+        HintPlacement, Icon, IconButton, Input, ItemGroup, KeyHint, KeyHintGroup, Keycap, Label,
+        LabelSide, LandingSlot, Line, MarkerGroup, MenuEntry, MenuItem, MessageFeed, MessageList,
+        NfGlyph, NfIcon, Orientation, Pane, ProgressBar, RailCell, RegionMode, Resizable,
+        RevealAlign, Row, RowVariant, ScrollBar, ScrollInfo, ScrollRegion, Select, Separator,
+        Spinner, StatusDot, Surface, Tabs, Tag, Toast, ToastAction, ToastPosition, ToastSeverity,
+        ToastSpec, ToastStack, Toggle, Tooltip, TooltipSide, TreeLayout, Visibility,
     };
 }
 

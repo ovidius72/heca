@@ -21,10 +21,10 @@ pub(super) fn build_scene(
             0.0,
             None,
         );
-        root.paint(&mut cx);
+        heca_grid_ui::paint_widget(root, &mut cx);
         // The overlay layer paints after (= above) the scrolled page; its widgets
         // anchor to the viewport, not to the page's scroll offset.
-        overlays.paint(&mut cx);
+        heca_grid_ui::paint_widget(overlays, &mut cx);
     }
     // Clip-primitive demo (task B), toggled by `c`: a centered overlay viewport
     // whose text content is taller than the box and offset by a fractional amount,

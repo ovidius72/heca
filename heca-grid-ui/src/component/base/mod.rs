@@ -3,6 +3,8 @@
 use super::*;
 
 mod methods;
+#[cfg(test)]
+mod tests;
 
 /// Which carried sources a drop target takes, by their identity ([`Base::accepts_from`]).
 pub type SourceRule = std::rc::Rc<dyn Fn(&str) -> bool>;
@@ -17,7 +19,29 @@ pub(crate) fn control_press(theme: &crate::theme::Theme) -> f32 {
 }
 
 /// State shared by every component. Concrete widgets embed this.
-pub struct Base {
+///
+/// **One pointer wide.** Its fields live in their own allocation ([`BaseFields`]) and are read
+/// and written through it as `base.style`, `base.children`…, so a widget stays small however much
+/// a widget learns, and a builder chain moves a pointer, not the whole state: a page written as one
+/// long expression never runs out of stack.
+pub struct Base(Box<BaseFields>);
+
+impl std::ops::Deref for Base {
+    type Target = BaseFields;
+    fn deref(&self) -> &BaseFields {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for Base {
+    fn deref_mut(&mut self) -> &mut BaseFields {
+        &mut self.0
+    }
+}
+
+/// **The fields of a [`Base`]**, kept behind its pointer. Read them as `base.style`,
+/// `base.children`…; nothing names this type.
+pub struct BaseFields {
     /// Layout + visual style.
     pub style: Style,
     /// **What it draws round its box** — the edges it may paint, read by its paint for their width
