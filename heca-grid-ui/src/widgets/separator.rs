@@ -122,7 +122,7 @@ impl Component for Separator {
             return;
         }
         let color = cx.theme().colors.border;
-        cx.rect(self.base.bounds, color, None, 0.0, None);
+        cx.fill(self.base.bounds, color);
     }
 }
 

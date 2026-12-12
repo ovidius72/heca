@@ -1,7 +1,7 @@
 //! **The tooltip — a property of every widget, and the bubble the framework draws for it.**
 //!
 //! A tooltip is a *declaration*: `Button::new("Close").tooltip("Close the pane")`. It is
-//! [`Base::tooltip`], so every widget takes one on the same terms, and the framework does the rest
+//! [`BaseFields::tooltip`](crate::component::BaseFields::tooltip), so every widget takes one on the same terms, and the framework does the rest
 //! — it times the reveal from the hover clock the pointer router already keeps, and paints the
 //! bubble in [`paint_child`], beside the hint letter and the drag
 //! feedback. **No widget opts in, and no host paints on their behalf.**
@@ -106,7 +106,7 @@ const PAD_Y: Spacing = Spacing::S2;
 /// does every glow.
 const BUBBLE_GLOW: crate::theme::GlowLevel = crate::theme::GlowLevel::Thin;
 
-/// **What a widget says on hover** — the declaration held in [`Base::tooltip`].
+/// **What a widget says on hover** — the declaration held in [`BaseFields::tooltip`](crate::component::BaseFields::tooltip).
 ///
 /// Built by [`TooltipExt::tooltip`](crate::builders::TooltipExt::tooltip) from words, a live
 /// signal or a whole widget ([`IntoTip`]); a widget that declares none has `None` here and costs

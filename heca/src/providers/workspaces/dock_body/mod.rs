@@ -12,12 +12,14 @@ use heca_grid_ui::widgets::Flex;
 /// Every input is read off the two contexts — nothing is captured — so one plain `fn`
 /// serves as the build hook for every mount of this container.
 ///
-/// Outside a render pass the context carries no tree/theme/emitter
+/// Outside a render pass the context carries no tree/theme/emitter/catalog
 /// ([`ChromeCtx::new`] vs [`ChromeCtx::for_build`]), so there is nothing to project:
 /// the body is an empty column. That is a real state — a host may build a
 /// contribution just to read its metadata — not an error, so it does not panic.
 pub(super) fn build_body(ctx: &ChromeCtx<'_>, bx: &mut BuildCx<'_>) -> WidgetModel {
-    let (Some(theme), Some(emit)) = (ctx.theme(), ctx.emit_intent()) else {
+    let (Some(theme), Some(emit), Some(catalog)) =
+        (ctx.theme(), ctx.emit_intent(), ctx.action_catalog())
+    else {
         return heca_grid_ui::WidgetModel::new(Flex::column());
     };
     let state = ctx.state();
@@ -26,9 +28,6 @@ pub(super) fn build_body(ctx: &ChromeCtx<'_>, bx: &mut BuildCx<'_>) -> WidgetMod
     // the projection, which reads the store but never writes back into it.
     let tree = state.workspaces().tree();
     let programs = state.workspaces().programs();
-    // The three registries are borrowed as *disjoint* fields, which is exactly why they
-    // are plain fields on `BuildCx` and not accessor methods: `bx.signals()` three times
-    // in one call would be three overlapping `&mut *bx` borrows.
     // This placement's own scroll offset, keyed by mount id: place the container twice and each
     // keeps its own position, while the workspaces it shows come from the shared store either way.
     let scroll = state.container_scroll(bx.container_id());
@@ -45,7 +44,7 @@ pub(super) fn build_body(ctx: &ChromeCtx<'_>, bx: &mut BuildCx<'_>) -> WidgetMod
         theme,
         programs: &programs,
         emit,
-        catalog: ctx.action_catalog().expect("a render pass has the catalog"),
+        catalog,
         ws_state,
         panes: state.panes(),
         // Read once here rather than by each row: a workspace, a column and a card all ask the
@@ -53,9 +52,9 @@ pub(super) fn build_body(ctx: &ChromeCtx<'_>, bx: &mut BuildCx<'_>) -> WidgetMod
         // to ask it differently.
         active_pane: ws_state.active_pane(),
     };
-    // The three registries are borrowed as *disjoint* fields, which is exactly why they
-    // are plain fields on `BuildCx` and not accessor methods: `bx.signals()` twice
-    // in one call would be two overlapping `&mut *bx` borrows.
+    // The two registries are borrowed as *disjoint* fields, which is exactly why they are plain
+    // fields on `BuildCx` and not accessor methods: `bx.signals()` twice in one call would be two
+    // overlapping `&mut *bx` borrows.
     let mut reg = DockRegistries {
         signals: bx.signals,
         drag: bx.drag,

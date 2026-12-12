@@ -521,8 +521,8 @@ fn the_header_band_is_the_painting_themes_bar_colour() {
 
 /// **A row wears the key of the action as it calls it, with its arguments.** With the shipped
 /// keys, the palette's "Command Palette" row (`command_palette`, no arguments) shows `Super+p`,
-/// `Ctrl+Shift+p` and `prefix+p` only — `prefix+o`, `prefix+Ctrl+o` call it with a `mode` and open other lists — and the
-/// "Sessions" row (`list_sessions`) shows `prefix+#`. Before, every `command_palette` key landed
+/// `Ctrl+Shift+p` and `prefix+p` only — `prefix+o`, `prefix+Ctrl+o` call it with a `mode` and
+/// open other lists — and the "Sessions" row (`list_sessions`) shows `prefix+#`. Before, every `command_palette` key landed
 /// on one row and the session key on none.
 #[test]
 fn a_row_shows_the_keys_of_its_action_called_its_way() {

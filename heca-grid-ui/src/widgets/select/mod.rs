@@ -36,7 +36,7 @@
 //! disagree, whatever the rows contain and however tall they are.
 //!
 //! Selecting emits `Action::value("select-change", SignalData::Usize(index))`. Honors
-//! [`Base::disabled`](crate::component::Base).
+//! [`BaseFields::disabled`](crate::component::Base).
 //!
 //! **Open-list navigation is host-configured, not hardcoded** (`widget-keys-config`),
 //! shared with [`ContextMenu`](super::ContextMenu)/[`CommandPalette`](super::CommandPalette):

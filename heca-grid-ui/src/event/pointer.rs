@@ -128,7 +128,7 @@ impl PointerEvent {
 /// knows what it means.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DragEvent {
-    /// What is being dragged — the source's own [`Base::key`](crate::component::Base::key).
+    /// What is being dragged — the source's own [`BaseFields::key`](crate::component::BaseFields::key).
     pub item: String,
     /// Where the pointer is, in logical pixels.
     pub pos: Point,
@@ -144,7 +144,7 @@ pub struct DragEvent {
 /// **Which widget a pick landed on** — what a delegating ancestor needs, and nothing more.
 ///
 /// A pick is *nominal*, not spatial: it names a widget rather than a point, so this carries the
-/// picked widget's own identity ([`Base::key`](crate::component::Base::key)) rather than a cursor
+/// picked widget's own identity ([`BaseFields::key`](crate::component::BaseFields::key)) rather than a cursor
 /// position. The bounds ride along because that is what a container wants in order to scroll the
 /// picked row into view or draw over it — the same thing
 /// [`Event::target_bounds`](Event::target_bounds) answers for a pointer event.

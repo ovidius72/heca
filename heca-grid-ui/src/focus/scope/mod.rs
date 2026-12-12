@@ -46,7 +46,7 @@ fn scope_path(root: &dyn Component, name: &str) -> Option<Vec<usize>> {
 /// the control inside that held it when the region last let go. A region that has held nothing yet
 /// hands it to **the first control inside that takes the keyboard** — whatever the dock holds, a
 /// terminal, an input, a row — the way a dialog focuses its first field; only a region with no such
-/// control keeps it itself. A region that [keeps the keyboard](crate::component::Base::keeps_keyboard)
+/// control keeps it itself. A region that [keeps the keyboard](crate::component::BaseFields::keeps_keyboard)
 /// takes it itself, always, from anything inside. Taking it again while it is there changes nothing.
 ///
 /// **For the host.** It finds the region by a name string, which only the host knows; a plugin
@@ -88,7 +88,7 @@ pub fn focus_scope(root: &mut dyn Component, name: &str) -> bool {
 /// A host rebuilds a subtree — the chrome on a resize, a sidebar toggle, a workspace switch — and the
 /// widgets that held the keyboard go with the old one. When the keyboard was inside a named region
 /// of the old subtree (a dock), the region of that name in the new one takes it back, through
-/// [`focus_scope`]: a dock that [keeps the keyboard](crate::component::Base::keeps_keyboard) holds
+/// [`focus_scope`]: a dock that [keeps the keyboard](crate::component::BaseFields::keeps_keyboard) holds
 /// it itself, any other dock hands it to its first control. So a rebuild never moves the keyboard,
 /// and nobody who triggers one has to remember to put it back.
 ///

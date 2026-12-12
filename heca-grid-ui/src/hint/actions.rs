@@ -4,7 +4,7 @@
 use super::collect::skip;
 use crate::component::Component;
 
-/// **A verb a widget answers to, by name** — see [`Base::actions`](crate::component::Base::actions).
+/// **A verb a widget answers to, by name** — see [`BaseFields::actions`](crate::component::BaseFields::actions).
 pub struct DeclaredAction {
     /// The id a binding, a menu entry or a script uses. Namespaced by whoever declared it, the same
     /// way a provider's are (`heca.expose.pick`, `mypanel.pick`).

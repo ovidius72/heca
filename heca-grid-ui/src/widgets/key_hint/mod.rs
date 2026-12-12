@@ -37,7 +37,7 @@ pub use placement::{HintPlacement, HintStyle};
 /// A transparent wrapper that carries a hint letter on behalf of a **region** — a group of widgets,
 /// or something that is not a widget you can put a builder on.
 ///
-/// It no longer *draws* the letter: [`paint_child`] does that for
+/// It no longer *draws* the letter: [`paint_child`](crate::paint_child) does that for
 /// every widget carrying one, so a widget can be pickable on its own and this is a decorator you
 /// reach for when there is nothing to hang the declaration on.
 pub struct KeyHint {
@@ -90,7 +90,7 @@ impl KeyHint {
 
     /// The hint signal (e.g. to set/clear it directly).
     ///
-    /// It **is** [`Base::hint_label`], not a second signal beside it: the universal picker offers a
+    /// It **is** [`BaseFields::hint_label`](crate::component::BaseFields::hint_label), not a second signal beside it: the universal picker offers a
     /// letter through the base slot and a host mode (pane-select, swap) sets the same one, so the
     /// two cannot show different letters over one target.
     pub fn hint_signal(&self) -> Signal<Option<String>> {

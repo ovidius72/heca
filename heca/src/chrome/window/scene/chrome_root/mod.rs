@@ -1,6 +1,8 @@
 //! The window's frame: the two bars and, between them, the sidebars and the panes cell.
 
-use super::*;
+use crate::chrome::{BarId, Flex, Surface};
+use heca_grid_ui::builders::{LayoutExt as _, Parent as _, PlaceExt as _};
+use heca_grid_ui::widgets::Grid;
 
 /// What the chrome frame is built from: the two bars, each sizing and hiding itself, and the space
 /// between a sidebar and the panes. Its size is the window's, taken through the layout.

@@ -1,4 +1,5 @@
 use super::*;
+use heca_grid_ui::builders::{PlaceExt as _, PresenceExt as _};
 
 /// A sidebar that is not shown: it takes no room and no gap.
 fn no_sidebar() -> Flex {

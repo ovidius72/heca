@@ -16,7 +16,7 @@
 //! modal this way. So the whole picker is:
 //!
 //! 1. walk my own descendants for hint declarations,
-//! 2. hand each one a letter — [`Base::hint_label`], which the declaring widget **draws itself**,
+//! 2. hand each one a letter — [`BaseFields::hint_label`](crate::component::BaseFields::hint_label), which the declaring widget **draws itself**,
 //! 3. hold focus while open, and on the next typed character fire that declaration.
 //!
 //! The host keeps exactly one thing, because only it can answer it: **which surfaces are

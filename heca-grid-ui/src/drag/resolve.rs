@@ -6,7 +6,7 @@
 //! via [`DragExt`](crate::builders::DragExt) participates automatically.
 //!
 //! Domain-neutral: a result is the widget's **identity** — the name it declared with
-//! [`key`](crate::component::Base::key), or one derived from its content when it declared none
+//! [`key`](crate::component::BaseFields::key), or one derived from its content when it declared none
 //! ([`nav::identity_of`](crate::nav::identity_of)). The same string the keyboard cursor, the
 //! right-click target and a remembered hint letter use, so all four agree about what they are
 //! pointing at. No app types, no GPU, no per-surface special-casing, and nothing handed out by a

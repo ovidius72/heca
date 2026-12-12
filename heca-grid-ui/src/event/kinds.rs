@@ -133,7 +133,7 @@ pub enum Event {
 
     // ───────────────────────────── drag and drop ─────────────────────────────
     /// A drag began on this widget: it declared a
-    /// [`draggable`](crate::component::Base::draggable) and the pointer moved past the
+    /// [`draggable`](crate::component::BaseFields::draggable) and the pointer moved past the
     /// threshold while held.
     DragStart(DragEvent),
     /// The drag moved — delivered to the **source**, once per pointer move.
@@ -142,7 +142,7 @@ pub enum Event {
     /// any [`Drop`](Self::Drop), so a source can always undo its own "being dragged" state.
     DragEnd(DragEvent),
     /// A drag came over this **drop target** — it declared a
-    /// [`drop_target`](crate::component::Base::drop_target).
+    /// [`drop_target`](crate::component::BaseFields::drop_target).
     DragEnter(DragEvent),
     /// The drag moved within this drop target; `side` follows the pointer, so an insertion marker
     /// can track it.

@@ -38,7 +38,7 @@ impl Flex {
     /// [`Toast`](super::Toast)'s body) until the holder puts the real part there.
     ///
     /// ```ignore
-    /// base.fill_slot(LEADING, Flex::empty().into());
+    /// Grid::new().child(Flex::empty().area(ICON_AREA))   // a toast's icon place, until it has one
     /// ```
     ///
     /// **Never a sized box or a spacer**: a box with a size is `Flex::row().width(..)`, and a gap

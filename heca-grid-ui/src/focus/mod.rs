@@ -107,7 +107,7 @@ fn blur_widget(c: &mut dyn Component) {
 /// element and its descendants from the tab order — so collapsed content can't
 /// be Tab-focused or receive key events while invisible.
 ///
-/// A subtree under a [`Base::focus_barrier`](crate::component::Base::focus_barrier) is not
+/// A subtree under a [`BaseFields::focus_barrier`](crate::component::BaseFields::focus_barrier) is not
 /// descended into: the barrier widget itself is visited (if focusable), its children never are.
 /// That's what makes a control which *composes* its content — a [`Button`](crate::widgets::Button)
 /// holding an `Icon` + `Label`, or any deeper tree — stay exactly **one** Tab stop, matching the
@@ -135,7 +135,7 @@ fn for_each_focusable(
 /// Moves keyboard focus across a component tree.
 ///
 /// It keeps **no position of its own**: where focus is, is read off the tree every time (the
-/// widget holding [`Base::focused`](crate::component::Base::focused)), so a click, a surface
+/// widget holding [`BaseFields::focused`](crate::component::BaseFields::focused)), so a click, a surface
 /// opening and Tab can never disagree about where the keyboard is.
 #[derive(Default)]
 pub struct FocusManager;

@@ -1372,11 +1372,11 @@ dependencies = [
 
 [[package]]
 name = "heca-defect"
-version = "0.1.0-6"
+version = "0.1.0-7"
 
 [[package]]
 name = "heca-extension-starter"
-version = "0.1.0-6"
+version = "0.1.0-7"
 dependencies = [
  "heca",
  "heca-grid-ui",
@@ -1411,7 +1411,7 @@ dependencies = [
 
 [[package]]
 name = "heca-reactive"
-version = "0.1.0-6"
+version = "0.1.0-7"
 dependencies = [
  "floem_reactive",
 ]
@@ -1440,7 +1440,7 @@ dependencies = [
 
 [[package]]
 name = "heca-state"
-version = "0.1.0-6"
+version = "0.1.0-7"
 dependencies = [
  "heca-defect",
  "heca-reactive",

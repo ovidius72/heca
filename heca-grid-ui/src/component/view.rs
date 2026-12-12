@@ -40,8 +40,9 @@ use std::rc::Rc;
 use crate::builders::IntoChildren as _;
 use crate::component::{Base, Component};
 
-/// **A component**: its properties, and the tree they make. See the [module](self) for how it is
-/// written and when the library calls it.
+/// **A component**: its properties, and the tree they make — written as a props struct with
+/// [`#[view]`](crate::view) and a `render()`; the library calls `render()` once per mount and again
+/// only when its holder hands it new properties.
 pub trait View: PartialEq + 'static {
     /// The tree these properties make — built once per mount, from values handed to builders.
     fn render(&self) -> impl Component + 'static;
@@ -77,8 +78,15 @@ impl<V: View> Mounted<V> {
     /// do (`#[optional]` fields of `#[heca_grid_ui::view]`). After the first render the properties
     /// are shared with the tree they made, so a change then is a new node handed to the holder.
     pub fn with_props(mut self, change: impl FnOnce(&mut V)) -> Self {
-        if let Some(props) = Rc::get_mut(&mut self.props) {
-            change(props);
+        match Rc::get_mut(&mut self.props) {
+            Some(props) => change(props),
+            // A builder runs on the node before it is placed; a rendered node is in the tree and
+            // takes new properties only as a new node. Reaching here is a caller's mistake.
+            None => debug_assert!(
+                false,
+                "an optional property was set on a component already rendered: hand its holder a \
+                 new node instead"
+            ),
         }
         self
     }

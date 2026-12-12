@@ -198,7 +198,7 @@ impl Input {
     /// **An × at the field's right end that empties it** — shown while the field holds text, gone
     /// when it is empty, with the [`IconButton`](crate::widgets::IconButton)'s hover from the theme.
     /// A click empties the field and leaves the keyboard in it (the field
-    /// [keeps the keyboard](crate::component::Base::keeps_keyboard), so the × gets its click and
+    /// [keeps the keyboard](crate::component::BaseFields::keeps_keyboard), so the × gets its click and
     /// not the keyboard), and reports the change through
     /// [`on_change`](Self::on_change) exactly as typing does. The keyboard twin is `clear_input` in
     /// `[keys.widgets]` (`WidgetIntent::ClearInput`), which works on every field, clearable or not.

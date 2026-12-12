@@ -1,6 +1,10 @@
 //! A sidebar's shell: the full-height framed panel a region's docks are mounted in.
 
-use super::*;
+use crate::chrome::{Flex, Pane, RegionId, SidebarLook, Spacing, Surface, WidgetModel};
+use heca_grid_ui::builders::{
+    DragExt as _, IdentityExt as _, LayoutExt as _, Parent as _, PlaceExt as _, PresenceExt as _,
+    StyleExt as _,
+};
 
 /// Build a sidebar **SHELL** — a full-height, bracket-framed, frosted panel filling a
 /// sidebar column. This is **one component, two instances**: the left and right
@@ -18,8 +22,7 @@ use super::*;
 /// provider mounted passes `None` and renders as an empty frame.
 ///
 /// The body is a [`heca_grid_ui::WidgetModel`](heca_grid_ui::Component) — a provider's render
-/// seam returns a built subtree, not a concrete widget type — which is why it is mounted
-/// as a boxed child rather than through `Parent::child`.
+/// seam returns a built subtree, not a concrete widget type.
 pub(in crate::chrome::window) fn build_sidebar_shell(
     region: RegionId,
     width: impl heca_grid_ui::builders::IntoLive<heca_grid_ui::Length>,
@@ -31,7 +34,10 @@ pub(in crate::chrome::window) fn build_sidebar_shell(
     // shell has no header row — the mounted content (if any) fills the body.
     let body = Pane::new()
         .border_style(look.border_style.into())
+        // syntax-ok: the sidebar's border width and corner as the user's config sets them (the
+        // one place they are decided), handed to the frame unchanged.
         .border_width(look.border_width)
+        // syntax-ok: the same — the corner as the user's config sets it.
         .radius(look.border_radius)
         // As tall as the row it is in and as wide as the shell, inside the shell's padding.
         .grow(1.0)

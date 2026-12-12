@@ -75,6 +75,12 @@ impl<'a> PaintCx<'a> {
         }));
     }
 
+    /// **A plain fill**: `rect` in `color`, square, with no border and no glow — a caret, a rule,
+    /// a separator. The one spelling of it, so no widget passes a zero radius and two `None`s.
+    pub fn fill(&mut self, rect: Rectangle, color: Color) {
+        self.rect(rect, color, None, Default::default(), None);
+    }
+
     pub fn rect(
         &mut self,
         rect: Rectangle,
@@ -118,7 +124,7 @@ impl<'a> PaintCx<'a> {
     }
 
     /// **The width of `edge` round the widget with `base`**, in logical pixels — read from the
-    /// widget's [`outline`](crate::component::Base::outline), the declaration the layout keeps room
+    /// widget's [`outline`](crate::component::BaseFields::outline), the declaration the layout keeps room
     /// from. An edge the outline does not declare is 0 wide.
     pub fn edge_width(&self, base: &Base, edge: crate::component::Edge) -> f32 {
         base.outline.width(edge, &self.theme.colors, base)

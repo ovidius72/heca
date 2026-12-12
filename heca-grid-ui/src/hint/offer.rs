@@ -109,8 +109,8 @@ pub fn offer_hint(root: &dyn Component, path: &[usize], label: Option<String>) -
 /// than inventing a second addressing scheme for the same rows.
 ///
 /// **Whichever identity the target declares.** A row names itself with
-/// [`Base::key`](crate::component::Base::key) and a mounted container with
-/// [`Base::scope_key`](crate::component::Base::scope_key) — they answer different questions (which
+/// [`BaseFields::key`](crate::component::BaseFields::key) and a mounted container with
+/// [`BaseFields::scope_key`](crate::component::BaseFields::scope_key) — they answer different questions (which
 /// row is the cursor on; which container did this press land in) and a target has one or the other.
 /// Matching both is what keeps this a single door for the caller, who only knows the name.
 ///

@@ -51,7 +51,7 @@ impl View for PaneCard {
 
 // Placed like any widget: required properties in `new`, the optional ones and `.key`, `.area`,
 // `.grow` as builders. Never a struct literal.
-Column::new().child(PaneCard::new(name, Intent::new("open_pane")).active(is_active).grow(1.0))
+Flex::column().child(PaneCard::new(name, Intent::new("open_pane")).active(is_active).grow(1.0))
 ```
 
 **Never:** read state in a component; read a live value inside `render()` (pass it to a builder);

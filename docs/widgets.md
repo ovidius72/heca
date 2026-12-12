@@ -60,11 +60,11 @@ ZERO); never work around it. Real examples: [`docs/layout.md` § The one rule](l
 [`docs/widgets.md` → Grid](#grid).
 
 **A widget finds its parts by name.** A part the widget builds itself names itself with
-`.area("name")`. A part a caller hands it (a row's leading slot, a tile's title) goes in a **slot**,
-HTML's `slot` attribute: `self.base.fill_slot("leading", part)` puts it there and
-`self.base.slotted("leading")` finds it again. The slot is the holder's name, kept beside the
-part's own `key` and `area` and never written over them, so a part its author named is still found
-by that name. A host seating a surface uses the same field (`Base::surface_seat`). Code that walks a
+`.area("name")`. A part a caller hands it (a dialog's actions, a frame's header actions) goes in a
+**slot**, HTML's `slot` attribute: the widget declares the slot once on the part that holds it
+(`content_area` / `named_content_area` / `single_content_area`) and the caller fills it with
+`.child_in_slot(name, part)`. The part keeps its own `key` and `area`, so a part its author named is
+still found by that name. A host seating a surface writes its seat (`Base::surface_seat`). Code that walks a
 path the tree recorded (the keyboard's holder, the node under the pointer) follows it with
 `node_at` / `nodes_on_path`, one step at a time with `child_on_path`. The syntax check refuses any
 other index into `children`.
@@ -2400,8 +2400,9 @@ lists widget-specific methods; layout/style builders come from the traits above.
 
 ### Flex
 
-Layout-only flexible box — the workhorse for arranging children. It's the tool for grouping: nest a `Flex` inside a `Flex` to build any arrangement,
-including form fields (see below), so most layouts need no dedicated widget.
+Layout-only flexible box — the workhorse for arranging children. It's the tool for grouping: nest
+a `Flex` inside a `Flex` to build any arrangement, including form fields (see below), so most
+layouts need no dedicated widget.
 
 ⚠️ **A `Flex` is for a list of LIKE things** — a row of buttons, a column of rows — where the
 children are interchangeable. The moment the children have **different jobs** (a header and a body;
@@ -9612,7 +9613,8 @@ bars("bar.bottom").retain(|id| id != "title");
 
 The order is read at every step: RPC, then the user's `[[bar_items]]`, then what the placer said, then
 the item's own. **The bar never sizes an item**: an item with no `flex` is as wide as its content,
-and `flex` only divides what the part has left once every item took its own width. No method takes an index: an item inserted by a plugin would shift everyone after it.
+and `flex` only divides what the part has left once every item took its own width. No method takes
+an index: an item inserted by a plugin would shift everyone after it.
 
 **The shell.** A bar is a `Surface` holding a `Grid` of three tracks, `1fr auto 1fr`, with a `Flex` row
 in each (the parts `start`, `center`, `end`): the middle track is as wide as its items and the two

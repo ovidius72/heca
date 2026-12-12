@@ -91,7 +91,7 @@ impl ContextMenu {
     /// **The menu's own box** — one definition, used by [`new`](ContextMenu::new) **and** by
     /// `Clone`, so a cloned declaration is the same widget.
     ///
-    /// **Open is focused.** The menu follows `open` into [`Base::focused`]
+    /// **Open is focused.** The menu follows `open` into [`BaseFields::focused`](crate::component::BaseFields::focused)
     /// ([`Base::follow_focus_modal`]), which is the whole of how it hears the keyboard: keys and
     /// the intents they resolve to go to the focus owner and bubble, so an open menu is on the
     /// path and a closed one is not. Its layer leaves the keyboard here (`keyboard(false)`).
@@ -424,7 +424,7 @@ impl Component for ContextMenu {
         self.base.visible.get_untracked() && !self.base.style.layout.hidden && self.is_open()
     }
 
-    /// **A layer is not scrolled into view.** `Base::focused` says this widget holds the keyboard
+    /// **A layer is not scrolled into view.** `BaseFields::focused` says this widget holds the keyboard
     /// while it is open, and `wants_visible` defaults to exactly that — so an enclosing
     /// `ScrollRegion` would scroll the page to wherever this widget's layout node happens to sit,
     /// every frame it is open. A layer draws over the page; the page does not come to it.

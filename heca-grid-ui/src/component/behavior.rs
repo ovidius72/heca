@@ -44,7 +44,7 @@ pub trait Component: AsAny {
     }
 
     /// Whether this component participates in keyboard focus traversal
-    /// (Tab/Shift+Tab). The default reads the declared [`Base::focusable`] flag and
+    /// (Tab/Shift+Tab). The default reads the declared [`BaseFields::focusable`](crate::component::BaseFields::focusable) flag and
     /// excludes disabled widgets — so an interactive widget declares
     /// [`Base::tab_stop`] (or listens to a click, which makes a control one)
     /// rather than re-implementing this. Override only for genuinely dynamic
@@ -79,7 +79,7 @@ pub trait Component: AsAny {
     /// It is deliberately **not** recursive: a surface is the root of what was mounted, not
     /// something to be hunted for in a subtree.
     ///
-    /// **Every component answers**, because it lives on [`Base`](Base::presence) — so nothing
+    /// **Every component answers**, because it lives on [`Base`](crate::component::BaseFields::presence) — so nothing
     /// forwards this, and a widget that composes another is not a special case.
     fn presence(&self) -> Option<&crate::animation::Presence> {
         if self.wraps_surface() {
@@ -145,7 +145,7 @@ pub trait Component: AsAny {
     /// no caller repeats them. A host replacing a surface's tree hands it over with
     /// [`carry_presence`](Self::carry_presence) instead — showing it would turn a leaving one back. With no animation declared it is simply up.
     ///
-    /// **Works on any component**, because the gesture lives on [`Base`](Base::presence): a
+    /// **Works on any component**, because the gesture lives on [`Base`](crate::component::BaseFields::presence): a
     /// `Select`, a `Button`, a pane and a dock are shown the same way a dialog is. A widget with
     /// something extra to do on the way up — an `Overlay` places the keyboard where the surface
     /// said — overrides this and does that as well, never instead.
@@ -240,7 +240,7 @@ pub trait Component: AsAny {
     /// pointer, row navigation, drag targets, the keyboard — so none of them can see a widget the
     /// others treat as gone.
     ///
-    /// The default is [`visible`](Base::visible) and not [`hidden`](crate::style::Style). A surface
+    /// The default is [`visible`](crate::component::BaseFields::visible) and not [`hidden`](crate::style::Style). A surface
     /// that stays laid out while closed (an [`Overlay`](crate::widgets::Overlay) keeps its box so it
     /// can be shown again without a reflow) answers `false` while it is closed and not leaving —
     /// otherwise its contents keep being lettered and hit under everything you can see.
@@ -453,7 +453,7 @@ pub trait Component: AsAny {
 
     /// The rect this widget occupies **for input**, or `None` when it takes none at all.
     ///
-    /// The default is [`bounds`](Base::bounds), which is right for every widget drawn where it is
+    /// The default is [`bounds`](crate::component::BaseFields::bounds), which is right for every widget drawn where it is
     /// laid out. Two kinds are not: one that paints a **floating panel** (a menu, a palette)
     /// reports the panel, and one that is **inert right now** (a closed
     /// [`Overlay`](crate::widgets::Overlay)) reports `None`, which takes its whole subtree out of
@@ -519,7 +519,7 @@ pub trait Component: AsAny {
         self.base().style.layout.to_taffy(self.base().font)
     }
 
-    /// Recompute size from the resolved font ([`Base::font`]). Widgets whose
+    /// Recompute size from the resolved font ([`BaseFields::font`](crate::component::BaseFields::font)). Widgets whose
     /// dimensions depend on font size override this; the layout pass calls it on
     /// every node after resolving the font, so a global font reflows the tree
     /// without per-widget wiring. Default: no-op.
@@ -555,7 +555,7 @@ pub trait Component: AsAny {
     }
 
     /// Called by the layout engine **after** this node's bounds (and all its
-    /// descendants' bounds) have been (re)computed and written to `Base::bounds`.
+    /// descendants' bounds) have been (re)computed and written to `BaseFields::bounds`.
     /// Post-order: children fire before the parent. Default: no-op. Override to
     /// react to a fresh layout — e.g. a scroll viewport resets any shift it had
     /// baked into its children's bounds (they are now back at their natural
@@ -611,11 +611,11 @@ pub trait Component: AsAny {
         None
     }
 
-    /// **Can this widget be dragged?** Default reads [`draggable`](Base::draggable); a widget whose
+    /// **Can this widget be dragged?** Default reads [`draggable`](crate::component::BaseFields::draggable); a widget whose
     /// draggability changes may override.
     ///
     /// It answers only *whether*, never *what*: what gets dragged is the widget's identity, and an
-    /// identity is [`key`](Base::key) **when it declared one and derived from its content when it
+    /// identity is [`key`](crate::component::BaseFields::key) **when it declared one and derived from its content when it
     /// did not** — the same string the keyboard cursor, the right-click target and a remembered
     /// hint letter are filed under ([`nav::identity_of`](crate::nav::identity_of)). Asking for the
     /// key here instead would make `.draggable()` silently do nothing on every widget that never
@@ -636,14 +636,14 @@ pub trait Component: AsAny {
     }
 
     /// **Does this widget accept drops?** The same shape, reading
-    /// [`drop_target`](Base::drop_target). Walked by
+    /// [`drop_target`](crate::component::BaseFields::drop_target). Walked by
     /// [`drag::resolve_at`](crate::drag::resolve_at).
     fn is_drop_target(&self) -> bool {
         self.base().drop_target
     }
 
     /// **Would this widget take what is being dragged?** A target that declared no
-    /// [`accepts`](Base::accepts) takes anything; one that did takes only what it named, and a
+    /// [`accepts`](crate::component::BaseFields::accepts) takes anything; one that did takes only what it named, and a
     /// dragged widget that named nothing is taken by anyone.
     ///
     /// Asked during resolution, so a target that would refuse is never offered and never drawn on.
@@ -657,7 +657,7 @@ pub trait Component: AsAny {
     }
 
     /// **Does a drop of `kind` have a middle here?** `false` for a kind this widget takes only
-    /// [`beside`](Base::accepts_beside) itself — two halves, never "onto" — and `true` otherwise.
+    /// [`beside`](crate::component::BaseFields::accepts_beside) itself — two halves, never "onto" — and `true` otherwise.
     fn lands_onto(&self, kind: Option<&str>) -> bool {
         let beside = &self.base().accepts_beside;
         match kind {

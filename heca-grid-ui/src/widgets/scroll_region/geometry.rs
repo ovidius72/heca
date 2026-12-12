@@ -26,7 +26,7 @@ impl ScrollRegion {
         self.base.scroll_size().h
     }
     /// The **raw** content extent along each axis — how far the content reaches, with no floor at
-    /// the viewport: the region's [`content_size`](crate::component::Base::content_size), the one
+    /// the viewport: the region's `content_size`, the one
     /// measure the layout pass publishes. [`content_extent`](Self::content_extent) clamps to the
     /// viewport because that is what the scroll maths wants; centring and an anchor need the
     /// unclamped truth.

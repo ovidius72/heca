@@ -184,21 +184,6 @@ pub(crate) fn path_where(
         })
 }
 
-/// [`area_slot`] by the holder's [`slot`](Base::slot) name rather than the author's area — for a
-/// widget that finds a part it placed somewhere inside its own template.
-pub fn slot_in<'a>(base: &'a mut Base, name: &str) -> Option<&'a mut crate::WidgetModel> {
-    for child in base.children.iter_mut() {
-        if child.base().slot.as_deref() == Some(name) {
-            return Some(child);
-        }
-        let found = slot_in(child.base_mut(), name).is_some();
-        if found {
-            return slot_in(child.base_mut(), name);
-        }
-    }
-    None
-}
-
 /// **Take every layout request in this tree** — whether any widget needs laying out again, and the
 /// requests used up as it walks, as a host does once a frame. A check that must leave them for the
 /// host reads [`asks_for_layout`] instead.

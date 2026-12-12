@@ -400,7 +400,7 @@ impl Component for Button {
     }
 
     /// The composed content paints itself under the button's state colour — see
-    /// [`content_color`](Self::content_color).
+    /// `content_color`.
     fn around_children(&self, cx: &mut PaintCx, children: &mut dyn FnMut(&mut PaintCx)) {
         let color = self.content_color(&self.tones(cx));
         cx.with_content_color(color, children);

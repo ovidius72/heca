@@ -34,7 +34,7 @@ impl Component for Caret {
         let view = self.view.borrow();
         if view.focused.get_untracked() && view.caret.get_untracked() && view.selection().is_none()
         {
-            cx.rect(self.base.bounds, cx.accent(), None, 0.0, None);
+            cx.fill(self.base.bounds, cx.accent());
         }
     }
 }

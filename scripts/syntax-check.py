@@ -73,6 +73,13 @@ NUMBER = r"-?(0*[1-9]\d*(\.\d+)?|0*\.\d*[1-9]\d*)"
 
 RULES = [
     (
+        "plain-fill",
+        # A fill with no border, a zero radius and no glow, spelled out by hand.
+        re.compile(r"\.rect\([^;]*None,\s*0(\.0)?,\s*None\s*\)"),
+        "a plain square fill — write `cx.fill(rect, color)`, the one spelling of it",
+        (),
+    ),
+    (
         "child-by-position",
         # Any index into `children` — a digit, a named constant or a variable — and `get`, `nth`,
         # `first`, `last`: a named index is still a position, wrong as soon as a part is inserted.
@@ -80,8 +87,8 @@ RULES = [
             r"children\s*\[|children\.(get|get_mut)\(|children\.(first|last)(_mut)?\(\)"
             r"|children\.iter(_mut)?\(\)\.nth\("
         ),
-        "a child found by its position — a widget names the parts it holds (`fill_slot` / "
-        "`slotted`, or `.area(..)`) and finds them by name; a walk along a recorded path uses "
+        "a child found by its position — a widget names the parts it holds (`.area(..)`, or a "
+        "declared slot filled with `.child_in_slot(..)`) and finds them by name; a walk along a recorded path uses "
         "`node_at` / `nodes_on_path` / `child_on_path`",
         MACHINERY,
     ),
@@ -265,6 +272,7 @@ RULES = [
             r"|\bDockFrame::new\([^)]*\)\s*\.leading\(|\bTile::new\(|\bWidgetId::Tile\b"
             r"|\bwidgets::Item\b|\bheca_grid_ui::Item\b|\bWidgetId::Item\b"
             r"|\bwidgets::(Container|container)\b|\bheca_grid_ui::(Container|container)\b"
+            r"|\.(fill_slot|slotted|slotted_mut)\(|\bslot_in\("
             r"|(?<![\w:.])container\(\)|\bContainer::(column|row)\("
         ),
         "a name heca removed — `ChromeConfig` is `AppState::window_size()`; a sidebar's pixel "
@@ -280,7 +288,10 @@ RULES = [
         "`.header(..)`, which the variant places like the title; `Tile` is gone: a line of parts is a `Flex::row()` in "
         "the component that shows it; `Item` is gone: a list's row is "
         "`Row::new().variant(RowVariant::List).child(..)`, its parts the row's own children; "
-        "`Container` / `container()` were second names for `Flex::column()`: write that",
+        "`Container` / `container()` were second names for `Flex::column()`: write that; "
+        "`fill_slot` / `slotted` / `slot_in` are gone: a widget declares its slot "
+        "(`content_area` / `named_content_area` / `single_content_area`) and a caller fills it "
+        "with `.child_in_slot(..)`",
         (),
     ),
 ]
@@ -744,6 +755,9 @@ def self_test():
         ("removed-name", "use heca_grid_ui::widgets::Item;", "use heca_grid_ui::widgets::Row;"),
         ("removed-name", "let body = container().child(rows);", "let body = Flex::column().child(rows);"),
         ("removed-name", "Container::column().child(rows)", ".width(Size::Container(Container::Xl))"),
+        ("plain-fill", "cx.rect(self.base.bounds, color, None, 0.0, None);", "cx.fill(self.base.bounds, color);"),
+        ("removed-name", "self.base.fill_slot(\"leading\", part);", "self.child_in_slot(\"leading\", part)"),
+        ("removed-name", "let part = slot_in(base, name);", "let part = area_slot(base, name);"),
         ("hand-slot", "c.attach(body.base_mut());", "c.attach(self.base_mut().content_mut(None));"),
         ("border-placement", "Some(Border::inside(color, width))", "cx.edge(&self.base, Edge::Theme, color)"),
         ("border-placement", "let line = scene::Border::outside(c, w);", "cx.mark(&self.base, Edge::Selection, c)"),

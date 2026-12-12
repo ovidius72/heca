@@ -29,7 +29,7 @@ mod view;
 mod view_tests;
 pub(crate) mod wrapped_surface;
 
-pub use base::{Base, PressStrength};
+pub use base::{Base, BaseFields, PressStrength};
 pub use behavior::{Component, FrameWalk, is_one_click_target};
 pub use dispatch::*;
 pub use model::WidgetModel;

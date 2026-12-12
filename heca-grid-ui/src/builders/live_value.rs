@@ -199,7 +199,7 @@ fn follow_here<T: Clone + PartialEq + 'static>(target: Signal<T>, read: impl Fn(
 /// for every function means Rust cannot also accept a function of a neighbouring type — it cannot
 /// tell `Fn() -> A` from `Fn() -> B` apart when it checks two doors for overlap (E0119).
 ///
-/// A new type a builder takes is added to [`own_value!`] below, and nowhere else: no type gets a
+/// A new type a builder takes is added to `own_value!` below, and nowhere else: no type gets a
 /// trait of its own.
 pub trait IntoLive<T> {
     /// The value, and follow it when it can change.

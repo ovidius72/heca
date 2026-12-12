@@ -136,10 +136,10 @@ pub fn paint_widget(c: &(impl crate::builders::AsWidget + ?Sized), cx: &mut Pain
 /// can draw one twice, forget one, or draw it with its own corner.
 ///
 /// What each shows is declared on its [`Base`](crate::Base): how strong its flash is
-/// ([`press_strength`](crate::Base::press_strength)), whether it dims
-/// ([`dims_when_disabled`](crate::Base::dims_when_disabled)), whether it is ringed
-/// ([`focus_ring`](crate::Base::focus_ring)) and in which tone
-/// ([`focus_ring_tone`](crate::Base::focus_ring_tone)).
+/// (`press_strength`), whether it dims
+/// (`dims_when_disabled`), whether it is ringed
+/// (`focus_ring`) and in which tone
+/// (`focus_ring_tone`).
 fn paint_state(c: &dyn Component, cx: &mut PaintCx) {
     let base = c.base();
     let theme = cx.theme();

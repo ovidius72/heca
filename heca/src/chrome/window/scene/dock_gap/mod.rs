@@ -1,6 +1,7 @@
 //! The space between two docks in a region: the rule, the drop place and the resize edge.
 
-use super::*;
+use crate::chrome::{ChromeDragItem, DragItemRegistry, Flex, Intent, PropValue, WidgetModel};
+use heca_grid_ui::builders::{DragExt as _, IdentityExt as _, LayoutExt as _, Parent as _};
 
 /// **The space between two docks**: the rule that tells them apart, with the region's gap above and
 /// below it — a place a dock dropped there lands, after the dock above (`after`) — and **the edge
@@ -28,6 +29,8 @@ pub(super) fn dock_gap(
     WidgetModel::new(
         Flex::column()
             .key(key)
+            // syntax-ok: the region's gap as the config hands it out (a `Space`), the one place it
+            // is decided.
             .padding_y(gap)
             .accepts([crate::chrome::DOCK_DRAG_KIND])
             // Either neighbour dropped here stays where it is, so neither is offered the place.

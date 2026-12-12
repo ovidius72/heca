@@ -160,7 +160,7 @@ impl Component for Splitter {
             ),
         };
         let color = cx.theme().colors.border;
-        cx.rect(rule, color, None, 0.0, None);
+        cx.fill(rule, color);
     }
 
     /// A press takes the edge and consumes it, which captures the pointer: every move and the

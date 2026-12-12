@@ -659,7 +659,7 @@ impl Component for Label {
         }
     }
 
-    /// Monospace measure from the resolved font ([`Base::font`]), the letter spacing, the line
+    /// Monospace measure from the resolved font ([`BaseFields::font`](crate::component::BaseFields::font)), the letter spacing, the line
     /// height and the shown (transformed) text.
     fn remeasure(&mut self) {
         let text = self.shown_text();

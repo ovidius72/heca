@@ -4,7 +4,7 @@ use super::*;
 
 impl Base {
     /// **How far its outlines reach past its box**, in whole logical pixels — what its
-    /// [`outline`](Self::outline) draws outside the box (a selection edge, a ring), taking no layout
+    /// [`outline`](crate::component::BaseFields::outline) draws outside the box (a selection edge, a ring), taking no layout
     /// space, like a CSS `outline`. The glow and the focus ring are not counted.
     pub fn outline_reach(&self, theme: &heca_theme::Theme) -> f32 {
         self.outline.reach(theme, self)
@@ -78,10 +78,9 @@ impl Base {
     /// declaration says so once; no caller has to know.
     ///
     /// ```ignore
-    /// let base = Base::new()
-    ///     .child([WidgetModel::new(Flex::row().area(LEAD)), WidgetModel::new(title)])
-    ///     .single_content_area(Item::LEADING, LEAD);
-    /// item.child_in_slot(Item::LEADING, avatar)      // in place of what was there
+    /// // DockFrame's own declaration (dock_frame.rs): its header actions hold one thing.
+    /// base.single_content_area(Self::ACTIONS, HEADER_ACTIONS_AREA)
+    /// self.child_in_slot(Self::ACTIONS, menu)   // in place of what was there
     /// ```
     pub fn single_content_area(self, name: &'static str, area: &'static str) -> Self {
         self.slot_area(Some(name), area, true)
@@ -161,7 +160,7 @@ impl Base {
     }
 
     /// **The corner this widget declares** (CSS `border-radius`) — what its constructor says, the
-    /// way [`outline`](Self::outline) says what it draws; a caller's
+    /// way [`outline`](crate::component::BaseFields::outline) says what it draws; a caller's
     /// [`StyleExt::radius`](crate::builders::StyleExt::radius) replaces it. Read back as pixels by
     /// [`corner`](Self::corner).
     ///
@@ -267,7 +266,7 @@ impl Base {
 
     /// **The child one step of a recorded path goes into** — for a walker that descends a path
     /// itself, one level at a time, doing something at each (delivering, bubbling). A part is
-    /// found by its [`slot`](Self::slot) or its area, never by this; [`node_at`](crate::node_at)
+    /// found by its area or its key, never by this; [`node_at`](crate::node_at)
     /// follows a whole path.
     pub fn child_on_path(&self, step: usize) -> Option<&crate::WidgetModel> {
         self.children.get(step)
@@ -276,33 +275,6 @@ impl Base {
     /// [`child_on_path`](Self::child_on_path), to change the child.
     pub fn child_on_path_mut(&mut self, step: usize) -> Option<&mut crate::WidgetModel> {
         self.children.get_mut(step)
-    }
-
-    /// **The part in this node's slot `name`** — a direct child the holder placed there with
-    /// [`fill_slot`](Self::fill_slot). Not searched deeper, so a part a caller gave never answers
-    /// for the holder's own slots.
-    pub fn slotted(&self, name: &str) -> Option<&crate::WidgetModel> {
-        self.children
-            .iter()
-            .find(|child| child.base().slot.as_deref() == Some(name))
-    }
-
-    /// [`slotted`](Self::slotted), to change the part — hide it, hand it a value, or swap it.
-    pub fn slotted_mut(&mut self, name: &str) -> Option<&mut crate::WidgetModel> {
-        self.children
-            .iter_mut()
-            .find(|child| child.base().slot.as_deref() == Some(name))
-    }
-
-    /// **Put `part` in the slot `name`** — in place of what fills it now, or after the other
-    /// children when nothing does. The part is stamped with the slot's name and keeps its own
-    /// `key` and `grid_area`, so its author can still find it and the holder finds it by the slot.
-    pub fn fill_slot(&mut self, name: &str, mut part: crate::WidgetModel) {
-        part.base_mut().slot = Some(name.to_owned());
-        match self.slotted_mut(name) {
-            Some(slot) => *slot = part,
-            None => self.children.push(part),
-        }
     }
 
     /// **Seat `surface` above everything else this widget holds, under the name `key`** — how a window
@@ -353,7 +325,7 @@ impl Base {
     /// any button, no run of them, no press from a key or a pick letter. The one place the rule is
     /// written; every door that uses a widget asks it.
     ///
-    /// It is not "is there anything to press": that is [`activatable`](Self::activatable), asked
+    /// It is not "is there anything to press": that is [`activatable`](crate::component::BaseFields::activatable), asked
     /// beside it only where a press is made up (a key or a pick pressing a control). Kept apart on
     /// purpose — a control that listens only to a right or a triple click is never activatable, yet
     /// an enabled one is used.
@@ -380,8 +352,8 @@ impl Base {
             || v.glow.is_some()
     }
 
-    /// **The name this widget declares itself by** — its [`key`](Self::key), or its
-    /// [`scope_key`](Self::scope_key) when it names a region rather than a row.
+    /// **The name this widget declares itself by** — its [`key`](crate::component::BaseFields::key), or its
+    /// [`scope_key`](crate::component::BaseFields::scope_key) when it names a region rather than a row.
     ///
     /// The two fields stay separate for the reasons given on each: one says *which row*, the other
     /// *which region containing rows*, and only the first is a steppable cursor stop. But both are
@@ -493,7 +465,6 @@ impl Base {
             container_actions: Vec::new(),
             active_descendant: None,
             surface: false,
-            slot: None,
             seat: None,
             content_areas: Vec::new(),
             hidden_while_empty: false,
@@ -959,7 +930,7 @@ impl Base {
     /// **How far its content reaches, from its top-left** — CSS's `scrollWidth` / `scrollHeight`,
     /// read now: the farthest edge of the children it lays out, never less than its own size. A
     /// placed child (out of the flow) and a hidden one are not part of it. Written by the layout
-    /// pass with [`offset_box`](Self::offset_box), and like it, before scroll shifts.
+    /// pass with `offset_box`, and like it, before scroll shifts.
     ///
     /// **Which to use where:** read in `on_layout`, paint or an event — `scroll_size()`; follow
     /// from a builder or a memo — [`scroll_size_signal`](Self::scroll_size_signal).
@@ -977,7 +948,7 @@ impl Base {
     /// centring reads: content smaller than the box shows here as smaller, where
     /// [`scroll_size`](Self::scroll_size) reports the box. The same children count: the ones it
     /// lays out, not a placed or a hidden one. Written by the layout pass with
-    /// [`offset_box`](Self::offset_box), before scroll shifts.
+    /// `offset_box`, before scroll shifts.
     ///
     /// **Which to use where:** read in `on_layout`, paint or an event — `content_size()`; follow
     /// from a builder or a memo — [`content_size_signal`](Self::content_size_signal).
@@ -991,13 +962,13 @@ impl Base {
         self.content_size
     }
 
-    /// **[`offset_box`](Self::offset_box) as a value to follow** — what a builder or a memo reads.
+    /// **`offset_box` as a value to follow** — what a builder or a memo reads.
     /// The layout pass publishes it once per pass, only when it changed, and all together, so a
     /// follower runs after every box in the tree is final and sees no box new beside one old; a
     /// scroll wakes nobody.
     ///
     /// **Which to use where:** follow from a builder or a memo — `offset_box_signal()`; read in
-    /// `on_layout`, paint or an event — [`offset_box`](Self::offset_box).
+    /// `on_layout`, paint or an event — `offset_box`.
     ///
     /// Asked for before it was published, it asks for one more layout pass, which publishes it.
     ///
@@ -1028,11 +999,11 @@ impl Base {
             .read_only()
     }
 
-    /// **[`content_size`](Self::content_size) as a value to follow** — published with
+    /// **`content_size` as a value to follow** — published with
     /// [`offset_box_signal`](Self::offset_box_signal), in the same batch.
     ///
     /// **Which to use where:** follow from a builder or a memo — `content_size_signal()`; read in
-    /// `on_layout`, paint or an event — [`content_size`](Self::content_size).
+    /// `on_layout`, paint or an event — `content_size`.
     ///
     /// ```ignore
     /// let content = region.base().content_size_signal();
@@ -1152,7 +1123,7 @@ impl Base {
     }
 
     /// Whether the keyboard **focus ring** should draw: focused AND the focus is
-    /// keyboard-driven ([`focus_visible`](Self::focus_visible)) — CSS
+    /// keyboard-driven ([`focus_visible`](crate::component::BaseFields::focus_visible)) — CSS
     /// `:focus-visible` semantics. A mouse click focuses a widget (so Enter/Space
     /// work, the caret shows, …) but sets `focus_visible = false`, so pointer
     /// users are not ringed; Tab/arrow navigation sets it `true` and the ring
@@ -1203,7 +1174,7 @@ impl Base {
     }
 
     /// The rect an **inset state highlight** should cover — a hover tint, an active pill:
-    /// [`bounds`](Self::bounds) pulled in by `inset` on each side, but **never further than this
+    /// [`bounds`](crate::component::BaseFields::bounds) pulled in by `inset` on each side, but **never further than this
     /// widget's own padding** on that side.
     ///
     /// The inset exists so a pill's rounded corners never contend with a rounded container's, and
@@ -1259,7 +1230,7 @@ impl Base {
         animating
     }
 
-    /// **Where this widget's content goes** — [`bounds`](Self::bounds) less its own border and
+    /// **Where this widget's content goes** — [`bounds`](crate::component::BaseFields::bounds) less its own border and
     /// padding on each side, the CSS content box. A widget that draws its own content (a label's
     /// text) draws it here: drawing into the whole box put a padded label's text against its left
     /// edge, so a letter given room on both sides sat to one side of it.

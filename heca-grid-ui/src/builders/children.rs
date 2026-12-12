@@ -97,7 +97,7 @@ pub trait Parent: Component + Sized {
     /// **Put children in the slot named `slot`** — HTML `slot="actions"`: the part the widget names
     /// for it with [`Base::named_content_area`](crate::component::Base::named_content_area). A
     /// widget's own builder for a slot (a dialog's `action`) is this same door. A slot the widget
-    /// declared as holding one thing ([`Base::single_content_area`]) is replaced, not added to.
+    /// declared as holding one thing ([`Base::single_content_area`](crate::component::Base::single_content_area)) is replaced, not added to.
     ///
     /// ```ignore
     /// Dialog::new("Close pane?").child(message).child_in_slot(Dialog::ACTIONS, cancel)

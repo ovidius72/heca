@@ -16,8 +16,8 @@
 //! selector it moves selection on the semantic [`Event::Widget`] intents `ItemPrevious`/`ItemNext`
 //! (left/right). The host resolves the configurable `item_previous`/`item_next` keys into it
 //! (defaults ←/`Ctrl+h` → previous, →/`Ctrl+l` → next). Reuses
-//! [`Base::disabled`](crate::component::Base) and the focus-visible ring; the strip is **one Tab
-//! stop** ([`Base::focus_barrier`](crate::component::Base)), and the underline animates via
+//! [`BaseFields::disabled`](crate::component::Base) and the focus-visible ring; the strip is **one Tab
+//! stop** ([`BaseFields::focus_barrier`](crate::component::Base)), and the underline animates via
 //! [`FrameWalk::tick`](crate::FrameWalk::tick). A tab hears its own click and the library gives it
 //! its hover, so the strip never asks which tab is under the pointer.
 

@@ -46,7 +46,7 @@ pub trait PresenceExt: LayoutTarget + Sized {
     /// the geometric question the pointer asks.
     ///
     /// Widgets that know what they are set it themselves; this is for a raw
-    /// [`Overlay`](crate::widgets::Overlay). See [`Base::lock`](crate::Base::lock).
+    /// [`Overlay`](crate::widgets::Overlay). See [`BaseFields::lock`](crate::component::BaseFields::lock).
     fn lock(mut self, yes: bool) -> Self {
         self.layout_target().base_mut().lock = yes;
         self
@@ -63,7 +63,7 @@ pub trait PresenceExt: LayoutTarget + Sized {
     /// with the same rule the event walk uses — a surface that wants keys holds focus, and every
     /// layer widget binds its open signal to it. Reach for this only when a surface takes the
     /// keyboard in a way the framework cannot see. See
-    /// [`Base::captures_keyboard`](crate::Base::captures_keyboard).
+    /// [`BaseFields::captures_keyboard`](crate::component::BaseFields::captures_keyboard).
     fn captures_keyboard(mut self, yes: bool) -> Self {
         self.layout_target().base_mut().captures_keyboard = Some(yes);
         self
@@ -89,7 +89,7 @@ pub trait PresenceExt: LayoutTarget + Sized {
     /// [declared a pick of its own](crate::builders::HintExt::on_hint).
     ///
     /// A part with nothing that takes the keyboard — a picture — changes nothing, as a press on
-    /// it would. See [`Base::keyboard_to`](crate::Base::keyboard_to).
+    /// it would. See [`BaseFields::keyboard_to`](crate::component::BaseFields::keyboard_to).
     ///
     /// **In a description** it is the `keyboard_to` prop, a text naming the area — the SDK's
     /// `Style::keyboard_to("body")` — which `realize` writes onto the widget for every kind.
@@ -189,7 +189,7 @@ pub trait PresenceExt: LayoutTarget + Sized {
     /// should collapse, and for this when it must not: a row of four status slots showing one at a
     /// time stays still only if the three quiet ones keep their boxes.
     ///
-    /// `Base::visible` has always been on every widget; this is the builder that was missing, so
+    /// `BaseFields::visible` has always been on every widget; this is the builder that was missing, so
     /// setting it meant wrapping in a [`Visibility`](crate::widgets::Visibility) — which cannot be
     /// done to a widget a typed container holds, and which a description cannot express at all.
     /// The wrapper stays for a region that is not a widget you can put a builder on.

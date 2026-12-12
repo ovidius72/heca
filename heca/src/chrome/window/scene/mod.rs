@@ -22,8 +22,6 @@ use bar::BarShell;
 use chrome_root::{ChromeFrame, chrome_root};
 use dock_gap::dock_gap;
 use heca_grid_ui::builders::DragExt;
-use heca_grid_ui::builders::PlaceExt as _;
-use heca_grid_ui::builders::PresenceExt as _;
 use heca_grid_ui::style::Overflow;
 use heca_grid_ui::widgets::{DockFrame, Grid};
 pub(super) use sidebar_shell::build_sidebar_shell;

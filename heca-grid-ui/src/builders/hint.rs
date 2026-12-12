@@ -33,7 +33,7 @@ pub trait HintExt: Component + Sized {
     ///
     /// This is what lets a **layer** own a verb. A dock declares its actions through `Provider`;
     /// an overlay had no such seam, so it could only bind verbs the app had already compiled in.
-    /// See [`Base::actions`](crate::component::Base::actions).
+    /// See [`BaseFields::actions`](crate::component::BaseFields::actions).
     /// **Keep this widget out of the picker**, however actionable it is.
     ///
     /// ```
@@ -136,7 +136,7 @@ pub trait HintExt: Component + Sized {
     /// **The place may change** — a `Signal`, a `Memo` or a function reading values is followed,
     /// and the letter is drawn at the new place from the next frame.
     ///
-    /// [`Base::hint_style`](crate::Base::hint_style) has always been universal — every widget that
+    /// [`BaseFields::hint_style`](crate::component::BaseFields::hint_style) has always been universal — every widget that
     /// wears a letter has one — but the only way to *set* it was to wrap the widget in a
     /// [`KeyHint`](crate::widgets::KeyHint). That is the wrapper rule again: it puts the knowledge
     /// in every caller's discipline, and it cannot be done at all to a widget a typed container

@@ -83,7 +83,7 @@ pub use component::{
     collect_damage, deliver, dispatch, frame_reach, frame_served, frame_waker, holds_keyboard,
     install_frame_request, is_one_click_target, nearest_on_path, node_at, node_at_mut,
     nodes_on_path, overlay_occluded_at, paint_child, paint_widget, place_floating, request_frame,
-    shift_subtree, slot_in, take_needs_layout, unmount_child,
+    shift_subtree, take_needs_layout, unmount_child,
 };
 pub use cursor::{Cursor, cursor_at};
 pub use drag::{DropAction, DropHit, DropSide, Flow, resolve_at, source_at};

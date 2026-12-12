@@ -38,7 +38,7 @@ pub struct Ambiguity {
 /// A **keyed** child is skipped: it said who it is, which is the whole point of saying it. So the
 /// fix a report asks for is always the same one line — `.key(item.id)` on the item.
 ///
-/// **Only an actionable child is reported** — [`Base::activatable`](crate::component::Base), the
+/// **Only an actionable child is reported** — [`BaseFields::activatable`](crate::component::Base), the
 /// same thing that decides whether the picker offers it a letter. Identity is what a cursor, a
 /// right-click, a drag and a remembered hint letter are kept *on*, and all four need something to
 /// act on: two labels inside one row are that row's content, not two items, and the row above them

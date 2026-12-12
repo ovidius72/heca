@@ -28,7 +28,7 @@
 //! sets from this hover state — `heca-grid-ui` only emits the visual.) All bar
 //! styling is read from the [`Theme`](crate::theme::Theme) at paint.
 
-use crate::builders::{LayoutExt, Parent};
+use crate::builders::{LayoutExt, Parent, PresenceExt as _};
 use crate::component::{Base, Component};
 use crate::style::{Direction, Space, Spacing};
 use heca_reactive::{Signal, SignalGet, SignalUpdate, signal};
@@ -62,34 +62,33 @@ pub struct MarkerGroup {
 impl MarkerGroup {
     /// A new (empty) group. Add rows with `.child(...)`.
     pub fn new() -> Self {
-        let mut base = Base::new();
-        base.style.layout.direction = Direction::Column;
         let marker = signal(true);
         let gutter = signal(Space::from(Spacing::S2));
-        // The rows stand right of the gutter.
-        base.style.layout.padding_left = Some(gutter.get_untracked());
         let active = signal(false);
         let nav = signal(false);
         // Over the gutter, the group's full height, out of the flow: the rows never meet it.
-        // As wide as the gutter, whatever it is set to.
-        let mut grip = MarkerGrip::new(active, nav)
+        // As wide as the gutter, whatever it is set to, and shown while the marker is.
+        let grip = MarkerGrip::new(active, nav)
             .at_rect(
                 crate::style::Length::ZERO,
                 crate::style::Length::ZERO,
                 crate::style::Length::Auto,
                 crate::style::Length::FULL,
             )
-            .width(move || crate::style::Length::from(gutter.get()));
-        grip.base_mut().visible = marker;
+            .width(move || crate::style::Length::from(gutter.get()))
+            .visible(marker);
         let hovered = grip.base().pointer.hovered;
         Self {
-            base: base.child(crate::WidgetModel::new(grip)),
+            base: Base::new().child(crate::WidgetModel::new(grip)),
             marker,
             gutter,
             active,
             nav,
             hovered,
         }
+        .direction(Direction::Column)
+        // The rows stand right of the gutter.
+        .reserve_gutter()
     }
 
     /// Set the active state (brightens the bar).
@@ -104,26 +103,16 @@ impl MarkerGroup {
     /// Show the column marker and its grip gutter. Hidden markers reserve no space
     /// and do not intercept pointer input intended for child rows.
     #[heca_grid_ui_macros::prop]
-    pub fn marker(mut self, visible: bool) -> Self {
+    pub fn marker(self, visible: bool) -> Self {
         self.marker.set(visible);
-        self.reserve_gutter();
-        self
+        self.reserve_gutter()
     }
 
     /// Space reserved for the group marker and grip — a step of the spacing scale.
     #[heca_grid_ui_macros::prop]
-    pub fn gutter(mut self, space: Spacing) -> Self {
+    pub fn gutter(self, space: Spacing) -> Self {
         self.gutter.set(space.into());
-        self.reserve_gutter();
-        self
-    }
-
-    /// Keep the rows right of the gutter while the marker shows, and nothing back when it does not.
-    fn reserve_gutter(&mut self) {
-        self.base.style.layout.padding_left = Some(match self.marker.get_untracked() {
-            true => self.gutter.get_untracked(),
-            false => Space::from(Spacing::S0),
-        });
+        self.reserve_gutter()
     }
 
     /// The active-state signal — bind UI to it reactively (the host writes it when
@@ -150,6 +139,20 @@ impl MarkerGroup {
     /// to set the OS grab cursor (a windowing concern outside this crate).
     pub fn hovered(&self) -> Signal<bool> {
         self.hovered
+    }
+}
+
+impl MarkerGroup {
+    /// Keep the rows right of the gutter while the marker shows, and nothing back when it does not.
+    fn reserve_gutter(self) -> Self {
+        let marker = self.marker.get_untracked();
+        let gutter = self.gutter.get_untracked();
+        // syntax-ok: the gutter is the `Spacing` step the caller chose with `.gutter(..)`.
+        self.padding_left(if marker {
+            gutter
+        } else {
+            Space::from(Spacing::S0)
+        })
     }
 }
 

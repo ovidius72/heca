@@ -11,8 +11,9 @@ use crate::chrome::panes::pane_items::LineCx;
 use heca_grid_ui::style::FontWeight;
 
 /// **The line under an agent with its session title** — `agent_session` in a sidebar view's list
-/// (`[appearance.sidebar] pane_<view>_view`). A clock turning back and the title, aligned with the pane's other lines; what it
-/// says follows `agent_session_line`, and it hides when there is nothing to say.
+/// (`[appearance.sidebar] pane_<view>_view`). A clock turning back and the title, aligned with the
+/// pane's other lines; what it says follows `agent_session_line`, and it hides when there is
+/// nothing to say.
 pub(in crate::providers::workspaces) fn session_line(cx: &LineCx) -> Visibility {
     let facts = cx.facts.clone();
     let setting = cx.agent_session_line;

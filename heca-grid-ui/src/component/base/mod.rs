@@ -6,7 +6,7 @@ mod methods;
 #[cfg(test)]
 mod tests;
 
-/// Which carried sources a drop target takes, by their identity ([`Base::accepts_from`]).
+/// Which carried sources a drop target takes, by their identity ([`BaseFields::accepts_from`](crate::component::BaseFields::accepts_from)).
 pub type SourceRule = std::rc::Rc<dyn Fn(&str) -> bool>;
 
 /// **How strong a widget's press flash is drawn, read from the theme** — a function of the theme,
@@ -56,17 +56,17 @@ pub struct BaseFields {
     pub(crate) press: crate::effects::Flash,
     /// **How strong its press flash is drawn** — a reading of the theme, so a reload re-weighs it.
     /// The controls' own strength unless the widget declares another with
-    /// [`Base::press_strength`]; `None` draws no flash (a link).
+    /// `BaseFields::press_strength`; `None` draws no flash (a link).
     pub(crate) press_strength: Option<PressStrength>,
     /// **Whether it is drawn dimmed while disabled** — the form controls' look (the browser's
     /// own `:disabled` style for a control). Off unless the widget declares it with
-    /// [`Base::dims_when_disabled`].
+    /// `BaseFields::dims_when_disabled`.
     pub(crate) dims_when_disabled: bool,
     /// **Whether it is ringed while the keyboard has it** — CSS `:focus-visible`'s outline. On by
-    /// default, so every focusable widget shows it; [`Base::focus_ring`]`(false)` is CSS
+    /// default, so every focusable widget shows it; `BaseFields::focus_ring``(false)` is CSS
     /// `outline: none`, for a surface that shows focus its own way (a dialog, a terminal).
     pub(crate) focus_ring: bool,
-    /// **The tone of its focus ring** — CSS `outline-color`, set with [`Base::focus_ring_tone`].
+    /// **The tone of its focus ring** — CSS `outline-color`, set with `BaseFields::focus_ring_tone`.
     /// `None` takes the theme's ring.
     pub(crate) focus_ring_tone: Option<crate::Tone>,
     /// **The colour of the text inside this widget, by meaning** — CSS's inherited `color`, the
@@ -255,7 +255,7 @@ pub struct BaseFields {
 
     /// **How this component arrives and leaves** — every component, not only the panel-shaped ones.
     ///
-    /// [`visible`](Base::visible) says whether it is on screen. This says whether it is *coming or
+    /// [`visible`](crate::component::BaseFields::visible) says whether it is on screen. This says whether it is *coming or
     /// going*, and it is the pair that makes [`show`](Component::show) /
     /// [`close`](Component::close) / [`toggle`](Component::toggle) mean something on a `Select`, a
     /// `Button`, a pane, a dock — anything — rather than only on the two widgets that happened to
@@ -274,7 +274,7 @@ pub struct BaseFields {
     /// **Is this component up?** — the flag [`show`](Component::show) and
     /// [`close`](Component::close) raise and lower, on every component.
     ///
-    /// Distinct from [`visible`](Base::visible), and the two are not interchangeable: `visible` is
+    /// Distinct from [`visible`](crate::component::BaseFields::visible), and the two are not interchangeable: `visible` is
     /// "render me if my parent renders", while this is "this thing is up". An `Overlay` that is
     /// closed must stay **laid out** — its panel keeps its box so it can be measured, hit-tested
     /// and shown again without a reflow — so it cannot express being closed by not being visible.
@@ -285,20 +285,6 @@ pub struct BaseFields {
     /// of keeping a second copy in step.
     pub open: heca_reactive::Signal<bool>,
 
-    /// **The slot this node fills in whatever holds it** — HTML's `slot` attribute. Written by the
-    /// holder when it places the node, never by the node's author: a widget filling one of its own
-    /// parts with something a caller gave it (a row's leading slot, a tile's title —
-    /// [`fill_slot`](Base::fill_slot)), or a host seating a surface in the window
-    /// ([`surface_seat`](Base::surface_seat)). The holder finds the node again by this name
-    /// ([`slotted`](Base::slotted)).
-    ///
-    /// It is its own field so that placing a node never erases the names its author gave it:
-    /// [`key`](Base::key) is what the component calls itself and survives a rebuild, and
-    /// [`grid_area`](Base::grid_area) is where it asks to sit in a grid. Stamping a holder's name
-    /// over either one meant a dialog that named itself (`.key("confirm.close")`) arrived on screen
-    /// with that name gone, and a dock's chevron put in a row's trailing slot could no longer be
-    /// found by the dock.
-    pub slot: Option<String>,
     /// **A surface seated above the page under this name** — a dialog, a menu, a palette — written
     /// only by [`seat_surface`](Base::seat_surface) and read through
     /// [`surface_seat`](Base::surface_seat). The keyboard walks read it on the node: a key, a
@@ -385,7 +371,7 @@ pub struct BaseFields {
     /// Widgets read **this** for text + size, so a global font flows in for free.
     pub font: f32,
     /// **Resolved weight of its text**, written by the layout pass as CSS inherits `font-weight`:
-    /// its own when it declares one ([`weight_value`](Self::weight_value)), else its parent's.
+    /// its own when it declares one (`weight_value`), else its parent's.
     /// Text reads **this**, so a row that publishes bold makes every text inside it bold — and is
     /// measured bold, so nothing is cut.
     pub font_weight: crate::style::FontWeight,

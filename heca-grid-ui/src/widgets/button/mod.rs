@@ -95,7 +95,7 @@ fn alpha(p: f32) -> u8 {
 ///
 /// # One control, one target
 /// The button is a single click target and — via
-/// [`Base::focus_barrier`](crate::component::Base::focus_barrier) — a single Tab stop, whatever it
+/// [`BaseFields::focus_barrier`](crate::component::BaseFields::focus_barrier) — a single Tab stop, whatever it
 /// contains. An interactive child would render but never receive its own clicks or focus.
 ///
 /// **Disabled look.** When `disabled`, the chrome drops to the theme `muted` tone and the content

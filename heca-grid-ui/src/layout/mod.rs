@@ -149,7 +149,7 @@ pub(super) enum Measure {
 }
 
 /// **What a tree remembers of its last layout**, kept on its root
-/// ([`Base::layout_cache`](crate::component::Base::layout_cache)): the taffy tree, which tree it is (so a
+/// (`BaseFields::layout_cache`): the taffy tree, which tree it is (so a
 /// component moved in from another one is not mistaken for a node here), and which nodes are live (so one
 /// that left the tree can be dropped).
 pub(crate) struct RetainedLayout {

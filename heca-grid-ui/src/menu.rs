@@ -26,7 +26,7 @@
 //! 2. register a builder for that id;
 //! 3. build the items;
 //! 4. declare `.key(..)` on the row — because the host resolved "what did you right-click"
-//!    from a *position*, and read the answer off `Base::key`.
+//!    from a *position*, and read the answer off `BaseFields::key`.
 //!
 //! Step 4 is the one nobody would think of, and it is the one that was missing: a workspace header
 //! pushed its key into a signal and never called `.key(..)`, so right-clicking a workspace
@@ -152,7 +152,7 @@ pub(crate) fn open_declared_at(root: &dyn Component, path: &[usize], at: Point) 
 /// action that found no target.
 ///
 /// **"Where the keyboard is" has two spellings and this is the one place that knows both.**
-/// [`Base::focused`](crate::Base::focused) is real keyboard focus — a text field has it, a list row
+/// [`BaseFields::focused`](crate::component::BaseFields::focused) is real keyboard focus — a text field has it, a list row
 /// does not — while a container tracks *its* cursor as the `key` of the row it sits on, the
 /// same declaration [`key_at`](crate::nav::key_at) reads for the mouse. Asking only about
 /// `focused` found nothing in a chrome tree and `prefix+F10` opened nothing at all; asking only about
@@ -195,7 +195,7 @@ fn keyboard_path(root: &dyn Component, cursor: Option<&str>) -> Option<Vec<usize
 }
 
 /// **The item the focused widget says the keyboard acts on**, when it or one of its ancestors
-/// names one ([`Base::active_descendant`](crate::component::Base::active_descendant)) — else the
+/// names one ([`BaseFields::active_descendant`](crate::component::BaseFields::active_descendant)) — else the
 /// focused widget itself. Nearest declaration wins, as for the menu.
 fn active_item(root: &dyn Component, focused: Vec<usize>) -> Vec<usize> {
     let mut chain = vec![root];

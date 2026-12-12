@@ -1,4 +1,4 @@
-//! The door: the only code that writes [`Base::focused`].
+//! The door: the only code that writes [`BaseFields::focused`](crate::component::BaseFields::focused).
 //!
 //! `focused` is the browser's `document.activeElement` — the widget the keyboard is aimed at, and
 //! at most **one** per tree. Everything that moves focus goes through here: Tab, a press, a surface
@@ -71,7 +71,7 @@ impl Base {
     /// did it, which is what makes the ring draw.
     ///
     /// With this and [`blur`](Self::blur) — and the signal a surface follows — as the only writers
-    /// of [`focused`](Self::focused), who holds the keyboard is answered in one place. The previous
+    /// of [`focused`](crate::component::BaseFields::focused), who holds the keyboard is answered in one place. The previous
     /// holder lets go at the next settle, which the router runs before it delivers anything.
     pub fn focus(&self, visible: bool) {
         self.set_focused(true);

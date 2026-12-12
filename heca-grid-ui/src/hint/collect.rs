@@ -98,7 +98,7 @@ pub(crate) fn unseen(node: &dyn Component, clip: Option<Rectangle>) -> bool {
 /// seven widgets — `Button`, `IconButton`, `BadgeButton`, `Toast`, `Choice`, `RailCell`, `Row` — keep their action in a private field of their own, so `Handlers::has(Click)` is `false`
 /// for a `Button`. Two red tests said so before this was written. And the two spellings
 /// (`on_click`, `on_activate`) mean the same thing, so no set of `EventKind`s names it either.
-/// [`Base::activatable`](crate::component::Base::activatable) is set wherever the action is wired,
+/// [`BaseFields::activatable`](crate::component::BaseFields::activatable) is set wherever the action is wired,
 /// which is the only place that knows.
 ///
 /// **Or it holds the keyboard, with nothing lettered inside it.** A text field, a checkbox, a
@@ -136,7 +136,7 @@ fn holds_target(c: &dyn Component) -> bool {
 /// not worth having, and it is the drift this closes — the declarative side has defaulted a pick to
 /// the node's `press` all along (`heca-view-realize`).
 ///
-/// [`Base::hint`](crate::component::Base::hint) stays meaningful as the **override**: it says a pick does
+/// [`BaseFields::hint`](crate::component::BaseFields::hint) stays meaningful as the **override**: it says a pick does
 /// something *other* than acting on the widget normally.
 pub(crate) fn is_target(c: &dyn Component) -> bool {
     is_target_of(c, None)
@@ -239,7 +239,7 @@ pub fn collect_hints_scoped(
 /// **One surface's pick targets** — everything a letter could land on inside it, and what the
 /// surface itself is, so a host never has to walk back down the tree to find out.
 ///
-/// A "surface" is a node marked [`Base::surface`](crate::component::Base::surface): a layer, an
+/// A "surface" is a node marked [`BaseFields::surface`](crate::component::BaseFields::surface): a layer, an
 /// overlay, a menu, a plugin's panel — anything seated *above* the page rather than laid out in it.
 /// The page's own targets come back in a group whose [`path`](Self::path) is empty, so "is this the
 /// page or a surface" is answered by structure and never by matching a name.
@@ -252,15 +252,15 @@ pub struct SurfaceHints {
     /// The surface's laid-out box, for a host that occludes by geometry.
     pub bounds: Rectangle,
     /// What it declares about standing in front of the page —
-    /// [`Base::lock`](crate::component::Base::lock).
+    /// [`BaseFields::lock`](crate::component::BaseFields::lock).
     pub lock: bool,
     /// **Whether it holds the keyboard** — observed unless the surface overrode it.
     ///
     /// A surface that wants keys *holds focus*: `Overlay`, `ContextMenu` and `CommandPalette` all
-    /// bind their open signal to [`Base::focused`](crate::component::Base::focused), which is the
+    /// bind their open signal to [`BaseFields::focused`](crate::component::BaseFields::focused), which is the
     /// whole of how an open layer takes the keyboard. So an author writes nothing and an open
     /// overlay answers `true` by being open, while an ambient stack answers `false` by holding no
-    /// focus. [`Base::captures_keyboard`](crate::component::Base::captures_keyboard) overrides it
+    /// focus. [`BaseFields::captures_keyboard`](crate::component::BaseFields::captures_keyboard) overrides it
     /// for a surface the framework cannot read.
     pub holds_keyboard: bool,
     /// Its targets, each addressed **from the root** so one resolver still reaches them.

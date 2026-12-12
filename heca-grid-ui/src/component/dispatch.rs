@@ -258,7 +258,7 @@ pub(crate) fn deliver_to_path(node: &mut dyn Component, path: &[usize], ev: &Eve
 
 /// **Do to `node` what picking it means**, in two cases and in this order:
 ///
-/// 1. it **declared** what a pick does ([`Base::hint`]) — run that. The override, for a region that
+/// 1. it **declared** what a pick does ([`BaseFields::hint`](crate::component::BaseFields::hint)) — run that. The override, for a region that
 ///    answers a pick differently from a click: heca's sidebar row activates the pane and leaves on
 ///    a click, and stays in the sidebar on a pick.
 /// 2. otherwise **act on it as a click would**, because that is what a letter over an ordinary
@@ -392,7 +392,7 @@ pub(crate) fn after_subtree(node: &mut dyn Component, ev: &Event, handled: Handl
 }
 
 /// **The widget's own event code, as that widget** — a dispatch it makes there takes its route
-/// (`Base::dispatch_to`). Every walk calls a widget through this, so no widget, and no walk, has
+/// (`BaseFields::dispatch_to`). Every walk calls a widget through this, so no widget, and no walk, has
 /// to remember it.
 pub(crate) fn own_event(node: &mut dyn Component, ev: &Event) -> Handled {
     let route = node.base().dispatch_to.clone();

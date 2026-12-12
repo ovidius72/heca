@@ -148,7 +148,7 @@ fn a_letter_never_crosses_into_something_that_names_itself() {
 /// workspace row, which declares a pick and replaced the dock's entry. A parent counting its
 /// children to work out what it is is the pattern this codebase forbids everywhere else.
 ///
-/// A node answers for itself now (`Base::transparent`, set by `wrap_transparently`), so shape
+/// A node answers for itself now (`BaseFields::transparent`, set by `wrap_transparently`), so shape
 /// decides nothing.
 #[test]
 fn a_real_container_keeps_its_letter_however_many_children_it_holds() {

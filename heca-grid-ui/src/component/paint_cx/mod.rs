@@ -56,7 +56,7 @@ pub struct PaintCx<'a> {
     pub(super) scale_origin: Point,
     /// The clip currently in force — every open [`with_clip`](Self::with_clip) intersected, in the
     /// same space the callers passed (a widget's own layout coordinates, before
-    /// [`placed`](Self::placed)), so a value read off `Base::bounds` can be compared with it
+    /// [`placed`](Self::placed)), so a value read off `BaseFields::bounds` can be compared with it
     /// directly. `None` is *"nothing clips this"*.
     ///
     /// Read by [`clip`](Self::clip) — a widget that draws into the **overlay band** needs it,

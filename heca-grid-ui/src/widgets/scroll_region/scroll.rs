@@ -11,7 +11,7 @@ impl ScrollRegion {
         self.scroll_offset
     }
     /// The reactive **horizontal** scroll offset (content px). Only meaningful when
-    /// [`axes`](Self::axes) includes horizontal. Use [`scroll_to_x`](Self::scroll_to_x)
+    /// its axes include horizontal. Use [`scroll_to_x`](Self::scroll_to_x)
     /// to set with clamping.
     pub fn scroll_offset_x(&self) -> Signal<f32> {
         self.scroll_offset_x

@@ -183,8 +183,8 @@ hiding a surface leaves its node in the tree, and that is the one thing the tree
 **How to put a surface on screen:** `chrome::place_surface(&mut state.window_root, key, boxed)`. It
 positions the surface out of the flow at the full viewport, so it takes no space from the chrome
 beside it, and re-placing under the same key replaces it. `chrome::remove_surface` is the
-counterpart. The seat is the surface's `Base::slot` (HTML's `slot`, the field a widget's parts use
-too), read back with `Base::surface_seat`, so the surface's own `key` stays its author's.
+counterpart. The seat is written on the surface's own box and read back with `Base::surface_seat`,
+so the surface's own `key` stays its author's.
 Registry-owned surfaces are seated `chrome::surface_slot(id)` → `"surface:<n>"` and found
 with `chrome::surface_node(_mut)`; a surface that has left the registry declares its own name (the
 toast stack is `heca.notifications`).

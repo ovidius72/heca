@@ -12,7 +12,7 @@ fn paint_cx_culls_offscreen_content_but_not_headless() {
     let mut scene = Scene::new();
     {
         let mut cx = PaintCx::new(&mut scene, &theme).with_viewport(vp);
-        cx.rect(on, theme.colors.surface, None, 0.0, None);
+        cx.fill(on, theme.colors.surface);
     }
     assert_eq!(scene.len(), 1, "on-screen rect is painted");
 
@@ -20,7 +20,7 @@ fn paint_cx_culls_offscreen_content_but_not_headless() {
     let mut scene = Scene::new();
     {
         let mut cx = PaintCx::new(&mut scene, &theme).with_viewport(vp);
-        cx.rect(off, theme.colors.surface, None, 0.0, None);
+        cx.fill(off, theme.colors.surface);
         cx.text(
             off,
             "hidden",
@@ -36,7 +36,7 @@ fn paint_cx_culls_offscreen_content_but_not_headless() {
     let mut scene = Scene::new();
     {
         let mut cx = PaintCx::new(&mut scene, &theme);
-        cx.rect(off, theme.colors.surface, None, 0.0, None);
+        cx.fill(off, theme.colors.surface);
     }
     assert_eq!(
         scene.len(),

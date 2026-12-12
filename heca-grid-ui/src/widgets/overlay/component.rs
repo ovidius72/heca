@@ -54,7 +54,7 @@ impl Component for Overlay {
         }
     }
 
-    /// **A layer is not scrolled into view.** `Base::focused` says this widget holds the keyboard
+    /// **A layer is not scrolled into view.** `BaseFields::focused` says this widget holds the keyboard
     /// while it is open, and `wants_visible` defaults to exactly that — so an enclosing
     /// `ScrollRegion` would scroll the page to wherever this widget's layout node happens to sit,
     /// every frame it is open. A layer draws over the page; the page does not come to it.

@@ -278,28 +278,6 @@ pub fn host_only(_attr: TokenStream, item: TokenStream) -> TokenStream {
     item
 }
 
-/// **A component** — on its properties struct, it makes `T::new(required)` the way it is placed:
-/// the node the library mounts and renders, taking `.key(..)`, `.area(..)`, `.grow(..)` like any
-/// widget. A field marked `#[optional]` is left out of `new` (it starts at its `Default`) and set
-/// with a builder of its own name, from the `<T>Props` trait this writes beside it.
-///
-/// ```ignore
-/// #[heca_grid_ui::view]
-/// #[derive(PartialEq)]
-/// pub struct PaneTitle {
-///     head: RowHead,
-///     #[optional]
-///     hint: Option<String>,
-/// }
-///
-/// impl View for PaneTitle {
-///     fn render(&self) -> impl Component { .. }
-/// }
-///
-/// Row::new().child(PaneTitle::new(head).hint("ssh").grow(1.0))
-/// ```
-///
-/// [`View`]: https://docs.rs/heca-grid-ui
 /// How a view's builder takes a property of type `ty`: a `LiveValue<T>` as anything that is one
 /// (`impl IntoLive<T>` — a fixed value, a signal, a function), anything else as `impl Into<ty>`.
 fn view_arg(ty: &syn::Type) -> (proc_macro2::TokenStream, proc_macro2::TokenStream) {
@@ -337,6 +315,28 @@ fn view_arg(ty: &syn::Type) -> (proc_macro2::TokenStream, proc_macro2::TokenStre
     )
 }
 
+/// **A component** — on its properties struct, it makes `T::new(required)` the way it is placed:
+/// the node the library mounts and renders, taking `.key(..)`, `.area(..)`, `.grow(..)` like any
+/// widget. A field marked `#[optional]` is left out of `new` (it starts at its `Default`) and set
+/// with a builder of its own name, from the `<T>Props` trait this writes beside it.
+///
+/// ```ignore
+/// #[heca_grid_ui::view]
+/// #[derive(PartialEq)]
+/// pub struct PaneTitle {
+///     head: RowHead,
+///     #[optional]
+///     hint: Option<String>,
+/// }
+///
+/// impl View for PaneTitle {
+///     fn render(&self) -> impl Component { .. }
+/// }
+///
+/// Row::new().child(PaneTitle::new(head).hint("ssh").grow(1.0))
+/// ```
+///
+/// [`View`]: https://docs.rs/heca-grid-ui
 #[proc_macro_attribute]
 pub fn view(_attr: TokenStream, item: TokenStream) -> TokenStream {
     let mut input = parse_macro_input!(item as syn::ItemStruct);

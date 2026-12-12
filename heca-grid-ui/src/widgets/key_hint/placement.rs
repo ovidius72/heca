@@ -309,7 +309,7 @@ fn fit_into_view(
 /// The rules that were learned the hard way, and are the reason this is one function rather than
 /// something each widget does:
 ///
-/// - **The viewport is the PAINT context's**, not `Base::viewport`. The latter is written per
+/// - **The viewport is the PAINT context's**, not `BaseFields::viewport`. The latter is written per
 ///   *tree* by the layout pass, so inside a pane header it is the header's own box — a few dozen
 ///   pixels tall. Reading it there made every compact cap "not fit below", flip above, and get
 ///   clipped by the pane frame.

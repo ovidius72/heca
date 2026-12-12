@@ -266,7 +266,7 @@ pub(crate) fn holder_path(node: &dyn Component) -> Option<Vec<usize>> {
 /// - a press on **nothing focusable changes nothing**: the keyboard stays where it was — unless
 ///   a widget on the way up [hands its keyboard to a part of
 ///   itself](crate::builders::PresenceExt::keyboard_to), which then takes it;
-/// - a press inside a region that [keeps the keyboard](crate::component::Base::keeps_keyboard)
+/// - a press inside a region that [keeps the keyboard](crate::component::BaseFields::keeps_keyboard)
 ///   gives it to that region, not to the control inside;
 /// - a press **inside the widget that already holds the keyboard** (or on it) changes nothing;
 /// - otherwise the previous holder lets go and the target is focused, without a ring — it was the

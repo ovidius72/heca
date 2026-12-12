@@ -8,8 +8,9 @@ use heca_grid_ui::{IdentityExt, PresenceExt};
 /// decorates — a press goes through to what is under it.
 pub(super) fn pick_mark(mark: &PickMark, name: &str) -> heca_grid_ui::WidgetModel {
     let slot = match mark {
-        PickMark::Gap { letter, .. } => LandingSlot::new().edge(true).label(letter.to_string()),
-        PickMark::Row { letter, .. } => LandingSlot::new().edge(true).label(letter.to_string()),
+        PickMark::Gap { letter, .. } | PickMark::Row { letter, .. } => {
+            LandingSlot::new().edge(true).label(letter.to_string())
+        }
         PickMark::Column(_) => LandingSlot::new().filled(true),
     };
     heca_grid_ui::WidgetModel::new(slot.pointer_transparent(true).key(name))

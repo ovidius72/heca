@@ -171,10 +171,9 @@ struct Titled {
 
 impl View for Titled {
     fn render(&self) -> impl Component + 'static {
-        Flex::column().child([
-            WidgetModel::new(Label::new(self.title.clone())),
-            WidgetModel::new(Label::new(self.subtitle.clone()).key("subtitle")),
-        ])
+        Flex::column()
+            .child(Label::new(self.title.clone()))
+            .child(Label::new(self.subtitle.clone()).key("subtitle"))
     }
 }
 
