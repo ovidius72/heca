@@ -25,14 +25,16 @@
 //! thickens on hover**. The gutter is its own child — the grip — so its hover is
 //! the library's, exactly as a DOM element's `:hover`: the group never measures
 //! where the pointer is. (The OS grab *cursor* is a windowing concern the host
-//! sets from this hover state — `heca-grid-ui` only emits the visual.) All bar
-//! styling is read from the [`Theme`](crate::theme::Theme) at paint.
+//! sets from this hover state — `heca-grid-ui` only emits the visual.) The bar is a child of the
+//! grip, laid out from the theme's measures; only its colour and glow are read from the
+//! [`Theme`](crate::theme::Theme) at paint.
 
 use crate::builders::{LayoutExt, Parent, PresenceExt as _};
 use crate::component::{Base, Component};
 use crate::style::{Direction, Space, Spacing};
 use heca_reactive::{Signal, SignalGet, SignalUpdate, signal};
 
+mod bar;
 mod grip;
 use grip::MarkerGrip;
 
@@ -296,6 +298,52 @@ mod tests {
         assert!(
             !g.hovered().get_untracked(),
             "pointer over content does not hover the bar"
+        );
+    }
+
+    /// The bar the group paints: the one rect drawn at its left edge.
+    fn bar(g: &MarkerGroup) -> heca_core::layout::Rectangle {
+        let theme = crate::theme::Theme::default();
+        let mut scene = crate::scene::Scene::new();
+        crate::component::paint_widget(g, &mut crate::component::PaintCx::new(&mut scene, &theme));
+        scene
+            .iter()
+            .find_map(|command| match command {
+                crate::scene::DrawCommand::Rect(rect) => Some(rect.rect),
+                _ => None,
+            })
+            .expect("the group paints its bar")
+    }
+
+    /// **The bar is laid out from the theme**: inset from the group's top and bottom by
+    /// `bar_inset`, as wide as `bar_width`, and `bar_width_hover` while the gutter is hovered.
+    #[test]
+    fn the_bar_is_inset_and_widens_while_its_gutter_is_hovered() {
+        let font = 20.0_f32;
+        let mut g = laid_out(MarkerGroup::new(), 100.0, 40.0, font);
+        let m = crate::layout::metrics();
+        let inset = f64::from(m.marker_group.bar_inset.resolve(font));
+        let rest = bar(&g);
+        assert_eq!(rest.loc.y, inset, "inset from the top");
+        assert_eq!(
+            rest.size.h,
+            g.base().bounds.size.h - 2.0 * inset,
+            "and from the bottom"
+        );
+        assert_eq!(
+            rest.size.w,
+            f64::from(m.marker_group.bar_width.resolve(font))
+        );
+        move_to(&mut g, 2.0);
+        assert!(
+            crate::component::asks_for_layout(&g),
+            "hovering the gutter asks for a layout: the bar's width changed"
+        );
+        crate::layout::LayoutEngine::new().compute(&mut g, Size::new(100.0, 40.0));
+        assert_eq!(
+            bar(&g).size.w,
+            f64::from(m.marker_group.bar_width_hover.resolve(font)),
+            "thicker while hovered"
         );
     }
 

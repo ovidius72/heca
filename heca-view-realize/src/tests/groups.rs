@@ -153,3 +153,43 @@ fn folded(node: &dyn heca_grid_ui::Component, text: &str, above: bool) -> Option
         .iter()
         .find_map(|child| folded(child.as_ref(), text, hidden))
 }
+
+/// **A described button with an icon has one icon** — its `icon` property reaches the button more
+/// than once while it is realized, and each must set the icon, never add another.
+#[test]
+fn a_described_button_has_one_icon() {
+    use heca_view::build::{self, Parent as _};
+    let node: ViewNode = build::ButtonGroup::new()
+        .display(heca_view::ViewDisplay::IconOnly)
+        .child(
+            build::Button::new()
+                .text("Close")
+                .icon(heca_view::ViewGlyph::Close),
+        )
+        .into();
+    let built = realize(
+        &node,
+        &Theme::default(),
+        &noop_emitter(),
+        &mut FormBindings::default(),
+    )
+    .unwrap();
+    // The button is the node that holds the "Close" label itself.
+    fn button(c: &dyn heca_grid_ui::Component) -> Option<&dyn heca_grid_ui::Component> {
+        let holds_label = c.base().children.iter().any(|ch| {
+            ch.base().children.is_empty() && ch.text_summary().as_deref() == Some("Close")
+        });
+        if holds_label {
+            return Some(c);
+        }
+        c.base().children.iter().find_map(|ch| button(ch.as_ref()))
+    }
+    let button = button(built.as_ref()).expect("the button is realized");
+    let icons = button
+        .base()
+        .children
+        .iter()
+        .filter(|c| c.text_summary().is_none())
+        .count();
+    assert_eq!(icons, 1, "one icon, however often its property was applied");
+}

@@ -2,6 +2,7 @@
 //! convenience constructors, the prop setters, and the accessors a container reads.
 
 use super::*;
+use crate::builders::PresenceExt as _;
 use crate::color::Color;
 use crate::component::Component;
 use crate::component::{Edge, Outline};
@@ -44,9 +45,9 @@ impl Button {
             show_border: true,
             hover,
             active: false,
-            icon_only: false,
+            icon_only: heca_reactive::signal(false),
             dangerous: false,
-            label: String::new(),
+            label: crate::builders::LiveValue::fixed(String::new()),
             glyph: None,
         }
         .declare_look()
@@ -57,64 +58,57 @@ impl Button {
     }
 
     /// A primary button showing `label` — sugar for [`empty`](Self::empty) plus a bold
-    /// [`Label`] child.
-    pub fn new(label: impl Into<String>) -> Self {
-        let label = label.into();
-        let mut b = Self::empty()
-            .child(Label::new(label.clone()).font_weight(crate::style::FontWeight::Bold));
+    /// [`Label`] child. The words are fixed (`"Save"`) or follow a value (`move || title.get()`):
+    /// the label shows them, and so do the button's hover words. What the button says is read like
+    /// any widget's, through [`Component::text_summary`].
+    pub fn new(label: impl crate::builders::IntoLive<String>) -> Self {
+        let label = label.into_live();
+        let empty = Self::empty();
+        let hidden = empty.icon_only;
+        let mut b = empty.child(
+            Label::new(label.clone())
+                .font_weight(crate::style::FontWeight::Bold)
+                .hidden(hidden),
+        );
         b.label = label;
         b
     }
 
-    /// Prepend a leading [`Icon`] — sugar for a child, so `Button::new("Save").icon(Glyph::Check)`
-    /// holds `[Icon, Label]`. The icon inherits the button's state color and size variant.
+    /// A leading [`Icon`] — sugar for a child, so `Button::new("Save").icon(Glyph::Check)` holds
+    /// `[Icon, Label]`. The icon inherits the button's state color and size variant. **A property,
+    /// not an append**: said again, it changes the glyph of the one icon the button has.
     #[heca_grid_ui_macros::prop]
     pub fn icon(mut self, glyph: Glyph) -> Self {
-        self.glyph = Some(glyph);
-        self.base
-            .children
-            .insert(0, crate::WidgetModel::new(Icon::new(glyph)));
+        match self.glyph {
+            Some(shown) => heca_reactive::SignalUpdate::set(&shown, glyph),
+            None => {
+                // Leading, whatever was added before it: CSS `order: -1`, so the layout puts it first.
+                let icon = Icon::new(glyph).order(-1);
+                self.glyph = Some(icon.glyph_signal());
+                self.base = self.base.child(icon);
+            }
+        }
         self
     }
 
-    /// **What this button's icon is**, or `None` when it has only words.
-    ///
-    /// Read by a container that has to render the button as something else — a
-    /// [`ButtonGroup`](crate::widgets::ButtonGroup) building the menu row a collapsed button becomes. It
-    /// asks rather than reaching into `children`, so the answer cannot depend on how the content
-    /// happens to be composed.
-    pub fn glyph(&self) -> Option<Glyph> {
-        self.glyph
-    }
-
-    /// **The words this button carries.** Every constructor takes them, so a button always has
-    /// some — which is what makes a [`ButtonGroup`](crate::widgets::ButtonGroup) collapse readable. Answered
-    /// from its own field, so it is the same whether the words are being shown or not.
-    pub fn label(&self) -> String {
-        self.label.clone()
-    }
-
-    /// Append an already-boxed component — the seam for a subtree built by a mapper
-    /// (`realize(&ViewNode)` returns `crate::WidgetModel`, which is not itself `Component` and so
-    /// goes through the same builder). Mirrors [`Dialog::body`](crate::widgets::Dialog::body).
-    #[heca_grid_ui_macros::host_only("composed content — a description uses `children`")]
-    /// Convenience constructors, one per variant.
-    pub fn primary(label: impl Into<String>) -> Self {
+    /// Convenience constructors, one per variant — the words fixed or following a value, as
+    /// [`new`](Self::new) takes them.
+    pub fn primary(label: impl crate::builders::IntoLive<String>) -> Self {
         Self::new(label)
     }
-    pub fn secondary(label: impl Into<String>) -> Self {
+    pub fn secondary(label: impl crate::builders::IntoLive<String>) -> Self {
         Self::new(label).variant(ButtonVariant::Secondary)
     }
-    pub fn destructive(label: impl Into<String>) -> Self {
+    pub fn destructive(label: impl crate::builders::IntoLive<String>) -> Self {
         Self::new(label).variant(ButtonVariant::Destructive)
     }
-    pub fn outline(label: impl Into<String>) -> Self {
+    pub fn outline(label: impl crate::builders::IntoLive<String>) -> Self {
         Self::new(label).variant(ButtonVariant::Outline)
     }
-    pub fn ghost(label: impl Into<String>) -> Self {
+    pub fn ghost(label: impl crate::builders::IntoLive<String>) -> Self {
         Self::new(label).variant(ButtonVariant::Ghost)
     }
-    pub fn link(label: impl Into<String>) -> Self {
+    pub fn link(label: impl crate::builders::IntoLive<String>) -> Self {
         Self::new(label).variant(ButtonVariant::Link)
     }
 

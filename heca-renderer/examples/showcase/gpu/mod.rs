@@ -101,6 +101,7 @@ impl GpuState {
             cursor: Point::new(-1.0, -1.0),
             last_frame: Instant::now(),
             next_frame_in: None,
+            deferred_frame: false,
             force_full: true, // first frame paints everything
             layout_dirty: true,
             applied_size: WidgetSize::Normal,

@@ -313,3 +313,58 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod palette_keys {
+    use super::*;
+    use heca_grid_ui::{FocusManager, GridKey, Handled, KeyPress, Keymap};
+
+    /// **The open command palette answers its keys** — the arrows move its selection and Escape
+    /// closes it, delivered the way this host delivers an overlay's keys. They are the palette's,
+    /// around the overlay that holds its focus, so they reach it by bubbling.
+    #[test]
+    fn the_open_command_palette_answers_its_keys() {
+        let theme = Theme::default();
+        let ctl = ThemeCtl {
+            glow: signal(theme.colors.glow_size),
+            radius: signal(theme.border_radius()),
+            border: signal(theme.border_width()),
+            font: signal(theme.font_size()),
+            intensity: signal(theme.colors.intensity),
+            overlay_frame: signal(theme.colors.overlay_frame),
+            size: signal(WidgetSize::Normal),
+            zoom: signal(ZOOM_DEFAULT),
+            theme_idx: signal(0),
+        };
+        let mut built = build_ui(&theme, ctl);
+        built.palette_open.set(true);
+        for _ in 0..3 {
+            let _ = built.overlays.tick(0.016);
+            LayoutEngine::new()
+                .theme(&theme)
+                .compute(&mut built.overlays, Size::new(900.0, 420.0));
+        }
+        let focus = FocusManager::new();
+        let keymap = Keymap::with_defaults();
+        let mut press = |key| {
+            let press = KeyPress {
+                key,
+                text: None,
+                mods: Default::default(),
+            };
+            keymap.deliver_press(&press, |ev| focus.offer_to_overlay(&mut built.overlays, ev))
+        };
+        assert_eq!(
+            press(GridKey::ArrowDown),
+            Handled::Yes,
+            "the arrow moves the selection"
+        );
+        assert_eq!(
+            press(GridKey::Escape),
+            Handled::Yes,
+            "Escape is the palette's"
+        );
+        let _ = built.overlays.tick(0.016);
+        assert!(!built.palette_open.get_untracked(), "and it closes it");
+    }
+}

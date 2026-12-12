@@ -156,5 +156,5 @@ fn an_icon_only_button_still_knows_its_words() {
     let b = Button::new("Close the pane")
         .icon(Glyph::Minus)
         .icon_only(true);
-    assert_eq!(b.label(), "Close the pane");
+    assert_eq!(b.text_summary().as_deref(), Some("Close the pane"));
 }

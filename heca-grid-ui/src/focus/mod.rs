@@ -228,22 +228,10 @@ impl FocusManager {
         crate::component::dispatch(root, ev)
     }
 
-    /// Index of the first focusable with an open overlay, if any.
-    fn overlay_index(root: &mut dyn Component) -> Option<usize> {
-        let mut found = None;
-        let mut idx = 0;
-        for_each_focusable(root, &mut idx, &mut |i, c| {
-            if found.is_none() && c.overlay_active() {
-                found = Some(i);
-            }
-        });
-        found
-    }
-
     /// Whether any focusable currently has an open overlay (dropdown/popover).
     /// The host checks this to give the overlay first dibs on pointer/key input.
     pub fn overlay_active(&self, root: &mut dyn Component) -> bool {
-        Self::overlay_index(root).is_some()
+        Self::overlay_path(root).is_some()
     }
 
     /// Offer an event to an open overlay first. Returns `Handled::Yes` only if an
@@ -265,18 +253,40 @@ impl FocusManager {
     /// Deliver an event to the overlay-active focusable (if any) so it can
     /// capture input outside its layout bounds (e.g. clicks on dropdown rows).
     /// Returns `Handled::Yes` if consumed.
+    ///
+    /// **Delivered along the path to it, as every event is** — capture down, the overlay, then
+    /// bubbling back up through what holds it — so a key the overlay leaves reaches the widget
+    /// that owns it: a palette's arrows and Escape are the palette's, around its overlay.
     pub fn deliver_to_overlay(&self, root: &mut dyn Component, ev: &Event) -> Handled {
-        let Some(target) = Self::overlay_index(root) else {
-            return Handled::No;
-        };
-        let mut handled = Handled::No;
-        let mut idx = 0;
-        for_each_focusable(root, &mut idx, &mut |i, c| {
-            if i == target {
-                handled = crate::component::dispatch(c, ev);
+        match Self::overlay_path(root) {
+            Some(path) => crate::component::deliver_to_path(root, &path, ev),
+            None => Handled::No,
+        }
+    }
+
+    /// **The path to the first focusable whose overlay is open**, in focus order.
+    fn overlay_path(root: &mut dyn Component) -> Option<Vec<usize>> {
+        fn find(c: &dyn Component, at: &mut Vec<usize>) -> bool {
+            if c.base().style.layout.hidden {
+                return false;
             }
-        });
-        handled
+            if c.focusable() && c.overlay_active() {
+                return true;
+            }
+            if c.base().focus_barrier {
+                return false;
+            }
+            for (i, child) in c.base().children.iter().enumerate() {
+                at.push(i);
+                if find(child.as_ref(), at) {
+                    return true;
+                }
+                at.pop();
+            }
+            false
+        }
+        let mut path = Vec::new();
+        find(root, &mut path).then_some(path)
     }
 
     /// Focus the first focusable **without** showing the focus ring (focus-visible = false).

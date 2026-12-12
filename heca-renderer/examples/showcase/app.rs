@@ -9,7 +9,7 @@ impl ApplicationHandler for App {
         heca_grid_ui::frame_served();
         if let StartCause::ResumeTimeReached { .. } = cause
             && let Some(state) = &self.state
-            && state.next_frame_in.is_some()
+            && (state.next_frame_in.is_some() || state.deferred_frame)
         {
             state.window.request_redraw();
         }
@@ -309,9 +309,12 @@ impl ApplicationHandler for App {
                 let min = Duration::from_millis(33);
                 let elapsed = Instant::now().saturating_duration_since(state.last_frame);
                 if !state.force_full && elapsed < min {
+                    // Held back, not dropped: the timer that fires at the cap draws it.
+                    state.deferred_frame = true;
                     event_loop.set_control_flow(ControlFlow::WaitUntil(state.last_frame + min));
                     return;
                 }
+                state.deferred_frame = false;
                 state.render();
                 // Schedule the next frame: a continuous animation runs at the ~30fps
                 // cap, a timed wake (e.g. caret blink) sleeps until its next change,

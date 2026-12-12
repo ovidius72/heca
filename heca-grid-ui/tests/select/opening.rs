@@ -108,9 +108,9 @@ fn select_sugar_builds_choice_children_and_composed_options_carry_their_content(
     LayoutEngine::new().compute(&mut sel, Size::new(300.0, 200.0));
 
     // The closed trigger shows the chosen option **itself** — an image of its content, so the
-    // icon comes with it. (Its text alone is still available as the option's
-    // accessible name, which is what `selected_label` reports.)
-    assert_eq!(sel.selected_label(), "HIGH");
+    // icon comes with it. Its value is which option is chosen — as the DOM's `selectedIndex`,
+    // never its words.
+    assert_eq!(sel.index(), 1);
     let scene = common::paint(&sel, &theme);
     let closed: Vec<String> = scene
         .iter()

@@ -298,11 +298,15 @@ pub trait Component: AsAny {
 
     /// The **plain-text form of this component's content** — its accessible name.
     ///
+    /// ⭐ **The one way to know what any widget says** — the DOM's accessible name, Flutter's
+    /// `Semantics` label, SwiftUI's `accessibilityLabel`. Never add a reader of its own to a widget
+    /// (`label()`, `words()`, …): override this one instead, when the widget renders text it owns.
+    ///
     /// A control whose content is *composed* cannot read that content's text: children are
     /// `impl Component`, so their types are erased. But a container sometimes needs that text — to
-    /// **report** its value as a string, the way
-    /// [`Select::selected_label`](crate::widgets::Select::selected_label) reports the chosen
-    /// option. This is the one value it can pull out of an otherwise opaque subtree.
+    /// **say** what it holds as a string. This is the one text it can pull out of an otherwise
+    /// opaque subtree. It is the widget's **name**, never its value — a `Select`'s value is which
+    /// option is chosen, as in the DOM, where a `<select>`'s name and value are two things.
     ///
     /// The default computes the name **from the contents**, like the web's accessible-name
     /// algorithm: the first child that has one wins. So a
@@ -312,6 +316,14 @@ pub trait Component: AsAny {
     /// they own (not via a child) should override this too.
     fn text_summary(&self) -> Option<String> {
         self.base().children.iter().find_map(|c| c.text_summary())
+    }
+
+    /// **The glyph this widget shows** — its icon, the way [`text_summary`](Self::text_summary) is
+    /// its words, and computed the same way: the first child that has one, unless the widget draws
+    /// a glyph it owns ([`Icon`](crate::widgets::Icon) does). The one way to ask any widget what
+    /// icon it carries; never a reader of a widget's own.
+    fn glyph_summary(&self) -> Option<crate::widgets::Glyph> {
+        self.base().children.iter().find_map(|c| c.glyph_summary())
     }
 
     /// **Draw the widget itself**, under its children — its background, its frame, its own marks.

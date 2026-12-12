@@ -167,16 +167,4 @@ impl Select {
     pub fn index(&self) -> usize {
         self.selected.get_untracked()
     }
-
-    /// The selected option **as text** — its [accessible name](crate::component::Component::text_summary), computed
-    /// from the option's content: for `Choice::labeled` it is the label; for an option composed of
-    /// an `Icon` + `Label("HIGH")` it is `"HIGH"`. Empty when the option has no text at all (an
-    /// icon-only option). Use it to report the current value; the trigger itself renders the option,
-    /// not this.
-    pub fn selected_label(&self) -> String {
-        self.rows()
-            .get(self.selected.get_untracked())
-            .and_then(|c| c.text_summary())
-            .unwrap_or_default()
-    }
 }

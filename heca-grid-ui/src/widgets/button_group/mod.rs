@@ -27,7 +27,7 @@ use crate::layout::metrics;
 use crate::style::SpaceExt as _;
 use crate::style::{Align, Direction, Justify};
 use crate::widgets::button::ButtonVariant;
-use crate::widgets::{Button, ContextMenu, Glyph, Menu, MenuItem};
+use crate::widgets::{Button, Glyph};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -77,6 +77,9 @@ fn never_gives_way(button: Button) -> Button {
     button.shrink(0.0)
 }
 
+mod overflow_menu;
+use overflow_menu::overflow_menu;
+
 /// A row of related actions that fits the space it is given.
 pub struct ButtonGroup {
     base: Base,
@@ -102,20 +105,15 @@ pub struct ButtonGroup {
     words: Cell<bool>,
     /// The overflow button's laid-out width at the current font, the group's smallest control.
     overflow_width: Cell<Option<(f32, f64)>>,
-    /// Labels and glyphs, kept beside the children so the menu can be built without taking them
-    /// apart. Read from each `Button` as it is added.
-    entries: Vec<Entry>,
-    /// **The menu of whatever did not fit**, refreshed when the arrangement changes and read by the
-    /// ⋮ when it is opened — so the ⋮ itself is built once and never replaced.
-    menu: Rc<std::cell::RefCell<ContextMenu>>,
+    /// **How many buttons it holds** — its first children; the ⋮ comes after them. What each one
+    /// says and shows is asked of the button itself (`text_summary`, `glyph_summary`).
+    buttons: usize,
+    /// **Where the ⋮ was opened**, waiting for the frame that builds its menu — built from the
+    /// buttons as they are then, so each row says its button's words of that moment.
+    open: Rc<Cell<Option<crate::component::Event>>>,
     /// **The collapsed button a menu row chose**, pressed on the next frame as a real click — the
     /// menu sits in a layer, so it cannot reach the button itself; it says which and wakes a frame.
     chosen: Rc<Cell<Option<usize>>>,
-}
-
-struct Entry {
-    label: String,
-    glyph: Option<Glyph>,
 }
 
 #[heca_grid_ui_macros::props]
@@ -166,11 +164,9 @@ impl ButtonGroup {
             applied: Cell::new(false),
             words: Cell::new(true),
             overflow_width: Cell::new(None),
-            entries: Vec::new(),
+            buttons: 0,
+            open: Rc::default(),
             chosen: Rc::new(Cell::new(None)),
-            menu: Rc::new(std::cell::RefCell::new(
-                ContextMenu::new("button-group-overflow").child(Menu::new(OVERFLOW_LABEL, "")),
-            )),
         };
         // The ⋮ exists from the start, hidden until something needs it — never added mid-layout.
         g.build_trigger();
@@ -181,12 +177,6 @@ impl ButtonGroup {
     /// has one, is what it shows once there is no room for words.
     #[heca_grid_ui_macros::host_only("a child — a description adds actions through `children`")]
     pub fn child(mut self, button: Button) -> Self {
-        // Asked of the button, never read out of its content — what a button *is* must not depend
-        // on how its content happens to be composed.
-        self.entries.push(Entry {
-            label: button.label(),
-            glyph: button.glyph(),
-        });
         // Its words are what it says on hover once it is showing only its icon — the button does
         // that itself (`set_icon_only`), and stops when the words are back on screen.
         // **The group's variant, through the one rule.** The widget decides what to keep and what
@@ -199,7 +189,8 @@ impl ButtonGroup {
             Component::set_variant(&mut button, v);
         }
         // Before the ⋮, which is always the last child.
-        let at = self.entries.len().saturating_sub(1);
+        self.buttons += 1;
+        let at = self.buttons.saturating_sub(1);
         // **Built in the mode it will be shown in.** Otherwise the first layout is of buttons with
         // their words, whatever the mode says, and the first decision is made from an arrangement
         // that was never going to be drawn — which is how a group pinned to icons collapsed itself
@@ -245,12 +236,12 @@ impl ButtonGroup {
 
     /// How many of the children are buttons rather than menu rows, right now.
     pub fn shown_count(&self) -> usize {
-        self.shown.get().min(self.entries.len())
+        self.shown.get().min(self.buttons)
     }
 
     /// Whether anything has been pushed into the menu.
     pub fn is_collapsed(&self) -> bool {
-        self.shown_count() < self.entries.len()
+        self.shown_count() < self.buttons
     }
 }
 
@@ -271,6 +262,25 @@ impl Component for ButtonGroup {
     fn advance(&mut self, _dt: f32) -> bool {
         if let Some(index) = self.chosen.take() {
             let _ = crate::component::click(self.strip_mut(), &[index]);
+        }
+        // **The ⋮ was opened**: its menu, built now from the buttons as they are — each row's words
+        // its button's accessible name (`Component::text_summary`), the one way any widget says
+        // what it says.
+        if let Some(at) = self.open.take() {
+            let shown = self.shown.get();
+            let rows = self
+                .base
+                .children
+                .iter()
+                .take(self.buttons)
+                .map(|button| {
+                    (
+                        button.text_summary().unwrap_or_default(),
+                        button.glyph_summary(),
+                    )
+                })
+                .collect::<Vec<_>>();
+            overflow_menu(&rows, shown, &self.chosen).show(&at);
         }
         false
     }
@@ -299,7 +309,7 @@ impl Component for ButtonGroup {
     /// the edge* — and that is read, not computed. It is the same thing the pane header does for
     /// its own height: ask the finished layout, never arithmetic standing in for it.
     fn on_layout(&mut self) {
-        let count = self.entries.len();
+        let count = self.buttons;
         if count == 0 {
             return;
         }
@@ -361,7 +371,13 @@ impl Component for ButtonGroup {
             Display::Full => true,
             Display::IconOnly => false,
             Display::Auto => {
-                if self.entries.iter().any(|e| e.glyph.is_none()) {
+                if self
+                    .base
+                    .children
+                    .iter()
+                    .take(self.buttons)
+                    .any(|b| b.glyph_summary().is_none())
+                {
                     // Nothing to fall back to; hiding the words would leave empty boxes.
                     true
                 } else if self.words.get() {
@@ -471,14 +487,22 @@ impl ButtonGroup {
     /// One function, called from the one place the decision is made, so the tree can never be a
     /// frame out of step with `shown`.
     fn apply(&mut self) {
-        let count = self.entries.len();
+        let count = self.buttons;
         let shown = self.shown.get().min(count);
         let words = match self.display {
             Display::Full => true,
             Display::IconOnly => false,
             // A button with no icon has nothing to fall back to, so words stay: dropping them
             // would leave an empty box.
-            Display::Auto => shown == count && self.entries.iter().all(|e| e.glyph.is_some()),
+            Display::Auto => {
+                shown == count
+                    && self
+                        .base
+                        .children
+                        .iter()
+                        .take(count)
+                        .all(|b| b.glyph_summary().is_some())
+            }
         };
         // The buttons, in order: the ⋮ after them is not one.
         for (i, child) in self
@@ -501,7 +525,7 @@ impl ButtonGroup {
     /// button owns *how it looks* when it is — including that a button with no words is square,
     /// which is not a number this widget should be computing.
     fn set_words(&mut self, words: bool) {
-        let count = self.entries.len();
+        let count = self.buttons;
         for child in self.strip_mut().base_mut().children.iter_mut().take(count) {
             child.set_icon_only(!words);
         }
@@ -526,7 +550,6 @@ impl ButtonGroup {
         // was placed as though it were a large target: above the ⋮ while every other letter sat
         // below its button. A group's own affordance has to be one of the things the group
         // arranges, on the same terms.
-        let menu = self.menu.clone();
         // **The group's own affordance is one of the things it arranges, on the same terms** — so
         // it goes through the same rule its children do and never gives way either.
         let trigger = never_gives_way(
@@ -538,9 +561,13 @@ impl ButtonGroup {
         );
         // **The anchor comes out of the gesture, never chosen by an author** — the event carries
         // where it happened, and the menu reads it from there.
+        // A press asks for the frame that builds the menu there, from the buttons as they are then.
         let trigger = EventExt::on_click(trigger, {
-            let menu = menu.clone();
-            move |ev: &mut crate::event::EventCx<'_>| menu.borrow().show(ev.event())
+            let open = self.open.clone();
+            move |ev: &mut crate::event::EventCx<'_>| {
+                open.set(Some(ev.event().clone()));
+                crate::component::request_frame();
+            }
         });
         // Nothing is declared about picking it. It is a button: a letter reaches it for that
         // reason alone, and picking it runs this same click.
@@ -548,36 +575,9 @@ impl ButtonGroup {
     }
 
     fn set_trigger(&mut self, needed: bool) {
-        // **Whatever went into the menu, the menu says so** — refreshed here rather than rebuilt
-        // with the ⋮, so the widget itself is only ever made once.
-        *self.menu.borrow_mut() = self.overflow_menu();
         if let Some(t) = self.base.child_in_area(OVERFLOW_AREA) {
             t.base_mut().set_hidden(!needed);
         }
-    }
-
-    /// The menu of everything that did not fit — each row the button's own label, its own icon, and
-    /// its own click.
-    fn overflow_menu(&self) -> ContextMenu {
-        let shown = self.shown.get().min(self.entries.len());
-        let mut menu = Menu::new(OVERFLOW_LABEL, "Actions that did not fit here");
-        for (index, entry) in self.entries.iter().enumerate().skip(shown) {
-            let chosen = self.chosen.clone();
-            let mut item = MenuItem::new()
-                .label(entry.label.clone())
-                .on_click(move || {
-                    // **Which button, and a frame to press it in.** The group presses it from its
-                    // `tick`, which every frame runs — so nothing waits for an unrelated event, as
-                    // it once did when the group drained the choice from its next event.
-                    chosen.set(Some(index));
-                    crate::component::request_frame();
-                });
-            if let Some(g) = entry.glyph {
-                item = item.icon(g);
-            }
-            menu = menu.child(item);
-        }
-        ContextMenu::new("button-group-overflow").child(menu)
     }
 }
 

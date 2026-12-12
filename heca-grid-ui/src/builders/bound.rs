@@ -330,6 +330,9 @@ pub(crate) fn apply(base: &mut Base) {
         base.bound[i].len = new_len;
         shift += new_len as isize - len as isize;
         if changed {
+            // **New or gone children move what is around them**: the next frame lays the tree out
+            // again, whoever put it in step — the layout pass, or a frame's tick between layouts.
+            base.mark_needs_layout();
             base.mark_needs_paint();
             if let Some(placed) = base.bound[i].placed {
                 placed(base);
@@ -386,6 +389,23 @@ mod tests {
 
     fn row(name: &str) -> Label {
         Label::new(name).key(name)
+    }
+
+    /// **A list that changed asks for a layout** — put in step by a frame's tick, between two
+    /// layouts, its new child has no box until the tree is laid out again.
+    #[test]
+    fn a_list_put_in_step_between_layouts_asks_for_a_layout() {
+        use crate::FrameWalk as _;
+        let source = signal(items(&["a"]));
+        let mut root = Flex::column().child(source.map(|name: &String| row(name)));
+        frame(&mut root);
+        let _ = crate::component::take_needs_layout(&root);
+        source.set(items(&["a", "b"]));
+        root.tick(0.0);
+        assert!(
+            crate::component::take_needs_layout(&root),
+            "the new child asks for its box"
+        );
     }
 
     /// **The children follow the value**: added, removed and moved, with every unchanged one kept.

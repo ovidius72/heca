@@ -45,6 +45,7 @@ pub(super) fn described_tree() -> build::Panel {
         .child(
             build::HStack::new()
                 .gap("2")
+                .align(heca_view::ViewAlign::Center)
                 .child(build::Spinner::new())
                 .child(build::Progress::new().value(0.4))
                 .child(
@@ -99,6 +100,7 @@ pub(super) fn native_twin(theme: &Theme) -> Panel {
         .child(
             Flex::row()
                 .gap(Spacing::S2)
+                .align("center")
                 .child(Spinner::new())
                 .child(ProgressBar::new().value(0.4))
                 .child(NfIcon::new(NfGlyph::Command).size(14.0))

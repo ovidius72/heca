@@ -455,6 +455,10 @@ impl Icon {
 }
 
 impl Component for Icon {
+    fn glyph_summary(&self) -> Option<Glyph> {
+        Some(self.glyph.get_untracked())
+    }
+
     fn base(&self) -> &Base {
         &self.base
     }

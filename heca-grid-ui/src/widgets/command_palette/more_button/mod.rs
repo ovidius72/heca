@@ -22,22 +22,23 @@ pub(super) fn more_button(
     let single = (items.len() == 1)
         .then(|| items.into_iter().next())
         .flatten();
-    let words = single
+    // A menu of one entry is named by it; any other by the palette's own words, as they change.
+    let named = single
         .as_ref()
-        .and_then(|item| item.label_text().map(str::to_string))
-        .unwrap_or_else(|| menu_tip.get_untracked());
+        .and_then(|item| item.label_text().map(str::to_string));
     let menu = menu.clone();
-    let button = crate::widgets::Button::new(words)
-        .icon(Glyph::DotsThree)
-        .icon_only(true)
-        .variant(crate::widgets::ButtonVariant::Outline)
-        .size(WidgetSize::Small)
-        .visible(shown)
-        // A button's click is its own: the row is not chosen by it.
-        .on_click(move |ev| match &single {
-            Some(item) => item.activate(),
-            None => menu.show(ev.event()),
-        });
+    let button =
+        crate::widgets::Button::new(move || named.clone().unwrap_or_else(|| menu_tip.get()))
+            .icon(Glyph::DotsThree)
+            .icon_only(true)
+            .variant(crate::widgets::ButtonVariant::Outline)
+            .size(WidgetSize::Small)
+            .visible(shown)
+            // A button's click is its own: the row is not chosen by it.
+            .on_click(move |ev| match &single {
+                Some(item) => item.activate(),
+                None => menu.show(ev.event()),
+            });
     // Apart from the keycaps by a step of the theme's spacing, and centred on the row.
     Flex::row()
         .padding_left(Spacing::S1)

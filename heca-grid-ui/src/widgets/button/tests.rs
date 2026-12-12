@@ -2,7 +2,7 @@ use super::*;
 use crate::builders::EventExt;
 use crate::component::{Component, Event, Handled, dispatch};
 use crate::event::WidgetIntent;
-use heca_reactive::SignalUpdate;
+use heca_reactive::{SignalGet as _, SignalUpdate};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -99,4 +99,75 @@ fn a_disabled_button_does_not_light() {
     button.base().pointer.hovered.set(true);
     assert!(!button.tick(full_hover()), "nothing moves");
     assert!(button.hover.get().abs() < SAME);
+}
+
+/// **A button's words may follow a value**: the words it shows change with it, nothing rebuilt.
+#[test]
+fn a_buttons_words_follow_a_value() {
+    let words = heca_reactive::signal(String::from("Save"));
+    let mut button = Button::new(move || words.get());
+    crate::LayoutEngine::new().compute(&mut button, crate::Size::new(300.0, 100.0));
+    assert_eq!(button.text_summary().as_deref(), Some("Save"));
+    words.set("Saved".into());
+    crate::LayoutEngine::new().compute(&mut button, crate::Size::new(300.0, 100.0));
+    assert_eq!(button.text_summary().as_deref(), Some("Saved"));
+}
+
+/// **Showing only its icon hides the words, never drops them** — they come back as they are then,
+/// even when they were empty at the moment they were hidden.
+#[test]
+fn an_icon_only_button_keeps_its_words_and_shows_them_again() {
+    let words = heca_reactive::signal(String::new());
+    let shows_words = |b: &Button| {
+        b.base()
+            .children
+            .iter()
+            .any(|c| c.text_summary().is_some() && c.is_shown())
+    };
+    let mut b = Button::new(move || words.get())
+        .icon(crate::widgets::Glyph::Check)
+        .icon_only(true);
+    crate::LayoutEngine::new().compute(&mut b, crate::Size::new(300.0, 100.0));
+    assert!(!shows_words(&b), "only the icon shows");
+    b = b.icon_only(false);
+    words.set("Save".into());
+    crate::LayoutEngine::new().compute(&mut b, crate::Size::new(300.0, 100.0));
+    assert!(shows_words(&b), "the words are back");
+    assert_eq!(b.text_summary().as_deref(), Some("Save"));
+}
+
+/// **`.icon(..)` is a property, not an append** — said twice, the button has one icon, showing the
+/// last glyph. A described button applies its `icon` property more than once.
+#[test]
+fn saying_icon_twice_changes_the_one_icon() {
+    let b = Button::new("Close")
+        .icon(crate::widgets::Glyph::Plus)
+        .icon(crate::widgets::Glyph::Close);
+    let wordless = b
+        .base()
+        .children
+        .iter()
+        .filter(|c| c.text_summary().is_none())
+        .count();
+    assert_eq!(wordless, 1, "one icon");
+    assert_eq!(b.glyph_summary(), Some(crate::widgets::Glyph::Close));
+}
+
+/// **The icon leads, whatever was added before it** — CSS `order: -1`, so words composed first
+/// still sit after the icon.
+#[test]
+fn the_icon_leads_whatever_was_added_before_it() {
+    let mut b = Button::empty()
+        .child(crate::widgets::Label::new("Save"))
+        .icon(crate::widgets::Glyph::Check);
+    crate::LayoutEngine::new().compute(&mut b, crate::Size::new(300.0, 100.0));
+    let x_of = |wordless: bool| {
+        b.base()
+            .children
+            .iter()
+            .find(|c| c.text_summary().is_none() == wordless)
+            .map(|c| c.base().bounds.loc.x)
+            .expect("both parts are there")
+    };
+    assert!(x_of(true) < x_of(false), "the icon is left of the words");
 }

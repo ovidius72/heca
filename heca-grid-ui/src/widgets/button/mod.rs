@@ -112,22 +112,24 @@ pub struct Button {
     hover: crate::Animated<f32>,
     /// **Held on** — a toggled *status*, not a transient hover. See [`current`](Self::current).
     active: bool,
-    /// Showing only its icon. See [`icon_only`](Self::icon_only).
-    icon_only: bool,
+    /// **Showing only its icon** — see [`icon_only`](Self::icon_only). The label `new` made follows
+    /// it (hidden while it is on), so it stays in the tree and comes back where it was.
+    icon_only: heca_reactive::Signal<bool>,
     /// **The words, kept whether or not they are being shown.** Held here rather than read back out
     /// of the children, because showing only the icon **removes** the label from the tree — see
     /// [`icon_only`](Self::icon_only).
-    label: String,
+    label: crate::builders::LiveValue<String>,
     /// Overrides the hue this button reads in. See [`accent`](crate::builders::ToneExt::accent).
     /// **This button is about something destructive.** Set by the `Destructive` variant, which
     /// carries the whole look — hue and frame together — and a container never strips either.
     /// What it decides beyond the variant's own painting is the hue of the held-on frame, so an
     /// engaged destructive button reads in danger rather than in the accent.
     dangerous: bool,
-    /// **The glyph this button was given**, if any. Recorded when [`icon`](Self::icon) inserts it,
-    /// so a container can ask what a button *is* without taking its content apart —
+    /// **The glyph its icon shows**, once [`icon`](Self::icon) has given it one — the icon follows
+    /// it, so saying `.icon(..)` again changes the icon rather than adding a second. A container
+    /// asks it what a button *is* without taking its content apart —
     /// [`ButtonGroup`](crate::widgets::ButtonGroup) does, to build the row a collapsed button becomes.
-    glyph: Option<Glyph>,
+    glyph: Option<heca_reactive::Signal<Glyph>>,
 }
 
 impl LayoutExt for Button {}

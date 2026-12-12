@@ -121,7 +121,12 @@ fn tabs_sugar_builds_choice_children_and_composed_tabs_carry_their_content() {
         .selected(1);
     LayoutEngine::new().compute(&mut tabs, Size::new(600.0, 60.0));
 
-    assert_eq!(tabs.selected_label(), "ISSUES");
+    assert_eq!(tabs.index(), 1, "the value is which tab is chosen");
+    assert_eq!(
+        tabs.base().children[1].text_summary().as_deref(),
+        Some("ISSUES"),
+        "a composed tab's name is its content's text"
+    );
     let issues = tabs.base().children[1].base().bounds;
     let files = tabs.base().children[0].base().bounds;
     assert!(

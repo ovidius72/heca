@@ -216,6 +216,28 @@ let still_animating = ui.tick(dt_seconds);   // request another frame while true
 
 ## Foundations
 
+> ### ⭐ What a widget says: `text_summary()` — the one way, for every widget
+>
+> To know what any widget says — a button's words, a row's title, the option a `Select` shows —
+> ask it `Component::text_summary()`. It is the widget's **accessible name**: the DOM's accessible
+> name, Flutter's `Semantics` label, SwiftUI's `accessibilityLabel`. Every widget answers it the
+> same way (the first child that has text, unless the widget renders text it owns), so a container
+> reads a child it cannot see into with no wiring.
+>
+> ```rust
+> let words = button.text_summary();   // Some("Save") — a Button, a Row, a Choice, any widget
+> ```
+>
+> Its twin for icons is `Component::glyph_summary()` — the glyph a widget carries (an `Icon` answers
+> with its own, any other widget with its first child's). A collapsed `ButtonGroup` builds each menu
+> row from the two.
+>
+> **Never** add a reader of your own to a widget (`label()`, `words()`, `glyph()`, …): it is a
+> second way to ask the same question, and the two drift. A widget that shows text it owns (not
+> through a `Label` child) overrides `text_summary` — nothing else. And the caller who **built** a
+> widget never reads it back at all: it already holds the value it passed (`Button::new(title)` —
+> read `title`), as in React, Flutter and SwiftUI.
+
 ### `Base`
 
 Embedded by every widget; holds shared state. Access via `component.base()` /
@@ -245,7 +267,8 @@ Embedded by every widget; holds shared state. Access via `component.base()` /
 | `focusable(&self) -> bool` | `base.focusable && !disabled` | Set `base.focusable = true` on an interactive widget instead of overriding this; override only for dynamic focusability (focusable only while open). |
 | `overlay_active(&self) -> bool` | `false` | `true` while the widget owns an open overlay (e.g. a `Select` dropdown), so the host routes input to it first. |
 | `overlay_occludes(&self, pos: Point) -> bool` | `false` | Whether the widget's **overlay surface geometrically covers** `pos`. Distinct from `overlay_active` (input grab): a non-grabbing toast card still occludes the points it covers; a **modal** ([`Dialog`](#dialog) scrim, open [`CommandPalette`](#commandpalette)) occludes the whole viewport; an open [`Select`](#select) occludes its panel rect. A host checks it (via the free fn `heca_grid_ui::overlay_occluded_at(root, pos)`, which scans a tree) before synthesizing a page-level action from raw input — e.g. right-click → context menu must not fire under an overlay. `ContextMenu` deliberately keeps the default so a second right-click re-anchors it. |
-| `text_summary(&self) -> Option<String>` | first child that has one | The **accessible name** of the widget's content: the plain text of a composed subtree. `Label` supplies it; a `Choice` holding an `Icon` + `Label("HIGH")` summarizes to `"HIGH"`. It exists because a control sometimes needs the *text* of content whose type it cannot see (children are `impl Component`) — it is how [`Select`](#select) reports its value as text (`selected_label()`). Override it in a widget that renders text it owns. |
+| `text_summary(&self) -> Option<String>` | first child that has one | The **accessible name** of the widget's content: the plain text of a composed subtree. `Label` supplies it; a `Choice` holding an `Icon` + `Label("HIGH")` summarizes to `"HIGH"`. It exists because a control sometimes needs the *text* of content whose type it cannot see (children are `impl Component`) — it is the widget's **name**, never its value: a [`Select`](#select)'s or a [`Tabs`](#tabs)' value is which option is chosen (`.state()`, as the DOM's `selectedIndex`). Override it in a widget that renders text it owns. |
+| `glyph_summary(&self) -> Option<Glyph>` | first child that has one | The **glyph** the widget carries, the way `text_summary` is its words: an `Icon` answers with its own; a `Button` with an icon with that one. Override it in a widget that draws a glyph it owns. |
 | `paint(&self, cx: &mut PaintCx)` | base chrome + children | Emit `DrawCommand`s. |
 | `on_event_capture(&mut self, ev) -> Handled` | `No` | Handle an event **before** this widget's children see it. `Yes` stops the walk. See [the event model](#the-event-model--the-framework-resolves-the-pointer-and-walks-the-tree). |
 | `on_event(&mut self, ev) -> Handled` | `No` | Handle an event the children **declined**. Registered [`EventExt`](#what-every-widget-gets) handlers run just before it, so an author's handler can take the event from the widget's own behaviour. |
@@ -4064,6 +4087,10 @@ press flash. Focusable; Space/Enter activate like a click. Every bordered varian
 before hover/focus; the surface-less Ghost/Link stay flat at rest (Ghost's fading-in hover
 surface glows with it); `.glow(false)` disables both the rest and hover glow.
 
+**Its words are fixed or follow a value** — `Button::new("Save")`, or `Button::new(move || title.get())`
+to show a value as it changes, with nothing rebuilt; its hover words (once it shows only its icon)
+and a collapsed `ButtonGroup`'s menu row say them as they are then.
+
 **Its content is composed from child components** — the button paints only its own chrome (fill,
 border, hover sweep, press flash, focus ring, all from the `Theme`) and lets the layout engine place
 its children, which paint themselves. So a button can hold a label, an icon + a label, or an
@@ -4085,15 +4112,15 @@ does not have to know to ask. A container may hold a *worded* button rigid for i
 | | what it does |
 |---|---|
 | `empty()` | An empty primary button — no content. Compose it with `child` / `icon`. |
-| `new(label)` | A primary button showing `label` — sugar for `empty` plus a bold `Label` child. |
-| `primary(label)` | Append an already-boxed component — the seam for a subtree built by a mapper (`realize(&ViewNode)` returns `crate::WidgetModel`, which is not itself `Component` and so goes through the same builder). |
+| `new(label)` | A primary button showing `label` — sugar for `empty` plus a bold `Label` child. The words are fixed (`"Save"`) or follow a value (`move \|\| title.get()`): the label shows them, and so do the button's hover words. |
+| `primary(label)` | Convenience constructors, one per variant — the words fixed or following a value, as `new` takes them. |
 | `secondary(label)` | — |
 | `destructive(label)` | — |
 | `outline(label)` | — |
 | `ghost(label)` | — |
 | `link(label)` | — |
 | `variant_of()` | Which variant this button is, so a container can tell one that was left at the default from one that named its own — see `ButtonGroup::variant`. |
-| `.icon(glyph)` | Prepend a leading `Icon` — sugar for a child, so `Button::new("Save").icon(Glyph::Check)` holds `[Icon, Label]`. The icon inherits the button's state color and size variant. |
+| `.icon(glyph)` | A leading `Icon` — sugar for a child, so `Button::new("Save").icon(Glyph::Check)` holds `[Icon, Label]`. The icon inherits the button's state color and size variant. |
 | `.current(on)` | Mark the button as held on (toggled). When `true` it paints a persistent tone-tinted wash and a firm border under whatever its variant draws — the held version of a hover frame, matching the `Toggle` on-state — so it rea… |
 | `.accent(c)` | The hue this button reads in, overriding what its variant would use — its content, its hover wash and its held-on frame. |
 | `.icon_only(on)` | Show only the icon, keeping the words. The label is not drawn and takes no space, and the button becomes square — the horizontal room a `Button` reserves exists for text, so a button with none is a button that is too wid… |
@@ -4263,7 +4290,7 @@ As the space narrows it gives things up in the order that costs least:
 | stage | what goes | what stays |
 | --- | --- | --- |
 | 1 | the **words** | the icons — and the words become what the button says on hover |
-| 2 | the **buttons that no longer fit** | a single trailing `⋮`, whose menu reads their words again |
+| 2 | the **buttons that no longer fit** | a single trailing `⋮`, whose menu, built when it opens, reads each button's words and glyph then (`text_summary()`, `glyph_summary()`) |
 
 Nothing is ever squashed, and nothing is ever silently unreachable.
 The collapsed group reserves its overflow button's actual width, so the button cannot
@@ -4969,7 +4996,7 @@ tallest tab + the band" without anyone computing a height.
   tab is under the pointer.
 - **Builders**: `.selected(index)` (initial, clamped — call it **after** the tabs), `.font_size(f32)`
   (else inherits), `.on_change(impl Fn(Action))`, plus `LayoutExt`.
-- **Accessors**: `.state() -> Signal<usize>`, `.index() -> usize`, `.selected_label() -> String` (the selected tab's [text summary](#component-trait)).
+- **Accessors**: `.state() -> Signal<usize>`, `.index() -> usize` — the strip's **value**, which tab is chosen (the DOM's `selectedIndex`). Its [`text_summary()`](#component-trait) is its name, not its value.
 - **Emits**: `"tab-change"` / `SignalData::Usize` (the index — unchanged).
 - **Keys** (`widget-keys-config`): navigation is host-configured, not hardcoded. As a **horizontal**
   selector the widget moves selection on the semantic `Event::Widget(WidgetIntent::{ItemPrevious,
@@ -5076,9 +5103,9 @@ it, and the list keeps that row in view as it moves.
   `WidgetModel` would have erased it), and the rows of a select genuinely *are* options.
 - **Builders**: `.selected(index)` (initial, clamped — call it **after** the options),
   `.font_size(TextSize::Sm)` (else inherits), `.on_change(impl Fn(Action))`, plus `LayoutExt`.
-- **Accessors**: `.state() -> Signal<usize>`, `.index() -> usize`, `.selected_label() -> String` —
-  the chosen option's [text summary](#component-trait), i.e. its content's accessible name (`"HIGH"`
-  for an `Icon` + `Label("HIGH")` option). Use it to read the current value as text.
+- **Accessors**: `.state() -> Signal<usize>`, `.index() -> usize` — the select's **value**, which
+  option is chosen (the DOM's `selectedIndex`). Its [`text_summary()`](#component-trait) is its
+  name, not its value — as in the DOM, where a `<select>`'s name and its value are two things.
 - **Emits**: `"select-change"` / `SignalData::Usize` (the index — unchanged; `realize` maps it back
   to the chosen `Choice`'s **value** for declarative authors).
 - **Keys** (`widget-keys-config`): a **closed** trigger opens on a raw `Enter` / `Space` / `↓`
@@ -6916,7 +6943,10 @@ glow) when the group is `active`. Domain-neutral: a host composes rows in and fl
 show the group holds the current selection (e.g. a sidebar *column* whose bar lights when it holds
 the focused pane). The bar reserves a fixed left gutter — children never overlap it — and is the
 seam for a move/swap [`KeyHint`](#keyhint) target / drag handle (wrap the group, or mark it
-draggable; the bar stays a pure indicator). All bar styling is read from the `Theme` at paint.
+draggable; the bar stays a pure indicator). The bar is a child of the grip, laid out like any widget:
+inset from the top and bottom by the theme's `widgets.marker_group.bar_inset`, as wide as `bar_width`
+(`bar_width_hover` while the grip is hovered); only its colour and glow are read from the `Theme` at
+paint.
 
 - **Construct**: `MarkerGroup::new()`. Add rows with `.child(...)`.
 - **Builders**: `.current(bool)`, `.nav_selected(bool)` (sidebar-nav cursor — a full-opacity

@@ -221,16 +221,6 @@ impl Tabs {
         self.selection.selected.get_untracked()
     }
 
-    /// The selected tab's text — its [accessible name](Component::text_summary), computed from the
-    /// tab's content. Empty when the tab has no text (an icon-only tab).
-    pub fn selected_label(&self) -> String {
-        self.base
-            .children
-            .get(self.selection.selected.get_untracked())
-            .and_then(|c| c.text_summary())
-            .unwrap_or_default()
-    }
-
     /// Number of tabs.
     fn count(&self) -> usize {
         self.base.children.len()

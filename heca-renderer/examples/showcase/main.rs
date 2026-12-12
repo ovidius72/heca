@@ -298,6 +298,9 @@ struct GpuState {
     /// Seconds until the next scheduled frame: `Some(0.0)` ≈ continuous animation
     /// (capped to ~30fps), `Some(t)` a timed wake (e.g. caret blink), `None` idle.
     next_frame_in: Option<f32>,
+    /// **A frame asked for and held back by the frame cap**, drawn when the cap's timer fires —
+    /// never dropped, whether or not anything is animating.
+    deferred_frame: bool,
     /// When set, the next frame repaints in full (an input event / resize / layout
     /// or scroll change can alter unknown regions). Cleared after the frame; pure
     /// animation frames instead repaint just the widgets that flagged themselves.

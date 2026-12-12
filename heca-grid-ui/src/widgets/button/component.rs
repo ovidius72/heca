@@ -9,7 +9,6 @@ use crate::layout::metrics;
 use crate::scene::{Border, Glow};
 use crate::style::Space;
 use crate::style::SpaceExt as _;
-use crate::widgets::Label;
 use heca_core::layout::{Point, Rectangle, Size};
 use heca_reactive::SignalGet;
 
@@ -193,10 +192,10 @@ impl Component for Button {
 
     fn set_icon_only(&mut self, on: bool) {
         let on = on && self.glyph.is_some();
-        if self.icon_only == on {
+        if self.icon_only.get_untracked() == on {
             return;
         }
-        self.icon_only = on;
+        heca_reactive::SignalUpdate::set(&self.icon_only, on);
         self.authored_style_mut().layout.padding_x = Some(Self::padding_x_for(on));
         if on {
             // **Showing only an icon, it says it cannot give way** — CSS `flex-shrink: 0`.
@@ -210,28 +209,18 @@ impl Component for Button {
             // *worded* button rigid — [`ButtonGroup`](crate::widgets::ButtonGroup) does — so
             // words coming back never write the relaxed value over that declaration.
             self.authored_style_mut().layout.flex_shrink = Some(0.0);
-            // ⚠️ **Taken out of the tree, not hidden inside it.**
-            //
-            // `display: none` on the label leaves the button's box answered differently by the two
-            // passes taffy makes — it reported its full height and was then placed as though it had
-            // almost none, so the button (and anything holding it) sat low and hung out of its row.
-            // Reproduced with a plain `Flex` holding one icon-only button, which is how it was found
-            // A child that is not there has no such disagreement.
-            self.base.children.retain(|c| c.text_summary().is_none());
-        } else if !self.label.is_empty() {
-            self.base.children.push(crate::WidgetModel::new(
-                Label::new(self.label.clone()).font_weight(crate::style::FontWeight::Bold),
-            ));
         }
+        // **The words stay in the tree, hidden while only the icon shows** — CSS `display: none`:
+        // a hidden child takes no room and the layout leaves it out, so the button is as wide and
+        // as tall as its icon, and the words come back where they were. The label `new` made
+        // follows `icon_only`; content a caller composed is the caller's to show.
         // **Its words, on hover, only while they are not on screen** — a button showing its icon
         // alone says what it does when the pointer rests on it; with its words back it has nothing
         // to add. A tooltip written by hand is left alone either way.
         use crate::widgets::tooltip::Tip;
         let automatic = self.base.tooltip.as_ref().map(Tip::is_automatic);
         match (automatic, on) {
-            (None, true) if !self.label.is_empty() => {
-                self.base.tooltip = Some(Tip::hidden_words(self.label.clone()))
-            }
+            (None, true) => self.base.tooltip = Some(Tip::hidden_words(self.label.clone())),
             (Some(true), false) => self.base.tooltip = None,
             _ => {}
         }

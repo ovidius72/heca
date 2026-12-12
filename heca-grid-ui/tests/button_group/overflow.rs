@@ -298,7 +298,6 @@ fn a_button_the_room_brings_back_paints_nothing_until_it_has_a_box() {
 /// Enter deliver, so a button that did not fit does exactly what it does on screen.
 #[test]
 fn a_menu_row_presses_the_collapsed_button() {
-    use heca_reactive::SignalGet;
     use std::cell::{Cell, RefCell};
     use std::rc::Rc;
 
@@ -315,25 +314,6 @@ fn a_menu_row_presses_the_collapsed_button() {
         );
     let mut parent = lay(g, 40.0);
 
-    // The ⋮ is found by what it says, never by where it sits.
-    fn path_to_tip(node: &dyn Component, words: &str, at: &mut Vec<usize>) -> bool {
-        if node
-            .base()
-            .tooltip
-            .as_ref()
-            .is_some_and(|t| t.text.get_untracked() == words)
-        {
-            return true;
-        }
-        for (i, child) in node.base().children.iter().enumerate() {
-            at.push(i);
-            if path_to_tip(child.as_ref(), words, at) {
-                return true;
-            }
-            at.pop();
-        }
-        false
-    }
     let mut trigger = Vec::new();
     assert!(
         path_to_tip(&parent, "More actions", &mut trigger),
@@ -344,6 +324,7 @@ fn a_menu_row_presses_the_collapsed_button() {
     let sink = opened.clone();
     heca_grid_ui::install_menu_sink(move |menu, _, _| *sink.borrow_mut() = Some(menu));
     let _ = heca_grid_ui::click(&mut parent, &trigger);
+    parent.tick(0.0);
     let menu = opened.borrow_mut().take().expect("the ⋮ opened its menu");
     let items = menu.menu().clone().into_items();
     let close = items
@@ -393,4 +374,64 @@ fn the_overflow_button_takes_the_groups_variant() {
         drawn_in_the_overflow(ButtonVariant::Ghost),
         "the ⋮ is drawn in the variant the group was given"
     );
+}
+
+/// **A menu row says its button's words as they are when the ⋮ opens** — read from the button
+/// itself (`text_summary`), so words that follow a value are never shown stale.
+#[test]
+fn a_menu_row_says_its_buttons_words_as_they_are_when_the_menu_opens() {
+    use heca_reactive::{SignalGet, SignalUpdate, signal};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    let words = signal(String::from("Close"));
+    let g = ButtonGroup::new()
+        .size(WidgetSize::Small)
+        .child(Button::new("Split").icon(Glyph::Plus))
+        .child(Button::new("Zoom").icon(Glyph::FrameCorners))
+        .child(Button::new(move || words.get()).icon(Glyph::Minus));
+    let mut parent = lay(g, 40.0);
+    words.set("Close the pane".into());
+    LayoutEngine::new().compute(&mut parent, Size::new(40.0, 100.0));
+
+    let opened: Rc<RefCell<Option<heca_grid_ui::widgets::ContextMenu>>> = Rc::default();
+    let sink = opened.clone();
+    heca_grid_ui::install_menu_sink(move |menu, _, _| *sink.borrow_mut() = Some(menu));
+    let mut trigger = Vec::new();
+    assert!(
+        path_to_tip(&parent, "More actions", &mut trigger),
+        "the ⋮ is shown"
+    );
+    let _ = heca_grid_ui::click(&mut parent, &trigger);
+    parent.tick(0.0);
+    let menu = opened.borrow_mut().take().expect("the ⋮ opened its menu");
+    let items = menu.menu().clone().into_items();
+    assert!(
+        items
+            .iter()
+            .any(|item| item.label_text() == Some("Close the pane")),
+        "the row says the words of now"
+    );
+}
+
+/// **The path to the widget whose tooltip says `words`** — the ⋮ is found by what it says, never
+/// by where it sits.
+fn path_to_tip(node: &dyn Component, words: &str, at: &mut Vec<usize>) -> bool {
+    use heca_reactive::SignalGet;
+    if node
+        .base()
+        .tooltip
+        .as_ref()
+        .is_some_and(|t| t.text.get_untracked() == words)
+    {
+        return true;
+    }
+    for (i, child) in node.base().children.iter().enumerate() {
+        at.push(i);
+        if path_to_tip(child.as_ref(), words, at) {
+            return true;
+        }
+        at.pop();
+    }
+    false
 }
