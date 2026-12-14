@@ -31,7 +31,15 @@ impl Component for Control {
 
 /// Two controls side by side; answers the identity of each.
 fn window() -> (Flex, u64, u64) {
-    let root = Flex::row().child(Control::new()).child(Control::new());
+    window_showing(heca_reactive::signal(true))
+}
+
+/// [`window`], its second control shown while `second` is true.
+fn window_showing(second: heca_reactive::Signal<bool>) -> (Flex, u64, u64) {
+    use crate::builders::PresenceExt as _;
+    let root = Flex::row()
+        .child(Control::new())
+        .child(Control::new().visible(second));
     let a = root.base().children[0].base().focus_id();
     let b = root.base().children[1].base().focus_id();
     (root, a, b)
@@ -60,9 +68,10 @@ fn a_widget_given_the_keyboard_by_identity_holds_it() {
 /// it was.
 #[test]
 fn a_hidden_or_missing_widget_takes_nothing() {
-    let (mut root, a, b) = window();
+    let second = heca_reactive::signal(true);
+    let (mut root, a, b) = window_showing(second);
     assert!(focus_widget_by_id(&mut root, a));
-    root.base().children[1].base().visible.set(false);
+    second.set(false);
 
     assert!(!focus_widget_by_id(&mut root, b), "hidden");
     assert!(!focus_widget_by_id(&mut root, u64::MAX), "missing");

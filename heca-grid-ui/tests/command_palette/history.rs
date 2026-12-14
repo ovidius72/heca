@@ -14,8 +14,10 @@ fn command_palette_recalls_past_queries_from_its_history() {
     let open = || {
         CommandPalette::new()
             .search(SearchModel::new("command", store.clone()))
-            .command(Command::new("Close pane", || {}).id("close"))
-            .command(Command::new("Split pane", || {}).id("split"))
+            .commands(vec![
+                Command::new("Close pane", || {}).id("close"),
+                Command::new("Split pane", || {}).id("split"),
+            ])
             .default_open(true)
     };
     // The drawn query line: the first text run inside the panel is the field's.
@@ -82,8 +84,10 @@ fn command_palette_ranks_by_past_use_until_something_is_typed() {
         let (a, b) = (ran.clone(), ran.clone());
         CommandPalette::new()
             .search(SearchModel::new("command", store.clone()))
-            .command(Command::new("Close pane", move || a.set("close")).id("close"))
-            .command(Command::new("Split pane", move || b.set("split")).id("split"))
+            .commands(vec![
+                Command::new("Close pane", move || a.set("close")).id("close"),
+                Command::new("Split pane", move || b.set("split")).id("split"),
+            ])
             .default_open(true)
     };
 
@@ -118,16 +122,14 @@ fn a_group_leads_an_empty_query_and_dissolves_once_typing_starts() {
         let (a, b) = (ran.clone(), ran.clone());
         CommandPalette::new()
             // Declared second, but in the leading block.
-            .command(
+            .commands(vec![
                 Command::new("Zoom out", move || a.set("zoom"))
                     .id("zoom")
                     .group(1),
-            )
-            .command(
                 Command::new("Workspaces › Delete row", move || b.set("del"))
                     .id("del")
                     .group(0),
-            )
+            ])
             .default_open(true)
     };
 
@@ -157,7 +159,7 @@ fn command_palette_remembers_only_what_was_run() {
     let open = || {
         CommandPalette::new()
             .search(SearchModel::new("command", store.clone()))
-            .command(Command::new("Close pane", || {}).id("close"))
+            .commands(vec![Command::new("Close pane", || {}).id("close")])
             .default_open(true)
     };
 

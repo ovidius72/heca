@@ -1,7 +1,7 @@
 //! [`Gauge`] — a segmented Tron energy meter. A display widget: lit segments
 //! grow with a `0.0..=1.0` value and shift color along the bar (success → warning
-//! → danger), so a near-full gauge reads "hot". Bind it to a `Signal<f32>` via
-//! [`value`](Gauge::value) / [`set`](Gauge::set).
+//! → danger), so a near-full gauge reads "hot". Its value is fixed or follows the caller's
+//! ([`value`](Gauge::value)).
 
 use crate::builders::LayoutExt;
 use crate::component::{Base, Component, PaintCx};
@@ -10,7 +10,7 @@ use crate::scene::Glow;
 use crate::style::Length;
 use crate::style::SpaceExt as _;
 use heca_core::layout::{Point, Rectangle, Size};
-use heca_reactive::{Signal, SignalGet, SignalUpdate, signal};
+use heca_reactive::{Signal, SignalGet, signal};
 
 /// Number of segments.
 const SEGMENTS: usize = 12;
@@ -25,32 +25,27 @@ pub struct Gauge {
 impl Gauge {
     /// A new gauge at 0.
     pub fn new() -> Self {
-        let base = Base::new();
-        let widget = Self {
-            base,
-            value: signal(0.0),
-        };
+        let mut base = Base::new();
+        let value = signal(0.0);
+        // Its value changes how it looks, never its size.
+        base.repaint_on(value);
+        let widget = Self { base, value };
         // Read from the theme at every layout, so a reloaded theme re-measures it.
         widget
             .width(Length::theme(crate::measure!(widgets.gauge.default_width)))
             .height(Length::theme(crate::measure!(widgets.gauge.height)))
     }
 
-    /// Set the initial value (clamped to `0.0..=1.0`).
+    /// **How full it is**, `0.0..=1.0` — fixed, or the caller's own value, followed: a
+    /// `Signal<f32>` is kept equal both ways. Outside `0.0..=1.0` it is drawn at the nearer end.
+    ///
+    /// ```ignore
+    /// Gauge::new().value(move || load.get())
+    /// ```
     #[heca_grid_ui_macros::prop]
-    pub fn value(self, value: f32) -> Self {
-        self.value.set(value.clamp(0.0, 1.0));
+    pub fn value(self, value: impl crate::builders::IntoLive<f32>) -> Self {
+        value.into_live().bind(&self.value, &self.base);
         self
-    }
-
-    /// Update the value (clamped).
-    pub fn set(&self, value: f32) {
-        self.value.set(value.clamp(0.0, 1.0));
-    }
-
-    /// The value signal — bind UI to it reactively.
-    pub fn state(&self) -> Signal<f32> {
-        self.value
     }
 }
 
@@ -126,5 +121,3 @@ impl Default for Gauge {
         Self::new()
     }
 }
-
-impl LayoutExt for Gauge {}

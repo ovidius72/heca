@@ -24,7 +24,9 @@ struct Pressable {
 
 impl Pressable {
     fn new() -> Self {
-        Self { base: Base::new() }
+        Self {
+            base: Base::new().control(true),
+        }
     }
 }
 
@@ -44,12 +46,8 @@ impl Component for Pressable {
     fn base_mut(&mut self) -> &mut Base {
         &mut self.base
     }
-    fn is_control(&self) -> bool {
-        true
-    }
 }
 
-impl LayoutExt for Pressable {}
 impl Parent for Pressable {}
 
 fn centre_of(root: &dyn Component, key: &str) -> heca_core::layout::Point {
@@ -78,7 +76,7 @@ fn heard(log: &Log, who: &'static str) -> impl FnMut(&mut heca_grid_ui::EventCx<
 fn a_double_click_is_used_by_the_button_not_also_by_the_row_around_it() {
     let log: Log = Rc::default();
     let mut row = Row::new().on_double_click(heard(&log, "row")).child(
-        Button::new("Go")
+        Button::from("Go")
             .key("btn")
             .on_double_click(heard(&log, "button")),
     );
@@ -91,7 +89,7 @@ fn a_double_click_is_used_by_the_button_not_also_by_the_row_around_it() {
 #[test]
 fn a_disabled_button_hears_no_double_click() {
     let log: Log = Rc::default();
-    let mut button = Button::new("Go")
+    let mut button = Button::from("Go")
         .key("btn")
         .disabled(true)
         .on_double_click(heard(&log, "button"));
@@ -120,9 +118,11 @@ fn a_field_keeps_its_double_click_from_the_row_around_it() {
 #[test]
 fn a_right_click_a_button_does_not_listen_to_reaches_the_row() {
     let log: Log = Rc::default();
-    let mut row = Row::new()
-        .on_right_click(heard(&log, "row"))
-        .child(Button::new("Go").key("btn").on_click(heard(&log, "button")));
+    let mut row = Row::new().on_right_click(heard(&log, "row")).child(
+        Button::from("Go")
+            .key("btn")
+            .on_click(heard(&log, "button")),
+    );
     lay(&mut row);
     let at = centre_of(&row, "btn");
     click_at(&mut row, at, PointerButton::Right);

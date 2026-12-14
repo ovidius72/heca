@@ -13,13 +13,14 @@
 //!   [`IdentityExt`] (who it is), [`PresenceExt`] (whether and how it is there) and [`ToneExt`]
 //!   (its hue). The prelude brings them all.
 //!
-//! Default methods mutate `base_mut().style`, so a widget opts into a set of builders just by
-//! writing `impl LayoutExt for MyWidget {}` (zero boilerplate).
+//! [`LayoutExt`] (where it sits and how big it is) is one of them too. [`StyleExt`] (decoration) is
+//! the one a widget opts into, because only a surface is decorated: `impl StyleExt for MyPanel {}`.
 //!
 //! [`Component`]: crate::component::Component
 
 mod bound;
 mod children;
+mod controlled;
 mod drag;
 mod events;
 mod flash;
@@ -42,6 +43,7 @@ mod tooltip;
 pub(crate) use bound::{Bound, apply as apply_bound, apply_tree as apply_bound_tree};
 pub use bound::{BoundChildren, MapChildren};
 pub use children::{IntoChildren, IntoComponent, IntoContextMenu, Parent};
+pub(crate) use controlled::Controlled;
 pub use drag::DragExt;
 pub use events::{EventExt, listen, listen_to_dispatch};
 pub use flash::FlashExt;
@@ -51,8 +53,8 @@ pub use identity::{IdentityExt, IntoName, IntoNames};
 pub use layout::{AsWidget, LayoutExt};
 pub use live_value::{IntoLive, LiveValue};
 pub(crate) use live_value::{
-    SizeField, SpaceField, apply_size_values, apply_size_variant_value, set_font_size, set_size,
-    set_size_variant, set_space,
+    LayoutField, LayoutValue, SizeField, SpaceField, apply_size_values, apply_size_variant_value,
+    set_font_size, set_layout_value, set_size, set_size_variant, set_space, unfollow_space,
 };
 pub use menu::MenuExt;
 pub use open::{IntoOpen, Open};

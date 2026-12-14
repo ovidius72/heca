@@ -14,11 +14,11 @@ fn signal_set_updates_value() {
 
 #[test]
 fn label_signal_drives_text() {
-    let label = Label::new("ONLINE");
-    let sig = label.text_signal();
-    assert_eq!(sig.get_untracked(), "ONLINE");
+    let sig = signal("ONLINE".to_string());
+    let label = Label::new(sig);
+    assert_eq!(label.text_summary().as_deref(), Some("ONLINE"));
     sig.set("OFFLINE".to_string());
-    assert_eq!(sig.get_untracked(), "OFFLINE");
+    assert_eq!(label.text_summary().as_deref(), Some("OFFLINE"));
 }
 
 /// A truncating label is cut **to its box**, at the end it was told to cut — and the untruncating
@@ -199,10 +199,10 @@ fn wrapped_label(label: Label, width: f64) -> (Vec<(String, f64)>, f64, usize) {
     (lines, height, cells)
 }
 
-/// **The measure follows the width.** A wrapped label is the one widget whose height cannot be known
-/// before layout, so this asserts the two halves together: the lines actually drawn, and the box the
-/// engine sized for them. A test that checked only a `wrap` flag would pass with the text painted
-/// outside its own bounds.
+/// **The measure follows the width.** A wrapped label is the one widget whose height cannot be
+/// known before layout, so this asserts the two halves together: the lines actually drawn, and the
+/// box the engine sized for them. A test that checked only a `wrap` flag would pass with the text
+/// painted outside its own bounds.
 #[test]
 fn a_wrapping_label_reflows_and_its_height_follows_its_width() {
     let text = "the quick brown fox jumps over the lazy dog";
@@ -276,7 +276,8 @@ fn a_plain_label_is_untouched_by_the_measure_path() {
     use heca_grid_ui::style::Length as L;
     // The label that stays out of the measure path is the one that opted OUT of cutting: it reports
     // one fixed width and has nothing to answer.
-    let plain = Label::new("some text").truncate(Ellipsis::None);
+    let mut plain = Label::new("some text").truncate(Ellipsis::None);
+    LayoutEngine::new().compute(&mut plain, Size::new(400.0, 40.0));
     assert!(
         matches!(plain.base().style.layout.height, L::Px(_)),
         "a plain label still reports its own height, not `auto`",
@@ -286,7 +287,8 @@ fn a_plain_label_is_untouched_by_the_measure_path() {
         "…and is not handed to taffy's measure path"
     );
 
-    let wrapping = Label::new("some text").wrap(true);
+    let mut wrapping = Label::new("some text").wrap(true);
+    LayoutEngine::new().compute(&mut wrapping, Size::new(400.0, 40.0));
     assert!(
         matches!(wrapping.base().style.layout.height, L::Auto),
         "a wrapping label must report no height of its own, or taffy believes the one-line answer",
@@ -533,7 +535,7 @@ fn label_decorations_follow_the_text_run_not_the_box() {
     // widen a child's bounds — a `Select` does exactly that to its option rows, so its pill spans
     // the panel. In that box, `align` decides where the run sits, and the rule must follow the run:
     // an underline spanning the whole box, most of it empty, would be plainly wrong.
-    let mut label = Label::new("HI").align(TextAlign::End).underline(true);
+    let mut label = Label::new("HI").text_align(TextAlign::End).underline(true);
     LayoutEngine::new().compute(&mut label, Size::new(300.0, 40.0));
     let run_w = label.base().bounds.size.w;
     label.base_mut().bounds.size.w = 300.0;
@@ -593,8 +595,8 @@ fn a_wrapping_label_folds_a_long_path_after_a_separator() {
 }
 
 /// **A line cap stops the growth and says so.** Text that needs more lines than the cap ends its
-/// last line with `…`; the box is exactly the capped number of lines tall (measure and paint agree);
-/// text that fits is not marked.
+/// last line with `…`; the box is exactly the capped number of lines tall (measure and paint
+/// agree); text that fits is not marked.
 #[test]
 fn a_capped_wrapping_label_ends_with_an_ellipsis_and_is_that_many_lines_tall() {
     let text = "the quick brown fox jumps over the lazy dog and keeps on running far away";

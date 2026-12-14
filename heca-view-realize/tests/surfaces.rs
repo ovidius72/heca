@@ -104,8 +104,10 @@ fn palette_edits_its_native_input_reports_forms_runs_intents_and_reopens() {
         .on_dismiss(Intent::new("palette.cancel"))
         .mode('@', "editors")
         .mode('>', "actions")
-        .command(view::Command::new("Neovim", command.clone()).mode("editors"))
-        .command(view::Command::new("Build", Intent::new("build")).mode("actions"));
+        .commands(vec![
+            view::Command::new("Neovim", command.clone()).mode("editors"),
+            view::Command::new("Build", Intent::new("build")).mode("actions"),
+        ]);
     let mut forms = FormBindings::default();
     let mut widget = registry
         .realize(&node, &Theme::default(), &emit, &mut forms)
@@ -144,24 +146,24 @@ fn described_palette_modes_keycaps_and_prefill_paint_like_native() {
     let mut native = CommandPalette::new()
         .mode('@', "editors")
         .mode('>', "actions")
-        .command(
+        .commands(vec![
             Command::new("Build", || {})
                 .mode("actions")
                 .keys([KeyCap::Nf(NfGlyph::Command), KeyCap::Text("b".into())]),
-        )
+        ])
         .query_in(Some("actions"), "bu")
         .default_open(true);
     let described = view::CommandPalette::new()
         .mode('@', "editors")
         .mode('>', "actions")
-        .command(
+        .commands(vec![
             view::Command::new("Build", Intent::new("build"))
                 .mode("actions")
                 .keys([
                     view::KeyCap::Nf(ViewNfGlyph::Command),
                     view::KeyCap::Text("b".into()),
                 ]),
-        )
+        ])
         .query_in(Some("actions"), "bu")
         .opened(true);
     let (emit, _) = emitter();

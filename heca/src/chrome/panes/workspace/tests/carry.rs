@@ -95,7 +95,7 @@ fn carrying_window_of(model: WorkspaceModel) -> (Flex, Drops) {
     let mut window = crate::chrome::new_window_root();
     let mut ws: heca_grid_ui::WidgetModel = heca_grid_ui::WidgetModel::new(workspace(seams()));
     assert!(ws.set_props(&model));
-    window.base_mut().children.push(ws);
+    seat_ws(&mut window, ws);
     crate::chrome::seat_chrome(
         &mut window,
         Flex::column()

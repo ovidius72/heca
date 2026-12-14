@@ -13,6 +13,7 @@ use heca_grid_ui::RowVariant;
 use heca_grid_ui::builders::{EventExt, FocusExt as _, HintExt, IdentityExt, LayoutExt, Parent};
 use heca_grid_ui::style::Length;
 use heca_grid_ui::widgets::{Flex, GridCell, HintPlacement, Row};
+use heca_reactive::signal;
 
 /// The `key` of a pane's box — the row's one identity, so the cursor, the right-click target
 /// and later a drag are three readers of a single declaration.
@@ -99,9 +100,9 @@ impl PaneCard<'_> {
     pub(crate) fn build(self) -> (Row, GridCell) {
         // The card's own cursor signal, created before anything reads it: the `GridCell` lights it,
         // the card is focused by it, and both are the same value rather than two kept in step.
-        let card = Row::new();
-        let cell =
-            GridCell::new(self.pane_id.0.to_string(), card.nav_state()).hovered(card.hovered());
+        let nav = signal(false);
+        let card = Row::new().nav_selected(nav);
+        let cell = GridCell::new(self.pane_id.0.to_string(), nav).hovered(card.hovered());
         let card = card
             // **A card in the map is a SURFACE, not a wash.**
             //
@@ -129,7 +130,6 @@ impl PaneCard<'_> {
         // reaches — and what it does not take bubbles up to the `CardGrid` for the nav keys,
         // exactly as a browser's listbox option does. The cursor signal *is* the
         // focus signal, so there is nothing to keep in step.
-        let nav = card.nav_state();
         let card = card
             .follow_focus(nav)
             .on_text_input(delete_keys(
@@ -154,8 +154,8 @@ impl PaneCard<'_> {
                 // Nothing to show *is* the setting being off — `model` resolved both into the same
                 // absence, an empty path, so a card has one question to answer rather than two. A
                 // card centres its content, so there is nothing to step in from (no indent).
-                let folder =
-                    crate::components::FolderLine::new().path(self.folder.unwrap_or_default());
+                let folder = crate::components::FolderLine::new(self.folder.unwrap_or_default())
+                    .size(heca_grid_ui::style::WidgetSize::Caption);
                 Flex::column()
                     .align("center")
                     .gap(heca_grid_ui::style::Spacing::Px)
@@ -166,13 +166,11 @@ impl PaneCard<'_> {
                     // every card's text across its neighbours.
                     .shrink(1.0)
                     .max_width(Length::FULL)
-                    // The name as every surface shows it — and it stays inside the card, however
-                    // narrow the window makes it (`components::PaneName`).
+                    // Regular, in the readable foreground the card hands its content; a long name is
+                    // cut at its end to the card, as every label is.
                     .child(
-                        // Regular, and the readable foreground the card hands its content.
-                        crate::components::PaneName::new(self.name)
-                            .weight(heca_grid_ui::style::FontWeight::Regular)
-                            .build(),
+                        heca_grid_ui::widgets::Label::new(self.name)
+                            .font_weight(heca_grid_ui::style::FontWeight::Regular),
                     )
                     .child(folder)
             });

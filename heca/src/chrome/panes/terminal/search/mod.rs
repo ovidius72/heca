@@ -9,9 +9,9 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+use super::viewport::Viewport;
 use heca_core::backend::SearchMatch;
 use heca_core::layout::{Point, Rectangle, Size};
-use heca_grid_ui::SignalData;
 use heca_grid_ui::builders::{EventExt, FocusExt, LayoutExt, Parent, PresenceExt, TooltipExt};
 use heca_grid_ui::component::PaintCx;
 use heca_grid_ui::event::EventKind;
@@ -23,14 +23,15 @@ use super::input::{Search, TerminalInput};
 use super::shared::Shared;
 
 /// **What one terminal's search is**, shared by every node placed for it — so a tree rebuilt around
-/// the terminal shows the search it had. What the bar shows (open, the query, the counter, where the
-/// keyboard goes) is held as signals the bar is bound to; the matches stay plain data the terminal
-/// paints.
+/// the terminal shows the search it had. What the bar shows (open, the query, the counter, where
+/// the keyboard goes) is held as signals the bar is bound to; the matches stay plain data the
+/// terminal paints.
 pub(super) struct SearchSlot {
     /// Whether the bar is shown.
     open: Signal<bool>,
     /// The field should hold the keyboard: set when the search is asked for, cleared when the field
-    /// lets the keyboard go — so asking again while the bar is open but unfocused moves the keyboard.
+    /// lets the keyboard go — so asking again while the bar is open but unfocused moves the
+    /// keyboard.
     focus: Signal<bool>,
     /// What the field holds — shared with it both ways.
     query: Signal<String>,
@@ -38,11 +39,6 @@ pub(super) struct SearchSlot {
     count: Signal<String>,
     matches: RefCell<Vec<SearchMatch>>,
     current: Cell<Option<usize>>,
-    /// The first row on screen, as a stable row, and how many rows are on screen.
-    top: Cell<isize>,
-    rows: Cell<usize>,
-    /// How strongly a match is highlighted, and the current one — the user's, said by the owner.
-    alpha: Cell<(u8, u8)>,
 }
 
 impl Default for SearchSlot {
@@ -54,9 +50,6 @@ impl Default for SearchSlot {
             count: signal(String::new()),
             matches: RefCell::default(),
             current: Cell::default(),
-            top: Cell::default(),
-            rows: Cell::default(),
-            alpha: Cell::default(),
         }
     }
 }
@@ -100,8 +93,8 @@ impl SearchSlot {
         self.recount();
     }
 
-    /// **Show these matches**, with `current` the focused one. Returns whether anything the user can
-    /// see changed — the same result twice changes nothing, so an open search costs no frame.
+    /// **Show these matches**, with `current` the focused one. Returns whether anything the user
+    /// can see changed — the same result twice changes nothing, so an open search costs no frame.
     pub(super) fn set_result(&self, matches: Vec<SearchMatch>, current: Option<usize>) -> bool {
         if *self.matches.borrow() == matches && self.current.get() == current {
             return false;
@@ -136,21 +129,6 @@ impl SearchSlot {
         self.matches.borrow().get(i).cloned()
     }
 
-    /// Say which rows are on screen. Returns whether a highlight moved: with no matches there is
-    /// nothing drawn to move, so scrolling costs nothing.
-    pub(super) fn set_view(&self, top: isize, rows: usize) -> bool {
-        let moved = self.top.replace(top) != top;
-        let resized = self.rows.replace(rows) != rows;
-        (moved || resized) && !self.matches.borrow().is_empty()
-    }
-
-    /// Say how strongly matches are highlighted: `matches`, and the `current` one. Returns whether a
-    /// highlight changed — with none drawn, a new look is not a change anyone can see.
-    pub(super) fn set_look(&self, matches: u8, current: u8) -> bool {
-        let changed = self.alpha.replace((matches, current)) != (matches, current);
-        changed && !self.matches.borrow().is_empty()
-    }
-
     /// The match position as it reads — `3/12`, `no matches` — or nothing while the query is empty.
     pub(super) fn label(&self) -> Option<String> {
         count_label(
@@ -160,12 +138,12 @@ impl SearchSlot {
         )
     }
 
-    /// **Where each visible match is drawn**, and whether it is the current one. Cells are counted
-    /// from `origin`, the terminal's top-left, in cells of `cell` pixels.
-    pub(super) fn highlights(&self, origin: Point, cell: (f32, f32)) -> Vec<(Rectangle, bool)> {
-        let (cell_w, cell_h) = (cell.0 as f64, cell.1 as f64);
+    /// **Where each visible match is drawn**, and whether it is the current one, on the screen
+    /// `viewport` shows. Cells are counted from `origin`, the terminal's top-left.
+    pub(super) fn highlights(&self, origin: Point, viewport: &Viewport) -> Vec<(Rectangle, bool)> {
+        let (cell_w, cell_h) = (viewport.cell.0 as f64, viewport.cell.1 as f64);
         let current = self.current.get();
-        let (top, rows) = (self.top.get(), self.rows.get() as isize);
+        let (top, rows) = (viewport.top_stable_row, viewport.rows as isize);
         self.matches
             .borrow()
             .iter()
@@ -190,11 +168,11 @@ impl SearchSlot {
     }
 
     /// Paint every visible match as a tinted cell run, the current one bolder.
-    pub(super) fn paint_highlights(&self, cx: &mut PaintCx, origin: Point, cell: (f32, f32)) {
+    pub(super) fn paint_highlights(&self, cx: &mut PaintCx, origin: Point, viewport: &Viewport) {
         let accent = cx.theme().colors.accent;
         let radius = cx.theme().control_radius();
-        let (match_alpha, current_alpha) = self.alpha.get();
-        for (rect, current) in self.highlights(origin, cell) {
+        let (match_alpha, current_alpha) = (viewport.match_alpha, viewport.current_match_alpha);
+        for (rect, current) in self.highlights(origin, viewport) {
             let alpha = if current { current_alpha } else { match_alpha };
             cx.rect(rect, accent.with_alpha(alpha), None, radius, None);
         }
@@ -224,11 +202,9 @@ pub(super) fn search_bar(shared: Rc<Shared>) -> Flex {
         .value(query)
         .clearable(true)
         .follow_focus(focus)
-        .on_change(move |action| {
-            if let SignalData::String(text) = action.data {
-                edited.search.set_query(&text);
-                edited.emit(TerminalInput::Search(Search::Query(text)));
-            }
+        .on_change(move |text: String| {
+            edited.search.set_query(&text);
+            edited.emit(TerminalInput::Search(Search::Query(text)));
         })
         .on(EventKind::Focus, move |_| {
             gained.emit(TerminalInput::Search(Search::Editing(true)));
@@ -240,12 +216,11 @@ pub(super) fn search_bar(shared: Rc<Shared>) -> Flex {
     let (back, ahead) = (shared.clone(), shared.clone());
     // **One panel in the terminal's bottom-right corner, in the menus' material** — the theme's
     // surface fill, rounded corners, edge and drop shadow — so the terminal's text never shows
-    // through it. Inside, the match count in
-    // small quiet text over the field's right end, then the field and its two arrows. The panel is
-    // anchored at the bottom, so the count appearing, changing or going grows it upwards and never
-    // moves the field; it is never wider than the terminal, and when room is short only the field
-    // gives some up. An arrow steps and hands the keyboard back to the field, so typing and
-    // Ctrl+j/k go on where they were.
+    // through it. Inside, the match count in small quiet text over the field's right end, then the
+    // field and its two arrows. The panel is anchored at the bottom, so the count appearing,
+    // changing or going grows it upwards and never moves the field; it is never wider than the
+    // terminal, and when room is short only the field gives some up. An arrow steps and hands the
+    // keyboard back to the field, so typing and Ctrl+j/k go on where they were.
     let panel = Surface::column()
         .elevation(PanelElevation::Panel)
         .padding(Spacing::S2)
@@ -264,7 +239,6 @@ pub(super) fn search_bar(shared: Rc<Shared>) -> Flex {
                 .child(field)
                 .child(
                     IconButton::new(Icon::new(Glyph::CaretUp))
-                        .shrink(0.0)
                         .tooltip("Previous match")
                         .on_click(move |_| {
                             back.step(false);
@@ -273,7 +247,6 @@ pub(super) fn search_bar(shared: Rc<Shared>) -> Flex {
                 )
                 .child(
                     IconButton::new(Icon::new(Glyph::CaretDown))
-                        .shrink(0.0)
                         .tooltip("Next match")
                         .on_click(move |_| {
                             ahead.step(true);

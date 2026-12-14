@@ -156,7 +156,6 @@ fn adding_one_mode_declares_its_rows_and_both_ways_to_open_it() {
             |_| Box::new(|| {}),
         );
         assert!(rows.iter().any(|row| row.id == "custom:ws:0"));
-        assert_eq!(rows.len(), palette.label_signals().len());
         let mut palette = if named {
             palette.query_in(Some("custom"), "edit").default_open(true)
         } else {
@@ -537,7 +536,7 @@ fn a_column_row_is_named_by_its_panes_and_the_focused_one_is_current() {
 }
 
 /// **A pane row follows its pane while the palette is open** — start another program in it and
-/// the row renames itself, with the palette never rebuilt.
+/// the row renames itself, with the palette never rebuilt: it is found by its new name.
 #[test]
 fn a_pane_row_renames_itself_when_its_pane_changes() {
     let session = session_with_panes();
@@ -549,11 +548,18 @@ fn a_pane_row_renames_itself_when_its_pane_changes() {
         .iter()
         .position(|row| row.id == "pane:1")
         .expect("the zsh pane has a row");
-    let palette = rows.iter().fold(CommandPalette::new(), |palette, row| {
-        palette.command(Command::new(label_of(row), || {}))
-    });
-    let title = palette.label_signals()[at];
-    assert_eq!(title.get_untracked(), "zsh");
+    let ran = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let mut palette = CommandPalette::new()
+        .commands(
+            rows.iter()
+                .enumerate()
+                .map(|(i, row)| {
+                    let ran = ran.clone();
+                    Command::new(label_of(row), move || *ran.borrow_mut() = Some(i))
+                })
+                .collect::<Vec<_>>(),
+        )
+        .default_open(true);
     let mut runtime = session.session.workspaces[0]
         .panes()
         .find(|pane| pane.id == heca_core::layout::PaneId(1))
@@ -567,7 +573,15 @@ fn a_pane_row_renames_itself_when_its_pane_changes() {
     if let Some(due) = panes.next_name_update() {
         panes.advance_names(due);
     }
-    assert_eq!(title.get_untracked(), "Neovim", "the row follows the pane");
+    heca_grid_ui::dispatch(
+        &mut palette,
+        &heca_grid_ui::Event::TextInput("Neovim".into()),
+    );
+    heca_grid_ui::dispatch(
+        &mut palette,
+        &heca_grid_ui::Event::Widget(heca_grid_ui::WidgetIntent::Activate),
+    );
+    assert_eq!(*ran.borrow(), Some(at), "the row follows the pane");
 }
 
 /// **A row lists only the keys that work from the window**, where the palette was opened: resize

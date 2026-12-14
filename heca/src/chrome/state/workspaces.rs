@@ -289,14 +289,18 @@ impl WorkspacesContainerState {
             .emit(ChromeEvent::WorkspaceFocused { workspace });
     }
 
-    /// The workspace this window shows, as a value to follow.
-    pub fn active_workspace(&self) -> Signal<Option<crate::entry::service::WorkspaceKey>> {
-        self.selection.active_workspace
+    /// The workspace this window shows, as a value to follow — read only: it moves through
+    /// [`set_active_workspace`](Self::set_active_workspace), which raises `workspace.focused`.
+    pub fn active_workspace(
+        &self,
+    ) -> heca_reactive::ReadSignal<Option<crate::entry::service::WorkspaceKey>> {
+        self.selection.active_workspace.read_only()
     }
 
-    /// The pane with the keyboard, as a value to follow — what a pane's frame lights up from.
-    pub fn active_pane_signal(&self) -> Signal<Option<PaneId>> {
-        self.selection.active_pane
+    /// The pane with the keyboard, as a value to follow — what a pane's frame lights up from. Read
+    /// only: it moves through [`set_active_pane`](Self::set_active_pane), which raises the event.
+    pub fn followed_active_pane(&self) -> heca_reactive::ReadSignal<Option<PaneId>> {
+        self.selection.active_pane.read_only()
     }
 
     pub fn set_active_pane(&self, pane: Option<PaneId>) {

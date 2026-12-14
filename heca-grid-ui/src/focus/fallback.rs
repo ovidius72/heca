@@ -91,7 +91,7 @@ mod tests {
         let mut root = Flex::column()
             .child(Input::new().focus_fallback(true))
             .child(
-                FocusScope::new(Button::new("Dock row"))
+                FocusScope::new(Button::from("Dock row"))
                     .scope_key("dock")
                     .keeps_keyboard(true),
             );
@@ -100,7 +100,7 @@ mod tests {
 
         root.base_mut().children.push(WidgetModel::new(
             Dialog::new("Confirm")
-                .action(Button::new("Close"))
+                .action(Button::from("Close"))
                 .default_open(true),
         ));
         root.tick(0.0);

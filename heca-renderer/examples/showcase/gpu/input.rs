@@ -110,32 +110,14 @@ impl GpuState {
         }
     }
 
-    /// Route a key to the active **overlay** (Select / ContextMenu / CommandPalette / Modal) via
-    /// the widget [`Keymap`]. `dispatch` offers the raw key first (palette typing, quick-pick
-    /// letters, a Modal's own keys), then the semantic `WidgetIntent`(s) the chord resolves to.
-    /// `offer_to_overlay` no-ops when no overlay is active, so this returns `false` and the key
-    /// falls through to the host's global bindings.
-    pub(crate) fn route_overlay_key(&mut self, press: &heca_grid_ui::KeyPress) -> bool {
+    /// **A key press into the tree** through the widget [`Keymap`] — the demo host's stand-in
+    /// for the app's config-driven resolution: committed text, then the key, then the
+    /// `WidgetIntent`s the chord resolves to, each delivered by `heca_grid_ui::dispatch` from the
+    /// root, the one way the library delivers an event. What no widget takes is the host's
+    /// (`Ctrl+K`, `Tab`, …).
+    pub(crate) fn press_key(&mut self, press: &heca_grid_ui::KeyPress) -> Handled {
         let keymap = self.keymap.clone();
-        keymap.deliver_press(press, |ev| {
-            // The overlay layer first (Dialog / palette / menu live above the page);
-            // when nothing there is open, an overlay INSIDE the page (an open Select
-            // dropdown) still gets its keys via the page tree's own overlay scan.
-            match self.focus_ov.offer_to_overlay(&mut self.overlays, ev) {
-                Handled::Yes => Handled::Yes,
-                Handled::No => self.focus.offer_to_overlay(&mut self.ui, ev),
-            }
-        }) == Handled::Yes
-    }
-
-    /// Route a key to the **focused** (non-overlay) widget via the widget [`Keymap`] — the demo
-    /// host's stand-in for the app's config-driven resolution. `dispatch` delivers the raw key
-    /// first (an `Input`'s typing / caret / Backspace), then the semantic `WidgetIntent`(s); the
-    /// focused widget consumes whichever it understands — an `Input` takes the `Edit*` shortcut, a
-    /// `Tabs` takes the horizontal `Item*` nav (so a shared `Ctrl+h` disambiguates by focus).
-    pub(crate) fn route_focused_key(&mut self, press: &heca_grid_ui::KeyPress) -> Handled {
-        let keymap = self.keymap.clone();
-        keymap.deliver_press(press, |ev| self.focus.deliver_event(&mut self.ui, ev))
+        keymap.deliver_press(press, |ev| heca_grid_ui::dispatch(&mut self.ui, ev))
     }
 
     /// A key pressed while in zoom mode. The mode stays active (so you can keep

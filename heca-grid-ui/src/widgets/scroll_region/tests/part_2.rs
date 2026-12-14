@@ -74,24 +74,42 @@ fn held_track_press_repeats_paging_until_released() {
         (r.scroll_offset.get_untracked() - 100.0).abs() < 1e-3,
         "first page fires on press"
     );
-    // Held but before the initial delay: animating, no extra page.
-    assert!(r.tick(0.2), "held press keeps the host ticking");
+    // A frame shows it, and the clock moves only when told.
+    crate::clock::hold();
+    let step = |r: &mut ScrollRegion, secs: f32| {
+        crate::clock::advance(std::time::Duration::from_secs_f32(secs));
+        r.tick(0.0);
+    };
+    let m = metrics();
+    let (delay, every) = (
+        m.seconds(m.scroll_region.track_repeat_delay),
+        m.seconds(m.scroll_region.track_repeat_interval),
+    );
+    r.tick(0.0);
+    // Held but before the initial delay: a wake at the delay, no extra page.
+    let wake = r
+        .next_redraw()
+        .expect("a held press wakes the host for its repeat");
+    assert!((wake - delay).abs() < 0.01, "woken at the delay: {wake}");
+    step(&mut r, delay / 2.0);
     assert!((r.scroll_offset.get_untracked() - 100.0).abs() < 1e-3);
     // Past the delay: a repeat fires.
-    r.tick(0.2);
+    step(&mut r, delay / 2.0);
     assert!(
         (r.scroll_offset.get_untracked() - 200.0).abs() < 1e-3,
         "repeat after the delay"
     );
     // Steady repeat at the interval.
-    r.tick(0.1);
+    step(&mut r, every);
     assert!(
         (r.scroll_offset.get_untracked() - 300.0).abs() < 1e-3,
         "repeat at the interval"
     );
-    // Release disarms it: no further paging however long we tick.
+    // Release disarms it: no further paging however long we wait, and no wake asked.
     crate::component::dispatch(&mut r, &Event::pointer_released(pos, PointerButton::Left));
-    assert!(!r.tick(1.0));
+    step(&mut r, 0.0);
+    assert_eq!(r.next_redraw(), None, "nothing to wake for once released");
+    step(&mut r, 1.0);
     assert!(
         (r.scroll_offset.get_untracked() - 300.0).abs() < 1e-3,
         "stopped on release"
@@ -131,12 +149,12 @@ fn scroll_to_x_clamps_to_bounds() {
 #[test]
 fn nested_region_consumes_the_wheel_before_the_outer_one() {
     // Inner region at the top of the outer content: 100×50 viewport, content 200.
-    let inner = bare(ScrollRegion::new())
+    let inner_offset = heca_reactive::signal(0.0_f32);
+    let inner = bare(ScrollRegion::new().scroll_offset(inner_offset))
         .width(100.0)
         .height(50.0)
         .shrink(0.0)
         .child(block(100.0, 200.0));
-    let inner_offset = inner.scroll_offset();
     // Outer: 200×100 viewport, vertical content 300 (scrollable) — a filler below the inner
     // region makes the OUTER content overflow too.
     let mut outer = sized(ScrollRegion::new().child(inner).child(block(200.0, 250.0)));
@@ -221,26 +239,35 @@ fn the_wheel_reports_with_the_event_that_caused_it() {
         &[("start", true), ("scroll", true)]
     );
 }
-/// A wheel gesture has no release, so its end is a **pause**: `tick` must reach the idle
-/// timeout before `scroll_end` fires, and must keep asking for frames until it does.
+/// A wheel gesture has no release, so its end is a **pause**: `scroll_end` fires once the idle
+/// timeout has passed, not before — the host woken at that moment, with no frames in between.
 #[test]
 fn a_wheel_gesture_ends_after_the_idle_timeout_and_not_before() {
     let (log, mut r) = recorder();
     crate::component::dispatch(&mut r, &Event::pointer_moved(Point::new(50.0, 50.0)));
     crate::component::dispatch(&mut r, &wheel(0.0, 1.0));
 
+    crate::clock::hold();
+    let idle = metrics().seconds(metrics().scroll_region.wheel_idle_end);
+    r.tick(0.0);
+    let wake = r.next_redraw().expect("a pending end wakes the host");
     assert!(
-        r.tick(metrics().seconds(metrics().scroll_region.wheel_idle_end) / 2.0),
-        "still pending: keep the frames coming"
+        (wake - idle).abs() < 0.01,
+        "woken when the silence is long enough: {wake}"
     );
+    crate::clock::advance(std::time::Duration::from_secs_f32(idle / 2.0));
+    r.tick(0.0);
     assert!(
         !log.borrow().iter().any(|(k, _)| *k == "end"),
         "half the idle time is not the end of a gesture",
     );
-    r.tick(metrics().seconds(metrics().scroll_region.wheel_idle_end));
+    crate::clock::advance(std::time::Duration::from_secs_f32(idle));
+    r.tick(0.0);
     assert_eq!(log.borrow().last(), Some(&("end", false)), "settled");
-    assert!(
-        !r.tick(1.0),
+    r.tick(0.0);
+    assert_eq!(
+        r.next_redraw(),
+        None,
         "and it stops asking for frames once it has settled"
     );
 }
@@ -293,15 +320,15 @@ fn the_payload_carries_the_whole_picture() {
 }
 #[test]
 fn releasing_one_request_does_not_reveal_an_unchanged_fallback() {
+    let first_nav = heca_reactive::signal(true);
     let first = crate::widgets::Row::new()
-        .nav_selected(true)
+        .nav_selected(first_nav)
         .height(40.0)
         .shrink(0.0);
     let last = crate::widgets::Row::new()
         .nav_selected(true)
         .height(40.0)
         .shrink(0.0);
-    let first_nav = first.nav_state();
     let mut r = sized(
         ScrollRegion::new()
             .child(first)
@@ -323,15 +350,15 @@ fn releasing_one_request_does_not_reveal_an_unchanged_fallback() {
 
 #[test]
 fn a_fallback_that_requests_again_is_revealed() {
+    let (first_nav, last_nav) = (heca_reactive::signal(true), heca_reactive::signal(true));
     let first = crate::widgets::Row::new()
-        .nav_selected(true)
+        .nav_selected(first_nav)
         .height(40.0)
         .shrink(0.0);
     let last = crate::widgets::Row::new()
-        .nav_selected(true)
+        .nav_selected(last_nav)
         .height(40.0)
         .shrink(0.0);
-    let (first_nav, last_nav) = (first.nav_state(), last.nav_state());
     let last_box = last.base().offset_box_signal();
     let mut r = sized(
         ScrollRegion::new()
@@ -520,16 +547,16 @@ fn a_changed_anchor_glides_to_its_new_place() {
     let mut r = anchored(share);
     r.sync_shift();
     // One frame on screen first: a glide nobody has seen yet is simply there when shown.
-    r.tick(1.0 / 60.0);
+    r.tick(crate::testing::FRAME_SECONDS);
     share.set(0.875);
-    r.tick(1.0 / 60.0);
+    r.tick(crate::testing::FRAME_SECONDS);
     assert!(
         r.applied_offset_x < 125.0,
         "not there on the first frame: {}",
         r.applied_offset_x
     );
     let mut frames = 0;
-    while r.tick(1.0 / 60.0) && frames < 240 {
+    while r.tick(crate::testing::FRAME_SECONDS) && frames < 240 {
         frames += 1;
     }
     assert!(frames > 1, "over several frames");

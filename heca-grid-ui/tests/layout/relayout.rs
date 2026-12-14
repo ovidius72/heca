@@ -74,17 +74,17 @@ fn collapsing_a_dock_or_a_group_asks_for_a_layout() {
 fn revealing_a_hidden_child_asks_for_the_layout_that_moves_its_siblings() {
     use heca_grid_ui::{Label, Visibility};
 
+    let shown = heca_reactive::signal(false);
     let row = Visibility::new()
-        .visible(false)
+        .visible(shown)
         .child(Label::new("~/projects/heca"));
-    let shown = row.visible_signal();
     let mut page = Flex::column().child(Label::new("zsh")).child(row);
     LayoutEngine::new()
         .base_font(14.0)
         .compute(&mut page, Size::new(300.0, 200.0));
     let _ = heca_grid_ui::take_needs_layout(&page);
 
-    page.tick(1.0 / 60.0);
+    page.tick(heca_grid_ui::testing::FRAME_SECONDS);
     assert!(
         !heca_grid_ui::take_needs_layout(&page),
         "nothing changed, nothing to lay out"
@@ -92,7 +92,7 @@ fn revealing_a_hidden_child_asks_for_the_layout_that_moves_its_siblings() {
 
     // The path arrives.
     shown.set(true);
-    page.tick(1.0 / 60.0);
+    page.tick(heca_grid_ui::testing::FRAME_SECONDS);
     assert!(
         heca_grid_ui::take_needs_layout(&page),
         "a row appeared and nobody asked for a layout — it stays collapsed until something else does",

@@ -24,8 +24,8 @@ pub(super) struct View {
     pub anchor: Signal<Option<usize>>,
     /// The field's own focus — its base's, followed where it is read.
     pub focused: Signal<bool>,
-    /// Whether the blinking caret is on now — written when it flips.
-    pub caret: Signal<bool>,
+    /// The blinking caret — on while its value is the cycle's first, `1.0`.
+    pub caret: crate::animation::Cycling<f32>,
     pub multiline: bool,
     /// The field's placeholder text — its own label shows it, following it as it changes.
     pub placeholder: Signal<String>,
@@ -49,13 +49,14 @@ impl View {
         placeholder: Signal<String>,
         focused: Signal<bool>,
         placeholder_on_focus: Signal<bool>,
+        caret: crate::animation::Cycling<f32>,
     ) -> Self {
         Self {
             text,
             cursor: signal(0),
             anchor: signal(None),
             focused,
-            caret: signal(false),
+            caret,
             multiline: false,
             placeholder,
             placeholder_on_focus,
@@ -130,11 +131,12 @@ impl Content {
         let showing = heca_reactive::create_memo(move |_| {
             text.with(String::is_empty) && (!focused.get() || on_focus.get())
         });
+        // Whether the value wraps: a multi-line field's does; written when the field changes mode.
+        let wrap = heca_reactive::signal(true);
         let label = Label::new(view.borrow().text)
-            .wrap(true)
+            .wrap(wrap)
             .preserve_whitespace(true)
             .truncate(crate::Ellipsis::None);
-        let wrap = label.wrap_signal();
         let base = Base::container();
         let placeholder = Label::new(view.borrow().placeholder);
         let grid = Grid::new()

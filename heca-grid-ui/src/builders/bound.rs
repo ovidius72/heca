@@ -23,6 +23,13 @@
 //! own state — and follows the new data in place. A new key mounts a child, a gone key unmounts its
 //! child (`on_mount` / `on_unmount` fire), and the children are put in the list's order.
 //!
+//! **A child with an arrival and an exit of its own plays them** — React's `TransitionGroup`,
+//! Flutter's `AnimatedList`, SwiftUI's `.transition`. One that arrives after the list was first
+//! filled starts closed and opens; one whose key leaves closes where it stands, keeps its place and
+//! the values it reads until its exit has played, and goes in the frame it ends — and asks for no
+//! layout until then. The children the list is made with are simply there; a child with no
+//! animation comes and goes at once, as it always did.
+//!
 //! **`make` binds to the value it is handed; it never reads it once.** A kept child is never made
 //! again, so whatever `make` read with `get_untracked` stays as it was for the child's whole life:
 //! `Label::new(move || column.get().title)` follows its item, `Label::new(column.get_untracked().title)`
@@ -52,6 +59,9 @@ type Place = dyn FnMut(&mut Vec<crate::WidgetModel>) -> Option<bool>;
 /// window-side value has one); [`new`](Self::new) is the general form those are built on.
 pub struct BoundChildren {
     dirty: Rc<Cell<bool>>,
+    /// A child is playing its exit: looked at again each frame, to let it go once it has played —
+    /// which asks for no layout until it does.
+    exiting: Rc<Cell<bool>>,
     place: Box<Place>,
     /// What the container does once this range's children have changed — see
     /// [`then_on_parent`](Self::then_on_parent).
@@ -104,12 +114,48 @@ impl BoundChildren {
         // What is shown, in order: each child's key and the item value it follows, in a scope of
         // its own that is freed with its key — the library's one keyed list.
         let shown: KeyedVec<Shown<K>, Signal<T>> = KeyedVec::new();
+        // The children on their way out, playing their exit where they were; and the last items,
+        // which the range is put in step with again while any of them is still leaving.
+        let leaving: RefCell<Leaving<Shown<K>>> = RefCell::new(Leaving::default());
+        let last: RefCell<Option<Vec<T>>> = RefCell::new(None);
+        let exiting = Rc::new(Cell::new(false));
+        let again = exiting.clone();
+        // The first fill is what the list is made with: its children are simply there, as React's
+        // `TransitionGroup` does without `appear`. Only those that arrive later play their arrival.
+        let filled = Cell::new(false);
         let place = move |children: &mut Vec<crate::WidgetModel>| {
-            let items = latest.borrow_mut().take()?;
-            Some(follow(&shown, children, &items, &key, &make))
+            let fresh = latest.borrow_mut().take();
+            if fresh.is_none() && leaving.borrow().is_empty() {
+                return None;
+            }
+            if let Some(items) = fresh {
+                *last.borrow_mut() = Some(items);
+            }
+            let last = last.borrow();
+            let items = last.as_deref()?;
+            let mut leaving = leaving.borrow_mut();
+            // What the range held, by identity: a change is a child added, gone or moved — one
+            // starting its exit stays where it was, and is not one.
+            let held_before: Vec<u64> = children.iter().map(|c| c.base().focus_id()).collect();
+            let mut live = leaving.take_out(children);
+            let arrivals = filled.replace(true);
+            follow(
+                &shown,
+                &mut live,
+                items,
+                &key,
+                &make,
+                &mut leaving,
+                arrivals,
+            );
+            // Still playing an exit: looked at again next frame, to let it go once it has played.
+            again.set(leaving.put_back(live, children));
+            let held_after: Vec<u64> = children.iter().map(|c| c.base().focus_id()).collect();
+            Some(held_before != held_after)
         };
         Self {
             dirty,
+            exiting,
             place: Box::new(place),
             placed: None,
         }
@@ -121,6 +167,128 @@ impl BoundChildren {
         self.placed = Some(placed);
         self
     }
+}
+
+/// **The children a keyed range is playing out** — a child whose key left, closing where it stood
+/// (React's `TransitionGroup`, Flutter's `AnimatedList`, SwiftUI's `.transition`): it keeps its
+/// place in the range, among the children still shown, until its exit has played, and only then
+/// goes. A child with no animation of its own goes at once, as it always did.
+struct Leaving<S> {
+    /// Each by its identity, the place in the range it left from, and the key it was shown by —
+    /// kept, with the values the child reads, until the child goes: a widget never outlives what
+    /// it reads.
+    children: Vec<(u64, usize, S)>,
+    /// The children themselves while the range is being put in step.
+    held: Vec<(usize, crate::WidgetModel)>,
+    /// The keys whose child has just gone: freed by this pass, and in no order meanwhile.
+    finished: Vec<S>,
+}
+
+impl<S> Default for Leaving<S> {
+    fn default() -> Self {
+        Self {
+            children: Vec::new(),
+            held: Vec::new(),
+            finished: Vec::new(),
+        }
+    }
+}
+
+impl<S: Clone + PartialEq> Leaving<S> {
+    /// The keys of the children still leaving.
+    fn keys(&self) -> Vec<S> {
+        self.children
+            .iter()
+            .map(|(_, _, key)| key.clone())
+            .collect()
+    }
+
+    /// The keys that are not in the range's order — still leaving, or just gone.
+    fn apart(&self) -> Vec<S> {
+        let mut keys = self.keys();
+        keys.extend(self.finished.iter().cloned());
+        keys
+    }
+
+    fn is_empty(&self) -> bool {
+        self.children.is_empty()
+    }
+
+    /// **Take the leaving children out of the range**, keeping the ones still playing their exit;
+    /// what is left is the shown children, one per shown key.
+    fn take_out(&mut self, range: &mut Vec<crate::WidgetModel>) -> Vec<crate::WidgetModel> {
+        let mut live = Vec::with_capacity(range.len());
+        let mut playing = Vec::new();
+        let mut still = Vec::new();
+        self.finished.clear();
+        for child in range.drain(..) {
+            let id = child.base().focus_id();
+            match self.children.iter().find(|(held, _, _)| *held == id) {
+                Some((_, at, key)) if still_leaving(child.as_ref()) => {
+                    still.push((id, *at, key.clone()));
+                    playing.push((*at, child));
+                }
+                // Its exit has played: it goes now, and its key with it.
+                Some((_, _, key)) => self.finished.push(key.clone()),
+                None => live.push(child),
+            }
+        }
+        self.children = still;
+        self.held = playing;
+        live
+    }
+
+    /// **A shown child whose key left**: it plays its exit and is held where it was; one with no
+    /// exit to play goes now.
+    fn hold(&mut self, at: usize, mut child: crate::WidgetModel, key: S) {
+        if child
+            .presence()
+            .is_some_and(|p| p.is_animated() && p.is_open())
+        {
+            child.close();
+            self.children.push((child.base().focus_id(), at, key));
+            self.held.push((at, child));
+        }
+    }
+
+    /// **Put the range back together** — the shown children in their order, each leaving child
+    /// at the place it left from. Returns whether any is still leaving, which keeps the range
+    /// being put in step each frame until the last exit has played.
+    fn put_back(
+        &mut self,
+        live: Vec<crate::WidgetModel>,
+        range: &mut Vec<crate::WidgetModel>,
+    ) -> bool {
+        *range = live;
+        let mut held = std::mem::take(&mut self.held);
+        held.sort_by_key(|(at, _)| *at);
+        for (at, child) in held {
+            let at = at.min(range.len());
+            range.insert(at, child);
+        }
+        !self.children.is_empty()
+    }
+}
+
+/// **A new child plays its arrival** — one with an animation of its own that is made open starts
+/// closed and opens, so it comes in as it would go out; one with none simply is there, and one
+/// made closed (a layer that opens on its own value) is left as it said.
+fn arriving(mut child: crate::WidgetModel) -> crate::WidgetModel {
+    if child
+        .presence()
+        .is_some_and(|p| p.is_animated() && p.is_open())
+    {
+        child.base_mut().presence.assume_open(false);
+        child.show();
+    }
+    child
+}
+
+/// Whether a child is still on screen on its way out.
+fn still_leaving(child: &dyn crate::component::Component) -> bool {
+    child
+        .presence()
+        .is_some_and(crate::animation::Presence::is_leaving)
 }
 
 /// **The key a shown child is kept by**: its item's key and which item with that key it is, so two
@@ -164,6 +332,8 @@ fn follow<T, K, C>(
     items: &[T],
     key: &impl Fn(&T) -> K,
     make: &impl Fn(Signal<T>) -> C,
+    leaving: &mut Leaving<Shown<K>>,
+    arrivals: bool,
 ) -> bool
 where
     T: Clone + PartialEq + 'static,
@@ -171,7 +341,14 @@ where
     C: IntoComponent,
 {
     let wanted = shown_keys(items, key);
-    let before = shown.keys_untracked();
+    // The keys shown in the range — not the ones whose child is on its way out, which the library
+    // still holds (with their values) and which sit apart from the order.
+    let playing = leaving.apart();
+    let before: Vec<Shown<K>> = shown
+        .keys_untracked()
+        .into_iter()
+        .filter(|key| !playing.contains(key))
+        .collect();
     // The range holds one child per shown key, in the same order. If it ever does not, which child
     // is whose cannot be known: say so, and make every child afresh rather than guess.
     let in_step = before.len() == children.len();
@@ -186,29 +363,52 @@ where
         shown.retain(|_| false);
     }
     // Each shown child, by the key it was made for.
-    let mut held: HashMap<Shown<K>, crate::WidgetModel> = shown
-        .keys_untracked()
-        .into_iter()
-        .zip(children.drain(..))
-        .collect();
+    let mut held: HashMap<Shown<K>, crate::WidgetModel> =
+        before.iter().cloned().zip(children.drain(..)).collect();
     // A key that left: its child goes first, then the values it read — a widget never outlives
     // what it reads.
     let wanted_set: HashSet<&Shown<K>> = wanted.iter().collect();
-    held.retain(|shown, _| wanted_set.contains(shown));
+    let gone: Vec<Shown<K>> = held
+        .keys()
+        .filter(|shown| !wanted_set.contains(shown))
+        .cloned()
+        .collect();
+    for shown_key in gone {
+        if let Some(child) = held.remove(&shown_key) {
+            let at = before.iter().position(|b| *b == shown_key).unwrap_or(0);
+            leaving.hold(at, child, shown_key);
+        }
+    }
     // The values are kept by key in the library's one reconcile: a kept key's value follows its
     // item's new data in place, a new key's value — and its child — are made in its own scope.
     let mut made: HashMap<Shown<K>, crate::WidgetModel> = HashMap::new();
+    // The keys still leaving stay, with the value their child reads, after the shown ones.
+    let still_read: Vec<(Shown<K>, T)> = leaving
+        .keys()
+        .into_iter()
+        .filter_map(|key| shown.get_untracked(&key).map(|v| (key, v.get_untracked())))
+        .collect();
     let reconciled = shown.reconcile(
         wanted
             .iter()
             .cloned()
-            .zip(wanted.iter().cloned().zip(items.iter().cloned())),
+            .zip(wanted.iter().cloned().zip(items.iter().cloned()))
+            .chain(
+                still_read
+                    .into_iter()
+                    .map(|(key, item)| (key.clone(), (key, item))),
+            ),
         |(shown_key, item)| {
             let value = heca_reactive::signal(item);
-            made.insert(shown_key, make(value).into_component());
+            let child = make(value).into_component();
+            made.insert(shown_key, if arrivals { arriving(child) } else { child });
             value
         },
-        |value, (_, item)| value.set(item),
+        |value, (_, item)| {
+            if value.get_untracked() != item {
+                value.set(item);
+            }
+        },
     );
     debug_assert!(reconciled.is_ok(), "shown keys are unique");
     if let Err(refused) = reconciled {
@@ -238,6 +438,7 @@ impl IntoChildren for BoundChildren {
             start,
             len: 0,
             dirty: self.dirty,
+            exiting: self.exiting,
             place: self.place,
             placed: self.placed,
         });
@@ -299,11 +500,21 @@ pub(crate) struct Bound {
     start: usize,
     len: usize,
     dirty: Rc<Cell<bool>>,
+    exiting: Rc<Cell<bool>>,
     place: Box<Place>,
     placed: Option<fn(&mut Base)>,
 }
 
 impl Bound {
+    /// **`added` children were put in before the child at `at`**: a range after that child
+    /// starts that much further on. One starting at `at` itself is still empty and comes before
+    /// that child, so it stays where it is.
+    pub(crate) fn shift_after(&mut self, at: usize, added: usize) {
+        if self.start > at {
+            self.start += added;
+        }
+    }
+
     /// Whether the value changed since the children were last put in step.
     pub(crate) fn is_dirty(&self) -> bool {
         self.dirty.get()
@@ -318,7 +529,8 @@ pub(crate) fn apply(base: &mut Base) {
     for i in 0..base.bound.len() {
         let start = base.bound[i].start.saturating_add_signed(shift);
         base.bound[i].start = start;
-        if !base.bound[i].dirty.replace(false) {
+        let dirty = base.bound[i].dirty.replace(false);
+        if !dirty && !base.bound[i].exiting.get() {
             continue;
         }
         let len = base.bound[i].len;
@@ -603,5 +815,60 @@ mod tests {
             "only the shown key's two values are alive, of {}",
             seen.len()
         );
+    }
+
+    /// A toast per key: a child with an arrival and an exit of its own.
+    fn toasts(items: Signal<Vec<u64>>) -> Flex {
+        use crate::builders::MapChildren as _;
+        Flex::column().child(items.keyed(
+            |n| *n,
+            |n| {
+                let name = format!("t{}", n.get_untracked());
+                crate::widgets::Toast::info(name.clone()).key(name)
+            },
+        ))
+    }
+
+    fn presence_of(root: &Flex, key: &str) -> Option<(bool, bool)> {
+        crate::node_with_key(root, key)
+            .and_then(|c| c.presence().map(|p| (p.is_open(), p.is_leaving())))
+    }
+
+    /// **A child whose key left plays its exit where it stood, then goes**; one that arrives later
+    /// plays its arrival; the first fill is simply there.
+    #[test]
+    fn a_keyed_child_plays_its_exit_and_a_later_one_its_arrival() {
+        use crate::FrameWalk as _;
+        let items = signal(vec![1u64]);
+        let mut column = toasts(items);
+        let step = |column: &mut Flex| {
+            let moving = column.tick(crate::testing::FRAME_SECONDS);
+            crate::testing::frame(column, Size::new(300.0, 600.0));
+            moving
+        };
+        step(&mut column);
+        assert!(
+            !step(&mut column),
+            "the first fill is simply there: nothing moves"
+        );
+
+        items.set(vec![1, 2]);
+        step(&mut column);
+        assert!(
+            step(&mut column),
+            "the toast that arrived plays its arrival"
+        );
+        crate::testing::settle(|| step(&mut column));
+
+        items.set(vec![2]);
+        step(&mut column);
+        assert_eq!(
+            presence_of(&column, "t1"),
+            Some((false, true)),
+            "the gone key's toast is still there, leaving"
+        );
+        assert_eq!(keys(&column), ["t1", "t2"], "where it stood");
+        crate::testing::settle(|| step(&mut column));
+        assert_eq!(keys(&column), ["t2"], "and goes once its exit has played");
     }
 }

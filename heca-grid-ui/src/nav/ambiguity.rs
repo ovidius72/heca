@@ -38,8 +38,8 @@ pub struct Ambiguity {
 /// A **keyed** child is skipped: it said who it is, which is the whole point of saying it. So the
 /// fix a report asks for is always the same one line — `.key(item.id)` on the item.
 ///
-/// **Only an actionable child is reported** — [`BaseFields::activatable`](crate::component::Base), the
-/// same thing that decides whether the picker offers it a letter. Identity is what a cursor, a
+/// **Only an actionable child is reported** — [`BaseFields::activatable`](crate::component::Base),
+/// the same thing that decides whether the picker offers it a letter. Identity is what a cursor, a
 /// right-click, a drag and a remembered hint letter are kept *on*, and all four need something to
 /// act on: two labels inside one row are that row's content, not two items, and the row above them
 /// is what carries the key. Without this clause the walk reports every transparent wrapper in the
@@ -52,7 +52,8 @@ pub struct Ambiguity {
 /// rows the user can reach, so it has nothing to disambiguate.
 ///
 /// The result is in **document order**, and it is pure data — this library prints nothing. A host
-/// reports it however it reports anything (heca does so once per distinct finding, in debug builds).
+/// reports it however it reports anything (heca does so once per distinct finding, in debug
+/// builds).
 ///
 /// ```ignore
 /// for a in nav::ambiguous_identities(&tree) {
@@ -128,7 +129,6 @@ mod tests {
     use super::*;
     use crate::builders::{EventExt, IdentityExt, Parent};
     use crate::widgets::{Flex, Glyph, Icon, KeyHint, Label, Row};
-    use heca_reactive::SignalUpdate;
 
     /// A row you can act on — the thing a cursor stops on and a hint letter lands on.
     fn row(name: &str) -> Row {
@@ -229,8 +229,8 @@ mod tests {
     }
 
     /// **A parent and its child are never two items of a collection.** `text_summary` is the
-    /// accessible-name algorithm, so a `Flex` wrapping a `Label("×")` is itself called `×`; counting
-    /// the pair would report every wrapped control in the tree.
+    /// accessible-name algorithm, so a `Flex` wrapping a `Label("×")` is itself called `×`;
+    /// counting the pair would report every wrapped control in the tree.
     #[test]
     fn a_wrapper_and_the_child_it_is_named_after_are_not_a_collection() {
         let tree = Flex::row().child(row("×"));
@@ -272,8 +272,10 @@ mod tests {
     /// the same rule every other walk in this module follows.
     #[test]
     fn a_hidden_collection_is_not_reported() {
-        let tree = Flex::column().child(row("row")).child(row("row"));
-        tree.base().children[1].base().visible.set(false);
+        use crate::builders::PresenceExt as _;
+        let tree = Flex::column()
+            .child(row("row"))
+            .child(row("row").visible(false));
 
         assert_eq!(ambiguous_identities(&tree), vec![]);
     }

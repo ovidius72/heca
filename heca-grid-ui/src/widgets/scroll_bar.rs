@@ -6,7 +6,6 @@
 //! Visual language intentionally matches [`ScrollRegion`](crate::widgets::ScrollRegion)'s
 //! accent thumb so hosts don't get a second scrollbar style.
 
-use crate::action::{Action, SignalData};
 use crate::builders::LayoutExt;
 use crate::component::{Base, Component, Event, Handled, PaintCx};
 use crate::layout::metrics;
@@ -14,7 +13,7 @@ use crate::scene::Glow;
 use crate::style::SpaceExt as _;
 use crate::style::{Direction, Length};
 use heca_core::layout::{Point, Rectangle, Size};
-use heca_reactive::{Signal, SignalGet, SignalUpdate, signal};
+use heca_reactive::{Signal, SignalGet, signal};
 
 // Per-widget glow, intended: this widget's own measure, still scaled by `glow_size`.
 
@@ -23,9 +22,9 @@ pub struct ScrollBar {
     base: Base,
     content_extent: Signal<f32>,
     viewport_extent: Signal<f32>,
-    offset: Signal<f32>,
+    /// How far down the view is — the caller's, or its own.
+    offset: crate::builders::Controlled<f32>,
     drag_grab: Option<f64>,
-    on_change: Option<Box<dyn Fn(Action)>>,
 }
 
 impl Default for ScrollBar {
@@ -37,25 +36,24 @@ impl Default for ScrollBar {
 impl ScrollBar {
     /// A new scrollbar. Width is fixed; hosts set the height via layout/bounds.
     pub fn new() -> Self {
-        let mut base = Base::new();
-        base.style.layout.direction = Direction::Column;
         let widget = Self {
-            base,
+            base: Base::new(),
             content_extent: signal(0.0),
             viewport_extent: signal(0.0),
-            offset: signal(0.0),
+            offset: crate::builders::Controlled::new(0.0),
             drag_grab: None,
-            on_change: None,
         };
         // Read from the theme at every layout, so a reloaded theme re-measures it.
-        widget.width(Length::theme(crate::measure!(widgets.scroll_bar.width)))
+        widget
+            .direction(Direction::Column)
+            .width(Length::theme(crate::measure!(widgets.scroll_bar.width)))
     }
 
     /// **How long the content is**, in any unit (rows, px, items) — fixed, or a value that changes,
     /// followed in place. The DOM's `scrollHeight` of the content this bar scrolls.
     ///
     /// ```ignore
-    /// ScrollBar::new().scroll_height(240.0).client_height(48.0).scroll_top(move || offset.get())
+    /// ScrollBar::new().scroll_height(240.0).client_height(48.0).value(move || offset.get())
     /// ```
     #[heca_grid_ui_macros::prop]
     pub fn scroll_height(mut self, extent: impl crate::builders::IntoLive<f32>) -> Self {
@@ -75,33 +73,31 @@ impl ScrollBar {
         self
     }
 
-    /// **How far down the view is**, from the top of the content — fixed or changing. The DOM's
-    /// `scrollTop`. A drag on the bar reports the new offset through
-    /// [`on_change`](Self::on_change).
+    /// **How far down the view is — the caller's value** (the DOM's `scrollTop`, React's controlled
+    /// `value`), from the top of the content. A `Signal<f32>` is shared both ways: a drag writes
+    /// it. A fixed or derived offset is shown as it is: a drag only tells
+    /// [`on_change`](Self::on_change), and the thumb moves when the caller moves the offset.
     #[heca_grid_ui_macros::prop]
-    pub fn scroll_top(mut self, offset: impl crate::builders::IntoLive<f32>) -> Self {
-        offset.into_live().paint_in(self.offset, &mut self.base);
+    pub fn value(mut self, offset: impl crate::builders::IntoLive<f32>) -> Self {
+        self.offset.control(offset, &self.base);
+        self.base.repaint_on(self.offset.signal());
         self
     }
 
-    /// Total content extent in abstract units (rows, px, items).
-    pub fn content_extent_signal(&self) -> Signal<f32> {
-        self.content_extent
+    /// **Where the view starts, then its own** (React's `defaultValue`): a drag moves the thumb,
+    /// and [`on_change`](Self::on_change) hears each move.
+    #[heca_grid_ui_macros::prop]
+    pub fn default_value(mut self, offset: f32) -> Self {
+        self.offset.start_at(offset, &self.base);
+        self.base.repaint_on(self.offset.signal());
+        self
     }
 
-    /// Visible viewport extent in the same units.
-    pub fn viewport_extent_signal(&self) -> Signal<f32> {
-        self.viewport_extent
-    }
-
-    /// Current offset from the **top** of the content.
-    pub fn offset_signal(&self) -> Signal<f32> {
-        self.offset
-    }
-
-    /// Report value changes. Emits `Action::value("scrollbar-change", Float(offset))`.
-    pub fn on_change(mut self, f: impl Fn(Action) + 'static) -> Self {
-        self.on_change = Some(Box::new(f));
+    /// **What to do when the user drags the bar**, with the new offset from the top. Not told when
+    /// the caller moves the offset.
+    #[heca_grid_ui_macros::host_only("behaviour crosses as an Intent, never a callback")]
+    pub fn on_change(self, f: impl Fn(f32) + 'static) -> Self {
+        self.offset.on_change(f);
         self
     }
 
@@ -116,7 +112,7 @@ impl ScrollBar {
     }
 
     fn clamped_offset(&self) -> f64 {
-        (self.offset.get_untracked() as f64).clamp(0.0, self.max_offset())
+        (self.offset.current() as f64).clamp(0.0, self.max_offset())
     }
 
     fn scrollable(&self) -> bool {
@@ -159,20 +155,10 @@ impl ScrollBar {
         ))
     }
 
-    fn emit_offset(&self, offset: f64) {
-        if let Some(f) = &self.on_change {
-            f(Action::value(
-                "scrollbar-change",
-                SignalData::Float(offset.clamp(0.0, self.max_offset())),
-            ));
-        }
-    }
-
     fn set_offset(&mut self, offset: f64) {
         let clamped = offset.clamp(0.0, self.max_offset()) as f32;
-        if (self.offset.get_untracked() - clamped).abs() > f32::EPSILON {
-            self.offset.set(clamped);
-            self.emit_offset(clamped as f64);
+        if (self.offset.current() - clamped).abs() > f32::EPSILON {
+            self.offset.user_changed(clamped);
         }
     }
 
@@ -270,8 +256,6 @@ impl Component for ScrollBar {
     }
 }
 
-impl LayoutExt for ScrollBar {}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -280,11 +264,10 @@ mod tests {
     use std::rc::Rc;
 
     fn scrollbar(content: f32, viewport: f32, offset: f32) -> ScrollBar {
-        let s = ScrollBar::new();
-        s.content_extent_signal().set(content);
-        s.viewport_extent_signal().set(viewport);
-        s.offset_signal().set(offset);
-        let mut s = s;
+        let mut s = ScrollBar::new()
+            .scroll_height(content)
+            .client_height(viewport)
+            .value(offset);
         s.base.bounds = Rectangle::new(Point::new(0.0, 0.0), Size::new(16.0, 100.0));
         s
     }
@@ -307,15 +290,12 @@ mod tests {
 
     #[test]
     fn press_and_drag_emit_changed_offset() {
-        let seen: Rc<RefCell<Vec<f64>>> = Rc::new(RefCell::new(Vec::new()));
+        let seen: Rc<RefCell<Vec<f32>>> = Rc::new(RefCell::new(Vec::new()));
         let out = seen.clone();
-        let mut s = ScrollBar::new().on_change(move |a| {
-            if let SignalData::Float(v) = a.data {
-                out.borrow_mut().push(v);
-            }
-        });
-        s.content_extent_signal().set(200.0);
-        s.viewport_extent_signal().set(50.0);
+        let mut s = ScrollBar::new()
+            .scroll_height(200.0)
+            .client_height(50.0)
+            .on_change(move |v| out.borrow_mut().push(v));
         s.base.bounds = Rectangle::new(Point::new(0.0, 0.0), Size::new(16.0, 100.0));
         assert_eq!(
             crate::component::dispatch(

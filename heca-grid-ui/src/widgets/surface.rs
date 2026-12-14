@@ -30,13 +30,12 @@ pub struct Surface {
 impl Surface {
     /// A vertical surface (column).
     pub fn new() -> Self {
-        let mut base = Base::container();
-        base.style.layout.direction = Direction::Column;
         Self {
-            base,
+            base: Base::container(),
             elevation: None,
             outlined: false,
         }
+        .direction(Direction::Column)
     }
 
     /// **Look like a panel that sits above the page** — the same material as a menu, a dialog or
@@ -60,9 +59,8 @@ impl Surface {
 
     /// **Draw it as an outline** — a frame round its content with nothing behind it: the theme's
     /// border colour and border width, and half its corner radius (a frame, not a pill), read when
-    /// it is drawn, so a theme reload
-    /// repaints it with no rebuild. Where `.border(Color, width)` is a colour and a number chosen
-    /// at the call site, this follows the theme.
+    /// it is drawn, so a theme reload repaints it with no rebuild. Where `.border(Color, width)` is
+    /// a colour and a number chosen at the call site, this follows the theme.
     ///
     /// Without a fill, it frames what is inside without hiding what is behind. A `.background(..)`
     /// set on the surface is still painted; so is a `.glow(..)`.
@@ -84,9 +82,7 @@ impl Surface {
 
     /// A horizontal surface (row).
     pub fn row() -> Self {
-        let mut s = Self::new();
-        s.base.style.layout.direction = Direction::Row;
-        s
+        Self::new().direction(Direction::Row)
     }
 
     /// A vertical surface (column). Alias for [`Surface::new`].
@@ -135,9 +131,10 @@ impl Component for Surface {
     }
 }
 
-/// **Paint an outline** — a frame in `color` (a surface's is the theme's border), the theme's border
-/// width and half its corner radius, round `rect`. The one painter for [`Surface::outlined`] and for any widget that draws its
-/// own frame ([`DotStrip`](super::DotStrip)), so a frame looks the same in both.
+/// **Paint an outline** — a frame in `color` (a surface's is the theme's border), the theme's
+/// border width and half its corner radius, round `rect`. The one painter for [`Surface::outlined`]
+/// and for any widget that draws its own frame ([`DotStrip`](super::DotStrip)), so a frame looks
+/// the same in both.
 pub(super) fn paint_outline(
     cx: &mut PaintCx,
     base: &Base,
@@ -151,6 +148,5 @@ pub(super) fn paint_outline(
     cx.rect(rect, fill, edge, radius, glow);
 }
 
-impl LayoutExt for Surface {}
 impl StyleExt for Surface {}
 impl Parent for Surface {}

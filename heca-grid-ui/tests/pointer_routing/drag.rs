@@ -1,6 +1,5 @@
 use super::*;
 use heca_grid_ui::Modifiers;
-use heca_reactive::SignalUpdate as _;
 
 fn hold(root: &mut dyn Component, meta: bool) {
     let m = Modifiers {
@@ -78,10 +77,10 @@ fn a_drop_target_that_accepts_the_kind_hears_the_drag_begin_and_end() {
     takes.base.drop_target = true;
     takes.base.accepts = vec!["pane".into()];
     takes.base.key = Some("takes".into());
-    let (mut hidden, hidden_seen) = Probe::new(100.0, 50.0);
+    let (hidden, hidden_seen) = Probe::new(100.0, 50.0);
+    let mut hidden = heca_grid_ui::builders::PresenceExt::visible(hidden, false);
     hidden.base.drop_target = true;
     hidden.base.accepts = vec!["pane".into()];
-    hidden.base.visible.set(false);
     let (mut refuses, refuses_seen) = Probe::new(100.0, 50.0);
     refuses.base.drop_target = true;
     refuses.base.accepts = vec!["column".into()];

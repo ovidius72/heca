@@ -15,7 +15,7 @@ const SIZE: Size = Size::new(300.0, 200.0);
 
 fn frame(region: &mut ScrollRegion) -> Vec<(String, heca_grid_ui::Rectangle)> {
     LayoutEngine::new().compute(region, SIZE);
-    region.tick(0.016);
+    region.tick(heca_grid_ui::testing::FRAME_SECONDS);
     LayoutEngine::new().compute(region, SIZE);
     let scene = common::paint_in(region, &Theme::default(), SIZE);
     scene

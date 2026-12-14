@@ -43,9 +43,9 @@ pub(crate) struct PaneHeaderContent<'a> {
 /// One resolved pane-header action button — the generic unit the header renders, worked out for one
 /// pane from a [`PaneButtonDef`](crate::chrome::panes::pane_items::PaneButtonDef).
 ///
-/// The buttons come from the **named registry** in `chrome/pane_items`: heca's own six and the ones a
-/// program built on heca added (`demo.pane_button(..)`) are the same kind of entry, and the user's
-/// `[appearance.pane] title_actions` picks which show and in what order. The loop in
+/// The buttons come from the **named registry** in `chrome/pane_items`: heca's own six and the ones
+/// a program built on heca added (`demo.pane_button(..)`) are the same kind of entry, and the
+/// user's `[appearance.pane] title_actions` picks which show and in what order. The loop in
 /// [`build_pane_header`] reads only these fields — an icon, words, what a click sends, whether it
 /// reads as held — and never names a button, so a new source of buttons needs no change here.
 pub(crate) struct PaneHeaderButton {
@@ -127,14 +127,14 @@ pub(crate) fn pane_header_key(content: &PaneHeaderContent) -> String {
     // A pane's width is a per-frame layout input, not part of what the header *is* — the same rule
     // the pane shell states for its own rect. It was bucketed in here so a resize would re-run the
     // bar's own width arithmetic; `Label` truncates itself (`Ellipsis::End` is its default), so
-    // there is nothing left that needs re-running. Keying on it meant every step of a drag threw the
-    // whole header away and built a new one — a burst of CPU and a visible flicker in the buttons
-    // A resize now re-lays out the retained tree instead.
+    // there is nothing left that needs re-running. Keying on it meant every step of a drag threw
+    // the whole header away and built a new one — a burst of CPU and a visible flicker in the
+    // buttons A resize now re-lays out the retained tree instead.
     //
     // **Nor is the font.** Nothing the header builds is sized from a number taken at build time:
     // every space and text step is resolved at layout against the window's UI font, so a zoom
-    // re-lays the kept header out.
-    // Tooltip hints for the configured actions (so a rebind rebuilds the tips).
+    // re-lays the kept header out. Tooltip hints for the configured actions (so a rebind rebuilds
+    // the tips).
     let hints: Vec<String> = content
         .actions
         .iter()
@@ -226,7 +226,7 @@ pub(crate) fn build_pane_header(
             // readable with nothing extra written here.
             // `Primary` is the group's cue that this button named nothing of its own, so the
             // group's variant applies; `Destructive` is a button naming one, and it keeps it.
-            let button = Button::new(spec.label.clone())
+            let button = Button::from(spec.label.clone())
                 .icon(spec.glyph)
                 .variant(variant)
                 .current(spec.is_active)
@@ -276,9 +276,9 @@ pub(crate) fn build_pane_header(
     };
 
     // **Nothing measures the buttons to work out the title's budget any more.** That was a second
-    // layout pass whose only job was to feed an estimate — and the estimate then guessed the title's
-    // width from a character count and two font multiples, with the per-pane render clip as its
-    // stated backstop. That clip is gone (the bar is a child of its pane now), so the guess had
+    // layout pass whose only job was to feed an estimate — and the estimate then guessed the
+    // title's width from a character count and two font multiples, with the per-pane render clip as
+    // its stated backstop. That clip is gone (the bar is a child of its pane now), so the guess had
     // nothing catching it. The row divides the space instead: the group keeps its buttons at their
     // own size and gives them up when it must, and the title chip ellipses itself in what is left.
     let bar = build_pane_info_bar(segment_items(

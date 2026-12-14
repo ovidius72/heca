@@ -17,7 +17,7 @@ pub(super) fn slot(
         .visible(move || {
             matches!(
                 (error, state.get()),
-                (false, ImageState::Loading) | (true, ImageState::Failed(_))
+                (false, ImageState::Loading) | (true, ImageState::Failed(_) | ImageState::Empty)
             )
         })
         .child(Flex::column().fill_parent().child(view.into_component()));

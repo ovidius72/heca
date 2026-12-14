@@ -1,10 +1,11 @@
-//! [`Row`](super::Row)'s attention and paint tests.
+//! [`Row`](super::Row)'s paint tests.
 
 use super::*;
 use crate::component::{PaintCx, paint_child};
 use crate::scene::{DrawCommand, Scene};
 use crate::widgets::Label;
 use crate::{FlashExt, FlashHandle, LayoutEngine, Parent, Size, Tone};
+use heca_reactive::SignalUpdate as _;
 
 /// How many borders in the theme's accent a row draws — the cursor ring is one.
 fn accent_rings(row: &Row) -> usize {

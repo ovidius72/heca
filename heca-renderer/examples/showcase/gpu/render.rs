@@ -6,8 +6,7 @@ impl GpuState {
         let now = Instant::now();
         let dt = (now - self.last_frame).as_secs_f32().min(0.05);
         self.last_frame = now;
-        // Tick BOTH trees (bitwise `|` so neither is short-circuited away).
-        let animating = self.ui.tick(dt) | self.overlays.tick(dt);
+        let animating = self.ui.tick(dt);
 
         // Zoom-aware scale: a bigger effective scale shrinks the logical viewport, so
         // the same widgets render larger (a global zoom). Feed it to both renderers
@@ -27,10 +26,7 @@ impl GpuState {
         let mut restore_scroll = None;
         let theme_idx = self.ctl.theme_idx.get_untracked();
         if theme_idx != self.current_theme_idx {
-            restore_scroll = Some((
-                self.ui.scroll_offset_x().get_untracked(),
-                self.ui.scroll_offset().get_untracked(),
-            ));
+            restore_scroll = Some((self.scroll.0.get_untracked(), self.scroll.1.get_untracked()));
             self.current_theme_idx = theme_idx;
             self.theme = load_grid_theme(THEME_NAMES[theme_idx]);
             // Reset control signals to match the new theme's baked-in values.
@@ -44,30 +40,29 @@ impl GpuState {
             let built = build_ui(&self.theme, self.ctl);
             let BuiltUi {
                 ui,
-                overlays,
+                scroll,
                 sidebar_mode,
                 rail_hints,
                 rail_states,
                 rail_letters,
-                attention_req,
+                attention,
                 palette_open,
                 menu_open,
                 menu_anchor,
                 toasts,
             } = built;
             self.ui = ui;
-            self.overlays = overlays;
+            self.scroll = scroll;
             self.sidebar_mode = sidebar_mode;
             self.rail_hints = rail_hints;
             self.rail_states = rail_states;
             self.rail_letters = rail_letters;
-            self.attention_req = attention_req;
+            self.attention = attention;
             self.palette_open = palette_open;
             self.menu_open = menu_open;
             self.menu_anchor = menu_anchor;
             self.toasts = toasts;
             self.focus.clear(&mut self.ui);
-            self.focus_ov.clear(&mut self.overlays);
             self.layout_dirty = true;
             self.force_full = true;
             self.window
@@ -85,14 +80,6 @@ impl GpuState {
             self.theme = std::mem::take(&mut self.theme).with_font_size(font);
             self.layout_dirty = true;
         }
-        // Global SIZE control: push the chosen variant onto every widget + reflow.
-        let size = self.ctl.size.get_untracked();
-        if size != self.applied_size {
-            apply_size(&mut self.ui, size);
-            apply_size(&mut self.overlays, size);
-            self.applied_size = size;
-            self.layout_dirty = true;
-        }
         // Global ZOOM control: the effective scale changed the logical viewport, so
         // relayout against the new (w, h).
         let zoom = self.ctl.zoom.get_untracked();
@@ -108,9 +95,7 @@ impl GpuState {
         // about pixels; this is about position — a stacked toast that finished leaving is gone
         // from the tree, and the cards below it are still laid out around the hole. Asked BEFORE
         // the layout block so the pass runs on this frame, not the next input event.
-        if heca_grid_ui::take_needs_layout(&self.ui)
-            | heca_grid_ui::take_needs_layout(&self.overlays)
-        {
+        if heca_grid_ui::take_needs_layout(&self.ui) {
             self.layout_dirty = true;
         }
 
@@ -124,38 +109,17 @@ impl GpuState {
                 Size::new(w as f64, h as f64),
                 restore_scroll,
             );
-            // The overlay layer lays out at the viewport size, independent of the
-            // page scroll — a Dialog taffy-centers on the real window (BUG B).
-            LayoutEngine::new()
-                .theme(&self.theme)
-                .compute(&mut self.overlays, Size::new(w as f64, h as f64));
             self.layout_dirty = false;
             self.force_full = true; // relayout moves everything → repaint in full
         }
 
-        let scene = build_scene(&self.ui, &self.overlays, &self.theme, w, h, self.clip_demo);
+        let scene = build_scene(&self.ui, &self.theme, w, h, self.clip_demo);
 
         // Damage region for this frame: full on an input/layout/scroll change (it can
         // alter unknown regions), otherwise just the widgets that flagged themselves
         // needs-paint (a spinner, the caret) — so an animation repaints only its rect.
         // `collect_damage` also clears the flags. Union damage across BOTH trees.
-        let dirty = match (
-            heca_grid_ui::collect_damage(&self.ui),
-            heca_grid_ui::collect_damage(&self.overlays),
-        ) {
-            (Some(a), Some(b)) => {
-                let x0 = a.loc.x.min(b.loc.x);
-                let y0 = a.loc.y.min(b.loc.y);
-                let x1 = (a.loc.x + a.size.w).max(b.loc.x + b.size.w);
-                let y1 = (a.loc.y + a.size.h).max(b.loc.y + b.size.h);
-                Some(Rectangle::new(
-                    Point::new(x0, y0),
-                    Size::new(x1 - x0, y1 - y0),
-                ))
-            }
-            (a, None) => a,
-            (None, b) => b,
-        };
+        let dirty = heca_grid_ui::collect_damage(&self.ui);
         self.force_full |= self.ui_images.ready_since_last_frame();
         self.ui_images.begin_frame();
         let damage: Option<[f32; 4]> = if std::mem::take(&mut self.force_full) {
@@ -250,11 +214,7 @@ impl GpuState {
         } else {
             // Soonest timed wake across BOTH trees (e.g. a caret in the page vs. a
             // toast slide in the overlay layer).
-            match (self.ui.next_redraw(), self.overlays.next_redraw()) {
-                (Some(a), Some(b)) => Some(a.min(b)),
-                (a, None) => a,
-                (None, b) => b,
-            }
+            self.ui.next_redraw()
         };
     }
 }
@@ -303,8 +263,8 @@ mod tests {
             layout_page(&mut replacement.ui, &theme, viewport, Some(position));
             assert_eq!(
                 (
-                    replacement.ui.scroll_offset_x().get_untracked(),
-                    replacement.ui.scroll_offset().get_untracked()
+                    replacement.scroll.0.get_untracked(),
+                    replacement.scroll.1.get_untracked()
                 ),
                 position,
                 "theme rebuilding must not jump to a preselected catalog example"
@@ -317,11 +277,11 @@ mod tests {
 #[cfg(test)]
 mod palette_keys {
     use super::*;
-    use heca_grid_ui::{FocusManager, GridKey, Handled, KeyPress, Keymap};
+    use heca_grid_ui::{GridKey, Handled, KeyPress, Keymap};
 
     /// **The open command palette answers its keys** — the arrows move its selection and Escape
-    /// closes it, delivered the way this host delivers an overlay's keys. They are the palette's,
-    /// around the overlay that holds its focus, so they reach it by bubbling.
+    /// closes it, delivered the one way the library delivers a key (`dispatch` from the root).
+    /// They are the palette's, around the field that holds its focus, so they reach it by bubbling.
     #[test]
     fn the_open_command_palette_answers_its_keys() {
         let theme = Theme::default();
@@ -339,12 +299,11 @@ mod palette_keys {
         let mut built = build_ui(&theme, ctl);
         built.palette_open.set(true);
         for _ in 0..3 {
-            let _ = built.overlays.tick(0.016);
+            let _ = built.ui.tick(heca_grid_ui::testing::FRAME_SECONDS);
             LayoutEngine::new()
                 .theme(&theme)
-                .compute(&mut built.overlays, Size::new(900.0, 420.0));
+                .compute(&mut built.ui, Size::new(900.0, 420.0));
         }
-        let focus = FocusManager::new();
         let keymap = Keymap::with_defaults();
         let mut press = |key| {
             let press = KeyPress {
@@ -352,7 +311,7 @@ mod palette_keys {
                 text: None,
                 mods: Default::default(),
             };
-            keymap.deliver_press(&press, |ev| focus.offer_to_overlay(&mut built.overlays, ev))
+            keymap.deliver_press(&press, |ev| heca_grid_ui::dispatch(&mut built.ui, ev))
         };
         assert_eq!(
             press(GridKey::ArrowDown),
@@ -364,7 +323,7 @@ mod palette_keys {
             Handled::Yes,
             "Escape is the palette's"
         );
-        let _ = built.overlays.tick(0.016);
+        let _ = built.ui.tick(heca_grid_ui::testing::FRAME_SECONDS);
         assert!(!built.palette_open.get_untracked(), "and it closes it");
     }
 }

@@ -9,7 +9,7 @@ use heca_grid_ui::{Point, Size};
 use super::input::{Search, TerminalInput};
 use super::search::{SearchSlot, search_bar};
 use super::shared::Shared;
-use super::viewport::{Controls, IntentSlot};
+use super::viewport::IntentSlot;
 use heca_grid_ui::MenuExt;
 use heca_grid_ui::builders::{EventExt, LayoutExt};
 use heca_grid_ui::component::{Base, Component, PaintCx, WidgetIntent};
@@ -26,9 +26,6 @@ use heca_grid_ui::style::Length;
 pub struct Terminal {
     base: Base,
     pub(super) shared: Rc<Shared>,
-    /// This node's own scrollback controls. They are its children; the handle is kept so they stay
-    /// alive in `shared.controls` for as long as the node does.
-    _controls: Rc<Controls>,
 }
 
 /// **A cheap hold on a terminal that is not a node.**
@@ -78,12 +75,10 @@ impl Terminal {
             size: Cell::new(None),
             placed: Cell::new(None),
             intents: IntentSlot::default(),
-            cell: Cell::new((0.0, 0.0)),
             bounds: Cell::new(Rectangle::new(Point::new(0.0, 0.0), Size::new(0.0, 0.0))),
             padding: Cell::new((0.0, 0.0, 0.0, 0.0)),
-            nominal: Cell::new((0.0, 0.0)),
             reported: Cell::new(None),
-            controls: RefCell::default(),
+            viewport: heca_reactive::signal(None),
             declared: RefCell::new(None),
             mouse_grabbed: Cell::new(false),
             title: heca_reactive::signal(String::new()),
@@ -91,8 +86,6 @@ impl Terminal {
             rename: RefCell::new(super::title::RenamePresentation::default()),
             search: SearchSlot::default(),
             links: RefCell::default(),
-            view: Cell::new((0, 0)),
-            link_modifier: Cell::new(heca_config::theme::ModifierKey::default()),
             node: Cell::new(0),
             edge_rest: Cell::new(0.0),
         }))
@@ -104,107 +97,100 @@ impl Terminal {
         // Its cursor and its pane's frame show it has the keyboard, not a ring round the picture.
         // **It takes the keyboard when it is clicked**, like any Tab stop — and says nothing else:
         // no host wiring teaches it that.
-        let mut base = Base::new().focus_ring(false).tab_stop(true);
-        // It fills its parent, and says nothing more: a share of the box it is given, never a
-        // measure of its own. Unset already stretches, but a leaf has no content to size it, so it
-        // asks for the whole of the cell it sits in.
-        base.style.layout.width = Length::Percent(1.0);
-        base.style.layout.height = Length::Percent(1.0);
-        // It lays out what sits over its picture: a row that ends at the right edge.
-        base.style.layout.direction = heca_grid_ui::style::Direction::Row;
-        base.style.layout.justify = "end".into();
-        base.style.layout.align = "start".into();
-        // **The scrollback controls are part of the terminal**, drawn over its picture by the same
-        // walk, so placing a terminal anywhere places them with it.
-        let (controls, layers) = Controls::build(&shared.intents);
-        base.children.extend(layers);
-        // **So is its search**: the bar over the picture, drawn by the same walk, hearing the same
-        // keyboard. Declared after the controls, so it is on top of them.
-        base.children
-            .push(heca_grid_ui::WidgetModel::new(search_bar(shared.clone())));
-        // **Its links are pick targets** — a layer of regions over the cells they sit in, which the
-        // link picker (`prefix+Shift+o`) letters. It draws nothing and lets the pointer through,
-        // so it takes nothing from the controls or the bar beneath it; a letter goes in the
-        // overlay band, above everything, wherever the layer sits.
-        base.children.push(heca_grid_ui::WidgetModel::new(
-            super::links::LinkTargets::new(shared.clone()),
-        ));
-        let controls = Rc::new(controls);
-        shared.controls.borrow_mut().add(&controls);
+        let base = Base::new()
+            .focus_ring(false)
+            .tab_stop(true)
+            // **The scrollback controls are part of the terminal**, drawn over its picture by the
+            // same walk, so placing a terminal anywhere places them with it.
+            .child(super::viewport::controls(&shared.intents, shared.viewport))
+            // **So is its search**: the bar over the picture, drawn by the same walk, hearing the
+            // same keyboard. Declared after the controls, so it is on top of them.
+            .child(search_bar(shared.clone()))
+            // **Its links are pick targets** — a layer of regions over the cells they sit in, which
+            // the link picker (`prefix+Shift+o`) letters. It draws nothing and lets the pointer
+            // through, so it takes nothing from the controls or the bar beneath it; a letter goes
+            // in the overlay band, above everything, wherever the layer sits.
+            .child(super::links::LinkTargets::new(shared.clone()));
         let me = shared.clone();
         let menu = super::title::menu(shared.clone());
         // **The wheel is the terminal's own.** It works out where in the grid it turned and says so
         // to whoever owns the process; whatever is beneath it is not offered the turn.
-        let terminal = Self {
-            base,
-            shared,
-            _controls: controls,
-        }
-        .on_scroll({
-            let me = me.clone();
-            move |cx| me.wheel(cx)
-        })
-        // **So are the buttons** (and the pointer's moves, in `on_event`), but only when the
-        // terminal itself is what they landed on: the chip and the scrollbar are its children, and
-        // a press or a move on them is theirs. None of these takes the event — a window gesture (a
-        // divider, a move modifier) decides about the same press on its own.
-        // **A press with the window's key held is the window's**: it starts a pane move, or — if it
-        // never travels — is a click that opens a link. The program is told neither half.
-        .on(EventKind::PointerDown, {
-            let me = me.clone();
-            move |cx| {
-                if me.held_for_window(cx) {
-                    return;
-                }
-                // **The terminal keeps the pointer until the button is up** — a selection dragged
-                // past its edge still hears every move and scrolls the history — without taking the
-                // press, which a window gesture may still claim.
-                if cx
-                    .pointer()
-                    .is_some_and(|p| p.button == heca_grid_ui::PointerButton::Left)
-                {
-                    cx.capture_pointer();
-                    me.edge_rest.set(0.0);
-                }
-                me.pointer(cx, |p, cell| TerminalInput::Press {
-                    button: p.button,
-                    cell,
-                    modifiers: p.modifiers,
-                })
-            }
-        })
-        .on_edge_scroll({
-            let me = me.clone();
-            move |cx| me.edge_scroll(cx)
-        })
-        .on(EventKind::PointerUp, {
-            let me = me.clone();
-            move |cx| {
-                if me.held_for_window(cx) {
-                    return;
-                }
-                me.pointer(cx, |p, cell| TerminalInput::Release {
-                    button: p.button,
-                    cell,
-                    modifiers: p.modifiers,
-                })
-            }
-        })
-        .on_right_click({
-            let me = me.clone();
-            move |cx| {
-                if me.mouse_grabbed.get()
-                    && cx
+        let terminal = Self { base, shared }
+            // It fills its parent, and says nothing more: a share of the box it is given, never a
+            // measure of its own. Unset already stretches, but a leaf has no content to size it, so
+            // it asks for the whole of the cell it sits in.
+            .width(Length::FULL)
+            .height(Length::FULL)
+            // It lays out what sits over its picture: a row that ends at the right edge.
+            .direction(heca_grid_ui::style::Direction::Row)
+            .justify("end")
+            .align("start")
+            .on_scroll({
+                let me = me.clone();
+                move |cx| me.wheel(cx)
+            })
+            // **So are the buttons** (and the pointer's moves, in `on_event`), but only when the
+            // terminal itself is what they landed on: the chip and the scrollbar are its children,
+            // and a press or a move on them is theirs. None of these takes the event — a window
+            // gesture (a divider, a move modifier) decides about the same press on its own. **A
+            // press with the window's key held is the window's**: it starts a pane move, or — if it
+            // never travels — is a click that opens a link. The program is told neither half.
+            .on(EventKind::PointerDown, {
+                let me = me.clone();
+                move |cx| {
+                    if me.held_for_window(cx) {
+                        return;
+                    }
+                    // **The terminal keeps the pointer until the button is up** — a selection
+                    // dragged past its edge still hears every move and scrolls the history —
+                    // without taking the press, which a window gesture may still claim.
+                    if cx
                         .pointer()
-                        .is_some_and(|p| p.target_bounds == Some(me.bounds.get()))
-                {
-                    cx.prevent_default();
+                        .is_some_and(|p| p.button == heca_grid_ui::PointerButton::Left)
+                    {
+                        cx.capture_pointer();
+                        me.edge_rest.set(0.0);
+                    }
+                    me.pointer(cx, |p, cell| TerminalInput::Press {
+                        button: p.button,
+                        cell,
+                        modifiers: p.modifiers,
+                    })
                 }
-            }
-        })
-        // **Clicking a link with the window's key held opens it.** The framework tells a click from
-        // the start of a drag by how far the pointer travelled, so the same key serves both.
-        .on(EventKind::Click, move |cx| me.open_link(cx));
+            })
+            .on_edge_scroll({
+                let me = me.clone();
+                move |cx| me.edge_scroll(cx)
+            })
+            .on(EventKind::PointerUp, {
+                let me = me.clone();
+                move |cx| {
+                    if me.held_for_window(cx) {
+                        return;
+                    }
+                    me.pointer(cx, |p, cell| TerminalInput::Release {
+                        button: p.button,
+                        cell,
+                        modifiers: p.modifiers,
+                    })
+                }
+            })
+            .on_right_click({
+                let me = me.clone();
+                move |cx| {
+                    if me.mouse_grabbed.get()
+                        && cx
+                            .pointer()
+                            .is_some_and(|p| p.target_bounds == Some(me.bounds.get()))
+                    {
+                        cx.prevent_default();
+                    }
+                }
+            })
+            // **Clicking a link with the window's key held opens it.** The framework tells a click
+            // from the start of a drag by how far the pointer travelled, so the same key serves
+            // both.
+            .on(EventKind::Click, move |cx| me.open_link(cx));
         terminal.context_menu(menu)
     }
 }
@@ -259,11 +245,11 @@ impl Component for Terminal {
         if let Some(id) = self.shared.id.get() {
             cx.surface(self.base.bounds, id.0);
         }
-        self.shared.search.paint_highlights(
-            cx,
-            self.shared.content_bounds().loc,
-            self.shared.cell.get(),
-        );
+        if let Some(viewport) = self.shared.shown() {
+            self.shared
+                .search
+                .paint_highlights(cx, self.shared.content_bounds().loc, &viewport);
+        }
     }
 
     /// **What the user does to it while it holds the keyboard.**
@@ -275,8 +261,9 @@ impl Component for Terminal {
     ///
     /// **Typing** reaches it like any widget: the tree delivers the key to the focus owner, so it
     /// needs no registration and no host surface. Text arrives as text, a key that is not text as a
-    /// key with what was held; both go to whoever owns the process, which takes them (`Handled::Yes`)
-    /// so nothing behind it also answers. Nothing is said when nobody has said where input goes.
+    /// key with what was held; both go to whoever owns the process, which takes them
+    /// (`Handled::Yes`) so nothing behind it also answers. Nothing is said when nobody has said
+    /// where input goes.
     fn on_event(&mut self, ev: &heca_grid_ui::Event) -> heca_grid_ui::Handled {
         use heca_grid_ui::{Event, Handled};
         let said = match ev {
@@ -312,7 +299,8 @@ impl Component for Terminal {
                 self.base.focus(false);
                 true
             }
-            // **What a user binds to find answers here** — to whichever terminal holds the keyboard.
+            // **What a user binds to find answers here** — to whichever terminal holds the
+            // keyboard.
             Event::Widget(WidgetIntent::Find) => {
                 self.shared.search.open();
                 true
@@ -356,8 +344,6 @@ impl Component for Terminal {
         self.shared.report_grid();
     }
 }
-
-impl LayoutExt for Terminal {}
 
 mod handle;
 

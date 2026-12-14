@@ -18,7 +18,7 @@ use crate::scene::Glow;
 use crate::style::SpaceExt as _;
 use crate::style::{Align, Direction, Justify, Length};
 use crate::widgets::Icon;
-use heca_reactive::{Signal, SignalGet};
+use heca_reactive::Signal;
 
 // Per-widget glow, intended: this widget's own measure, still scaled by `glow_size`.
 
@@ -27,9 +27,9 @@ pub struct IconButton {
     base: Base,
     /// The glyph's name — this control's accessible name. See [`IconButton::new`].
     name: &'static str,
-    /// Hover/press hue (default: theme accent).
-    /// Held-on visual: a persistent tone-tinted frame marking the button as a
-    /// toggled-on status (e.g. a zoomed column / floating pane). Independent of hover.
+    /// Hover/press hue (default: theme accent). Held-on visual: a persistent tone-tinted frame
+    /// marking the button as a toggled-on status (e.g. a zoomed column / floating pane).
+    /// Independent of hover.
     active: bool,
     show_glow: bool,
     /// The hover amount, 0.0 (rest) → 1.0 (hovered), moving to each new state.
@@ -49,27 +49,13 @@ impl IconButton {
         // accessible-name walk takes the first child that answers, so an `Icon` naming itself would
         // shadow the `Label` beside it in a `Choice` and `Select` would report "warning" instead of
         // "HIGH".
-        let name = icon.glyph_signal().get_untracked().name();
+        let name = icon.glyph_summary().map_or("", |glyph| glyph.name());
         let mut base = Base::new()
+            .control(true)
             .outline(Outline::of(Edge::Theme).or(Edge::Selection))
             .radius(heca_theme::RadiusToken::CONTROL)
             .dims_when_disabled(true)
             .child(crate::WidgetModel::new(icon));
-        // Center the single icon child; pad it so the hover frame has breathing room.
-        base.style.layout.direction = Direction::Row;
-        base.style.layout.align = Align::Center;
-        base.style.layout.justify = Justify::Center;
-        base.style.layout.padding =
-            crate::style::Space::theme(crate::measure!(widgets.icon_button.default_padding));
-        // **An icon is not negotiable.** The layout makes every child willing to give way once its
-        // row is out of room — without that, a long title shoves a caret or a drag handle clean
-        // outside its frame — and the escape clause is that a widget which must keep its size says
-        // so. An icon-only control has nothing to give: shrink it and there is no label to ellipse,
-        // just a smaller and smaller glyph. Unset, a pane's header buttons fell to seven pixels in
-        // a narrow pane while the title beside them ellipsed correctly. What happens when a row of
-        // them genuinely will not fit is a [`ButtonGroup`](super::ButtonGroup)'s job, not a silent
-        // squashing.
-        base.style.layout.flex_shrink = Some(0.0);
         // An even pace toward the lit state (`:hover:enabled`), from wherever it is.
         let hover = base.animate_flag(
             base.hover_lit(),
@@ -78,7 +64,6 @@ impl IconButton {
             }))
             .easing(crate::Easing::Linear),
         );
-        // The theme's padding, read at the button's own size and font at every layout.
         Self {
             base,
             name,
@@ -86,6 +71,21 @@ impl IconButton {
             show_glow: true,
             hover,
         }
+        // Center the single icon child.
+        .direction(Direction::Row)
+        .align(Align::Center)
+        .justify(Justify::Center)
+        // **An icon is not negotiable.** The layout makes every child willing to give way once its
+        // row is out of room — without that, a long title shoves a caret or a drag handle clean
+        // outside its frame — and the escape clause is that a widget which must keep its size says
+        // so. An icon-only control has nothing to give: shrink it and there is no label to ellipse,
+        // just a smaller and smaller glyph. Unset, a pane's header buttons fell to seven pixels in
+        // a narrow pane while the title beside them ellipsed correctly. What happens when a row of
+        // them genuinely will not fit is a [`ButtonGroup`](super::ButtonGroup)'s job, not a silent
+        // squashing.
+        .shrink(0.0)
+        // The theme's padding, so the hover frame has breathing room — read at the button's own
+        // size and font at every layout.
         .padding(crate::style::Space::Theme(crate::measure!(
             widgets.icon_button.default_padding
         )))
@@ -199,13 +199,7 @@ impl Component for IconButton {
             cx.rect(b, tone.with_alpha(fill_a as u8), frame_border, radius, g);
         }
     }
-
-    fn is_control(&self) -> bool {
-        true
-    }
 }
-
-impl LayoutExt for IconButton {}
 
 #[cfg(test)]
 mod tests {

@@ -18,6 +18,8 @@ serde_json = "1"
 
 [dev-dependencies]
 heca-core = { path = "../heca-core" }
+# The library's test helpers (a frame's length, a frame as a window runs it); tests only.
+heca-grid-ui = { path = "../heca-grid-ui", features = ["testing"] }
 
 [lints]
 workspace = true

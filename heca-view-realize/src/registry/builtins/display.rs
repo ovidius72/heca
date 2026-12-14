@@ -1,6 +1,7 @@
 //! Registered display factories.
 
 use super::*;
+use heca_grid_ui::LayoutExt as _;
 
 pub(super) fn line(
     node: &ViewNode,
@@ -52,7 +53,24 @@ pub(super) fn tag(
     node: &ViewNode,
     cx: &mut RealizeCx<'_>,
 ) -> Result<heca_grid_ui::WidgetModel, RealizeError> {
-    let mut tag = Tag::new(text_of(node));
+    // What the first segment says: the plugin's `label`, else its `text`.
+    let words = node
+        .props
+        .get("label")
+        .and_then(PropValue::as_text)
+        .map_or_else(|| text_of(node), str::to_string);
+    // Whether the words may give up width (`segment_shrink`): a short name beside a long path
+    // keeps its own. Unsaid, they give way as any segment does.
+    let first = heca_grid_ui::TagSegment::new(heca_grid_ui::Label::new(words));
+    let first = match node
+        .props
+        .get("segment_shrink")
+        .and_then(PropValue::as_bool)
+    {
+        Some(shrink) => first.shrink(if shrink { 1.0 } else { 0.0 }),
+        None => first,
+    };
+    let mut tag = Tag::of(first);
     for (index, child) in node.children.iter().enumerate() {
         let content = cx.child(node, index)?;
         tag = if slot_of(child) == Some("leading") {
@@ -111,8 +129,8 @@ pub(super) fn status_dot(
     cx: &mut RealizeCx<'_>,
 ) -> Result<heca_grid_ui::WidgetModel, RealizeError> {
     let input: DotInputs = cx.state(node)?;
-    let dot = StatusDot::new(input.status);
-    let status = dot.status_signal();
+    let status = heca_reactive::signal(input.status);
+    let dot = StatusDot::new(input.status).status(status);
     Ok(heca_grid_ui::WidgetModel::new(dot.on_props(
         move |input: &DotInputs, _| status.set(input.status),
     )))
@@ -225,7 +243,7 @@ pub(super) fn image(
 ) -> Result<heca_grid_ui::WidgetModel, RealizeError> {
     let theme = cx.theme;
     Ok({
-        let mut image = with_props(Image::load(""), node, theme);
+        let mut image = with_props(Image::new(), node, theme);
         for (index, child) in node.children.iter().enumerate() {
             match slot_of(child) {
                 Some("loading") => image = image.placeholder(cx.child(node, index)?),
@@ -244,21 +262,35 @@ pub(super) fn image(
 pub(super) struct ScrollBarState {
     scroll_height: Option<f32>,
     client_height: Option<f32>,
-    scroll_top: Option<f32>,
+    value: Option<f32>,
+    /// Where the offset starts when the plugin does not hold it — read once, when the bar is built.
+    default_value: Option<f32>,
 }
 
 pub(super) fn scroll_bar(
     node: &ViewNode,
     cx: &mut RealizeCx<'_>,
 ) -> Result<heca_grid_ui::WidgetModel, RealizeError> {
-    let mut bar = heca_grid_ui::ScrollBar::new();
-    let content = bar.content_extent_signal();
-    let viewport = bar.viewport_extent_signal();
-    let offset = bar.offset_signal();
-    bar = bar.on_props(move |state: &ScrollBarState, _base| {
+    // The extents the plugin describes, followed as it describes them again.
+    let (content, viewport) = (heca_reactive::signal(0.0), heca_reactive::signal(0.0));
+    // The offset, as React has a value: under `value` the plugin's — shown, a drag only sends
+    // `change` — under `default_value` where it starts, then the bar's own.
+    let (offset, controlled) =
+        described_value(node, "value", |v| v.as_float().map(|at| at as f32), 0.0);
+    let bar = heca_grid_ui::ScrollBar::new()
+        .scroll_height(content)
+        .client_height(viewport);
+    let mut bar = if controlled {
+        bar.value(move || offset.get())
+    } else {
+        bar.value(offset)
+    }
+    .on_props(move |state: &ScrollBarState, _base| {
         content.set(state.scroll_height.unwrap_or_default());
         viewport.set(state.client_height.unwrap_or_default());
-        offset.set(state.scroll_top.unwrap_or_default());
+        if controlled {
+            offset.set(state.value.unwrap_or_default());
+        }
     });
     if let Some(name) = name_prop(node) {
         cx.forms.bind(
@@ -266,13 +298,8 @@ pub(super) fn scroll_bar(
             Box::new(move || PropValue::Float(f64::from(offset.get_untracked()))),
         );
     }
-    if let Some(intent) = change_intent(node) {
-        let emit = cx.emit.clone();
-        bar = bar.on_change(move |action| {
-            if let heca_grid_ui::SignalData::Float(value) = action.data {
-                emit(intent.clone().arg("value", PropValue::Float(value)));
-            }
-        });
+    if let Some(send) = send_change(node, cx.emit, |at: f32| PropValue::Float(f64::from(at))) {
+        bar = bar.on_change(send);
     }
     Ok(heca_grid_ui::WidgetModel::new(bar))
 }

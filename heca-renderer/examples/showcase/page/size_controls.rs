@@ -3,8 +3,6 @@ use super::*;
 pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
     let theme = cx.theme;
     let ctl = cx.ctl;
-    let size_idx = cx.size_idx;
-    let zoom_idx = cx.zoom_idx;
 
     Flex::row()
         .gap(Spacing::S4)
@@ -14,27 +12,25 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
                 .color(theme.colors.muted)
                 .font_size(heca_grid_ui::style::TextSize::Xs),
         )
-        .child(
-            Select::new(["NORMAL", "SMALL", "LARGE", "HEADER"])
-                .selected(size_idx)
-                .on_change(move |a| {
-                    if let SignalData::Usize(i) = a.data {
-                        ctl.size.set(SIZE_OPTS[i.min(SIZE_OPTS.len() - 1)]);
-                    }
-                }),
-        )
+        .child(picker(SIZE_OPTS, ctl.size.get_untracked(), move |s| {
+            ctl.size.set(s)
+        }))
         .child(
             Label::new("ZOOM")
                 .color(theme.colors.muted)
                 .font_size(heca_grid_ui::style::TextSize::Xs),
         )
-        .child(
-            Select::new(["0", "1", "2", "3", "4", "5"])
-                .selected(zoom_idx)
-                .on_change(move |a| {
-                    if let SignalData::Usize(i) = a.data {
-                        ctl.zoom.set((i as f32).min(ZOOM_MAX));
-                    }
-                }),
-        )
+        // The dial's whole levels; a fractional level (from `Ctrl` + wheel) starts on the nearest.
+        .child(picker(
+            [
+                ("0", 0.0),
+                ("1", 1.0),
+                ("2", 2.0),
+                ("3", 3.0),
+                ("4", 4.0),
+                ("5", ZOOM_MAX),
+            ],
+            ctl.zoom.get_untracked().round(),
+            move |z| ctl.zoom.set(z),
+        ))
 }

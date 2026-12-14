@@ -144,13 +144,26 @@ fn a_pane_declares_a_menu_rather_than_opening_one() {
 #[test]
 fn focusing_a_pane_does_not_change_its_identity() {
     use heca_reactive::SignalUpdate as _;
-    let (cb, _) = recording_callbacks();
+    let active = heca_reactive::signal(None);
+    let (cb, _) = recording_callbacks_following(active);
     let m = model(3);
-    let before = m.key();
-    cb.active_pane.set(Some(m.pane_id));
+    let key_of = || {
+        PaneShell {
+            model: &m,
+            cb: &cb,
+            content: None::<heca_grid_ui::WidgetModel>,
+        }
+        .build()
+        .base()
+        .key
+        .clone()
+    };
+    let before = key_of();
+    active.set(Some(m.pane_id));
+    assert!(before.is_some(), "a pane is built under its own key");
     assert_eq!(
         before,
-        m.key(),
+        key_of(),
         "focus is not part of what the pane is built from"
     );
 }

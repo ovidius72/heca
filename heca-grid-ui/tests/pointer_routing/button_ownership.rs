@@ -60,7 +60,7 @@ fn button_over_a_listening_label(log: &Rc<RefCell<Vec<&'static str>>>) -> Flex {
     let (down, click, moved) = (log.clone(), log.clone(), log.clone());
     let (b_click, b_moved) = (log.clone(), log.clone());
     Flex::row().child(
-        Button::empty()
+        Button::new()
             .key("button")
             .child(
                 Label::new("Inner")

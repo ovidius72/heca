@@ -97,11 +97,11 @@ impl WorkspaceFrame<'_> {
                     heca_grid_ui::WidgetModel::new(Label::new(ws.name.clone()).grow(1.0)),
                 ]),
             );
-        // **The frame follows focus itself**: active while it holds the active pane, "previous" while
-        // it is the workspace back-and-forth would return to — both read from the store's signals
-        // through the frame's own builders, so nothing is written into it. The theme may enable a
-        // workspace-wide wash through `active_wash_alpha` (off by default); the count badge also
-        // identifies this workspace.
+        // **The frame follows focus itself**: active while it holds the active pane, "previous"
+        // while it is the workspace back-and-forth would return to — both read from the store's
+        // signals through the frame's own builders, so nothing is written into it. The theme may
+        // enable a workspace-wide wash through `active_wash_alpha` (off by default); the count
+        // badge also identifies this workspace.
         dock = dock.current(holds_focus).previous({
             let store = seams.ws_state.clone();
             move || store.previous_ws() == Some(ws_id)
@@ -208,8 +208,8 @@ mod tests {
     }
 
     /// **The position number is drawn in the theme accent, the name is not** — an index beside the
-    /// name ("1  Workspace 1"), never part of it, and easy to find (muted, it all but disappeared on
-    /// a dark theme).
+    /// name ("1  Workspace 1"), never part of it, and easy to find (muted, it all but disappeared
+    /// on a dark theme).
     #[test]
     fn the_position_number_is_drawn_in_the_accent() {
         let mut fx = Fixture::default();
@@ -248,32 +248,35 @@ mod tests {
     /// change them after the frame is built and it follows, with nothing handed to the host.
     #[test]
     fn a_frame_follows_both_of_its_states() {
-        use heca_reactive::SignalGet;
         let mut fx = Fixture::default();
         let tree = testing::tree();
-        let frame = {
+        let build = |fx: &mut Fixture| {
             let (seams, mut reg) = fx.split("left");
             WorkspaceFrame {
                 workspace: &tree.workspaces[0],
             }
             .build(&seams, &mut reg)
         };
+        let mut frame = build(&mut fx);
         let store = fx.store.workspaces.clone();
         store.set_active_pane(Some(PaneId(1)));
-        assert!(
-            frame.active_state().get_untracked(),
+        let active = testing::look(&mut frame);
+        assert_eq!(
+            active,
+            testing::look(&mut build(&mut fx)),
             "the workspace you are in"
         );
         store.set_active_pane(Some(PaneId(99)));
-        assert!(
-            !frame.active_state().get_untracked(),
-            "and not once focus leaves it"
-        );
+        let quiet = testing::look(&mut frame);
+        assert_ne!(quiet, active, "and not once focus leaves it");
+        assert_eq!(quiet, testing::look(&mut build(&mut fx)));
         store.set_previous_ws(Some(tree.workspaces[0].ws_id));
-        assert!(
-            frame.previous_state().get_untracked(),
+        let previous = testing::look(&mut frame);
+        assert_ne!(
+            previous, quiet,
             "and the one prefix+Shift+i would return to",
         );
+        assert_eq!(previous, testing::look(&mut build(&mut fx)));
     }
 
     /// **The count badge follows focus too** — the accent while you are in the workspace, quiet

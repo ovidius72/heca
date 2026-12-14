@@ -49,7 +49,7 @@ use (`Widget` → `Element`/`RenderObject`).
 > hand-built twin.
 
 **Layer 0 — the typed SDK (`heca-view::build`).** The SwiftUI-shaped surface an author actually
-writes: `VStack::new().gap(8).child(Button::new("Restart").on_press(intent))`. Each kind is its own
+writes: `VStack::new().gap(8).child(Button::from("Restart").on_press(intent))`. Each kind is its own
 type, so the compiler refuses what the widget cannot do (`Label::new(..).title(..)` is an error;
 `Separator::new().orientation("horizonal")` will not take the typo). It lowers to a `ViewNode` and
 adds no capability — it is ergonomics and type-safety over the same data, exactly as Flutter's typed
@@ -68,7 +68,8 @@ over the boundary, what RPC can send, and what native code authors when it wants
 
 **Layer 2 — the widgets (`heca-grid-ui`).** Real retained components: embed `Base`, hold
 `children: Vec<WidgetModel>`, own paint/event/tick, expose a builder API with **closures**
-(`.on_click(move |_| …)`) and **signals** (`.state()`, `.text_signal()`). The native chrome
+(`.on_click(move |_| …)`) and **signals the caller owns** (`Label::new(name)`, `.current(active)`,
+each builder taking a fixed value or a `Signal`). The native chrome
 (sidebar, pane headers) is built directly here.
 
 **The bridge — `realize`.** The single mapper. It owns the theme lookup and the intent emitter, so
@@ -113,7 +114,7 @@ headless, GPU-free, app-free, unit-testable.
 moving it into its own crate changed *who may depend on it*, not the direction of the arrow.)
 Therefore:
 
-> ### ❌ `Button::new(ViewNode)` is impossible. Never propose it.
+> ### ❌ `Button::from(ViewNode)` is impossible. Never propose it.
 >
 > A widget constructor cannot take a `ViewNode`, because that would make the library depend on the
 > model — and then the library would also need `realize`, which needs the theme and intent wiring
@@ -125,8 +126,8 @@ chrome depends on both:
 
 ```rust
 Row::new().on_click(move |_| select(i))   // a closure — impossible in ViewNode
-row.state().set(true)                       // flip active IN PLACE, no rebuild
-label.text_signal().set(new_name)           // live text, no rebuild
+Row::new().current(active)                  // the caller's signal: `active.set(true)` flips it IN PLACE, no rebuild
+Label::new(name)                            // the caller's signal: `name.set(new_name)` is live text, no rebuild
 ```
 
 If every native tree had to be authored as `ViewNode`, we would lose in-place signal updates and
@@ -171,7 +172,7 @@ original component node, including its input, layout, presence and state behavio
 ```rust
 use heca_view::build::*;
 
-Button::new("Delete")
+Button::from("Delete")
     .variant(ViewVariant::Destructive)
     .on_press(Intent::new("confirm_ok"))
     .child(HStack::new()
@@ -212,7 +213,7 @@ registered by their host. In Heca, `heca::register_widget` adds a definition bef
 | Question | Answer | Why |
 |---|---|---|
 | Should `heca-grid-ui` own `ViewNode`? | **No.** | Inverts the crate graph; and `ViewNode` can't carry the closures/signals native chrome needs. |
-| Can a widget constructor take a `ViewNode` (`Button::new(ViewNode)`)? | **No.** | Same reason. The library never sees the app's model. |
+| Can a widget constructor take a `ViewNode` (`Button::from(ViewNode)`)? | **No.** | Same reason. The library never sees the app's model. |
 | Is `realize` the only ViewNode→widget path? | **Yes.** | One bridge, in `heca-view-realize`, owns theme + intent wiring. (It was app-side until F003/P017/T009 moved it below the app; it never owned a *second* path.) |
 | Does placing a widget require input/hint registration? | **No.** | The tree owns routing and hints. The host's widget-definition registry resolves serialized identifiers at bootstrap; it is not per-placement input plumbing. |
 | Does a plugin author write raw `ViewNode`? | **They may, but the typed SDK is the surface.** | `heca-view::build` — one type per kind, so the compiler refuses what the widget cannot do. Same relationship Flutter's typed `Widget`s have to `Element`. |
@@ -378,8 +379,8 @@ heca (app)  ──depends on──▶  heca-grid-ui (library)      # NEVER the r
 | Question | Answer — do NOT re-propose |
 | --- | --- |
 | Should `heca-grid-ui` own `ViewNode`? | **NO.** It inverts the crate graph (the library would then need `realize`, which needs the app's `InteractionIntent` / theme wiring). |
-| Can a widget constructor take a `ViewNode` — `Button::new(ViewNode)`? | **NO — impossible.** `ViewNode` lives in `heca-view`, which `heca-grid-ui` does not depend on; the library cannot see it. |
-| Then move `ViewNode` down into the library? | **NO.** `ViewNode` **cannot carry closures or signals** (it must serialize for WASM). The native chrome depends on both — `.on_click(move \|_\| …)`, `row.state().set(true)`, `label.text_signal().set(…)` — which update **in place, with no rebuild**. Routing all native UI through `ViewNode` turns every state change into a full rebuild and fights the reactive chrome store. **The library keeps its builder API.** |
+| Can a widget constructor take a `ViewNode` — `Button::from(ViewNode)`? | **NO — impossible.** `ViewNode` lives in `heca-view`, which `heca-grid-ui` does not depend on; the library cannot see it. |
+| Then move `ViewNode` down into the library? | **NO.** `ViewNode` **cannot carry closures or signals** (it must serialize for WASM). The native chrome depends on both — `.on_click(move \|_\| …)`, `Row::new().current(active)`, `Label::new(name)` with `active` / `name` signals the caller owns and sets — which update **in place, with no rebuild**. Routing all native UI through `ViewNode` turns every state change into a full rebuild and fights the reactive chrome store. **The library keeps its builder API.** |
 | Is `realize` the only `ViewNode`→widget path? | **YES.** One bridge (`heca-view-realize`). |
 | Do widgets hold children, or hand-draw content? | **CHILDREN.** Hand-drawn content is a refactor target (THE RULE above). |
 | What type is a slot / child? | **`impl Component`** — any widget. **Never** narrow it to a closed `Icon\|Label` enum. |

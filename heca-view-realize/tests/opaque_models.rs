@@ -96,8 +96,7 @@ fn specialized_slots_accept_a_realized_tree_without_author_conversions() {
     let tag = Tag::new("First")
         .leading(dynamic_button())
         .segment(dynamic_button())
-        .append_to_segment(1, dynamic_button())
-        .segment_label_with(Label::new("Last"), dynamic_button());
+        .segment(heca_grid_ui::TagSegment::new(Label::new("Last")).leading(dynamic_button()));
     assert_eq!(tag.base().children.len(), 3);
     let mut dialog = Dialog::new("Question").action(dynamic_button());
     // Its panel is built the first time it is needed — the first layout, as in a window.

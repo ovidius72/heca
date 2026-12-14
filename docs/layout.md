@@ -348,7 +348,7 @@ Flex::row()                                   // padding 0, gap 0
 // each pane's frame is inside its box: the frames touch the row's edges and each other
 
 Flex::row()
-    .child([Label::new("title"), Flex::row().flex(1.0), Button::new("Close")])
+    .child([Label::new("title"), Flex::row().flex(1.0), Button::from("Close")])
 // the title at the start, the button's box — its border included — against the end
 ```
 

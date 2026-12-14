@@ -331,7 +331,7 @@ another extension.
 
 ```rust
 // from a widget
-Button::new("Close").on_click(|ev| ev.dispatch(Intent::new("close_pane").arg("pane_id", id)))
+Button::from("Close").on_click(|ev| ev.dispatch(Intent::new("close_pane").arg("pane_id", id)))
 ```
 
 ```toml

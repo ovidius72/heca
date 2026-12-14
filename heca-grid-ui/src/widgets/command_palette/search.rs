@@ -13,8 +13,8 @@ impl CommandPalette {
     pub(super) fn results(&self) -> Vec<Ranked> {
         let (_, scope, query) = self.active();
         // Only the active mode's commands are ranked, and the ids that come back are mapped to
-        // indices into the **whole** list — the children, the marks and the measured heights are all
-        // keyed by position in `commands`, so the filter must not renumber them.
+        // indices into the **whole** list — the children, the marks and the measured heights are
+        // all keyed by position in `commands`, so the filter must not renumber them.
         let of_mode: Vec<usize> = self
             .commands
             .iter()
@@ -70,7 +70,6 @@ impl CommandPalette {
 
     /// Move the selection down (Ctrl+J / ↓), keeping it on-screen.
     pub fn select_next(&mut self) {
-        self.sync_query();
         let n = self.results().len();
         if n == 0 {
             return;
@@ -81,14 +80,12 @@ impl CommandPalette {
 
     /// Move the selection up (Ctrl+K / ↑).
     pub fn select_prev(&mut self) {
-        self.sync_query();
         self.selected = self.selected.saturating_sub(1);
         self.sync_view();
     }
 
     /// Run the selected command (fires its callback) and close.
     pub fn run_selected(&mut self) {
-        self.sync_query();
         let results = self.results();
         if let Some(m) = results.get(self.selected) {
             let cmd = &self.commands[m.index];
@@ -134,8 +131,8 @@ impl CommandPalette {
     /// the best match (`on_query_changed` resets to 0 and never calls this). Which makes it an
     /// open-time rule, the same shape as [`Command::group`]'s ordering.
     ///
-    /// It runs after the results are known rather than over `commands`, because the row's *position*
-    /// is what a selection is, and that position comes from the ranking.
+    /// It runs after the results are known rather than over `commands`, because the row's
+    /// *position* is what a selection is, and that position comes from the ranking.
     pub(super) fn sync_initial_selection(&mut self) {
         let (_, _, query) = self.active();
         if !query.is_empty() {
@@ -205,7 +202,6 @@ impl CommandPalette {
     /// cursor here would make a second step back start again from the newest entry, so walking the
     /// history would be impossible past its first step.
     pub(super) fn on_query_replaced(&mut self) {
-        self.refresh_source();
         self.named_prefill = None;
         self.selected = 0;
         self.sync_marks();

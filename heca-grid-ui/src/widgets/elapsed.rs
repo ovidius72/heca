@@ -1,16 +1,17 @@
 //! [`Elapsed`] — how long ago something happened, kept current without rebuilding the tree.
 //!
-//! "2m", "3h": a [`Label`] the caller styles, whose words this widget writes as time passes. It
-//! never redraws on a timer of its own: it tells the host, through
-//! [`next_redraw`](crate::FrameWalk::next_redraw), when its words next change, and the host sleeps until
-//! then — once a second for the first minute, then once a minute, an hour, a day. With
-//! [`minutes`](Elapsed::minutes) the first minute reads "<1m" and is not counted.
+//! "2m", "3h": a [`Label`] the caller styles, whose words follow the library's clock through a
+//! [`Base::timer`](crate::component::Base::timer): worked out again when they next change, and the
+//! host sleeps until then — once a second for the first minute, then once a minute, an hour, a
+//! day. With [`minutes`](Elapsed::minutes) the first minute reads "<1m" and is not counted.
 
 use std::time::{Duration, SystemTime};
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use crate::component::{Base, Component};
 use crate::widgets::Label;
-use heca_reactive::{Signal, SignalGet, SignalUpdate};
 
 const MINUTE: u64 = 60;
 const HOUR: u64 = 60 * MINUTE;
@@ -53,12 +54,35 @@ fn until_next_change(elapsed: Duration) -> Duration {
 /// ```
 pub struct Elapsed {
     base: Base,
+    said: Rc<Said>,
+}
+
+/// What the builders said: when, in which words, and whether in whole minutes.
+struct Said {
     /// When it happened, on the library's clock ([`crate::clock`]), so a test can move time.
-    at: std::time::Instant,
-    text: Signal<String>,
-    format: ElapsedFormat,
+    at: Cell<std::time::Instant>,
+    format: Cell<ElapsedFormat>,
     /// Whole minutes only: under a minute reads "<1m", and the time is checked once a minute.
-    minutes: bool,
+    minutes: Cell<bool>,
+}
+
+impl Said {
+    /// **The words now, and how long until they change** — what the library's timer works out
+    /// again at that moment, and only then.
+    fn words(&self) -> (String, Option<Duration>) {
+        let elapsed = crate::clock::now().saturating_duration_since(self.at.get());
+        if self.minutes.get() && elapsed.as_secs() < MINUTE {
+            // Nothing changes until the first minute is up.
+            return (
+                "<1m".to_owned(),
+                Some(Duration::from_secs(MINUTE).saturating_sub(elapsed)),
+            );
+        }
+        (
+            (self.format.get())(elapsed),
+            Some(until_next_change(elapsed)),
+        )
+    }
 }
 
 /// `at` on the library's clock: a moment in the future is now.
@@ -71,31 +95,33 @@ fn on_clock(at: SystemTime) -> std::time::Instant {
 
 #[heca_grid_ui_macros::props]
 impl Elapsed {
-    /// How long ago `at` was, written into `label`. A moment in the future reads as no time at all.
+    /// How long ago `at` was, in `label`'s look. A moment in the future reads as no time at all.
     pub fn since(at: SystemTime, label: Label) -> Self {
-        let at = on_clock(at);
-        let text = label.text_signal();
-        let label: crate::WidgetModel = crate::builders::IntoComponent::into_component(label);
+        let said = Rc::new(Said {
+            at: Cell::new(on_clock(at)),
+            format: Cell::new(compact),
+            minutes: Cell::new(false),
+        });
+        // The words follow the library's clock: worked out again when they change — once a second
+        // for the first minute, then once a minute, an hour, a day — and the host sleeps between.
         let mut base = Base::container();
-        crate::component::wrap_transparently(&mut base, label.as_ref());
-        base.children = vec![label];
-        let elapsed = Self {
-            base,
-            at,
-            text,
-            format: compact,
-            minutes: false,
-        };
-        elapsed.write();
-        elapsed
+        let reads = said.clone();
+        let words = base.timer(move || reads.words());
+        let label = label.text(move || words.get());
+        crate::component::wrap_transparently(&mut base, &label);
+        Self {
+            base: base.child(label),
+            said,
+        }
     }
 
     /// **When it happened, as milliseconds since the Unix epoch** — the form a stored record
     /// carries.
     #[heca_grid_ui_macros::prop]
-    pub fn at_millis(mut self, epoch_ms: u64) -> Self {
-        self.at = on_clock(SystemTime::UNIX_EPOCH + Duration::from_millis(epoch_ms));
-        self.write();
+    pub fn at_millis(self, epoch_ms: u64) -> Self {
+        self.said.at.set(on_clock(
+            SystemTime::UNIX_EPOCH + Duration::from_millis(epoch_ms),
+        ));
         self
     }
 
@@ -108,9 +134,8 @@ impl Elapsed {
     /// the caller shows — its own language, or a longer form. They are rewritten when the shown
     /// unit changes: each second for the first minute, then each minute, hour, day.
     #[heca_grid_ui_macros::host_only("a function cannot cross as a static property")]
-    pub fn format(mut self, format: ElapsedFormat) -> Self {
-        self.format = format;
-        self.write();
+    pub fn format(self, format: ElapsedFormat) -> Self {
+        self.said.format.set(format);
         self
     }
 
@@ -118,31 +143,9 @@ impl Elapsed {
     /// instead of once a second. For a list with many times on screen (fifty agents' statuses),
     /// where counting seconds would rewrite every one of them each second for nothing.
     #[heca_grid_ui_macros::prop]
-    pub fn minutes(mut self, on: bool) -> Self {
-        self.minutes = on;
-        self.write();
+    pub fn minutes(self, on: bool) -> Self {
+        self.said.minutes.set(on);
         self
-    }
-
-    /// Whether the time is under the first minute shown as "<1m".
-    fn in_first_minute(&self) -> bool {
-        self.minutes && self.elapsed().as_secs() < MINUTE
-    }
-
-    fn elapsed(&self) -> Duration {
-        crate::clock::now().saturating_duration_since(self.at)
-    }
-
-    /// Write the words for now, only when they differ.
-    fn write(&self) {
-        let words = if self.in_first_minute() {
-            "<1m".to_owned()
-        } else {
-            (self.format)(self.elapsed())
-        };
-        if self.text.get_untracked() != words {
-            self.text.set(words);
-        }
     }
 }
 
@@ -153,32 +156,6 @@ impl Component for Elapsed {
 
     fn base_mut(&mut self) -> &mut Base {
         &mut self.base
-    }
-
-    /// The words follow the clock; the label under it picks them up in its own tick. The rest is
-    /// the default walk, which an override cannot call.
-    // syntax-ok: kept until this widget follows its values through the library
-    fn advance(&mut self, _dt: f32) -> bool {
-        self.write();
-        false
-    }
-
-    /// When the words next change — the host wakes then, and not before — or sooner when the label
-    /// under it asks.
-    // syntax-ok: kept until this widget follows its values through the library
-    fn own_redraw(&self) -> Option<f32> {
-        if self.base.style.layout.hidden {
-            return None;
-        }
-        let elapsed = self.elapsed();
-        let own = if self.in_first_minute() {
-            // Nothing changes until the first minute is up.
-            Duration::from_secs(MINUTE).saturating_sub(elapsed)
-        } else {
-            until_next_change(elapsed)
-        }
-        .as_secs_f32();
-        Some(own)
     }
 }
 
@@ -212,18 +189,22 @@ mod tests {
         assert_eq!(until_next_change(secs(2 * DAY)), secs(DAY));
     }
 
+    /// What it shows after a frame — the timer works the words out as the frame walk steps it.
+    fn shown(elapsed: &mut Elapsed) -> String {
+        elapsed.tick(0.0);
+        elapsed.text_summary().unwrap_or_default()
+    }
+
     #[test]
     fn the_label_follows_the_clock_and_the_host_is_woken_only_at_a_change() {
         crate::clock::hold();
         let mut elapsed = Elapsed::since(SystemTime::now() - secs(58), Label::new(""));
-        let text = elapsed.text;
-        assert_eq!(text.get_untracked(), "58s");
+        assert_eq!(shown(&mut elapsed), "58s");
         let wake = elapsed.next_redraw().expect("a timed wake while shown");
         assert!(wake <= 1.0, "within the second: {wake}");
 
         crate::clock::advance(secs(3));
-        elapsed.tick(0.0);
-        assert_eq!(text.get_untracked(), "1m");
+        assert_eq!(shown(&mut elapsed), "1m");
         let wake = elapsed.next_redraw().unwrap();
         assert!(wake > 50.0 && wake <= 60.0, "about a minute later: {wake}");
         crate::clock::release();
@@ -231,9 +212,9 @@ mod tests {
 
     #[test]
     fn a_caller_can_give_its_own_words() {
-        let elapsed = Elapsed::since(SystemTime::now() - secs(120), Label::new(""))
+        let mut elapsed = Elapsed::since(SystemTime::now() - secs(120), Label::new(""))
             .format(|ago| format!("{} min ago", ago.as_secs() / MINUTE));
-        assert_eq!(elapsed.text.get_untracked(), "2 min ago");
+        assert_eq!(shown(&mut elapsed), "2 min ago");
     }
 
     #[test]
@@ -243,14 +224,15 @@ mod tests {
             .duration_since(SystemTime::UNIX_EPOCH)
             .unwrap()
             .as_millis() as u64;
-        let elapsed = Elapsed::since(SystemTime::now(), Label::new("")).at_millis(millis);
-        assert_eq!(elapsed.text.get_untracked(), "3h");
+        let mut elapsed = Elapsed::since(SystemTime::now(), Label::new("")).at_millis(millis);
+        assert_eq!(shown(&mut elapsed), "3h");
     }
 
     #[test]
     fn a_hidden_elapsed_asks_for_no_wake() {
-        let mut elapsed = Elapsed::since(SystemTime::now(), Label::new(""));
-        elapsed.base_mut().set_hidden(true);
+        use crate::builders::PresenceExt as _;
+        let mut elapsed = Elapsed::since(SystemTime::now(), Label::new("")).hidden(true);
+        elapsed.tick(0.0);
         assert_eq!(elapsed.next_redraw(), None);
     }
 
@@ -259,15 +241,16 @@ mod tests {
     #[test]
     fn whole_minutes_read_under_a_minute_and_wake_once_a_minute() {
         let at = SystemTime::now() - Duration::from_secs(20);
-        let elapsed = Elapsed::since(at, Label::new("")).minutes(true);
-        assert_eq!(elapsed.text.get_untracked(), "<1m");
+        let mut elapsed = Elapsed::since(at, Label::new("")).minutes(true);
+        assert_eq!(shown(&mut elapsed), "<1m");
         let wake = elapsed.next_redraw().expect("a timed wake while shown");
         assert!(
             (35.0..=41.0).contains(&wake),
             "about 40s until the minute: {wake}"
         );
-        let later = Elapsed::since(SystemTime::now() - Duration::from_secs(150), Label::new(""))
-            .minutes(true);
-        assert_eq!(later.text.get_untracked(), "2m");
+        let mut later =
+            Elapsed::since(SystemTime::now() - Duration::from_secs(150), Label::new(""))
+                .minutes(true);
+        assert_eq!(shown(&mut later), "2m");
     }
 }

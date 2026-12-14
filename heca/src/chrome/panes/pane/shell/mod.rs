@@ -26,7 +26,7 @@ pub(crate) struct PaneCallbacks {
     /// here — the pane asks, the core does.
     pub(crate) pick: std::rc::Rc<dyn Fn(PaneId)>,
     /// The pane with the keyboard, followed by each frame to light itself up.
-    pub(crate) active_pane: heca_reactive::Signal<Option<PaneId>>,
+    pub(crate) active_pane: heca_reactive::ReadSignal<Option<PaneId>>,
 }
 
 /// The pane shell component. Properties are struct fields and the constructor is a struct literal, so a call site reads without counting arguments.

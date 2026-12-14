@@ -3,6 +3,7 @@
 
 use super::{Cycle, Easing, Transition, millis};
 use crate::builders::Parent as _;
+use crate::builders::PresenceExt as _;
 use crate::component::{Component, FrameWalk};
 use crate::layout::LayoutEngine;
 use crate::testing::Frames;
@@ -21,7 +22,12 @@ fn lay_out(root: &mut dyn Component) {
 
 /// A widget moving a number toward `source` over 200 ms at an even pace, laid out.
 fn moving(source: Signal<f32>) -> (Flex, super::Animated<f32>) {
-    let mut root = Flex::row();
+    moving_while(source, signal(true))
+}
+
+/// [`moving`], shown while `shown` is true.
+fn moving_while(source: Signal<f32>, shown: Signal<bool>) -> (Flex, super::Animated<f32>) {
+    let mut root = Flex::row().visible(shown);
     let value = root
         .base_mut()
         .animate(source, Transition::new(millis(200)).easing(Easing::Linear));
@@ -55,8 +61,8 @@ fn a_new_value_runs_the_full_time() {
     assert!(near(value.get(), 1.0));
 }
 
-/// **(a) Turning back takes only the share it undoes**: a quarter of the way out is a quarter of the
-/// time back.
+/// **(a) Turning back takes only the share it undoes**: a quarter of the way out is a quarter of
+/// the time back.
 #[test]
 fn turning_back_takes_the_share_it_undoes() {
     let source = signal(0.0);
@@ -170,11 +176,11 @@ fn each_run_reads_its_time_when_it_starts() {
 #[test]
 fn hidden_it_neither_moves_nor_asks() {
     let frames = Frames::count();
-    let source = signal(0.0);
-    let (mut root, value) = moving(source);
+    let (source, shown) = (signal(0.0), signal(true));
+    let (mut root, value) = moving_while(source, shown);
     source.set(1.0);
     root.tick(0.05);
-    root.base().visible.set(false);
+    shown.set(false);
     assert!(!root.tick(0.05), "hidden mid-run, it stops");
     frames.served();
     source.set(0.5);
@@ -183,7 +189,7 @@ fn hidden_it_neither_moves_nor_asks() {
         0,
         "a new value while hidden asks for nothing"
     );
-    root.base().visible.set(true);
+    shown.set(true);
     assert!(!root.tick(0.05), "shown again: no run");
     assert!(near(value.get(), 0.5), "{}", value.get());
 }
@@ -192,18 +198,17 @@ fn hidden_it_neither_moves_nor_asks() {
 #[test]
 fn hidden_since_built_it_asks_for_nothing() {
     let frames = Frames::count();
-    let source = signal(0.0);
-    let mut root = Flex::row();
+    let (source, shown) = (signal(0.0), signal(false));
+    let mut root = Flex::row().visible(shown);
     let value = root
         .base_mut()
         .animate(source, Transition::new(millis(200)));
-    root.base().visible.set(false);
     lay_out(&mut root);
     frames.served();
     // Before any step has seen it: it must not take itself for shown.
     source.set(1.0);
     assert_eq!(frames.served(), 0);
-    root.base().visible.set(true);
+    shown.set(true);
     root.tick(0.0);
     assert!(near(value.get(), 1.0));
 }
@@ -213,9 +218,8 @@ fn hidden_since_built_it_asks_for_nothing() {
 #[test]
 fn a_cut_is_written_now_shown_or_not() {
     let source = signal(0.0);
-    let mut root = Flex::row();
+    let mut root = Flex::row().visible(false);
     let value = root.base_mut().animate(source, Transition::new(millis(0)));
-    root.base().visible.set(false);
     lay_out(&mut root);
     source.set(1.0);
     assert!(near(value.get(), 1.0), "written now: {}", value.get());
@@ -230,10 +234,11 @@ fn inside_a_hidden_parent_it_is_hidden() {
     let value = child
         .base_mut()
         .animate(source, Transition::new(millis(200)).easing(Easing::Linear));
-    let mut root = Flex::column().child(child);
+    let shown = signal(true);
+    let mut root = Flex::column().visible(shown).child(child);
     lay_out(&mut root);
     root.tick(0.0);
-    root.base().visible.set(false);
+    shown.set(false);
     root.tick(0.0);
     frames.served();
     source.set(1.0);
@@ -319,7 +324,12 @@ fn a_dropped_widget_follows_nothing() {
 
 /// A widget cycling a number from 0 to 1 over 200 ms at an even pace.
 fn cycling(how: Cycle) -> (Flex, super::Cycling<f32>) {
-    let mut root = Flex::row();
+    cycling_while(how, signal(true))
+}
+
+/// [`cycling`], shown while `shown` is true.
+fn cycling_while(how: Cycle, shown: Signal<bool>) -> (Flex, super::Cycling<f32>) {
+    let mut root = Flex::row().visible(shown);
     let value = root.base_mut().cycle(0.0, 1.0, how.easing(Easing::Linear));
     (root, value)
 }
@@ -409,16 +419,17 @@ fn a_restart_starts_over() {
 #[test]
 fn a_hidden_cycle_rests_and_starts_over() {
     let frames = Frames::count();
-    let (mut root, value) = cycling(Cycle::new(millis(200)).repeat_forever());
+    let shown = signal(true);
+    let (mut root, value) = cycling_while(Cycle::new(millis(200)).repeat_forever(), shown);
     lay_out(&mut root);
     root.tick(0.0);
     root.tick(0.1);
-    root.base().visible.set(false);
+    shown.set(false);
     assert!(!root.tick(0.1));
     frames.served();
     assert!(!root.tick(0.1));
     assert_eq!(frames.served(), 0);
-    root.base().visible.set(true);
+    shown.set(true);
     assert!(root.tick(0.0));
     assert!(root.tick(0.05));
     assert!(near(value.get(), 0.25), "{}", value.get());

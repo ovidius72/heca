@@ -35,8 +35,7 @@ use syn::{Data, DeriveInput, Fields, ImplItem, ItemImpl, Type, parse_macro_input
 /// deliberately does not), which is what the drift guard compares against the real method list.
 ///
 /// **Properties are order-independent, and nobody has to think about that.** They are applied
-/// after children are attached, so a builder that clamps against its children (`Select::selected`,
-/// `Tabs::selected`) sees the real ones. There is no early/late marker and no sequencing for an
+/// after children are attached, so a builder that reads its children sees the real ones. There is no early/late marker and no sequencing for an
 /// author, a caller or an agent to reason about. If a widget ever *does* have two properties whose
 /// order matters, that is a bug in the widget — fix it there, do not push the ordering onto
 /// everyone else.

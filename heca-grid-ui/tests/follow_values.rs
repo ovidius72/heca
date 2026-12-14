@@ -33,18 +33,16 @@ fn a_surface_opens_while_a_value_reads_true() {
         .keyboard(false)
         .open(move || !word.get().is_empty())
         .panel(Label::new("hi"));
-    assert!(!overlay.open_signal().get());
+    assert!(!overlay.is_shown());
     word.set("bo".into());
-    assert!(overlay.open_signal().get(), "up once the value reads true");
+    assert!(overlay.is_shown(), "up once the value reads true");
     word.set(String::new());
-    assert!(
-        !overlay.open_signal().get(),
-        "down again when it reads false"
-    );
+    assert!(!overlay.is_shown(), "down again when it reads false");
 }
 
 /// **A value handed to a builder repaints its widget when it changes** — with no polling: the icon
-/// has no per-frame step, and is drawn again only because the library follows the glyph it was given.
+/// has no per-frame step, and is drawn again only because the library follows the glyph it was
+/// given.
 #[test]
 fn a_live_glyph_repaints_its_icon_when_it_changes() {
     let open = signal(false);
@@ -76,16 +74,43 @@ fn a_live_scroll_top_repaints_its_scrollbar_when_it_changes() {
     let mut bar = heca_grid_ui::ScrollBar::new()
         .scroll_height(240.0)
         .client_height(48.0)
-        .scroll_top(move || offset.get());
+        .value(move || offset.get())
+        .height(Length::Px(200.0));
     lay(&mut bar);
-    assert_eq!(bar.content_extent_signal().get_untracked(), 240.0);
-    assert_eq!(bar.viewport_extent_signal().get_untracked(), 48.0);
+    // The thumb, as drawn: the one rect the bar paints.
+    let thumb = |bar: &heca_grid_ui::ScrollBar| {
+        let theme = heca_grid_ui::Theme::default();
+        let mut scene = heca_grid_ui::Scene::new();
+        heca_grid_ui::paint_child(bar, &mut heca_grid_ui::PaintCx::new(&mut scene, &theme));
+        scene
+            .iter()
+            .find_map(|command| match command {
+                heca_grid_ui::DrawCommand::Rect(r) => Some(r.rect),
+                _ => None,
+            })
+            .expect("the thumb is drawn")
+    };
+    let track = bar.base().bounds;
+    let at_top = thumb(&bar);
+    assert_eq!(
+        at_top.size.h,
+        track.size.h * 48.0 / 240.0,
+        "the fixed extents size the thumb"
+    );
+    assert_eq!(
+        at_top.loc.y, track.loc.y,
+        "a zero offset puts it at the top"
+    );
     bar.base().clear_needs_paint();
     offset.set(96.0);
-    assert_eq!(bar.offset_signal().get_untracked(), 96.0);
     assert!(
         bar.base().needs_paint(),
         "the new offset marks the bar to be drawn again"
+    );
+    assert_eq!(
+        thumb(&bar).loc.y,
+        track.loc.y + (track.size.h - at_top.size.h) / 2.0,
+        "half the way down the content puts the thumb half the way down the track"
     );
 }
 
@@ -103,7 +128,8 @@ fn a_live_wrap_lays_its_label_out_again_when_it_changes() {
     );
 }
 
-/// **A gap follows a value** — CSS `gap` changed in place: the next layout spaces the children by it.
+/// **A gap follows a value** — CSS `gap` changed in place: the next layout spaces the children by
+/// it.
 #[test]
 fn a_gap_follows_a_value() {
     let air = signal(Space::Px(4.0));
@@ -120,4 +146,104 @@ fn a_gap_follows_a_value() {
         30.0,
         "the next layout spaces them by the new gap"
     );
+}
+
+/// **A side padding follows a value**: the left+right padding moves what the row holds in as the
+/// value grows.
+#[test]
+fn a_side_padding_follows_a_value() {
+    let inset = signal(Space::Px(4.0));
+    let mut row = Flex::row()
+        .padding_x(move || inset.get())
+        .child(Flex::row().width(10.0));
+    lay(&mut row);
+    let first = |row: &Flex| row.base().children[0].base().bounds.loc.x;
+    assert_eq!(first(&row), 4.0);
+    inset.set(Space::Px(20.0));
+    lay(&mut row);
+    assert_eq!(
+        first(&row),
+        20.0,
+        "the next layout insets it by the new value"
+    );
+}
+
+/// **The `padding` shorthand said after a followed side wins**, as in CSS: the side stops following
+/// its value and does not write itself back on the next layout.
+#[test]
+fn the_padding_shorthand_after_a_followed_side_wins() {
+    let inset = signal(Space::Px(30.0));
+    let mut row = Flex::row()
+        .padding_x(move || inset.get())
+        .padding_left(move || inset.get())
+        .padding(Space::Px(2.0))
+        .child(Flex::row().width(10.0));
+    lay(&mut row);
+    inset.set(Space::Px(40.0));
+    lay(&mut row);
+    assert_eq!(row.base().children[0].base().bounds.loc.x, 2.0);
+}
+
+/// **Where the children pile follows a value**: `justify` and `align` given as values move the
+/// child to the other end on the next layout.
+#[test]
+fn justify_and_align_follow_a_value() {
+    use heca_grid_ui::style::{Align, Justify};
+    let at_end = signal(false);
+    let mut column = Flex::column()
+        .width(200.0)
+        .height(100.0)
+        .justify(move || {
+            if at_end.get() {
+                Justify::End
+            } else {
+                Justify::Start
+            }
+        })
+        .align(move || {
+            if at_end.get() {
+                Align::End
+            } else {
+                Align::Start
+            }
+        })
+        .child(Flex::row().width(10.0).height(10.0));
+    lay(&mut column);
+    let at = |c: &Flex| c.base().children[0].base().bounds.loc;
+    assert_eq!((at(&column).x, at(&column).y), (0.0, 0.0));
+    at_end.set(true);
+    lay(&mut column);
+    assert_eq!(
+        (at(&column).x, at(&column).y),
+        (190.0, 90.0),
+        "the next layout moves it"
+    );
+}
+
+/// **A button shows only its icon while a value says so**: square and wordless while it reads
+/// `true`, its words back — and wider — when it reads `false`, nothing rebuilt.
+#[test]
+fn a_button_follows_a_changing_icon_only() {
+    let only = signal(false);
+    let mut button = Button::from("Split the column")
+        .icon(heca_grid_ui::widgets::Glyph::SquareSplitVertical)
+        .icon_only(only);
+    let width = |button: &mut Button| {
+        heca_grid_ui::testing::frame(button, Size::new(600.0, 400.0));
+        button.base().bounds.size.w
+    };
+    let worded = width(&mut button);
+    only.set(true);
+    let square = width(&mut button);
+    assert!(
+        square < worded,
+        "only the icon: narrower ({square} vs {worded})"
+    );
+    assert!(
+        (square - button.base().bounds.size.h).abs() < 1.0,
+        "and square: {square} × {}",
+        button.base().bounds.size.h
+    );
+    only.set(false);
+    assert_eq!(width(&mut button), worded, "its words come back");
 }

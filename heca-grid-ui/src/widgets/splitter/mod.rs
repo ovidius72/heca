@@ -10,7 +10,6 @@
 //! floating panel above an edge is not grabbed through, and the cursor over that panel is the
 //! panel's.
 
-use crate::builders::LayoutExt;
 use crate::component::{Base, Component};
 use crate::cursor::Cursor;
 use crate::event::{Event, Handled, PointerButton};
@@ -190,8 +189,6 @@ impl Component for Splitter {
         }
     }
 }
-
-impl LayoutExt for Splitter {}
 
 #[cfg(test)]
 mod tests;

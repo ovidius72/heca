@@ -94,14 +94,25 @@ RULES = [
     ),
     (
         "hand-style",
-        # The receiver is another widget: not `self`, and not the widget's own `base` (its own
-        # style, set in its constructor or its own methods, is its business).
+        # The receiver is another widget: not `self`, and not the widget's own `base` — that is
+        # `own-style-by-hand`, below.
         re.compile(
             r"(?<![\w.])(?!self\b|base\b)([a-z_][a-z0-9_]*)(\(\))?(\.as_mut\(\))?"
             r"\.(authored_style_mut\(\)|(base_mut\(\)\.)?style\.layout\.\w+\s*=[^=])"
         ),
         "another widget's style written by hand — that widget needs a builder that takes the "
         "value (fixed or changing); if it has none, build it",
+        MACHINERY,
+    ),
+    (
+        "own-style-by-hand",
+        # A widget writing its OWN style field by field (`base.style.layout.gap = ..`) instead of
+        # declaring it with the builder every caller uses. The library's own machinery (the layout
+        # pass, `Base`'s constructors) is exempt through MACHINERY.
+        re.compile(r"(?<![\w.])(self\.)?base\.style\.(layout|visual)\.\w+\s*=[^=]"),
+        "the widget's own style written by hand — declare it with the builder after `Self { .. }` "
+        "(`.direction(..)`, `.align(..)`, `.gap(..)`, `.padding(..)` …), as any caller would; a value "
+        "worked out at layout time is a live value handed to the builder once",
         MACHINERY,
     ),
     (
@@ -140,10 +151,12 @@ RULES = [
     ),
     (
         "type-tagged-change",
-        # The library's own reaction (`base.on_change`) is the mechanism, not a report.
-        re.compile(r"\bSignalData::|(?<!base)\.on_change\s*\("),
-        "a change reported through a callback with a type tag — the value belongs to the caller: "
-        "give the widget a live value and let it write the change back",
+        # A typed `on_change(|value| ..)` is the controlled-input model; what is wrong is a payload
+        # the listener has to unpack by its tag. `SignalData::String` stays for `Input::on_submit`.
+        re.compile(r"\bSignalData::(?!String\b)|\bFn\(Action\)"),
+        "a change reported with a type tag to unpack — hand the widget the caller's value "
+        "(`.selected(signal)`, `.on(signal)` …) and hear the user's change as the typed value: "
+        "`.on_change(|i: usize| ..)`",
         MACHINERY,
     ),
     (
@@ -219,8 +232,13 @@ RULES = [
     (
         "pixels-in-template",
         # A track written as text with a pixel in it: a number (`"minmax(12px, auto)"`) or a value
-        # put in by `format!` (`"minmax({least}px, auto)"`).
-        re.compile(r"\"[^\"]*(\d|\{[\w.:]*\})px\b[^\"]*\""),
+        # put in by `format!` (`"minmax({least}px, auto)"`). Only a string that is a track — it
+        # says `fr`, `auto`, `minmax`, `repeat` or `fit-content` — so a message that shows a length
+        # (`"a length like \"8px\""`) is not mistaken for one.
+        re.compile(
+            r"\"(?=[^\"]*(?:\d*fr\b|\bauto\b|\bminmax\(|\brepeat\(|\bfit-content\())"
+            r"[^\"]*(\d|\{[\w.:]*\})px\b[^\"]*\""
+        ),
         "pixels written into a track template — a track is `auto`, a share (`1fr`) or a theme "
         "step; a part that needs a least size says it with its own `.min_height(..)` / "
         "`.min_width(..)` from the theme",
@@ -273,6 +291,13 @@ RULES = [
             r"|\bwidgets::Item\b|\bheca_grid_ui::Item\b|\bWidgetId::Item\b"
             r"|\bwidgets::(Container|container)\b|\bheca_grid_ui::(Container|container)\b"
             r"|\.(fill_slot|slotted|slotted_mut)\(|\bslot_in\("
+            r"|\.(offer_to_overlay|deliver_to_overlay|deliver_key|deliver_event)\(|\bfocus(_ov)?\.dispatch\("
+            r"|\.(offset_signal|content_extent_signal|viewport_extent_signal|is_on|is_checked)\("
+            r"|\.(title_signal|max_lines_signal|wrap_signal|marks_signal|italic_signal"
+            r"|underline_signal|strikethrough_signal|text_signal)\(\)"
+            r"|(?<![A-Za-z_])Button::empty\(\)"
+            r"|\.default_(on|checked|selected|scroll_top)\("
+            r"|\bSignalData\b|\bheca_grid_ui::Action\b|\.align_text\(|\.align\(TextAlign::|\bimpl\s+(?:crate::builders::|heca_grid_ui::builders::)?LayoutExt\s+for\b"
             r"|(?<![\w:.])container\(\)|\bContainer::(column|row)\("
         ),
         "a name heca removed — `ChromeConfig` is `AppState::window_size()`; a sidebar's pixel "
@@ -291,7 +316,22 @@ RULES = [
         "`Container` / `container()` were second names for `Flex::column()`: write that; "
         "`fill_slot` / `slotted` / `slot_in` are gone: a widget declares its slot "
         "(`content_area` / `named_content_area` / `single_content_area`) and a caller fills it "
-        "with `.child_in_slot(..)`",
+        "with `.child_in_slot(..)`; `FocusManager`'s `dispatch` / `offer_to_overlay` / "
+        "`deliver_to_overlay` / `deliver_key` / `deliver_event` are gone: every event goes in "
+        "through `heca_grid_ui::dispatch` from the root; a `ScrollBar`'s `offset_signal()` / "
+        "`content_extent_signal()` / `viewport_extent_signal()` and a `Toggle`'s `is_on()` / a "
+        "`Checkbox`'s `is_checked()` are gone: the caller holds the value — give the widget its "
+        "own `Signal` (`.scroll_top(sig)`, `.on(sig)`, `.checked(sig)`, shared both ways) or "
+        "hear the user's change with a typed `.on_change(..)`; a `Panel`'s or `Toast`'s "
+        "`title_signal()`, a `Toast`'s or `Label`'s `max_lines_signal()`, and a `Label`'s "
+        "`wrap_signal()` / `marks_signal()` / `italic_signal()` / `underline_signal()` / "
+        "`strikethrough_signal()` are gone: the caller owns the value and passes it to the "
+        "builder (`.title(sig)`, `.max_lines(sig)`, `.wrap(sig)`, `.marks(sig)`, `.italic(sig)`, "
+        "`.underline(sig)`, `.strikethrough(sig)`), then sets its own signal; "
+        "`Button::empty()` is `Button::new()` (no content), and a button that says something is "
+        "`Button::from(label)`; the value a user changes is `.value(..)` / `.default_value(..)` on every "
+        "widget (`Toggle`, `Checkbox`, `Select`, `Tabs`, `Input`, `ScrollBar`), not `on` / `checked` / "
+        "`selected` / `scroll_top`",
         (),
     ),
 ]
@@ -411,6 +451,28 @@ WIDGET_HOOKS = {"base", "base_mut", "paint", "on_event", "on_event_capture"}
 MOST_HAND_COPIES = 3
 WIDGETS = "heca-grid-ui/src/widgets/"
 
+# **What an override does, not that it is written.** Some hooks are a widget's own job when they do
+# one thing: chrome drawn over its content (`paint_over`), a layout algorithm reading what the
+# layout placed (`on_layout`), a widget measuring itself (`remeasure`). Those are not counted. What
+# a hook does that many widgets do alike is a capability the library is missing, named here by what
+# it does — the first matching pattern names the group; a hook matching none is the widget's own.
+# Any other method is counted by its name, as before.
+HOOK_KINDS = {
+    "paint_over": [],
+    "on_layout": [
+        (re.compile(r"\bTip::cut_text\b"), "offers its cut text on hover"),
+    ],
+    "remeasure": [
+        (re.compile(r"\bset_hidden\b"), "takes itself out of the layout"),
+        (re.compile(r"\bbuilt\b"), "builds its tree once"),
+    ],
+    "around_children": [
+        (re.compile(r"\bpresence\b"), "plays its arrival and exit"),
+        (re.compile(r"\bwith_(?:content_color|accent|content_glow)\b"),
+         "colours its content from its own state"),
+    ],
+}
+
 # The checks that are not one pattern on one line, each with what it catches and how to fix it —
 # the one place their words live, read by the checks and by `--rules`.
 OTHER_CHECKS = {
@@ -504,25 +566,65 @@ def components_in(text, widgets=frozenset()):
     return sorted((line, name) for name, line in found.items())
 
 
+def block_end(text, start):
+    """Where the `{` block opened just before `start` closes."""
+    depth, end = 1, start
+    while depth and end < len(text):
+        depth += {"{": 1, "}": -1}.get(text[end], 0)
+        end += 1
+    return end
+
+
+def hook_kind(method, body):
+    """What a hand-written `method` does, as the group it is counted in — `None` for a widget's own
+    job (see `HOOK_KINDS`); the method's name for a hook not classified."""
+    if method not in HOOK_KINDS:
+        return method
+    return next((kind for pattern, kind in HOOK_KINDS[method] if pattern.search(body)), None)
+
+
 def component_methods(repo):
-    """`{method: {file, …}}` — every `Component` method written in a widget, and where."""
-    found = {}
+    """`{(file, line): (kind, {file, …})}` — every `Component` method written in a widget, at the
+    line it starts, with the widgets that write a hook of the same kind."""
+    hooks = []
     for path in sorted((Path(repo) / WIDGETS).rglob("*.rs")):
         text = path.read_text(errors="replace")
+        rel = str(path.relative_to(repo))
         for start in re.finditer(r"impl(?:<[^>]*>)?\s+Component\s+for\s+\w+[^{]*\{", text):
-            depth, end = 1, start.end()
-            while depth and end < len(text):
-                depth += {"{": 1, "}": -1}.get(text[end], 0)
-                end += 1
-            for method in re.finditer(r"^    fn (\w+)", text[start.end():end], re.M):
-                found.setdefault(method.group(1), set()).add(str(path.relative_to(repo)))
-    return found
+            end = block_end(text, start.end())
+            for method in re.finditer(r"^    fn (\w+)[^{;]*\{", text[start.end():end], re.M):
+                at = start.end() + method.end()
+                body = text[at:block_end(text, at)]
+                line = text.count("\n", 0, start.end() + method.start()) + 1
+                kind = hook_kind(method.group(1), body)
+                hooks.append((rel, line, method.group(1), kind))
+    groups = {}
+    for rel, _, method, kind in hooks:
+        if kind is not None and method not in WIDGET_HOOKS:
+            groups.setdefault((method, kind), set()).add(rel)
+    return {(rel, line): (method, kind, groups.get((method, kind), set()))
+            for rel, line, method, kind in hooks if kind is not None}
 
 
 # Anything another person or machine reads must not point into one person's computer.
 LOCAL_PATH = re.compile("/" + r"Users/[^/\s\"'`]+/|" + "/" + r"home/[^/\s\"'`]+/")  # split so this line is not a match
 
 ALLOW = re.compile(r"//\s*syntax-ok:\s*\S")
+
+# Rules about names written in code: a string that names a removed thing (a table of retired keys
+# that warns a config still using one) is data, not a use of it.
+CODE_ONLY = {"removed-name"}
+
+
+def without_strings(code):
+    """`code` with what is inside its string literals left out (the quotes stay)."""
+    return re.sub(r'"(?:[^"\\]|\\.)*"', '""', code)
+
+
+def sees(name, pattern, code):
+    """Whether rule `name` finds what it looks for on this line — the one test the check and its
+    own self-test both use."""
+    return bool(pattern.search(without_strings(code) if name in CODE_ONLY else code))
 
 # A named constant: what `number-in-const` judges, so `number-in-paint` leaves it to that rule.
 CONST_LINE = re.compile(r"\s*(pub(\([^)]*\))?\s+)?const\s")
@@ -617,6 +719,40 @@ def every_line(repo, roots):
     return found
 
 
+VIEW_ATTR = re.compile(r"#\[heca_grid_ui::view\]")
+FIELD = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?([a-z_][a-z0-9_]*)\s*:\s*(.+?),?\s*$")
+# A design-system size: a theme step or a `Length`, never a plain number of pixels.
+SIZE_TOKEN = re.compile(
+    r"^((Option|LiveValue)<)?(TextToken|Length|Spacing|Space|WidgetSize|TextSize)(?(1)>)$"
+)
+
+
+def view_props(whole):
+    """The properties of every `#[heca_grid_ui::view]` struct in a file whose type is a size token.
+    A component's property is the value its caller decided — handing it to a builder in `render()`
+    is how a `View` is written, not a size carried along by hand. A prop holding a plain number is
+    not one of them: it would carry pixels in."""
+    props, inside = set(), False
+    for n, line in enumerate(whole):
+        if VIEW_ATTR.search(line):
+            inside = None
+        elif inside is None and "struct" in line and "{" in line:
+            inside = True
+        elif inside is True:
+            if line.strip().startswith("}"):
+                inside = False
+            elif (m := FIELD.match(line)) and SIZE_TOKEN.match(m.group(2).replace(" ", "")):
+                props.add(m.group(1))
+    return props
+
+
+def a_views_own_prop(match, props):
+    """Whether this size builder (a match of the rule) is handed one of the component's own size
+    properties — the argument of this builder, not another one on the same line."""
+    arg = match.group(0).split("(", 1)[1].rstrip(")").strip()
+    return arg.startswith("self.") and arg[len("self."):] in props
+
+
 def check(repo, base, roots=None):
     findings = []
     methods = component_methods(repo)
@@ -630,6 +766,7 @@ def check(repo, base, roots=None):
         except OSError:
             whole = []
         keyed = keyed_call_lines(whole)
+        props = view_props(whole)
         for n, text in sorted(lines.items()):
             if tests_from and n >= tests_from:
                 continue
@@ -639,10 +776,14 @@ def check(repo, base, roots=None):
             for name, pattern, why, exempt in RULES:
                 if path.startswith(exempt):
                     continue
-                if pattern.search(code):
+                if sees(name, pattern, code):
                     findings.append((path, n, name, why, text.strip()))
             for name, pattern, why, applies in COMPONENT_RULES:
                 if name == "number-in-paint" and CONST_LINE.match(code):
+                    continue
+                if name == "size-from-a-variable":
+                    if any(not a_views_own_prop(m, props) for m in pattern.finditer(code)):
+                        findings.append((path, n, name, why, text.strip()))
                     continue
                 if applies(path) and pattern.search(code):
                     findings.append((path, n, name, why, text.strip()))
@@ -651,12 +792,13 @@ def check(repo, base, roots=None):
             if path.startswith(LAYOUT_CODE) and LAYOUT_REWRITE.search(code):
                 findings.append((path, n, "layout-rewrites-author",
                                  OTHER_CHECKS["layout-rewrites-author"], text.strip()))
-            hand = re.match(r"^    fn (\w+)", text)
-            if path.startswith(WIDGETS) and hand and hand.group(1) not in WIDGET_HOOKS:
-                copies = methods.get(hand.group(1), set())
-                if path in copies and len(copies) > MOST_HAND_COPIES:
+            hand = methods.get((path, n))
+            if path.startswith(WIDGETS) and hand and hand[0] not in WIDGET_HOOKS:
+                method, kind, copies = hand
+                if len(copies) > MOST_HAND_COPIES:
+                    what = method if kind == method else f"{method}` that {kind} (`{method}"
                     why = OTHER_CHECKS["missing-library-capability"].format(
-                        method=hand.group(1), copies=len(copies))
+                        method=what, copies=len(copies))
                     findings.append((path, n, "missing-library-capability", why, text.strip()))
             if ALLOW_ATTR.search(code) and not reason_above(repo, path, n):
                 findings.append((path, n, "allow-without-reason",
@@ -735,10 +877,32 @@ def self_test():
     assert 4 in inside, "a read inside a keyed call, turbofish included, is inside it"
     assert 6 not in inside, "a read after the call is not"
     assert not keyed_call_lines(["fn keyed(read: R) -> Self {"]), "the definition is no call"
+    view = [
+        "#[heca_grid_ui::view]",
+        "#[derive(PartialEq)]",
+        "pub(crate) struct Gauge {",
+        "    text: LiveValue<String>,",
+        "    #[optional]",
+        "    font_size: Option<TextToken>,",
+        "    width: f64,",
+        "    gap: LiveValue<Spacing>,",
+        "    count: LiveValue<f64>,",
+        "}",
+        "struct Meter { spacing: Space }",
+    ]
+    props = view_props(view)
+    assert props == {"font_size", "gap"}, f"a view's size-token properties, nothing else: {props}"
+    size = dict((n, p) for n, p, _, _ in COMPONENT_RULES)["size-from-a-variable"]
+    caught = lambda line: [m for m in size.finditer(line) if not a_views_own_prop(m, props)]
+    assert not caught(".font_size(self.font_size)"), "a view hands on its size property"
+    assert caught(".width(self.width)"), "a prop holding pixels is still caught"
+    assert caught(".gap(self.spacing)"), "a widget's own field is still caught"
+    assert caught(".font_size(self.font_size).gap(self.spacing)"), "each builder on a line is judged"
     rule = {name: pattern for name, pattern, _, _ in RULES + COMPONENT_RULES}
     for name, bad, good in [
         ("pixels-in-template", 'format!("minmax({least}px, auto)")', '.template_row("auto 1fr auto")'),
         ("pixels-in-template", '.template_column("minmax(12px, 1fr)")', '"a 12 px glyph"'),
+        ("pixels-in-template", '.template_row("22px 1fr")', 'f.write_str("expected a length like \\"8px\\"")'),
         ("children-by-hand", "let mut rows: Vec<WidgetModel> = Vec::new();", ".child([top, middle])"),
         ("children-by-hand", "rows.push(WidgetModel::new(bar));", "names.push(name);"),
         ("size-from-a-variable", ".width(region_w)", ".width(Length::FULL)"),
@@ -752,18 +916,31 @@ def self_test():
         ("removed-name", "ScrollRegion::new().axes(ScrollAxes::Both)", "ScrollRegion::new().both()"),
         ("removed-name", 'DockFrame::new("x").leading(avatar)', 'DockFrame::new("x").header(title)'),
         ("removed-name", "Tile::new().title(name)", "Flex::row().child(name)"),
+        ("removed-name", "let words = label.text_signal();", "let words = signal(text); Label::new(words)"),
+        ("removed-name", "Label::new(\"x\").align(TextAlign::End)", "Label::new(\"x\").text_align(TextAlign::End)"),
+        ("removed-name", "impl LayoutExt for Meter {}", "impl StyleExt for Meter {}"),
+        ("removed-name", "if let SignalData::String(t) = a.data {", "Input::new().on_submit(|text| send(text))"),
+        ("removed-name", "let font = theme.font_size;", '("widgets.badge.font_size", "what replaced it"),'),
+        ("own-style-by-hand", "base.style.layout.gap = Space::Step(Spacing::S3);", ".gap(Spacing::S3)"),
+        ("own-style-by-hand", "self.base.style.layout.align = \"center\".into();", "self.align(\"center\")"),
+        ("removed-name", "Button::empty().child(row)", "Button::new().child(row)"),
+        ("removed-name", "Toggle::new().default_on(true)", "Toggle::new().default_value(true)"),
         ("removed-name", "use heca_grid_ui::widgets::Item;", "use heca_grid_ui::widgets::Row;"),
         ("removed-name", "let body = container().child(rows);", "let body = Flex::column().child(rows);"),
         ("removed-name", "Container::column().child(rows)", ".width(Size::Container(Container::Xl))"),
         ("plain-fill", "cx.rect(self.base.bounds, color, None, 0.0, None);", "cx.fill(self.base.bounds, color);"),
         ("removed-name", "self.base.fill_slot(\"leading\", part);", "self.child_in_slot(\"leading\", part)"),
         ("removed-name", "let part = slot_in(base, name);", "let part = area_slot(base, name);"),
+        ("removed-name", "focus.offer_to_overlay(&mut ui, &ev)", "heca_grid_ui::dispatch(&mut ui, &ev)"),
+        ("removed-name", "focus.deliver_key(&mut ui, key);", "focus.advance(&mut ui, true);"),
+        ("removed-name", "if toggle.is_on() { save(); }", "Toggle::new().on(enabled).on_change(|on| save(on))"),
+        ("removed-name", "link.underline_signal().set(true);", "Label::new(\"docs\").underline(hovered)"),
         ("hand-slot", "c.attach(body.base_mut());", "c.attach(self.base_mut().content_mut(None));"),
         ("border-placement", "Some(Border::inside(color, width))", "cx.edge(&self.base, Edge::Theme, color)"),
         ("border-placement", "let line = scene::Border::outside(c, w);", "cx.mark(&self.base, Edge::Selection, c)"),
     ]:
-        assert rule[name].search(bad), f"[{name}] sees {bad!r}"
-        assert not rule[name].search(good), f"[{name}] leaves {good!r} alone"
+        assert sees(name, rule[name], bad), f"[{name}] sees {bad!r}"
+        assert not sees(name, rule[name], good), f"[{name}] leaves {good!r} alone"
     two = "\n".join([
         "pub struct Card { base: Base }",
         "impl Component for Card {",

@@ -12,9 +12,9 @@
 //!
 //! # The cards are real children
 //!
-//! They live in `base.children`, and **the engine lays them out**: the stack is a
-//! viewport-sized box whose `justify`/`align` come from its corner, with its gap between the
-//! cards and its margin as padding. Nothing here measures, positions, hit-tests or routes.
+//! They live in the tree, and **the engine lays them out**: a column in a light layer placed in the
+//! window's corner, whose `justify`/`align` come from that corner, with its gap between the cards
+//! and its margin as padding. Nothing here measures, positions, hit-tests or routes.
 //!
 //! It once kept them outside the tree, in a private list positioned by hand, and three things
 //! followed from that — none of them fixable inside the card:
@@ -33,26 +33,15 @@
 //! move, because a card occludes the points it covers — and passes everything else through
 //! (`Handled::No`), so cards block only the strip of UI they actually cover.
 
-use crate::builders::IntoChildren as _;
-use crate::builders::{EventExt, LayoutExt, Parent, PlaceExt};
+use crate::builders::{EventExt, LayoutExt, MapChildren as _, Parent, PlaceExt};
 use crate::component::{Base, Component, Event, Handled};
 use crate::style::SpaceExt as _;
-use crate::style::{Align, Justify, Length};
+use crate::style::{Align, Justify};
 use crate::widgets::{Button, Toast, ToastPosition, ToastSpec};
 use heca_core::layout::{Point, Rectangle, Size};
-use heca_reactive::{Signal, SignalGet, SignalUpdate};
+use heca_reactive::{Signal, SignalGet, SignalUpdate, signal};
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-
-/// One card's bookkeeping — its identity, and whether it is on its way out.
-///
-/// Parallel to `base.children` by index. It is two facts and not a widget handle: the card itself
-/// is in the tree, where the engine, the pointer and the picker can all reach it.
-struct Slot {
-    id: u64,
-    /// Its id has gone from the host's list and its exit is playing. It keeps its place until the
-    /// gesture has finished, which is what gives the exit something to play over.
-    leaving: bool,
-}
 
 /// Whether a card is still on screen — open, or dismissed and still leaving.
 ///
@@ -72,37 +61,32 @@ fn showing(card: &dyn Component) -> bool {
 /// says nothing about which number is the toast and which string is the action.
 type OnToastAction = Rc<dyn Fn(u64, &str)>;
 
+/// **What a card's × reports** — which toast was dismissed.
+type OnToastDismiss = Rc<dyn Fn(u64)>;
+
 /// An overlay that stacks host-supplied toasts in a corner. Presentation only.
 pub struct ToastStack {
     base: Base,
-    items: Signal<Vec<ToastSpec>>,
-    position: ToastPosition,
-    gap: crate::style::Space,
-    margin: crate::style::Space,
-    on_dismiss: Option<Rc<dyn Fn(u64)>>,
-    on_action: Option<OnToastAction>,
-    /// **Is the pointer resting on one of the cards** — see [`hovered_signal`](Self::hovered_signal).
-    hovered: Option<Signal<bool>>,
-    /// The line cap every card is built with — see [`max_lines_signal`](Self::max_lines_signal).
-    max_lines: Option<Signal<usize>>,
-    /// **How many cards fit** — see [`room_signal`](Self::room_signal).
+    position: Signal<ToastPosition>,
+    gap: Signal<crate::style::Space>,
+    margin: Signal<crate::style::Space>,
+    /// What each card is built with — written by the builders, read as each card is made.
+    cards: Rc<Cards>,
+    /// **How many cards fit** — see [`room`](Self::room).
     room: Option<Signal<usize>>,
-    /// One per card, same index — see [`Slot`].
-    slots: Vec<Slot>,
     /// **Whether there is a card on screen**, arriving, shown or leaving — what keeps the layer
     /// open. An empty stack is a closed layer, so it stands between the pointer and nothing.
     showing: Signal<bool>,
 }
 
 /// The layer's name among the stack's parts.
-const LAYER_AREA: &str = "layer";
 
 #[heca_grid_ui_macros::props]
 impl ToastStack {
     /// A new stack bound to the host's `items` signal (the render list it owns).
     pub fn new(items: Signal<Vec<ToastSpec>>) -> Self {
-        let mut base = Base::new();
-        // **The stack is the size of its cards, not the size of the window.**
+        // **The stack is the size of its cards, not the size of the window** — its box is left
+        // `Auto`, as every box starts.
         //
         // It used to fill the viewport and shift itself into the corner, which made its box a
         // window-sized rectangle sitting in front of the whole app. Everything downstream of a box
@@ -113,23 +97,68 @@ impl ToastStack {
         // `KeyHintGroup` wrapped around it hugs the child and inherited the same window-sized box;
         // the only fix that ends the family is for the box to be honest.
         //
-        // Anchoring does not need the box: the cards are shown in a light layer
-        // (`ensure_layer`) that places its column in the window's corner itself.
-        base.style.layout.width = Length::Auto;
-        base.style.layout.height = Length::Auto;
+        // Anchoring does not need the box: the cards are shown in a light layer that places its
+        // column in the window's corner itself. It does not take the keyboard or block the page,
+        // and draws no frame of its own: each card is its own surface. Which end the cards pile
+        // against and which side they hug follow the corner, so the engine arranges them.
+        let position = signal(ToastPosition::default());
+        let gap = signal(crate::style::Space::theme(crate::measure!(
+            widgets.toast.default_gap
+        )));
+        let margin = signal(crate::style::Space::theme(crate::measure!(
+            widgets.toast.default_margin
+        )));
+        let showing = signal(false);
+        // The cards are the column's children, one per spec in the host's list, kept by id: a card
+        // still listed keeps its hover, flash and focus; a new one plays its arrival, a gone one
+        // its exit where it stood — the library's keyed list does all three.
+        let cards = Rc::new(Cards::default());
+        let made = cards.clone();
+        let column = crate::widgets::Flex::column()
+            // Between the cards, the page still answers the pointer.
+            .pass_through(true)
+            .child(items.keyed(|spec: &ToastSpec| spec.id, move |spec| made.card(spec)))
+            .gap(move || gap.get())
+            .padding(move || margin.get())
+            .justify(move || match position.get().is_top() {
+                true => Justify::Start,
+                false => Justify::End,
+            })
+            .align(move || {
+                let at = position.get();
+                if at.is_centered() {
+                    Align::Center
+                } else if at.is_right() {
+                    Align::End
+                } else {
+                    Align::Start
+                }
+            });
+        // **Whether the pointer rests on a card is the column's hover**: the framework marks it
+        // along the hit-test target's chain, and the column lets the pointer through between the
+        // cards — so it is exactly "on a card", reported when it changes and only then.
+        let on_a_card = column.base().pointer.hovered;
+        let layer = crate::widgets::Overlay::new()
+            .blocking(false)
+            .keyboard(false)
+            .decorated(false)
+            .corner(position)
+            .open(move || showing.get())
+            // The panel is named by the layer, so the column it holds carries the stack's own name.
+            .panel(crate::widgets::Flex::column().child(column.area(Self::CARDS)));
+        let mut base = Base::new();
+        base.on_change(
+            move || on_a_card.get(),
+            |stack: &mut Self, on| stack.report_hover(on),
+        );
         Self {
-            base,
-            items,
-            position: ToastPosition::default(),
-            gap: crate::style::Space::theme(crate::measure!(widgets.toast.default_gap)),
-            margin: crate::style::Space::theme(crate::measure!(widgets.toast.default_margin)),
-            on_dismiss: None,
-            on_action: None,
-            hovered: None,
-            max_lines: None,
+            base: base.child(layer),
+            position,
+            gap,
+            margin,
+            cards,
             room: None,
-            slots: Vec::new(),
-            showing: heca_reactive::signal(false),
+            showing,
         }
     }
 
@@ -140,30 +169,30 @@ impl ToastStack {
     /// replaced a separate four-member `ToastCorner`, which said the same thing in a second
     /// spelling and could not express the centre positions the card already had.
     #[heca_grid_ui_macros::prop]
-    pub fn position(mut self, position: ToastPosition) -> Self {
-        self.position = position;
+    pub fn position(self, position: impl crate::builders::IntoLive<ToastPosition>) -> Self {
+        position.into_live().show_in(self.position, &self.base);
         self
     }
 
-    /// Gap between stacked toasts (logical px).
+    /// Gap between stacked toasts — pixels or a step, or one that changes.
     #[heca_grid_ui_macros::prop]
-    pub fn gap(mut self, gap: f32) -> Self {
-        self.gap = gap.into();
+    pub fn gap(self, gap: impl crate::builders::IntoLive<crate::style::Space>) -> Self {
+        gap.into_live().show_in(self.gap, &self.base);
         self
     }
 
-    /// Inset from the viewport edges (logical px).
+    /// Inset from the viewport edges — pixels or a step, or one that changes.
     #[heca_grid_ui_macros::prop]
-    pub fn margin(mut self, margin: f32) -> Self {
-        self.margin = margin.into();
+    pub fn margin(self, margin: impl crate::builders::IntoLive<crate::style::Space>) -> Self {
+        margin.into_live().show_in(self.margin, &self.base);
         self
     }
 
     /// Called with the toast's id when its × is clicked. The host removes the id
     /// from its list (the stack reflows the rest).
     #[heca_grid_ui_macros::host_only("behaviour crosses as an Intent, never a callback")]
-    pub fn on_dismiss(mut self, f: impl Fn(u64) + 'static) -> Self {
-        self.on_dismiss = Some(Rc::new(f));
+    pub fn on_dismiss(self, f: impl Fn(u64) + 'static) -> Self {
+        *self.cards.on_dismiss.borrow_mut() = Some(Rc::new(f));
         self
     }
 
@@ -171,8 +200,8 @@ impl ToastStack {
     /// clicked. The key is the caller's own name for the act, straight from the spec — a card may
     /// offer several, so "which card" alone would not say what to do.
     #[heca_grid_ui_macros::host_only("behaviour crosses as an Intent, never a callback")]
-    pub fn on_action(mut self, f: impl Fn(u64, &str) + 'static) -> Self {
-        self.on_action = Some(Rc::new(f));
+    pub fn on_action(self, f: impl Fn(u64, &str) + 'static) -> Self {
+        *self.cards.on_action.borrow_mut() = Some(Rc::new(f));
         self
     }
 
@@ -194,8 +223,8 @@ impl ToastStack {
     /// target's ancestor chain before a move is delivered, so this accounts for which card is on
     /// top and what is clipped away — neither of which a private `bounds.contains(pos)` could know.
     #[heca_grid_ui_macros::host_only("reports native pointer state to a host signal")]
-    pub fn hovered_signal(mut self, hovered: Signal<bool>) -> Self {
-        self.hovered = Some(hovered);
+    pub fn hovered(self, hovered: Signal<bool>) -> Self {
+        self.cards.hovered.set(Some(hovered));
         self
     }
 
@@ -203,58 +232,21 @@ impl ToastStack {
     /// laid out tell how tall one is, and the window how tall the column may be. The host decides
     /// what to show with it — the stack only shows what it is given.
     #[heca_grid_ui_macros::host_only("reports native layout state to a host signal")]
-    pub fn room_signal(mut self, room: Signal<usize>) -> Self {
+    pub fn room(mut self, room: Signal<usize>) -> Self {
         self.room = Some(room);
         self
     }
 
-    /// **The most lines a card's title and body may each take**, read from a signal the host owns
-    /// (a config value) at the moment each card is built. Without one, a card takes as many lines
-    /// as its text needs.
+    /// **The most lines a card's title and body may each take** — a count, or a value that
+    /// changes (a config value the host owns), followed by every card, the ones already up
+    /// included. Without one, a card takes as many lines as its text needs.
     ///
     /// The stack holds no number of its own: how much of a message is too much is the user's to
-    /// say, so it comes in, like [`hovered_signal`](Self::hovered_signal), rather than being chosen
-    /// here. A card that is already up keeps the cap it was built with.
-    #[heca_grid_ui_macros::host_only("bound to a live host signal, which static data cannot drive")]
-    pub fn max_lines_signal(mut self, max_lines: Signal<usize>) -> Self {
-        self.max_lines = Some(max_lines);
+    /// say, so it comes in rather than being chosen here.
+    #[heca_grid_ui_macros::prop]
+    pub fn max_lines(self, max_lines: impl crate::builders::IntoLive<usize>) -> Self {
+        *self.cards.max_lines.borrow_mut() = Some(max_lines.into_live());
         self
-    }
-
-    /// **The layer the cards are shown in** — an [`Overlay`](crate::widgets::Overlay) in the
-    /// window's corner, built once, when the builders have all run. It does not take the keyboard
-    /// or block the page, and draws no frame of its own: each card is its own surface. Its panel
-    /// is the column of cards — which end they pile against and which side they hug follow the
-    /// corner, so the engine arranges them and there is no arithmetic here.
-    fn ensure_layer(&mut self) {
-        if self.base.child_area(LAYER_AREA).is_some() {
-            return;
-        }
-        let column = crate::widgets::Flex::column()
-            .gap(self.gap)
-            .padding(self.margin)
-            .justify(match self.position.is_top() {
-                true => Justify::Start,
-                false => Justify::End,
-            })
-            .align(if self.position.is_centered() {
-                Align::Center
-            } else if self.position.is_right() {
-                Align::End
-            } else {
-                Align::Start
-            });
-        let showing = self.showing;
-        let layer = crate::widgets::Overlay::new()
-            .blocking(false)
-            .keyboard(false)
-            .decorated(false)
-            .corner(self.position)
-            .open(move || showing.get())
-            // The panel is named by the layer, so the column it holds carries the stack's own name.
-            .panel(crate::widgets::Flex::column().child(column.area(Self::CARDS)))
-            .area(LAYER_AREA);
-        crate::WidgetModel::new(layer).attach(&mut self.base);
     }
 
     /// The name the column of cards carries — what finds it inside a tree.
@@ -264,173 +256,6 @@ impl ToastStack {
     pub fn cards(&self) -> &[crate::WidgetModel] {
         crate::component::area(self, Self::CARDS)
             .map_or(&[], |column| column.base().children.as_slice())
-    }
-
-    fn cards_mut(&mut self) -> Option<&mut Vec<crate::WidgetModel>> {
-        self.ensure_layer();
-        crate::component::area_slot(&mut self.base, Self::CARDS)
-            .map(|column| &mut column.base_mut().children)
-    }
-
-    /// Keep the layer open while any card is on screen.
-    fn sync_showing(&self) {
-        let any = !self.cards().is_empty();
-        if self.showing.get_untracked() != any {
-            self.showing.set(any);
-        }
-    }
-
-    /// Build a [`Toast`] from a spec, wiring its action/dismiss to the stack's
-    /// id-tagged callbacks.
-    ///
-    /// **The stack does not choose how the action looks.** The spec carries the variant, so the
-    /// developer raising a notification decides whether its action reads as primary, secondary or
-    /// ghost — and one hardcoded face here cannot be wrong for every caller at once.
-    fn build(&self, spec: &ToastSpec) -> Toast {
-        let mut t = Toast::new(spec.title.clone()).severity(spec.severity);
-        if let Some(max_lines) = self.max_lines {
-            t = t.max_lines(max_lines.get_untracked());
-        }
-        if let Some(g) = spec.icon {
-            t = t.icon(g);
-        }
-        if let Some(b) = &spec.body {
-            t = t.body_text(b.clone());
-        }
-        for action in &spec.actions {
-            let cb = self.on_action.clone();
-            let id = spec.id;
-            let key = action.key.clone();
-            t = t.action(
-                Button::new(action.label.clone())
-                    .variant(action.variant)
-                    .on_click(move |_| {
-                        if let Some(f) = &cb {
-                            f(id, &key);
-                        }
-                    }),
-            );
-        }
-        t = t.dismissible(spec.dismissible);
-        // A timed toast shows a countdown bar; a sticky one (no `countdown`) shows none. The stack
-        // turns the library prop on and hands the bar the stack's hold-still signal, so it freezes
-        // with the deadline while the pointer rests on a card.
-        if let Some(lifetime) = spec.countdown {
-            t = t.countdown(lifetime).progress(true);
-            if let Some(hovered) = self.hovered {
-                t = t.countdown_paused(hovered);
-            }
-        }
-        if spec.dismissible {
-            let cb = self.on_dismiss.clone();
-            let id = spec.id;
-            t = t.on_dismiss(move || {
-                if let Some(f) = &cb {
-                    f(id);
-                }
-            });
-        }
-        t
-    }
-
-    /// Reconcile the children against the host's list: ask a card whose id has gone to **leave**,
-    /// drop it once its exit has played, build one for a spec that has none yet, and put the live
-    /// cards back in the host's order.
-    ///
-    /// **A leaving card keeps its slot.** It is no longer in the host's list, so it has no place
-    /// in that order — and moving it while it plays its exit would slide it sideways on the way
-    /// out.
-    fn reconcile(&mut self) {
-        let specs = self.items.get_untracked();
-        let Some(_) = self.cards_mut() else {
-            return;
-        };
-
-        // 1. A card the host has dropped is asked to leave. Once, on the frame its id goes.
-        let slots = &mut self.slots;
-        let cards = cards_of(&mut self.base);
-        for (slot, card) in slots.iter_mut().zip(cards.iter_mut()) {
-            if !slot.leaving && !specs.iter().any(|s| s.id == slot.id) {
-                card.close();
-                slot.leaving = true;
-            }
-        }
-
-        // 2. A card that has finished leaving is gone.
-        self.drop_finished();
-
-        // 3. A spec with no card yet gets one, closed, so its arrival plays.
-        for spec in &specs {
-            if !self.slots.iter().any(|s| s.id == spec.id) {
-                let card = self.build(spec).default_open(false);
-                self.slots.push(Slot {
-                    id: spec.id,
-                    leaving: false,
-                });
-                cards_of(&mut self.base).push(crate::WidgetModel::new(card));
-                // A new card has to be measured and placed before it can arrive.
-                self.base.mark_needs_layout();
-            }
-        }
-
-        // 4. The live cards take the host's order; the leaving ones hold the slots they are in.
-        let mut order: Vec<usize> = (0..self.slots.len()).collect();
-        let live: Vec<usize> = order
-            .iter()
-            .copied()
-            .filter(|&i| !self.slots[i].leaving)
-            .collect();
-        let mut wanted: Vec<usize> = live.clone();
-        wanted.sort_by_key(|&i| {
-            specs
-                .iter()
-                .position(|s| s.id == self.slots[i].id)
-                .unwrap_or(usize::MAX)
-        });
-        for (at, from) in live.iter().zip(wanted) {
-            order[*at] = from;
-        }
-        if order.iter().enumerate().any(|(at, from)| at != *from) {
-            let mut slots: Vec<Option<Slot>> = self.slots.drain(..).map(Some).collect();
-            let mut cards: Vec<Option<crate::WidgetModel>> =
-                cards_of(&mut self.base).drain(..).map(Some).collect();
-            for from in order {
-                self.slots
-                    .push(slots[from].take().expect("each index is used once"));
-                cards_of(&mut self.base).push(cards[from].take().expect("each index is used once"));
-            }
-        }
-
-        // 5. Everything in the list is on screen. A card built closed opens on its first
-        //    reconcile, which is what plays its arrival rather than cutting it in.
-        let slots = &mut self.slots;
-        for (slot, card) in slots.iter_mut().zip(cards_of(&mut self.base).iter_mut()) {
-            if !slot.leaving && !showing(card.as_ref()) {
-                card.show();
-            }
-        }
-        self.sync_showing();
-    }
-
-    /// Drop the cards whose exit has played out.
-    ///
-    /// Called on both sides of the tick — before, so a card the host dropped on an earlier frame
-    /// is gone, and after, so one whose gesture ended on *this* tick goes with it rather than
-    /// lingering a frame.
-    fn drop_finished(&mut self) {
-        let mut i = 0;
-        while i < self.slots.len() {
-            if self.slots[i].leaving && !showing(self.cards()[i].as_ref()) {
-                self.slots.remove(i);
-                cards_of(&mut self.base).remove(i);
-                // **The tree just changed shape, so the cards below must move up.** A repaint
-                // cannot do it — they are still laid out around the card that has gone.
-                self.base.mark_needs_layout();
-            } else {
-                i += 1;
-            }
-        }
-        self.sync_showing();
     }
 
     /// Did the pointer land on one of the cards?
@@ -448,8 +273,7 @@ impl ToastStack {
     /// [`overlay_occludes`](Component::overlay_occludes) so they can never give different answers.
     ///
     /// `None` when nothing is showing: an empty stack is not on screen, so it must not stand
-    /// between the pointer and the page — its box still spans the window, because that is what
-    /// anchors a card to a corner.
+    /// between the pointer and the page.
     fn cards_rect(&self) -> Option<Rectangle> {
         self.cards()
             .iter()
@@ -469,7 +293,9 @@ impl ToastStack {
     /// Writing every move would wake whatever reads the signal on every pixel of pointer travel,
     /// for an answer that is the same as it was.
     fn report_hover(&self, on_a_card: bool) {
-        let Some(hovered) = self.hovered else { return };
+        let Some(hovered) = self.cards.hovered.get() else {
+            return;
+        };
         if hovered.get_untracked() != on_a_card {
             hovered.set(on_a_card);
         }
@@ -477,7 +303,7 @@ impl ToastStack {
 }
 
 impl ToastStack {
-    /// Tell the [`room_signal`](Self::room_signal) how many cards of the tallest one's height fit
+    /// Tell the [`room`](Self::room) how many cards of the tallest one's height fit
     /// in `height`, with the margin around the column and the gap between cards.
     fn report_room(&self, height: f64) {
         let Some(room) = self.room else {
@@ -493,8 +319,8 @@ impl ToastStack {
         }
         let font = self.base.font;
         let (gap, margin) = (
-            f64::from(self.gap.resolve(font)),
-            f64::from(self.margin.resolve(font)),
+            f64::from(self.gap.get_untracked().resolve(font)),
+            f64::from(self.margin.get_untracked().resolve(font)),
         );
         let fits = ((height - 2.0 * margin + gap) / (tallest + gap))
             .floor()
@@ -513,11 +339,6 @@ impl Component for ToastStack {
         &mut self.base
     }
 
-    fn remeasure(&mut self) {
-        self.ensure_layer();
-        self.reconcile();
-    }
-
     /// Overlay-active while it has cards, so a host gives it input first — and passes everything
     /// through that misses them.
     fn overlay_active(&self) -> bool {
@@ -527,6 +348,11 @@ impl Component for ToastStack {
     /// The layer places the column in the window's corner; the stack only says how many cards
     /// fit the window.
     fn on_layout(&mut self) {
+        // The layer stays open while a card is on screen — arriving, shown or leaving.
+        let any = !self.cards().is_empty();
+        if self.showing.get_untracked() != any {
+            self.showing.set(any);
+        }
         let vp = self.base.viewport;
         if vp.h.is_finite() && !self.cards().is_empty() {
             self.report_room(vp.h);
@@ -552,12 +378,10 @@ impl Component for ToastStack {
 
     /// **The stack is a frame for placing cards, not a thing you can click.**
     ///
-    /// Its box is the whole window on purpose — that is how "top right" means the *screen's* top
-    /// right rather than whatever slot a parent handed it (see [`on_layout`](Component::on_layout)).
-    /// The box is therefore the wrong answer to *where can this be clicked*: taking the default put
-    /// a window-sized target above the page, so **every press anywhere in the app landed on the
-    /// stack** and the chrome beneath it — sidebar rows included — stopped answering the mouse
-    /// entirely, with nothing failing anywhere.
+    /// Its cards sit in a layer in the window's corner, outside the stack's own box, so the box is
+    /// the wrong answer to *where can this be clicked*. When the box once spanned the window,
+    /// **every press anywhere in the app landed on the stack** and the chrome beneath it — sidebar
+    /// rows included — stopped answering the mouse entirely, with nothing failing anywhere.
     ///
     /// So the input surface is the cards, and nothing when there are none. A widget whose box is
     /// bigger than what it draws owns this answer itself; `Overlay` states the same thing for its
@@ -575,49 +399,79 @@ impl Component for ToastStack {
     fn on_event(&mut self, ev: &Event) -> Handled {
         match ev {
             Event::PointerMove(_) | Event::PointerDown(_) | Event::Click(_) => {
-                let on_a_card = self.on_a_card();
-                self.report_hover(on_a_card);
-                match on_a_card {
+                match self.on_a_card() {
                     true => Handled::Yes,
                     false => Handled::No,
                 }
             }
-            // **The pointer leaving is a hover ending, and no move reports it.** Moving off a card
-            // onto empty space is covered above — `on_a_card` simply goes false — but the pointer
-            // leaving the window *over* a card sends no further moves at all. Without this the
-            // stack stays hovered for good, and whatever holds still for it never resumes.
-            Event::PointerLeave(_) => {
-                self.report_hover(self.on_a_card());
-                Handled::No
-            }
             _ => Handled::No,
         }
     }
-
-    // syntax-ok: kept until this widget follows its values through the library
-    fn advance(&mut self, _dt: f32) -> bool {
-        self.reconcile();
-        // **Publish hover from the framework's own state, every frame — not only on a move the
-        // stack happens to receive.** A move that leaves a card for the content below is delivered
-        // to that content and its ancestors, never to the stack, so `on_event` would never see the
-        // pointer go. But the framework has already cleared the card's `hovered` along the way, so
-        // reading it here is always current. Without this the stack stayed hovered for good once the
-        // pointer left a card downward, and a held countdown never resumed. A card reads it on its
-        // next frame.
-        self.report_hover(self.on_a_card());
-        // The cards are in its subtree and the library's walk has just moved them; a card whose exit
-        // ended this frame is dropped now.
-        self.drop_finished();
-        false
-    }
 }
 
-impl LayoutExt for ToastStack {}
+/// **What a card is built with** — the stack's callbacks and the signals it shares with the host,
+/// written by the builders in any order and read as each card is made.
+#[derive(Default)]
+struct Cards {
+    max_lines: RefCell<Option<crate::builders::LiveValue<usize>>>,
+    on_action: RefCell<Option<OnToastAction>>,
+    on_dismiss: RefCell<Option<OnToastDismiss>>,
+    hovered: Cell<Option<Signal<bool>>>,
+}
 
-/// The cards inside `base`'s layer — a free function, so a caller can hold the stack's other fields
-/// while it walks them.
-fn cards_of(base: &mut Base) -> &mut Vec<crate::WidgetModel> {
-    let column = crate::component::area_slot(base, ToastStack::CARDS)
-        .expect("the layer is built before any card");
-    &mut column.base_mut().children
+impl Cards {
+    /// Build a [`Toast`] from a spec, wiring its action/dismiss to the stack's
+    /// id-tagged callbacks.
+    ///
+    /// **The stack does not choose how the action looks.** The spec carries the variant, so the
+    /// developer raising a notification decides whether its action reads as primary, secondary or
+    /// ghost — and one hardcoded face here cannot be wrong for every caller at once.
+    fn card(&self, spec: Signal<ToastSpec>) -> Toast {
+        // The words, the hue, the icon, the body and the × follow the host's spec, so a card already
+        // up shows what its spec says now.
+        // syntax-ok: the actions and the lifetime are made once per card until `Toast` takes them
+        // as values that change
+        let made = spec.get_untracked();
+        let mut t = Toast::new(move || spec.get().title)
+            .severity(move || spec.get().severity)
+            .icon(move || spec.get().icon)
+            .dismissible(move || spec.get().dismissible)
+            .body_text(move || spec.get().body.unwrap_or_default());
+        if let Some(max_lines) = &*self.max_lines.borrow() {
+            t = t.max_lines(max_lines.clone());
+        }
+        for action in &made.actions {
+            let cb = self.on_action.borrow().clone();
+            let id = made.id;
+            let key = action.key.clone();
+            t = t.action(
+                Button::from(action.label.clone())
+                    .variant(action.variant)
+                    .on_click(move |_| {
+                        if let Some(f) = &cb {
+                            f(id, &key);
+                        }
+                    }),
+            );
+        }
+        // A timed toast shows a countdown bar; a sticky one (no `countdown`) shows none. The stack
+        // turns the library prop on and hands the bar the stack's hold-still signal, so it freezes
+        // with the deadline while the pointer rests on a card.
+        if let Some(lifetime) = made.countdown {
+            t = t.countdown(lifetime).progress(true);
+            if let Some(hovered) = self.hovered.get() {
+                t = t.countdown_paused(hovered);
+            }
+        }
+        {
+            let cb = self.on_dismiss.borrow().clone();
+            let id = made.id;
+            t = t.on_dismiss(move || {
+                if let Some(f) = &cb {
+                    f(id);
+                }
+            });
+        }
+        t
+    }
 }

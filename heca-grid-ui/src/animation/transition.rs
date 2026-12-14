@@ -41,6 +41,24 @@ impl Easing {
     }
 }
 
+impl Easing {
+    /// **Where its next jump is**, as a share of the run, after `progress` — `None` for a pace that
+    /// moves on every frame. A stepped value changes only at its jumps, so a frame between two of
+    /// them would draw the same picture: the run sleeps until the next one instead.
+    pub(crate) fn next_jump(self, progress: f32) -> Option<f32> {
+        let Easing::Steps(steps) = self else {
+            return None;
+        };
+        let jumps = match steps {
+            Steps::End(n) if n > 0 => n,
+            Steps::None(n) if n > 1 => n,
+            _ => return None,
+        };
+        let next = ((progress.clamp(0.0, 1.0) * jumps as f32).floor() + 1.0) / jumps as f32;
+        Some(next.min(1.0))
+    }
+}
+
 impl Steps {
     fn apply(self, t: f32) -> f32 {
         // The jumps, and the values they land on past the first one.

@@ -24,7 +24,9 @@ fn an_unscrollable_inner_region_lets_the_wheel_reach_the_outer_one() {
                 .width(Length::Px(80.0))
                 .height(Length::Px(20.0)),
         );
+    let offset = heca_reactive::signal(0.0_f32);
     let mut outer = ScrollRegion::new()
+        .scroll_offset(offset)
         .width(Length::Px(200.0))
         .height(Length::Px(100.0))
         .child(inner)
@@ -33,7 +35,6 @@ fn an_unscrollable_inner_region_lets_the_wheel_reach_the_outer_one() {
                 .width(Length::Px(180.0))
                 .height(Length::Px(600.0)),
         );
-    let offset = outer.scroll_offset();
     LayoutEngine::new().compute(&mut outer, Size::new(200.0, 100.0));
 
     let _ = heca_grid_ui::dispatch(&mut outer, &Event::wheel(Point::new(10.0, 10.0), 0.0, 1.0));

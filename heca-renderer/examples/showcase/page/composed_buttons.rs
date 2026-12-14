@@ -23,7 +23,7 @@ pub(super) fn build(_cx: &DemoCx<'_>) -> Flex {
         .child(Button::primary("SAVE").icon(Glyph::Check).disabled(true))
         // An arbitrary tree: a column of a row + an accelerator hint. The button hugs it.
         .child(
-            Button::empty()
+            Button::new()
                 .variant(ButtonVariant::Outline)
                 .child(
                     Flex::column()

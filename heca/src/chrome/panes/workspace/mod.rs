@@ -43,6 +43,9 @@ use crate::chrome::panes::pane::{PaneCallbacks, PaneShellModel};
 
 /// **The workspace's identity in the window root.** Found by this, never by position.
 pub(crate) const WORKSPACE_KEY: &str = "heca.workspace";
+/// **The workspace's seat in the window root while it holds no workspace** — at startup, and after
+/// a config reload drops the one it had.
+pub(crate) const WORKSPACE_SEAT: &str = "heca.workspace.seat";
 
 /// What the workspace builds its children from, taken when it is built. It lives as long as the
 /// workspace does and a config reload builds a new one, so nothing in it is refreshed per frame.

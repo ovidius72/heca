@@ -17,6 +17,7 @@ use heca_reactive::{SignalGet, create_memo};
 
 use super::pane_row::META_INDENT;
 use crate::chrome::panes::pane_items::{BuildLine, LineCx, PaneLineDef, ProduceLine};
+use crate::components::FolderLineProps as _;
 
 /// The built-in lines; configuration chooses their order and visibility.
 pub(crate) fn builtin_row_lines() -> Vec<PaneLineDef> {
@@ -29,38 +30,72 @@ pub(crate) fn builtin_row_lines() -> Vec<PaneLineDef> {
         own(super::TITLE_LINE, |cx| {
             super::pane_title::PaneTitle::new(cx.head).into()
         }),
-        own("cwd", |cx| heca_grid_ui::WidgetModel::new(cwd_line(cx))),
+        // **Where the pane is** — the same line the exposé's card shows. Cut to a home-relative
+        // form here, at the binding, so there is one spelling of "where this pane is"; a pane
+        // with no directory hands an empty path, which hides the line.
+        own("cwd", |cx| {
+            let facts = cx.facts.clone();
+            crate::components::FolderLine::new(move || {
+                facts()
+                    .cwd
+                    .as_deref()
+                    .map(crate::chrome::home_relative_path)
+                    .unwrap_or_default()
+            })
+            .indent(META_INDENT)
+            .size(WidgetSize::Caption)
+            .into()
+        }),
         own("git", |cx| heca_grid_ui::WidgetModel::new(git_line(cx))),
+        // Who the agent is and how its work stands, from the pane's facts and the user's
+        // `[agents.statuses]`; a pane with no agent hands an empty identity, which hides the line.
         own("agent", |cx| {
-            heca_grid_ui::WidgetModel::new(super::agent_line::build(cx))
+            use super::agent_line::{
+                AgentLine, AgentLineProps as _, identity, image_source, status_view,
+            };
+            let facts = cx.facts.clone();
+            let agent = create_memo(move |_| facts().agent);
+            let statuses = cx.agent_statuses;
+            let facts = cx.facts.clone();
+            AgentLine::new(
+                move || agent.get().map(|a| identity(&a)).unwrap_or_default(),
+                move || facts().icon,
+            )
+            .logo(move || agent.get().and_then(|a| a.icon).map(image_source))
+            .status(move || agent.get().map(|a| status_view(&a, &statuses.get())))
+            .detail(move || agent.get().and_then(|a| a.detail).unwrap_or_default())
+            .into()
         }),
+        // What the agent says it is working on; nothing reported is an empty task, which hides
+        // the line.
         own("agent_task", |cx| {
-            heca_grid_ui::WidgetModel::new(super::agent_line::task_line(cx))
+            let facts = cx.facts.clone();
+            super::agent_line::TaskLine::new(move || {
+                facts()
+                    .agent
+                    .and_then(|agent| agent.task)
+                    .unwrap_or_default()
+            })
+            .into()
         }),
+        // The agent's session title, as `agent_session_line` asks — never the pane's name said
+        // again; nothing to say is an empty title, which hides the line.
         own("agent_session", |cx| {
-            heca_grid_ui::WidgetModel::new(super::agent_line::session_line(cx))
+            let facts = cx.facts.clone();
+            let setting = cx.agent_session_line;
+            super::agent_line::SessionLine::new(move || {
+                let facts = facts();
+                facts
+                    .agent
+                    .as_ref()
+                    .and_then(|agent| {
+                        super::agent_line::session_title(agent, &facts.title, setting.get())
+                    })
+                    .unwrap_or_default()
+            })
+            .into()
         }),
     ]
-}
-
-/// **Where the pane is**: a folder glyph and the home-relative path. The one shape the exposé's card
-/// shares (`components::FolderLine`). Shown while the pane has a directory, read inside this line's own
-/// subscription so a `cd` moves it. Whether the line exists at all is the sidebar view's list, and
-/// nothing else.
-fn cwd_line(cx: &LineCx) -> crate::components::FolderLine {
-    let facts = cx.facts.clone();
-    // Cut to a home-relative form here, at the binding, so there is one spelling of "where this
-    // pane is". No directory is an empty path, which hides the line.
-    crate::components::FolderLine::new()
-        .size(WidgetSize::Caption)
-        .indent(META_INDENT)
-        .path(move || {
-            facts()
-                .cwd
-                .as_deref()
-                .map(crate::chrome::home_relative_path)
-                .unwrap_or_default()
-        })
 }
 
 /// **The git state**: branch (cut for a narrow sidebar, the full name on hover) and the counts of
@@ -101,11 +136,7 @@ fn git_line(cx: &LineCx) -> Visibility {
                 // Never wider than the card: the row is as wide as its content up to the card, and then
                 // the branch — the one child that can — takes the squeeze.
                 .max_width(Length::FULL)
-                .child(
-                    Icon::new(Glyph::GitBranch)
-                        .content_tone(Tone::Warning)
-                        .shrink(0.0),
-                )
+                .child(Icon::new(Glyph::GitBranch).content_tone(Tone::Warning))
                 // **Cut from the front by the row's own box**, so the tail — the meaningful end of a
                 // branch, `…security-upgrade` — survives; cut, it offers the whole name on hover.
                 .child(

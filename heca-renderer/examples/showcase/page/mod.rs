@@ -1,5 +1,6 @@
 //! Assemble the catalog and its shared controls. Each demo lives beside this module.
 use super::*;
+mod animated_surface;
 mod avatar;
 mod border_controls;
 mod button;
@@ -10,6 +11,8 @@ mod choices;
 mod chrome;
 mod composed_buttons;
 mod connections_and_text;
+mod delete_dialog;
+mod demo_caption;
 mod dialog;
 mod effect_controls;
 mod font_controls;
@@ -22,9 +25,12 @@ mod images;
 mod items;
 mod keyboard_icons;
 mod label;
+mod launcher;
 mod pane_frames;
 mod pane_headers;
 mod panel;
+mod picker;
+use picker::picker;
 mod scroll_axes;
 mod scrollbars;
 mod scrollregion;
@@ -39,26 +45,15 @@ mod toggle;
 mod tooltip_options;
 mod tooltips;
 
+use launcher::Launcher;
+
 struct DemoCx<'a> {
     theme: &'a Theme,
     ctl: ThemeCtl,
     sidebar_mode: Signal<RegionMode>,
     rail_hints: &'a [Signal<Option<String>>],
     rail_states: Rc<RefCell<Vec<Signal<bool>>>>,
-    attention_req: Signal<bool>,
-    dialog_open: Signal<bool>,
-    open_it: Signal<bool>,
-    radius_opts: [f32; 4],
-    border_opts: [f32; 4],
-    font_opts: [f32; 6],
-    glow_idx: usize,
-    radius_idx: usize,
-    border_idx: usize,
-    font_idx: usize,
-    intensity_idx: usize,
-    overlay_frame_idx: usize,
-    size_idx: usize,
-    zoom_idx: usize,
+    attention: heca_grid_ui::FlashHandle,
     workspaces: Vec<String>,
 }
 
@@ -72,62 +67,14 @@ pub(super) fn build_ui(theme: &Theme, ctl: ThemeCtl) -> BuiltUi {
     let rail_hints: Vec<Signal<Option<String>>> =
         rail_letters.iter().map(|_| signal(None)).collect();
     let rail_states: Rc<RefCell<Vec<Signal<bool>>>> = Rc::new(RefCell::new(Vec::new()));
-    // Host-owned "needs attention" request for a pane (`n` fires it): the row
-    // flashes and the host plays its own beep — grid-ui stays audio-free.
-    let attention_req = signal(false);
+    // Host-owned "needs attention" flash for a pane (`n` fires it): the row
+    // flashes in the theme's warning tone and the host plays its own beep — grid-ui stays
+    // audio-free.
+    let attention = heca_grid_ui::FlashHandle::new();
     // Command palette (Ctrl+K): a fuzzy launcher. Type to filter (smart-case),
     // ↑/↓ or Ctrl+J/K to move, Enter to run, Esc to close. Commands just print.
-    let palette = CommandPalette::new()
-        .placeholder("Type a command…   (↑/↓ · Ctrl+J/K · Enter)")
-        .command(
-            Command::new("Split pane right", || println!("[showcase] split right"))
-                .description("New column to the right of the active pane.")
-                .icon(Glyph::Sidebar)
-                .keys([
-                    KeyCap::Text(PREFIX_SYMBOL.into()),
-                    KeyCap::Nf(NfGlyph::Enter),
-                ]),
-        )
-        .command(
-            Command::new("Close pane", || println!("[showcase] close pane"))
-                .description("Close the focused pane.")
-                .icon(Glyph::Close)
-                .keys([KeyCap::Text(PREFIX_SYMBOL.into()), KeyCap::Text("x".into())]),
-        )
-        .command(
-            Command::new("Toggle sidebar", || println!("[showcase] toggle sidebar"))
-                .description("Show or hide the sidebar region.")
-                .icon(Glyph::Sidebar)
-                .keys([
-                    KeyCap::Text(PREFIX_SYMBOL.into()),
-                    KeyCap::Nf(NfGlyph::Shift),
-                    KeyCap::Text("b".into()),
-                ])
-                .keys([KeyCap::Text(PREFIX_SYMBOL.into()), KeyCap::Text("b".into())]),
-        )
-        .command(
-            Command::new("New terminal", || println!("[showcase] new terminal"))
-                .description("Spawn a shell in a new pane.")
-                .icon(Glyph::Terminal),
-        )
-        .command(
-            Command::new("Search files", || println!("[showcase] search files"))
-                .description("Fuzzy-find a file in the project.")
-                .icon(Glyph::Search)
-                .keys([KeyCap::Nf(NfGlyph::Control), KeyCap::Text("p".into())]),
-        )
-        .command(
-            Command::new("Git: commit", || println!("[showcase] git commit"))
-                .description("Commit the staged changes.")
-                .icon(Glyph::GitCommit),
-        )
-        .command(
-            Command::new("Settings", || println!("[showcase] settings"))
-                .description("Open the configuration file.")
-                .icon(Glyph::Gear)
-                .keys([KeyCap::Nf(NfGlyph::Command), KeyCap::Text(",".into())]),
-        );
-    let palette_open = palette.open_signal();
+    // The command palette's open state is the page's: Ctrl+K sets it, Escape and a run clear it.
+    let palette_open = signal(false);
 
     // Right-click context menu: the pointer counterpart to the keyboard picks.
     // Right-click anywhere to open it at the cursor. Entries carry an icon and a
@@ -189,39 +136,9 @@ pub(super) fn build_ui(theme: &Theme, ctl: ThemeCtl) -> BuiltUi {
         // Fired only on Esc / outside-click (a dismissal, not a selection) — the host wires this
         // to its overlay-close path (in `heca`, emit `CloseOverlay`).
         .on_dismiss(|| println!("[showcase] menu dismissed"));
-    let menu_open = menu.open_signal();
-    let menu_anchor = menu.anchor_signal();
-    // Initial positions for the control selects, read from the current control
-    // values — so the selects stay in sync if the tree is rebuilt (on font change).
-    let radius_opts = [0.0f32, 4.0, 8.0, 16.0];
-    let border_opts = [0.0f32, 1.0, 2.0, 3.0];
-    let font_opts = [8.0f32, 10.0, 12.0, 15.0, 20.0, 28.0];
-    let near = |arr: &[f32], v: f32, dflt: usize| {
-        arr.iter()
-            .position(|x| (x - v).abs() < 0.01)
-            .unwrap_or(dflt)
-    };
-    let glow_idx = GlowLevel::ALL
-        .iter()
-        .position(|g| *g == ctl.glow.get_untracked())
-        .unwrap_or(2);
-    let radius_idx = near(&radius_opts, ctl.radius.get_untracked(), 2);
-    let border_idx = near(&border_opts, ctl.border.get_untracked(), 1);
-    let font_idx = near(&font_opts, ctl.font.get_untracked(), 3);
-    let intensity_idx = INTENSITY_OPTS
-        .iter()
-        .position(|x| *x == ctl.intensity.get_untracked())
-        .unwrap_or(2);
-    let overlay_frame_idx = OVERLAY_FRAME_OPTS
-        .iter()
-        .position(|x| *x == ctl.overlay_frame.get_untracked())
-        .unwrap_or(0);
-    let size_idx = SIZE_OPTS
-        .iter()
-        .position(|x| *x == ctl.size.get_untracked())
-        .unwrap_or(0);
-    let zoom_idx = (ctl.zoom.get_untracked().round() as usize).min(ZOOM_MAX as usize);
-
+    // The app's: a right-click writes where and opens it; the menu writes `false` as it closes.
+    let (menu_open, menu_anchor) = (signal(false), signal(Point::new(0.0, 0.0)));
+    let menu = menu.open(menu_open).anchor(menu_anchor);
     let card = |title: &str, value: &str| {
         Card::new(title)
             .background(theme.colors.surface)
@@ -236,7 +153,7 @@ pub(super) fn build_ui(theme: &Theme, ctl: ThemeCtl) -> BuiltUi {
 
     // A toggle sitting to the left of its (state-colored) label.
 
-    let report = |a: Action| println!("[showcase] {} -> {:?}", a.name, a.data);
+    let report_text = |text: String| println!("[showcase] input -> {text}");
     // A small accent title naming the widget(s) a demo row shows, so each widget in the
     // showcase is quickly recognizable at a glance.
     let caption = |name: &str| {
@@ -261,140 +178,13 @@ pub(super) fn build_ui(theme: &Theme, ctl: ThemeCtl) -> BuiltUi {
         .on_dismiss(move |id| toasts.update(|v| v.retain(|s| s.id != id)))
         .on_action(|id, key| println!("[showcase] toast {id} action {key}"));
 
-    // An **animated surface**: the same `Overlay` every layer is, declaring how
-    // it arrives and leaves in one builder — which is the whole capability. Opening zooms it in
-    // and dissolving rides the shrink on the way out, the exposé's own gesture; the surface stays
-    // on screen, inert, until that gesture has played out. Click the scrim to dismiss it.
-    //
-    // Drive it to see the three things tests cannot check: that the movement reads as one gesture,
-    // that nothing flashes at the end of the exit, and that the surface is gone the frame it
-    // finishes rather than lingering faintly.
-    let animated = Overlay::new().animation(Animation::ZoomFade);
-    let animated_open = animated.open_signal();
-    let (open_it, dismiss_it) = (animated_open, animated_open);
-    let animated = animated
-        .panel(
-            Flex::column()
-                .gap(Spacing::S3)
-                .padding(Spacing::S4)
-                .child(Label::new("ANIMATED SURFACE"))
-                .child(Label::new(
-                    "Zoom in; on the way out the dissolve rides the shrink.",
-                ))
-                .child(Button::secondary("CLOSE").on_click(move |_| dismiss_it.set(false))),
-        )
-        .on_outside_click(move || dismiss_it.set(false));
-
-    // Dialog: the widget is hosted in the OVERLAY layer above the
-    // page scroll — never in-flow inside scrolled content, where taffy would center
-    // it in its slot and put it off-screen once the page scrolls. The page keeps
-    // only the trigger button; both sides share `dialog_open`.
-    let dialog = Dialog::new("Delete pane?");
-    let dialog_open = dialog.open_signal();
-    let (cancel_open, delete_open, dismiss_open) = (dialog_open, dialog_open, dialog_open);
-    let dialog = dialog
-        // A RICH body — not just a message, but a Column holding a warning Label + real
-        // form fields (Input + Select + Checkbox), proving the body is arbitrary composed
-        // content. In `heca` any named value node in a `ViewNode` body
-        // (Input/Toggle/Checkbox/Select) marshals its value into `ModalResult::Action.data`. The Select is an OVERLAY-IN-OVERLAY:
-        // its open list must composite ABOVE the dialog's action buttons (a deeper scene
-        // segment) and capture hover/wheel/keys over them — not show through or fall through.
-        // SCROLLABLE body: the panel takes the dialog's own size from the theme, and the body
-        // holds more than the window can show, so the `ScrollRegion` around it overflows and
-        // scrolls. Note what the caller does NOT have to say: the body fills the panel width and
-        // takes the leftover height on its own, so the title and the action row stay put while it
-        // scrolls. The nested Select above still has to composite ABOVE the buttons even while
-        // the body is scrolled.
-        .body(
-            ScrollRegion::new()
-                .area("dialog-scroll")
-                .child(Label::new("This action cannot be undone.").area("dialog-first"))
-                .child(
-                    Flex::column()
-                        .gap(Spacing::S1)
-                        .child(caption("Confirm name"))
-                        .child(Input::new().value("pane-1").on_change(report)),
-                )
-                .child(
-                    Flex::column()
-                        .gap(Spacing::S1)
-                        .child(caption("Archive target"))
-                        .child(
-                            Select::new(["SCRATCHPAD", "WORKSPACE 01", "TRASH"])
-                                .selected(2)
-                                .on_change(report),
-                        ),
-                )
-                .child(
-                    Checkbox::new()
-                        .label("Also close its column")
-                        .on_change(report),
-                )
-                .child(caption("Affected panes"))
-                // Longer than any window: the body scrolls because of what it holds.
-                .child(
-                    [
-                        "zsh",
-                        "nvim",
-                        "cargo watch",
-                        "lazygit",
-                        "htop",
-                        "docker logs",
-                        "tail -f",
-                        "psql",
-                        "redis-cli",
-                        "k9s",
-                        "make",
-                        "python",
-                        "node",
-                        "ssh",
-                        "less",
-                        "man",
-                        "git log",
-                        "top",
-                        "watch",
-                        "fzf",
-                        "ranger",
-                        "btop",
-                        "journalctl",
-                        "irb",
-                    ]
-                    .iter()
-                    .enumerate()
-                    .map(|(n, program)| Label::new(format!("· pane-{}  ({program})", n + 1)))
-                    .collect::<Vec<_>>(),
-                ),
-        )
-        .action(Button::secondary("Cancel").on_click(move |_| {
-            println!("[showcase] dialog cancelled");
-            cancel_open.set(false);
-        }))
-        .action(Button::destructive("Delete").on_click(move |_| {
-            println!("[showcase] dialog: pane deleted");
-            delete_open.set(false);
-        }))
-        .on_dismiss(move || dismiss_open.set(false));
-
     let cx = DemoCx {
         theme,
         ctl,
         sidebar_mode,
         rail_hints: &rail_hints,
         rail_states: rail_states.clone(),
-        attention_req,
-        dialog_open,
-        open_it,
-        radius_opts,
-        border_opts,
-        font_opts,
-        glow_idx,
-        radius_idx,
-        border_idx,
-        font_idx,
-        intensity_idx,
-        overlay_frame_idx,
-        size_idx,
-        zoom_idx,
+        attention,
         workspaces: workspaces.clone(),
     };
     let page = Flex::column()
@@ -431,10 +221,10 @@ pub(super) fn build_ui(theme: &Theme, ctl: ThemeCtl) -> BuiltUi {
         // Checkboxes: integrated labels (clickable), with one label on the left.
         .child(caption("Checkbox"))
         .child(checkbox::build(&cx))
-        // Label: the four text attributes. `bold`/`italic` are FONT attributes (the shaper picks the
-        // glyphs — italic is a synthesized oblique, since the embedded family has no italic face);
-        // `underline`/`strikethrough` are DECORATIONS the label draws itself, in its own resolved
-        // color. They compose freely.
+        // Label: the four text attributes. `bold`/`italic` are FONT attributes (the shaper picks
+        // the glyphs — italic is a synthesized oblique, since the embedded family has no italic
+        // face); `underline`/`strikethrough` are DECORATIONS the label draws itself, in its own
+        // resolved color. They compose freely.
         .child(caption("Label"))
         .child(label::build(&cx))
         .child(caption("Caption"))
@@ -445,13 +235,16 @@ pub(super) fn build_ui(theme: &Theme, ctl: ThemeCtl) -> BuiltUi {
             Flex::row()
                 .gap(Spacing::S4)
                 .align("center")
-                .child(Input::new().placeholder("CALLSIGN").on_change(report))
-                .child(Input::new().value("GRID-7").on_change(report))
+                .child(Input::new().placeholder("CALLSIGN").on_change(report_text))
+                .child(Input::new().default_value("GRID-7").on_change(report_text))
                 .child(Input::new().value("LOCKED").disabled(true)),
         )
         // Tabs: segmented selector with a sliding underline.
         .child(caption("Tabs"))
-        .child(Tabs::new(["OVERVIEW", "SIGNALS", "LOGS"]).on_change(report))
+        .child(
+            Tabs::from(["OVERVIEW", "SIGNALS", "LOGS"])
+                .on_change(|i| println!("[showcase] tabs -> {i}")),
+        )
         // Composed tabs: a tab is a value plus any content — the underline spans whatever it is.
         .child(tabs::build(&cx))
         // Grid: a layout-only CSS-Grid container — tracks + named areas, any child placed into one.
@@ -632,16 +425,24 @@ pub(super) fn build_ui(theme: &Theme, ctl: ThemeCtl) -> BuiltUi {
             "Described tree — left is data (heca-view), right is the same widgets by hand",
         ))
         .child(described_vs_native(theme))
-        // The command palette overlays everything when open (Ctrl+K) — the widget
-        // itself lives in the overlay layer; this caption just documents the key.
+        // The command palette opens on Ctrl+K; this caption just documents the key.
         .child(caption("CommandPalette — press Ctrl+K"));
 
     // The text demo uses the window width. Oversized catalog recipes have their own
     // horizontal viewport, so they cannot enlarge a wrapping editor or message list.
     // The page IS the window: the whole of it, whatever size it is laid out at.
+    // The SIZE dial: one size variant for the whole page, which every widget that does not choose
+    // its own inherits — the variant cascades as a CSS font size does.
+    let size = ctl.size;
+    // Where the reader is on the page, across and down — kept by the host so a rebuilt page can
+    // be put back there.
+    let scroll = (signal(0.0), signal(0.0));
     let ui = ScrollRegion::new()
+        .scroll_offset_x(scroll.0)
+        .scroll_offset(scroll.1)
         .width(Length::FULL)
         .height(Length::FULL)
+        .size(move || Some(size.get()))
         .child(images::build(theme).padding("4").area("images"))
         .child(
             connections_and_text::build(theme)
@@ -656,30 +457,21 @@ pub(super) fn build_ui(theme: &Theme, ctl: ThemeCtl) -> BuiltUi {
                     .width(Length::FULL)
                     .child(page),
             ),
-        );
-
-    // The overlay layer: viewport-anchored widgets composited ABOVE the scrolled
-    // page — a Dialog taffy-centers on the real window (BUG B), the palette/menu
-    // anchor to the viewport, toasts corner-anchor. Input is offered to this tree
-    // first; everything here paints after (= over) the page.
-    let overlays = Flex::column()
-        .width(Length::FULL)
-        .height(Length::FULL)
-        .child(dialog.area("dialog"))
-        .child(animated)
-        // The right-click context menu overlays at the cursor when open.
+        )
+        // The layers over the page, written in it: each is placed on the window wherever it is
+        // declared and takes no room here. The right-click menu opens at the cursor, the toasts
+        // stack in a corner (the page owns the list), and the command palette opens on Ctrl+K.
         .child(menu)
-        // The toast stack overlays a corner (presentation only; app owns the list).
         .child(toast_stack)
-        .child(palette);
+        .child(Launcher::new(palette_open));
     BuiltUi {
         ui,
-        overlays,
+        scroll,
         sidebar_mode,
         rail_hints,
         rail_states: rail_states.borrow().clone(),
         rail_letters,
-        attention_req,
+        attention,
         palette_open,
         menu_open,
         menu_anchor,

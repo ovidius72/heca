@@ -190,9 +190,9 @@ fn a_described_action_row_carries_its_actions_into_the_overflow_menu() {
     let targets = hints(group.as_ref());
     assert_eq!(
         targets.len(),
-        3,
-        "each described action is pickable in its own right, plus the ⋮ that reaches the ones \
-         that did not fit — and the label, which is not an action, is not among them",
+        2,
+        "each described action is pickable in its own right; the ⋮ is not, while nothing is in \
+         its menu — and the label, which is not an action, is not among them",
     );
     assert!(heca_grid_ui::fire_hint(group.as_mut(), &targets[0]));
     assert_eq!(

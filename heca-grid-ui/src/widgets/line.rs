@@ -2,7 +2,7 @@
 
 use crate::component::{Edge, Outline};
 use crate::scene::{ArrowHeads, LineCmd};
-use crate::{Base, Component, LayoutExt, PaintCx, Point};
+use crate::{Base, Component, PaintCx, Point};
 
 /// A theme-driven connection. Defaults to a horizontal line across the centre of its box.
 ///
@@ -114,4 +114,3 @@ impl Component for Line {
         });
     }
 }
-impl LayoutExt for Line {}

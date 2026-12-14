@@ -97,14 +97,30 @@ fn a_variant_brings_its_air_and_a_later_padding_wins() {
 /// and moving the selection restyles the rows with nothing pushed into them and nothing rebuilt.
 #[test]
 fn a_row_follows_a_live_active_value() {
+    let theme = Theme::default();
     let selected = signal(Some(1usize));
-    let row = |index: usize| Row::new().current(move || selected.get() == Some(index));
-    let (first, second) = (row(0), row(1));
-    assert!(!first.state().get_untracked());
-    assert!(second.state().get_untracked());
+    let row = |index: usize| {
+        Row::new()
+            .current(move || selected.get() == Some(index))
+            .child(Label::new("zsh"))
+    };
+    let mut list = Flex::column().child(row(0)).child(row(1));
+    LayoutEngine::new().compute(&mut list, Size::new(300.0, 100.0));
+    // Whether row `index` draws the selected row's fill, inside its own bounds.
+    let active = |list: &Flex, index: usize| {
+        let bounds = list.base().children[index].base().bounds;
+        common::paint_via_child(list, &theme).iter().any(|cmd| {
+            matches!(cmd, DrawCommand::Rect(r)
+                if r.fill.a == theme.colors.interaction.row_active_fill
+                    && r.rect.loc.y >= bounds.loc.y
+                    && r.rect.loc.y < bounds.loc.y + bounds.size.h)
+        })
+    };
+    assert!(!active(&list, 0));
+    assert!(active(&list, 1));
     selected.set(Some(0));
-    assert!(first.state().get_untracked(), "the selection moved to it");
-    assert!(!second.state().get_untracked(), "and away from this one");
+    assert!(active(&list, 0), "the selection moved to it");
+    assert!(!active(&list, 1), "and away from this one");
 }
 
 /// **The selected row's pill keeps its line inside the row** — the pill is a mark painted on a rect

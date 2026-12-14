@@ -13,6 +13,39 @@ use heca_core::layout::{Point, Rectangle, Size};
 use heca_reactive::SignalGet;
 
 impl Button {
+    /// **What showing only the icon changes**, declared once and followed: the button becomes
+    /// square (the horizontal room a `Button` reserves exists for text), and it stops giving way.
+    pub(super) fn icon_only_look(mut self) -> Self {
+        let shows = self.shows_icon_only();
+        // **Showing only an icon, it says it cannot give way** — CSS `flex-shrink: 0`.
+        //
+        // A row shares out a shortfall among whatever will take it, and a button carrying words
+        // can take some: its [`Label`] ellipses. One down to its icon has nothing left to give, so
+        // shrinking it only eats the control itself — the box narrows around a glyph that does
+        // not, and what is left is a sliver too thin to click.
+        //
+        // ⚠️ **It only ever tightens.** A container may have its own reason to hold a *worded*
+        // button rigid — [`ButtonGroup`](crate::widgets::ButtonGroup) does — so words coming back
+        // never write the relaxed value over that declaration.
+        crate::builders::set_layout_value(
+            &mut self,
+            crate::builders::LayoutField::Rigid,
+            shows,
+            |layout, rigid| {
+                if rigid {
+                    layout.flex_shrink = Some(0.0);
+                }
+            },
+        );
+        self.padding_x(move || Self::padding_x_for(shows()))
+    }
+
+    /// **Whether it is showing only its icon** — asked to, and holding one.
+    pub(super) fn shows_icon_only(&self) -> impl Fn() -> bool + Copy + 'static {
+        let (asked, has) = (self.icon_only, self.has_icon);
+        move || asked.get() && has.get()
+    }
+
     /// **The left and right padding** — the theme's step plus a character of room for words, the
     /// plain step round an icon shown alone.
     pub(super) fn padding_x_for(icon_only: bool) -> Space {
@@ -175,58 +208,6 @@ impl Button {
 impl Component for Button {
     /// A caller with only a `dyn Component` can press this button — no synthetic keypress, no
     /// focus required, because an addressed call is not an event competing for a target.
-    /// Its own [`icon_only`](Self::icon_only), reachable through `dyn Component` so a container
-    /// short of room can ask without knowing what its children are.
-    /// A container styling a row as one group hands its variant down; a button that was given its
-    /// own keeps it, which is what lets a quiet toolbar still have a destructive button in it.
-    fn set_variant(&mut self, variant: ButtonVariant) {
-        // **A named variant is the whole look, frame included, and a container does not take it
-        // away.** A destructive button in a quiet row is the only framed one, and that is the
-        // style speaking: danger is boxed. Handing it the row's chrome and leaving it only the hue
-        // was tried and rejected — the variant is what the button looks like, not a colour a
-        // parent may restyle.
-        if self.variant == ButtonVariant::default() {
-            self.variant = variant;
-        }
-    }
-
-    fn set_icon_only(&mut self, on: bool) {
-        let on = on && self.glyph.is_some();
-        if self.icon_only.get_untracked() == on {
-            return;
-        }
-        heca_reactive::SignalUpdate::set(&self.icon_only, on);
-        self.authored_style_mut().layout.padding_x = Some(Self::padding_x_for(on));
-        if on {
-            // **Showing only an icon, it says it cannot give way** — CSS `flex-shrink: 0`.
-            //
-            // A row shares out a shortfall among whatever will take it, and a button carrying
-            // words can take some: its [`Label`] ellipses. One down to its icon has nothing left
-            // to give, so shrinking it only eats the control itself — the box narrows around a
-            // glyph that does not, and what is left is a sliver too thin to click.
-            //
-            // ⚠️ **It only ever tightens.** A container may have its own reason to hold a
-            // *worded* button rigid — [`ButtonGroup`](crate::widgets::ButtonGroup) does — so
-            // words coming back never write the relaxed value over that declaration.
-            self.authored_style_mut().layout.flex_shrink = Some(0.0);
-        }
-        // **The words stay in the tree, hidden while only the icon shows** — CSS `display: none`:
-        // a hidden child takes no room and the layout leaves it out, so the button is as wide and
-        // as tall as its icon, and the words come back where they were. The label `new` made
-        // follows `icon_only`; content a caller composed is the caller's to show.
-        // **Its words, on hover, only while they are not on screen** — a button showing its icon
-        // alone says what it does when the pointer rests on it; with its words back it has nothing
-        // to add. A tooltip written by hand is left alone either way.
-        use crate::widgets::tooltip::Tip;
-        let automatic = self.base.tooltip.as_ref().map(Tip::is_automatic);
-        match (automatic, on) {
-            (None, true) => self.base.tooltip = Some(Tip::hidden_words(self.label.clone())),
-            (Some(true), false) => self.base.tooltip = None,
-            _ => {}
-        }
-        self.remeasure();
-    }
-
     fn base(&self) -> &Base {
         &self.base
     }
@@ -404,10 +385,6 @@ impl Component for Button {
         if matches!(self.variant, ButtonVariant::Link) && p > 0.0 {
             self.paint_underline(cx, accent.with_alpha(alpha(p)));
         }
-    }
-
-    fn is_control(&self) -> bool {
-        true
     }
 }
 

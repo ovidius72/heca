@@ -3,24 +3,26 @@ use heca_grid_ui::{Command, CommandPalette, WidgetIntent};
 use std::cell::Cell;
 use std::rc::Rc;
 
-fn palette(ran: Rc<Cell<&'static str>>) -> CommandPalette {
+/// A palette with three modes, each listing one command that says which mode ran it — and `more`
+/// commands, in a fourth mode `!` → `custom`.
+fn palette_with(ran: Rc<Cell<&'static str>>, more: Vec<Command>) -> CommandPalette {
     let (command, pane, workspace) = (ran.clone(), ran.clone(), ran);
+    let mut commands = vec![
+        Command::new("Close", move || command.set("command")).mode("command"),
+        Command::new("nvim", move || pane.set("pane")).mode("pane"),
+        Command::new("Editing", move || workspace.set("workspace")).mode("workspace"),
+    ];
+    commands.extend(more);
     CommandPalette::new()
-        .mode_with_commands(
-            ':',
-            "command",
-            [Command::new("Close", move || command.set("command"))],
-        )
-        .mode_with_commands(
-            '@',
-            "pane",
-            [Command::new("nvim", move || pane.set("pane"))],
-        )
-        .mode_with_commands(
-            '$',
-            "workspace",
-            [Command::new("Editing", move || workspace.set("workspace"))],
-        )
+        .mode(':', "command")
+        .mode('@', "pane")
+        .mode('$', "workspace")
+        .mode('!', "custom")
+        .commands(commands)
+}
+
+fn palette(ran: Rc<Cell<&'static str>>) -> CommandPalette {
+    palette_with(ran, Vec::new())
 }
 
 #[test]
@@ -49,13 +51,9 @@ fn one_custom_mode_declaration_serves_typed_and_named_queries() {
     for named in [false, true] {
         let ran = Rc::new(Cell::new(""));
         let chosen = ran.clone();
-        let p = palette(ran.clone()).mode_with_commands(
-            '!',
-            "custom",
-            [
-                // An existing row annotation is replaced by the containing mode.
-                Command::new("Report", move || chosen.set("custom")).mode("pane"),
-            ],
+        let p = palette_with(
+            ran.clone(),
+            vec![Command::new("Report", move || chosen.set("custom")).mode("custom")],
         );
         let mut p = if named {
             p.query_in(Some("custom"), "rep").default_open(true)
@@ -80,13 +78,16 @@ fn named_queries_keep_the_existing_search_scope_names() {
     ] {
         let mut p = CommandPalette::new()
             .search(SearchModel::new("command", store.clone()))
-            .mode_with_commands(':', "command", [Command::new("Close", || {}).id("close")])
-            .mode_with_commands('@', "pane", [Command::new("nvim", || {}).id("nvim")])
-            .mode_with_commands(
-                '$',
-                "workspace",
-                [Command::new("Editing", || {}).id("editing")],
-            )
+            .mode(':', "command")
+            .mode('@', "pane")
+            .mode('$', "workspace")
+            .commands(vec![
+                Command::new("Close", || {}).id("close").mode("command"),
+                Command::new("nvim", || {}).id("nvim").mode("pane"),
+                Command::new("Editing", || {})
+                    .id("editing")
+                    .mode("workspace"),
+            ])
             .query_in(Some(scope), query)
             .default_open(true);
         heca_grid_ui::dispatch(&mut p, &Event::Widget(WidgetIntent::Activate));
@@ -101,14 +102,14 @@ fn named_queries_keep_the_existing_search_scope_names() {
 fn named_prefill_can_precede_its_mode_declaration() {
     let ran = Rc::new(Cell::new(""));
     let chosen = ran.clone();
-    let mut p = palette(ran.clone())
+    let mut p = CommandPalette::new()
         .query_in(Some("custom"), "rep")
         .default_open(true)
-        .mode_with_commands(
-            '!',
-            "custom",
-            [Command::new("Report", move || chosen.set("custom"))],
-        );
+        .mode(':', "command")
+        .mode('!', "custom")
+        .commands(vec![
+            Command::new("Report", move || chosen.set("custom")).mode("custom"),
+        ]);
     heca_grid_ui::dispatch(&mut p, &Event::Widget(WidgetIntent::Activate));
     assert_eq!(ran.get(), "custom");
 }
@@ -116,11 +117,13 @@ fn named_prefill_can_precede_its_mode_declaration() {
 #[test]
 fn a_plain_query_replaces_a_pending_named_prefill() {
     let ran = Rc::new(Cell::new(""));
-    let mut p = palette(ran.clone())
-        .query_in(Some("custom"), "rep")
-        .query("cl")
-        .mode_with_commands('!', "custom", [Command::new("Report", || {})])
-        .default_open(true);
+    let mut p = palette_with(
+        ran.clone(),
+        vec![Command::new("Report", || {}).mode("custom")],
+    )
+    .query_in(Some("custom"), "rep")
+    .query("cl")
+    .default_open(true);
     heca_grid_ui::dispatch(&mut p, &Event::Widget(WidgetIntent::Activate));
     assert_eq!(ran.get(), "command");
 }

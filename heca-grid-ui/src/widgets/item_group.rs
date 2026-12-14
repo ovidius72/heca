@@ -29,7 +29,8 @@ const ROWS_AREA: &str = "item-group-rows";
 /// A collapsible group: header row + foldable rows.
 pub struct ItemGroup {
     base: Base,
-    expanded: Signal<bool>,
+    /// Open or folded — the caller's, or its own.
+    expanded: crate::builders::Controlled<bool>,
     /// The action a fold sends, with the new state ([`on_toggle`](ItemGroup::on_toggle)).
     toggle: Signal<Option<heca_view::Intent>>,
 }
@@ -39,48 +40,60 @@ impl ItemGroup {
     /// A new open group titled `label`. Add rows with [`child`](Parent::child).
     /// The text is fixed or one that changes — the values [`Label::new`] takes.
     pub fn new(label: impl IntoLive<String>) -> Self {
-        let expanded = signal(true);
+        let expanded = crate::builders::Controlled::new(true);
+        let shown = expanded.signal();
+        let folds = expanded.clone();
         let toggle = signal(None::<heca_view::Intent>);
-        let mut base = Base::container().child([
+        let base = Base::container().child([
             crate::WidgetModel::new(
                 Row::new()
                     .variant(RowVariant::List)
-                    // A fold writes the new state into the caller's value and sends the caller's
-                    // action with it.
+                    // A fold is the user's change of the open state, and sends the caller's action
+                    // with it.
                     .on_click(move |ev| {
-                        let now = !expanded.get_untracked();
-                        expanded.set(now);
+                        let now = folds.flip();
                         if let Some(intent) = toggle.get_untracked() {
                             ev.dispatch(intent.arg("expanded", heca_view::PropValue::Bool(now)));
                         }
                     })
                     .child([
-                        Label::new(move || chevron_for(expanded.get()).to_string()),
+                        Label::new(move || chevron_for(shown.get()).to_string()),
                         Label::new(label),
                     ]),
             ),
-            crate::WidgetModel::new(
-                Flex::column()
-                    .area(ROWS_AREA)
-                    .hidden(move || !expanded.get()),
-            ),
+            crate::WidgetModel::new(Flex::column().area(ROWS_AREA).hidden(move || !shown.get())),
         ]);
-        base.style.layout.direction = Direction::Column;
         Self {
             base: base.content_area(ROWS_AREA),
             expanded,
             toggle,
         }
+        .direction(Direction::Column)
     }
 
-    /// **Whether it is open** — the caller's value. A `Signal<bool>` is written when the header
-    /// folds it; a fixed or derived value is shown, and a fold shows the other state until that
-    /// value changes. Default: open.
-    ///
-    /// HTML `<details open>`.
+    /// **Whether it is open — the caller's value** (React's controlled value; HTML `<details
+    /// open>`). A `Signal<bool>` is shared both ways: a fold writes it. A fixed or derived value is
+    /// shown as it is: a fold only tells [`on_change`](Self::on_change) and sends
+    /// [`on_toggle`](Self::on_toggle)'s action, and it folds when the caller moves the value.
     #[heca_grid_ui_macros::prop]
     pub fn open(self, open: impl IntoLive<bool>) -> Self {
-        open.into_live().bind(&self.expanded, &self.base);
+        self.expanded.control(open, &self.base);
+        self
+    }
+
+    /// **Whether it starts open, then its own** (React's `defaultValue`): a fold folds it, and
+    /// [`on_change`](Self::on_change) hears each one. Without either builder it starts open.
+    #[heca_grid_ui_macros::prop]
+    pub fn default_open(self, open: bool) -> Self {
+        self.expanded.start_at(open, &self.base);
+        self
+    }
+
+    /// **What to do when the user folds or unfolds it**, with the new state. Not told when the
+    /// caller moves the value.
+    #[heca_grid_ui_macros::host_only("behaviour crosses as an Intent, never a callback")]
+    pub fn on_change(self, f: impl Fn(bool) + 'static) -> Self {
+        self.expanded.on_change(f);
         self
     }
 
@@ -110,5 +123,4 @@ impl Component for ItemGroup {
     }
 }
 
-impl LayoutExt for ItemGroup {}
 impl Parent for ItemGroup {}

@@ -3,9 +3,9 @@
 //! `focused` is the browser's `document.activeElement` — the widget the keyboard is aimed at, and
 //! at most **one** per tree. Everything that moves focus goes through here: Tab, a press, a surface
 //! opening, a host asking for a named control. A widget cannot blur *another* widget (it holds no
-//! tree), so a request made here is **claimed**, and [`settle`](fn@super::settle) — run by the router
-//! before any key or press is delivered, and once a frame by the host — makes it true: the previous
-//! holder lets go, and the claimant is the only one left.
+//! tree), so a request made here is **claimed**, and [`settle`](fn@super::settle) — run by the
+//! router before any key or press is delivered, and once a frame by the host — makes it true: the
+//! previous holder lets go, and the claimant is the only one left.
 
 use crate::component::Base;
 use heca_reactive::{Signal, SignalGet, SignalUpdate};
@@ -26,7 +26,8 @@ pub(super) enum Claim {
     /// Focus **me**, whoever has it: the user did it (a press, Tab) or code did ([`Base::focus`]).
     Take,
     /// A host signal turned true: take focus **unless something inside me already has it**, so a
-    /// dock told it holds the keyboard does not steal it from the terminal the user just clicked in.
+    /// dock told it holds the keyboard does not steal it from the terminal the user just clicked
+    /// in.
     Follow,
 }
 
@@ -35,7 +36,8 @@ pub(super) enum Claim {
 #[derive(Clone, Copy)]
 pub(super) struct Follow {
     /// A modal gives focus back to whoever had it when it took it (a dialog returns the keyboard to
-    /// the control that opened it). A region does not: leaving a dock puts the keyboard on the panes.
+    /// the control that opened it). A region does not: leaving a dock puts the keyboard on the
+    /// panes.
     pub(super) modal: bool,
 }
 
@@ -71,8 +73,9 @@ impl Base {
     /// did it, which is what makes the ring draw.
     ///
     /// With this and [`blur`](Self::blur) — and the signal a surface follows — as the only writers
-    /// of [`focused`](crate::component::BaseFields::focused), who holds the keyboard is answered in one place. The previous
-    /// holder lets go at the next settle, which the router runs before it delivers anything.
+    /// of [`focused`](crate::component::BaseFields::focused), who holds the keyboard is answered in
+    /// one place. The previous holder lets go at the next settle, which the router runs before it
+    /// delivers anything.
     pub fn focus(&self, visible: bool) {
         self.set_focused(true);
         self.focus_visible.set(visible);
@@ -107,14 +110,14 @@ impl Base {
     /// **Hold the keyboard exactly while `source` is true** — for a region whose focus a host
     /// decides (a dock the host says holds the keyboard).
     ///
-    /// The widget keeps its *own* `focused` flag and follows the signal into it instead of **being**
-    /// that signal. Sharing the signal made `focused` mean two things (the keyboard is here / this
-    /// thing is open), and a click that blurred the widget would have closed it.
+    /// The widget keeps its *own* `focused` flag and follows the signal into it instead of
+    /// **being** that signal. Sharing the signal made `focused` mean two things (the keyboard is
+    /// here / this thing is open), and a click that blurred the widget would have closed it.
     ///
-    /// When the signal turns true the region takes the keyboard — unless something inside it already
-    /// has it — and returns to whatever inside it held it last time. When it turns false whatever
-    /// inside it held the keyboard lets go, and the keyboard is nobody's (the host decides where it
-    /// goes next).
+    /// When the signal turns true the region takes the keyboard — unless something inside it
+    /// already has it — and returns to whatever inside it held it last time. When it turns false
+    /// whatever inside it held the keyboard lets go, and the keyboard is nobody's (the host decides
+    /// where it goes next).
     pub fn follow_focus(&mut self, source: Signal<bool>) {
         self.follow(source, false);
     }
@@ -127,8 +130,8 @@ impl Base {
         self.follow(source, true);
     }
 
-    /// **Stop following.** The widget's keyboard is its own again — for a surface that turns out not
-    /// to take the keyboard after all (`Overlay::keyboard(false)`).
+    /// **Stop following.** The widget's keyboard is its own again — for a surface that turns out
+    /// not to take the keyboard after all (`Overlay::keyboard(false)`).
     pub(crate) fn stop_focus_follow(&mut self) {
         self.stop_following(&FocusFollow);
         let door = &self.focus_door;
@@ -144,14 +147,9 @@ impl Base {
         door.follows.set(Some(Follow { modal }));
         door.followed.set(false);
         let due = door.due.clone();
+        // The first value counts too: a signal already true is acted on.
         self.follow_as(FocusFollow, move || {
-            heca_reactive::create_effect(move |seen: Option<()>| {
-                // The first value counts too: a signal already true is acted on.
-                due.set(Some(signal.get()));
-                if seen.is_some() {
-                    crate::component::request_frame();
-                }
-            });
+            crate::component::keep_due(due, move || signal.get());
         });
     }
 
@@ -181,8 +179,9 @@ impl Base {
 
     /// This widget's identity for focus purposes — what lets a surface remember *which* widget to
     /// give the keyboard back to, across a frame that rebuilt nothing it can point at. A host keeps
-    /// it to ask whether this widget holds the keyboard ([`keyboard_holder`](crate::keyboard_holder))
-    /// or to give it the keyboard ([`focus_widget_by_id`](crate::focus_widget_by_id)).
+    /// it to ask whether this widget holds the keyboard
+    /// ([`keyboard_holder`](crate::keyboard_holder)) or to give it the keyboard
+    /// ([`focus_widget_by_id`](crate::focus_widget_by_id)).
     pub fn focus_id(&self) -> u64 {
         let door = &self.focus_door;
         if door.id.get() == 0 {

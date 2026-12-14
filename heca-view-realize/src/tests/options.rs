@@ -19,7 +19,7 @@ fn option_node(value: &str, label: &str) -> ViewNode {
 #[test]
 fn select_node_realizes_its_choice_children_as_options() {
     let node = ViewNode::new(WidgetId::Select)
-        .prop("selected", PropValue::Int(1))
+        .prop("value", PropValue::Text("high".into()))
         .child(option_node("low", "LOW"))
         .child(option_node("high", "HIGH"));
 
@@ -47,10 +47,9 @@ fn select_node_realizes_its_choice_children_as_options() {
     );
 }
 
-/// **The point of the whole model.** The widget tracks an index (it is an indexable list), but an
-/// index is meaningless to a plugin and breaks the moment the options are reordered. `realize`
-/// maps it back through the options' `value` props, so the author's intent fires with
-/// `{"value": "high"}`.
+/// **The point of the whole model.** The value is the chosen option's `value`, never its position —
+/// a position is meaningless to a plugin and breaks the moment the options are reordered — so the
+/// author's intent fires with `{"value": "high"}`.
 #[test]
 fn the_change_intent_carries_the_chosen_options_value_not_its_index() {
     use heca_core::layout::{Point, Size};
@@ -193,4 +192,127 @@ fn a_non_choice_child_of_a_select_is_reported() {
     assert_eq!(options.len(), 2);
     assert_eq!(options[0].text_summary().as_deref(), Some("LOW"));
     assert_eq!(options[1].text_summary().as_deref(), Some("HIGH"));
+}
+
+/// A described select, realized and laid out, with its list opened and row `at` clicked where it
+/// actually is.
+fn pick_row(select: &mut heca_grid_ui::WidgetModel, at: usize) {
+    use heca_core::layout::{Point, Size};
+    use heca_grid_ui::{Event, LayoutEngine, PointerButton};
+    let room = Size::new(400.0, 300.0);
+    LayoutEngine::new().compute(select.as_mut(), room);
+    let trigger = select.base().bounds;
+    heca_grid_ui::dispatch(
+        select.as_mut(),
+        &Event::pointer_pressed(
+            Point::new(trigger.loc.x + 5.0, trigger.loc.y + 5.0),
+            PointerButton::Left,
+        ),
+    );
+    LayoutEngine::new().compute(select.as_mut(), room);
+    let row = heca_grid_ui::area(select.as_ref(), "list")
+        .expect("the select's list")
+        .base()
+        .children[at]
+        .base()
+        .bounds;
+    heca_grid_ui::dispatch(
+        select.as_mut(),
+        &Event::pointer_pressed(
+            Point::new(row.loc.x + 5.0, row.loc.y + row.size.h / 2.0),
+            PointerButton::Left,
+        ),
+    );
+}
+
+/// **A value keeps the type the plugin wrote** — options valued with numbers send a number with
+/// `change`, and a form field submits the same number: one mapping, so the two never disagree.
+#[test]
+fn a_numeric_option_value_reaches_the_intent_and_the_form_as_a_number() {
+    let (emit, fired) = recording_emitter();
+    let mut forms = FormBindings::default();
+    let numbered = |value: i64, label: &str| {
+        ViewNode::new(WidgetId::Choice)
+            .prop("value", PropValue::Int(value))
+            .text(label)
+    };
+    let node = ViewNode::new(WidgetId::Select)
+        .prop("name", PropValue::Text("level".into()))
+        .on("change", Intent::new("set_level"))
+        .child(numbered(1, "ONE"))
+        .child(numbered(2, "TWO"));
+    let mut select =
+        realize(&node, &Theme::default(), &emit, &mut forms).expect("valid described test widget");
+    pick_row(&mut select, 1);
+
+    assert_eq!(
+        fired
+            .borrow()
+            .last()
+            .and_then(|i| i.args.get("value").cloned()),
+        Some(PropValue::Int(2)),
+        "the intent carries the number",
+    );
+    assert_eq!(
+        forms.collect().get("level"),
+        Some(&PropValue::Int(2)),
+        "the form submits the same number",
+    );
+}
+
+/// **A named select the plugin only starts follows the user** — the form submits the option the
+/// user picked, not the one it started on; and with no start at all, the first option.
+#[test]
+fn a_named_select_submits_the_users_pick_or_else_its_first_option() {
+    let option = |value: &str| {
+        ViewNode::new(WidgetId::Choice)
+            .prop("value", PropValue::Text(value.into()))
+            .text(value)
+    };
+    let named = || {
+        ViewNode::new(WidgetId::Select)
+            .prop("name", PropValue::Text("scope".into()))
+            .child(option("pane"))
+            .child(option("column"))
+    };
+
+    let mut forms = FormBindings::default();
+    let mut select = realize(&named(), &Theme::default(), &noop_emitter(), &mut forms)
+        .expect("valid described test widget");
+    heca_grid_ui::LayoutEngine::new()
+        .compute(select.as_mut(), heca_core::layout::Size::new(400.0, 300.0));
+    assert_eq!(
+        forms.collect().get("scope").and_then(PropValue::as_text),
+        Some("pane"),
+        "no start: the first option",
+    );
+
+    let mut forms = FormBindings::default();
+    let started = named().prop("default_value", PropValue::Text("pane".into()));
+    let mut select = realize(&started, &Theme::default(), &noop_emitter(), &mut forms)
+        .expect("valid described test widget");
+    pick_row(&mut select, 1);
+    assert_eq!(
+        forms.collect().get("scope").and_then(PropValue::as_text),
+        Some("column"),
+        "the user's pick",
+    );
+}
+
+/// **A form submits what the user sees** — a plugin's value naming no option shows the first
+/// option, so the form submits the first option's value, not the stray text.
+#[test]
+fn a_described_value_naming_no_option_submits_the_first_option() {
+    let mut forms = FormBindings::default();
+    let node = ViewNode::new(WidgetId::Select)
+        .prop("name", PropValue::Text("scope".into()))
+        .prop("value", PropValue::Text("gone".into()))
+        .child(ViewNode::new(WidgetId::Choice).prop("value", PropValue::Text("pane".into())))
+        .child(ViewNode::new(WidgetId::Choice).prop("value", PropValue::Text("column".into())));
+    let _ = realize(&node, &Theme::default(), &noop_emitter(), &mut forms)
+        .expect("valid described test widget");
+    assert_eq!(
+        forms.collect().get("scope").and_then(PropValue::as_text),
+        Some("pane")
+    );
 }

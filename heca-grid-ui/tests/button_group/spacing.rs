@@ -16,17 +16,17 @@ fn a_shown_button_is_never_squashed() {
     let roomy = ButtonGroup::new()
         .display(Display::IconOnly)
         .size(WidgetSize::Small)
-        .child(Button::new("Split").icon(Glyph::Plus))
-        .child(Button::new("Zoom").icon(Glyph::FrameCorners))
-        .child(Button::new("Close").icon(Glyph::Minus));
+        .child(Button::from("Split").icon(Glyph::Plus))
+        .child(Button::from("Zoom").icon(Glyph::FrameCorners))
+        .child(Button::from("Close").icon(Glyph::Minus));
     let wide = widths(&lay(roomy, 900.0));
 
     let tight = ButtonGroup::new()
         .display(Display::IconOnly)
         .size(WidgetSize::Small)
-        .child(Button::new("Split").icon(Glyph::Plus))
-        .child(Button::new("Zoom").icon(Glyph::FrameCorners))
-        .child(Button::new("Close").icon(Glyph::Minus));
+        .child(Button::from("Split").icon(Glyph::Plus))
+        .child(Button::from("Zoom").icon(Glyph::FrameCorners))
+        .child(Button::from("Close").icon(Glyph::Minus));
     let narrow = widths(&lay(tight, 200.0));
 
     let (Some(&full), Some(&squeezed)) = (wide.first(), narrow.first()) else {
@@ -39,20 +39,20 @@ fn a_shown_button_is_never_squashed() {
     );
 }
 
-/// **In a `SpaceBetween` row it sits at the right end** — the shape a header is: a title at one end,
-/// its actions at the other.
+/// **In a `SpaceBetween` row it sits at the right end** — the shape a header is: a title at one
+/// end, its actions at the other.
 ///
-/// It fails if the group ever fills the width it is offered again. Filling leaves the parent with no
-/// free space to distribute, so the title and the actions end up side by side at the left, which is
-/// what a pane header looked like.
+/// It fails if the group ever fills the width it is offered again. Filling leaves the parent with
+/// no free space to distribute, so the title and the actions end up side by side at the left, which
+/// is what a pane header looked like.
 #[test]
 fn in_a_space_between_row_the_group_sits_at_the_far_end() {
     use heca_grid_ui::{Align, Justify};
     let g = ButtonGroup::new()
         .display(Display::IconOnly)
         .size(WidgetSize::Small)
-        .child(Button::new("Zoom").icon(Glyph::FrameCorners))
-        .child(Button::new("Close").icon(Glyph::Minus));
+        .child(Button::from("Zoom").icon(Glyph::FrameCorners))
+        .child(Button::from("Close").icon(Glyph::Minus));
 
     let width = 600.0;
     let mut header = Flex::row()
@@ -68,7 +68,8 @@ fn in_a_space_between_row_the_group_sits_at_the_far_end() {
     }
 
     // The group takes the room that is left — that is how it knows how much there is — and puts its
-    // buttons at the **end** of it, which is what makes the header read as title-left, actions-right.
+    // buttons at the **end** of it, which is what makes the header read as title-left,
+    // actions-right.
     let buttons = &header.base().children[1];
     let last = buttons
         .base()
@@ -95,7 +96,8 @@ fn in_a_space_between_row_the_group_sits_at_the_far_end() {
     );
 }
 
-/// **The buttons of a group visibly do not touch: the container's own `gap` puts air between them.**
+/// **The buttons of a group visibly do not touch: the container's own `gap` puts air between
+/// them.**
 ///
 /// A destructive button's outline sat against its neighbour, and the one pixel that first answered
 /// it did not read by eye: about three now. The air is the group's `gap` — a step of
@@ -106,9 +108,9 @@ fn the_buttons_of_a_group_are_visibly_apart() {
     let g = ButtonGroup::new()
         .display(Display::IconOnly)
         .size(WidgetSize::Small)
-        .child(Button::new("Split").icon(Glyph::Plus))
-        .child(Button::new("Zoom").icon(Glyph::FrameCorners))
-        .child(Button::new("Close").icon(Glyph::Minus));
+        .child(Button::from("Split").icon(Glyph::Plus))
+        .child(Button::from("Zoom").icon(Glyph::FrameCorners))
+        .child(Button::from("Close").icon(Glyph::Minus));
     let parent = lay(g, 900.0);
 
     let shown: Vec<_> = row(&parent)
@@ -136,8 +138,8 @@ fn a_group_takes_its_gap_like_any_row() {
         .display(Display::IconOnly)
         .size(WidgetSize::Small)
         .gap(8.0)
-        .child(Button::new("Zoom").icon(Glyph::FrameCorners))
-        .child(Button::new("Close").icon(Glyph::Minus));
+        .child(Button::from("Zoom").icon(Glyph::FrameCorners))
+        .child(Button::from("Close").icon(Glyph::Minus));
     let parent = lay(g, 900.0);
     let kids: Vec<_> = row(&parent)
         .base()

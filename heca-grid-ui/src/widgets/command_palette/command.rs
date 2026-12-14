@@ -3,6 +3,10 @@
 use super::{Glyph, KeyCap};
 
 /// One command in a [`CommandPalette`](super::CommandPalette).
+///
+/// **A copy is the same command**: two commands are equal when one is a copy of the other, so a
+/// list given again with the same commands changes nothing, and a list built again is new.
+#[derive(Clone)]
 pub struct Command {
     /// Stable identity, for ranking by past use. **Optional**: a command without one matches and
     /// sorts normally and simply carries no frecency boost. The label cannot serve — a host prefixes
@@ -39,7 +43,13 @@ pub struct Command {
     pub(super) content: Option<std::rc::Rc<dyn Fn() -> crate::WidgetModel>>,
     /// What else can be done with this row — see [`context_menu`](Self::context_menu).
     pub(super) menu: Option<crate::widgets::ContextMenu>,
-    pub(super) on_run: Box<dyn Fn()>,
+    pub(super) on_run: std::rc::Rc<dyn Fn()>,
+}
+
+impl PartialEq for Command {
+    fn eq(&self, other: &Self) -> bool {
+        std::rc::Rc::ptr_eq(&self.on_run, &other.on_run)
+    }
 }
 
 #[heca_grid_ui_macros::props]
@@ -70,7 +80,7 @@ impl Command {
             trailing: None,
             content: None,
             menu: None,
-            on_run: Box::new(on_run),
+            on_run: std::rc::Rc::new(on_run),
         }
     }
 

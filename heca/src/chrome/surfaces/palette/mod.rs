@@ -78,18 +78,25 @@ pub(crate) fn owners(state: &AppState) -> std::collections::HashMap<String, Owne
         .collect()
 }
 
+/// **A palette prepared by its caller** (an action's arguments, a folder), built on the query.
+pub(crate) type PreparedPalette = Box<dyn FnOnce(heca_reactive::Signal<String>) -> CommandPalette>;
+
 /// Open the command palette, optionally in a mode and/or with a query already typed.
 ///
 /// The two **compose into one prefilled query** — `mode=pane, query="nvim"` is `"@nvim"` — because
 /// the sigil is the mode selector. The widget resolves the name from its own mode table.
-/// A prepared palette supplies different content through the same presentation and dismissal path.
+/// A prepared palette supplies different content through the same presentation and dismissal path;
+/// it is built on the palette's query, so its rows can follow what is typed.
 pub(crate) fn open_command_palette(
     state: &mut AppState,
     mode: Option<&str>,
     query: Option<&str>,
-    custom: Option<CommandPalette>,
+    custom: Option<PreparedPalette>,
 ) -> OverlayId {
     let id = OverlayId(state.layers.reserve_id());
+    // **The query, the host's** — the palette types into it, the placeholder reads it, and a later
+    // answer that replaces the palette carries what was typed.
+    let typed = heca_reactive::signal(String::new());
     let source = InteractionSource::Keyboard;
 
     let emit = ChromeIntentEmitter::new(&state.event_proxy, source);
@@ -121,33 +128,33 @@ pub(crate) fn open_command_palette(
         up.id.closer(&emit)();
     }
 
-    let (palette, rows) = if let Some(palette) = custom {
-        (palette, Vec::new())
+    let (palette, rows) = if let Some(prepare) = custom {
+        (prepare(typed).query(typed), Vec::new())
     } else {
-        standard_palette(state, id, &emit, answered)
+        standard_palette(state, id, &emit, answered, typed)
     };
     let palette = match carried {
         Some(typed) => palette.query(typed),
         None => palette.query_in(mode, query.unwrap_or_default()),
     };
-    let palette =
-        palette
-            .default_open(true)
-            .panel_size(match state.settings.command_palette_size {
-                heca_config::settings::PaletteSize::Small => heca_grid_ui::WidgetSize::Small,
-                heca_config::settings::PaletteSize::Normal => heca_grid_ui::WidgetSize::Normal,
-                heca_config::settings::PaletteSize::Large => heca_grid_ui::WidgetSize::Large,
-            });
+    // Up from the start; the widget writes this `false` when it closes itself.
+    let open = heca_reactive::signal(true);
+    let palette = palette.default_open(true).open(open).panel_size(
+        match state.settings.command_palette_size {
+            heca_config::settings::PaletteSize::Small => heca_grid_ui::WidgetSize::Small,
+            heca_config::settings::PaletteSize::Normal => heca_grid_ui::WidgetSize::Normal,
+            heca_config::settings::PaletteSize::Large => heca_grid_ui::WidgetSize::Large,
+        },
+    );
 
     // The widget closes **itself** — on Esc, on a click outside, and after running a command — by
     // flipping its own open signal. That flip is the one dismissal there is, so the layer is popped
     // when the palette says it closed (`on_close`) rather than from three separate callbacks.
     // `resolve` is double-resolve safe, so
     // the close that follows a chosen command is a no-op after the `SubmitOverlay` already popped it.
-    let open = palette.open_signal();
     state.open_palette = Some(OpenPalette {
         id,
-        query: palette.query_signal(),
+        query: typed,
         open,
     });
     let palette = palette.on_close(id.closer(&emit));
@@ -185,9 +192,11 @@ fn standard_palette(
     id: OverlayId,
     emit: &ChromeIntentEmitter,
     answered: Option<Vec<crate::notification::NotificationRecord>>,
+    query: heca_reactive::Signal<String>,
 ) -> (CommandPalette, Vec<PaletteEntry>) {
     let owners = owners(state);
     let palette = CommandPalette::new()
+        .query(query)
         .placeholder(DEFAULT_PLACEHOLDER)
         .search(search_model(
             state,
@@ -286,12 +295,15 @@ fn standard_palette(
         }
     };
     let (palette, rows) = modes::populate(palette, &sources, &command, enter);
-    (with_placeholders(palette), rows)
+    (with_placeholders(palette, query), rows)
 }
 
 /// **The empty field says what the list shown is for** — a list's `placeholder` while its sigil
 /// leads the query, the palette's own otherwise.
-fn with_placeholders(palette: CommandPalette) -> CommandPalette {
+fn with_placeholders(
+    palette: CommandPalette,
+    query: heca_reactive::Signal<String>,
+) -> CommandPalette {
     let own: Vec<(char, String)> = lists::declared()
         .into_iter()
         .filter_map(|list| Some((list.sigil?, list.placeholder?)))
@@ -299,7 +311,6 @@ fn with_placeholders(palette: CommandPalette) -> CommandPalette {
     if own.is_empty() {
         return palette;
     }
-    let query = palette.query_signal();
     palette.placeholder(move || {
         let first = query.get().chars().next();
         own.iter()

@@ -6,11 +6,11 @@
 //!
 //! # The four states, and the rule that keeps them right
 //!
-//! A row is simultaneously *selected*, *the cursor*, *last-visited* and *hovered*, and the four have
-//! two different update paths. Everything that changes **with focus** must be a signal the host
-//! flips in place, because `ChromeShape::signature` deliberately excludes focus — the tree does not
-//! rebuild when focus moves, so a bool read at build time freezes for the session. That single
-//! mistake produced three bugs in one day, none of which any test could see.
+//! A row is simultaneously *selected*, *the cursor*, *last-visited* and *hovered*, and the four
+//! have two different update paths. Everything that changes **with focus** must be a signal the
+//! host flips in place, because `ChromeShape::signature` deliberately excludes focus — the tree
+//! does not rebuild when focus moves, so a bool read at build time freezes for the session. That
+//! single mistake produced three bugs in one day, none of which any test could see.
 //!
 //! So: the initial value goes to the widget, and the widget's signal goes to
 //! [`ChromeSignals`](crate::chrome::ChromeSignals) in the same breath, a line apart. Adding a fifth
@@ -85,16 +85,15 @@ impl<'a> PaneRow<'a> {
         // registry records only what that name *means*, which is the component's own knowledge.
         reg.drag
             .register(pane_key(pane_id), ChromeDragItem::Pane(pane_id));
-        // This row kind's declared click, by name — so a menu entry, a keybinding or RPC can fire the
-        // same one. A **pick** is declared separately, on the wrapper below: it is a
-        // different gesture and this row answers it differently.
-        // No colour of its own: it inherits the readable foreground the row hands its content at
-        // paint, so a theme change reaches it.
-        // **The title line's parts, worked out from the pane** — the pip, the icon, the name (it cuts
-        // rather than spilling, `components::PaneName`) and the dimmed `(process)` suffix of a
+        // This row kind's declared click, by name — so a menu entry, a keybinding or RPC can fire
+        // the same one. A **pick** is declared separately, on the wrapper below: it is a different
+        // gesture and this row answers it differently. No colour of its own: it inherits the
+        // readable foreground the row hands its content at paint, so a theme change reaches it.
+        // **The title line's parts, worked out from the pane** — the pip, the icon, the name (cut at
+        // its end when the row is narrow) and the dimmed `(process)` suffix of a
         // renamed pane (config-gated, `[settings] pane_renamed_add_process_name`). Every part reads
-        // them through its own builder; `snapshot()` reads this pane's fields, so a neighbour's `cd`
-        // does not wake this row.
+        // them through its own builder; `snapshot()` reads this pane's fields, so a neighbour's
+        // `cd` does not wake this row.
         let head = {
             let runtime_signals = seams.panes.signals(pane_id);
             let programs = seams.programs.clone();
@@ -112,10 +111,10 @@ impl<'a> PaneRow<'a> {
                 ))
             })
         };
-        // **What is true of this pane, as a function** — read inside each line's own subscription, so
-        // reading it is what makes a line follow the pane. The card's lines (`title`, `cwd`, `git`, and
-        // any a program built on heca adds) are named items built from it; the view's list decides
-        // which show and in what order.
+        // **What is true of this pane, as a function** — read inside each line's own subscription,
+        // so reading it is what makes a line follow the pane. The card's lines (`title`, `cwd`,
+        // `git`, and any a program built on heca adds) are named items built from it; the view's
+        // list decides which show and in what order.
         let facts: Rc<dyn Fn() -> PaneFacts> = {
             let runtime_signals = seams.panes.signals(pane_id);
             let programs = seams.programs.clone();
@@ -144,7 +143,8 @@ impl<'a> PaneRow<'a> {
         // `pane_current_view` while this is the current pane — each line by name, in order, the
         // title among them. The card follows the view and the focus and rebuilds its own lines;
         // nothing else is rebuilt. **Every line is attached while the list names it** — each is a
-        // `Visibility` that decides for itself, so a directory the shell reports later still appears.
+        // `Visibility` that decides for itself, so a directory the shell reports later still
+        // appears.
         //
         // **The pip sits on the title line**; in a view without one it goes in front of the first
         // line, so a card always says whether its program is alive.
@@ -233,9 +233,9 @@ impl<'a> PaneRow<'a> {
                 }
             })
             // **This row's menu, built where this row's data is.** No `context_path`, no registered
-            // builder, no menu-id string: the entries capture `pane_id` from the loop that is already
-            // drawing it. Built at trigger time, so "Use process name" appears exactly when there is a
-            // custom name to clear.
+            // builder, no menu-id string: the entries capture `pane_id` from the loop that is
+            // already drawing it. Built at trigger time, so "Use process name" appears exactly when
+            // there is a custom name to clear.
             .context_menu({
                 let ctx_menu = crate::chrome::surfaces::context_menu::menu_from_items(
                     "Pane",
@@ -342,34 +342,41 @@ mod tests {
     /// host to write back.
     #[test]
     fn a_pane_row_follows_every_state_that_moves_with_focus() {
-        use heca_reactive::SignalGet;
         let mut fx = Fixture::default();
         let pane = testing::pane(PaneId(7), "seven");
-        let row = {
+        let build = |fx: &mut Fixture| {
             let (seams, mut reg) = fx.split("left");
             PaneRow::new(&pane)
                 .column(Some((0, 0)))
                 .build(&seams, &mut reg)
         };
-        let (selected, previous) = (row.state(), row.previous_state());
+        let mut row = build(&mut fx);
         let store = fx.store.workspaces.clone();
+        // The row built before focus moved must look like one built fresh after it.
+        let quiet = testing::look(&mut row);
 
         store.set_active_pane(Some(PaneId(7)));
-        assert!(
-            selected.get_untracked(),
-            "selected follows focus without a rebuild"
-        );
+        let selected = testing::look(&mut row);
+        assert_ne!(selected, quiet, "selected follows focus without a rebuild");
+        assert_eq!(selected, testing::look(&mut build(&mut fx)));
         store.set_active_pane(Some(PaneId(8)));
-        assert!(!selected.get_untracked(), "and leaves when focus moves on");
+        assert_eq!(
+            testing::look(&mut row),
+            quiet,
+            "and leaves when focus moves on"
+        );
 
         store.set_previous_panes(vec![Some(PaneId(7))]);
-        assert!(
-            previous.get_untracked(),
+        let previous = testing::look(&mut row);
+        assert_ne!(
+            previous, quiet,
             "last-visited follows too — the one that was read at build time and froze",
         );
+        assert_eq!(previous, testing::look(&mut build(&mut fx)));
         store.set_active_pane(Some(PaneId(7)));
-        assert!(
-            !previous.get_untracked(),
+        assert_eq!(
+            testing::look(&mut row),
+            selected,
             "the pane you are on is not \"where you were\""
         );
 

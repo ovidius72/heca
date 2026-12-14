@@ -49,10 +49,28 @@ impl<T: PartialEq> PartialEq for LiveValue<T> {
     }
 }
 
+/// **The type's own default, fixed** — what a component's optional property starts at when its
+/// caller gives none (`#[optional] status: LiveValue<Option<Status>>` starts at `None`).
+impl<T: Default + Clone + PartialEq + 'static> Default for LiveValue<T> {
+    fn default() -> Self {
+        Self::fixed(T::default())
+    }
+}
+
 impl<T: Clone + PartialEq + 'static> LiveValue<T> {
     /// This value, for good.
     pub fn fixed(value: T) -> Self {
         Self(Source::Fixed(value))
+    }
+
+    /// Whether it is a signal the caller owns — one a widget may write back into.
+    pub(crate) fn is_signal(&self) -> bool {
+        matches!(self.0, Source::Signal(_))
+    }
+
+    /// Whether it is a value given once — one that never changes.
+    pub(crate) fn is_fixed(&self) -> bool {
+        matches!(self.0, Source::Fixed(_))
     }
 
     /// The value `read` gives, read again whenever a signal it reads changes.
@@ -75,11 +93,9 @@ impl<T: Clone + PartialEq + 'static> LiveValue<T> {
     }
 
     /// **The same value seen through `f`** — fixed stays fixed, anything else is read through `f`
-    /// whenever it changes.
-    pub(crate) fn map<U: Clone + PartialEq + 'static>(
-        self,
-        f: impl Fn(T) -> U + 'static,
-    ) -> LiveValue<U>
+    /// whenever it changes. What a component derives from a property it was given, without
+    /// reading it in `render()`: `.hidden(self.path.clone().map(|p| p.is_empty()))`.
+    pub fn map<U: Clone + PartialEq + 'static>(self, f: impl Fn(T) -> U + 'static) -> LiveValue<U>
     where
         T: 'static,
     {
@@ -261,14 +277,23 @@ own_value!(
     crate::widgets::BadgeVariant,
     crate::widgets::DockFrameVariant,
     crate::widgets::Glyph,
+    Option<crate::widgets::Glyph>,
+    crate::widgets::ToastSeverity,
     crate::widgets::HintPlacement,
     crate::widgets::DotStripState,
+    crate::widgets::RegionMode,
+    heca_core::layout::Point,
     Option<crate::Tone>,
     Option<crate::image::ImageSource>,
     crate::style::Length,
     crate::style::Space,
+    crate::Overflow,
+    crate::style::Justify,
+    crate::style::Align,
+    crate::widgets::ToastPosition,
     Option<crate::style::WidgetSize>,
     Option<String>,
+    Option<usize>,
 );
 
 // ── The other spellings a type has, each with why ───────────────────────────────────────────────
@@ -278,6 +303,20 @@ impl IntoLive<f32> for f64 {
     /// compile. Narrowed to `f32` here, once — the precision every number builder keeps.
     fn into_live(self) -> LiveValue<f32> {
         LiveValue::fixed(self as f32)
+    }
+}
+
+impl IntoLive<Option<usize>> for usize {
+    /// A count where none may be given (a line cap): the count itself.
+    fn into_live(self) -> LiveValue<Option<usize>> {
+        LiveValue::fixed(Some(self))
+    }
+}
+
+impl IntoLive<Option<usize>> for Signal<usize> {
+    /// A count that changes, where none may be given: always one.
+    fn into_live(self) -> LiveValue<Option<usize>> {
+        (move || Some(self.get())).into_live()
     }
 }
 
@@ -339,14 +378,15 @@ impl IntoLive<Option<crate::image::ImageSource>> for crate::image::ImageSource {
 }
 
 impl IntoLive<Option<crate::image::ImageSource>> for String {
-    /// A picture by its file path (`Avatar::src(path)`) — what a description brings.
+    /// A picture by its file path (`Avatar::src(path)`). Inline content is said by its type,
+    /// `ImageSource::svg(text)` — a text here is always a path.
     fn into_live(self) -> LiveValue<Option<crate::image::ImageSource>> {
         LiveValue::fixed(Some(crate::image::ImageSource::file(self)))
     }
 }
 
 impl IntoLive<Option<crate::image::ImageSource>> for &str {
-    /// A picture by its file path, written in place.
+    /// A picture by its file path, written in place — as a `String` is.
     fn into_live(self) -> LiveValue<Option<crate::image::ImageSource>> {
         LiveValue::fixed(Some(crate::image::ImageSource::file(self.to_owned())))
     }
@@ -390,6 +430,16 @@ spelled_as!(crate::style::Length:
     &str,
     &String,
 );
+
+impl IntoLive<Option<crate::widgets::Glyph>> for crate::widgets::Glyph {
+    /// A glyph where none may be given (a card's own icon over its severity's): the glyph itself.
+    fn into_live(self) -> LiveValue<Option<crate::widgets::Glyph>> {
+        LiveValue::fixed(Some(self))
+    }
+}
+
+spelled_as!(crate::style::Justify: &str, &String);
+spelled_as!(crate::style::Align: &str, &String);
 
 spelled_as!(crate::style::Space:
     crate::style::Spacing,
@@ -452,14 +502,53 @@ pub(crate) fn set_size<C: crate::component::Component + ?Sized>(
     field: SizeField,
     value: impl IntoLive<crate::style::Length>,
 ) {
+    set_layout_value(widget, LayoutField::Size(field), value, move |layout, v| {
+        field.write(layout, v)
+    });
+}
+
+/// **A layout field that follows a value**, as a widget's base keeps it: which field, and how the
+/// value's latest is written to it.
+#[derive(Clone)]
+pub(crate) struct LayoutValue {
+    field: LayoutField,
+    write: Rc<dyn Fn(&mut crate::style::Layout)>,
+}
+
+/// Which layout field a followed value goes to — one name per field, so setting a field again
+/// replaces what it followed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LayoutField {
+    Size(SizeField),
+    Space(SpaceField),
+    OverflowX,
+    OverflowY,
+    Justify,
+    Align,
+    /// A button showing only its icon cannot give way — see `Button::icon_only`.
+    Rigid,
+}
+
+/// **Set a layout field on `widget`** — fixed, written now; or followed, written now and again by
+/// every layout pass while it changes ([`apply_size_values`]). Set again, it replaces what it
+/// followed: an old value is never followed beside it. The one way every layout builder that takes
+/// a changing value sets it.
+pub(crate) fn set_layout_value<C, T>(
+    widget: &mut C,
+    field: LayoutField,
+    value: impl IntoLive<T>,
+    write: impl Fn(&mut crate::style::Layout, T) + 'static,
+) where
+    C: crate::component::Component + ?Sized,
+    T: Clone + PartialEq + 'static,
+{
     let value = value.into_live();
-    field.write(
+    write(
         &mut widget.authored_style_mut().layout,
         value.now_untracked(),
     );
     let base = widget.base_mut();
-    base.size_values.retain(|(f, _)| *f != field);
-    // Set again, the size replaces what it followed: an old value is never followed beside it.
+    base.layout_values.retain(|held| held.field != field);
     base.unfollow(&field);
     if value.changes() {
         // A layout property: the layout pass applies it; a change asks for that pass.
@@ -467,29 +556,23 @@ pub(crate) fn set_size<C: crate::component::Component + ?Sized>(
         base.relayout_on_as(field, move || {
             watched.now();
         });
-        base.size_values.push((field, value));
+        base.layout_values.push(LayoutValue {
+            field,
+            write: Rc::new(move |layout| write(layout, value.now_untracked())),
+        });
     }
 }
 
-/// **Bring every followed size in line with its value** — run by the layout pass on every node
-/// before it lays the node out, so the frame a value changed in also lays the widget out at it.
+/// **Bring every followed layout field in line with its value** — run by the layout pass on every
+/// node before it lays the node out, so the frame a value changed in also lays the widget out at it.
 pub(crate) fn apply_size_values(widget: &mut dyn crate::component::Component) {
-    let spaces = widget.base().space_values.clone();
-    for (field, value) in spaces {
-        field.write(
-            &mut widget.authored_style_mut().layout,
-            value.now_untracked(),
-        );
-    }
-    if widget.base().size_values.is_empty() {
+    if widget.base().layout_values.is_empty() {
         return;
     }
-    let follows = widget.base().size_values.clone();
-    for (field, value) in follows {
-        field.write(
-            &mut widget.authored_style_mut().layout,
-            value.now_untracked(),
-        );
+    let follows = widget.base().layout_values.clone();
+    let layout = &mut widget.authored_style_mut().layout;
+    for followed in &follows {
+        (followed.write)(layout);
     }
 }
 
@@ -555,6 +638,10 @@ fn write_size_variant(style: &mut crate::style::Style, size: Option<crate::style
 pub(crate) enum SpaceField {
     Gap,
     Padding,
+    PaddingX,
+    PaddingY,
+    PaddingLeft,
+    PaddingRight,
 }
 
 impl SpaceField {
@@ -562,8 +649,24 @@ impl SpaceField {
         match self {
             Self::Gap => layout.gap = value,
             Self::Padding => layout.padding = value,
+            Self::PaddingX => layout.padding_x = Some(value),
+            Self::PaddingY => layout.padding_y = Some(value),
+            Self::PaddingLeft => layout.padding_left = Some(value),
+            Self::PaddingRight => layout.padding_right = Some(value),
         }
     }
+}
+
+/// **Stop following a space**: a shorthand said after it (`padding`) wins, so a side that was
+/// following a value must not write itself back on the next layout.
+pub(crate) fn unfollow_space<C: crate::component::Component + ?Sized>(
+    widget: &mut C,
+    field: SpaceField,
+) {
+    let field = LayoutField::Space(field);
+    let base = widget.base_mut();
+    base.layout_values.retain(|held| held.field != field);
+    base.unfollow(&field);
 }
 
 /// **Set a space on `widget`** — fixed, written now; or followed, written now and again by every
@@ -574,20 +677,10 @@ pub(crate) fn set_space<C: crate::component::Component + ?Sized>(
     field: SpaceField,
     value: impl IntoLive<crate::style::Space>,
 ) {
-    let value = value.into_live();
-    field.write(
-        &mut widget.authored_style_mut().layout,
-        value.now_untracked(),
+    set_layout_value(
+        widget,
+        LayoutField::Space(field),
+        value,
+        move |layout, v| field.write(layout, v),
     );
-    let base = widget.base_mut();
-    base.space_values.retain(|(f, _)| *f != field);
-    // Set again, the space replaces what it followed: an old value is never followed beside it.
-    base.unfollow(&field);
-    if value.changes() {
-        let watched = value.clone();
-        base.relayout_on_as(field, move || {
-            watched.now();
-        });
-        base.space_values.push((field, value));
-    }
 }

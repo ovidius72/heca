@@ -15,20 +15,23 @@ pub struct Card {
 }
 
 impl Card {
-    /// A card with a `title` header label. Add body content with `.child(...)`.
-    /// The text is fixed or one that changes — the values [`Label::new`](crate::widgets::Label::new) takes.
+    /// A card with a `title` header label. Add body content with `.child(...)`. The text is fixed
+    /// or one that changes — the values [`Label::new`](crate::widgets::Label::new) takes.
     pub fn new(title: impl crate::builders::IntoLive<String>) -> Self {
-        let mut base = Base::new().outline(Outline::of(Edge::ThemeWhenStyled));
-        base.style.layout.direction = Direction::Column;
-        base.style.layout.padding =
-            crate::style::Space::theme(crate::measure!(widgets.card.padding));
-        base.style.layout.gap = crate::style::Space::theme(crate::measure!(widgets.card.gap));
+        let base = Base::new().outline(Outline::of(Edge::ThemeWhenStyled));
         let title = Label::new(title).font_size(crate::style::TextToken::theme(crate::measure!(
             widgets.card.title_size
         )));
         Self {
             base: base.child(crate::WidgetModel::new(title)),
         }
+        .direction(Direction::Column)
+        .padding(crate::style::Space::theme(crate::measure!(
+            widgets.card.padding
+        )))
+        .gap(crate::style::Space::theme(crate::measure!(
+            widgets.card.gap
+        )))
     }
 }
 
@@ -63,6 +66,5 @@ impl Component for Card {
     }
 }
 
-impl LayoutExt for Card {}
 impl StyleExt for Card {}
 impl Parent for Card {}

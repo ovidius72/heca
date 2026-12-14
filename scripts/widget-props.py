@@ -94,7 +94,8 @@ def signature(params):
 def members(widget):
     """`(constructors, properties)`: each a list of `(name(args), summary)` in source order."""
     constructors, properties = [], []
-    fn = re.compile(r"^\s*pub(?:\([^)]*\))?\s+(?:const\s+)?fn\s+(\w+)(?:<[^>]*>)?\s*\(([^)]*)\)\s*->\s*([^{;]+)")
+    # Public builders only: a `pub(super)` / `pub(crate)` helper is not something a caller can write.
+    fn = re.compile(r"^\s*pub\s+(?:const\s+)?fn\s+(\w+)(?:<[^>]*>)?\s*\(([^)]*)\)\s*->\s*([^{;]+)")
     for body in impl_blocks(widget):
         doc, pending = [], ""
         for line in body.split("\n"):
@@ -110,7 +111,7 @@ def members(widget):
                 continue
             if stripped.startswith("#[") or not stripped:
                 continue
-            if stripped.startswith("pub") and " fn " in f" {stripped}" and "{" not in stripped and ";" not in stripped:
+            if stripped.startswith("pub ") and " fn " in f" {stripped}" and "{" not in stripped and ";" not in stripped:
                 pending = stripped
                 continue
             m = fn.match(line)

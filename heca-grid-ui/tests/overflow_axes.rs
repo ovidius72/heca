@@ -60,9 +60,11 @@ fn a_strip_cut_across_takes_the_pointer_below_it_and_not_past_its_end() {
     assert!(hit_test(&root, past).is_none(), "past its end is cut");
 }
 
-/// A region 100 × 40 holding content three times as wide, across as `overflow_x` says.
-fn region(overflow_x: Overflow) -> ScrollRegion {
+/// A region 100 × 40 holding content three times as wide, across as `overflow_x` says, its
+/// horizontal offset in `offset_x`.
+fn region(overflow_x: Overflow, offset_x: heca_reactive::Signal<f32>) -> ScrollRegion {
     let mut region = ScrollRegion::new()
+        .scroll_offset_x(offset_x)
         .overflow_x(overflow_x)
         .overflow_y(Overflow::Clip)
         .direction(Direction::Row)
@@ -82,19 +84,40 @@ fn wheel_across(region: &mut ScrollRegion) -> Handled {
 /// **`Hidden` is moved by code, never by the wheel; `Scroll` by both.**
 #[test]
 fn a_hidden_axis_is_moved_by_code_and_not_by_the_wheel() {
-    let mut hidden = region(Overflow::Hidden);
+    let offset_x = heca_reactive::signal(0.0_f32);
+    let mut hidden = region(Overflow::Hidden, offset_x);
     assert_eq!(
         wheel_across(&mut hidden),
         Handled::No,
         "the wheel passes it by"
     );
-    assert_eq!(hidden.scroll_offset_x().get_untracked(), 0.0);
+    assert_eq!(offset_x.get_untracked(), 0.0);
     assert_eq!(hidden.scroll_to_x(50.0), 50.0, "code moves it");
 
-    let mut scroll = region(Overflow::Scroll);
+    let mut scroll = region(Overflow::Scroll, heca_reactive::signal(0.0));
     assert_eq!(
         wheel_across(&mut scroll),
         Handled::Yes,
         "the wheel moves a Scroll axis"
     );
+}
+
+/// **The overflow follows a value**, as a size does: set to a value that changes, the axis takes
+/// each new one at the next layout — nothing rebuilt.
+#[test]
+fn an_overflow_follows_the_value_it_was_given() {
+    use heca_grid_ui::Overflow;
+    let down = heca_reactive::signal(false);
+    let mut region = heca_grid_ui::ScrollRegion::new().overflow_y(move || {
+        if down.get() {
+            Overflow::Scroll
+        } else {
+            Overflow::Clip
+        }
+    });
+    heca_grid_ui::LayoutEngine::new().compute(&mut region, heca_grid_ui::Size::new(100.0, 100.0));
+    assert_eq!(region.base().style.layout.overflow_y, Overflow::Clip);
+    heca_reactive::SignalUpdate::set(&down, true);
+    heca_grid_ui::LayoutEngine::new().compute(&mut region, heca_grid_ui::Size::new(100.0, 100.0));
+    assert_eq!(region.base().style.layout.overflow_y, Overflow::Scroll);
 }

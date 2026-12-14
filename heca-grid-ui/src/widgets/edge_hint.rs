@@ -1,7 +1,7 @@
-//! **`EdgeHint` — "more below that wants you"**: pinned in a [`ScrollRegion`], it shows how many
-//! of the region's rows that want attention (a repeating [flash](crate::FlashHandle)) are scrolled out
-//! of sight above and below — a caret and the count — and a click brings the nearest one into view and
-//! activates it, as picking it with a letter would.
+//! **`EdgeHint` — "more below that wants you"**: pinned in a [`ScrollRegion`], it shows how many of
+//! the region's rows that want attention (a repeating [flash](crate::FlashHandle)) are scrolled out
+//! of sight above and below — a caret and the count — and a click brings the nearest one into view
+//! and activates it, as picking it with a letter would.
 //!
 //! ```ignore
 //! ScrollRegion::new()
@@ -99,7 +99,7 @@ impl EdgeHint {
         let pill = |count: Count, edge: RevealEdge, glyph: Glyph| {
             let request = request.clone();
             Flex::row().justify("center").child(
-                Button::empty()
+                Button::new()
                     .size(WidgetSize::Small)
                     .icon(glyph)
                     .flash(count.flash)
@@ -112,7 +112,8 @@ impl EdgeHint {
             )
         };
         let mut base = Base::new();
-        // **Passes the pointer through where it draws nothing**, so the rows under it stay clickable.
+        // **Passes the pointer through where it draws nothing**, so the rows under it stay
+        // clickable.
         base.surface = true;
         let base = base.child(
             Grid::new()

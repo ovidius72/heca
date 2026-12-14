@@ -19,7 +19,7 @@ use std::rc::Rc;
 fn a_focused_button_answers_the_activate_key() {
     let fired = Rc::new(Cell::new(0));
     let count = fired.clone();
-    let mut b = Button::new("Cancel").on_click(move |_| count.set(count.get() + 1));
+    let mut b = Button::from("Cancel").on_click(move |_| count.set(count.get() + 1));
     b.base().focus(false);
 
     assert_eq!(
@@ -34,7 +34,7 @@ fn a_focused_button_answers_the_activate_key() {
 fn a_disabled_button_ignores_the_activate_key() {
     let fired = Rc::new(Cell::new(0));
     let count = fired.clone();
-    let mut b = Button::new("Cancel").on_click(move |_| count.set(count.get() + 1));
+    let mut b = Button::from("Cancel").on_click(move |_| count.set(count.get() + 1));
     b.base().focus(false);
     b.base_mut().disabled.set(true);
 
@@ -50,7 +50,7 @@ const SAME: f32 = 1e-3;
 
 fn laid_out_button() -> Button {
     use crate::FrameWalk as _;
-    let mut button = Button::new("Save");
+    let mut button = Button::from("Save");
     crate::layout::LayoutEngine::new()
         .compute(&mut button, heca_core::layout::Size::new(200.0, 100.0));
     button.tick(0.0);
@@ -105,7 +105,7 @@ fn a_disabled_button_does_not_light() {
 #[test]
 fn a_buttons_words_follow_a_value() {
     let words = heca_reactive::signal(String::from("Save"));
-    let mut button = Button::new(move || words.get());
+    let mut button = Button::from(move || words.get());
     crate::LayoutEngine::new().compute(&mut button, crate::Size::new(300.0, 100.0));
     assert_eq!(button.text_summary().as_deref(), Some("Save"));
     words.set("Saved".into());
@@ -124,7 +124,7 @@ fn an_icon_only_button_keeps_its_words_and_shows_them_again() {
             .iter()
             .any(|c| c.text_summary().is_some() && c.is_shown())
     };
-    let mut b = Button::new(move || words.get())
+    let mut b = Button::from(move || words.get())
         .icon(crate::widgets::Glyph::Check)
         .icon_only(true);
     crate::LayoutEngine::new().compute(&mut b, crate::Size::new(300.0, 100.0));
@@ -140,7 +140,7 @@ fn an_icon_only_button_keeps_its_words_and_shows_them_again() {
 /// last glyph. A described button applies its `icon` property more than once.
 #[test]
 fn saying_icon_twice_changes_the_one_icon() {
-    let b = Button::new("Close")
+    let b = Button::from("Close")
         .icon(crate::widgets::Glyph::Plus)
         .icon(crate::widgets::Glyph::Close);
     let wordless = b
@@ -157,7 +157,7 @@ fn saying_icon_twice_changes_the_one_icon() {
 /// still sit after the icon.
 #[test]
 fn the_icon_leads_whatever_was_added_before_it() {
-    let mut b = Button::empty()
+    let mut b = Button::new()
         .child(crate::widgets::Label::new("Save"))
         .icon(crate::widgets::Glyph::Check);
     crate::LayoutEngine::new().compute(&mut b, crate::Size::new(300.0, 100.0));

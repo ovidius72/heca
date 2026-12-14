@@ -11,7 +11,7 @@ use crate::scene::Glow;
 use crate::style::Length;
 use crate::style::SpaceExt as _;
 use heca_core::layout::{Rectangle, Size};
-use heca_reactive::{Signal, SignalGet, SignalUpdate, signal};
+use heca_reactive::{Signal, SignalGet, signal};
 
 // Per-widget glow, intended: this widget's own measure, still scaled by `glow_size`.
 
@@ -58,16 +58,6 @@ impl ProgressBar {
     pub fn value(self, value: impl crate::builders::IntoLive<f32>) -> Self {
         value.into_live().bind(&self.value, &self.base);
         self
-    }
-
-    /// Update the value; the fill moves to it.
-    pub fn set(&self, value: f32) {
-        self.value.set(value);
-    }
-
-    /// The value signal — bind UI to it reactively.
-    pub fn state(&self) -> Signal<f32> {
-        self.value
     }
 }
 
@@ -122,12 +112,11 @@ impl Default for ProgressBar {
     }
 }
 
-impl LayoutExt for ProgressBar {}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::FrameWalk as _;
+    use heca_reactive::SignalUpdate as _;
 
     /// How far two fractions may differ and still be the same frame's.
     const SAME: f32 = 1e-3;
@@ -152,8 +141,7 @@ mod tests {
         assert!(!bar.tick(full_time()), "nothing moves");
     }
 
-    /// **The caller's value moves the fill at an even pace**, and the caller's signal stays the
-    /// bar's own.
+    /// **The caller's value moves the fill at an even pace.**
     #[test]
     fn the_callers_value_moves_the_fill() {
         let done = signal(0.0_f32);
@@ -164,12 +152,6 @@ mod tests {
             (bar.shown.get() - 0.2).abs() < SAME,
             "even pace: {}",
             bar.shown.get()
-        );
-        bar.set(0.0);
-        assert_eq!(
-            done.get_untracked(),
-            0.0,
-            "a set reaches the caller's value"
         );
     }
 }

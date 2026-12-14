@@ -4,14 +4,15 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
+use crate::builders::LayoutExt as _;
 use crate::component::{Base, Component};
 use crate::style::Direction;
 
 /// Heights measured this layout: their sum and how many.
 pub(super) type Measured = Rc<Cell<(f64, usize)>>;
 
-/// **One built item** — what [`render_item`](super::List::render_item) returned, in the row the list
-/// selects. After every layout it adds its height to the list's measure.
+/// **One built item** — what [`render_item`](super::List::render_item) returned, in the row the
+/// list selects. After every layout it adds its height to the list's measure.
 pub(super) struct Slot {
     base: Base,
     measured: Measured,
@@ -19,11 +20,12 @@ pub(super) struct Slot {
 
 impl Slot {
     pub(super) fn new(row: impl crate::builders::IntoComponent, measured: Measured) -> Self {
-        let mut base = Base::container();
-        base.style.layout.direction = Direction::Column;
-        base.style.layout.flex_shrink = Some(0.0);
-        let base = base.child(row.into_component());
-        Self { base, measured }
+        Self {
+            base: Base::container().child(row.into_component()),
+            measured,
+        }
+        .direction(Direction::Column)
+        .shrink(0.0)
     }
 }
 

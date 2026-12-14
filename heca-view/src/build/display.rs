@@ -45,9 +45,11 @@ impl Avatar {
     pub fn outline(self, tone: &str) -> Self {
         self.prop("outline", PropValue::Text(tone.to_string()))
     }
-    /// A picture instead of the letter: an image file. Default: the letter.
-    pub fn src(self, path: &str) -> Self {
-        self.prop("src", PropValue::Text(path.to_string()))
+    /// A picture instead of the letter: a file, or an SVG written in place
+    /// ([`ViewImageSource`](crate::ViewImageSource)); a plain `&str` is a file path. Default: the
+    /// letter.
+    pub fn src(self, source: impl Into<crate::ViewImageSource>) -> Self {
+        self.prop("src", source.into())
     }
 }
 
@@ -152,9 +154,9 @@ impl Label {
         self.prop("preserve_whitespace", preserve)
     }
 
-    /// How the text sits in its box.
-    pub fn align_text(self, a: ViewTextAlign) -> Self {
-        self.prop("align", a)
+    /// Where the text sits across its box — CSS `text-align`.
+    pub fn text_align(self, a: ViewTextAlign) -> Self {
+        self.prop("text_align", a)
     }
     /// Cut the text to fit its box, with the ellipsis at this end. Unset ⇒ the text keeps its
     /// natural width and a container too small for it overflows.
@@ -409,15 +411,18 @@ builder!(
     /// SVG or bitmap image, decoded by the shared image service.
     Image => Image
 );
+/// `build::Image::from(source)` — an image that starts from a picture, as `Image::from` does.
+impl From<crate::ViewImageSource> for Image {
+    fn from(source: crate::ViewImageSource) -> Self {
+        Self::new().src(source)
+    }
+}
+
 impl Image {
-    pub fn load(path: impl Into<String>) -> Self {
-        Self::new().source(path)
-    }
-    pub fn source(self, path: impl Into<String>) -> Self {
-        self.prop("source", path.into())
-    }
-    pub fn svg(self, svg: impl Into<String>) -> Self {
-        self.prop("svg", svg.into())
+    /// The picture: a file, or an SVG written in place ([`ViewImageSource`](crate::ViewImageSource));
+    /// a plain `&str` is a file path. Unset: none, and the `error` slot shows.
+    pub fn src(self, source: impl Into<crate::ViewImageSource>) -> Self {
+        self.prop("src", source.into())
     }
     pub fn asset_root(self, root: impl Into<String>) -> Self {
         self.prop("asset_root", root.into())

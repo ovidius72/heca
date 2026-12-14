@@ -250,7 +250,7 @@ can therefore name the vocabulary without compiling the renderer, and `heca-rend
 which is below the app — renders a described tree beside its hand-built twin.
 
 **And there is a typed SDK on top of the model** (`heca-view/src/build/`): one
-Rust type per widget kind, so an author writes `VStack::new().gap(8).child(Button::new("Restart"))`
+Rust type per widget kind, so an author writes `VStack::new().gap(8).child(Button::from("Restart"))`
 and the compiler refuses what the widget cannot do. It lowers to a `ViewNode` and adds no
 capability. **That is the surface a plugin author is meant to use** — see §0 below.
 
@@ -356,7 +356,7 @@ extension point: a future struct-shaped property needs no new variant.
 ### R3. Order never matters
 
 Properties are applied after children are attached. That removes the only real dependency there
-was — `Select` and `Tabs` clamp `selected` against the number of options, so they need the options
+was — `Select` and `Tabs` clamp `value` against the number of options, so they need the options
 to exist first.
 
 Nobody sequences anything: not an author, not a caller, not an agent. `#[prop]` **rejects any
@@ -475,7 +475,7 @@ That table is not written by hand. It is the reasons in the source, counted.
 Panel::new()
     .title("Containers")                 // a real heading; omit it and no header row is drawn
     .child(VStack::new().gap(8)
-        .child(Button::new("Refresh")
+        .child(Button::from("Refresh")
             .variant(Variant::Accent)
             .on_press(intent("docker.refresh", {}))))
 ```
@@ -566,7 +566,7 @@ Row::new()
 click, a key — wears a letter with nothing declared, so the only thing left to say is "not me":
 
 ```rust
-Button::new("×").hintable(false)   // a close button on every row would eat a letter each
+Button::from("×").hintable(false)   // a close button on every row would eat a letter each
 ```
 
 `hintable(true)` is the default and changes nothing on a widget nobody can act on: there would be

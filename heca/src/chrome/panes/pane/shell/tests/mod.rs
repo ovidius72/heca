@@ -2,7 +2,9 @@
 
 use super::*;
 
-use crate::chrome::panes::pane::testing::{model, recording_callbacks};
+use crate::chrome::panes::pane::testing::{
+    model, recording_callbacks, recording_callbacks_following,
+};
 use heca_grid_ui::Component;
 use heca_grid_ui::{LayoutEngine, Size};
 

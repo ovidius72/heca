@@ -60,63 +60,21 @@ pub(crate) const PANEL_AREA: &str = "panel";
 /// child) with the shared overlay chrome — optional scrim, drop shadow, theme surface fill, and the
 /// bracket reticle.
 ///
-/// Build with [`Overlay::new`], hand it the panel via [`panel`](Overlay::panel) (or
-/// a mapper-produced `crate::WidgetModel` goes through the same builder), and raise it
-/// with [`show`](Component::show) / [`close`](Overlay::close) / [`toggle`](Overlay::toggle) — or
-/// bind
-/// [`open_signal`](Overlay::open_signal), which a composing widget does.
+/// Build with [`Overlay::new`], hand it the panel via [`panel`](Overlay::panel) (or a
+/// mapper-produced `crate::WidgetModel` goes through the same builder), and raise it with
+/// [`show`](Component::show) / [`close`](Overlay::close) / [`toggle`](Overlay::toggle) — or hand it
+/// your signal with [`open`](Overlay::open), which a composing widget does.
 /// [`blocking`](Overlay::blocking) selects the layer policy: blocking (default) = scrim + swallow
 /// outside input; non-blocking = outside input falls through (light dismiss).
 /// [`animation`](Overlay::animation) says how it arrives and leaves; without one it simply appears
-/// and goes.
-/// **A surface you can show and close from anywhere** — copyable, so it goes into any closure.
+/// and goes. **To show and close it from anywhere** — a closure inside a button — hand it your own
+/// signal with [`open`](Overlay::open) and set that: it is copyable, so it goes into any closure.
 ///
 /// ```ignore
-/// let confirm = Dialog::new("Close pane?").body(..).action(..);
-/// Button::new("Delete").on_click(move |_| confirm.show())
+/// let confirm = signal(false);
+/// Overlay::new().panel(body).open(confirm);
+/// Button::from("Delete").on_click(move |_| confirm.set(true))
 /// ```
-///
-/// `show`/`hide` on the widget itself take `&mut self`, so a closure living inside a button can
-/// never hold one while the surface sits beside it. That is why every caller reached for the raw
-/// signal instead. This is the signal with the two verbs on it, and nothing else.
-#[derive(Clone, Copy)]
-pub struct SurfaceHandle {
-    open: Signal<bool>,
-}
-
-impl SurfaceHandle {
-    /// Wrap a surface's open signal.
-    pub fn new(open: Signal<bool>) -> Self {
-        Self { open }
-    }
-
-    /// Put it on screen.
-    pub fn show(&self) {
-        heca_reactive::SignalUpdate::set(&self.open, true);
-    }
-
-    /// Take it off screen.
-    pub fn close(&self) {
-        heca_reactive::SignalUpdate::set(&self.open, false);
-    }
-
-    /// Show it if it is closed, close it if it is up.
-    pub fn toggle(&self) {
-        let now = heca_reactive::SignalGet::get_untracked(&self.open);
-        heca_reactive::SignalUpdate::set(&self.open, !now);
-    }
-
-    /// Whether it is up.
-    pub fn is_open(&self) -> bool {
-        heca_reactive::SignalGet::get_untracked(&self.open)
-    }
-
-    /// The signal itself, for binding something else to the same state.
-    pub fn signal(&self) -> Signal<bool> {
-        self.open
-    }
-}
-
 pub struct Overlay {
     base: Base,
     /// Blocking layer policy: scrim + swallow outside input (modal). `false` ⇒
@@ -174,6 +132,8 @@ pub struct Overlay {
     anchor_source: Option<Signal<Rectangle>>,
     /// The point a panel placed [`at_point_to`](Overlay::at_point_to) follows.
     point_source: Option<Signal<Point>>,
+    /// The corner given as a value that changes — see [`corner`](Self::corner).
+    corner_source: Option<Signal<crate::widgets::ToastPosition>>,
     /// Where the panel was last placed — so putting it back in the same place after a layout asks
     /// for no frame (see `place_panel`).
     placed_at: Cell<Option<Rectangle>>,
@@ -203,18 +163,7 @@ impl Overlay {
 impl Overlay {
     /// A new (closed) blocking overlay with an empty panel slot.
     pub fn new() -> Self {
-        let mut base = Base::viewport_layer();
-        base.style.layout.direction = crate::style::Direction::Column;
-        // Fill the viewport and center the panel on both axes — real taffy
-        // centering, so every descendant gets true bounds.
-        base.style.layout.justify = Justify::Center;
-        base.style.layout.align = Align::Center;
-        // Breathing room between the panel and the window edge. It doubles as the
-        // inset for the viewport cap in `apply_panel_size`: the panel's `Percent(1.0)`
-        // max resolves against this padded content box, so even a huge panel keeps
-        // this margin and its border/glow is never shaved by the window edge.
-        base.style.layout.padding =
-            crate::style::Space::theme(crate::measure!(widgets.overlay.viewport_margin));
+        let mut base = Base::viewport_layer().one_child();
         // The flag every component carries, not one of this widget's own — see `Base::open`.
         let open = base.open;
         // **An open layer holds the keyboard.** Following `open` into `Base::focused`
@@ -242,11 +191,24 @@ impl Overlay {
             keyboard: true,
             anchor_source: None,
             point_source: None,
+            corner_source: None,
             placed_at: Cell::new(None),
             look: PanelLook::default(),
             // No animation until one is declared: a surface that never asked for one is a cut,
             // costs nothing, and needs no special case anywhere.
         }
+        .direction(crate::style::Direction::Column)
+        // Fill the viewport and center the panel on both axes — real taffy
+        // centering, so every descendant gets true bounds.
+        .justify(Justify::Center)
+        .align(Align::Center)
+        // Breathing room between the panel and the window edge. It doubles as the
+        // inset for the viewport cap in `apply_panel_size`: the panel's `Percent(1.0)`
+        // max resolves against this padded content box, so even a huge panel keeps
+        // this margin and its border/glow is never shaved by the window edge.
+        .padding(crate::style::Space::theme(crate::measure!(
+            widgets.overlay.viewport_margin
+        )))
     }
 
     /// Set the **panel** — the single child this layer centers and decorates.
@@ -254,7 +216,6 @@ impl Overlay {
     /// the overlay owns the chrome around it. Replaces any previous panel.
     #[heca_grid_ui_macros::host_only("composed content — a description uses `children`")]
     pub fn panel(mut self, panel: impl crate::builders::IntoComponent) -> Self {
-        self.base.children.clear();
         // The panel's edge is the panel's border, inside its box (`box-sizing: border-box`), worn
         // while the overlay is decorated; the layer that holds it wears nothing.
         let mut panel = panel.into_component().area(PANEL_AREA);
@@ -265,7 +226,7 @@ impl Overlay {
         base.relayout_on(move || {
             heca_reactive::SignalGet::get(&decorated);
         });
-        self.base.children.push(panel);
+        self.base.fill_content(None, panel);
         // A new panel brings its own limits.
         self.panel_limits = None;
         self.apply_panel_size();
@@ -434,8 +395,8 @@ impl Overlay {
         self
     }
 
-    /// **Put the panel beside `rect`, on `side`** — a tooltip's bubble: flipped to the opposite side
-    /// when there is no room, clamped into the window. `gap` is the air between them.
+    /// **Put the panel beside `rect`, on `side`** — a tooltip's bubble: flipped to the opposite
+    /// side when there is no room, clamped into the window. `gap` is the air between them.
     #[heca_grid_ui_macros::host_only("a host-computed anchor rect, not authorable data")]
     pub fn beside(
         mut self,
@@ -470,11 +431,11 @@ impl Overlay {
         self
     }
 
-    /// **Keep the layer in its holder's flow, for its width** — it takes its panel's width there and
-    /// no height, so the holder is as wide as what the panel holds and as tall as its own content,
-    /// while the panel is still drawn over the page at its own height and placed where its position
-    /// says. What a dropdown uses: a select is as wide as its widest option and one line tall, and
-    /// its options live in the list it opens.
+    /// **Keep the layer in its holder's flow, for its width** — it takes its panel's width there
+    /// and no height, so the holder is as wide as what the panel holds and as tall as its own
+    /// content, while the panel is still drawn over the page at its own height and placed where its
+    /// position says. What a dropdown uses: a select is as wide as its widest option and one line
+    /// tall, and its options live in the list it opens.
     ///
     /// ```ignore
     /// Overlay::new().blocking(false).keyboard(false).anchored_to(trigger).in_flow().panel(options)
@@ -512,10 +473,20 @@ impl Overlay {
         self.at_point(point.get_untracked(), inset, centered)
     }
 
-    /// **Put the panel in a corner or at an edge of the window** — a stack of notifications.
+    /// **Put the panel in a corner or at an edge of the window** — a stack of notifications. A
+    /// corner, or one that changes (a `Signal`, a function reading signals): the panel moves there
+    /// on the next layout.
     #[heca_grid_ui_macros::prop]
-    pub fn corner(mut self, corner: crate::widgets::ToastPosition) -> Self {
-        self.position = OverlayPosition::Corner(corner);
+    pub fn corner(
+        mut self,
+        corner: impl crate::builders::IntoLive<crate::widgets::ToastPosition>,
+    ) -> Self {
+        let corner = corner.into_live();
+        self.position = OverlayPosition::Corner(corner.now_untracked());
+        let source = *self
+            .corner_source
+            .get_or_insert_with(|| heca_reactive::signal(corner.now_untracked()));
+        corner.layout_in(source, &mut self.base);
         self.hug_panel();
         self
     }
@@ -583,8 +554,8 @@ impl Overlay {
         if self.position == OverlayPosition::Center {
             return;
         }
-        // The window as layout knows it — right on the first layout after opening; the size the last
-        // paint saw only before any layout has run.
+        // The window as layout knows it — right on the first layout after opening; the size the
+        // last paint saw only before any layout has run.
         let viewport = match crate::layout::viewport() {
             known if known.w.is_finite() && known.h.is_finite() => known,
             _ => self.viewport.get(),
@@ -594,6 +565,9 @@ impl Overlay {
         }
         if let Some(source) = self.point_source {
             self.position = self.position.with_point(source.get_untracked());
+        }
+        if let Some(source) = self.corner_source {
+            self.position = self.position.with_corner(source.get_untracked());
         }
         let position = self.position;
         let area = self.base.bounds;
@@ -634,10 +608,10 @@ impl Overlay {
             },
         };
         place_floating(child.as_mut(), target.loc);
-        // **A frame only when the place changed.** Every layout puts the panel back where the engine
-        // lays it out, and this moves it to its place again — usually the same place. Asking for a
-        // frame on every such move kept the window drawing without pause whenever anything was laid
-        // out each frame (the exposé open), for a notification layer with nothing in it.
+        // **A frame only when the place changed.** Every layout puts the panel back where the
+        // engine lays it out, and this moves it to its place again — usually the same place. Asking
+        // for a frame on every such move kept the window drawing without pause whenever anything
+        // was laid out each frame (the exposé open), for a notification layer with nothing in it.
         if self.placed_at.replace(Some(target)) != Some(target) {
             self.base.mark_needs_paint();
         }
@@ -648,7 +622,8 @@ impl Overlay {
     /// To follow state you already hold, use [`open`](Overlay::open) instead — this one
     /// is a starting value, which is all a description can carry.
     ///
-    /// Order-independent: `.default_open(true).animation(..)` and `.animation(..).default_open(true)` are the
+    /// Order-independent: `.default_open(true).animation(..)` and
+    /// `.animation(..).default_open(true)` are the
     /// same surface.
     #[heca_grid_ui_macros::prop]
     pub fn default_open(mut self, open: bool) -> Self {
@@ -670,10 +645,6 @@ impl Overlay {
     /// A description says `"open": "notes.show"` (and `opened` for whether it starts up). Closing
     /// needs no name: the dismiss key, a choice, a click outside, or `close_overlay`. See
     /// [`IntoOpen`](crate::builders::IntoOpen).
-    ///
-    /// This is the direction that was missing. The widget owned a signal and lent it out through
-    /// [`open_signal`](Overlay::open_signal), so a caller could drive *its* state but never hand it
-    /// *theirs* — backwards from how state is held everywhere else here.
     ///
     /// The overlay's keyboard follows whichever signal is in force — that is the whole of how keys
     /// reach a panel — so adopting yours re-points it rather than leaving it following a signal
@@ -704,9 +675,9 @@ impl Overlay {
     }
 
     /// **The arrows across the panel move the keyboard, as Tab does** — `item_next` /
-    /// `item_previous` in `[keys.widgets]` (←/→ and `Ctrl+l`/`Ctrl+h` by default). For a panel whose
-    /// controls are a row of buttons (a dialog's actions); off by default, so a panel whose arrows
-    /// mean something else (a list, a field) keeps them.
+    /// `item_previous` in `[keys.widgets]` (←/→ and `Ctrl+l`/`Ctrl+h` by default). For a panel
+    /// whose controls are a row of buttons (a dialog's actions); off by default, so a panel whose
+    /// arrows mean something else (a list, a field) keeps them.
     ///
     /// ```ignore
     /// Overlay::new().item_keys(true).panel(Flex::row().child([cancel, confirm]))
@@ -806,8 +777,6 @@ impl Default for Overlay {
     }
 }
 
-impl LayoutExt for Overlay {}
-
 #[cfg(test)]
 mod tests;
 
@@ -821,8 +790,8 @@ struct PanelLimits {
 }
 
 impl Overlay {
-    /// **The room the panel has.** A centred or top layer fills the window, so it is the layer's box
-    /// inside its margin. A panel that places itself has the window, less the air its placement
+    /// **The room the panel has.** A centred or top layer fills the window, so it is the layer's
+    /// box inside its margin. A panel that places itself has the window, less the air its placement
     /// keeps from the window's edge on both sides — so a long tip or a wide menu wraps inside the
     /// window instead of running off it. `None` before the window is known.
     ///

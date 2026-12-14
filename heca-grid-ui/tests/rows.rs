@@ -118,7 +118,11 @@ fn row_without_on_activate_is_not_focusable() {
 #[test]
 fn a_selected_row_keeps_text_readable_inside_a_quiet_outline() {
     let theme = Theme::default();
-    let mut row = Row::new().current(true).child(Label::new("Session"));
+    let cursor = heca_reactive::signal(false);
+    let mut row = Row::new()
+        .current(true)
+        .nav_selected(cursor)
+        .child(Label::new("Session"));
     LayoutEngine::new()
         .theme(&theme)
         .compute(&mut row, Size::new(320.0, 60.0));
@@ -131,7 +135,7 @@ fn a_selected_row_keeps_text_readable_inside_a_quiet_outline() {
                 border.color == theme.colors.accent.with_alpha(theme.colors.interaction.row_active_border)
                     && border.width == theme.focus_border_width())
             && rect.glow.is_none())));
-    row.nav_state().set(true);
+    cursor.set(true);
     let scene = common::paint(&row, &theme);
     assert!(
         scene.iter().any(|cmd| matches!(cmd, DrawCommand::Rect(rect)
@@ -145,8 +149,10 @@ fn the_previous_row_keeps_its_configured_highlight_and_yields_to_the_active_stat
     let mut theme = Theme::default();
     theme.colors.previous_background = Some(Color::new(60, 72, 96, 180));
     let previous = theme.colors.effective_previous_background();
+    let (was_here, current) = (heca_reactive::signal(true), heca_reactive::signal(false));
     let mut row = Row::new()
-        .previous(true)
+        .previous(was_here)
+        .current(current)
         .child(Label::new("Previous session"));
     LayoutEngine::new()
         .theme(&theme)
@@ -159,13 +165,13 @@ fn the_previous_row_keeps_its_configured_highlight_and_yields_to_the_active_stat
         has_previous_fill(&row),
         "the previous-pane color must keep its configured opacity"
     );
-    row.previous_state().set(false);
+    was_here.set(false);
     assert!(
         !has_previous_fill(&row),
         "the mark follows focus history without rebuilding"
     );
-    row.previous_state().set(true);
-    row.state().set(true);
+    was_here.set(true);
+    current.set(true);
     assert!(
         !has_previous_fill(&row),
         "the current pane keeps its own quiet selection style"
@@ -248,4 +254,23 @@ fn a_rows_padding_is_half_its_own_font() {
         );
     }
     assert!(padding_at(WidgetSize::Caption).0 < padding_at(WidgetSize::Normal).0);
+}
+
+/// **Unsized, a rail cell is a square of the theme's cell**, a step of the interface's scale — a
+/// larger interface font, a larger square.
+#[test]
+fn an_unsized_rail_cell_is_the_themes_square() {
+    use heca_grid_ui::{Glyph, Icon, RailCell};
+    let side = |font: f32| {
+        let theme = Theme::default().with_font_size(font);
+        let mut cell = RailCell::new(Icon::new(Glyph::Terminal));
+        LayoutEngine::new()
+            .theme(&theme)
+            .compute(&mut cell, Size::new(400.0, 400.0));
+        let b = cell.base().bounds;
+        assert_eq!(b.size.w, b.size.h, "a square");
+        b.size.w
+    };
+    assert!(side(13.0) > 0.0);
+    assert!(side(20.0) > side(13.0), "it follows the interface's scale");
 }

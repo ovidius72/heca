@@ -397,14 +397,16 @@ fn near_the_bottom_of_the_window_the_list_opens_above_the_caret() {
 fn in_a_scrolled_page_the_list_stays_at_the_caret() {
     let window = Size::new(600.0, 400.0);
     let theme = Theme::default();
-    let page = heca_grid_ui::ScrollRegion::new().height(400.0);
-    let scrolled = page.scroll_offset();
-    let mut page = page.child(
-        Flex::column()
-            .child(common::fixed_box(600.0, 700.0))
-            .child(field())
-            .child(common::fixed_box(600.0, 300.0)),
-    );
+    let scrolled = heca_reactive::signal(0.0);
+    let mut page = heca_grid_ui::ScrollRegion::new()
+        .scroll_offset(scrolled)
+        .height(400.0)
+        .child(
+            Flex::column()
+                .child(common::fixed_box(600.0, 700.0))
+                .child(field())
+                .child(common::fixed_box(600.0, 300.0)),
+        );
     let lay_page =
         |page: &mut heca_grid_ui::ScrollRegion| LayoutEngine::new().compute(page, window);
     lay_page(&mut page);

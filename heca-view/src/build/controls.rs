@@ -66,9 +66,14 @@ impl ScrollBar {
     pub fn client_height(self, value: f32) -> Self {
         self.prop("client_height", value)
     }
-    /// How far down the view is, from the top of the content. DOM `scrollTop`.
-    pub fn scroll_top(self, value: f32) -> Self {
-        self.prop("scroll_top", value)
+    /// How far down the view is, from the top of the content (DOM `scrollTop`) — yours: a drag
+    /// sends `change` with the new offset and the bar moves when you describe it again.
+    pub fn value(self, value: f32) -> Self {
+        self.prop("value", value)
+    }
+    /// Where the view starts; the bar then moves with the user's drags on its own.
+    pub fn default_value(self, value: f32) -> Self {
+        self.prop("default_value", value)
     }
 }
 
@@ -77,8 +82,8 @@ builder!(
     ///
     /// As the room runs out it shows icons instead of words, and whatever still does not fit
     /// collapses into a ⋮ menu running the same actions — none of which you write. Give each button
-    /// **both** `text` and `icon`: the text is its menu row and its words on hover, the icon is what
-    /// it shows once there is no room for words.
+    /// **both** `text` and `icon`: the text is its menu row and its words on hover, the icon is
+    /// what it shows once there is no room for words.
     ButtonGroup => ButtonGroup
 );
 
@@ -171,9 +176,14 @@ impl Input {
     pub fn placeholder(self, text: impl Into<String>) -> Self {
         self.prop("placeholder", PropValue::Text(text.into()))
     }
-    /// The current value.
+    /// The text — yours (React's controlled `value`): an edit sends `change` and the field shows
+    /// the new text when you describe it again.
     pub fn value(self, text: impl Into<String>) -> Self {
         self.prop("value", PropValue::Text(text.into()))
+    }
+    /// Where the text starts (React's `defaultValue`); the field then keeps what is typed.
+    pub fn default_value(self, text: impl Into<String>) -> Self {
+        self.prop("default_value", PropValue::Text(text.into()))
     }
     /// The name this field reports under when the form is submitted.
     pub fn name(self, name: impl Into<String>) -> Self {
@@ -182,16 +192,26 @@ impl Input {
 }
 
 impl Select {
-    /// Which option is chosen, by position.
-    pub fn selected(self, index: usize) -> Self {
-        self.prop("selected", index)
+    /// Which option is chosen, by its `value` — yours: a pick sends `change` with the option's
+    /// value and the select shows it when you describe it again.
+    pub fn value(self, value: impl Into<String>) -> Self {
+        self.prop("value", PropValue::Text(value.into()))
+    }
+    /// Which option it starts on, by its `value`; the select then keeps the user's pick.
+    pub fn default_value(self, value: impl Into<String>) -> Self {
+        self.prop("default_value", PropValue::Text(value.into()))
     }
 }
 
 impl Tabs {
-    /// Which tab is chosen, by position.
-    pub fn selected(self, index: usize) -> Self {
-        self.prop("selected", index)
+    /// Which tab is chosen, by its `value` — yours: a click sends `change` with the tab's value and
+    /// the tab shows when you describe it again.
+    pub fn value(self, value: impl Into<String>) -> Self {
+        self.prop("value", PropValue::Text(value.into()))
+    }
+    /// Which tab it starts on, by its `value`; the strip then keeps the user's click.
+    pub fn default_value(self, value: impl Into<String>) -> Self {
+        self.prop("default_value", PropValue::Text(value.into()))
     }
 }
 
@@ -204,19 +224,33 @@ impl Choice {
     pub fn selected(self, on: bool) -> Self {
         self.prop("selected", on)
     }
+    /// Show the keyboard's cursor on this option — as a row's `nav_selected`.
+    pub fn nav_selected(self, on: bool) -> Self {
+        self.prop("nav_selected", on)
+    }
 }
 
 impl Toggle {
-    /// Whether it is on.
-    pub fn on(self, on: bool) -> Self {
-        self.prop("on", on)
+    /// Whether it is on — yours: a flip sends `change` and the toggle moves when you describe it
+    /// again.
+    pub fn value(self, on: bool) -> Self {
+        self.prop("value", on)
+    }
+    /// Whether it starts on; the toggle then keeps the user's flips.
+    pub fn default_value(self, on: bool) -> Self {
+        self.prop("default_value", on)
     }
 }
 
 impl Checkbox {
-    /// Whether it is ticked.
-    pub fn checked(self, on: bool) -> Self {
-        self.prop("checked", on)
+    /// Whether it is ticked — yours: a flip sends `change` and the box changes when you describe it
+    /// again.
+    pub fn value(self, on: bool) -> Self {
+        self.prop("value", on)
+    }
+    /// Whether it starts ticked; the box then keeps the user's flips.
+    pub fn default_value(self, on: bool) -> Self {
+        self.prop("default_value", on)
     }
     /// The label beside the box.
     pub fn label(self, text: impl Into<String>) -> Self {

@@ -64,6 +64,10 @@ impl LayoutEngine {
             .or(self.from_parent.font_weight)
             .unwrap_or_default();
         c.base_mut().font_weight = weight;
+        // **The reveal gate, inherited**: a widget's own `reveal_when`, else its parent's — so a
+        // grid that says it once covers every card inside it.
+        let gate = c.base().reveal_allowed.or(self.from_parent.reveal_allowed);
+        c.base_mut().reveal_gate = gate;
         // The tree's own base, unscaled by any size variant — what a widget floats *beside* itself
         // is a small panel belonging to the surface, not a part of the control.
         c.base_mut().root_font = crate::layout::base_font();
@@ -71,9 +75,9 @@ impl LayoutEngine {
         // written above — the one place that conversion happens, reached from `taffy_style` below
         // and from any widget measuring its own padding. It used to be copied back into the px
         // fields here, which destroyed the authored step after the first pass: a font change then
-        // had nothing left to re-resolve.
-        // This pass measures it now, so a change it was asked to be measured for is answered here;
-        // one asked for from `on_layout`, after this, still repeats the pass.
+        // had nothing left to re-resolve. This pass measures it now, so a change it was asked to be
+        // measured for is answered here; one asked for from `on_layout`, after this, still repeats
+        // the pass.
         c.base().clear_needs_layout();
         c.base_mut().start_watching();
         crate::builders::apply_bound(c.base_mut());
@@ -84,19 +88,34 @@ impl LayoutEngine {
         let parent = std::mem::take(&mut self.from_parent);
         lay_out_as_its_parent_says(c, parent, &mut style);
         lay_out_inside_its_border(c, &mut style);
+        // **A wrapper is out of the layout when what it wraps is** — CSS's `display: contents`
+        // around a `display: none` leaves no box. A wrapper that kept its box kept the gap its
+        // parent spends between children, so a `View` that hides itself (an empty folder line)
+        // left a hole — and a wrapper around that wrapper kept it too, so the question goes down
+        // through every wrapper to the widgets they hold.
+        if wraps_only_hidden(c) {
+            style.display = taffy::Display::None;
+        }
         // **A wrapper lays its child out as the child's parent would.** A transparent wrapper
-        // (`wrap_transparently`) is a box of its own to taffy, and as a flex row it put its one child
-        // on the row's main axis: a child of automatic width hugged its content where, without the
-        // wrapper, a column parent would have stretched it — a list item under a `Visibility` shrank
-        // to its word. As one grid cell that fills the wrapper both ways (and may shrink to nothing,
-        // like any flex item here), the child stretches on whichever axis its real parent stretches
-        // the wrapper and keeps its natural size on the other. Here, once, so no wrapper and no
-        // caller has to know.
+        // (`wrap_transparently`) is a box of its own to taffy, and as a flex row it put its one
+        // child on the row's main axis: a child of automatic width hugged its content where,
+        // without the wrapper, a column parent would have stretched it — a list item under a
+        // `Visibility` shrank to its word. As one grid cell that fills the wrapper both ways (and
+        // may shrink to nothing, like any flex item here), the child stretches on whichever axis
+        // its real parent stretches the wrapper and keeps its natural size on the other. Here,
+        // once, so no wrapper and no caller has to know.
         if c.base().transparent && style.display == taffy::Display::Flex {
-            use taffy::style_helpers::{fr, length, minmax};
+            use taffy::style_helpers::{auto, length, minmax};
             style.display = taffy::Display::Grid;
-            style.grid_auto_columns = vec![minmax(length(0.0_f32), fr(1.0_f32))];
-            style.grid_auto_rows = vec![minmax(length(0.0_f32), fr(1.0_f32))];
+            // `auto`, not `1fr`: both stretch to fill a wrapper given a size, but sized by its
+            // content (a centred column, a row that hugs) a `1fr` track takes the child's whole
+            // natural width — CSS sizes a flexible track by the item's max-content there — so a
+            // label that should cut pushed its parent out instead.
+            style.grid_auto_columns = vec![minmax(length(0.0_f32), auto())];
+            style.grid_auto_rows = vec![minmax(length(0.0_f32), auto())];
+            // Stretched to fill the box, as CSS's `normal` does — a `Grid`'s own default places its
+            // tracks at the start (`Justify::Start`), which would leave the child at its content.
+            style.justify_content = taffy::JustifyContent::STRETCH;
         }
         // Replaced content is measured from the final constrained width, so max-width does
         // not leave the height computed from a wider, pre-clamp box in taffy 0.7.
@@ -110,9 +129,9 @@ impl LayoutEngine {
         // region would be squashed to 100 and there would be nothing left to scroll. A scroll
         // container (`Overflow::Hidden` or `Scroll`) is the style's name for "my content may exceed
         // me" — asked here so any viewport widget, including one nobody has written yet, gets the
-        // rule by declaring it. A widget that only cuts (`Overflow::Clip`) lets its children
-        // shrink as usual.
-        // Out of the layout, itself or by what holds it: nothing under it is laid out this pass.
+        // rule by declaring it. A widget that only cuts (`Overflow::Clip`) lets its children shrink
+        // as usual. Out of the layout, itself or by what holds it: nothing under it is laid out
+        // this pass.
         let unlaid = parent.unlaid || style.display == taffy::Display::None;
         let content_may_overflow = c.base().style.layout.keeps_content_size();
         // A percentage needs something to be a percentage **of**. Against a parent that hugs its
@@ -137,22 +156,22 @@ impl LayoutEngine {
         // **The minimum HEIGHT is left to the content, as CSS's `min-height: auto`**: a child never
         // gets less than its content, so text is never squeezed under the line below it (a name
         // grid with `.flex(1.0)` above a report line drew the report over the name). A child whose
-        // content scrolls has a minimum of zero of its own (a scroll region says so), so docks still
-        // divide a column by their parts however long their lists are; an author who wants a share
-        // to shrink below its content says `min_height(0)`. The minimum width is different: every
-        // child of a non-viewport container gets `min_width: 0` (the two rules in `style.rs`), so a
-        // row of parts splits evenly and text truncates —
+        // content scrolls has a minimum of zero of its own (a scroll region says so), so docks
+        // still divide a column by their parts however long their lists are; an author who wants a
+        // share to shrink below its content says `min_height(0)`. The minimum width is different:
+        // every child of a non-viewport container gets `min_width: 0` (the two rules in
+        // `style.rs`), so a row of parts splits evenly and text truncates —
         // `flex_parts_split_a_row_whatever_each_child_holds` holds it.
         //
         // Resolved here, against the parent, because a caller cannot know which kind of parent will
         // end up holding them — and writing the flex spelling by hand put a *definite zero height*
         // in a grid cell, which drew a whole container as its title row and nothing else.
         let in_a_grid = c.grid_template().is_some();
-        // **Parts are a ratio between the children, not a fraction of the room.** CSS gives out only
-        // that fraction of the free space when the grow factors add up to less than one, so a lone
-        // dock left at share 0.6 (its neighbour folded) filled 60% of the sidebar and left the rest
-        // empty. Parts that add up to less than one are scaled to add up to one, so what they share
-        // is always all of it, in the proportions they said.
+        // **Parts are a ratio between the children, not a fraction of the room.** CSS gives out
+        // only that fraction of the free space when the grow factors add up to less than one, so a
+        // lone dock left at share 0.6 (its neighbour folded) filled 60% of the sidebar and left the
+        // rest empty. Parts that add up to less than one are scaled to add up to one, so what they
+        // share is always all of it, in the proportions they said.
         let total_parts: f32 = c
             .base()
             .children
@@ -183,6 +202,7 @@ impl LayoutEngine {
         // What its children inherit when they declare no font.
         let font = c.base().font;
         let weight = c.base().font_weight;
+        let reveal_allowed = c.base().reveal_gate;
         let direction = c.base().style.layout.direction;
         let mut child_nodes = Vec::with_capacity(child_count);
         for i in 0..child_count {
@@ -208,6 +228,7 @@ impl LayoutEngine {
                 unlaid,
                 font: Some(font),
                 font_weight: Some(weight),
+                reveal_allowed,
             };
             child_nodes.push(self.build(child.as_mut(), size)?);
         }
@@ -235,13 +256,17 @@ impl LayoutEngine {
         // so the wrapper takes that size here. Copied when the wrapper was built, it kept the
         // child's first, default-font measure: a caption label under a `Visibility` stood in a
         // box a whole normal line tall, and the line under it moved down by the difference.
-        if c.base().transparent {
-            for child in c.base().children.iter() {
-                style.size = child.taffy_style().size;
-            }
+        //
+        // **And out of the flow with it.** A wrapper round a layer placed on the window (a
+        // component whose `render()` is a dialog or a palette) is placed there too: otherwise it
+        // stands in the page as a window-sized box, taking that room and widening what scrolls.
+        if let Some(own) = crate::component::wrapped(c).map(|child| child.taffy_style()) {
+            style.size = own.size;
+            style.position = own.position;
+            style.inset = own.inset;
         }
-        // **Never narrower than tall.** The box's height is its tallest child's definite height plus
-        // its own vertical padding and border, known here; that is its least width.
+        // **Never narrower than tall.** The box's height is its tallest child's definite height
+        // plus its own vertical padding and border, known here; that is its least width.
         if c.base().style.layout.min_width_to_height {
             let tallest = child_nodes
                 .iter()
@@ -375,6 +400,10 @@ pub(super) struct FromParent {
     /// The parent's resolved text weight — what a child that declares none takes (CSS
     /// `font-weight` inheritance). `None` at the root.
     pub(super) font_weight: Option<crate::style::FontWeight>,
+    /// What lets the parent's subtree ask to be kept in view — its own
+    /// [`reveal_when`](crate::builders::FocusExt::reveal_when), else the one it inherited. `None`
+    /// at the root.
+    pub(super) reveal_allowed: Option<heca_reactive::Signal<bool>>,
 }
 
 /// **Lay `c` out as its parent says**, on the taffy style it is laid out with — see [`FromParent`].
@@ -457,10 +486,10 @@ fn lay_out_as_its_parent_says(c: &dyn Component, parent: FromParent, style: &mut
 }
 
 /// **What a widget holds is laid out inside its border** — CSS `border` with `box-sizing:
-/// border-box`: the border its outline declares ([`Base::border_width`]) is drawn inside its box and
-/// takes layout space, so the content box is smaller by it on every side and the box keeps the size
-/// it was given. One rule here, so no widget insets its own content. A focus ring or a selection
-/// edge is an outline: drawn outside the box, it takes no space.
+/// border-box`: the border its outline declares ([`Base::border_width`]) is drawn inside its box
+/// and takes layout space, so the content box is smaller by it on every side and the box keeps the
+/// size it was given. One rule here, so no widget insets its own content. A focus ring or a
+/// selection edge is an outline: drawn outside the box, it takes no space.
 ///
 /// [`Base::border_width`]: crate::component::Base::border_width
 fn lay_out_inside_its_border(c: &dyn Component, style: &mut taffy::Style) {
@@ -489,4 +518,17 @@ fn content_scrolls(c: &dyn Component) -> bool {
 /// The pixels a taffy length holds, when it is pixels (not `auto`, a share or a percentage).
 fn length_px(raw: taffy::CompactLength) -> Option<f32> {
     (raw.tag() == taffy::CompactLength::LENGTH_TAG).then(|| raw.value())
+}
+
+/// **Whether `c` is a wrapper with nothing shown inside it** — every child hidden, or itself a
+/// wrapper with nothing shown. The children are asked before their own turn in the pass, because
+/// the wrapper's box is decided first; applying a hidden value twice gives the same answer.
+fn wraps_only_hidden(c: &mut dyn Component) -> bool {
+    if !c.base().transparent || c.base().children.is_empty() {
+        return false;
+    }
+    c.base_mut().children.iter_mut().all(|child| {
+        child.base_mut().apply_hidden_value();
+        child.base().is_hidden() || wraps_only_hidden(child.as_mut())
+    })
 }

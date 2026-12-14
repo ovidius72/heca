@@ -1,7 +1,8 @@
-//! Keyboard focus for a component tree: who holds it, how it moves, and the one door it goes through.
+//! Keyboard focus for a component tree: who holds it, how it moves, and the one door it goes
+//! through.
 //!
-//! **There is one meaning of `focused`**, the browser's: the widget the keyboard is aimed at, and at
-//! most one per tree. It is written in exactly one place (`door`) and made single by `settle`.
+//! **There is one meaning of `focused`**, the browser's: the widget the keyboard is aimed at, and
+//! at most one per tree. It is written in exactly one place (`door`) and made single by `settle`.
 //! Everything that moves focus goes through them: Tab ([`FocusManager::advance`]), a press
 //! (`focus_on_press`, run by the pointer router for every tree), a surface opening
 //! (`FocusDoor::follow_focus`) and a host asking for a named control
@@ -71,7 +72,7 @@ pub fn keyboard_owner(root: &dyn Component) -> Option<KeyboardOwner> {
     })
 }
 
-use crate::component::{Component, Event, GridKey, Handled};
+use crate::component::{Component, Event};
 use heca_reactive::SignalGet;
 
 /// The node `path` leads to — a path the focus walk took from this same tree, so it is there.
@@ -86,8 +87,8 @@ fn at_mut<'a>(root: &'a mut dyn Component, path: &[usize]) -> &'a mut dyn Compon
 
 /// Give `c` the keyboard: its hook runs first, then the [`Event::Focus`] reaches the widget and its
 /// handlers. There was a `focused` signal and no event, so nothing could act on the moment focus
-/// arrived — select the text on focus, say. Delivered to the widget alone: focus did not happen *at*
-/// a place, so there is nothing for it to bubble through.
+/// arrived — select the text on focus, say. Delivered to the widget alone: focus did not happen
+/// *at* a place, so there is nothing for it to bubble through.
 fn focus_widget(c: &mut dyn Component, visible: bool) {
     c.on_focus(visible);
     fire(c, &Event::Focus);
@@ -107,8 +108,8 @@ fn blur_widget(c: &mut dyn Component) {
 /// element and its descendants from the tab order — so collapsed content can't
 /// be Tab-focused or receive key events while invisible.
 ///
-/// A subtree under a [`BaseFields::focus_barrier`](crate::component::BaseFields::focus_barrier) is not
-/// descended into: the barrier widget itself is visited (if focusable), its children never are.
+/// A subtree under a [`BaseFields::focus_barrier`](crate::component::BaseFields::focus_barrier) is
+/// not descended into: the barrier widget itself is visited (if focusable), its children never are.
 /// That's what makes a control which *composes* its content — a [`Button`](crate::widgets::Button)
 /// holding an `Icon` + `Label`, or any deeper tree — stay exactly **one** Tab stop, matching the
 /// single click target its `event` implements.
@@ -134,8 +135,8 @@ fn for_each_focusable(
 
 /// Moves keyboard focus across a component tree.
 ///
-/// It keeps **no position of its own**: where focus is, is read off the tree every time (the
-/// widget holding [`BaseFields::focused`](crate::component::BaseFields::focused)), so a click, a surface
+/// It keeps **no position of its own**: where focus is, is read off the tree every time (the widget
+/// holding [`BaseFields::focused`](crate::component::BaseFields::focused)), so a click, a surface
 /// opening and Tab can never disagree about where the keyboard is.
 #[derive(Default)]
 pub struct FocusManager;
@@ -205,90 +206,6 @@ impl FocusManager {
         self.apply(root, Some(order[next_pos]), true); // keyboard focus → show ring
     }
 
-    /// Deliver a key press to the focused component. Returns whether it consumed it.
-    pub fn deliver_key(&mut self, root: &mut dyn Component, key: GridKey) -> Handled {
-        self.deliver_event(root, &Event::Key { key, pressed: true })
-    }
-
-    /// Deliver an arbitrary event to the focused component only. Returns whether it
-    /// consumed it. Used for field-first delivery of semantic events (e.g. a
-    /// [`Event::Widget`] intent forwarded to the
-    /// focused text field inside a `Dialog`).
-    pub fn deliver_event(&mut self, root: &mut dyn Component, ev: &Event) -> Handled {
-        // **One router.** This used to find the focused widget by *visit index* and dispatch to it
-        // as if it were a root, which is a second way of answering "where does a key go" beside the
-        // framework's own — and the two disagree the moment the tab order changes under them. A
-        // `CommandPalette` is focusable only while open, so opening one renumbers every index after
-        // it: the host went on delivering to the widget that used to hold that number, and typing
-        // in the palette did nothing at all while the same palette worked in an app that dispatched
-        // from the root.
-        //
-        // `dispatch` routes a keyboard event to the focus owner and bubbles it, so this is the same
-        // question asked once, and ancestors see the event on the way past as they should.
-        crate::component::dispatch(root, ev)
-    }
-
-    /// Whether any focusable currently has an open overlay (dropdown/popover).
-    /// The host checks this to give the overlay first dibs on pointer/key input.
-    pub fn overlay_active(&self, root: &mut dyn Component) -> bool {
-        Self::overlay_path(root).is_some()
-    }
-
-    /// Offer an event to an open overlay first. Returns `Handled::Yes` only if an
-    /// overlay is open **and** it actually consumed the event.
-    ///
-    /// This is the single "overlay first-dibs + consume-when-handled" gate every
-    /// event type shares: a grabbing overlay (Modal/dropdown) swallows the input,
-    /// while a non-grabbing one (e.g. a [`ToastStack`](crate::widgets::ToastStack))
-    /// returns `Handled::No` so the event falls through to the content behind it.
-    /// Route input through here before any default/host handling.
-    pub fn offer_to_overlay(&self, root: &mut dyn Component, ev: &Event) -> Handled {
-        if self.overlay_active(root) {
-            self.deliver_to_overlay(root, ev)
-        } else {
-            Handled::No
-        }
-    }
-
-    /// Deliver an event to the overlay-active focusable (if any) so it can
-    /// capture input outside its layout bounds (e.g. clicks on dropdown rows).
-    /// Returns `Handled::Yes` if consumed.
-    ///
-    /// **Delivered along the path to it, as every event is** — capture down, the overlay, then
-    /// bubbling back up through what holds it — so a key the overlay leaves reaches the widget
-    /// that owns it: a palette's arrows and Escape are the palette's, around its overlay.
-    pub fn deliver_to_overlay(&self, root: &mut dyn Component, ev: &Event) -> Handled {
-        match Self::overlay_path(root) {
-            Some(path) => crate::component::deliver_to_path(root, &path, ev),
-            None => Handled::No,
-        }
-    }
-
-    /// **The path to the first focusable whose overlay is open**, in focus order.
-    fn overlay_path(root: &mut dyn Component) -> Option<Vec<usize>> {
-        fn find(c: &dyn Component, at: &mut Vec<usize>) -> bool {
-            if c.base().style.layout.hidden {
-                return false;
-            }
-            if c.focusable() && c.overlay_active() {
-                return true;
-            }
-            if c.base().focus_barrier {
-                return false;
-            }
-            for (i, child) in c.base().children.iter().enumerate() {
-                at.push(i);
-                if find(child.as_ref(), at) {
-                    return true;
-                }
-                at.pop();
-            }
-            false
-        }
-        let mut path = Vec::new();
-        find(root, &mut path).then_some(path)
-    }
-
     /// Focus the first focusable **without** showing the focus ring (focus-visible = false).
     /// For programmatic initial focus — e.g. a modal's safe-default button — so Enter/activation
     /// works immediately but the ring appears only once the user navigates by keyboard
@@ -335,27 +252,6 @@ impl FocusManager {
             }
             None => false,
         }
-    }
-
-    /// Route a **pointer/scroll** event through the tree with overlay-first dibs, returning whether
-    /// it was consumed so the host can fall back (e.g. page-scroll on an unconsumed
-    /// [`Event::Scroll`]).
-    ///
-    /// - An open overlay gets first dibs (see [`offer_to_overlay`](Self::offer_to_overlay));
-    ///   if it consumes, routing stops and returns `Handled::Yes`.
-    /// - Everything else is delivered to the tree as-is. A press focuses what it landed on in the
-    ///   router itself (`focus_on_press`), so every tree does it, not only the ones a manager
-    ///   was asked to route.
-    ///
-    /// Key events are intentionally **not** routed here: the host owns key meaning
-    /// (in the app, `config.toml` → keymap → action runs first), so it resolves its
-    /// own bindings and uses [`offer_to_overlay`](Self::offer_to_overlay) +
-    /// [`deliver_key`](Self::deliver_key) for the leftovers.
-    pub fn dispatch(&mut self, root: &mut dyn Component, ev: &Event) -> Handled {
-        if self.offer_to_overlay(root, ev) == Handled::Yes {
-            return Handled::Yes;
-        }
-        crate::component::dispatch(root, ev)
     }
 
     /// Apply a target focus index across the tree. Fires `on_blur`/`on_focus`

@@ -32,7 +32,7 @@ pub(super) fn build(_cx: &DemoCx<'_>) -> Flex {
                                 .font_size(heca_grid_ui::style::TextSize::Xs),
                         ),
                 )
-                .action(Button::new("Open log").on_click(click("toast-log")))
+                .action(Button::from("Open log").on_click(click("toast-log")))
                 .action(Button::ghost("Ignore").on_click(click("toast-ignore"))),
         )
         // A clickable card with no body — the inline "notification row" case.

@@ -6,19 +6,6 @@ impl Input {
     }
 
     /// The caret's full blink, in seconds, in the window's theme; no time at all is a steady caret.
-    pub(super) fn blink_period(&self) -> f32 {
-        crate::layout::metrics().seconds(self.base.input_style.blink_period)
-    }
-
-    pub(super) fn caret_visible(&self) -> bool {
-        let period = self.blink_period();
-        period <= 0.0
-            || crate::clock::since(self.blink_origin)
-                .as_secs_f32()
-                .rem_euclid(period)
-                < period / 2.0
-    }
-
     pub(super) fn chars_vec(&self) -> Vec<char> {
         self.text.get_untracked().chars().collect()
     }
@@ -49,15 +36,26 @@ impl Input {
         }
     }
 
-    /// Commit new text: store it, reset the blink, and emit `input-change`.
+    /// The caret at the end of the text now shown, nothing selected — where a text handed to the
+    /// field leaves it.
+    pub(super) fn with_caret_at_end(mut self) -> Self {
+        let text = self.text.get_untracked();
+        self.cursor.set(text.chars().count());
+        self.anchor.set(None);
+        self.seen_text = text;
+        self.base.mark_needs_layout();
+        self
+    }
+
+    /// **The user edited the text**: written where the field may write it (see [`value`]), told
+    /// to `on_change`, and the blink restarted.
+    ///
+    /// [`value`]: super::Input::value
     pub(super) fn commit(&mut self, text: String) {
         self.seen_text.clone_from(&text);
-        self.text.set(text.clone());
+        self.value.user_changed(text);
         self.base.mark_needs_layout();
-        self.blink_origin = crate::clock::now();
-        if let Some(f) = &self.on_change {
-            f(Action::value("input-change", SignalData::String(text)));
-        }
+        self.caret.restart();
     }
 
     /// Empty the field, wherever the caret is, and report it like any edit. An empty field stays

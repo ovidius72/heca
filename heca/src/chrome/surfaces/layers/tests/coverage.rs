@@ -233,11 +233,15 @@ fn a_surface_that_draws_nothing_does_not_take_the_pointer_from_the_chrome() {
 
     let path = heca_grid_ui::hit_test(&window, Point::new(146.0, 171.0))
         .expect("the chrome is under the pointer");
+    let chrome = heca_grid_ui::Component::base(&window)
+        .children
+        .iter()
+        .position(|c| c.base().key.as_deref() == Some(crate::chrome::CHROME_KEY));
     assert_eq!(
         path.first(),
-        Some(&0),
-        "the pointer reached child {:?} — the chrome is child 0 and an empty surface must not \
-         claim the point in front of it",
+        chrome.as_ref(),
+        "the pointer reached child {:?} — the chrome is child {chrome:?} and an empty surface \
+         must not claim the point in front of it",
         path.first(),
     );
 }

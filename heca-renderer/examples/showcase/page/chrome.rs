@@ -5,7 +5,7 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
     let sidebar_mode = cx.sidebar_mode;
     let rail_hints = cx.rail_hints;
     let rail_states = cx.rail_states.clone();
-    let attention_req = cx.attention_req;
+    let attention = cx.attention;
 
     // Single-select highlight shared across the explorer's file rows: the
     // clicked row goes active (accent bar), the rest clear. Immediate-mode.
@@ -89,10 +89,10 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
     // collapses to its rail (G5) — bound to the host-owned mode signal.
     let explorer = DockFrame::new("EXPLORER")
         .rail(sidebar_mode, Glyph::FolderOpen)
-        // `.active(true)` paints the faint accent **wash** over the whole
+        // `.current(true)` paints the faint accent **wash** over the whole
         // frame (alpha = `theme.colors.active_wash_alpha`) — the cue the app uses
-        // to mark the active workspace. Signal-backed, so a host flips it in
-        // place via `.active_state()` without rebuilding.
+        // to mark the active workspace. Given a signal or a closure instead, the
+        // frame follows it in place without rebuilding.
         .current(true)
         .header_actions(Badge::accent("3"))
         .child(
@@ -119,7 +119,7 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
         .child(
             // Collapsed group — verifies the paint fix: its rows must not
             // bleed to the top-left while hidden.
-            ItemGroup::new("tests").open(false).child(file(
+            ItemGroup::new("tests").default_open(false).child(file(
                 "phase_a.rs",
                 Icon::new(Glyph::FileCode)
                     .color(theme.colors.muted)
@@ -205,7 +205,7 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
     // G5 ChromeRegion: a vertical sidebar shell hosting the docks. Bound
     // to the host-owned mode signal so `[` collapses it to the icon rail.
     let sidebar = ChromeRegion::vertical()
-        .with_mode_signal(sidebar_mode)
+        .mode(sidebar_mode)
         .expanded_size(340.0)
         .rail_size(64.0)
         .gap(Spacing::S3)
@@ -216,10 +216,9 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
         .dock(team)
         .dock(pinned);
 
-    // PANES: sidebar-style pane cards. Row 1 is a centered inline
-    // `status dot + icon + name`; row 2 is a flat git metadata line that
-    // hides outside repos.
-    // The dock is a DnD drop target (universal `DragExt`) — its cards drop here.
+    // PANES: sidebar-style pane cards. Row 1 is a centered inline `status dot + icon + name`; row 2
+    // is a flat git metadata line that hides outside repos. The dock is a DnD drop target
+    // (universal `DragExt`) — its cards drop here.
     let panes = DockFrame::new("PANES")
         .key("dock:panes")
         .drop_target()
@@ -234,8 +233,7 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
                 DotStatus::Online,
             )
             // `n` fires a "needs attention" pulse on this pane.
-            .attention(attention_req)
-            .attention_color(theme.colors.warning),
+            .flash(attention),
         )
         .child(pane(
             Glyph::FolderOpen,

@@ -42,12 +42,20 @@ pub(crate) fn model_at(pane_id: PaneId, x: f32, y: f32, w: f32, h: f32) -> PaneS
 /// edges and nothing else.
 pub(crate) fn recording_callbacks() -> (PaneCallbacks, std::rc::Rc<std::cell::RefCell<Vec<PaneId>>>)
 {
+    recording_callbacks_following(heca_reactive::signal(None))
+}
+
+/// [`recording_callbacks`] whose pane with the keyboard is `active` — the test's own value, set to
+/// move the keyboard as the app's `set_active_pane` does.
+pub(crate) fn recording_callbacks_following(
+    active: heca_reactive::Signal<Option<PaneId>>,
+) -> (PaneCallbacks, std::rc::Rc<std::cell::RefCell<Vec<PaneId>>>) {
     let picked = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let sink = picked.clone();
     (
         PaneCallbacks {
             pick: std::rc::Rc::new(move |id| sink.borrow_mut().push(id)),
-            active_pane: heca_reactive::signal(None),
+            active_pane: active.read_only(),
         },
         picked,
     )

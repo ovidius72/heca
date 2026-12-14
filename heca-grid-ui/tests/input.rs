@@ -8,13 +8,12 @@ use heca_grid_ui::{DrawCommand, Event, LayoutEngine, Point, Size, Theme};
 
 #[test]
 fn input_typing_emits_change_and_builds_text() {
-    use heca_grid_ui::{Action, SignalData};
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    let log: Rc<RefCell<Vec<Action>>> = Rc::new(RefCell::new(Vec::new()));
+    let log: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
     let sink = log.clone();
-    let mut input = Input::new().on_change(move |a| sink.borrow_mut().push(a));
+    let mut input = Input::new().on_change(move |text| sink.borrow_mut().push(text));
     give_keyboard(&mut input);
     LayoutEngine::new().compute(&mut input, Size::new(300.0, 60.0));
 
@@ -24,18 +23,12 @@ fn input_typing_emits_change_and_builds_text() {
     type_text(&mut input, "5");
 
     assert_eq!(input.value_str(), "Hi 5");
-    assert_eq!(
-        log.borrow().last(),
-        Some(&Action::value(
-            "input-change",
-            SignalData::String("Hi 5".into())
-        )),
-    );
+    assert_eq!(log.borrow().last().map(String::as_str), Some("Hi 5"));
 }
 
 #[test]
 fn input_backspace_and_midword_insert_respect_cursor() {
-    let mut input = Input::new().value("abc");
+    let mut input = Input::new().default_value("abc");
     give_keyboard(&mut input);
     LayoutEngine::new().compute(&mut input, Size::new(300.0, 60.0));
 
@@ -82,7 +75,7 @@ fn input_placeholder_shows_only_when_empty_and_unfocused() {
     LayoutEngine::new().compute(&mut empty, Size::new(300.0, 60.0));
     assert_eq!(texts(&empty), vec!["CALLSIGN".to_string()]);
 
-    let mut filled = Input::new().value("ZED");
+    let mut filled = Input::new().default_value("ZED");
     LayoutEngine::new().compute(&mut filled, Size::new(300.0, 60.0));
     assert_eq!(texts(&filled), vec!["ZED".to_string()]);
 }
@@ -119,7 +112,7 @@ fn a_placeholder_follows_the_value_it_was_given() {
 
 #[test]
 fn input_click_cycle_selects_word_then_all_then_clears() {
-    let mut input = Input::new().value("alpha beta gamma");
+    let mut input = Input::new().default_value("alpha beta gamma");
     LayoutEngine::new().compute(&mut input, Size::new(300.0, 60.0));
     let y = input.base().bounds.loc.y + 5.0;
     // x inside the word "beta" (chars 6..10) — ~char 7 at advance 8.4, PAD 10.
@@ -148,7 +141,7 @@ fn input_click_cycle_selects_word_then_all_then_clears() {
 
 #[test]
 fn input_typing_replaces_selection() {
-    let mut input = Input::new().value("hello");
+    let mut input = Input::new().default_value("hello");
     give_keyboard(&mut input);
     LayoutEngine::new().compute(&mut input, Size::new(300.0, 60.0));
     let pos = Point::new(
@@ -168,7 +161,7 @@ fn input_typing_replaces_selection() {
 #[test]
 fn input_ctrl_backspace_deletes_previous_word() {
     use heca_grid_ui::Modifiers;
-    let mut input = Input::new().value("alpha beta");
+    let mut input = Input::new().default_value("alpha beta");
     give_keyboard(&mut input);
     LayoutEngine::new().compute(&mut input, Size::new(300.0, 60.0));
 
@@ -204,7 +197,7 @@ fn input_ctrl_backspace_deletes_previous_word() {
 #[test]
 fn input_alt_delete_removes_next_word() {
     use heca_grid_ui::Modifiers;
-    let mut input = Input::new().value("alpha beta");
+    let mut input = Input::new().default_value("alpha beta");
     give_keyboard(&mut input);
     LayoutEngine::new().compute(&mut input, Size::new(300.0, 60.0));
     for _ in 0..20 {
@@ -252,7 +245,7 @@ fn meta_backspace_and_delete_clear_to_boundary() {
     };
 
     // Meta+Backspace deletes from the caret to the start.
-    let mut a = Input::new().value("alpha beta");
+    let mut a = Input::new().default_value("alpha beta");
     give_keyboard(&mut a);
     LayoutEngine::new().compute(&mut a, Size::new(400.0, 60.0));
     for _ in 0..4 {
@@ -279,7 +272,7 @@ fn meta_backspace_and_delete_clear_to_boundary() {
     heca_grid_ui::dispatch(&mut a, &Event::ModifiersChanged(Modifiers::default()));
 
     // Meta+Delete deletes from the caret to the end.
-    let mut b = Input::new().value("alpha beta");
+    let mut b = Input::new().default_value("alpha beta");
     give_keyboard(&mut b);
     LayoutEngine::new().compute(&mut b, Size::new(400.0, 60.0));
     for _ in 0..5 {
@@ -306,7 +299,7 @@ fn meta_backspace_and_delete_clear_to_boundary() {
 #[test]
 fn shift_arrow_extends_and_shrinks_char_selection() {
     use heca_grid_ui::Modifiers;
-    let mut input = Input::new().value("hello");
+    let mut input = Input::new().default_value("hello");
     give_keyboard(&mut input);
     LayoutEngine::new().compute(&mut input, Size::new(300.0, 60.0));
     let left = |i: &mut Input| {
@@ -352,7 +345,7 @@ fn shift_arrow_extends_and_shrinks_char_selection() {
 #[test]
 fn shift_ctrl_arrow_selects_to_boundary() {
     use heca_grid_ui::Modifiers;
-    let mut input = Input::new().value("alpha beta");
+    let mut input = Input::new().default_value("alpha beta");
     give_keyboard(&mut input);
     LayoutEngine::new().compute(&mut input, Size::new(300.0, 60.0));
 
@@ -393,7 +386,7 @@ fn shift_ctrl_arrow_selects_to_boundary() {
 #[test]
 fn shift_alt_arrow_selects_by_word() {
     use heca_grid_ui::Modifiers;
-    let mut input = Input::new().value("alpha beta gamma");
+    let mut input = Input::new().default_value("alpha beta gamma");
     give_keyboard(&mut input);
     LayoutEngine::new().compute(&mut input, Size::new(400.0, 60.0));
 
@@ -436,7 +429,7 @@ fn input_edit_select_all_selects_without_typing() {
     use heca_grid_ui::WidgetIntent;
     // Select-all is host-configured (`edit_select_all`, default Ctrl+a / Cmd+a) and arrives as
     // the semantic `WidgetIntent::EditSelectAll`; a raw modified 'a' is never typed (separately).
-    let mut input = Input::new().value("hello world");
+    let mut input = Input::new().default_value("hello world");
     give_keyboard(&mut input);
     LayoutEngine::new().compute(&mut input, Size::new(400.0, 60.0));
 
@@ -451,7 +444,7 @@ fn input_edit_select_all_selects_without_typing() {
 
 #[test]
 fn home_end_move_caret_to_bounds() {
-    let mut input = Input::new().value("hello");
+    let mut input = Input::new().default_value("hello");
     give_keyboard(&mut input);
     LayoutEngine::new().compute(&mut input, Size::new(400.0, 60.0));
 
@@ -487,7 +480,7 @@ fn home_end_move_caret_to_bounds() {
 #[test]
 fn shift_home_end_select_to_bounds() {
     use heca_grid_ui::Modifiers;
-    let mut input = Input::new().value("hello");
+    let mut input = Input::new().default_value("hello");
     give_keyboard(&mut input);
     LayoutEngine::new().compute(&mut input, Size::new(400.0, 60.0));
 
@@ -538,7 +531,7 @@ fn input_edit_deletes_char_and_deletes_to_line_start() {
     use heca_grid_ui::{Input, WidgetIntent};
     // The readline shortcuts are host-configured (`edit_delete_back` / `edit_delete_to_line_start`,
     // default Ctrl+h / Ctrl+u) and arrive as semantic `Edit*` intents, not a raw key.
-    let mut inp = Input::new().value("hello world");
+    let mut inp = Input::new().default_value("hello world");
     give_keyboard(&mut inp);
 
     heca_grid_ui::dispatch(&mut inp, &Event::Widget(WidgetIntent::EditDeleteBack));
@@ -605,17 +598,17 @@ fn a_field_bound_to_an_outside_text_draws_and_shares_it_both_ways() {
 /// once the field is empty. Found by what is drawn.
 #[test]
 fn a_clearable_fields_cross_empties_it_and_keeps_the_keyboard() {
-    use heca_grid_ui::{Action, SignalData, widgets::Glyph};
+    use heca_grid_ui::widgets::Glyph;
     use std::cell::RefCell;
     use std::rc::Rc;
 
     let said: Rc<RefCell<Vec<String>>> = Rc::default();
     let sink = said.clone();
-    let mut input = Input::new().clearable(true).on_change(move |a: Action| {
-        if let SignalData::String(text) = a.data {
-            sink.borrow_mut().push(text);
-        }
-    });
+    let text = signal(String::new());
+    let mut input = Input::new()
+        .value(text)
+        .clearable(true)
+        .on_change(move |text| sink.borrow_mut().push(text));
     give_keyboard(&mut input);
     let size = Size::new(300.0, 60.0);
     LayoutEngine::new().compute(&mut input, size);
@@ -647,11 +640,7 @@ fn a_clearable_fields_cross_empties_it_and_keeps_the_keyboard() {
         Point::new(at.loc.x + at.size.w / 2.0, at.loc.y + at.size.h / 2.0),
         PointerButton::Left,
     );
-    assert_eq!(
-        input.text_signal().get_untracked(),
-        "",
-        "the click emptied the field"
-    );
+    assert_eq!(text.get_untracked(), "", "the click emptied the field");
     assert_eq!(
         said.borrow().last().map(String::as_str),
         Some(""),
@@ -660,7 +649,7 @@ fn a_clearable_fields_cross_empties_it_and_keeps_the_keyboard() {
     assert!(cross_at(&mut input).is_none(), "and the × is gone");
     type_text(&mut input, "x");
     assert_eq!(
-        input.text_signal().get_untracked(),
+        text.get_untracked(),
         "x",
         "the keyboard stayed in the field"
     );
@@ -683,7 +672,8 @@ fn clear_input_empties_the_field_wherever_the_caret_is() {
             ..Default::default()
         },
     ] {
-        let mut input = Input::new();
+        let text = signal(String::new());
+        let mut input = Input::new().value(text);
         give_keyboard(&mut input);
         LayoutEngine::new().compute(&mut input, Size::new(300.0, 60.0));
         type_text(&mut input, "library");
@@ -702,11 +692,7 @@ fn clear_input_empties_the_field_wherever_the_caret_is() {
             },
             |event| heca_grid_ui::dispatch(&mut input, event),
         );
-        assert_eq!(
-            input.text_signal().get_untracked(),
-            "",
-            "{mods:?} emptied the field"
-        );
+        assert_eq!(text.get_untracked(), "", "{mods:?} emptied the field");
     }
 }
 
@@ -792,7 +778,7 @@ fn a_clearable_fields_cross_lights_up_under_the_pointer() {
 #[test]
 fn a_sized_inputs_text_is_drawn_at_the_inputs_font() {
     let mut input = Input::new()
-        .value("abc")
+        .default_value("abc")
         .font_size(20.0)
         .size(heca_grid_ui::WidgetSize::Small);
     LayoutEngine::new().compute(&mut input, Size::new(300.0, 60.0));
@@ -809,7 +795,7 @@ fn a_sized_inputs_text_is_drawn_at_the_inputs_font() {
 /// around the text, a click just inside the text's first character puts the caret before it.
 #[test]
 fn a_click_is_read_from_where_the_text_starts() {
-    let mut input = Input::new().value("abcdef").padding("5");
+    let mut input = Input::new().default_value("abcdef").padding("5");
     give_keyboard(&mut input);
     LayoutEngine::new().compute(&mut input, Size::new(300.0, 80.0));
     let text = input.base().children[0].base().bounds;
@@ -824,4 +810,36 @@ fn a_click_is_read_from_where_the_text_starts() {
     );
     type_text(&mut input, "X");
     assert_eq!(input.value_str(), "Xabcdef");
+}
+
+/// **The caret blinks on the library's clock, and the host sleeps between blinks**: on for the
+/// first half of the period, off for the second, on again at a keystroke — and no frame is asked
+/// for in between, only a wake at the next flip.
+#[test]
+fn the_caret_blinks_on_the_clock_without_frames_in_between() {
+    let theme = Theme::default();
+    heca_grid_ui::clock::hold();
+    let mut input = Input::new().default_value("hi");
+    give_keyboard(&mut input);
+    heca_grid_ui::testing::frame(&mut input, Size::new(200.0, 60.0));
+    let caret_on = |input: &Input| {
+        let caret = heca_grid_ui::area(input, "caret").expect("the caret");
+        !common::rects(&common::paint(caret, &theme)).is_empty()
+    };
+    assert!(caret_on(&input), "on as the field takes the keyboard");
+    assert!(
+        !input.tick(heca_grid_ui::testing::FRAME_SECONDS),
+        "a blinking caret asks for no continuous frames"
+    );
+    let wake = input.next_redraw().expect("a wake at the next flip");
+    assert!(wake > 0.0 && wake <= 0.5, "within half the period: {wake}");
+
+    heca_grid_ui::clock::advance(std::time::Duration::from_millis(600));
+    input.tick(0.6);
+    assert!(!caret_on(&input), "off for the second half");
+
+    type_text(&mut input, "!");
+    input.tick(heca_grid_ui::testing::FRAME_SECONDS);
+    assert!(caret_on(&input), "a keystroke shows it again at once");
+    heca_grid_ui::clock::release();
 }

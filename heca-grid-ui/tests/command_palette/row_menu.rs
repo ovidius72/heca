@@ -78,14 +78,12 @@ fn the_keyboard_menu_action_opens_the_selected_rows_menu() {
     let opened = opened_menus();
     let p = laid_out(
         CommandPalette::new()
-            .command(
+            .commands(vec![
                 Command::new("work", || {})
                     .context_menu(menu(&log, &["Rename work", "Delete work"])),
-            )
-            .command(
                 Command::new("home", || {})
                     .context_menu(menu(&log, &["Rename home", "Delete home"])),
-            )
+            ])
             .default_open(true),
     );
     assert!(heca_grid_ui::open_for_keyboard(&p, None));
@@ -111,10 +109,10 @@ fn the_more_button_of_a_row_with_one_action_runs_it_and_not_the_row() {
     let chosen = ran.clone();
     let mut p = laid_out(
         CommandPalette::new()
-            .command(
+            .commands(vec![
                 Command::new("work", move || chosen.set(true))
                     .context_menu(menu(&log, &["Delete work"])),
-            )
+            ])
             .default_open(true),
     );
     let rows = rows_with_a_menu(&p);
@@ -137,7 +135,7 @@ fn the_more_button_of_a_row_with_one_action_runs_it_and_not_the_row() {
 fn a_row_without_actions_has_no_more_button() {
     let p = laid_out(
         CommandPalette::new()
-            .command(Command::new("work", || {}))
+            .commands(vec![Command::new("work", || {})])
             .default_open(true),
     );
     assert!(
@@ -155,9 +153,11 @@ fn the_more_button_shows_on_the_selected_row_which_follows_the_pointer() {
     let log: Log = Default::default();
     let mut p = laid_out(
         CommandPalette::new()
-            .command(Command::new("work", || {}).context_menu(menu(&log, &["Rename", "Delete"])))
-            .command(Command::new("home", || {}).context_menu(menu(&log, &["Rename", "Delete"])))
-            .command(Command::new("misc", || {}).context_menu(menu(&log, &["Rename", "Delete"])))
+            .commands(vec![
+                Command::new("work", || {}).context_menu(menu(&log, &["Rename", "Delete"])),
+                Command::new("home", || {}).context_menu(menu(&log, &["Rename", "Delete"])),
+                Command::new("misc", || {}).context_menu(menu(&log, &["Rename", "Delete"])),
+            ])
             .default_open(true),
     );
     let shown = |p: &CommandPalette, i: usize| {

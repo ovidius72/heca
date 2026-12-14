@@ -189,3 +189,53 @@ value_set! {
     /// How an image fits its box; layout dimensions and aspect ratio size the box separately.
     pub enum ViewImageFit { Contain => "contain", Cover => "cover", Stretch => "stretch" }
 }
+
+/// **A picture, for an image's or an avatar's `src`** — a file, or an SVG written in place. It
+/// crosses as HTML's `src` does: a path, or the content as a `data:` URL, which the host reads back
+/// into the same picture. A plain `&str` is a file path.
+///
+/// ```ignore
+/// build::Image::from(ViewImageSource::file("icons/logo.png"))
+/// build::Image::from(ViewImageSource::svg("<svg …/>"))
+/// build::Avatar::new("claude").src("icons/claude.svg")
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ViewImageSource(String);
+
+impl ViewImageSource {
+    /// A picture by its file path, relative to the image's asset root.
+    pub fn file(path: impl Into<String>) -> Self {
+        Self(path.into())
+    }
+    /// An SVG written in place.
+    pub fn svg(text: &str) -> Self {
+        let mut url = String::from("data:image/svg+xml,");
+        for c in text.chars() {
+            // `%` would read as an escape, `#` ends a URL: both are written as escapes.
+            match c {
+                '%' => url.push_str("%25"),
+                '#' => url.push_str("%23"),
+                c => url.push(c),
+            }
+        }
+        Self(url)
+    }
+}
+
+impl From<&str> for ViewImageSource {
+    fn from(path: &str) -> Self {
+        Self::file(path)
+    }
+}
+
+impl From<String> for ViewImageSource {
+    fn from(path: String) -> Self {
+        Self::file(path)
+    }
+}
+
+impl From<ViewImageSource> for PropValue {
+    fn from(source: ViewImageSource) -> Self {
+        PropValue::Text(source.0)
+    }
+}

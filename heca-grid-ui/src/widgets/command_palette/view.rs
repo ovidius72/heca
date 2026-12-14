@@ -1,11 +1,11 @@
 //! **The palette, composed** — an [`Overlay`] holding the query field over a scrolling list of
 //! rows, laid out by the engine. The rows are a [`List`]: it builds only the rows on screen, draws
-//! and moves the selection, and reports a choice; a row here is only what it shows. It is **built once and kept**, following the palette's `open`:
-//! built again on each opening, every row's text had to be measured again and the panel was slow
-//! to appear. Nothing here positions, measures or hit-tests anything: the
-//! overlay places the panel, the scroll region scrolls and keeps the selected row in view
-//! (`Row::reveal_when`), each row answers its own pointer, and the rows follow the ranked results
-//! (`.child(results.map(..))`), keeping the ones still there.
+//! and moves the selection, and reports a choice; a row here is only what it shows. It is **built
+//! once and kept**, following the palette's `open`: built again on each opening, every row's text
+//! had to be measured again and the panel was slow to appear. Nothing here positions, measures or
+//! hit-tests anything: the overlay places the panel, the scroll region scrolls and keeps the
+//! selected row in view (`Row::reveal_when`), each row answers its own pointer, and the rows follow
+//! the ranked results (`.child(results.map(..))`), keeping the ones still there.
 //!
 //! ```text
 //! Overlay ─ Flex column, its width from the palette's size, capped at the window by the overlay
@@ -66,8 +66,6 @@ pub(super) struct ViewState {
     pub open: Signal<bool>,
     /// The query text: the field is built on it, so what is typed is written here.
     pub query: Signal<String>,
-    /// Set when the user edits the query; the palette ranks again on its next tick.
-    pub query_changed: Signal<bool>,
     pub placeholder: Signal<String>,
     /// The ⋯ button's tooltip when it opens a menu.
     pub menu_tip: Signal<String>,
@@ -75,7 +73,6 @@ pub(super) struct ViewState {
 
 /// The whole palette: the overlay and what it holds.
 pub(super) fn view(state: &ViewState) -> Overlay {
-    let query_changed = state.query_changed;
     let list = {
         let rows = state.rows.clone();
         let (selected, results, picks) = (state.selected, state.results, state.picks);
@@ -117,8 +114,7 @@ pub(super) fn view(state: &ViewState) -> Overlay {
         .placeholder(state.placeholder)
         .placeholder_on_focus(true)
         .follow_focus(state.open)
-        .width(Length::FULL)
-        .on_change(move |_| query_changed.set(true));
+        .width(Length::FULL);
     // The panel's body: the query field over the list, as wide as the palette's size says. A
     // column, so in a short window the list gives way and the field keeps its height.
     let size = state.size;

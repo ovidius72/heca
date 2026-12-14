@@ -6,7 +6,7 @@ use crate::chrome::WidgetModel;
 use crate::providers::ChromeCtx;
 use heca_grid_ui::Tone;
 use heca_grid_ui::builders::{IdentityExt, ToneExt, TooltipExt};
-use heca_grid_ui::widgets::{Glyph, Icon, Label, Tag};
+use heca_grid_ui::widgets::{Glyph, Icon, Label, Tag, TagSegment};
 
 pub(super) struct Version {
     id: String,
@@ -24,10 +24,12 @@ impl BarItem for Version {
     }
 
     fn build(&self, _cx: &ChromeCtx<'_>) -> WidgetModel {
-        Tag::from_label(Label::new(env!("CARGO_PKG_VERSION")).content_tone(Tone::Muted))
-            .leading(Icon::new(Glyph::Info).content_tone(Tone::Muted))
-            .tooltip("The version of heca")
-            .key(&self.id)
-            .into()
+        Tag::of(TagSegment::new(
+            Label::new(env!("CARGO_PKG_VERSION")).content_tone(Tone::Muted),
+        ))
+        .leading(Icon::new(Glyph::Info).content_tone(Tone::Muted))
+        .tooltip("The version of heca")
+        .key(&self.id)
+        .into()
     }
 }

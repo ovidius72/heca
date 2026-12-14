@@ -75,13 +75,13 @@ impl FormBindings {
         self.text_signals.push((name, sig));
     }
 
-    /// The live value signal of a named text field, if it is an `Input`. `None` for non-text
-    /// fields or unknown names.
-    pub fn text_signal(&self, name: &str) -> Option<Signal<String>> {
+    /// **What a named text field holds, to follow** — read only: the field is the one place its
+    /// text changes. `None` for non-text fields or unknown names.
+    pub fn text(&self, name: &str) -> Option<heca_reactive::ReadSignal<String>> {
         self.text_signals
             .iter()
             .find(|(n, _)| n == name)
-            .map(|(_, s)| *s)
+            .map(|(_, s)| s.read_only())
     }
 
     /// Read every bound field's current value into a name→value map.

@@ -91,6 +91,7 @@ pub(crate) use surfaces::palette::{
 };
 
 // ── window ──
+pub(crate) use window::empty_seat::empty_seat;
 #[cfg(test)]
 pub(crate) use window::pane_area::PANES_AREA;
 pub(crate) use window::pane_area::panes_box_in;
@@ -101,8 +102,8 @@ pub(crate) use window::theme::{
     SidebarLook, chrome_colors, chrome_gui_theme, chrome_status_segments,
 };
 pub(crate) use window::window_root::{
-    CHROME_KEY, new_window_root, place_surface, remove_surface, seat_chrome, surface_node,
-    surface_node_mut, surface_slot,
+    CHROME_KEY, new_window_root, place_surface, remove_surface, seat_chrome, seat_in_window,
+    surface_node, surface_node_mut, surface_slot,
 };
 
 // The described-UI vocabulary lives in `heca-view` so a plugin can depend on it; re-exported so

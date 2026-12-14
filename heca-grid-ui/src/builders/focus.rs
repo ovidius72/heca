@@ -40,6 +40,28 @@ pub trait FocusExt: Component + Sized {
         self.base_mut().active_descendant = Some(std::rc::Rc::new(item));
         self
     }
+
+    /// **Ask to be kept in view only while `allowed` is true.**
+    ///
+    /// A reveal exists to bring into view something the user cannot see. That is the keyboard's
+    /// case — the cursor moves somewhere possibly off-screen, so the region follows it. It is never
+    /// the pointer's: what you are pointing at is visible by definition, and scrolling it moves it
+    /// out from under the mouse that asked for it.
+    ///
+    /// A list whose cursor only the keyboard moves needs none of this. One whose cursor also
+    /// follows the mouse must, or hover moves the cursor here → this item asks to be visible → the
+    /// region centres it → the item slides away from the pointer.
+    ///
+    /// **Said once, it covers everything inside** (inherited, as CSS inherits `color`): a list
+    /// declares it on itself and every row in it follows, whoever built the rows.
+    ///
+    /// ```ignore
+    /// Flex::column().reveal_when(by_keyboard).child(rows)
+    /// ```
+    fn reveal_when(mut self, allowed: Signal<bool>) -> Self {
+        self.base_mut().reveal_allowed = Some(allowed);
+        self
+    }
 }
 
 impl<T: Component + Sized> FocusExt for T {}

@@ -12,7 +12,7 @@ fn a_spec_with_a_lifetime_draws_a_countdown_bar() {
     let items = signal(vec![
         ToastSpec::new(1, "Configuration reloaded").countdown(Duration::from_secs(4)),
     ]);
-    let mut stack = ToastStack::new(items).hovered_signal(hovered);
+    let mut stack = ToastStack::new(items).hovered(hovered);
     settled_stack(&mut stack, Size::new(800.0, 600.0));
     let scene = common::paint(stack.cards()[0].as_ref(), &heca_grid_ui::Theme::default());
     let bar = scene
@@ -30,11 +30,12 @@ fn toast_stack_is_overlay_active_only_when_it_has_toasts() {
 
     let items = signal(Vec::<ToastSpec>::new());
     let mut stack = ToastStack::new(items);
-    stack.tick(0.0); // reconcile (empty)
+    let viewport = Size::new(800.0, 600.0);
+    heca_grid_ui::testing::frame(&mut stack, viewport);
     assert!(!stack.overlay_active(), "empty stack doesn't grab input");
 
     items.set(vec![ToastSpec::new(1, "Saved"), ToastSpec::new(2, "Done")]);
-    stack.tick(0.0); // reconcile (now 2)
+    heca_grid_ui::testing::frame(&mut stack, viewport);
     assert!(
         stack.overlay_active(),
         "a non-empty stack is overlay-active"
@@ -184,7 +185,7 @@ fn a_held_countdown_resumes_when_the_pointer_leaves_the_card() {
     let items = signal(vec![
         ToastSpec::new(1, "Saved").countdown(Duration::from_secs(4)),
     ]);
-    let mut stack = ToastStack::new(items).hovered_signal(hovered);
+    let mut stack = ToastStack::new(items).hovered(hovered);
     settled_stack(&mut stack, Size::new(800.0, 600.0));
     let card = stack.cards()[0].base().bounds;
 
@@ -194,7 +195,7 @@ fn a_held_countdown_resumes_when_the_pointer_leaves_the_card() {
         card.loc.y + card.size.h / 2.0,
     );
     heca_grid_ui::dispatch(&mut stack, &Event::pointer_moved(on));
-    stack.tick(1.0 / 60.0);
+    stack.tick(heca_grid_ui::testing::FRAME_SECONDS);
     assert!(
         hovered.get_untracked(),
         "a pointer resting on a card holds the stack"
@@ -206,7 +207,7 @@ fn a_held_countdown_resumes_when_the_pointer_leaves_the_card() {
         &mut stack,
         &Event::pointer_moved(Point::new(on.x, card.loc.y + card.size.h + 300.0)),
     );
-    stack.tick(1.0 / 60.0);
+    stack.tick(heca_grid_ui::testing::FRAME_SECONDS);
     assert!(
         !hovered.get_untracked(),
         "leaving the card clears the hold so the countdown resumes"
@@ -247,7 +248,7 @@ fn a_dismissed_card_asks_for_the_relayout_that_moves_the_others_up() {
     );
 
     // Play the exit out. The frame the card actually leaves the tree is the frame that must ask.
-    heca_grid_ui::testing::settle(|| stack.tick(1.0 / 60.0));
+    heca_grid_ui::testing::settle(|| stack.tick(heca_grid_ui::testing::FRAME_SECONDS));
     assert_eq!(stack.cards().len(), 2, "the card should be gone");
     assert!(
         heca_grid_ui::take_needs_layout(&stack),
@@ -344,7 +345,7 @@ fn a_dropped_card_plays_its_exit_before_it_goes() {
         2,
         "the dropped card went the frame its id did — its exit had nothing to play over",
     );
-    heca_grid_ui::testing::settle(|| stack.tick(1.0 / 60.0));
+    heca_grid_ui::testing::settle(|| stack.tick(heca_grid_ui::testing::FRAME_SECONDS));
     assert_eq!(
         stack.cards().len(),
         1,
@@ -382,7 +383,7 @@ fn a_toast_opens_hides_and_takes_no_space_while_closed() {
         page.base().children[0].base().bounds.size.h > 0.0,
         "a leaving card is still laid out, or its exit has nothing to play over",
     );
-    while page.base_mut().children[0].tick(1.0 / 60.0) {}
+    while page.base_mut().children[0].tick(heca_grid_ui::testing::FRAME_SECONDS) {}
     LayoutEngine::new().compute(&mut page, Size::new(400.0, 300.0));
     assert_eq!(
         page.base().children[0].base().bounds.size.h,
@@ -430,7 +431,7 @@ fn the_stack_reports_how_many_cards_fit() {
     let measure = |height: f64| {
         let room = signal(0usize);
         let items = signal(vec![ToastSpec::new(1, "Saved"), ToastSpec::new(2, "Done")]);
-        let mut stack = ToastStack::new(items).room_signal(room);
+        let mut stack = ToastStack::new(items).room(room);
         settled_stack(&mut stack, Size::new(800.0, height));
         let card = stack.cards()[0].base().bounds.size.h;
         (room.get_untracked(), card)
@@ -442,5 +443,81 @@ fn the_stack_reports_how_many_cards_fit() {
     assert!(
         tall as f64 * card <= 1200.0,
         "no more than the window holds: {tall} cards of {card}"
+    );
+}
+
+/// **A card follows its spec**: the host saying new words under the same id changes the card's
+/// words in place — the same card, kept by its id, not one made again.
+#[test]
+fn a_card_follows_its_specs_words_in_place() {
+    use heca_grid_ui::{ToastSpec, ToastStack};
+    let items = signal(vec![ToastSpec::new(1, "Saving…")]);
+    let mut stack = ToastStack::new(items);
+    settled_stack(&mut stack, Size::new(800.0, 600.0));
+    let card = stack.cards()[0].base().focus_id();
+    items.set(vec![ToastSpec::new(1, "Saved")]);
+    settled_stack(&mut stack, Size::new(800.0, 600.0));
+    let shown = &stack.cards()[0];
+    assert_eq!(shown.base().focus_id(), card, "the same card");
+    assert_eq!(
+        shown.text_summary().as_deref(),
+        Some("Saved"),
+        "with the new words"
+    );
+}
+
+/// **The stack's corner can change while cards are up**: given as a value, the cards move to the
+/// new corner on the next layout — the column and the layer both follow it.
+#[test]
+fn the_cards_move_when_the_stacks_corner_changes() {
+    use heca_grid_ui::{ToastPosition, ToastSpec, ToastStack};
+    let corner = signal(ToastPosition::TopLeft);
+    let items = signal(vec![ToastSpec::new(1, "Saved")]);
+    let viewport = Size::new(800.0, 600.0);
+    let mut stack = ToastStack::new(items).position(corner);
+    settled_stack(&mut stack, viewport);
+    let at = |stack: &ToastStack| stack.cards()[0].base().bounds.loc;
+    let before = at(&stack);
+    assert!(before.x < 400.0 && before.y < 300.0, "top left: {before:?}");
+    corner.set(ToastPosition::BottomRight);
+    settled_stack(&mut stack, viewport);
+    let after = at(&stack);
+    assert!(
+        after.x > 400.0 && after.y > 300.0,
+        "bottom right: {after:?}"
+    );
+}
+
+/// **A card already up shows what its spec says now** — its words, hue, icon, body and × follow
+/// the host's spec, so it looks like a card made fresh from the new spec.
+#[test]
+fn a_card_follows_its_spec_when_it_changes() {
+    use heca_grid_ui::{ToastSeverity, ToastSpec, ToastStack};
+    let viewport = Size::new(800.0, 600.0);
+    let changed = || {
+        ToastSpec::new(1, "Build failed")
+            .severity(ToastSeverity::Danger)
+            .body("3 errors")
+            .dismissible(false)
+    };
+    let looks = |stack: &ToastStack| {
+        format!(
+            "{:?}",
+            common::paint(stack.cards()[0].as_ref(), &heca_grid_ui::Theme::default())
+        )
+    };
+    let items = signal(vec![ToastSpec::new(1, "Building")]);
+    let mut stack = ToastStack::new(items);
+    settled_stack(&mut stack, viewport);
+    let before = looks(&stack);
+    items.set(vec![changed()]);
+    settled_stack(&mut stack, viewport);
+    let mut fresh = ToastStack::new(signal(vec![changed()]));
+    settled_stack(&mut fresh, viewport);
+    assert_ne!(looks(&stack), before, "the card changed with its spec");
+    assert_eq!(
+        looks(&stack),
+        looks(&fresh),
+        "and looks as one made from it"
     );
 }

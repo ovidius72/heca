@@ -84,13 +84,33 @@ fn glow_bleed(font: f32) -> f64 {
 /// A held press in a scrollbar **track** (off the thumb): the standard
 /// press-and-hold affordance — page once immediately, then keep paging toward
 /// the cursor until released (pausing when the thumb reaches it).
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct TrackRepeat {
     /// Which axis's track is held (`true` = the horizontal bar).
     horizontal: bool,
     /// Latest cursor position (updated by `PointerMoved` while held).
     pos: Point,
-    /// Seconds until the next repeat fires (counts down in `tick`).
-    next_in: f32,
+    /// When the press went down: the repeats are counted from it.
+    since: std::time::Instant,
+}
+
+impl TrackRepeat {
+    /// **How many repeats are due, and how long until the next** — none until
+    /// `widgets.scroll_region.track_repeat_delay`, then one every `track_repeat_interval`.
+    fn due(&self) -> (u32, std::time::Duration) {
+        let m = metrics();
+        let delay = m.seconds(m.scroll_region.track_repeat_delay);
+        let every = m
+            .seconds(m.scroll_region.track_repeat_interval)
+            .max(f32::EPSILON);
+        let held = crate::clock::since(self.since).as_secs_f32();
+        if held < delay {
+            return (0, std::time::Duration::from_secs_f32(delay - held));
+        }
+        let done = ((held - delay) / every) as u32 + 1;
+        let next = delay + done as f32 * every - held;
+        (done, std::time::Duration::from_secs_f32(next.max(0.0)))
+    }
 }
 
 /// Where a [`ScrollRegion`] puts the descendant it is following.
@@ -234,7 +254,7 @@ pub struct ScrollRegion {
     h_thumb_hovered: bool,
     /// A held track-press currently auto-repeating its paging (see [`TrackRepeat`]);
     /// `None` when no track press is held.
-    track_repeat: Option<TrackRepeat>,
+    track_repeat: Signal<Option<TrackRepeat>>,
     /// Optional listeners. Purely observers: the region scrolls itself whether or not any is set.
     on_scroll_start: Option<ScrollListener>,
     on_scroll: Option<ScrollListener>,
@@ -266,10 +286,10 @@ pub struct ScrollRegion {
     /// a different place. Holding the last target means the picture simply stays where the keyboard
     /// left it.
     last_reveal_rect: Option<Rectangle>,
-    /// Seconds left before an idle wheel gesture is declared over, or `None` when nothing is
-    /// waiting. A wheel has no release, so its end is a **silence**, not an event — see
+    /// When an idle wheel gesture is declared over, or `None` when nothing is waiting. A wheel has
+    /// no release, so its end is a **silence**, not an event — see
     /// `widgets.scroll_region.wheel_idle_end`.
-    wheel_idle: Option<f32>,
+    wheel_end: Signal<Option<std::time::Instant>>,
     /// Show this many content children before scrolling ([`visible_children`](Self::visible_children)).
     visible_children: Option<crate::builders::LiveValue<usize>>,
     /// **The share of the content held at the middle of the viewport**, on each axis that scrolls
@@ -293,7 +313,6 @@ impl Default for ScrollRegion {
         Self::new()
     }
 }
-impl LayoutExt for ScrollRegion {}
 impl StyleExt for ScrollRegion {}
 /// A pinned child is placed over the content, so it is drawn above it and is not content whatever
 /// order the builders were called in: `.pinned(hint).child(rows)` and `.child(rows).pinned(hint)`

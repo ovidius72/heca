@@ -35,7 +35,7 @@ fn hidden_and_visible_follow_a_changing_value() {
     let failed = signal(false);
     let mut root = Flex::column()
         .child(Label::new("No rooms yet").hidden(move || !rooms.with(Vec::is_empty)))
-        .child(Button::new("Retry").visible(failed));
+        .child(Button::from("Retry").visible(failed));
     let shown = |root: &Flex, i: usize| root.base().children[i].is_shown();
     let in_layout = |root: &Flex, i: usize| !root.base().children[i].base().style.layout.hidden;
     let lay = |root: &mut Flex| LayoutEngine::new().compute(root, Size::new(200.0, 100.0));

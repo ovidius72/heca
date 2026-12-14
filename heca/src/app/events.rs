@@ -89,7 +89,8 @@ pub enum AppEvent {
         source: InteractionSource,
         intent: InteractionIntent,
     },
-    /// Posted by `Notification::send` through the host-installed sink (`notification::install_notification_sink`,
+    /// Posted by `Notification::send` through the host-installed sink
+    /// (`notification::install_notification_sink`,
     /// wired at startup) — the one door a producer or plugin author raises a notification
     /// through. Handled by reading `Instant::now()` here (the host's clock, never the caller's)
     /// and calling the crate-private `NotificationRuntime::push`.
@@ -97,9 +98,9 @@ pub enum AppEvent {
         draft: crate::notification::NotificationDraft,
     },
     /// **A terminal said something about its input** — where the pointer was in its grid, what it
-    /// did. Sent by the terminal through the seam its owner gave it, and answered by the one handler
-    /// that holds the policy needing state (`terminal_host::on_terminal_input`). Not an action: a
-    /// wheel turn is not something a user means to do.
+    /// did. Sent by the terminal through the seam its owner gave it, and answered by the one
+    /// handler that holds the policy needing state (`terminal_host::on_terminal_input`). Not an
+    /// action: a wheel turn is not something a user means to do.
     TerminalInput {
         terminal: crate::chrome::panes::terminal::TerminalId,
         input: crate::chrome::panes::terminal::TerminalInput,
@@ -156,8 +157,8 @@ pub(crate) fn handle_window_event(
                 state.window.request_redraw();
             }
         }
-        // Not drawn while hidden. Nothing asks for a frame while hidden (`about_to_wait`), so this is
-        // a request that was already on its way: keep what it wanted for when the window shows.
+        // Not drawn while hidden. Nothing asks for a frame while hidden (`about_to_wait`), so this
+        // is a request that was already on its way: keep what it wanted for when the window shows.
         WindowEvent::RedrawRequested if state.window_occluded => {
             state.frame_asked = false;
             state.needs_redraw = true;
@@ -282,8 +283,8 @@ pub(crate) fn handle_window_event(
                     crate::app_state::InputMode::Prefix
                         | crate::app_state::InputMode::HintPick { .. }
                 );
-            // Whether the tree has already been offered this key (the layer branch below does it), so
-            // the key rules do not offer it a second time.
+            // Whether the tree has already been offered this key (the layer branch below does it),
+            // so the key rules do not offer it a second time.
             let mut offered_to_tree = false;
             if !picker_seq && layer_holds_keyboard(state) {
                 // Overlay key resolution via the single host-owned widget keymap
@@ -291,8 +292,8 @@ pub(crate) fn handle_window_event(
                 // **field-first** (so an `Input`'s typing / caret and a menu's quick-pick letters
                 // win), then the semantic `WidgetIntent`(s) the chord resolves to — a `Dialog`
                 // takes `Item*`/`Activate`/`Dismiss`, a menu/`Select` takes `Menu*`, a focused
-                // field takes `Edit*` (forwarded field-first by the overlay). One dispatch, one map.
-                // Use the already-normalized `event_combo` (which carries the macOS
+                // field takes `Edit*` (forwarded field-first by the overlay). One dispatch, one
+                // map. Use the already-normalized `event_combo` (which carries the macOS
                 // physical-key fallback for `Ctrl+letter`, unlike the raw logical key) so vim
                 // `Ctrl+h/j/k/l` resolve to the right chord.
                 if let Some(handled) = crate::app::tree_keys::deliver_press_to_tree(
@@ -383,11 +384,11 @@ pub(crate) fn handle_window_event(
             //
             // ⚠️ **A drag is NOT a reason to withhold this.** The move is what *drives* a drag in
             // flight: the framework reads the cursor position for the picture that follows it, runs
-            // `DragEnter`/`DragOver` to mark the target and pick before/after/onto, and re-reads the
-            // modifiers that decide move versus swap. Hold the move back and the gesture freezes
-            // where it started — the one move that crosses the threshold gets through, and nothing
-            // after it does. Hover is no reason either: the framework lights nothing under a drag
-            // (guard `a_drag_in_flight_clears_hover`).
+            // `DragEnter`/`DragOver` to mark the target and pick before/after/onto, and re-reads
+            // the modifiers that decide move versus swap. Hold the move back and the gesture
+            // freezes where it started — the one move that crosses the threshold gets through, and
+            // nothing after it does. Hover is no reason either: the framework lights nothing under
+            // a drag (guard `a_drag_in_flight_clears_hover`).
             crate::chrome::deliver(state, &moved);
             // Cursor affordance: Grab over a draggable, Grabbing while dragging.
             mouse::update_cursor(state, pos);
@@ -418,15 +419,14 @@ pub(crate) fn handle_window_event(
             // A surface above the page gets the button first. A blocking one swallows it: a press
             // on a button (its `on_click` emits `SubmitOverlay`) or on the scrim
             // (`Dialog::on_dismiss` emits `CloseOverlay`) resolves it, and anything else is
-            // consumed so clicks don't leak to the page. A surface that only wants what lands on
-            // it — a notification card's × — declines the rest, and the page's own press pipeline
-            // below runs untouched.
-            // The **release** goes in too — this branch used to forward the press alone, which is
-            // what left a body's scrollbar thumb stuck to the cursor: the widget was still waiting
-            // for the end of a gesture the host had decided not to deliver.
-            // **One event for this device event.** Built here and handed to every tree below and
-            // to `mouse::on_mouse_input`, rather than each of them rebuilding one from the winit
-            // pair — which is how the same press reached the chrome tree twice.
+            // consumed so clicks don't leak to the page. A surface that only wants what lands on it
+            // — a notification card's × — declines the rest, and the page's own press pipeline
+            // below runs untouched. The **release** goes in too — this branch used to forward the
+            // press alone, which is what left a body's scrollbar thumb stuck to the cursor: the
+            // widget was still waiting for the end of a gesture the host had decided not to
+            // deliver. **One event for this device event.** Built here and handed to every tree
+            // below and to `mouse::on_mouse_input`, rather than each of them rebuilding one from
+            // the winit pair — which is how the same press reached the chrome tree twice.
             let kind = match button_state {
                 ElementState::Pressed => RawPointerKind::Pressed,
                 ElementState::Released => RawPointerKind::Released,
@@ -525,21 +525,20 @@ fn wheel_event(state: &AppState, delta: MouseScrollDelta) -> Event {
             heca_grid_ui::WheelTurn::Pixels(-(p.x as f32) / scale, -(p.y as f32) / scale)
         }
     };
-    let line = state.font_config.size.ui * heca_grid_ui::font::MONO_LINE_RATIO;
     let raw = RawPointer::new(
         RawPointerKind::Wheel,
         Point::new(state.mouse.pos.0 as f64, state.mouse.pos.1 as f64),
     )
-    .with_wheel(turn, line, state.modifiers.shift_key());
+    .with_wheel(turn, state.modifiers.shift_key());
     Event::Raw(raw)
 }
 
 /// **Re-check hover where the pointer last was**, without inventing movement when layers change.
 ///
-/// Only the case that is unambiguous: a surface now covers the point, so every tree behind it is told
-/// the pointer is not on it (a tooltip under an overlay goes away). When a surface *closes* nothing is
-/// re-lit here — the host does not know whether the pointer is still in the window, and lighting a
-/// widget under a pointer that has left is worse than waiting for the next move.
+/// Only the case that is unambiguous: a surface now covers the point, so every tree behind it is
+/// told the pointer is not on it (a tooltip under an overlay goes away). When a surface *closes*
+/// nothing is re-lit here — the host does not know whether the pointer is still in the window, and
+/// lighting a widget under a pointer that has left is worse than waiting for the next move.
 pub(crate) fn recheck_pointer_under_surfaces(state: &mut AppState) {
     let recheck = raw_pointer(state, RawPointerKind::Recheck, PointerButton::Left);
     if crate::chrome::dispatch_surface_pointer(state, &recheck) {

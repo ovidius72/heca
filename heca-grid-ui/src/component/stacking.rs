@@ -6,11 +6,19 @@
 //! what is under the pointer — a click, a drop, a drag's source, the keyboard's holder, a context
 //! menu — walks it backward, so what is drawn on top is always what is reached first.
 
-use super::{Component, WidgetModel};
+use super::{Component, WidgetModel, wrapped};
 
-/// Placed at a rect of its own, out of the flow (CSS `position: absolute`).
+/// Placed at a rect of its own, out of the flow (CSS `position: absolute`) — or a wrapper
+/// transparent to layout around such a child (a component whose `render()` is a layer), which is
+/// out of the flow with it.
 pub fn is_positioned(child: &dyn Component) -> bool {
-    child.base().style.layout.placement.is_some()
+    child.base().style.layout.placement.is_some() || wrapped(child).is_some_and(is_positioned)
+}
+
+/// **Placed on the window** (CSS `position: fixed`) — or a wrapper transparent to layout around
+/// such a child, which is placed there with it.
+pub(crate) fn is_fixed(child: &dyn Component) -> bool {
+    child.base().style.layout.fixed || wrapped(child).is_some_and(is_fixed)
 }
 
 /// Laid out by its container: not positioned and not hidden — what takes room from its siblings

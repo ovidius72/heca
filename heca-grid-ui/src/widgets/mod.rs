@@ -42,6 +42,7 @@ mod list;
 mod marker_group;
 mod message_list;
 mod nf_icon;
+mod options;
 pub mod overlay;
 mod pane;
 mod panel;
@@ -106,12 +107,11 @@ pub use elapsed::{Elapsed, ElapsedFormat};
 pub use landing_slot::{EdgeLine, LandingSlot};
 pub use line::Line;
 pub use marker_group::MarkerGroup;
-pub use message_list::{MessageFeed, MessageList};
+pub use message_list::MessageList;
 pub use nf_icon::{NfGlyph, NfIcon};
 pub use overlay::{
     AnchorSide, BesideSide, Overlay, OverlayPosition, PanelChrome, PanelElevation, PanelGlow,
-    PanelLook, SurfaceHandle, paint_panel_chrome, place_anchored, place_anchored_on,
-    place_at_point, place_beside,
+    PanelLook, paint_panel_chrome, place_anchored, place_anchored_on, place_at_point, place_beside,
 };
 pub use pane::Pane;
 pub use panel::Panel;
@@ -132,7 +132,7 @@ pub use splitter::Splitter;
 pub use status_dot::{DotStatus, StatusDot};
 pub use surface::Surface;
 pub use tabs::Tabs;
-pub use tag::Tag;
+pub use tag::{Tag, TagSegment};
 pub use toast::{Toast, ToastAction, ToastPosition, ToastSeverity, ToastSpec, ToastStack};
 pub use toggle::Toggle;
 pub use tooltip::{Tip, Tooltip, TooltipSide};

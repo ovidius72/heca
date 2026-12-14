@@ -141,10 +141,11 @@ fn every_kind_has_a_builder_that_can_be_given_a_hint() {
     /// The builder for `kind` as a node, or `None` where the SDK has none — with the reason.
     fn builder(kind: WidgetId) -> Option<ViewNode> {
         Some(match kind.as_str() {
-            "image" => Image::new()
-                .svg(r#"<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>"#)
-                .on_hint(Intent::new("pick"))
-                .into_node(),
+            "image" => Image::from(crate::ViewImageSource::svg(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>"#,
+            ))
+            .on_hint(Intent::new("pick"))
+            .into_node(),
             "v_stack" => VStack::new().on_hint(Intent::new("pick")).into_node(),
             "h_stack" => HStack::new().on_hint(Intent::new("pick")).into_node(),
             "row" => Row::new().on_hint(Intent::new("pick")).into_node(),

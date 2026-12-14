@@ -34,7 +34,7 @@ fn a_described_overlay_names_how_it_arrives_and_leaves() {
         "the named animation plays on the way out",
     );
     let mut frames = 0;
-    while surface.tick(1.0 / 60.0) && frames < 600 {
+    while surface.tick(heca_grid_ui::testing::FRAME_SECONDS) && frames < 600 {
         frames += 1;
     }
     assert!(frames > 1, "it played rather than cutting: {frames} frames");

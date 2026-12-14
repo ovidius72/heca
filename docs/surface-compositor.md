@@ -120,7 +120,7 @@ There are two things called "overlay" here: the **`Overlay` widget** in `heca-gr
 | fill the viewport, place a panel in it | `Percent(1.0)` fill with real layout, so every descendant gets true bounds |
 | swallow input (modal) | `blocking(true)` — scrim plus swallow |
 | let input fall through | `blocking(false)` — a press beside it reaches the page behind |
-| show and hide | `open` / `hide` / `toggle`, or bind `open_signal` |
+| show and hide | `show` / `close` / `toggle`, or `.open(signal)` with the host's signal |
 | arrive and leave | `Presence` and the `Animation` trait |
 | hold the keyboard while open | the overlay follows `open` into `Base::focused` (`Base::follow_focus`), so keys arrive down the focus chain |
 | occlusion geometry | `overlay_occludes` — whole viewport when blocking, the panel alone when not |

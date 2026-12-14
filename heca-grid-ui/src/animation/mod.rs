@@ -65,7 +65,7 @@
 //! # Beside `effects`, not inside it
 //!
 //! [`effects`](crate::effects) keeps the *per-widget* decorations — a press
-//! [`Flash`](crate::effects::Flash) and an [`Attention`](crate::effects::Attention) pulse.
+//! [`Flash`](crate::effects::Flash).
 //! Those are things a widget does to itself while it is present. These are things done to a whole
 //! **surface** as it comes and goes, and they are driven by whoever mounts it.
 
@@ -95,7 +95,7 @@ pub use model::AnimationModel;
 mod zoom;
 mod zoom_fade;
 
-pub use animated::{Animated, Cycling, Gliding};
+pub use animated::{Animated, Cycling, Gliding, Timer};
 pub use fade::Fade;
 pub use glide::{ARRIVED_WITHIN, Glide};
 pub use interpolate::{Distance, Interpolate};

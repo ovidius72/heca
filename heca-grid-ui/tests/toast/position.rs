@@ -57,7 +57,7 @@ fn the_cards_anchor_to_the_window_corner_not_to_the_slot_a_parent_gave() {
         overlays.base_mut().style.layout.width = Length::Px(vp.w as f32);
         overlays.base_mut().style.layout.height = Length::Px(vp.h as f32);
         overlays.tick(0.0);
-        heca_grid_ui::testing::settle(|| overlays.tick(1.0 / 60.0));
+        heca_grid_ui::testing::settle(|| overlays.tick(heca_grid_ui::testing::FRAME_SECONDS));
         LayoutEngine::new()
             .base_font(font)
             .compute(&mut overlays, vp);

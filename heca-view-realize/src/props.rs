@@ -1,7 +1,7 @@
 //! Reading a node's props: text, numbers, values, names, glyphs, variants and sizes.
 
 use heca_grid_ui::{ButtonVariant, Glyph, WidgetSize};
-use heca_view::{PropValue, ViewNode, WidgetId};
+use heca_view::{PropValue, ViewNode};
 
 use crate::vocab::{map_size, map_variant};
 
@@ -17,6 +17,31 @@ pub(crate) fn text_of(node: &ViewNode) -> String {
         .and_then(PropValue::as_text)
         .unwrap_or("")
         .to_string()
+}
+
+/// **A described control's value, as React has it.** Under `key` (`value`) it is the plugin's:
+/// the control shows it, a user's change only sends the `change`
+/// intent, and the control moves when the plugin describes it again. Under `default_{key}` — or
+/// with neither — it is where the control starts, and the control keeps the user's changes.
+///
+/// The signal holds what the control shows, for the form to read; `controlled` says which case it
+/// is. The props have set the widget either way; an arm passes the signal to the widget's value
+/// builder only when it is not controlled, so the form follows the user.
+pub(crate) fn described_value<T: Clone + 'static>(
+    node: &ViewNode,
+    key: &str,
+    read: impl Fn(&PropValue) -> Option<T>,
+    fallback: T,
+) -> (heca_reactive::Signal<T>, bool) {
+    if let Some(value) = node.props.get(key).and_then(&read) {
+        return (heca_reactive::signal(value), true);
+    }
+    let start = node
+        .props
+        .get(&format!("default_{key}"))
+        .and_then(read)
+        .unwrap_or(fallback);
+    (heca_reactive::signal(start), false)
 }
 
 /// An option's `"value"` prop — what the option *means*, as opposed to what it shows. `Text` or
@@ -38,22 +63,6 @@ pub(crate) fn value_string(value: &PropValue) -> String {
         PropValue::Int(i) => i.to_string(),
         _ => String::new(),
     }
-}
-
-/// The option **values** of a `Select`/`Tabs` node, in child order — the strings its `Choice`
-/// children carry. A named `Select` marshals the value at the chosen index into the form `data`
-/// (mirrors [`realize_choice`](crate::widgets::realize_choice)'s own value derivation: explicit `value` prop,
-/// else the label).
-pub(crate) fn option_values(node: &ViewNode) -> Vec<String> {
-    node.children
-        .iter()
-        .filter(|c| c.kind == WidgetId::Choice)
-        .map(|c| {
-            value_prop(c)
-                .map(|v| value_string(&v))
-                .unwrap_or_else(|| text_of(c))
-        })
-        .collect()
 }
 
 /// The field `"name"` a value widget submits its value under (`ModalResult::Action`'s `data`).

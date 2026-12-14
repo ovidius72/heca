@@ -6,11 +6,11 @@ use crate::input::WmAction;
 use heca_core::layout::PaneId;
 
 /// Open the rename dialog for `target`, pre-filled with `current_name`. A host-owned modal
-/// (`OverlayHost::open_modal`) with a single `Input` field (bound to the `"name"` form field)
-/// and **OK / Cancel** buttons; the `Dialog` owns focus/keyboard (Tab / Shift+Tab between the
-/// field and buttons, Enter submits, Esc cancels). On OK the new name is set by the
-/// action that names it, the same one a key, a plugin or RPC runs; Cancel / Esc leaves the item unchanged. Replaces the old bottom-bar
-/// `InputMode::Rename` flow.
+/// (`OverlayHost::open_modal`) with a single `Input` field (bound to the `"name"` form field) and
+/// **OK / Cancel** buttons; the `Dialog` owns focus/keyboard (Tab / Shift+Tab between the field and
+/// buttons, Enter submits, Esc cancels). On OK the new name is set by the action that names it, the
+/// same one a key, a plugin or RPC runs; Cancel / Esc leaves the item unchanged. Replaces the old
+/// bottom-bar `InputMode::Rename` flow.
 fn open_rename_dialog(state: &mut AppState, target: RenameTarget, current_name: String) {
     use crate::chrome::PropValue;
     let action = target.action_name();
@@ -20,7 +20,7 @@ fn open_rename_dialog(state: &mut AppState, target: RenameTarget, current_name: 
         .unwrap_or(action)
         .to_string();
     let body = heca_view::build::Input::new()
-        .value(current_name)
+        .default_value(current_name)
         .name("name")
         .into();
     let spec = crate::chrome::ModalSpec {
@@ -185,9 +185,10 @@ pub fn handle_rename_column_by_idx(
 /// the active-workspace, by-index, and sidebar-targeted rename entry points.
 fn enter_workspace_rename(state: &mut AppState, ws_idx: usize) {
     // Prefill with the workspace's **displayed** label — its explicit `name` if set, otherwise the
-    // computed default `Workspace N` (there is no separate "process" concept for a workspace, so the
-    // shown label is what you edit). NB: the default label is not stored in `AppState`; `ws.name`
-    // stays `None` until you rename, which is why prefilling only `ws.name` would show blank.
+    // computed default `Workspace N` (there is no separate "process" concept for a workspace, so
+    // the shown label is what you edit). NB: the default label is not stored in `AppState`;
+    // `ws.name` stays `None` until you rename, which is why prefilling only `ws.name` would show
+    // blank.
     let current_name = state
         .session
         .workspaces

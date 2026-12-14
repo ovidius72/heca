@@ -9,6 +9,7 @@ use crate::layout::LayoutEngine;
 use crate::scene::{DrawCommand, RectCmd, Scene};
 use crate::theme::Theme;
 use heca_core::layout::{Point, Rectangle, Size};
+use heca_reactive::SignalUpdate as _;
 
 /// How far two amounts may differ and still be the same frame's.
 const SAME: f32 = 1e-3;
@@ -82,7 +83,7 @@ fn centre(r: Rectangle) -> Point {
 #[test]
 fn set_checked_it_starts_full() {
     let theme = Theme::default();
-    let mut checkbox = laid_out(Checkbox::new().checked(true));
+    let mut checkbox = laid_out(Checkbox::new().value(true));
     assert!((mark(&checkbox, &theme) - 1.0).abs() < SAME);
     assert!(!checkbox.tick(full_fill() / 2.0), "nothing moves");
 }
@@ -118,9 +119,9 @@ fn a_click_back_takes_the_way_it_undoes() {
 #[test]
 fn the_callers_state_goes_both_ways() {
     let state = signal(false);
-    let mut checkbox = laid_out(Checkbox::new().checked(state));
+    let mut checkbox = laid_out(Checkbox::new().value(state));
     state.set(true);
-    assert!(checkbox.is_checked(), "the caller's signal sets it");
+    assert!(checkbox.checked.current(), "the caller's signal sets it");
     crate::component::click(&mut checkbox, &[0]);
     assert!(!state.get_untracked(), "a click writes the caller's signal");
 }
@@ -131,7 +132,7 @@ fn clicking_the_label_flips_it_once() {
     let mut checkbox = laid_out(Checkbox::new().label("Wrap lines"));
     let at = centre(the_label(&checkbox).base().bounds);
     click_at(&mut checkbox, at);
-    assert!(checkbox.is_checked(), "the label flipped it");
+    assert!(checkbox.checked.current(), "the label flipped it");
     assert!(
         the_box(&checkbox).base().press_amount() > 0.0,
         "and lit the box's press"
@@ -145,7 +146,7 @@ fn clicking_the_box_flips_it_once() {
     let mut checkbox = laid_out(Checkbox::new().label("Wrap lines"));
     let at = centre(the_box(&checkbox).base().bounds);
     click_at(&mut checkbox, at);
-    assert!(checkbox.is_checked(), "flipped once, not back again");
+    assert!(checkbox.checked.current(), "flipped once, not back again");
 }
 
 /// **The `activate` keys on the focused box flip it.**
@@ -154,7 +155,7 @@ fn activating_the_box_flips_it() {
     let mut checkbox = laid_out(Checkbox::new().label("Wrap lines"));
     the_box(&checkbox).base().focus(true);
     crate::dispatch(&mut checkbox, &Event::Widget(WidgetIntent::Activate));
-    assert!(checkbox.is_checked());
+    assert!(checkbox.checked.current());
 }
 
 /// **One pick letter, on the box, and picking it flips the checkbox.**
@@ -168,7 +169,7 @@ fn it_has_one_letter_and_picking_it_flips_it() {
         "one letter, not one for the row and one for the box"
     );
     assert!(crate::hint::fire_hint(&mut checkbox, &hints[0].0));
-    assert!(checkbox.is_checked());
+    assert!(checkbox.checked.current());
 }
 
 /// **A disabled checkbox is not flipped by any use — the box, the label, the keys or its letter —
@@ -188,7 +189,7 @@ fn a_disabled_checkbox_does_not_flip() {
     for (letter, _) in crate::hint::collect_hints(&checkbox) {
         crate::hint::fire_hint(&mut checkbox, &letter);
     }
-    assert!(!checkbox.is_checked(), "no use flipped it");
+    assert!(!checkbox.checked.current(), "no use flipped it");
     let background = theme.colors.background;
     let dims = rects_on(&painted(&checkbox, &theme), bx)
         .into_iter()
@@ -230,7 +231,7 @@ fn disabling_it_later_disables_its_box() {
         "the box follows"
     );
     crate::component::click(&mut checkbox, &[0]);
-    assert!(!checkbox.is_checked(), "and is not used");
+    assert!(!checkbox.checked.current(), "and is not used");
 }
 
 /// **Without a label it is the box alone** — an empty label takes no room and no gap, so in a row
@@ -248,7 +249,7 @@ fn without_a_label_it_is_the_box_alone() {
     };
     let checkbox = box_in_a_row(crate::WidgetModel::new(Checkbox::new().area("held")));
     let bare = box_in_a_row(crate::WidgetModel::new(
-        CheckboxBox::new(signal(false), Rc::default()).area("held"),
+        CheckboxBox::new(crate::builders::Controlled::new(false)).area("held"),
     ));
     assert_eq!(
         checkbox, bare,

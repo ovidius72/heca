@@ -5,7 +5,8 @@
 //! | Variant | Hover behavior |
 //! |---------|----------------|
 //! | Primary (default) | solid border + accent fill that **sweeps bottom→top** with a glow |
-//! | Secondary | subtle `muted` fill + `muted` border (theme-consistent — never rides on `surface`); both firm toward `foreground` on hover (no extra hover glow) |
+//! | Secondary | subtle `muted` fill + `muted` border (theme-consistent — never rides on
+//! `surface`); both firm toward `foreground` on hover (no extra hover glow) |
 //! | Destructive | like default but red, **fades in** (no sweep) |
 //! | Outline | dim border → accent, faint fill + glow |
 //! | Ghost | no border/bg at rest → **opaque bg + border fade in**, glowing with the fade |
@@ -21,10 +22,10 @@
 //! setting visibly scales it. Ghost/Link are surface-less at rest (nothing to halo);
 //! Ghost's fading-in hover surface glows with it. Disabled controls never halo.
 //!
-//! **Disabled look.** When `disabled`, a button drops its vivid accent/danger chrome to the
-//! theme `muted` tone and draws its label in `muted` at a reduced alpha
-//! (`widgets.control.disabled_content_alpha`). This reads clearly as inactive on **every** variant —
-//! including the transparent Ghost/Link, where a background scrim would be invisible — and is
+//! **Disabled look.** When `disabled`, a button drops its vivid accent/danger chrome to the theme
+//! `muted` tone and draws its label in `muted` at a reduced alpha
+//! (`widgets.control.disabled_content_alpha`). This reads clearly as inactive on **every** variant
+//! — including the transparent Ghost/Link, where a background scrim would be invisible — and is
 //! fully theme-driven (no hardcoded colours). Disabled buttons are also inert and unfocusable.
 
 use crate::builders::{LayoutExt, Parent};
@@ -69,7 +70,7 @@ fn alpha(p: f32) -> u8 {
 /// ```ignore
 /// Button::destructive("Delete").icon(Glyph::Trash)   // sugar → children [Icon, Label]
 ///
-/// Button::empty()                                     // arbitrary tree, any depth
+/// Button::new()                                     // arbitrary tree, any depth
 ///     .variant(ButtonVariant::Destructive)
 ///     .child(Flex::column().gap(4.0)
 ///         .child(Flex::row().gap(6.0)
@@ -89,18 +90,20 @@ fn alpha(p: f32) -> u8 {
 ///   to the content automatically (see
 ///   [`Layout::size_explicit`](crate::style::Layout::size_explicit)).
 /// - **Color**: the button publishes one state-derived color per frame via
-///   [`PaintCx::with_content_color`](crate::component::PaintCx::with_content_color), and unstyled children ([`Label`](crate::widgets::Label), [`Icon`](crate::widgets::Icon)) pick it up. That
+///   [`PaintCx::with_content_color`](crate::component::PaintCx::with_content_color), and unstyled
+///   children ([`Label`](crate::widgets::Label), [`Icon`](crate::widgets::Icon)) pick it up. That
 ///   is how composed content animates with the hover sweep and fades when disabled, while a child
 ///   with its own color (e.g. `Badge::danger`) keeps it.
 ///
 /// # One control, one target
 /// The button is a single click target and — via
-/// [`BaseFields::focus_barrier`](crate::component::BaseFields::focus_barrier) — a single Tab stop, whatever it
-/// contains. An interactive child would render but never receive its own clicks or focus.
+/// [`BaseFields::focus_barrier`](crate::component::BaseFields::focus_barrier) — a single Tab stop,
+/// whatever it contains. An interactive child would render but never receive its own clicks or
+/// focus.
 ///
 /// **Disabled look.** When `disabled`, the chrome drops to the theme `muted` tone and the content
-/// color fades to `muted` at `widgets.control.disabled_content_alpha`, which reads on every variant — including
-/// the transparent Ghost/Link, where a background scrim would be invisible.
+/// color fades to `muted` at `widgets.control.disabled_content_alpha`, which reads on every variant
+/// — including the transparent Ghost/Link, where a background scrim would be invisible.
 pub struct Button {
     base: Base,
     variant: ButtonVariant,
@@ -112,9 +115,11 @@ pub struct Button {
     hover: crate::Animated<f32>,
     /// **Held on** — a toggled *status*, not a transient hover. See [`current`](Self::current).
     active: bool,
-    /// **Showing only its icon** — see [`icon_only`](Self::icon_only). The label `new` made follows
-    /// it (hidden while it is on), so it stays in the tree and comes back where it was.
+    /// **Asked to show only its icon** — see [`icon_only`](Self::icon_only). It shows only its icon
+    /// while this is on *and* it has one ([`has_icon`](Self::has_icon)).
     icon_only: heca_reactive::Signal<bool>,
+    /// Whether [`icon`](Self::icon) has given it an icon — a button with none keeps its words.
+    has_icon: heca_reactive::Signal<bool>,
     /// **The words, kept whether or not they are being shown.** Held here rather than read back out
     /// of the children, because showing only the icon **removes** the label from the tree — see
     /// [`icon_only`](Self::icon_only).
@@ -125,14 +130,16 @@ pub struct Button {
     /// What it decides beyond the variant's own painting is the hue of the held-on frame, so an
     /// engaged destructive button reads in danger rather than in the accent.
     dangerous: bool,
+    /// Whether it was given a variant of its own, which a group's does not replace.
+    named_variant: bool,
     /// **The glyph its icon shows**, once [`icon`](Self::icon) has given it one — the icon follows
     /// it, so saying `.icon(..)` again changes the icon rather than adding a second. A container
     /// asks it what a button *is* without taking its content apart —
-    /// [`ButtonGroup`](crate::widgets::ButtonGroup) does, to build the row a collapsed button becomes.
+    /// [`ButtonGroup`](crate::widgets::ButtonGroup) does, to build the row a collapsed button
+    /// becomes.
     glyph: Option<heca_reactive::Signal<Glyph>>,
 }
 
-impl LayoutExt for Button {}
 /// Content is children: `.child(..)` appends any component (sugar like [`Button::new`] /
 /// [`Button::icon`] builds those same children).
 impl Parent for Button {}

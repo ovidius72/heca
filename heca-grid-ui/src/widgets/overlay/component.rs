@@ -54,14 +54,6 @@ impl Component for Overlay {
         }
     }
 
-    /// **A layer is not scrolled into view.** `BaseFields::focused` says this widget holds the keyboard
-    /// while it is open, and `wants_visible` defaults to exactly that — so an enclosing
-    /// `ScrollRegion` would scroll the page to wherever this widget's layout node happens to sit,
-    /// every frame it is open. A layer draws over the page; the page does not come to it.
-    fn wants_visible(&self) -> bool {
-        false
-    }
-
     /// This surface's arrival and exit — what a host drives, and what it carries across a rebuild.
     fn show(&mut self) {
         Overlay::show(self);

@@ -1386,6 +1386,7 @@ dependencies = [
 name = "heca-grid-ui"
 version = "0.1.0-7"
 dependencies = [
+ "base64",
  "heca-core",
  "heca-defect",
  "heca-grid-ui",

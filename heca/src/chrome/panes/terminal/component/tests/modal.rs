@@ -10,8 +10,8 @@ fn a_newly_mounted_active_pane_gives_its_content_real_keyboard_focus() {
     use crate::chrome::panes::pane::{shell::PaneShell, testing};
     let terminal = Terminal::unbound();
     let model = testing::model(1);
-    let (callbacks, _) = testing::recording_callbacks();
-    heca_reactive::SignalUpdate::set(&callbacks.active_pane, Some(model.pane_id));
+    let (callbacks, _) =
+        testing::recording_callbacks_following(heca_reactive::signal(Some(model.pane_id)));
     let pane = PaneShell {
         model: &model,
         cb: &callbacks,
@@ -82,12 +82,12 @@ fn a_palette_confirm_never_reaches_the_terminal_or_resizes_it() {
     said.borrow_mut().clear();
     let selected = Rc::new(Cell::new(0));
     let count = selected.clone();
+    let open = heca_reactive::signal(true);
     let palette = CommandPalette::new()
-        .command(Command::new("Session A", move || {
+        .commands(vec![Command::new("Session A", move || {
             count.set(count.get() + 1)
-        }))
-        .default_open(true);
-    let open = palette.open_signal();
+        })])
+        .open(open);
     crate::chrome::place_surface(&mut window, "test.palette", WidgetModel::new(palette));
     layout.compute(&mut window, size);
     assert_eq!(terminal.content_box(), original_bounds);

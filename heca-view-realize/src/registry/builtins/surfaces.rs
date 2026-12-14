@@ -58,8 +58,10 @@ pub(super) fn dialog(node: &ViewNode, cx: &mut RealizeCx<'_>) -> Result<Dialog, 
             dialog.child(content)
         };
     }
-    dialog = with_props(dialog, node, cx.theme());
-    let open = dialog.open_signal();
+    // The dialog's state, held here so a dismissal and a new description can both write it; its
+    // described `default_open` lands in it.
+    let open = heca_reactive::signal(false);
+    dialog = with_props(dialog.open(open), node, cx.theme());
     let dismissed = intent_carrier(node, ViewEvent::Dismiss);
     let emit = cx.emit.clone();
     dialog = dialog.on_dismiss(move || {
@@ -80,10 +82,14 @@ pub(super) fn command_palette(
     cx: &mut RealizeCx<'_>,
 ) -> Result<CommandPalette, RealizeError> {
     let input: PaletteInputs = cx.state(node)?;
-    let mut palette = CommandPalette::new();
+    // The query, held here: the palette types into it, a form reads it, a new description writes
+    // it.
+    let query = heca_reactive::signal(String::new());
+    let mut palette = CommandPalette::new().query(query);
     for mode in input.modes {
         palette = palette.mode(mode.sigil, mode.name);
     }
+    let mut commands = Vec::with_capacity(node.children.len());
     for child in &node.children {
         let intent = child.events.get(ViewEvent::Press.name()).cloned();
         let emit = cx.emit.clone();
@@ -117,27 +123,26 @@ pub(super) fn command_palette(
                 .collect::<Result<Vec<_>, _>>()?;
             command = command.keys(caps);
         }
-        palette = palette.command(command);
+        commands.push(command);
     }
-    palette = with_props(palette, node, cx.theme());
-    let open = palette.open_signal();
+    palette = palette.commands(commands);
+    let open = heca_reactive::signal(false);
+    palette = with_props(palette.open(open), node, cx.theme());
     if let Some(intent) = intent_carrier(node, ViewEvent::Dismiss) {
         let emit = cx.emit.clone();
         palette = palette.on_dismiss(move || emit(intent.clone()));
     }
     if let Some(name) = name_prop(node) {
-        let query = palette.query_signal();
         cx.forms
             .bind(name.clone(), Box::new(move || query.get_untracked().into()));
         cx.forms.bind_text_signal(name, query);
     }
-    let write_query = palette.query_writer();
     Ok(palette.on_props(move |state: &PaletteState, _| {
         if let Some(value) = state.opened {
             open.set(value);
         }
         if let Some(value) = &state.query {
-            write_query(value.clone());
+            query.set(value.clone());
         }
     }))
 }
@@ -242,7 +247,7 @@ pub(super) fn toast_stack(
     let items = signal(current.items);
     let max_lines = signal(current.max_lines);
     let mut stack = with_props(
-        ToastStack::new(items).max_lines_signal(max_lines),
+        ToastStack::new(items).max_lines(max_lines),
         node,
         cx.theme(),
     );

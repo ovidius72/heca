@@ -44,15 +44,14 @@ impl Alert {
         let base = Base::new()
             .outline(Outline::of(Edge::Theme))
             .radius(heca_theme::RadiusToken::CONTROL);
-        let mut alert = Self {
+        // Read from the theme at every layout, so a reloaded theme re-measures it.
+        Self {
             base,
             title: signal(title.into()),
             body: None,
             variant: AlertVariant::Info,
-        };
-        alert.remeasure();
-        // Read from the theme at every layout, so a reloaded theme re-measures it.
-        alert.width(Length::theme(crate::measure!(widgets.alert.default_width)))
+        }
+        .width(Length::theme(crate::measure!(widgets.alert.default_width)))
     }
 
     /// Convenience constructors, one per variant.
@@ -80,7 +79,6 @@ impl Alert {
     #[heca_grid_ui_macros::prop]
     pub fn body(mut self, body: impl Into<String>) -> Self {
         self.body = Some(body.into());
-        self.remeasure();
         self
     }
 }
@@ -200,5 +198,3 @@ impl Component for Alert {
         }
     }
 }
-
-impl LayoutExt for Alert {}

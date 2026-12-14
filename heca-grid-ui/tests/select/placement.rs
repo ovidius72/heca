@@ -15,7 +15,7 @@ fn open_at(top: f32) -> (Rectangle, Rectangle) {
         .height(Length::Px(WINDOW.h as f32))
         .padding_top(top)
         .padding_left(40.0)
-        .child(Select::new(["low", "medium", "high", "urgent"]));
+        .child(Select::from(["low", "medium", "high", "urgent"]));
     LayoutEngine::new().compute(&mut page, WINDOW);
     let trigger = page.base().children[0].base().bounds;
     let centre = Point::new(trigger.loc.x + 10.0, trigger.loc.y + trigger.size.h / 2.0);
@@ -61,12 +61,13 @@ fn the_open_list_flips_above_near_the_bottom_of_the_window() {
 /// content, so a scrolled page opened the list away from its control.
 #[test]
 fn inside_a_scrolled_page_the_list_hangs_from_the_trigger_on_screen() {
+    let offset = heca_reactive::signal(0.0_f32);
     let region = ScrollRegion::new()
+        .scroll_offset(offset)
         .grow(1.0)
         .child(Flex::column().height(Length::Px(300.0)))
-        .child(Select::new(["low", "medium", "high"]))
+        .child(Select::from(["low", "medium", "high"]))
         .child(Flex::column().height(Length::Px(900.0)));
-    let offset = region.scroll_offset();
     let mut page = Flex::column()
         .width(Length::Px(WINDOW.w as f32))
         .height(Length::Px(WINDOW.h as f32))
@@ -98,7 +99,7 @@ fn inside_a_scrolled_page_the_list_hangs_from_the_trigger_on_screen() {
 /// page by its layer.
 #[test]
 fn the_open_list_wears_the_accent_edge_and_its_halo() {
-    let mut sel = Select::new(["low", "medium", "high"]);
+    let mut sel = Select::from(["low", "medium", "high"]);
     LayoutEngine::new().compute(&mut sel, WINDOW);
     let b = sel.base().bounds;
     click_at(
@@ -130,7 +131,7 @@ fn an_open_list_outside_a_clipping_holder_still_takes_the_press() {
     let region = ScrollRegion::new()
         .height(Length::Px(120.0))
         .child(Flex::column().height(Length::Px(70.0)))
-        .child(Select::new(["low", "medium", "high"]));
+        .child(Select::from(["low", "medium", "high"]));
     let mut page = Flex::column()
         .width(Length::Px(WINDOW.w as f32))
         .height(Length::Px(WINDOW.h as f32))

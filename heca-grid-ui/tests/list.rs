@@ -14,8 +14,7 @@ fn names(n: usize) -> Signal<Vec<String>> {
 
 /// A frame as a host draws one: tick, lay out, paint — returning the texts drawn.
 fn frame(list: &mut dyn Component, viewport: Size) -> Vec<String> {
-    list.tick(0.016);
-    LayoutEngine::new().compute(list, viewport);
+    heca_grid_ui::testing::frame(list, viewport);
     common::texts(&common::paint_in(list, &Theme::default(), viewport))
         .into_iter()
         .map(|t| t.text)
@@ -46,8 +45,8 @@ fn a_long_list_builds_only_what_is_on_screen() {
     assert!(built.get() < 60, "built {} of 300 items", built.get());
 }
 
-/// **The arrows move the selection and the list follows it; Enter chooses it.** Moving down past the
-/// bottom brings the row into view, even one that was not built when the move began.
+/// **The arrows move the selection and the list follows it; Enter chooses it.** Moving down past
+/// the bottom brings the row into view, even one that was not built when the move began.
 #[test]
 fn the_keyboard_moves_the_selection_into_view_and_enter_chooses_it() {
     let chosen = std::rc::Rc::new(std::cell::Cell::new(None));
@@ -103,8 +102,8 @@ fn writing_the_selection_brings_a_far_row_into_view() {
     );
 }
 
-/// **`visible_items(n)` makes the list exactly `n` of its items tall** — from the first frame, before
-/// anything was measured, and after; in a box far taller than that.
+/// **`visible_items(n)` makes the list exactly `n` of its items tall** — from the first frame,
+/// before anything was measured, and after; in a box far taller than that.
 #[test]
 fn visible_items_makes_the_list_that_many_items_tall_from_the_first_frame() {
     use heca_grid_ui::widgets::Flex;
@@ -115,7 +114,7 @@ fn visible_items_makes_the_list_that_many_items_tall_from_the_first_frame() {
     );
     let viewport = Size::new(400.0, 800.0);
     let list_h = |root: &mut Flex| {
-        root.tick(0.016);
+        root.tick(heca_grid_ui::testing::FRAME_SECONDS);
         LayoutEngine::new().compute(root, viewport);
         root.base().children[0].base().bounds.size.h
     };
@@ -138,5 +137,26 @@ fn visible_items_makes_the_list_that_many_items_tall_from_the_first_frame() {
     assert!(
         (later - 5.0 * item).abs() < 1.0,
         "measured: {later} for items of {item}"
+    );
+}
+
+/// **A builder reaches every row, in whatever order it is written** — the selected row's outline
+/// is as wide as `border_width` says, given before `render_item` or after it.
+#[test]
+fn the_rows_outline_follows_border_width_written_in_any_order() {
+    let viewport = Size::new(400.0, 300.0);
+    let drawn = |list: List<String>| {
+        let mut list = list.height(Length::FULL).selected(signal(Some(0)));
+        heca_grid_ui::testing::frame(&mut list, viewport);
+        format!("{:?}", common::paint_in(&list, &Theme::default(), viewport))
+    };
+    let label = |name: &String, _| Label::new(name.clone());
+    let plain = drawn(List::new(names(3)).render_item(label));
+    let after = drawn(List::new(names(3)).render_item(label).border_width(6.0));
+    let before = drawn(List::new(names(3)).border_width(6.0).render_item(label));
+    assert_ne!(plain, after, "a wider outline is drawn");
+    assert_eq!(
+        before, after,
+        "the order the builders are written in does not matter"
     );
 }

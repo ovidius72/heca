@@ -47,7 +47,8 @@ objc2-foundation = { version = "0.2.2", default-features = false, features = ["s
 objc2-app-kit = { version = "0.2.2", default-features = false, features = ["std", "NSResponder", "NSView", "NSWindow", "NSVisualEffectView", "NSAlert", "NSApplication", "NSImage"] }
 
 [target.'cfg(unix)'.dependencies]
-# The background server sends its own messages to its log file (`server/runtime/log.rs`).
+# The background server sends its own messages to its log file (`server/runtime/log.rs`), and a
+# local socket waits in `poll` before it reads (`server/socket/local/unix.rs`).
 libc = "0.2"
 
 [target.'cfg(target_os = "windows")'.dependencies]

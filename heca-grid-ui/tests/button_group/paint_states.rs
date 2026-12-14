@@ -7,7 +7,7 @@ fn a_held_on_button_paints_its_status() {
     use heca_grid_ui::Theme;
 
     let painted = |active: bool| -> usize {
-        let mut b = Button::new("Zoom")
+        let mut b = Button::from("Zoom")
             .icon(Glyph::FrameCorners)
             .current(active);
         LayoutEngine::new()
@@ -34,8 +34,8 @@ fn a_group_pinned_to_icons_never_renders_its_words() {
     let g = ButtonGroup::new()
         .display(Display::IconOnly)
         .size(WidgetSize::Small)
-        .child(Button::new("Split").icon(Glyph::Plus))
-        .child(Button::new("Zoom").icon(Glyph::FrameCorners));
+        .child(Button::from("Split").icon(Glyph::Plus))
+        .child(Button::from("Zoom").icon(Glyph::FrameCorners));
 
     // ONE pass — the state the very first frame paints.
     let mut parent = Flex::row().width(Length::Px(900.0)).child(g);
@@ -62,14 +62,14 @@ fn a_group_pinned_to_icons_never_renders_its_words() {
 #[test]
 fn a_button_with_no_words_is_not_padded_for_them() {
     let wide = {
-        let mut b = Button::new("Zoom").icon(Glyph::FrameCorners);
+        let mut b = Button::from("Zoom").icon(Glyph::FrameCorners);
         LayoutEngine::new()
             .base_font(13.0)
             .compute(&mut b, Size::new(400.0, 60.0));
         b.base().style.layout.pad_left(b.base().font)
     };
     let snug = {
-        let mut b = Button::new("Zoom")
+        let mut b = Button::from("Zoom")
             .icon(Glyph::FrameCorners)
             .icon_only(true);
         LayoutEngine::new()
@@ -83,13 +83,15 @@ fn a_button_with_no_words_is_not_padded_for_them() {
     );
 }
 
-/// **A tooltip is the surface's size, not the control's.** A size variant scales what a widget draws
-/// as its own content; a bubble floating beside it belongs to the surface, so an emphasized button
-/// must not get emphasized words hovering over it.
+/// **A tooltip is the surface's size, not the control's.** A size variant scales what a widget
+/// draws as its own content; a bubble floating beside it belongs to the surface, so an emphasized
+/// button must not get emphasized words hovering over it.
 #[test]
 fn a_tooltip_does_not_inherit_an_emphasised_control_size() {
     use heca_grid_ui::TooltipExt;
-    let mut big = Button::new("Zoom").tooltip("Zoom").size(WidgetSize::Header);
+    let mut big = Button::from("Zoom")
+        .tooltip("Zoom")
+        .size(WidgetSize::Header);
     LayoutEngine::new()
         .base_font(13.0)
         .compute(&mut big, Size::new(400.0, 60.0));
@@ -125,7 +127,7 @@ fn an_icon_only_button_is_placed_where_its_row_puts_it() {
             .align(Align::Center)
             .child(Label::new("title"))
             .child(
-                Button::new("Zoom")
+                Button::from("Zoom")
                     .icon(Glyph::FrameCorners)
                     .size(size)
                     .icon_only(true),
@@ -153,7 +155,7 @@ fn an_icon_only_button_is_placed_where_its_row_puts_it() {
 /// hover and what its row reads in the menu. Removing the label from the tree must not lose them.
 #[test]
 fn an_icon_only_button_still_knows_its_words() {
-    let b = Button::new("Close the pane")
+    let b = Button::from("Close the pane")
         .icon(Glyph::Minus)
         .icon_only(true);
     assert_eq!(b.text_summary().as_deref(), Some("Close the pane"));

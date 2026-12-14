@@ -56,9 +56,11 @@ fn workspace_wash_opacity_affects_only_the_background() {
     let mut theme = Theme::default();
     theme.colors.active_wash_alpha = 0.25;
     theme.colors.workspace_active_background = Some(Color::new(11, 22, 33, 128));
+    let cursor = heca_reactive::signal(false);
     let mut dock = DockFrame::new("Workspace")
         .frameless(true)
         .current(true)
+        .nav_selected(cursor)
         .child(Label::new("Session"));
     LayoutEngine::new()
         .theme(&theme)
@@ -71,7 +73,7 @@ fn workspace_wash_opacity_affects_only_the_background() {
         if text.text == "Session" && text.color == theme.colors.foreground)),
         "background opacity must not dim text"
     );
-    dock.nav_state().set(true);
+    cursor.set(true);
     let scene = common::paint(&dock, &theme);
     assert!(
         scene.iter().any(|cmd| matches!(cmd, DrawCommand::Rect(rect)
@@ -247,12 +249,15 @@ fn chrome_region_expanded_uses_full_width() {
 #[test]
 fn chrome_region_collapses_to_rail_width() {
     use heca_grid_ui::{ChromeRegion, RegionMode};
+    let mode = heca_reactive::signal(RegionMode::Expanded);
     let mut region = ChromeRegion::vertical()
+        .mode(mode)
         .expanded_size(240.0)
         .rail_size(48.0)
         .dock(fixed_box(100.0, 60.0));
+    LayoutEngine::new().compute(&mut region, Size::new(400.0, 600.0));
 
-    region.mode_signal().set(RegionMode::CollapsedRail);
+    mode.set(RegionMode::CollapsedRail);
     LayoutEngine::new().compute(&mut region, Size::new(400.0, 600.0));
 
     assert_eq!(
@@ -265,9 +270,10 @@ fn chrome_region_collapses_to_rail_width() {
 #[test]
 fn chrome_region_hidden_folds_out_of_layout() {
     use heca_grid_ui::{ChromeRegion, RegionMode};
-    let mut region = ChromeRegion::vertical().dock(fixed_box(100.0, 60.0));
+    let mut region = ChromeRegion::vertical()
+        .mode(RegionMode::Hidden)
+        .dock(fixed_box(100.0, 60.0));
 
-    region.mode_signal().set(RegionMode::Hidden);
     LayoutEngine::new().compute(&mut region, Size::new(400.0, 600.0));
 
     assert_eq!(
@@ -281,37 +287,17 @@ fn chrome_region_hidden_folds_out_of_layout() {
 fn chrome_region_horizontal_bar_collapses_height() {
     use heca_grid_ui::{ChromeRegion, RegionMode};
     let mut bar = ChromeRegion::horizontal()
+        .mode(RegionMode::CollapsedRail)
         .expanded_size(200.0)
         .rail_size(40.0)
         .dock(fixed_box(60.0, 100.0));
 
-    bar.mode_signal().set(RegionMode::CollapsedRail);
     LayoutEngine::new().compute(&mut bar, Size::new(800.0, 300.0));
 
     assert_eq!(
         bar.base().bounds.size.h,
         40.0,
         "collapsed top/bottom bar shrinks to the rail height"
-    );
-}
-
-#[test]
-fn chrome_region_toggle_flips_expanded_and_rail() {
-    use heca_grid_ui::{ChromeRegion, RegionMode};
-    let region = ChromeRegion::vertical();
-    assert_eq!(region.mode_signal().get_untracked(), RegionMode::Expanded);
-
-    region.toggle();
-    assert_eq!(
-        region.mode_signal().get_untracked(),
-        RegionMode::CollapsedRail,
-        "toggle collapses to rail"
-    );
-    region.toggle();
-    assert_eq!(
-        region.mode_signal().get_untracked(),
-        RegionMode::Expanded,
-        "toggle expands again"
     );
 }
 
@@ -362,12 +348,12 @@ fn collapsed_dock_body_is_not_painted() {
 fn dock_frame_rail_mode_folds_header_and_body_to_icon() {
     use heca_grid_ui::{ChromeRegion, DockFrame, Glyph, RegionMode};
 
-    // A rail-aware dock bound to its region's mode signal (obtained before the
-    // region is moved into `.dock(...)`).
+    // A rail-aware dock and its region follow the one mode signal the host keeps.
+    let mode = heca_reactive::signal(RegionMode::Expanded);
     let sidebar = ChromeRegion::vertical()
+        .mode(mode)
         .expanded_size(240.0)
         .rail_size(48.0);
-    let mode = sidebar.mode_signal();
     let dock = DockFrame::new("FILES").rail(mode, Glyph::FolderOpen).child(
         Row::new()
             .variant(RowVariant::List)
@@ -430,10 +416,11 @@ fn dock_frame_rail_mode_folds_header_and_body_to_icon() {
 fn dock_frame_rail_paints_icon_not_title() {
     use heca_grid_ui::{ChromeRegion, DockFrame, DrawCommand, FontRole, Glyph, RegionMode};
 
+    let mode = heca_reactive::signal(RegionMode::Expanded);
     let sidebar = ChromeRegion::vertical()
+        .mode(mode)
         .expanded_size(240.0)
         .rail_size(48.0);
-    let mode = sidebar.mode_signal();
     let dock = DockFrame::new("FILES").rail(mode, Glyph::FolderOpen).child(
         Row::new()
             .variant(RowVariant::List)

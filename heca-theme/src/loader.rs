@@ -98,9 +98,22 @@ pub const RETIRED: &crate::unread::Retired = &[
     ("widgets.dock_frame.glow_scale", "widgets.dock_frame.glow"),
     ("widgets.icon.halo_radius_frac", "widgets.icon.glow"),
     ("widgets.item.bar_glow_radius_scale", "widgets.item.glow"),
+    // A row asking for attention flashes like any widget: the flash's look is the theme's `flash`.
     (
         "widgets.row.attention_glow_scale",
+        "nothing: a row asking for attention flashes like any widget (the theme's `flash`)",
+    ),
+    (
         "widgets.row.attention_glow",
+        "nothing: a row asking for attention flashes like any widget (the theme's `flash`)",
+    ),
+    (
+        "widgets.row.attention_fill_alpha",
+        "nothing: a row asking for attention flashes like any widget (the theme's `flash`)",
+    ),
+    (
+        "widgets.row.attention_border_alpha",
+        "nothing: a row asking for attention flashes like any widget (the theme's `flash`)",
     ),
     ("widgets.row.rest_glow_scale", "widgets.row.glow"),
     // The air inside a pane is its content's own: the terminal's, for a terminal.

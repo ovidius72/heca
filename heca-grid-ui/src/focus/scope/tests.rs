@@ -82,8 +82,8 @@ fn a_name_nothing_answers_to_leaves_the_keyboard_where_it_was() {
 
 #[test]
 fn a_region_that_is_not_shown_cannot_take_the_keyboard() {
-    let mut root = window();
-    root.base().children[1].base().visible.set(false);
+    use crate::builders::PresenceExt as _;
+    let mut root = Flex::row().child(dock("a")).child(dock("b").visible(false));
     assert!(!focus_scope(&mut root, "b"));
     assert_eq!(page_scope(&root), None);
 }

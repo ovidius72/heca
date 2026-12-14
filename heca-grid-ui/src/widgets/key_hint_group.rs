@@ -55,6 +55,7 @@
 //!   "children": [ { "kind": "Row", "events": { "hint": { "action": "docker.restart" } } } ] }
 //! ```
 
+use crate::builders::LayoutExt as _;
 use crate::component::{Base, Component};
 use crate::event::{Event, Handled, WidgetIntent};
 use crate::style::{Direction, Length};
@@ -70,9 +71,10 @@ use heca_reactive::{Signal, SignalGet, SignalUpdate, signal};
 /// the run for a dense surface without introducing a modifier, which would be a second gesture
 /// rather than a longer alphabet.
 ///
-/// **One letter per pick, always, and 52 is the cap.** Past the end of this sequence a target simply
-/// gets none. Two-key sequences were raised and refused — anything needing more than 52 at once is
-/// a picker covering too much, and the answer is a smaller picker, never a longer keystroke.
+/// **One letter per pick, always, and 52 is the cap.** Past the end of this sequence a target
+/// simply gets none. Two-key sequences were raised and refused — anything needing more than 52 at
+/// once is a picker covering too much, and the answer is a smaller picker, never a longer
+/// keystroke.
 ///
 /// It is public so a host can hand the same order to its own pickers instead of keeping a second
 /// copy of this decision.
@@ -102,13 +104,8 @@ impl KeyHintGroup {
 
     fn wrap(child: crate::WidgetModel) -> Self {
         let mut base = Base::container();
-        // Hug the child and stay a column, so a stretching parent reaches the subtree unchanged —
-        // the same transparency `KeyHint` and `FocusScope` need, for the same reason.
-        base.style.layout.width = Length::Auto;
-        base.style.layout.height = Length::Auto;
-        base.style.layout.direction = Direction::Column;
-        // …and transparent to layout as well (`component::wrap_transparently`), so a picker over a
-        // subtree sized as a share does not turn that share into a content size.
+        // Transparent to layout (`component::wrap_transparently`), so a picker over a subtree
+        // sized as a share does not turn that share into a content size.
         crate::component::wrap_transparently(&mut base, child.as_ref());
         let mut base = base.child(child);
         let open = signal(false);
@@ -118,6 +115,11 @@ impl KeyHintGroup {
             open,
             letters: DEFAULT_LETTERS.chars().collect(),
         }
+        // Hug the child and stay a column, so a stretching parent reaches the subtree unchanged —
+        // the same transparency `KeyHint` and `FocusScope` need, for the same reason.
+        .width(Length::Auto)
+        .height(Length::Auto)
+        .direction(Direction::Column)
     }
 
     /// **What opens this picker** — your `Signal<bool>`, or the name of the action that opens it:
@@ -154,10 +156,10 @@ impl KeyHintGroup {
     /// let picker = KeyHintGroup::new(Flex::column()).letters("asdfghjkl".chars());
     /// ```
     ///
-    /// **The library owns the mechanism; the caller owns the choice.** Which letters, in what order,
-    /// and which to keep free is a decision about *an app*, and it was baked into this widget — so
-    /// nobody reusing the library could ask for home-row ordering, a different keyboard layout, or a
-    /// letter reserved for something else.
+    /// **The library owns the mechanism; the caller owns the choice.** Which letters, in what
+    /// order, and which to keep free is a decision about *an app*, and it was baked into this
+    /// widget — so nobody reusing the library could ask for home-row ordering, a different keyboard
+    /// layout, or a letter reserved for something else.
     ///
     /// Still exactly one keystroke per pick: a target past the end of the sequence gets no letter
     /// rather than a longer one. See [`DEFAULT_LETTERS`].
@@ -194,11 +196,6 @@ impl KeyHintGroup {
     /// Is the picker showing its letters?
     pub fn is_open(&self) -> bool {
         self.open.get_untracked()
-    }
-
-    /// The open signal, for a host that drives it directly.
-    pub fn open_signal(&self) -> Signal<bool> {
-        self.open
     }
 
     /// Every hint declaration beneath this group, in document order — **not including itself**, so
@@ -320,7 +317,6 @@ impl Component for KeyHintGroup {
     }
 }
 
-impl crate::builders::LayoutExt for KeyHintGroup {}
 impl crate::builders::StyleExt for KeyHintGroup {}
 impl crate::builders::Parent for KeyHintGroup {}
 
@@ -538,7 +534,8 @@ mod tests {
     }
 
     /// **An open picker holds the keyboard**, and that rule lives in the widget rather than at the
-    /// call site — `open("name")` is the state and its action together, so it cannot be assembled half-right.
+    /// call site — `open("name")` is the state and its action together, so it cannot be assembled
+    /// half-right.
     #[test]
     fn the_declared_verb_also_takes_the_keyboard() {
         let g = KeyHintGroup::new(Flex::column()).open("mypanel.pick");

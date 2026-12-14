@@ -98,7 +98,7 @@ Grid::new()
     .gap(Spacing::S2)                     // a step of the spacing scale, never a number
     .child(Label::new("Hello from the starter"))
     .child(
-        Button::new("Open the panel")
+        Button::from("Open the panel")
             .on_click(|ev| ev.dispatch(Intent::new("starter.toggle_panel")))   // behaviour on the widget
             .on_hint(Intent::new("starter.toggle_panel")),                     // and on the keyboard
     )

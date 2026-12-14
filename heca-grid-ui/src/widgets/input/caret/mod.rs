@@ -13,8 +13,10 @@ pub(super) struct Caret {
 impl Caret {
     /// A caret drawn from the field's shared `view`.
     pub(super) fn new(view: Rc<RefCell<View>>) -> Self {
+        // In view while the field holds the keyboard, as the field's own focus ring would be.
+        let focused = view.borrow().focused;
         Self {
-            base: Base::new(),
+            base: Base::new().reveal_while(focused),
             view,
         }
     }
@@ -27,13 +29,9 @@ impl Component for Caret {
     fn base_mut(&mut self) -> &mut Base {
         &mut self.base
     }
-    fn wants_visible(&self) -> bool {
-        self.view.borrow().focused.get_untracked()
-    }
     fn paint(&self, cx: &mut PaintCx) {
         let view = self.view.borrow();
-        if view.focused.get_untracked() && view.caret.get_untracked() && view.selection().is_none()
-        {
+        if view.focused.get_untracked() && view.caret.get() > 0.5 && view.selection().is_none() {
             cx.fill(self.base.bounds, cx.accent());
         }
     }

@@ -1,6 +1,8 @@
 use super::*;
+use crate::animation::{Cycle, Easing, Steps};
 use crate::builders::{EventExt, Parent, PlaceExt, PresenceExt, ToneExt, TooltipExt};
 use crate::component::{Edge, Outline};
+use heca_theme::Timing;
 
 /// The input's scrolling part, found by name: it holds the text and moves it.
 pub(super) const REGION_AREA: &str = "region";
@@ -9,23 +11,40 @@ pub(super) const REGION_AREA: &str = "region";
 /// scrolls down when `multiline` — with the view following its offsets.
 fn text_region(
     view: &std::rc::Rc<std::cell::RefCell<content::View>>,
-    multiline: bool,
+    multiline: Signal<bool>,
 ) -> crate::WidgetModel {
-    let region = if multiline {
-        crate::ScrollRegion::new()
-    } else {
-        crate::ScrollRegion::new().horizontal()
-    };
+    use crate::Overflow;
+    // One line scrolls across; a growing field scrolls down — the same part, following the field.
+    let region = crate::ScrollRegion::new()
+        .overflow_x(move || {
+            if multiline.get() {
+                Overflow::Clip
+            } else {
+                Overflow::Scroll
+            }
+        })
+        .overflow_y(move || {
+            if multiline.get() {
+                Overflow::Scroll
+            } else {
+                Overflow::Clip
+            }
+        });
     // It takes the field's width and the room left in it, and grows down only as far as the field's
     // lines allow — a value the field works out at every layout and the region follows.
     let limit = view.clone();
+    // The offsets are the field's, so the caret it keeps in view moves the region.
+    let (offset_x, offset_y) = {
+        let view = view.borrow();
+        (view.offset_x, view.offset_y)
+    };
     let region = region
+        .scroll_offset_x(offset_x)
+        .scroll_offset(offset_y)
         .padding_y("0")
         .grow(1.0)
         .width(crate::style::Length::FULL)
         .max_height(move || limit.borrow().region_max_height);
-    view.borrow_mut().offset_x = region.scroll_offset_x();
-    view.borrow_mut().offset_y = region.scroll_offset();
     crate::WidgetModel::new(
         region
             .child(content::Content::new(view.clone()))
@@ -41,38 +60,52 @@ impl Input {
             .outline(Outline::of(Edge::Theme))
             .radius(heca_theme::RadiusToken::CONTROL)
             .tab_stop(true);
-        let text = signal(String::new());
+        let value = crate::builders::Controlled::new(String::new());
+        let text = value.signal();
         let placeholder = signal(String::new());
         let placeholder_on_focus = signal(false);
+        // The caret blinks on the library's clock, at the theme's period: on, then off, while the
+        // field holds the keyboard. A period of no time is a caret that does not blink: it stays on.
+        let focused = base.focused;
+        let blink = Timing::theme(|theme| theme.input.blink_period);
+        let caret = base
+            .cycle(
+                1.0_f32,
+                0.0,
+                Cycle::new(blink)
+                    .easing(Easing::Steps(Steps::None(2)))
+                    .repeat_forever(),
+            )
+            .running(move || focused.get() && crate::layout::metrics().seconds(blink) > 0.0);
         let view = std::rc::Rc::new(std::cell::RefCell::new(content::View::new(
             text,
             placeholder,
-            base.focused,
+            focused,
             placeholder_on_focus,
+            caret,
         )));
-        let (cursor, anchor, caret) = {
+        let (cursor, anchor) = {
             let view = view.borrow();
-            (view.cursor, view.anchor, view.caret)
+            (view.cursor, view.anchor)
         };
-        // A caret that flips, moves or opens a selection draws the field again.
-        base.repaint_on(caret);
+        // A caret that moves or opens a selection draws the field again.
         base.repaint_on(cursor);
         base.repaint_on(anchor);
-        let base = base.child(text_region(&view, false));
+        let multiline = signal(false);
+        let base = base.child(text_region(&view, multiline));
         Self {
             base,
             text,
+            value,
             placeholder,
             placeholder_on_focus,
             seen_text: String::new(),
             cursor,
             anchor,
-            blink_origin: crate::clock::now(),
             caret,
-            multiline: false,
+            multiline,
             max_lines: None,
             view,
-            on_change: None,
             on_submit: None,
             clear_requested: std::rc::Rc::new(std::cell::Cell::new(false)),
             suggest: None,
@@ -116,7 +149,7 @@ impl Input {
         let items = items.into_live();
         let insert: std::rc::Rc<dyn Fn(&T) -> String> = std::rc::Rc::new(insert);
         let (suggest, list) = suggest::Suggest::new(trigger, items, insert, row);
-        self.base.children.push(crate::WidgetModel::new(list));
+        self.base.fill_content(None, list);
         self.suggest = Some(suggest);
         self
     }
@@ -126,27 +159,44 @@ impl Input {
     #[heca_grid_ui_macros::prop]
     pub fn font_size(mut self, size: impl Into<crate::style::TextToken>) -> Self {
         crate::builders::set_font_size(&mut self, size);
-        self.remeasure();
         self
     }
 
-    /// Set the initial text (caret lands at the end).
+    /// **The text — the caller's value** (React's controlled `value`). A `Signal<String>` is shared
+    /// both ways: what is typed is written into it. A fixed or derived text is shown as it is: an
+    /// edit only tells [`on_change`](Self::on_change), and the text changes when the caller changes
+    /// it. The caret lands at the end.
+    ///
+    /// ```ignore
+    /// // typed into the caller's signal
+    /// Input::new().value(query)
+    /// // the caller decides
+    /// Input::new().value(name).on_change(move |t| name.set(t.to_uppercase()))
+    /// ```
     #[heca_grid_ui_macros::prop]
-    pub fn value(mut self, value: impl crate::builders::IntoLive<String>) -> Self {
-        // A `Signal<String>` becomes the field's own, so what is typed is written into it; a fixed
-        // or derived text is shown in it.
-        value.into_live().bind(&self.text, &self.base);
-        let text = self.text.get_untracked();
-        self.cursor.set(text.chars().count());
-        self.anchor.set(None);
-        self.seen_text = text;
-        self.base.mark_needs_layout();
+    pub fn value(self, value: impl crate::builders::IntoLive<String>) -> Self {
+        self.value.control(value, &self.base);
+        self.with_caret_at_end()
+    }
+
+    /// **Where the text starts, then its own** (React's `defaultValue`): the field keeps what is
+    /// typed, and [`on_change`](Self::on_change) hears every edit. The caret lands at the end.
+    #[heca_grid_ui_macros::prop]
+    pub fn default_value(self, text: impl Into<String>) -> Self {
+        self.value.start_at(text.into(), &self.base);
+        self.with_caret_at_end()
+    }
+
+    /// **What to do when the user edits the text**, with the new text — every keystroke, paste and
+    /// clear. Not told when the caller changes the value.
+    #[heca_grid_ui_macros::host_only("behaviour crosses as an Intent, never a callback")]
+    pub fn on_change(self, f: impl Fn(String) + 'static) -> Self {
+        self.value.on_change(f);
         self
     }
 
     /// Replace the text at runtime (caret to end, selection cleared) — e.g. to
-    /// reset a reused field. Does **not** fire `on_change` (it's a host action,
-    /// not a user edit).
+    /// reset a reused field. Not an edit: [`on_change`](Self::on_change) is not told.
     pub fn set_value(&mut self, value: impl Into<String>) {
         let s = value.into();
         self.cursor.set(s.chars().count());
@@ -187,24 +237,16 @@ impl Input {
         self
     }
 
-    /// Set the change handler. Receives `Action::value("input-change",
-    /// SignalData::String(new_text))` after every edit.
-    #[heca_grid_ui_macros::host_only("behaviour crosses as an Intent, never a callback")]
-    pub fn on_change(mut self, f: impl Fn(Action) + 'static) -> Self {
-        self.on_change = Some(Box::new(f));
-        self
-    }
-
     /// **An × at the field's right end that empties it** — shown while the field holds text, gone
-    /// when it is empty, with the [`IconButton`](crate::widgets::IconButton)'s hover from the theme.
-    /// A click empties the field and leaves the keyboard in it (the field
-    /// [keeps the keyboard](crate::component::BaseFields::keeps_keyboard), so the × gets its click and
-    /// not the keyboard), and reports the change through
-    /// [`on_change`](Self::on_change) exactly as typing does. The keyboard twin is `clear_input` in
-    /// `[keys.widgets]` (`WidgetIntent::ClearInput`), which works on every field, clearable or not.
+    /// when it is empty, with the [`IconButton`](crate::widgets::IconButton)'s hover from the
+    /// theme. A click empties the field and leaves the keyboard in it (the field [keeps the
+    /// keyboard](crate::component::BaseFields::keeps_keyboard), so the × gets its click and not the
+    /// keyboard), and the emptying is an edit like typing: written and told to
+    /// [`on_change`](Self::on_change). The keyboard twin is `clear_input` in `[keys.widgets]`
+    /// (`WidgetIntent::ClearInput`), which works on every field, clearable or not.
     ///
     /// ```ignore
-    /// Input::new().value(query).clearable(true).on_change(|action| search(action))
+    /// Input::new().value(query).clearable(true).on_change(|text| search(&text))
     /// ```
     #[heca_grid_ui_macros::prop]
     pub fn clearable(mut self, clearable: bool) -> Self {
@@ -213,10 +255,10 @@ impl Input {
         }
         let text = self.text;
         let requested = self.clear_requested.clone();
-        self.base.style.layout.align = "center".into();
         // The field keeps the keyboard: a press on the × clicks it and leaves the keyboard here.
         self.base.keeps_keyboard = true;
-        self.base.children.push(crate::WidgetModel::new(
+        self.base.fill_content(
+            None,
             crate::widgets::IconButton::new(
                 crate::widgets::Icon::new(crate::widgets::Glyph::XCircle)
                     .content_tone(crate::Tone::Muted),
@@ -225,21 +267,22 @@ impl Input {
             .tooltip("Clear")
             .hidden(move || text.get().is_empty())
             .on_click(move |_| requested.set(true)),
-        ));
-        self
+        );
+        // The × sits on the text's middle line.
+        self.align("center")
     }
 
-    /// Handle the configurable `EditSubmit` intent. Emits `input-submit` with the full value.
-    /// No handler means the intent bubbles to the enclosing component. No key is bound by default.
+    /// **What submitting the field does**, handed the whole text — the configurable `EditSubmit`
+    /// intent. No handler means the intent bubbles to the enclosing component. No key is bound by
+    /// default.
+    ///
+    /// ```ignore
+    /// Input::new().on_submit(|text| send(text))
+    /// ```
     #[heca_grid_ui_macros::host_only("behaviour crosses as an Intent, never a callback")]
-    pub fn on_submit(mut self, f: impl Fn(Action) + 'static) -> Self {
+    pub fn on_submit(mut self, f: impl Fn(String) + 'static) -> Self {
         self.on_submit = Some(Box::new(f));
         self
-    }
-
-    /// The text signal — bind UI to it reactively.
-    pub fn text_signal(&self) -> Signal<String> {
-        self.text
     }
 
     /// The current text (untracked read).
@@ -266,10 +309,8 @@ impl Input {
 
     /// Enable a growing, wrapping multi-line field (default false). Enter inserts a newline.
     #[heca_grid_ui_macros::prop]
-    pub fn multiline(mut self, multiline: bool) -> Self {
-        self.multiline = multiline;
-        self.base.children.clear();
-        self.base.children.push(text_region(&self.view, multiline));
+    pub fn multiline(self, multiline: bool) -> Self {
+        self.multiline.set(multiline);
         self
     }
 

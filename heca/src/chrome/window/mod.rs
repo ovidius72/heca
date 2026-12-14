@@ -2,6 +2,7 @@
 //! the chrome scene, the theme it reads, and keeping it in step with the session.
 
 pub(super) mod bar_state;
+pub(super) mod empty_seat;
 pub(crate) mod pane_area;
 pub(super) mod realize;
 pub(super) mod retained;

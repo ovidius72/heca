@@ -3,7 +3,6 @@
 //! paints and routes input for the trigger and the open overlay.
 
 use super::*;
-use crate::action::SignalData;
 use crate::component::Edge;
 use crate::component::{Component, Event, GridKey, Handled, PaintCx, WidgetIntent};
 use crate::layout::metrics;
@@ -52,7 +51,8 @@ impl Select {
     }
 
     /// Open the list. Picks a direction (below the trigger, or flipped above when there's no room)
-    /// and caps the visible rows to what fits in the viewport; longer lists scroll inside the panel.
+    /// and caps the visible rows to what fits in the viewport; longer lists scroll inside the
+    /// panel.
     fn open_list(&mut self) {
         if self.count() == 0 {
             return;
@@ -65,7 +65,7 @@ impl Select {
         // defaults to that flag: every enclosing `ScrollRegion` then kept scrolling to a select
         // that had been opened once and never blurred, so a click anywhere on the page jumped it to
         // the same spot.
-        self.highlight = self.selected.get_untracked();
+        self.highlight.set(self.options.shown_index().unwrap_or(0));
         // Opening shows the chosen row: the list scrolls to it as a keyboard move would.
         self.by_keyboard.set(true);
 
@@ -106,24 +106,16 @@ impl Select {
             self.vis_rows.set(rows);
         }
         self.base.mark_needs_layout();
-        self.sync_option_states();
     }
 
     /// Close the list: it is hidden, keeping its place in the flow (the control's width is its).
     fn close(&mut self) {
         self.open.set(false);
-        self.sync_option_states();
         self.base.mark_needs_paint();
     }
 
     fn commit(&mut self, i: usize) {
-        if i < self.count() {
-            self.selected.set(i);
-            self.sync_option_states();
-            if let Some(f) = &self.on_change {
-                f(Action::value("select-change", SignalData::Usize(i)));
-            }
-        }
+        self.options.pick_at(i);
     }
 
     /// Move the cursor to row `i`, saying who moved it.
@@ -131,9 +123,8 @@ impl Select {
         if self.by_keyboard.get_untracked() != by_keyboard {
             self.by_keyboard.set(by_keyboard);
         }
-        if self.highlight != i {
-            self.highlight = i;
-            self.sync_option_states();
+        if self.highlight.get_untracked() != i {
+            self.highlight.set(i);
             // A keyboard move brings the row into view, which the list does on its next layout.
             if by_keyboard {
                 self.base.mark_needs_layout();
@@ -177,9 +168,13 @@ impl Component for Select {
     }
 
     /// Layout just laid the list out in the control's flow: re-measure the rows from it.
+    /// Finds the options in the list (each new one joins it once) and re-measures the rows.
     fn on_layout(&mut self) {
+        let (group, options) = (self.group(), self.options.clone());
+        if let Some(list) = self.list_mut() {
+            options.gather(&mut list.base_mut().children, &group, &mut |_, _| {});
+        }
         self.natural_h = self.rows().iter().map(|c| c.base().bounds.size.h).collect();
-        self.sync_option_states();
     }
 
     /// **The trigger's final place, handed to the list's layer** — after every ancestor has moved
@@ -254,7 +249,11 @@ impl Component for Select {
         // its content, translated from the list into the slot. Only the content is echoed, not the
         // row's chrome: the trigger's own box is its chrome, and a selection pill inside it would
         // be a box in a box.
-        if let Some(chosen) = self.rows().get(self.selected.get_untracked()) {
+        if let Some(chosen) = self
+            .options
+            .shown_index()
+            .and_then(|at| self.rows().get(at))
+        {
             let row = chosen.base().bounds;
             let slot = self.value_slot();
             // The row's content starts on the trigger's own inset; the row stands centred on the
@@ -361,23 +360,22 @@ impl Component for Select {
                 Handled::No
             }
             // The wheel over the open list scrolls it: the list is a `ScrollRegion` and takes it
-            // itself.
-            // Open-list navigation: the widget is an overlay while open, so the host sends the
-            // configurable `[keys.widgets]` keys as a semantic `WidgetIntent` (shared with the
+            // itself. Open-list navigation: the widget is an overlay while open, so the host sends
+            // the configurable `[keys.widgets]` keys as a semantic `WidgetIntent` (shared with the
             // context menu / command palette). A vertical list: `MenuUp`/`MenuDown` (not the
             // horizontal `Item*`). No literal nav keys live here.
             Event::Widget(intent) if self.is_open() => match intent {
                 WidgetIntent::MenuUp => {
-                    self.move_cursor(self.highlight.saturating_sub(1), true);
+                    self.move_cursor(self.highlight.get_untracked().saturating_sub(1), true);
                     Handled::Yes
                 }
                 WidgetIntent::MenuDown => {
                     let last = self.count().saturating_sub(1);
-                    self.move_cursor((self.highlight + 1).min(last), true);
+                    self.move_cursor((self.highlight.get_untracked() + 1).min(last), true);
                     Handled::Yes
                 }
                 WidgetIntent::Activate => {
-                    self.commit(self.highlight);
+                    self.commit(self.highlight.get_untracked());
                     self.close();
                     Handled::Yes
                 }
@@ -414,7 +412,7 @@ mod tests {
     /// chosen option stands in the trigger.
     #[test]
     fn closed_select_is_not_an_overlay() {
-        let mut s = Select::new(["low", "medium", "high"]);
+        let mut s = Select::from(["low", "medium", "high"]);
         s.base.bounds = Rectangle::new(Point::new(40.0, 100.0), Size::new(120.0, 30.0));
         assert!(!s.overlay_active());
         assert!(!s.overlay_occludes(Point::new(45.0, 140.0)));

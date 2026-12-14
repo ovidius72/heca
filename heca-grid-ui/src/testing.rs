@@ -19,12 +19,24 @@ use std::sync::atomic::{AtomicU32, Ordering};
 pub const SETTLE_FRAMES: usize = 1000;
 
 /// **Step until nothing moves** — `step` is one frame and answers whether it is still moving.
-/// Bounded by [`SETTLE_FRAMES`]: a defect that keeps it moving fails the test instead of hanging it.
+/// Bounded by [`SETTLE_FRAMES`]: a defect that keeps it moving fails the test instead of hanging
+/// it.
 pub fn settle(mut step: impl FnMut() -> bool) {
     assert!(
         (0..SETTLE_FRAMES).any(|_| !step()),
         "still moving after {SETTLE_FRAMES} frames"
     );
+}
+
+/// **How long one frame lasts**, in seconds — a 60 Hz display's.
+pub const FRAME_SECONDS: f32 = 1.0 / 60.0;
+
+/// **One frame, as a window runs it**: the frame walk steps what moves and runs what a change set
+/// off, then the layout at `viewport`. A test that only lays out skips what a running window always
+/// does first — an edit typed into a field is acted on in the frame, not by the layout.
+pub fn frame(root: &mut dyn crate::Component, viewport: crate::Size) {
+    crate::FrameWalk::tick(root, FRAME_SECONDS);
+    crate::LayoutEngine::new().compute(root, viewport);
 }
 
 /// **Counts the frames the tree asks the host for**, from the moment it is made — it is the host's

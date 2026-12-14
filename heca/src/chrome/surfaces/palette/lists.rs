@@ -528,10 +528,13 @@ mod tests {
             last_focused: None,
             last_visited: None,
         };
-        let (palette, rows) =
-            super::super::modes::populate(CommandPalette::new(), &sources, &command, |_| {
-                Box::new(|| {})
-            });
+        let query = heca_reactive::signal(String::new());
+        let (palette, rows) = super::super::modes::populate(
+            CommandPalette::new().query(query),
+            &sources,
+            &command,
+            |_| Box::new(|| {}),
+        );
         let rows: Vec<_> = rows
             .into_iter()
             .filter(|r| r.id.starts_with("demo.rooms#"))
@@ -544,7 +547,7 @@ mod tests {
             matches!(&rows[0].intent, Some(InteractionIntent::View(intent)) if intent.action == "demo.join"),
             "choosing it sends its own intent"
         );
-        let mut palette = super::super::with_placeholders(palette).default_open(true);
+        let mut palette = super::super::with_placeholders(palette, query).default_open(true);
         let viewport = Size::new(1200.0, 800.0);
         for letter in "%kit".chars() {
             heca_grid_ui::dispatch(&mut palette, &Event::TextInput(letter.to_string()));

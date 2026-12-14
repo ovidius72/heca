@@ -250,8 +250,8 @@ fn laying_out_an_unchanged_tree_again_changes_no_node() {
 fn changing_one_text_updates_only_that_node() {
     use crate::widgets::Label;
     use heca_reactive::SignalUpdate;
-    let label = Label::new("one");
-    let text = label.text_signal();
+    let text = heca_reactive::signal("one".to_string());
+    let label = Label::new(text);
     let mut root = Flex::column()
         .width(300.0)
         .height(200.0)
@@ -271,8 +271,8 @@ fn changing_one_text_updates_only_that_node() {
 fn a_changed_node_is_solved_again_and_what_follows_it_moves() {
     use crate::widgets::Label;
     use heca_reactive::SignalUpdate;
-    let first = Label::new("one");
-    let text = first.text_signal();
+    let text = heca_reactive::signal("one".to_string());
+    let first = Label::new(text);
     let mut root = Flex::row()
         .width(400.0)
         .height(50.0)
@@ -516,8 +516,8 @@ fn a_frame_takes_no_layout_space() {
         .width(300.0)
         .child(Label::new("title").area("title"))
         .child(Flex::row().flex(1.0))
-        .child(Button::new("Split").area("split"))
-        .child(Button::new("Close").area("close"));
+        .child(Button::from("Split").area("split"))
+        .child(Button::from("Close").area("close"));
     LayoutEngine::new().compute(&mut row, Size::new(300.0, 60.0));
     let title = crate::area(&row, "title").unwrap().base().bounds;
     let split = crate::area(&row, "split").unwrap();
@@ -569,7 +569,7 @@ fn an_auto_centred_framed_child_keeps_its_frame_inside_while_there_is_room() {
     use crate::widgets::Button;
     let theme = heca_theme::Theme::default();
     let mut row = Flex::row().width(200.0).child(
-        Button::new("Go")
+        Button::from("Go")
             .margin_left(crate::Length::Auto)
             .margin_right(crate::Length::Auto)
             .area("button"),

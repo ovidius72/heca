@@ -26,6 +26,10 @@ consumer), then `Tooltip`, `Modal`/`Dialog`, context menus.
   visit index).
 - Widgets already self-manage internal layout + hit-testing without child components (see `Tabs`).
 
+> **Today**: every event, pointer and key, goes in through `heca_grid_ui::dispatch` from the root;
+> an open overlay is reached by the router itself. `FocusManager::deliver_key`, `dispatch`,
+> `offer_to_overlay` and `deliver_to_overlay` are gone — they were second doors beside it.
+
 ## Options considered
 
 **A. Portal / root-owned overlay manager** (React-style). Widgets push an overlay subtree + anchor
@@ -67,13 +71,15 @@ This reuses the visit-index identity + cheap tree-poll pattern `FocusManager` al
   rows whose rects are computed from `bounds` + row height (no child components).
 - `event`: click trigger toggles open; click option selects + closes + emits; click outside / `Esc`
   close; `↑/↓` move highlight, `Enter` commits.
-- Emits `Action::value("select-change", SignalData::Usize(index))` via `on_change` — same change-widget
-  contract as `Toggle`/`Tabs`. Honors `disabled`, focusable, focus-visible ring.
+- The chosen option is the caller's (`.value(..)`, or `.default_value(..)` to start there), and
+  `.on_change(|v| ..)` hears the user's pick with the typed value — the same contract as
+  `Toggle`/`Tabs` (docs/widgets.md, "Controlled and uncontrolled values"). Honors `disabled`,
+  focusable, focus-visible ring.
 
 ```rust
-Select::new(["LOW", "MEDIUM", "HIGH"])
-    .selected(1)
-    .on_change(|a| if let SignalData::Usize(i) = a.data { set_level(i); });
+Select::from(["LOW", "MEDIUM", "HIGH"])
+    .default_value(1)
+    .on_change(|level| set_level(level));
 ```
 
 ### Host integration (showcase + future heca)

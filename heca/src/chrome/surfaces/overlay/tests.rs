@@ -356,7 +356,7 @@ fn the_close_gesture_targets_its_own_overlay() {
 /// soon as something is typed, with nothing rebuilt.
 #[test]
 fn a_required_fields_button_is_off_while_the_field_is_blank() {
-    use heca_reactive::{SignalGet, SignalUpdate};
+    use heca_reactive::SignalGet;
     // Every widget that reads "OK" — the button, and what it holds.
     fn disabled_flags(c: &dyn Component, words: &str, out: &mut Vec<heca_reactive::Signal<bool>>) {
         if c.text_summary().as_deref() == Some(words) {
@@ -369,7 +369,7 @@ fn a_required_fields_button_is_off_while_the_field_is_blank() {
     let spec = ModalSpec {
         title: "Rename".into(),
         body: heca_view::build::Input::new()
-            .value("logs")
+            .default_value("logs")
             .name("name")
             .into(),
         actions: vec![ModalAction::new("ok", "OK").disabled_when_empty("name")],
@@ -386,7 +386,7 @@ fn a_required_fields_button_is_off_while_the_field_is_blank() {
         &mut forms,
     )
     .unwrap();
-    let field = forms.text_signal("name").expect("the field is bound");
+    let field = forms.text("name").expect("the field is bound");
     // The dialog builds its parts on its first layout, as on screen.
     let theme = heca_grid_ui::Theme::default();
     let mut root = {
@@ -403,8 +403,28 @@ fn a_required_fields_button_is_off_while_the_field_is_blank() {
     assert!(!flags.is_empty(), "the OK button is in the dialog");
     let off = || flags.iter().any(|flag| flag.get_untracked());
     assert!(!off(), "a filled field leaves OK on");
-    field.set("   ".into());
+    // The user clicks into the field — the keyboard goes to it, as on screen.
+    fn holding<'a>(c: &'a dyn Component, text: &str) -> Option<&'a dyn Component> {
+        let own = c.focusable() && c.text_summary().as_deref() == Some(text);
+        own.then_some(c).or_else(|| {
+            c.base()
+                .children
+                .iter()
+                .find_map(|child| holding(child.as_ref(), text))
+        })
+    }
+    holding(&root, "logs")
+        .expect("the field")
+        .base()
+        .focus(false);
+    // It empties the field and types blanks.
+    let key = |key| heca_grid_ui::Event::Key { key, pressed: true };
+    for _ in 0.."logs".len() {
+        heca_grid_ui::dispatch(&mut root, &key(heca_grid_ui::GridKey::Backspace));
+    }
+    heca_grid_ui::dispatch(&mut root, &heca_grid_ui::Event::TextInput("   ".into()));
+    assert_eq!(field.get_untracked(), "   ", "the keys reached the field");
     assert!(off(), "a blank one turns it off");
-    field.set("notes".into());
+    heca_grid_ui::dispatch(&mut root, &heca_grid_ui::Event::TextInput("notes".into()));
     assert!(!off(), "typing turns it back on");
 }

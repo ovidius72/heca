@@ -106,7 +106,7 @@ mod tests {
         assert!(mid.scale > 1.0, "…while still moving: {}", mid.scale);
 
         let mut frames = 0;
-        while g.tick(1.0 / 60.0) && frames < 600 {
+        while g.tick(crate::testing::FRAME_SECONDS) && frames < 600 {
             frames += 1;
         }
         assert!(!g.is_leaving(), "and the surface is let go only at the end");

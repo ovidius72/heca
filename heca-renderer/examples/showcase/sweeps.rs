@@ -5,7 +5,9 @@ use heca_grid_ui::FrameWalk as _;
 fn clicking_a_visible_control_does_not_move_the_page() {
     fn visible_controls(node: &dyn Component, viewport: Size, points: &mut Vec<Point>) {
         let b = node.base();
-        if !b.visible.get_untracked() {
+        // What is not on screen cannot be pressed: a closed layer's controls are in the tree, at
+        // their place on the window, and inert.
+        if !b.visible.get_untracked() || !node.is_shown() {
             return;
         }
         let rect = b.bounds;
@@ -37,14 +39,13 @@ fn clicking_a_visible_control_does_not_move_the_page() {
         .theme(&theme)
         .compute(&mut built.ui, viewport);
     let maximum = built.ui.scroll_to(f32::MAX);
-    let mut focus = FocusManager::new();
     for offset in (0..=maximum as usize).step_by(400) {
         built.ui.scroll_to(offset as f32);
         let mut points = Vec::new();
         visible_controls(&built.ui, viewport, &mut points);
         for point in points {
-            let before = built.ui.scroll_offset().get_untracked();
-            focus.dispatch(
+            let before = built.scroll.1.get_untracked();
+            heca_grid_ui::dispatch(
                 &mut built.ui,
                 &Event::pointer_pressed(point, heca_grid_ui::PointerButton::Left),
             );
@@ -52,11 +53,11 @@ fn clicking_a_visible_control_does_not_move_the_page() {
                 .theme(&theme)
                 .compute(&mut built.ui, viewport);
             assert_eq!(
-                built.ui.scroll_offset().get_untracked(),
+                built.scroll.1.get_untracked(),
                 before,
                 "a pointer press at {point:?} at offset {offset} must not reveal another demo"
             );
-            focus.dispatch(
+            heca_grid_ui::dispatch(
                 &mut built.ui,
                 &Event::pointer_released(point, heca_grid_ui::PointerButton::Left),
             );
@@ -64,7 +65,7 @@ fn clicking_a_visible_control_does_not_move_the_page() {
                 .theme(&theme)
                 .compute(&mut built.ui, viewport);
             assert_eq!(
-                built.ui.scroll_offset().get_untracked(),
+                built.scroll.1.get_untracked(),
                 before,
                 "a pointer release at {point:?} at offset {offset} must not reveal another demo"
             );
@@ -204,7 +205,7 @@ fn resizing_the_catalog_preserves_the_readers_scroll_position() {
                 built.ui.scroll_to(offset);
             }
             assert_eq!(
-                built.ui.scroll_offset().get_untracked(),
+                built.scroll.1.get_untracked(),
                 offset,
                 "resizing to {width}x{height} must not reveal a different catalog demo"
             );
@@ -227,56 +228,129 @@ fn the_dialog_body_remains_visible_and_scrollable_in_a_short_window() {
         theme_idx: signal(0),
     };
     let mut built = build_ui(&theme, ctl);
-    heca_grid_ui::area(&built.overlays, "dialog")
-        .expect("the dialog")
-        .base()
-        .open
-        .set(true);
-    built.overlays.tick(0.016);
+    // A component's tree is there once it is mounted, at its first layout.
+    LayoutEngine::new()
+        .theme(&theme)
+        .compute(&mut built.ui, Size::new(900.0, 700.0));
+    // Opened the way the user opens it: the page scrolled to its button, and the button pressed.
+    // Everything is found by what it says, as a user finds it.
+    let button = |ui: &ScrollRegion| {
+        saying(ui, "DELETE PANE (DIALOG)…")
+            .expect("the button that opens the dialog")
+            .base()
+            .bounds
+    };
+    // Where the button sits in the page, wherever the page is scrolled to now.
+    let page_y = built.scroll.1.get_untracked() + button(&built.ui).loc.y as f32;
+    built.ui.scroll_to(page_y);
+    let at = button(&built.ui);
+    let centre = Point::new(at.loc.x + at.size.w / 2.0, at.loc.y + at.size.h / 2.0);
+    for ev in [
+        Event::pointer_pressed(centre, heca_grid_ui::PointerButton::Left),
+        Event::pointer_released(centre, heca_grid_ui::PointerButton::Left),
+    ] {
+        heca_grid_ui::dispatch(&mut built.ui, &ev);
+    }
+    assert!(
+        open_layer(&built.ui).is_some(),
+        "pressing the button opens the dialog"
+    );
+    built.ui.tick(heca_grid_ui::testing::FRAME_SECONDS);
     for height in [700.0, 400.0, 260.0, 400.0, 700.0] {
         let viewport = Size::new(900.0, height);
         LayoutEngine::new()
             .theme(&theme)
-            .compute(&mut built.overlays, viewport);
-        let dialog = heca_grid_ui::area(&built.overlays, "dialog").expect("the dialog");
-        let body = heca_grid_ui::area(dialog, "dialog-body").unwrap();
-        let actions = heca_grid_ui::area(dialog, "dialog-actions").unwrap();
-        let title = heca_grid_ui::area(dialog, "dialog-title").unwrap();
-        let region = heca_grid_ui::area(body, "dialog-scroll").expect("the body's scrolling part");
-        let rect = region.base().bounds;
-        assert!(
-            rect.size.h >= f64::from(theme.font_size()),
-            "the body must retain a readable scroll viewport at height {height}: {rect:?}"
+            .compute(&mut built.ui, viewport);
+        // The dialog's own parts, by the names the dialog gives them.
+        let dialog = open_layer(&built.ui).expect("the dialog");
+        let part = |name: &str| heca_grid_ui::area(dialog, name).expect(name).base().bounds;
+        let (body, actions, title) = (
+            part("dialog-body"),
+            part("dialog-actions"),
+            part("dialog-title"),
         );
-        assert!(rect.loc.y >= title.base().bounds.loc.y + title.base().bounds.size.h);
-        assert!(rect.loc.y + rect.size.h <= actions.base().bounds.loc.y);
-        assert!(actions.base().bounds.loc.y + actions.base().bounds.size.h <= height);
+        assert!(
+            body.size.h >= f64::from(theme.font_size()),
+            "the body must retain a readable scroll viewport at height {height}: {body:?}"
+        );
+        assert!(body.loc.y >= title.loc.y + title.size.h);
+        assert!(body.loc.y + body.size.h <= actions.loc.y);
+        assert!(actions.loc.y + actions.size.h <= height);
         let first = |root: &dyn Component| {
-            heca_grid_ui::area(root, "dialog-first")
+            saying(root, "This action cannot be undone.")
                 .expect("the body's first line")
                 .base()
                 .bounds
                 .loc
                 .y
         };
-        let before = first(region);
+        let before = first(dialog);
         let point = Point::new(
-            rect.loc.x + rect.size.w / 2.0,
-            rect.loc.y + rect.size.h / 2.0,
+            body.loc.x + body.size.w / 2.0,
+            body.loc.y + body.size.h / 2.0,
         );
-        heca_grid_ui::dispatch(&mut built.overlays, &Event::wheel(point, 0.0, 1.0));
-        let dialog = heca_grid_ui::area(&built.overlays, "dialog").expect("the dialog");
+        heca_grid_ui::dispatch(&mut built.ui, &Event::wheel(point, 0.0, 1.0));
+        let dialog = open_layer(&built.ui).expect("the dialog");
         assert!(
             first(dialog) < before,
-            "wheel over the body must scroll it at height {height}: body={rect:?}, title={:?}, actions={:?}",
-            heca_grid_ui::area(dialog, "dialog-title")
-                .unwrap()
-                .base()
-                .bounds,
-            heca_grid_ui::area(dialog, "dialog-actions")
-                .unwrap()
-                .base()
-                .bounds
+            "wheel over the body must scroll it at height {height}: body={body:?}, title={title:?}, actions={actions:?}"
         );
     }
+}
+
+/// The innermost widget whose words are `words` — what a user reads on screen.
+fn saying<'a>(root: &'a dyn Component, words: &str) -> Option<&'a dyn Component> {
+    root.base()
+        .children
+        .iter()
+        .find_map(|child| saying(child.as_ref(), words))
+        .or_else(|| (root.text_summary().as_deref() == Some(words)).then_some(root))
+}
+
+/// The open layer over the page — the outermost one, a dialog around its own overlay.
+fn open_layer(root: &dyn Component) -> Option<&dyn Component> {
+    if root.overlay_active() {
+        return Some(root);
+    }
+    root.base()
+        .children
+        .iter()
+        .find_map(|child| open_layer(child.as_ref()))
+}
+
+/// **The SIZE dial sizes the whole page** through the variant every widget inherits from the page:
+/// a control that chooses no size of its own grows and shrinks with the dial.
+#[test]
+fn the_size_dial_reaches_a_control_through_the_page() {
+    let theme = Theme::default();
+    let ctl = ThemeCtl {
+        glow: signal(theme.colors.glow_size),
+        radius: signal(theme.border_radius()),
+        border: signal(theme.border_width()),
+        font: signal(theme.font_size()),
+        intensity: signal(theme.colors.intensity),
+        overlay_frame: signal(theme.colors.overlay_frame),
+        size: signal(WidgetSize::Normal),
+        zoom: signal(ZOOM_DEFAULT),
+        theme_idx: signal(0),
+    };
+    let mut built = build_ui(&theme, ctl);
+    let mut height = |ui: &mut ScrollRegion| {
+        LayoutEngine::new()
+            .theme(&theme)
+            .compute(ui, Size::new(1400.0, 900.0));
+        saying(ui, "DELETE PANE (DIALOG)…")
+            .expect("a button that chooses no size")
+            .base()
+            .bounds
+            .size
+            .h
+    };
+    let normal = height(&mut built.ui);
+    ctl.size.set(WidgetSize::Large);
+    let big = height(&mut built.ui);
+    assert!(
+        big > normal,
+        "the dial reaches the button: {normal} → {big}"
+    );
 }

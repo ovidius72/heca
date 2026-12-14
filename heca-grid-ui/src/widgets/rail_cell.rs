@@ -30,9 +30,6 @@ pub struct RailCell {
     base: Base,
     /// The glyph's name — this cell's accessible name. See [`RailCell::new`].
     name: &'static str,
-    /// Square cell extent (px) — unset, the theme's `widgets.rail_cell.default_cell`, read at every
-    /// layout.
-    cell: Option<f32>,
     /// Active (current / selected) state — accent tint + border + glow.
     active: Signal<bool>,
 }
@@ -43,34 +40,37 @@ impl RailCell {
     /// clickable/keyboard-activatable with [`on_click`](crate::builders::EventExt::on_click).
     pub fn new(icon: Icon) -> Self {
         // Its name, taken while the icon is still typed — a rail cell IS its glyph. Same reason as
-        // `IconButton::new`: without it the cell has no identity at all, and `Icon` must stay silent
-        // so it does not shadow a `Label` beside it elsewhere.
-        let name = icon.glyph_signal().get_untracked().name();
-        let mut base = Base::new()
+        // `IconButton::new`: without it the cell has no identity at all, and `Icon` must stay
+        // silent so it does not shadow a `Label` beside it elsewhere.
+        let name = icon.glyph_summary().map_or("", |glyph| glyph.name());
+        let base = Base::new()
+            .control(true)
             .outline(Outline::of(Edge::Selection))
             .radius(heca_theme::RadiusToken::CONTROL)
             .dims_when_disabled(true)
             .child(crate::WidgetModel::new(icon));
-        // Center the single icon child both ways within the square cell.
-        base.style.layout.direction = Direction::Row;
-        base.style.layout.align = Align::Center;
-        base.style.layout.justify = Justify::Center;
-        let mut cell = Self {
+        Self {
             base,
             name,
-            cell: None,
             active: signal(false),
-        };
-        cell.remeasure();
-        cell
+        }
+        // Center the single icon child both ways within the square cell.
+        .direction(Direction::Row)
+        .align(Align::Center)
+        .justify(Justify::Center)
+        // A square of the theme's cell, read at the cell's own font at every layout.
+        .width(Length::theme(crate::measure!(
+            widgets.rail_cell.default_cell
+        )))
+        .height(Length::theme(crate::measure!(
+            widgets.rail_cell.default_cell
+        )))
     }
 
     /// Square cell extent in logical px (default 40).
     #[heca_grid_ui_macros::prop]
-    pub fn cell_size(mut self, px: f32) -> Self {
-        self.cell = Some(px);
-        self.remeasure();
-        self
+    pub fn cell_size(self, px: f32) -> Self {
+        self.width(Length::Px(px)).height(Length::Px(px))
     }
 
     /// Set the active (selected/current) state.
@@ -102,14 +102,6 @@ impl Component for RailCell {
     }
 
     /// A fixed square along both axes.
-    fn remeasure(&mut self) {
-        let cell = self
-            .cell
-            .unwrap_or(metrics().rail_cell.default_cell.resolve(self.base.font));
-        self.base.style.layout.width = Length::Px(cell);
-        self.base.style.layout.height = Length::Px(cell);
-    }
-
     fn paint(&self, cx: &mut PaintCx) {
         let active = self.active.get_untracked();
         let (accent, glow_c, foreground) = {
@@ -175,12 +167,7 @@ impl Component for RailCell {
             .flatten();
         cx.with_content_glow(rest_glow, children);
     }
-
-    fn is_control(&self) -> bool {
-        true
-    }
 }
 
-impl LayoutExt for RailCell {}
 impl StyleExt for RailCell {}
 impl Parent for RailCell {}

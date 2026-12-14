@@ -21,7 +21,7 @@ fn dragging_an_edge_resizes_the_neighbours_it_sits_between() {
     let mut ws: heca_grid_ui::WidgetModel = heca_grid_ui::WidgetModel::new(workspace(seams));
     assert!(ws.set_props(&two_columns()));
     let mut window = Flex::column().width(800.0).height(600.0);
-    window.base_mut().children.push(ws);
+    window = heca_grid_ui::builders::Parent::child(window, ws);
     LayoutEngine::new().compute(&mut window, heca_grid_ui::Size::new(800.0, 600.0));
 
     // Order: columns, then the edges, then the float.
@@ -84,7 +84,7 @@ fn the_outer_edges_resize_the_first_and_last_column() {
     let mut ws: heca_grid_ui::WidgetModel = heca_grid_ui::WidgetModel::new(workspace(seams));
     assert!(ws.set_props(&two_columns()));
     let mut window = Flex::column().width(800.0).height(600.0);
-    window.base_mut().children.push(ws);
+    window = heca_grid_ui::builders::Parent::child(window, ws);
     LayoutEngine::new().compute(&mut window, heca_grid_ui::Size::new(800.0, 600.0));
 
     let drag = |window: &mut Flex, from: f64, to: f64| {
@@ -135,7 +135,7 @@ fn a_press_on_a_pane_reaches_the_pane_under_the_chrome() {
     let mut window = crate::chrome::new_window_root();
     let mut ws: heca_grid_ui::WidgetModel = heca_grid_ui::WidgetModel::new(workspace(seams()));
     assert!(ws.set_props(&two_columns_and_a_float()));
-    window.base_mut().children.push(ws);
+    seat_ws(&mut window, ws);
     crate::chrome::seat_chrome(
         &mut window,
         Flex::column()
@@ -181,7 +181,7 @@ fn a_plugin_widget_in_a_dock_or_an_overlay_and_a_pane_each_get_their_own_press()
     let mut window = crate::chrome::new_window_root();
     let mut ws: heca_grid_ui::WidgetModel = heca_grid_ui::WidgetModel::new(workspace(seams()));
     assert!(ws.set_props(&two_columns_and_a_float()));
-    window.base_mut().children.push(ws);
+    seat_ws(&mut window, ws);
 
     let mut dock = Flex::column().width(100.0).height(Length::FULL).child(
         Flex::row()
@@ -276,7 +276,7 @@ fn every_layout_container_over_the_panes_leaves_them_their_presses() {
         let mut window = crate::chrome::new_window_root();
         let mut ws: heca_grid_ui::WidgetModel = heca_grid_ui::WidgetModel::new(workspace(seams()));
         assert!(ws.set_props(&two_columns_and_a_float()));
-        window.base_mut().children.push(ws);
+        seat_ws(&mut window, ws);
         let inner = Flex::row().width(Length::FULL).height(Length::FULL).child(
             Flex::row()
                 .at_rect(680.0, 300.0, 100.0, 40.0)
@@ -333,7 +333,7 @@ fn a_float_answers_its_press_and_the_edges_beside_it_do_nothing() {
     let mut window = crate::chrome::new_window_root();
     let mut ws: heca_grid_ui::WidgetModel = heca_grid_ui::WidgetModel::new(workspace(seams));
     assert!(ws.set_props(&two_columns_and_a_float()));
-    window.base_mut().children.push(ws);
+    seat_ws(&mut window, ws);
     crate::chrome::seat_chrome(
         &mut window,
         Flex::column()

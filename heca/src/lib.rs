@@ -45,7 +45,7 @@ pub use chrome::{
     bars,
 };
 pub use chrome::{IntoPaletteItems, PaletteItem, PaletteList, PaletteRow};
-pub use components::FolderLine;
+pub use components::{FolderLine, FolderLineProps};
 pub use entry::{
     ActionCatalogSnapshot, ActionCx, ActionRequest, ActionResult, Extension, ExtensionConfigError,
     ExternalRequest, LayerBuilder, LayerCx, Permit, ProjectCx, Projection, RequestOutcome,

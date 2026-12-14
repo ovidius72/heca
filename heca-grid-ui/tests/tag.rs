@@ -2,21 +2,28 @@ use heca_reactive::SignalGet as _;
 mod common;
 
 use heca_grid_ui::prelude::*;
-use heca_grid_ui::{DrawCommand, Ellipsis, Glyph, Icon, LayoutEngine, Size, Tag, Theme};
+use heca_grid_ui::{
+    DrawCommand, Ellipsis, Glyph, Icon, LayoutEngine, Size, Tag, TagSegment, Theme,
+};
 
 #[test]
 fn shrinking_segments_never_restore_their_full_text_at_zero_width() {
     let mut row = Flex::row()
         .width("100%")
         .child(
-            Tag::from_label(Label::new("/projects/a/very/long/path").truncate(Ellipsis::Start))
-                .leading(Icon::new(Glyph::Folder))
-                .segment_label_with(Label::new("zsh"), Icon::new(Glyph::Terminal))
-                .segment_shrink(false)
-                .segment_label_with(
-                    Label::new("feature/a-very-long-branch"),
-                    Icon::new(Glyph::GitBranch),
-                ),
+            Tag::of(
+                TagSegment::new(Label::new("/projects/a/very/long/path").truncate(Ellipsis::Start))
+                    .leading(Icon::new(Glyph::Folder)),
+            )
+            .segment(
+                TagSegment::new(Label::new("zsh"))
+                    .leading(Icon::new(Glyph::Terminal))
+                    .shrink(0.0),
+            )
+            .segment(
+                TagSegment::new(Label::new("feature/a-very-long-branch"))
+                    .leading(Icon::new(Glyph::GitBranch)),
+            ),
         )
         .child(Icon::new(Glyph::DotsThreeVertical));
     let theme = Theme::default();
@@ -45,9 +52,8 @@ fn shrinking_segments_never_restore_their_full_text_at_zero_width() {
 
 #[test]
 fn segment_paint_is_confined_to_its_box_and_the_chip_without_clipping_tooltips() {
-    let mut tag = Tag::new("short").segment_shrink(false).segment_label_with(
-        Label::new("a long branch name"),
-        Icon::new(Glyph::GitBranch),
+    let mut tag = Tag::of(TagSegment::new(Label::new("short")).shrink(0.0)).segment(
+        TagSegment::new(Label::new("a long branch name")).leading(Icon::new(Glyph::GitBranch)),
     );
     let mut layout = LayoutEngine::new();
     let theme = Theme::default();
@@ -123,4 +129,47 @@ fn a_truncated_segments_tooltip_can_extend_beyond_the_chip() {
     assert!(scene.iter().any(|command| matches!(command,
         DrawCommand::Text(text) if text.text == full && text.rect.size.w > tag.base().bounds.size.w)),
         "the full hover value must not be squeezed into the truncated segment");
+}
+
+/// **A text write addressed to a tag reaches the words in its first segment** — the label there
+/// answers, as any label answers a write by key.
+#[test]
+fn a_text_write_by_key_reaches_the_tags_words() {
+    let root = Flex::row().child(Tag::new("old").key("chip"));
+    assert!(heca_grid_ui::set_text_by_key(&root, "chip", "new"));
+    assert_eq!(root.text_summary().as_deref(), Some("new"));
+}
+
+/// **What `leading` adds comes before the words**, wherever it is written — the chip's first
+/// segment shows its icon, then its label.
+#[test]
+fn the_leading_content_comes_before_the_words() {
+    use heca_grid_ui::{Glyph, Icon, IdentityExt as _, Label};
+    let mut tag = Tag::of(TagSegment::new(Label::new("main").key("words")))
+        .leading(Icon::new(Glyph::GitBranch).key("icon"))
+        .segment(
+            TagSegment::new(Label::new("zsh").key("later words"))
+                .leading(Icon::new(Glyph::Terminal).key("later icon")),
+        );
+    LayoutEngine::new().compute(&mut tag, Size::new(300.0, 40.0));
+    let x = |key: &str| {
+        heca_grid_ui::node_with_key(&tag, key)
+            .expect(key)
+            .base()
+            .bounds
+            .loc
+            .x
+    };
+    assert!(
+        x("icon") < x("words"),
+        "icon at {}, words at {}",
+        x("icon"),
+        x("words")
+    );
+    assert!(
+        x("later icon") < x("later words"),
+        "a later segment's icon at {}, its words at {}",
+        x("later icon"),
+        x("later words")
+    );
 }

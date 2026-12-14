@@ -47,17 +47,16 @@ pub struct LandingSlot {
 impl LandingSlot {
     /// An empty placeholder: a faint wash with an accent outline.
     pub fn new() -> Self {
-        let mut base = Base::new().outline(Outline::of(Edge::Measured(slot_edge_width)));
-        base.style.layout.width = Length::Percent(1.0);
-        base.style.layout.height = Length::Percent(1.0);
         Self {
-            base,
+            base: Base::new().outline(Outline::of(Edge::Measured(slot_edge_width))),
             label: None,
             filled: false,
             edge: false,
             reach: Spacing::S6.into(),
             line: None,
         }
+        .width(Length::Percent(1.0))
+        .height(Length::Percent(1.0))
     }
 
     /// **Outline something that is already there** instead of marking an empty place: no wash, the
@@ -90,8 +89,8 @@ impl LandingSlot {
     }
 
     /// **Where the line runs inside the box** — for an edge whose box is the whole area a drop
-    /// counts in, with the line at one side of it. Unset, the line runs along the box's longer side,
-    /// in its middle, and the box is the line itself.
+    /// counts in, with the line at one side of it. Unset, the line runs along the box's longer
+    /// side, in its middle, and the box is the line itself.
     #[heca_grid_ui_macros::host_only("a position worked out by the host's layout each frame")]
     pub fn line(mut self, line: EdgeLine) -> Self {
         self.line = Some(line);
@@ -114,8 +113,8 @@ impl LandingSlot {
         self
     }
 
-    /// **Exist only while a drag of `kind` is in flight.** It accepts that kind, is hidden until the
-    /// drag begins and hidden again when it ends — told by the framework, so nothing hands it a
+    /// **Exist only while a drag of `kind` is in flight.** It accepts that kind, is hidden until
+    /// the drag begins and hidden again when it ends — told by the framework, so nothing hands it a
     /// flag.
     #[heca_grid_ui_macros::prop]
     pub fn while_dragging(mut self, kind: impl Into<String>) -> Self {
@@ -304,4 +303,3 @@ impl Component for LandingSlot {
         }
     }
 }
-impl LayoutExt for LandingSlot {}

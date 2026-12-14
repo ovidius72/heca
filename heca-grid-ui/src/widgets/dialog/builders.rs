@@ -68,7 +68,7 @@ impl Dialog {
     /// Dialog::new("Pick a container")
     ///     .panel_size(Length::Percent(0.5), Length::Percent(0.6))   // 50% × 60% of the VIEWPORT
     ///     .body(ScrollRegion::new().child(long_list))       // only the body scrolls
-    ///     .action(Button::new("Cancel"))
+    ///     .action(Button::from("Cancel"))
     /// ```
     ///
     /// `Length::Auto` on width restores content sizing with the baseline; on height it hugs
@@ -109,8 +109,8 @@ impl Dialog {
         self
     }
 
-    /// Append an action **button** (a real [`Button`](crate::widgets::Button) the caller has already
-    /// wired with its `on_click` + hint target). Buttons live in a right-aligned row along
+    /// Append an action **button** (a real [`Button`](crate::widgets::Button) the caller has
+    /// already wired with its `on_click` + hint target). Buttons live in a right-aligned row along
     /// the panel bottom, in call order; the first goes in the [primary](Dialog::PRIMARY) part, the
     /// one Enter presses unless the dialog names another with
     /// [`default_action`](Dialog::default_action).
@@ -127,7 +127,7 @@ impl Dialog {
     ///
     /// ```ignore
     /// Dialog::new("Close pane?")
-    ///     .action(Button::new("Cancel").key("cancel"))
+    ///     .action(Button::from("Cancel").key("cancel"))
     ///     .action(Button::destructive("Close").key("close"))
     ///     .default_action("cancel")          // Enter is the safe one
     /// ```
@@ -190,21 +190,6 @@ impl Dialog {
     pub fn open(self, by: impl crate::builders::IntoOpen) -> Self {
         let own = self.base.open;
         by.into_open().apply(own, Self::follow_open, self)
-    }
-
-    /// **A handle to show and close this dialog from anywhere** — copyable, so it goes into any
-    /// closure. See [`SurfaceHandle`](crate::widgets::SurfaceHandle).
-    ///
-    /// ```ignore
-    /// let confirm = Dialog::new("Close pane?").body(..).action(..).handle();
-    /// Button::new("Delete").on_click(move |_| confirm.show())
-    /// ```
-    pub fn handle(&self) -> crate::widgets::SurfaceHandle {
-        crate::widgets::SurfaceHandle::new(self.base.open)
-    }
-
-    pub fn open_signal(&self) -> Signal<bool> {
-        self.base.open
     }
 }
 

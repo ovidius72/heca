@@ -9,9 +9,9 @@ use heca_reactive::{Signal, SignalGet};
 /// `Button` showing only its icon), outlined so it reads as a control and never as a key: the
 /// keycaps beside it are chips, this is a framed button that brightens to the accent on hover.
 /// Centred on the row's height. Drawn while the row is the selected one (the list selects the row
-/// the pointer moves onto), its box kept the rest of the time so the row does not move. It opens the menu where
-/// it was clicked; a menu of one entry is not opened — the button runs that entry, and its words
-/// (shown on hover) name it.
+/// the pointer moves onto), its box kept the rest of the time so the row does not move. It opens
+/// the menu where it was clicked; a menu of one entry is not opened — the button runs that entry,
+/// and its words (shown on hover) name it.
 pub(super) fn more_button(
     menu: &crate::widgets::ContextMenu,
     shown: impl Fn() -> bool + 'static,
@@ -28,7 +28,7 @@ pub(super) fn more_button(
         .and_then(|item| item.label_text().map(str::to_string));
     let menu = menu.clone();
     let button =
-        crate::widgets::Button::new(move || named.clone().unwrap_or_else(|| menu_tip.get()))
+        crate::widgets::Button::from(move || named.clone().unwrap_or_else(|| menu_tip.get()))
             .icon(Glyph::DotsThree)
             .icon_only(true)
             .variant(crate::widgets::ButtonVariant::Outline)

@@ -17,6 +17,19 @@ fn open_overlay() -> Overlay {
     o
 }
 
+mod fixed;
 mod input;
 mod layout;
 mod lifecycle;
+
+/// **A layer holds one panel**: a second `panel(..)` takes the place of the first, through the
+/// door every child takes — the layer says once that its children are one thing.
+#[test]
+fn a_second_panel_takes_the_place_of_the_first() {
+    use crate::widgets::Label;
+    let layer = Overlay::new()
+        .panel(Label::new("first"))
+        .panel(Label::new("second"));
+    assert_eq!(layer.base().children.len(), 1, "one panel");
+    assert_eq!(layer.text_summary().as_deref(), Some("second"));
+}

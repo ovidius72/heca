@@ -6,7 +6,7 @@ pub(super) fn build(_cx: &DemoCx<'_>) -> Flex {
         let bar = ScrollBar::new()
             .scroll_height(240.0)
             .client_height(48.0)
-            .scroll_top(96.0);
+            .default_value(96.0);
         let lines = (97..=102).fold(Flex::column(), |lines, n| {
             lines.child(Label::new(format!("line {n}")))
         });

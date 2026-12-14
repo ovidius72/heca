@@ -2,7 +2,7 @@
 
 use heca_grid_ui::Component;
 
-use super::{WORKSPACE_KEY, WorkspaceSeams, gather, workspace};
+use super::{WORKSPACE_KEY, WORKSPACE_SEAT, WorkspaceSeams, gather, workspace};
 use crate::app_state::AppState;
 
 /// **Tell the workspace what the columns and the floats are this frame**, seating it first if the
@@ -38,11 +38,11 @@ pub(crate) fn seat_workspace(state: &mut AppState) {
                 })
             },
         };
-        state
-            .window_root
-            .base_mut()
-            .children
-            .insert(0, heca_grid_ui::WidgetModel::new(workspace(seams)));
+        crate::chrome::seat_in_window(
+            &mut state.window_root,
+            &[WORKSPACE_SEAT],
+            heca_grid_ui::WidgetModel::new(workspace(seams)),
+        );
     }
     let took = state
         .window_root
@@ -61,11 +61,11 @@ pub(crate) fn seat_workspace(state: &mut AppState) {
 /// Drop the workspace, and with it every pane in it: a config reload changes what they were built
 /// from (the theme, the fonts, the shortcuts), and the next frame builds them afresh.
 pub(crate) fn clear_workspace(state: &mut AppState) {
-    state
-        .window_root
-        .base_mut()
-        .children
-        .retain(|c| c.base().key.as_deref() != Some(WORKSPACE_KEY));
+    crate::chrome::seat_in_window(
+        &mut state.window_root,
+        &[WORKSPACE_KEY, WORKSPACE_SEAT],
+        heca_grid_ui::WidgetModel::new(crate::chrome::empty_seat(WORKSPACE_SEAT)),
+    );
 }
 
 /// Described content uses the window's normal widget registry, theme and intent dispatcher.

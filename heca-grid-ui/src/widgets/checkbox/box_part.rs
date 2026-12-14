@@ -1,11 +1,9 @@
 //! **The checkbox's box** — the part that is the control, HTML's `<input type="checkbox">` beside
 //! its `<label>`: one Tab stop, and its flip is its own click listener (the input's activation
 //! behaviour), so a click, the `activate` keys and a pick (the row's letter clicks it) all flip it
-//! through the library,
-//! which lights its press flash, dims it while disabled and rings it while the keyboard has it — on
-//! this box, never on the label beside it.
+//! through the library, which lights its press flash, dims it while disabled and rings it while the
+//! keyboard has it — on this box, never on the label beside it.
 
-use super::{ChangeHandler, flip};
 use crate::builders::{EventExt, LayoutExt};
 use crate::component::{Base, Component, Edge, Outline, PaintCx};
 use crate::layout::metrics;
@@ -13,7 +11,7 @@ use crate::scene::Glow;
 use crate::style::Length;
 use crate::style::SpaceExt as _;
 use heca_core::layout::{Point, Rectangle, Size};
-use heca_reactive::{Signal, SignalGet};
+use heca_reactive::SignalGet;
 
 /// The square and the mark that pops in from its centre when it is checked.
 pub(super) struct CheckboxBox {
@@ -23,16 +21,17 @@ pub(super) struct CheckboxBox {
 }
 
 impl CheckboxBox {
-    /// A box showing `checked`, flipping it — and telling `on_change` — when it is used.
-    pub(super) fn new(checked: Signal<bool>, on_change: ChangeHandler) -> Self {
+    /// A box showing `checked`; the user flips it when it is used.
+    pub(super) fn new(checked: crate::builders::Controlled<bool>) -> Self {
         let mut base = Base::new()
+            .control(true)
             .outline(Outline::of(Edge::Theme))
             .radius(heca_theme::RadiusToken::CONTROL)
             .press_strength(Some(|theme| theme.colors.widgets.checkbox.flash))
             .dims_when_disabled(true);
         // An even pace: the mark fills and empties at one speed, from wherever it is.
         let mark = base.animate_flag(
-            checked,
+            checked.signal(),
             crate::Transition::new(crate::Timing::theme(|theme| {
                 theme.widgets.checkbox.anim_duration
             }))
@@ -40,7 +39,10 @@ impl CheckboxBox {
         );
         // Read from the theme at every layout, so a reloaded theme re-measures it.
         Self { base, mark }
-            .on_click(move |_| flip(checked, &on_change))
+            // The input's activation behaviour: the user flips it.
+            .on_click(move |_| {
+                checked.flip();
+            })
             .width(Length::theme(crate::measure!(widgets.checkbox.box_size)))
             .height(Length::theme(crate::measure!(widgets.checkbox.box_size)))
     }
@@ -52,9 +54,6 @@ impl Component for CheckboxBox {
     }
     fn base_mut(&mut self) -> &mut Base {
         &mut self.base
-    }
-    fn is_control(&self) -> bool {
-        true
     }
 
     fn paint(&self, cx: &mut PaintCx) {
@@ -118,5 +117,3 @@ impl Component for CheckboxBox {
         }
     }
 }
-
-impl LayoutExt for CheckboxBox {}

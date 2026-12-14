@@ -53,19 +53,18 @@ pub struct Keyed {
 impl Keyed {
     /// Nothing built yet.
     pub fn new() -> Self {
-        let mut base = Base::container();
-        // A strip across the room it is given, as tall as what it holds.
-        base.style.layout.direction = Direction::Column;
-        base.style.layout.width = Length::Percent(1.0);
-        base.style.layout.height = Length::Auto;
         Self {
-            base,
+            base: Base::container(),
             state: Rc::new(State::default()),
         }
+        // A strip across the room it is given, as tall as what it holds.
+        .direction(Direction::Column)
+        .width(Length::Percent(1.0))
+        .height(Length::Auto)
     }
 
-    /// **Show the content `key` stands for.** `build` makes it, and is called only when `key` is not
-    /// the one already shown; `None` from it shows nothing. Returns whether it built.
+    /// **Show the content `key` stands for.** `build` makes it, and is called only when `key` is
+    /// not the one already shown; `None` from it shows nothing. Returns whether it built.
     pub fn show<C: crate::builders::IntoComponent>(
         &self,
         key: impl Into<String>,
@@ -132,8 +131,6 @@ impl Component for Keyed {
         }
     }
 }
-
-impl LayoutExt for Keyed {}
 
 #[cfg(test)]
 mod tests;

@@ -16,7 +16,7 @@
 //! [`secondary_color`](Icon::secondary_color). Only the font *bytes* are static (embedded); the
 //! look is configurable.
 
-use crate::builders::LayoutExt;
+use crate::builders::LayoutExt as _;
 use crate::color::Color;
 use crate::component::{Base, Component, PaintCx};
 use crate::layout::metrics;
@@ -360,17 +360,25 @@ pub struct Icon {
 #[heca_grid_ui_macros::props]
 impl Icon {
     /// A new icon for a named [`Glyph`].
-    pub fn new(glyph: Glyph) -> Self {
-        let mut icon = Self {
+    pub fn new(glyph: impl crate::builders::IntoLive<Glyph>) -> Self {
+        // The glyph it starts with is the value's own; a value that changes is followed after.
+        let glyph = glyph.into_live();
+        // A square as tall as the font it inherits, size variant included (CSS `1em`).
+        Self {
             base: Base::new(),
-            glyph: signal(glyph),
+            glyph: signal(glyph.now_untracked()),
             size: None,
             color: None,
             glow: false,
             secondary: None,
-        };
-        icon.remeasure();
-        icon
+        }
+        .width(Length::Em(1.0))
+        .height(Length::Em(1.0))
+        // **It never gives way**, as an image keeps its size in CSS: a glyph has no narrower
+        // version, so a squeezed icon is a clipped one — a folder or a clock beside a path cut
+        // for a narrow sidebar was drawn cut too. The text beside it is what gives way.
+        .shrink(0.0)
+        .glyph(glyph)
     }
 
     /// **The glyph to show** — a [`Glyph`], or one that changes (a `Signal<Glyph>`, a
@@ -392,19 +400,15 @@ impl Icon {
         self
     }
 
-    /// Handle to the icon's glyph signal so hosts can update it live.
-    pub fn glyph_signal(&self) -> Signal<Glyph> {
-        self.glyph
-    }
-
     /// Explicit glyph size (overrides the inherited font size): a step (`Size::Icon`), a theme
     /// measure (`SizeToken::theme(measure!(widgets.dock_frame.rail_icon_size))`) or pixels, read at
     /// every layout. CSS `font-size` on an icon font; Flutter `Icon(size:)`.
     #[heca_grid_ui_macros::prop]
     pub fn size(mut self, size: impl Into<crate::style::SizeToken>) -> Self {
-        self.size = Some(size.into());
-        self.remeasure();
-        self
+        let size = size.into();
+        self.size = Some(size);
+        // The box is the glyph's square, at the size given.
+        self.width(Length::from(size)).height(Length::from(size))
     }
 
     /// Primary-layer color (default: theme foreground). The secondary layer
@@ -466,13 +470,6 @@ impl Component for Icon {
         &mut self.base
     }
 
-    /// Lay out as a square of the glyph size (font-driven unless explicit).
-    fn remeasure(&mut self) {
-        let s = self.glyph_size();
-        self.base.style.layout.width = Length::Px(s);
-        self.base.style.layout.height = Length::Px(s);
-    }
-
     fn paint(&self, cx: &mut PaintCx) {
         if !self.base.visible.get_untracked() {
             return;
@@ -521,16 +518,57 @@ impl Component for Icon {
     }
 }
 
-/// **An icon places and sizes itself like any other widget.**
-///
-/// It had no builder trait at all, so it could only be positioned by whatever held it — which was
-/// survivable while a grid placed its children, and stopped being so the moment placement became
-/// the child's own property, as CSS has it.
-impl LayoutExt for Icon {}
-
 #[cfg(test)]
 mod tests {
     use super::Glyph;
+
+    /// **An icon made from a value that changes draws what it says now** — no placeholder glyph,
+    /// and a change is drawn in place.
+    #[test]
+    fn an_icon_made_from_a_changing_glyph_follows_it() {
+        use heca_reactive::{SignalGet as _, SignalUpdate as _, signal};
+        let glyph = signal(Glyph::Folder);
+        let icon = super::Icon::new(glyph);
+        assert_eq!(
+            icon.glyph.get_untracked(),
+            Glyph::Folder,
+            "starts at the value's own"
+        );
+        glyph.set(Glyph::Circle);
+        assert_eq!(icon.glyph.get_untracked(), Glyph::Circle, "and follows it");
+    }
+
+    /// **An icon keeps its size in a row too narrow for everything** — the label beside it is what
+    /// gives way, as an image keeps its size in CSS. The row sits in a wrapper, as a `View`'s does:
+    /// that is where the row is held to its box, and where an icon that gave way was cut to a sliver.
+    #[test]
+    fn an_icon_in_a_squeezed_row_keeps_its_width() {
+        use crate::builders::{Parent as _, PlaceExt as _};
+        use crate::widgets::{Flex, Label};
+        use crate::{LayoutEngine, Size, Visibility};
+        let width = |room: f64| {
+            let row = Flex::row()
+                .child(super::Icon::new(Glyph::Folder).area("icon"))
+                .child(Label::new("a label far too long for the row it sits in"));
+            // In a wrapper, as a `View`'s row is: there the row is held to its box and squeezed.
+            // Without one it overflows a column that has no set width, and nothing is squeezed.
+            let mut root = Flex::column().child(Visibility::new().visible(true).child(row));
+            LayoutEngine::new()
+                .base_font(15.0)
+                .compute(&mut root, Size::new(room, 40.0));
+            crate::area(&root, "icon")
+                .expect("the icon")
+                .base()
+                .bounds
+                .size
+                .w
+        };
+        assert_eq!(
+            width(60.0),
+            width(800.0),
+            "squeezed, the icon keeps its width"
+        );
+    }
 
     /// `Glyph::ALL` must list **every** variant exactly once — it's the hand-kept list
     /// the compiler can't verify. Guard it by codepoint: each glyph's `secondary()` is

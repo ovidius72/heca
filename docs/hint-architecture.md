@@ -337,7 +337,7 @@ For something actionable that should not spend one of the 52 letters. A `×` on 
 list is the case it exists for.
 
 ```rust
-Button::new("×").hintable(false)
+Button::from("×").hintable(false)
 ```
 
 It is the **only** lever that removes a letter, and it removes it from every collected picker. If

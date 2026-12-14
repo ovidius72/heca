@@ -26,7 +26,10 @@ struct Probe {
 impl Probe {
     /// A control that listens to a click — which is what makes a control a keyboard stop.
     fn new(base: Base) -> Self {
-        Self { base }.on_click(|_| {})
+        Self {
+            base: base.control(true),
+        }
+        .on_click(|_| {})
     }
 }
 
@@ -37,12 +40,7 @@ impl Component for Probe {
     fn base_mut(&mut self) -> &mut Base {
         &mut self.base
     }
-    fn is_control(&self) -> bool {
-        true
-    }
 }
-
-impl LayoutExt for Probe {}
 
 /// What the framework drew over one widget, sorted by kind.
 #[derive(Default)]
@@ -205,7 +203,7 @@ fn a_pill_corner_rings_a_pill() {
 fn controls() -> Vec<(&'static str, Box<dyn Component>)> {
     let used = |_: &mut crate::event::EventCx<'_>| {};
     vec![
-        ("button", Box::new(Button::new("Go").on_click(used))),
+        ("button", Box::new(Button::from("Go").on_click(used))),
         (
             "icon_button",
             Box::new(IconButton::new(Icon::new(Glyph::Search)).on_click(used)),
@@ -222,8 +220,8 @@ fn controls() -> Vec<(&'static str, Box<dyn Component>)> {
         ),
         ("row", Box::new(Row::new().on_click(used))),
         ("toast", Box::new(Toast::new("t").on_click(used))),
-        ("select", Box::new(Select::empty())),
-        ("tabs", Box::new(Tabs::empty())),
+        ("select", Box::new(Select::new())),
+        ("tabs", Box::new(Tabs::new())),
         ("input", Box::new(Input::new())),
         ("toggle", Box::new(Toggle::new())),
         (
@@ -248,7 +246,7 @@ fn every_control_that_flashes_flashes_once_when_used() {
     // A badge button shows its press in its own colours instead of a flash laid over it.
     let own_press = ["badge_button"];
     for (name, mut widget) in controls() {
-        if !widget.is_control() {
+        if !widget.base().is_control() {
             continue;
         }
         widget.base_mut().press.trigger();

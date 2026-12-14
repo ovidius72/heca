@@ -60,10 +60,11 @@ impl TreeLayout {
             )
             .child(Flex::row().gap("3").align("start").area(BRANCHES_AREA))
             .area(GRID_AREA);
-        let mut base = Base::container();
-        base.style.layout.gap = crate::style::Space::Step(crate::style::Spacing::S5);
-        let base = base.child(crate::WidgetModel::new(grid));
-        Self { base, level_gap }
+        Self {
+            base: Base::container().child(crate::WidgetModel::new(grid)),
+            level_gap,
+        }
+        .gap(crate::style::Space::Step(crate::style::Spacing::S5))
     }
 
     /// Append an equally weighted branch. No application-specific node or identifier is required.
@@ -150,4 +151,3 @@ impl Component for TreeLayout {
         }
     }
 }
-impl LayoutExt for TreeLayout {}

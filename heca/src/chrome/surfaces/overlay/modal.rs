@@ -117,10 +117,11 @@ pub(crate) fn open_view_layer(
     Ok(id)
 }
 
-/// Build the realized `Dialog` tree for a modal. Each action becomes a real `Button` wired the
-/// SAME centralized way as every chrome button (action, tooltip and pick, never hand-rolled): its click and its `prefix+/` pick both carry `SubmitOverlay`, and
-/// the button is wrapped in [`action_tooltip`](crate::chrome::action_tooltip) so its tip + shortcut come
-/// from the action, never a hand-picked string. The `Dialog` itself owns focus/nav/activation.
+/// Build the realized `Dialog` tree for a modal. Each action becomes a real `Button` wired the SAME
+/// centralized way as every chrome button (action, tooltip and pick, never hand-rolled): its click
+/// and its `prefix+/` pick both carry `SubmitOverlay`, and the button is wrapped in
+/// [`action_tooltip`](crate::chrome::action_tooltip) so its tip + shortcut come from the action,
+/// never a hand-picked string. The `Dialog` itself owns focus/nav/activation.
 pub(super) fn build_modal_root(
     spec: &ModalSpec,
     id: OverlayId,
@@ -149,8 +150,8 @@ pub(super) fn build_modal_root(
         let required = action
             .disable_when_empty
             .as_ref()
-            .and_then(|field| forms.text_signal(field));
-        let button = Button::new(action.label.clone())
+            .and_then(|field| forms.text(field));
+        let button = Button::from(action.label.clone())
             .variant(variant)
             .disabled(move || required.is_some_and(|text| text.get().trim().is_empty()))
             .on_press(

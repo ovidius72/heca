@@ -18,7 +18,7 @@
 //!     .area(Label::new("~/proj"), "subtext")
 //! ```
 
-use crate::builders::{LayoutExt, Parent};
+use crate::builders::Parent;
 use crate::component::{Base, Component};
 use crate::style::Track;
 use crate::style::{IntoRows, IntoTracks};
@@ -118,7 +118,6 @@ impl Component for Grid {
     }
 }
 
-impl LayoutExt for Grid {}
 // Plain `.child()` appends with no placement → grid auto-placement.
 impl Parent for Grid {}
 

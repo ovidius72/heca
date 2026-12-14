@@ -30,6 +30,33 @@ impl<T: Clone + 'static> Animated<T> {
     }
 }
 
+/// **A value worked out again when it says it changes** — what
+/// [`Base::timer`](crate::component::Base::timer) gives back. Cheap to copy; read it where the
+/// widget shows it:
+///
+/// ```ignore
+/// let words = base.timer(move || (ago(at), until_next_change(at)));
+/// Label::new(move || words.get())
+/// ```
+pub struct Timer<T: 'static> {
+    pub(crate) value: ReadSignal<T>,
+}
+
+impl<T: 'static> Clone for Timer<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T: 'static> Copy for Timer<T> {}
+
+impl<T: Clone + 'static> Timer<T> {
+    /// The value now — followed, when read inside an effect or a builder's function.
+    pub fn get(&self) -> T {
+        self.value.get()
+    }
+}
+
 /// **A value settling toward its source** — what [`Base::glide`](crate::component::Base::glide)
 /// gives back. Cheap to copy; read it where the widget draws, and the widget is drawn again on
 /// every frame it moves:
@@ -86,9 +113,12 @@ impl<T: Clone + 'static> Gliding<T> {
 pub struct Cycling<T: 'static> {
     pub(crate) value: ReadSignal<T>,
     pub(crate) playing: Signal<bool>,
+    pub(crate) paused: Signal<bool>,
     pub(crate) restarts: Signal<()>,
     /// Where a followed `running` value lives — one, replaced when `running` is set again.
     pub(crate) running_follower: crate::component::followers::FollowerSlot,
+    /// Where a followed `paused` value lives.
+    pub(crate) paused_follower: crate::component::followers::FollowerSlot,
 }
 
 impl<T: 'static> Clone for Cycling<T> {
@@ -113,6 +143,20 @@ impl<T: Clone + 'static> Cycling<T> {
         let (playing, target) = (playing.into_live(), self.playing);
         self.running_follower
             .replace(move || playing.show_in_scope(target, heca_reactive::Scope::current()));
+        self
+    }
+
+    /// **Held where it is while `paused` is true** — CSS `animation-play-state: paused`: a toast's
+    /// countdown held still under the pointer, going on from there when the pointer leaves. Unlike
+    /// [`running`](Self::running)`(false)`, nothing goes back to the start.
+    ///
+    /// ```ignore
+    /// let left = base.cycle(1.0, 0.0, Cycle::new(lifetime)).paused(hovered);
+    /// ```
+    pub fn paused(self, paused: impl crate::builders::IntoLive<bool>) -> Self {
+        let (paused, target) = (paused.into_live(), self.paused);
+        self.paused_follower
+            .replace(move || paused.show_in_scope(target, heca_reactive::Scope::current()));
         self
     }
 

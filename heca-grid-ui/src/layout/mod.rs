@@ -41,14 +41,16 @@ pub(crate) fn base_font() -> f32 {
 }
 
 /// **The theme's number of this name**, from the theme the window is laid out with —
-/// [`Theme::number_named`](heca_theme::Theme::number_named). What [`Length::theme`](crate::style::Length::theme)
+/// [`Theme::number_named`](heca_theme::Theme::number_named). What
+/// [`Length::theme`](crate::style::Length::theme)
 /// resolves through.
 pub fn theme_number(name: &str) -> Option<f32> {
     THEME.with(|theme| theme.borrow().number_named(name))
 }
 
 /// **The measures every widget is drawn with**, from the theme the window is laid out with — a
-/// widget reads its own group (`(metrics().badge.glow_radius.resolve(self.base.font) * metrics().badge.glow)`) instead of writing a number.
+/// widget reads its own group (`(metrics().badge.glow_radius.resolve(self.base.font) *
+/// metrics().badge.glow)`) instead of writing a number.
 pub(crate) fn metrics() -> Metrics {
     THEME.with(|theme| Metrics(theme.borrow().clone()))
 }
@@ -113,9 +115,9 @@ pub(crate) fn set_laid_out(viewport: Size, theme: std::rc::Rc<heca_theme::Theme>
 ///
 /// A widget returns one from [`Component::measure_text`] and the engine attaches it to that node as
 /// taffy's node context, so taffy can ask for the height *after* it has resolved the width. It
-/// carries the text, its cell and its line **by value**: the measure runs while taffy owns the tree, so it
-/// cannot reach back into the component, and a self-contained context is what makes that a
-/// non-issue rather than a lifetime fight.
+/// carries the text, its cell and its line **by value**: the measure runs while taffy owns the
+/// tree, so it cannot reach back into the component, and a self-contained context is what makes
+/// that a non-issue rather than a lifetime fight.
 ///
 /// Every other widget measures itself in [`Component::remeasure`] and needs none of this — a fixed
 /// size is not a function of the width it is given.
@@ -148,10 +150,9 @@ pub(super) enum Measure {
     },
 }
 
-/// **What a tree remembers of its last layout**, kept on its root
-/// (`BaseFields::layout_cache`): the taffy tree, which tree it is (so a
-/// component moved in from another one is not mistaken for a node here), and which nodes are live (so one
-/// that left the tree can be dropped).
+/// **What a tree remembers of its last layout**, kept on its root (`BaseFields::layout_cache`): the
+/// taffy tree, which tree it is (so a component moved in from another one is not mistaken for a
+/// node here), and which nodes are live (so one that left the tree can be dropped).
 pub(crate) struct RetainedLayout {
     tree: TaffyTree<Measure>,
     id: u64,
@@ -381,18 +382,19 @@ impl LayoutEngine {
         // **Settle before anyone paints.** A widget may only be able to decide its content once it
         // knows the room it got — a row of actions deciding how many fit, a panel deciding whether
         // it needs its scrollbar — and it says so from `on_layout`, which runs *after* the pass
-        // that told it. Left to the host's own `take_needs_layout` check, that answer lands on the NEXT
-        // frame, so the arrangement being replaced is painted once first. That is a visible flash,
-        // and no caller can prevent it or is even in a position to know about it.
+        // that told it. Left to the host's own `take_needs_layout` check, that answer lands on the
+        // NEXT frame, so the arrangement being replaced is painted once first. That is a visible
+        // flash, and no caller can prevent it or is even in a position to know about it.
         //
         // So the pass repeats here until nothing asks again. The host's check still exists and is
         // still right: it catches a layout asked for by something *other* than a layout — a signal
-        // firing, a widget revealed. This only closes the case where the layout is what prompted it.
+        // firing, a widget revealed. This only closes the case where the layout is what prompted
+        // it.
         //
         // ⚠️ **Bounded, because a widget may genuinely never settle.** `Display::Auto` is the known
-        // case: taking the words off makes the row narrower, so it then fits, which is the condition
-        // for putting them back. A cap turns that into a fixed cost per frame instead of a hang, and
-        // leaves it looking exactly as it does today.
+        // case: taking the words off makes the row narrower, so it then fits, which is the
+        // condition for putting them back. A cap turns that into a fixed cost per frame instead of
+        // a hang, and leaves it looking exactly as it does today.
         for _ in 0..Self::SETTLE_PASSES {
             if let Err(err) = self.compute_once(root, available) {
                 return Self::failed(err);
@@ -505,10 +507,16 @@ impl LayoutEngine {
         let Ok(layout) = self.tree.layout(node) else {
             return;
         };
-        let abs = Point::new(
-            origin.x + layout.location.x as f64,
-            origin.y + layout.location.y as f64,
-        );
+        // A box placed on the window (`position: fixed`) is at the window's corner, wherever its
+        // parent is.
+        let abs = if crate::component::is_fixed(c) {
+            Point::new(0.0, 0.0)
+        } else {
+            Point::new(
+                origin.x + layout.location.x as f64,
+                origin.y + layout.location.y as f64,
+            )
+        };
         let size = Size::new(layout.size.width as f64, layout.size.height as f64);
         c.base_mut().bounds = Rectangle::new(abs, size);
         let offset = Rectangle::new(
@@ -729,7 +737,8 @@ impl LayoutEngine {
     /// **The guard on published boxes that never settle** (see [`BoxFeedback`]): a layout that
     /// ends still asked for by box writes counts; past the limit, each widget asking is reported
     /// and the values that layout wrote are held. A layout that ends settled starts the count
-    /// again and keeps what it holds; a held value whose widget this layout did not reach is dropped.
+    /// again and keeps what it holds; a held value whose widget this layout did not reach is
+    /// dropped.
     fn hold_back_box_feedback(&mut self, root: &dyn Component) {
         let feedback = &mut self.feedback;
         feedback.held.retain(|h| h.seen);

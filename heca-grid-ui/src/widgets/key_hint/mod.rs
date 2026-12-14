@@ -64,20 +64,20 @@ impl KeyHint {
 
     fn wrap(child: crate::WidgetModel) -> Self {
         let mut base = Base::new();
-        // Hug the child so the wrapper's bounds match it (overlay positions off them).
-        base.style.layout.width = Length::Auto;
-        base.style.layout.height = Length::Auto;
-        // …and transparent to layout as well, or a child sized as a share resolves it against
-        // this wrapper and quietly becomes its content size instead.
+        // Transparent to layout, or a child sized as a share resolves it against this wrapper and
+        // quietly becomes its content size instead.
         crate::component::wrap_transparently(&mut base, child.as_ref());
+        Self {
+            base: base.child(child),
+        }
+        // Hug the child so the wrapper's bounds match it (overlay positions off them).
+        .width(Length::Auto)
+        .height(Length::Auto)
         // Column direction so the single child stretches to the wrapper's full width
         // (cross-axis, default `Align::Stretch`). This keeps the wrapper transparent
         // to a stretching parent: a wide list row fills its column instead of
         // shrinking to content width, while a hugged square target is unaffected.
-        base.style.layout.direction = Direction::Column;
-        Self {
-            base: base.child(child),
-        }
+        .direction(Direction::Column)
     }
 
     /// Bind the **host-owned** hint signal. The app sets `Some(letter)` when a
@@ -86,15 +86,6 @@ impl KeyHint {
     pub fn hint(mut self, hint: Signal<Option<String>>) -> Self {
         self.base.hint_label = hint;
         self
-    }
-
-    /// The hint signal (e.g. to set/clear it directly).
-    ///
-    /// It **is** [`BaseFields::hint_label`](crate::component::BaseFields::hint_label), not a second signal beside it: the universal picker offers a
-    /// letter through the base slot and a host mode (pane-select, swap) sets the same one, so the
-    /// two cannot show different letters over one target.
-    pub fn hint_signal(&self) -> Signal<Option<String>> {
-        self.base.hint_label
     }
 
     // ── The four cap knobs ────────────────────────────────────────────────────────────────
@@ -144,6 +135,5 @@ impl Component for KeyHint {
     }
 }
 
-impl LayoutExt for KeyHint {}
 impl StyleExt for KeyHint {}
 impl Parent for KeyHint {}

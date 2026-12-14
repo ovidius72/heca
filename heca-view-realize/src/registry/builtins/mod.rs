@@ -3,23 +3,22 @@
 use heca_grid_ui::builders::EventExt;
 use heca_grid_ui::builders::IdentityExt;
 use heca_grid_ui::{
-    Action, Alert, Badge, BadgeButton, Button, Card, Checkbox, Choice, DockFrame, Flex, Gauge,
-    Glyph, Icon, IconButton, Image, Input, ItemGroup, KeyHintGroup, Keycap, Label, LandingSlot,
-    MarkerGroup, NfGlyph, NfIcon, Overlay, Panel, ProgressBar, RailCell, Row as GridRow,
-    ScrollRegion, Select, Separator, Spinner, Splitter, StatusDot, Surface, Tabs, Tag, Toast,
-    Toggle,
+    Alert, Badge, BadgeButton, Button, Card, Checkbox, Choice, DockFrame, Flex, Gauge, Glyph, Icon,
+    IconButton, Image, Input, ItemGroup, KeyHintGroup, Keycap, Label, LandingSlot, MarkerGroup,
+    NfGlyph, NfIcon, Overlay, Panel, ProgressBar, RailCell, Row as GridRow, ScrollRegion, Select,
+    Separator, Spinner, Splitter, StatusDot, Surface, Tabs, Tag, Toast, Toggle,
 };
 use heca_reactive::{SignalGet, SignalUpdate};
 use heca_view::{PropValue, ViewEvent, ViewNode, WidgetId};
 
 use super::{RealizeCx, RealizeError, WidgetDefinition, WidgetRegistry};
-use crate::intents::{change_intent, intent_carrier, press_intent, slot_of, warn_unknown_slot};
-use crate::props::{glyph_prop, name_prop, option_values, text_of};
+use crate::intents::{intent_carrier, press_intent, send_change, slot_of, warn_unknown_slot};
+use crate::props::{described_value, glyph_prop, name_prop, text_of, value_string};
 use crate::style::with_props;
 use crate::vocab::{severity_prop, toast_position};
 use crate::widgets::{
-    button_of, option_change, realize_button, realize_card_grid, realize_choice, realize_flex,
-    realize_grid, realize_options, toggle_intent,
+    button_of, option_change, option_value, realize_button, realize_card_grid, realize_choice,
+    realize_flex, realize_grid, realize_options, toggle_intent,
 };
 
 mod composition;

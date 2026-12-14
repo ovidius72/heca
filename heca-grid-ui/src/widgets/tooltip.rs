@@ -1,10 +1,10 @@
 //! **The tooltip — a property of every widget, and the bubble the framework draws for it.**
 //!
-//! A tooltip is a *declaration*: `Button::new("Close").tooltip("Close the pane")`. It is
-//! [`BaseFields::tooltip`](crate::component::BaseFields::tooltip), so every widget takes one on the same terms, and the framework does the rest
-//! — it times the reveal from the hover clock the pointer router already keeps, and paints the
-//! bubble in [`paint_child`], beside the hint letter and the drag
-//! feedback. **No widget opts in, and no host paints on their behalf.**
+//! A tooltip is a *declaration*: `Button::from("Close").tooltip("Close the pane")`. It is
+//! [`BaseFields::tooltip`](crate::component::BaseFields::tooltip), so every widget takes one on the
+//! same terms, and the framework does the rest — it times the reveal from the hover clock the
+//! pointer router already keeps, and paints the bubble in [`paint_child`], beside the hint letter
+//! and the drag feedback. **No widget opts in, and no host paints on their behalf.**
 //!
 //! It used to be a wrapper you put *around* a widget, which meant the rule lived in every caller's
 //! discipline: the showcase wraps four buttons in four tooltips in a row, and a widget held inside
@@ -59,10 +59,10 @@ pub type TooltipSide = BesideSide;
 // syntax-ok: the shipped default the host replaces from `[appearance] tooltip_delay`
 pub const DEFAULT_DELAY: Motion = Motion::Time(std::time::Duration::from_millis(500));
 
-/// **How much of the default a quick tip waits** — a share, not a time: a quick tip is always
-/// this part of whatever the default is, so a user who shortens the delay shortens it too. For a
-/// tip that is the point of the thing it sits on (a value cut short on purpose) that the reader
-/// goes to the pointer for. See [`TooltipExt::tooltip_quick`](crate::builders::TooltipExt::tooltip_quick).
+/// **How much of the default a quick tip waits** — a share, not a time: a quick tip is always this
+/// part of whatever the default is, so a user who shortens the delay shortens it too. For a tip
+/// that is the point of the thing it sits on (a value cut short on purpose) that the reader goes to
+/// the pointer for. See [`TooltipExt::tooltip_quick`](crate::builders::TooltipExt::tooltip_quick).
 // syntax-ok: a share of the default delay, not a measure — the time itself is the theme's
 pub const QUICK_SHARE: f32 = 0.5;
 
@@ -73,8 +73,8 @@ thread_local! {
 
 /// **How long every tooltip waits by default** — set once by the host (heca reads the user's
 /// config, at start and on reload), so no widget and no caller passes a delay. A tooltip that asked
-/// for its own ([`TooltipExt::tooltip_delay`](crate::builders::TooltipExt::tooltip_delay)) keeps it;
-/// a quick one ([`tooltip_quick`](crate::builders::TooltipExt::tooltip_quick)) waits
+/// for its own ([`TooltipExt::tooltip_delay`](crate::builders::TooltipExt::tooltip_delay)) keeps
+/// it; a quick one ([`tooltip_quick`](crate::builders::TooltipExt::tooltip_quick)) waits
 /// [`QUICK_SHARE`] of this.
 pub fn set_default_delay(delay: impl Into<Timing>) {
     let delay = delay.into();
@@ -106,7 +106,8 @@ const PAD_Y: Spacing = Spacing::S2;
 /// does every glow.
 const BUBBLE_GLOW: crate::theme::GlowLevel = crate::theme::GlowLevel::Thin;
 
-/// **What a widget says on hover** — the declaration held in [`BaseFields::tooltip`](crate::component::BaseFields::tooltip).
+/// **What a widget says on hover** — the declaration held in
+/// [`BaseFields::tooltip`](crate::component::BaseFields::tooltip).
 ///
 /// Built by [`TooltipExt::tooltip`](crate::builders::TooltipExt::tooltip) from words, a live
 /// signal or a whole widget ([`IntoTip`]); a widget that declares none has `None` here and costs
@@ -145,9 +146,15 @@ impl Tip {
     /// **A tip of words**, with the default side and delay — fixed words, or words that change (a
     /// `Signal<String>`, a `Memo<String>`), followed in place for as long as the bubble lives.
     pub fn new(text: impl crate::builders::IntoLive<String>) -> Self {
-        // The words label follows the text itself, in its own scope; the tip reads what it shows.
-        let label = Label::new(text).wrap(true).preserve_whitespace(true);
-        let words = label.text_signal();
+        // The words, followed from `text` in the label's own scope and then shown by it; the tip
+        // reads them to know whether there is anything to show. Followed before the label shows
+        // them, so the first words are part of building it and ask for no frame.
+        let words = signal(String::new());
+        let label = Label::new(String::new())
+            .wrap(true)
+            .preserve_whitespace(true);
+        text.into_live().show_in(words, label.base());
+        let label = label.text(words);
         Self::holding(words, false, label.into_component())
     }
 
@@ -242,12 +249,13 @@ impl Tip {
 /// **What `.tooltip(..)` takes** — the same door for words, live words and a whole widget:
 ///
 /// ```ignore
-/// Button::new("Close").tooltip("Close the pane");               // words
+/// Button::from("Close").tooltip("Close the pane");               // words
 /// Label::new(path).tooltip(full_path);                          // a Signal<String>: followed live
 /// row.tooltip(Tag::new().segment(program).segment(folder));     // a widget
 /// ```
 ///
-/// An `Option` of any of these is taken too: `None` gives no tooltip and leaves the widget as it was.
+/// An `Option` of any of these is taken too: `None` gives no tooltip and leaves the widget as it
+/// was.
 pub trait IntoTip {
     /// The tip this makes.
     fn into_tip(self) -> Tip;
@@ -292,7 +300,8 @@ words_tip!(
     String,
     &String,
     Signal<String>,
-    heca_reactive::Memo<String>
+    heca_reactive::Memo<String>,
+    crate::builders::LiveValue<String>
 );
 
 impl<C: IntoComponent> IntoTip for C {
@@ -443,7 +452,7 @@ pub(crate) fn damage(base: &Base) -> Rectangle {
 
 /// **A tooltip on a region that is not a widget you can put a builder on.**
 ///
-/// The declaration belongs on the widget — `Button::new("Close").tooltip("Close the pane")` — and
+/// The declaration belongs on the widget — `Button::from("Close").tooltip("Close the pane")` — and
 /// every widget takes one, so reach for this only when there is no widget to declare it on. It is
 /// the same role [`KeyHint`](super::KeyHint) kept when the pick declaration moved onto every
 /// widget, and for the same reason.
@@ -468,16 +477,16 @@ impl Tooltip {
 
     fn wrap(child: crate::WidgetModel, tip: Tip) -> Self {
         let mut base = Base::container();
-        // Hug the child so the wrapper's bounds match it — the anchor is the wrapper's box, and
-        // hover is already true here whenever it is true on the child (the CSS rule: a control is
-        // hovered when what is inside it is).
-        base.style.layout.width = Length::Auto;
-        base.style.layout.height = Length::Auto;
         crate::component::wrap_transparently(&mut base, child.as_ref());
         base.tooltip = Some(tip);
         Self {
             base: base.child(child),
         }
+        // Hug the child so the wrapper's bounds match it — the anchor is the wrapper's box, and
+        // hover is already true here whenever it is true on the child (the CSS rule: a control is
+        // hovered when what is inside it is).
+        .width(Length::Auto)
+        .height(Length::Auto)
     }
 
     /// Which side of the target to anchor to (default [`TooltipSide::Top`]).
@@ -509,6 +518,5 @@ impl Component for Tooltip {
     }
 }
 
-impl LayoutExt for Tooltip {}
 impl StyleExt for Tooltip {}
 impl Parent for Tooltip {}

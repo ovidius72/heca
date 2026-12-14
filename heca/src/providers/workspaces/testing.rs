@@ -125,3 +125,13 @@ pub(crate) fn declared_keys(root: &dyn heca_grid_ui::Component) -> Vec<String> {
     walk(root, &mut out);
     out
 }
+
+/// **What a built component draws**, laid out in a dock-wide box — so a test can say a component
+/// looks as it should without reaching into it: the same look as one built fresh in that state.
+pub(crate) fn look(widget: &mut dyn heca_grid_ui::Component) -> Vec<heca_grid_ui::DrawCommand> {
+    heca_grid_ui::LayoutEngine::new().compute(widget, heca_core::layout::Size::new(300.0, 200.0));
+    let mut scene = heca_grid_ui::Scene::new();
+    let theme = GuiTheme::default();
+    heca_grid_ui::paint_widget(widget, &mut heca_grid_ui::PaintCx::new(&mut scene, &theme));
+    scene.iter().cloned().collect()
+}

@@ -49,15 +49,6 @@ impl Component for Row {
         true
     }
 
-    /// The navigation cursor is "the current one" for this list, so an enclosing scroll region
-    /// keeps it in view — the keyboard half of scrolling, without the host wiring it per list.
-    ///
-    /// **Unless the cursor was put here by the mouse** — see [`reveal_when`](Row::reveal_when).
-    fn wants_visible(&self) -> bool {
-        let cursor = self.nav.get_untracked() || self.base.focused_by_keyboard();
-        cursor && self.reveal.is_none_or(|r| r.get_untracked())
-    }
-
     fn base(&self) -> &Base {
         &self.base
     }
@@ -330,57 +321,5 @@ impl Component for Row {
             _ => foreground,
         };
         cx.with_content_color(content, children);
-    }
-
-    fn paint_over(&self, cx: &mut PaintCx) {
-        let RowLook { ctrl_radius, b, .. } = self.look(cx);
-        // "Needs attention" pulse — a glowing colored border over the row,
-        // intensity following the current pulse. Painted last so it reads over
-        // the content/selection.
-        let attn = self.attention.amount();
-        if attn > 0.0 {
-            let c = self
-                .attention_color
-                .unwrap_or_else(|| cx.theme().colors.warning);
-            let radius = ctrl_radius.min((b.size.h / 2.0) as f32);
-            cx.rect(
-                b,
-                c.with_alpha((metrics().row.attention_fill_alpha * attn) as u8),
-                cx.edge(
-                    &self.base,
-                    Edge::Selection,
-                    c.with_alpha((metrics().row.attention_border_alpha * attn) as u8),
-                ),
-                radius,
-                Some(Glow {
-                    color: c,
-                    radius: cx.theme().colors.active_glow_radius * metrics().row.attention_glow,
-                    intensity: attn,
-                }),
-            );
-        }
-    }
-
-    fn is_control(&self) -> bool {
-        true
-    }
-
-    // syntax-ok: kept until this widget follows its values through the library
-    fn advance(&mut self, dt: f32) -> bool {
-        // Consume a host attention request (rising edge): fire the pulse + reset
-        // the signal so each `true` triggers exactly one sequence.
-        if let Some(req) = self.attention_req
-            && req.get_untracked()
-        {
-            self.attention.trigger(ATTENTION_PULSES);
-            req.set(false);
-        }
-        let animating = self.attention.tick(dt);
-        // Damage our own rect (which contains our content) so the attention pulse doesn't force a
-        // full redraw.
-        if animating {
-            self.base.mark_needs_paint();
-        }
-        animating
     }
 }

@@ -1,7 +1,7 @@
 use super::*;
 
-/// **It settles in one pass, and that is the whole point.** Learning each width by rendering in that
-/// mode costs a frame per step — choose the words, find out what the icons measure, place what
+/// **It settles in one pass, and that is the whole point.** Learning each width by rendering in
+/// that mode costs a frame per step — choose the words, find out what the icons measure, place what
 /// survived, then measure the ⋮ — and every one of them is a frame the user watches. That is what
 /// made a pane header flicker while a divider was dragged.
 #[test]
@@ -77,8 +77,8 @@ fn constructing_a_group_does_not_request_a_frame() {
 
     let _g = ButtonGroup::new()
         .size(WidgetSize::Small)
-        .child(Button::new("Zoom").icon(Glyph::FrameCorners))
-        .child(Button::new("Close").icon(Glyph::Minus));
+        .child(Button::from("Zoom").icon(Glyph::FrameCorners))
+        .child(Button::from("Close").icon(Glyph::Minus));
 
     let asked = frames.asked();
     assert_eq!(

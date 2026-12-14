@@ -17,10 +17,10 @@
 //! at its right) over a **body** that holds the content. The whole frame reuses
 //! [`Pane`](super::Pane)'s corner brackets via the shared [`PaintCx::bracket_frame`].
 //!
-//! Presentation-only and domain-neutral, like [`ItemGroup`](super::ItemGroup): whether it is open is
-//! the caller's value ([`open`](DockFrame::open)) — a click on the title row writes the new state
-//! into it, and sends [`on_toggle`](DockFrame::on_toggle)'s action with it, for a state an action
-//! owns; a folded body leaves the layout (`display: none`).
+//! Presentation-only and domain-neutral, like [`ItemGroup`](super::ItemGroup): whether it is open
+//! is the caller's value ([`open`](DockFrame::open)) — a click on the title row writes the new
+//! state into it, and sends [`on_toggle`](DockFrame::on_toggle)'s action with it, for a state an
+//! action owns; a folded body leaves the layout (`display: none`).
 //!
 //! **Every part is made once**, in [`new`](DockFrame::new), and each builder hands a value to the
 //! parts that follow it — the variant, the grip, the chevron, the rail — so nothing is made again
@@ -90,14 +90,15 @@ pub enum DockFrameVariant {
     #[default]
     Dock,
     /// **A section of a list** — a modern sidebar's group: the title first, the fold chevron at
-    /// the end of the row, no grip. Only the title row differs: the body is laid out as in a `Dock`.
+    /// the end of the row, no grip. Only the title row differs: the body is laid out as in a
+    /// `Dock`.
     Section,
 }
 
 /// A titled, collapsible, bracket-framed container for a Dock.
 pub struct DockFrame {
     base: Base,
-    expanded: Signal<bool>,
+    expanded: crate::builders::Controlled<bool>,
     /// The action a fold sends, with the new state ([`on_toggle`](DockFrame::on_toggle)).
     toggle: Signal<Option<heca_view::Intent>>,
     /// Active (current) state: a faint **wash** of the theme's workspace colour at
@@ -171,7 +172,9 @@ impl DockFrame {
     /// A new expanded frame titled `title`. Add body content with `.child(...)` and header
     /// controls with `.header_actions(...)`.
     pub fn new(title: impl Into<String>) -> Self {
-        let expanded = signal(true);
+        let expanded = crate::builders::Controlled::new(true);
+        let shown = expanded.signal();
+        let folds = expanded.clone();
         let collapsible = signal(true);
         let variant = signal(DockFrameVariant::Dock);
         let grip = signal(true);
@@ -182,7 +185,7 @@ impl DockFrame {
         let rail = signal(false);
         let rail_glyph = signal(Glyph::FolderOpen);
         let framed = signal(true);
-        let open = move || expanded.get() || !collapsible.get();
+        let open = move || shown.get() || !collapsible.get();
         let is = move |which: DockFrameVariant| variant.get() == which;
         let chevron = move || {
             Label::new(move || chevron_for(open()).to_string()).hidden(move || !collapsible.get())
@@ -202,30 +205,30 @@ impl DockFrame {
                         Row::new()
                             .variant(RowVariant::List)
                             .area(TOGGLE_AREA)
-                            // A fold writes the new state into the caller's value and sends the
+                            // A fold is the user's change of the open state, and sends the
                             // caller's action with it.
                             .on_click(move |ev| {
                                 if !collapsible.get_untracked() {
                                     return;
                                 }
-                                let now = !expanded.get_untracked();
-                                expanded.set(now);
+                                let now = folds.flip();
                                 if let Some(intent) = toggle.get_untracked() {
                                     ev.dispatch(
                                         intent.arg("expanded", heca_view::PropValue::Bool(now)),
                                     );
                                 }
                             })
-                            // **Its letter sits on the chevron it folds** — geometry only this widget
-                            // knows; what the letter MEANS is the caller's (`fold_hint_tone`).
+                            // **Its letter sits on the chevron it folds** — geometry only this
+                            // widget knows; what the letter MEANS is the caller's
+                            // (`fold_hint_tone`).
                             .hint_placement(move || match variant.get() {
                                 DockFrameVariant::Dock => HintPlacement::TopLeft,
                                 DockFrameVariant::Section => HintPlacement::TopRight,
                             })
                             .hint_tone(fold_tone)
                             .child([
-                                // **The grip is the frame's handle**: a frame that can be dragged is
-                                // picked up by it, and nowhere else.
+                                // **The grip is the frame's handle**: a frame that can be dragged
+                                // is picked up by it, and nowhere else.
                                 crate::WidgetModel::new(
                                     Label::new(move || {
                                         grip_glyph.get().unwrap_or_else(|| GRIP.to_owned())
@@ -248,8 +251,8 @@ impl DockFrame {
                                 })),
                             ]),
                     ),
-                    // They end where a row's content ends, so a count in the title row lines up with
-                    // the badges at the end of the rows under it.
+                    // They end where a row's content ends, so a count in the title row lines up
+                    // with the badges at the end of the rows under it.
                     crate::WidgetModel::new(
                         Flex::row()
                             .align("center")
@@ -273,8 +276,10 @@ impl DockFrame {
             .child(Icon::new(Glyph::FolderOpen).glyph(rail_glyph).size(
                 crate::style::SizeToken::theme(crate::measure!(widgets.dock_frame.rail_icon_size)),
             ));
+        let nav = signal(false);
         let base = Base::new()
             .outline(dock_outline(framed))
+            .reveal_while(nav)
             .child([
                 crate::WidgetModel::new(header),
                 crate::WidgetModel::new(body),
@@ -291,7 +296,7 @@ impl DockFrame {
             expanded,
             toggle,
             active: signal(false),
-            nav: signal(false),
+            nav,
             previous: signal(false),
             rail,
             rail_glyph,
@@ -333,7 +338,7 @@ impl DockFrame {
     ///
     /// ```ignore
     /// DockFrame::new("Development")
-    ///     .header(Flex::row().gap(Spacing::S2).child([Avatar::new("dev"), Label::new("Development")]))
+    /// .header(Flex::row().gap(Spacing::S2).child([Avatar::new("dev"), Label::new("Development")]))
     /// ```
     #[heca_grid_ui_macros::host_only("composed content — a description uses `children`")]
     pub fn header(mut self, c: impl crate::builders::IntoComponent) -> Self {
@@ -360,8 +365,8 @@ impl DockFrame {
         self
     }
 
-    /// **The glyph the grip shows** (default `⠿`, the reorder handle every reorderable list shares).
-    /// Set one only for a handle that genuinely means something else:
+    /// **The glyph the grip shows** (default `⠿`, the reorder handle every reorderable list
+    /// shares). Set one only for a handle that genuinely means something else:
     ///
     /// ```ignore
     /// DockFrame::new("Lobby").grip_glyph("≡")
@@ -398,11 +403,10 @@ impl DockFrame {
         self
     }
 
-    /// **Whether it is open** — the caller's value. A `Signal<bool>` is written when the title
-    /// row folds it, so the caller always holds what is shown; a fixed or derived value is shown,
-    /// and a fold shows the other state until that value changes. Default: open.
-    ///
-    /// HTML `<details open>`.
+    /// **Whether it is open — the caller's value** (React's controlled value; HTML `<details
+    /// open>`). A `Signal<bool>` is shared both ways: a fold writes it. A fixed or derived value is
+    /// shown as it is: a fold only tells [`on_change`](Self::on_change) and sends
+    /// [`on_toggle`](Self::on_toggle)'s action, and it folds when the caller moves the value.
     ///
     /// ```ignore
     /// let open = signal(true);
@@ -410,7 +414,23 @@ impl DockFrame {
     /// ```
     #[heca_grid_ui_macros::prop]
     pub fn open(self, open: impl IntoLive<bool>) -> Self {
-        open.into_live().bind(&self.expanded, &self.base);
+        self.expanded.control(open, &self.base);
+        self
+    }
+
+    /// **Whether it starts open, then its own** (React's `defaultValue`): a fold folds it, and
+    /// [`on_change`](Self::on_change) hears each one. Without either builder it starts open.
+    #[heca_grid_ui_macros::prop]
+    pub fn default_open(self, open: bool) -> Self {
+        self.expanded.start_at(open, &self.base);
+        self
+    }
+
+    /// **What to do when the user folds or unfolds it**, with the new state. Not told when the
+    /// caller moves the value.
+    #[heca_grid_ui_macros::host_only("behaviour crosses as an Intent, never a callback")]
+    pub fn on_change(self, f: impl Fn(bool) + 'static) -> Self {
+        self.expanded.on_change(f);
         self
     }
 
@@ -474,16 +494,6 @@ impl DockFrame {
         self
     }
 
-    /// The previous-state signal — bind it so the host flips the mark in place.
-    pub fn previous_state(&self) -> Signal<bool> {
-        self.previous
-    }
-
-    /// The active-state signal — bind it so the host can flip the wash in place.
-    pub fn active_state(&self) -> Signal<bool> {
-        self.active
-    }
-
     /// Mark the frame as the sidebar-nav **cursor** — a hollow accent border, shown distinctly
     /// from the active wash. Defaults to off.
     ///
@@ -494,20 +504,15 @@ impl DockFrame {
         self
     }
 
-    /// The nav-cursor signal — bind it so the host can flip the outline in place.
-    pub fn nav_state(&self) -> Signal<bool> {
-        self.nav
-    }
-
     /// Make the frame **rail-aware**: while the hosting region's [`RegionMode`] is
     /// [`RegionMode::CollapsedRail`], it shows `glyph` (a centred [`Icon`]) instead of its title
     /// row and body.
     ///
     /// ```ignore
-    /// let sidebar = ChromeRegion::vertical();
-    /// let mode = sidebar.mode_signal();
-    /// let files = DockFrame::new("FILES").rail(mode, Glyph::FolderOpen);
-    /// let sidebar = sidebar.dock(files);
+    /// let mode = signal(RegionMode::Expanded);         // the host's; its toggle writes it
+    /// ChromeRegion::vertical()
+    ///     .mode(mode)
+    ///     .dock(DockFrame::new("FILES").rail(mode, Glyph::FolderOpen))
     /// ```
     #[heca_grid_ui_macros::host_only("bound to a live host signal, which static data cannot drive")]
     pub fn rail(mut self, mode: Signal<RegionMode>, glyph: impl IntoLive<Glyph>) -> Self {
@@ -540,12 +545,6 @@ impl Component for DockFrame {
             self.nav.set(on);
         }
         true
-    }
-
-    /// The navigation cursor is "the current one" for this list, so an enclosing scroll region
-    /// keeps it in view — the keyboard half of scrolling, without the host wiring it per list.
-    fn wants_visible(&self) -> bool {
-        self.nav.get_untracked() || self.base.focused_by_keyboard()
     }
 
     /// The frame arranges its parts; `ROWS` says how.
@@ -641,7 +640,8 @@ impl Component for DockFrame {
                 radius,
                 Some(Glow {
                     color: glow,
-                    // Per-widget glow, intended: this widget's own measure, still scaled by `glow_size`.
+                    // Per-widget glow, intended: this widget's own measure, still scaled by
+                    // `glow_size`.
                     radius: metrics().dock_frame.nav_glow_radius.resolve(self.base.font)
                         * metrics().dock_frame.nav_glow,
                     intensity: metrics().dock_frame.nav_glow_intensity,
@@ -655,7 +655,6 @@ impl Component for DockFrame {
     }
 }
 
-impl LayoutExt for DockFrame {}
 impl StyleExt for DockFrame {}
 
 /// Its callers' children go in its body, the part its constructor names as its content area.

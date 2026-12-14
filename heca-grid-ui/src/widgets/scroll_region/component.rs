@@ -228,40 +228,12 @@ impl Component for ScrollRegion {
             _ => Handled::No,
         }
     }
-    /// Children first (the default recursion), then the held-track-press repeat:
-    /// after `widgets.scroll_region.track_repeat_delay` a held press in a scrollbar track keeps paging
-    /// toward the cursor every `widgets.scroll_region.track_repeat_interval` until released. Returns
-    /// `true` while a press is held so the host keeps ticking.
-    // syntax-ok: kept until this widget follows its values through the library
-    fn advance(&mut self, dt: f32) -> bool {
-        let mut animating = false;
+    /// Tell the pinned children what is out of sight (the held-track repeat and the wheel's end are
+    /// the library's timers, set in the constructor).
+    // syntax-ok: kept until the pinned children's count follows the rows' flashes and the offset
+    fn advance(&mut self, _dt: f32) -> bool {
         self.tell_pinned();
-        let mut fire: Option<(bool, Point)> = None;
-        if let Some(tr) = &mut self.track_repeat {
-            tr.next_in -= dt;
-            if tr.next_in <= 0.0 {
-                tr.next_in = metrics().seconds(metrics().scroll_region.track_repeat_interval);
-                fire = Some((tr.horizontal, tr.pos));
-            }
-            animating = true;
-        }
-        if let Some((horizontal, pos)) = fire {
-            self.page_toward(horizontal, pos, None);
-        }
-        // A wheel gesture reports every movement and never reports stopping, so the end is a
-        // pause. Keep asking for frames while one is pending, or the timer would only advance when
-        // something else happened to redraw — and the end would land late, or never.
-        if let Some(left) = self.wheel_idle {
-            let left = left - dt;
-            if left <= 0.0 {
-                self.wheel_idle = None;
-                self.end_scroll(None);
-            } else {
-                self.wheel_idle = Some(left);
-                animating = true;
-            }
-        }
-        animating
+        false
     }
 }
 

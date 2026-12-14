@@ -9,8 +9,8 @@ use std::rc::Rc;
 fn open_dialog() -> Dialog {
     Dialog::new("Delete pane?")
         .body(Label::new("This action cannot be undone."))
-        .action(Button::new("Cancel"))
-        .action(Button::new("Delete"))
+        .action(Button::from("Cancel"))
+        .action(Button::from("Delete"))
         .default_open(true)
 }
 
@@ -41,7 +41,7 @@ fn structure_is_overlay_holding_panel_with_title_body_and_action_row() {
 
 #[test]
 fn closed_dialog_ignores_input_and_is_not_overlay() {
-    let mut d = Dialog::new("x").action(Button::new("OK")); // not opened
+    let mut d = Dialog::new("x").action(Button::from("OK")); // not opened
     assert!(!d.overlay_active());
     assert!(!d.focusable());
     assert_eq!(
@@ -200,8 +200,8 @@ fn text_input_body_types_and_submit_nav_fires_primary() {
     // A form dialog: an Input body + OK (primary) / Cancel. `open` focuses the Input first.
     let mut d = Dialog::new("Rename pane")
         .body(Input::new().value("term"))
-        .action(Button::new("OK").on_click(move |_| f.set(true)))
-        .action(Button::new("Cancel"))
+        .action(Button::from("OK").on_click(move |_| f.set(true)))
+        .action(Button::from("Cancel"))
         .default_open(true);
     // Typed text is delivered field-first to (and consumed by) the focused input. Text, not a
     // key: `Event::TextInput` is what the user actually committed.
@@ -223,8 +223,8 @@ fn input_edit_reaches_focused_field_nav_moves_to_button() {
     // input (consumed there, focus stays on it), while an `Item*` intent moves focus.
     let mut d = Dialog::new("Rename")
         .body(Input::new().value("ab"))
-        .action(Button::new("OK"))
-        .action(Button::new("Cancel"))
+        .action(Button::from("OK"))
+        .action(Button::from("Cancel"))
         .default_open(true);
     // Editing shortcut → forwarded to the input; it is consumed and focus stays on the field.
     assert_eq!(
@@ -257,7 +257,7 @@ fn input_edit_reaches_focused_field_nav_moves_to_button() {
 fn asking_a_dialog_to_show_actually_opens_it() {
     let mut d = Dialog::new("Delete pane?")
         .body(Label::new("This action cannot be undone."))
-        .action(Button::new("Cancel"));
+        .action(Button::from("Cancel"));
     assert!(!d.is_open(), "built closed, as every surface is");
 
     Component::show(&mut d);
@@ -294,25 +294,26 @@ fn a_dialog_reports_whether_it_is_up() {
     );
 }
 
-/// **A dialog raised by its handle starts on the control it named.**
+/// **A dialog raised by its open signal starts on the control it named.**
 ///
 /// The same rule the overlay guards prove, asserted through the composed widget, because that
 /// is the shape a caller actually holds — and because forwarding a subset of a surface's
 /// behaviour is what broke the keyboard the last time it was done by halves.
 #[test]
-fn a_dialog_raised_by_its_handle_starts_where_it_said() {
+fn a_dialog_raised_by_its_open_signal_starts_where_it_said() {
+    let open = heca_reactive::signal(false);
     let mut d = Dialog::new("Delete pane?")
+        .open(open)
         .body(Label::new("This action cannot be undone."))
-        .action(Button::new("Cancel"))
-        .action(Button::new("Delete"))
+        .action(Button::from("Cancel"))
+        .action(Button::from("Delete"))
         .default_action("Delete");
     // On screen first, as a dialog is before anything raises it.
     crate::LayoutEngine::new().compute(&mut d, Size::new(800.0, 600.0));
 
-    let handle = d.handle();
-    let opener = move || handle.show();
+    let opener = move || heca_reactive::SignalUpdate::set(&open, true);
     opener();
-    d.tick(0.016);
+    d.tick(crate::testing::FRAME_SECONDS);
 
     fn focused(n: &dyn Component, out: &mut Vec<String>) {
         if n.base().is_focused()
@@ -328,7 +329,7 @@ fn a_dialog_raised_by_its_handle_starts_where_it_said() {
     focused(&d, &mut names);
     assert!(
         names.iter().any(|n| n == "Delete"),
-        "opened from a closure holding nothing but the handle, and the keyboard landed on the \
+        "opened from a closure holding nothing but the signal, and the keyboard landed on the \
          control the dialog named: {names:?}",
     );
 }
@@ -342,10 +343,10 @@ fn interleaved_body_and_actions_keep_field_focus_and_primary_activation() {
     let submit = primary.clone();
     let cancel = canceled.clone();
     let mut dialog = Dialog::new("Rename")
-        .action(Button::new("Save").on_click(move |_| submit.set(true)))
+        .action(Button::from("Save").on_click(move |_| submit.set(true)))
         .child(Input::new().value("name"))
         .child(Label::new("A second body component"))
-        .action(Button::new("Cancel").on_click(move |_| cancel.set(true)))
+        .action(Button::from("Cancel").on_click(move |_| cancel.set(true)))
         .default_open(true);
 
     assert_eq!(
@@ -366,7 +367,7 @@ fn nested_and_multiple_children_stay_between_the_title_and_actions() {
     for (width, height) in [(240.0, 220.0), (700.0, 500.0)] {
         let mut dialog = Dialog::new("Question")
             .panel_size(crate::Length::Percent(0.8), crate::Length::Percent(0.8))
-            .action(Button::new("OK"))
+            .action(Button::from("OK"))
             .child(
                 Grid::new()
                     .template_row("auto auto")
@@ -443,7 +444,7 @@ fn resizing_a_panel_gives_extra_height_to_its_body() {
         let mut dialog = Dialog::new("Question")
             .panel_size(crate::Length::Px(300.0), crate::Length::Px(height))
             .child(Label::new("Body"))
-            .action(Button::new("OK"))
+            .action(Button::from("OK"))
             .default_open(true);
         crate::LayoutEngine::new().compute(&mut dialog, Size::new(800.0, 600.0));
         let body = dialog.part_mut(BODY_AREA).unwrap().base().bounds.size.h;
@@ -469,9 +470,9 @@ fn enter_on_a_focused_cancel_presses_cancel_not_ok() {
     let cancel = Rc::new(Cell::new(false));
     let (o, c) = (ok.clone(), cancel.clone());
     let mut d = Dialog::new("Close the pane?")
-        .action(Button::new("OK").on_click(move |_| o.set(true)))
+        .action(Button::from("OK").on_click(move |_| o.set(true)))
         .action(
-            Button::new("Cancel")
+            Button::from("Cancel")
                 .key("cancel")
                 .on_click(move |_| c.set(true)),
         )
@@ -496,8 +497,10 @@ fn a_flag_flip_reaches_the_overlay_and_hides_nothing() {
     use crate::animation::Presence;
     use crate::component::wrapped_surface::surface;
     use heca_reactive::{SignalGet as _, SignalUpdate as _};
-    let mut d = Dialog::new("Delete pane?").body(Label::new("Sure?"));
-    let open = d.open_signal();
+    let open = heca_reactive::signal(false);
+    let mut d = Dialog::new("Delete pane?")
+        .body(Label::new("Sure?"))
+        .open(open);
     crate::LayoutEngine::new().compute(&mut d, Size::new(800.0, 600.0));
     d.tick(0.0);
     let overlay_up = |d: &Dialog| {
@@ -507,10 +510,10 @@ fn a_flag_flip_reaches_the_overlay_and_hides_nothing() {
     };
 
     open.set(true);
-    d.tick(0.016);
+    d.tick(crate::testing::FRAME_SECONDS);
     assert!(overlay_up(&d), "the overlay is up");
     open.set(false);
-    d.tick(0.016);
+    d.tick(crate::testing::FRAME_SECONDS);
     assert!(!overlay_up(&d), "and down again");
     assert!(
         d.base().visible.get_untracked(),
@@ -580,8 +583,8 @@ fn a_dialog_born_open_places_the_keyboard_whatever_the_builders_order() {
     let dialog = || {
         Dialog::new("Delete pane?")
             .child(Label::new("Sure?"))
-            .action(Button::new("Cancel").key("cancel").area("cancel"))
-            .action(Button::new("Delete").key("delete"))
+            .action(Button::from("Cancel").key("cancel").area("cancel"))
+            .action(Button::from("Delete").key("delete"))
     };
     let named_first = dialog().default_action("cancel").default_open(true);
     let opened_first = dialog().default_open(true).default_action("cancel");
@@ -605,8 +608,8 @@ fn enter_presses_the_first_declared_action_not_the_first_part_of_the_row() {
     let o = ok.clone();
     let mut d = Dialog::new("Close the pane?")
         .child_in_slot(Dialog::ACTIONS, Label::new("note"))
-        .action(Button::new("OK").key("ok").on_click(move |_| o.set(true)))
-        .action(Button::new("Cancel"))
+        .action(Button::from("OK").key("ok").on_click(move |_| o.set(true)))
+        .action(Button::from("Cancel"))
         .default_open(true);
     crate::LayoutEngine::new().compute(&mut d, Size::new(800.0, 600.0));
     // Nothing holds the keyboard: the key reaches the panel's own rule.

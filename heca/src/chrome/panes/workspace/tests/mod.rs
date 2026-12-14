@@ -11,12 +11,18 @@ use crate::chrome::panes::pane::testing::{model_at, recording_callbacks};
 use crate::chrome::panes::terminal::Terminal;
 
 fn seams() -> WorkspaceSeams {
+    seams_following(heca_reactive::signal(None))
+}
+
+/// [`seams`] whose pane with the keyboard is `active` — the test's own value, set to move the
+/// keyboard as the app's `set_active_pane` does.
+fn seams_following(active: heca_reactive::Signal<Option<PaneId>>) -> WorkspaceSeams {
     WorkspaceSeams {
         column: ColumnCallbacks {
             tint: heca_grid_ui::Color::new(0, 255, 0, 255),
             pick: Rc::new(|_| {}),
         },
-        pane: recording_callbacks().0,
+        pane: crate::chrome::panes::pane::testing::recording_callbacks_following(active).0,
         header_env: None,
         registered: Rc::new(|_| panic!("no registered factory in this fixture")),
         resize_column: Rc::new(|_, _| {}),
@@ -116,10 +122,15 @@ fn laid_out_with(
     let mut window = Flex::column().width(800.0).height(600.0);
     let mut ws: heca_grid_ui::WidgetModel = heca_grid_ui::WidgetModel::new(workspace(seams));
     assert!(ws.set_props(model), "the workspace takes its model");
-    window.base_mut().children.push(ws);
+    window = heca_grid_ui::builders::Parent::child(window, ws);
     LayoutEngine::new().compute(&mut window, heca_grid_ui::Size::new(800.0, 600.0));
     let ws = window.base_mut().children.remove(0);
     (window, ws)
+}
+
+/// **Seat `ws` in the window root's workspace seat**, as the app does.
+fn seat_ws(window: &mut Flex, ws: heca_grid_ui::WidgetModel) {
+    crate::chrome::seat_in_window(window, &[super::WORKSPACE_SEAT], ws);
 }
 
 /// What painting `root` draws.

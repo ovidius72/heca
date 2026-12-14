@@ -185,4 +185,3 @@ impl Component for Resizable {
         crate::component::paint_widget(&self.grid, cx);
     }
 }
-impl LayoutExt for Resizable {}

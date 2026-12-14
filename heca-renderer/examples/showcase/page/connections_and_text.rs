@@ -4,11 +4,25 @@ use heca_grid_ui::scene::ArrowHeads;
 use heca_grid_ui::{Line, MapChildren, MessageList, Resizable, TreeLayout};
 
 pub(super) fn build(theme: &Theme) -> Grid {
+    // The entries are the page's own: a list that grows, one wrapped entry per line, each kept as
+    // the list grows (by its number — two equal lines are still two entries).
+    let lines = signal(vec![(
+        0usize,
+        "Scroll up to pause following. Return to the bottom to follow new entries.".to_string(),
+    )]);
+    let append = move |text: String| {
+        lines.update(|l| l.push((l.len(), text)));
+    };
     let messages = MessageList::new()
         .visible_lines(theme.colors.input.max_lines)
-        .message("Scroll up to pause following. Return to the bottom to follow new entries.");
-    let feed = messages.feed();
+        .child(lines.keyed(
+            |(n, _): &(usize, String)| *n,
+            |line| Label::new(move || line.get().1).wrap(true),
+        ));
+    // The editor's text, shared with it: the button reads it and empties it.
+    let text = signal(String::new());
     let editor = Input::new()
+        .value(text)
         .multiline(true)
         .width(Length::FULL)
         .placeholder("Enter adds a new line… type @ to mention someone")
@@ -21,19 +35,11 @@ pub(super) fn build(theme: &Theme) -> Grid {
             |name: Signal<String>| Label::new(name),
             |name: &String| format!("@{name} "),
         )
-        .on_submit({
-            let feed = feed.clone();
-            move |action| {
-                if let SignalData::String(text) = action.data {
-                    feed.message(text);
-                }
-            }
-        });
-    let text = editor.text_signal();
-    let send = Button::new("Append entry").on_click(move |_| {
+        .on_submit(append);
+    let send = Button::from("Append entry").on_click(move |_| {
         let message = text.get_untracked();
         if !message.is_empty() {
-            feed.message(message);
+            append(message);
             text.set(String::new());
         }
     });
@@ -67,7 +73,7 @@ pub(super) fn build(theme: &Theme) -> Grid {
                 .child(Line::new().start_y(0.0).end_y(1.0).arrows(ArrowHeads::Both)),
         )
         .child(
-            TreeLayout::new(Button::new("Parent"))
+            TreeLayout::new(Button::from("Parent"))
                 .branch(Button::secondary("One"))
                 .branch(
                     TreeLayout::new(Button::secondary("Two")).branch(Button::secondary("Nested")),

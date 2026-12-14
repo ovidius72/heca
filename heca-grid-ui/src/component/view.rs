@@ -147,10 +147,6 @@ impl<V: View> Component for Mounted<V> {
     }
 }
 
-/// `.grow(..)`, `.width(..)` and the rest — a placed component sizes like any widget, and what its
-/// holder says wins over what its tree asks for.
-impl<V: View> crate::builders::LayoutExt for Mounted<V> {}
-
 impl<V: View> Drop for Mounted<V> {
     fn drop(&mut self) {
         // The tree goes first: its widgets hold values made in these scopes.

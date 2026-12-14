@@ -37,11 +37,9 @@ impl Window {
     fn new() -> (Self, WorkspaceModel) {
         let frames = heca_grid_ui::testing::Frames::count();
         let mut root = crate::chrome::new_window_root();
-        let seams = seams();
-        let active = seams.pane.active_pane;
-        root.base_mut()
-            .children
-            .push(heca_grid_ui::WidgetModel::new(workspace(seams)));
+        let active = heca_reactive::signal(None);
+        let seams = seams_following(active);
+        seat_ws(&mut root, heca_grid_ui::WidgetModel::new(workspace(seams)));
         // Terminals bound to their owner, as the host binds a pane's: they say what they ask for.
         let mut model = two_columns();
         let mut terminals = Vec::new();
@@ -66,8 +64,15 @@ impl Window {
     /// One frame: the model handed over, the tree ticked, laid out and painted, the viewports shown.
     fn frame(&mut self, model: &WorkspaceModel) -> Asked {
         heca_grid_ui::frame_served();
-        assert!(self.root.base_mut().children[0].set_props(model));
-        let animating = self.root.tick(0.016);
+        let workspace = self
+            .root
+            .base_mut()
+            .children
+            .iter_mut()
+            .find(|c| c.base().key.as_deref() == Some(super::super::WORKSPACE_KEY))
+            .expect("the workspace is seated");
+        assert!(workspace.set_props(model));
+        let animating = self.root.tick(heca_grid_ui::testing::FRAME_SECONDS);
         heca_grid_ui::settle_focus(&mut self.root);
         heca_grid_ui::LayoutEngine::new()
             .compute(&mut self.root, heca_grid_ui::Size::new(800.0, 600.0));

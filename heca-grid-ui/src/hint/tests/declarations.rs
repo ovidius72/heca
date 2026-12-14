@@ -4,7 +4,6 @@ use crate::hint::*;
 use crate::widgets::{Flex, KeyHint, Surface};
 use heca_core::layout::Rectangle;
 use heca_core::layout::{Point, Size};
-use heca_reactive::SignalUpdate;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -341,7 +340,7 @@ fn a_button_inside_a_declaring_container_still_gets_its_own_letter() {
     // …and it holds two things of its own, one of which is an ordinary button.
     let mut label = Surface::new();
     label.base_mut().bounds = Rectangle::new(Point::new(0.0, 0.0), Size::new(200.0, 40.0));
-    let mut button = Button::new("Close").on_click(|_| {});
+    let mut button = Button::from("Close").on_click(|_| {});
     button.base_mut().bounds = Rectangle::new(Point::new(0.0, 50.0), Size::new(40.0, 40.0));
     region
         .base_mut()
@@ -375,7 +374,7 @@ fn a_wrapper_and_the_one_thing_it_holds_share_a_letter() {
 
     let log = Rc::new(RefCell::new(Vec::new()));
     let seen = log.clone();
-    let mut card = Button::new("Card").on_click(|_| {});
+    let mut card = Button::from("Card").on_click(|_| {});
     card.base_mut().bounds = Rectangle::new(Point::new(0.0, 0.0), Size::new(80.0, 40.0));
     let mut wrapper = KeyHint::new(card).on_hint(move || seen.borrow_mut().push("wrapper"));
     wrapper.base_mut().bounds = Rectangle::new(Point::new(0.0, 0.0), Size::new(80.0, 40.0));
@@ -415,8 +414,10 @@ fn skips_hidden_subtrees_and_silent_nodes() {
         .children
         .push(crate::WidgetModel::new(silent_parent));
 
-    let mut hidden = KeyHint::new(Surface::new()).on_hint(|| unreachable!("hidden"));
-    hidden.base_mut().visible.set(false);
+    let hidden = crate::builders::PresenceExt::visible(
+        KeyHint::new(Surface::new()).on_hint(|| unreachable!("hidden")),
+        false,
+    );
     root.base_mut()
         .children
         .push(crate::WidgetModel::new(hidden));

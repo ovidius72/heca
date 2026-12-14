@@ -150,7 +150,7 @@ mod tests {
             a.leave();
             assert!(a.is_leaving(), "{label} holds the surface while it goes");
             let mut frames = 0;
-            while a.tick(1.0 / 60.0) && frames < 600 {
+            while a.tick(crate::testing::FRAME_SECONDS) && frames < 600 {
                 frames += 1;
             }
             assert!(!a.is_leaving(), "{label} lets go at the end");

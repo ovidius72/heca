@@ -21,7 +21,7 @@ fn a_described_scrollbar_updates_its_existing_native_state_and_form_value() {
         .prop("name", PropValue::Text("position".into()))
         .prop("scroll_height", 1000.0.into())
         .prop("client_height", 100.0.into())
-        .prop("scroll_top", 50.0.into());
+        .prop("value", 50.0.into());
     let mut forms = FormBindings::default();
     let mut widget = registry
         .realize(&node, &Theme::default(), &emitter(), &mut forms)
@@ -30,7 +30,7 @@ fn a_described_scrollbar_updates_its_existing_native_state_and_form_value() {
         forms.collect().get("position"),
         Some(&PropValue::Float(50.0))
     );
-    let update = node.prop("scroll_top", 150.0.into());
+    let update = node.prop("value", 150.0.into());
     assert!(
         registry
             .update_state(widget.as_mut(), &update, &Theme::default())
@@ -51,7 +51,7 @@ fn a_described_scrollbar_takes_the_dom_names() {
         .prop("name", PropValue::Text("position".into()))
         .prop("scroll_height", 1000.0.into())
         .prop("client_height", 100.0.into())
-        .prop("scroll_top", 70.0.into());
+        .prop("value", 70.0.into());
     let mut forms = FormBindings::default();
     registry
         .realize(&node, &Theme::default(), &emitter(), &mut forms)
@@ -68,7 +68,7 @@ fn invalid_state_data_reports_the_property_and_node_path() {
         ViewNode::new(WidgetId::ScrollBar)
             .prop("scroll_height", true.into())
             .prop("name", "position".into())
-            .prop("scroll_top", 42.0.into()),
+            .prop("value", 42.0.into()),
     );
     let diagnostics = Rc::new(RefCell::new(Vec::new()));
     let seen = diagnostics.clone();

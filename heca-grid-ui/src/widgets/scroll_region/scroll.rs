@@ -4,18 +4,6 @@ use super::*;
 use crate::layout::metrics;
 
 impl ScrollRegion {
-    /// The reactive vertical scroll offset (content px). Read or drive it from the
-    /// host: `region.scroll_offset().get_untracked()` / `.set(v)`. Use
-    /// [`scroll_to`](Self::scroll_to) to set with clamping.
-    pub fn scroll_offset(&self) -> Signal<f32> {
-        self.scroll_offset
-    }
-    /// The reactive **horizontal** scroll offset (content px). Only meaningful when
-    /// its axes include horizontal. Use [`scroll_to_x`](Self::scroll_to_x)
-    /// to set with clamping.
-    pub fn scroll_offset_x(&self) -> Signal<f32> {
-        self.scroll_offset_x
-    }
     /// Set the horizontal scroll offset, clamped to `[0, max_offset_x]`, bake it
     /// into the children's bounds, and request a repaint. Returns the clamped value.
     /// Pauses layout-only following until navigation or typing, including across resize.
@@ -27,9 +15,9 @@ impl ScrollRegion {
     }
     /// Set the scroll offset, clamped to `[0, max_offset]`, bake it into the
     /// children's bounds immediately, and request a repaint. Returns the clamped
-    /// value actually applied. Prefer this over raw `scroll_offset().set()` —
-    /// it keeps the shifted bounds (used for paint, hit-testing, and DnD) in
-    /// sync with the offset in the same call.
+    /// value actually applied. It keeps the shifted bounds (used for paint, hit-testing, and DnD)
+    /// in sync with the offset in the same call; a signal given to
+    /// [`scroll_offset`](Self::scroll_offset) and written is applied on the next layout.
     /// Pauses layout-only following until navigation or typing, including across resize.
     pub fn scroll_to(&mut self, offset: f32) -> f32 {
         let before = self.scroll_offset.get_untracked();
@@ -92,8 +80,11 @@ impl ScrollRegion {
             self.fire(self.on_scroll_start.as_deref(), cause);
         }
         // A gesture with a release ends on that release; a wheel ends on silence.
-        self.wheel_idle = matches!(cause, Some(Event::Scroll(_)) | None)
-            .then_some(metrics().seconds(metrics().scroll_region.wheel_idle_end));
+        let idle = metrics().seconds(metrics().scroll_region.wheel_idle_end);
+        self.wheel_end.set(
+            matches!(cause, Some(Event::Scroll(_)) | None)
+                .then(|| crate::clock::now() + std::time::Duration::from_secs_f32(idle)),
+        );
         self.fire(self.on_scroll.as_deref(), cause);
     }
     /// Act on a keyboard scroll intent, or decline it.
@@ -156,7 +147,7 @@ impl ScrollRegion {
             return;
         }
         self.scrolling = false;
-        self.wheel_idle = None;
+        self.wheel_end.set(None);
         self.fire(self.on_scroll_end.as_deref(), cause);
     }
     /// Hand one listener the current position. Silent when nobody is listening — the region drives
@@ -191,7 +182,11 @@ impl ScrollRegion {
     pub(super) fn release_grabs(&mut self) -> bool {
         let ended = self.thumb_grab.take().is_some()
             | self.h_thumb_grab.take().is_some()
-            | self.track_repeat.take().is_some();
+            | self
+                .track_repeat
+                .try_update(Option::take)
+                .flatten()
+                .is_some();
         if ended {
             // The thumb may go from bright to rest if the cursor is no longer over the lane.
             self.base.mark_needs_paint();

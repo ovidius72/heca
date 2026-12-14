@@ -24,7 +24,8 @@ impl Component for CommandPalette {
         self.base.visible.get_untracked() && (self.is_open() || self.panel_shown())
     }
     /// **Its arrival and exit are its panel's** — the palette itself has no animation, so a host
-    /// asking whether it is still leaving (to keep its layer drawn) is answered by the panel that is.
+    /// asking whether it is still leaving (to keep its layer drawn) is answered by the panel that
+    /// is.
     fn wraps_surface(&self) -> bool {
         true
     }
@@ -34,7 +35,6 @@ impl Component for CommandPalette {
     }
 
     fn remeasure(&mut self) {
-        self.sync_query();
         self.sync_view();
     }
 
@@ -50,7 +50,6 @@ impl Component for CommandPalette {
         if !self.is_open() {
             return Handled::No;
         }
-        self.sync_query();
         match ev {
             Event::Widget(WidgetIntent::Dismiss) => {
                 self.dismiss();
@@ -86,9 +85,11 @@ impl Component for CommandPalette {
                 if let SearchAction::SetQuery(text) = recalled
                     && text != query
                 {
-                    self.query.set(Self::with_sigil(sigil, &text));
-                    self.on_query_replaced();
-                    self.base.mark_needs_layout();
+                    // The palette hears it as it hears every change to the query, told it was a
+                    // recall so the walk goes on.
+                    let text = Self::with_sigil(sigil, &text);
+                    self.recalled = Some(text.clone());
+                    self.query.set(text);
                 }
                 Handled::Yes
             }

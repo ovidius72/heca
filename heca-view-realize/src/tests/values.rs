@@ -215,7 +215,7 @@ fn every_fixed_value_set_reaches_its_widget() {
         painted(
             &ViewNode::new(WidgetId::Label)
                 .text("STATUS")
-                .prop("align", a.into()),
+                .prop("text_align", a.into()),
         )
     };
     assert_ne!(
@@ -358,5 +358,23 @@ fn a_bad_colour_does_not_discard_its_neighbours() {
     assert!(
         w.base().style.visual.fill.is_none(),
         "the bad one was dropped, not fatal"
+    );
+}
+
+/// **An SVG written in a description arrives whole** — its `#` and `%` survive the trip as a
+/// `data:` URL, and the host reads back the very picture the plugin wrote.
+#[test]
+fn an_svg_written_in_a_description_arrives_whole() {
+    let svg = "<svg id='a%23b' fill='#0f0' width='100%'/>";
+    use heca_view::build::Style as _;
+    let node = heca_view::build::Image::from(heca_view::ViewImageSource::svg(svg)).into_node();
+    let text = node
+        .props
+        .get("src")
+        .and_then(|v| v.as_text())
+        .expect("src");
+    assert_eq!(
+        heca_grid_ui::image::ImageSource::from_text(text),
+        Some(heca_grid_ui::image::ImageSource::svg(svg))
     );
 }

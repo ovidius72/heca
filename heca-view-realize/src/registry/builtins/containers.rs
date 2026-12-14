@@ -1,6 +1,7 @@
 //! Registered containers factories.
 
 use super::*;
+use heca_grid_ui::PresenceExt as _;
 use heca_grid_ui::builders::Parent as _;
 
 pub(super) fn v_stack(
@@ -116,7 +117,8 @@ pub(super) fn tree_layout(
 ) -> Result<heca_grid_ui::WidgetModel, RealizeError> {
     Ok({
         let parent: heca_grid_ui::WidgetModel = if node.children.is_empty() {
-            heca_grid_ui::WidgetModel::new(Flex::empty())
+            // No parent described: a place that takes no room.
+            heca_grid_ui::WidgetModel::new(Flex::row().hidden(true))
         } else {
             cx.child(node, 0)?
         };
@@ -136,7 +138,7 @@ pub(super) fn message_list(
     Ok({
         let mut list = with_props(heca_grid_ui::MessageList::new(), node, theme);
         for index in 0..node.children.len() {
-            list = list.entry(cx.child(node, index)?);
+            list = list.child(cx.child(node, index)?);
         }
         heca_grid_ui::WidgetModel::new(list)
     })
@@ -238,7 +240,7 @@ pub(super) fn list(
     cx: &mut RealizeCx<'_>,
 ) -> Result<heca_grid_ui::WidgetModel, RealizeError> {
     use heca_grid_ui::widgets::List;
-    use heca_reactive::{SignalGet, SignalUpdate, create_effect, signal};
+    use heca_reactive::{SignalGet, create_effect, signal};
 
     let items: Vec<ViewNode> = node.children.clone();
     let positions = signal((0..items.len()).collect::<Vec<usize>>());
@@ -250,10 +252,14 @@ pub(super) fn list(
             heca_grid_ui::WidgetModel::new(Flex::row())
         })
     });
-    if let Some(at) = node.props.get("selected").and_then(PropValue::as_float) {
-        list.selected_signal()
-            .set((at >= 0.0).then_some(at as usize));
-    }
+    // The row the plugin says is selected, kept by the list in a value of its own here.
+    let selected = heca_reactive::signal(
+        node.props
+            .get("selected")
+            .and_then(PropValue::as_float)
+            .and_then(|at| (at >= 0.0).then_some(at as usize)),
+    );
+    list = list.selected(selected);
     let emit = cx.emit().clone();
     if let Some(intent) = node.events.get(ViewEvent::Activate.name()) {
         let (intent, emit) = (intent.clone(), emit.clone());
@@ -261,7 +267,7 @@ pub(super) fn list(
             list.on_choose(move |at| emit(intent.clone().arg("index", PropValue::Int(at as i64))));
     }
     if let Some(intent) = node.events.get(ViewEvent::Move.name()) {
-        let (intent, selected) = (intent.clone(), list.selected_signal());
+        let intent = intent.clone();
         create_effect(move |before: Option<()>| {
             let now = selected.get();
             // The selection it starts with (the first run) is not a move.

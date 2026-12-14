@@ -14,17 +14,14 @@ use crate::builders::{LayoutExt, Parent, StyleExt};
 use crate::color::Color;
 use crate::component::{Base, Component, PaintCx};
 use crate::component::{Edge, Outline};
-use crate::effects::Attention;
 use crate::layout::metrics;
 use crate::scene::Glow;
 use crate::style::SpaceExt as _;
 use crate::style::{Align, Direction, Space, Spacing};
 use crate::widgets::ActiveMarker;
 use heca_core::layout::{Point, Rectangle, Size};
-use heca_reactive::{Signal, SignalGet, SignalUpdate, signal};
+use heca_reactive::{Signal, SignalGet, signal};
 
-/// Number of flashes a `needs attention` pulse plays.
-const ATTENTION_PULSES: u32 = 4;
 // Per-widget glow, intended: this widget's own measure, still scaled by `glow_size`.
 
 /// **Where a list row's content starts and ends**, from its own edges — a
@@ -145,10 +142,6 @@ pub struct Row {
     /// **"You were just here"** — the row a back-and-forth binding would return to. A wash fainter
     /// than any other state, under all of them. See [`previous`](Row::previous).
     previous: Signal<bool>,
-    /// **May this row ask to be scrolled into view?** `None` (the default) means yes, always —
-    /// which is right for a list whose cursor only the keyboard moves. See
-    /// [`reveal_when`](Row::reveal_when).
-    reveal: Option<Signal<bool>>,
     marker: ActiveMarker,
     /// The selection outline's width, when set; `None` draws the theme's glowing ring.
     border_width: Option<crate::style::BorderToken>,
@@ -159,11 +152,6 @@ pub struct Row {
     highlight: Option<Color>,
     /// Overrides the theme's row-scale previous mark — see [`Row::previous_tint`].
     previous_tint: Option<Color>,
-    /// "Needs attention" pulse + the host-owned request signal that fires it.
-    attention: Attention,
-    attention_req: Option<Signal<bool>>,
-    /// Color of the attention pulse (default: theme warning).
-    attention_color: Option<Color>,
     /// Its background at rest — see [`RowVariant`].
     variant: RowVariant,
 }
@@ -204,7 +192,6 @@ impl Default for Row {
     }
 }
 
-impl LayoutExt for Row {}
 impl StyleExt for Row {}
 impl Parent for Row {}
 

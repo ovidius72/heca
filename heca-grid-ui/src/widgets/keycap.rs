@@ -3,8 +3,8 @@
 //! A shortcut is a row of them — `Flex::row().child([Keycap::new(NfGlyph::Command),
 //! Keycap::new("K")])` — laid out by the engine like any other children, so nothing measures or
 //! positions a chip by hand. The chip itself (its size for the text, the two looks, the glyph's
-//! contrast with its fill) is [`KeyCap`]'s, the same drawing the picker's letters use, so a key in a
-//! palette row and a letter over a pane are one look.
+//! contrast with its fill) is [`KeyCap`]'s, the same drawing the picker's letters use, so a key in
+//! a palette row and a letter over a pane are one look.
 //!
 //! ```
 //! use heca_grid_ui::prelude::*;
@@ -37,15 +37,14 @@ pub struct Keycap {
 impl Keycap {
     /// A key: its text (`"K"`, `"Esc"`, `"F5"`) or a Nerd Font key glyph (`NfGlyph::Command`).
     pub fn new(cap: impl Into<KeyCap>) -> Self {
-        let mut base = Base::new();
-        // A chip keeps its size: in a row of keys squeezed for room, the text beside it gives way.
-        base.style.layout.flex_shrink = Some(0.0);
         Self {
-            base,
+            base: Base::new(),
             cap: cap.into(),
             variant: KeycapVariant::default(),
             tone: heca_reactive::signal(None),
         }
+        // A chip keeps its size: in a row of keys squeezed for room, the text beside it gives way.
+        .shrink(0.0)
     }
 
     /// **The chip's look** — [`Filled`](KeycapVariant::Filled) (the default: a solid glowing chip,
@@ -126,5 +125,3 @@ impl Component for Keycap {
         }
     }
 }
-
-impl LayoutExt for Keycap {}

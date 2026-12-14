@@ -21,6 +21,15 @@ use heca_reactive::{SignalGet, SignalUpdate, signal};
 use crate::chrome::{PaneFacts, panes::pane_items::LineCx};
 
 /// Every tooltip's words in the tree under `node` — where a status's label now lives.
+/// A built-in pane line as the dock builds it: the line and its binding to the pane's facts.
+fn built_in_line(name: &str, cx: &LineCx) -> heca_grid_ui::WidgetModel {
+    let line = crate::providers::workspaces::row_lines::builtin_row_lines()
+        .into_iter()
+        .find(|line| line.name == name)
+        .unwrap_or_else(|| panic!("{name} is a built-in line"));
+    (line.build)(cx)
+}
+
 fn tooltips(node: &dyn heca_grid_ui::Component) -> Vec<String> {
     use heca_reactive::SignalGet;
     let mut found: Vec<String> = node
@@ -58,14 +67,15 @@ fn status_icons_and_tones_change_together_without_rebuilding_the_row() {
         )
     });
     let statuses = signal(Rc::new(AgentsConfig::default().statuses));
-    let mut root = Flex::column()
-        .width(Length::FULL)
-        .child(super::build(&LineCx {
+    let mut root = Flex::column().width(Length::FULL).child(built_in_line(
+        "agent",
+        &LineCx {
             head: Default::default(),
             facts,
             agent_statuses: statuses,
             agent_session_line: signal(Default::default()),
-        }));
+        },
+    ));
     for (state, label, glyph, color) in [
         ("working", "Working", Glyph::Lightning, theme.colors.accent),
         (
@@ -150,10 +160,12 @@ fn the_line_follows_reports_and_config_without_a_rebuild() {
         agent_statuses: statuses,
         agent_session_line: signal(Default::default()),
     };
-    let mut root = Flex::column().width(Length::FULL).child(super::build(&cx));
+    let mut root = Flex::column()
+        .width(Length::FULL)
+        .child(built_in_line("agent", &cx));
     let mut task = Flex::column()
         .width(Length::FULL)
-        .child(super::task_line(&cx));
+        .child(built_in_line("agent_task", &cx));
     let draw = |root: &mut Flex| {
         crate::chrome::paint_chrome_root(root, 340.0, 240.0, &theme)
             .iter()
@@ -229,12 +241,15 @@ fn long_reported_text_stays_inside_a_narrow_sidebar() {
             })),
         )
     });
-    let line = super::build(&LineCx {
-        head: Default::default(),
-        facts,
-        agent_statuses: signal(Rc::new(AgentsConfig::default().statuses)),
-        agent_session_line: signal(Default::default()),
-    });
+    let line = built_in_line(
+        "agent",
+        &LineCx {
+            head: Default::default(),
+            facts,
+            agent_statuses: signal(Rc::new(AgentsConfig::default().statuses)),
+            agent_session_line: signal(Default::default()),
+        },
+    );
     let mut root = Flex::column().width(Length::FULL).child(line);
     for width in [150.0, 240.0, 420.0] {
         let scene = crate::chrome::paint_chrome_root(&mut root, width, 240.0, &theme);
@@ -287,8 +302,8 @@ fn the_identity_is_the_model_else_the_name_and_the_session_line_follows_its_sett
     };
     let mut root = Flex::column()
         .width(Length::FULL)
-        .child(super::build(&cx))
-        .child(super::session_line(&cx));
+        .child(built_in_line("agent", &cx))
+        .child(built_in_line("agent_session", &cx));
     let words = |root: &mut Flex| {
         crate::chrome::paint_chrome_root(root, 480.0, 240.0, &theme)
             .iter()
@@ -372,8 +387,8 @@ fn arbitrary_driver_artwork_uses_the_shared_image_widget_and_clears_in_place() {
     };
     let mut root = Flex::column()
         .width(Length::FULL)
-        .child(super::build(&cx))
-        .child(super::session_line(&cx));
+        .child(built_in_line("agent", &cx))
+        .child(built_in_line("agent_session", &cx));
     let images = |scene: &Scene| {
         scene.iter().filter(|cmd| matches!(cmd, DrawCommand::Host(host) if matches!(host.draw, HostDraw::Image { .. }))).count()
     };
@@ -449,5 +464,66 @@ fn arbitrary_driver_artwork_uses_the_shared_image_widget_and_clears_in_place() {
         scene
             .iter()
             .any(|cmd| matches!(cmd, DrawCommand::Text(text) if text.text == "External"))
+    );
+}
+
+/// How many times the program's glyph (`Glyph::Folder` here) is drawn by a line placed alone.
+fn program_glyphs(line: heca_grid_ui::component::Mounted<super::AgentLine>) -> usize {
+    use heca_grid_ui::widgets::Glyph;
+    let folder = Glyph::Folder.primary_char().unwrap().to_string();
+    let mut root = Flex::column().width(Length::FULL).child(line);
+    crate::chrome::paint_chrome_root(&mut root, 360.0, 240.0, &Theme::default())
+        .iter()
+        .filter(|cmd| matches!(cmd, DrawCommand::Text(text) if text.text == folder))
+        .count()
+}
+
+/// **The program's glyph stands in for a logo, once**: with no logo it is drawn, and with a logo
+/// that cannot be drawn it is drawn in the logo's place — never twice.
+#[test]
+fn the_programs_glyph_stands_in_for_the_logo_once() {
+    use super::{AgentLine, AgentLineProps as _};
+    use heca_grid_ui::image::ImageSource;
+    use heca_grid_ui::widgets::Glyph;
+    assert_eq!(
+        program_glyphs(AgentLine::new("model", Glyph::Folder)),
+        1,
+        "no logo"
+    );
+    let broken = ImageSource::bytes(b"not a picture".to_vec());
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    // A picture is loaded off the frame; its failure arrives a moment later.
+    loop {
+        let drawn =
+            program_glyphs(AgentLine::new("model", Glyph::Folder).logo(Some(broken.clone())));
+        if drawn == 1 || std::time::Instant::now() > deadline {
+            assert_eq!(drawn, 1, "a logo that cannot be drawn");
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
+/// **What the agent says about its work is the line's tooltip**, and it follows the report.
+#[test]
+fn the_agents_detail_is_the_lines_tooltip_and_follows_it() {
+    use super::{AgentLine, AgentLineProps as _};
+    use heca_grid_ui::widgets::Glyph;
+    let detail = signal("Reading the parser".to_string());
+    let mut root = Flex::column()
+        .width(Length::FULL)
+        .child(AgentLine::new("model", Glyph::Folder).detail(detail));
+    crate::chrome::paint_chrome_root(&mut root, 360.0, 240.0, &Theme::default());
+    assert!(
+        tooltips(&root)
+            .iter()
+            .any(|tip| tip == "Reading the parser")
+    );
+    detail.set("Writing tests".into());
+    crate::chrome::paint_chrome_root(&mut root, 360.0, 240.0, &Theme::default());
+    assert!(
+        tooltips(&root).iter().any(|tip| tip == "Writing tests"),
+        "{:?}",
+        tooltips(&root)
     );
 }

@@ -19,7 +19,7 @@ impl Overlay {
     ///
     /// There are two ways in and they must not each carry their own version of what opening means:
     /// a caller says [`show`](Overlay::show), or the open flag is simply set — by
-    /// [`SurfaceHandle`], by [`open`](Overlay::open), by a host binding its own state.
+    /// [`open`](Overlay::open), by a host binding its own state.
     /// Reacting in the verb alone is what left the second way half-done: the arrival played,
     /// because the frame walk follows the flag every frame, but the keyboard was never
     /// put where the surface said, because that lived in `show` and nothing else called it. A
@@ -67,16 +67,6 @@ impl Overlay {
             true => self.close(),
             false => self.show(),
         }
-    }
-
-    /// The open-state signal — the host (or composing widget) binds this.
-    /// **A handle to show and close this surface from anywhere.** See [`SurfaceHandle`].
-    pub fn handle(&self) -> SurfaceHandle {
-        SurfaceHandle::new(self.base.open)
-    }
-
-    pub fn open_signal(&self) -> Signal<bool> {
-        self.base.open
     }
 
     pub(super) fn is_open(&self) -> bool {

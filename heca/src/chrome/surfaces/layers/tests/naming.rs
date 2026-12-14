@@ -347,8 +347,8 @@ fn a_key_dispatched_at_the_window_root_reaches_a_placed_surface() {
         declaring(
             heca_grid_ui::WidgetModel::new(
                 Dialog::new("Close pane?")
-                    .action(Button::new("Cancel"))
-                    .action(Button::new("OK"))
+                    .action(Button::from("Cancel"))
+                    .action(Button::from("OK"))
                     .default_open(true),
             ),
             true,

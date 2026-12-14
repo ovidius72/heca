@@ -35,7 +35,7 @@ fn drag_in(widget: &mut Resizable, delta: f64, theme: &Theme) {
 #[test]
 fn an_input_cannot_be_dragged_below_one_readable_line_at_any_theme_font() {
     for multiline in [false, true] {
-        let mut input = Input::new().multiline(multiline).value("readable");
+        let mut input = Input::new().multiline(multiline).default_value("readable");
         common::give_keyboard(&mut input);
         let mut widget = Resizable::new(input).width(220.0);
         for font in [12.0, 24.0] {
@@ -64,10 +64,8 @@ fn an_input_cannot_be_dragged_below_one_readable_line_at_any_theme_font() {
 
 #[test]
 fn resizing_respects_both_limits_and_keeps_the_editor_and_scrollbar_alive() {
-    let mut input = Input::new()
-        .multiline(true)
-        .value("one\ntwo\nthree\nfour\nfive\nsix");
-    let text = input.text_signal();
+    let text = heca_reactive::signal("one\ntwo\nthree\nfour\nfive\nsix".to_owned());
+    let mut input = Input::new().multiline(true).value(text);
     common::give_keyboard(&mut input);
     let mut widget = Resizable::new(input)
         .width(220.0)
@@ -127,9 +125,9 @@ fn the_same_control_resizes_non_editor_content() {
 
 #[test]
 fn pressing_the_grip_hands_focus_to_the_editor_instead_of_an_unrelated_control() {
-    let input = Input::new().multiline(true);
-    let text = input.text_signal();
-    let mut other = Input::new().value("other");
+    let text = heca_reactive::signal(String::new());
+    let input = Input::new().multiline(true).value(text);
+    let mut other = Input::new().default_value("other");
     common::give_keyboard(&mut other);
     let mut root = Flex::column()
         .width(300.0)

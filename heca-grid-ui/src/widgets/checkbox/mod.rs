@@ -1,50 +1,36 @@
 //! [`Checkbox`] — a boolean change widget: a bordered square that fills with a glowing accent
-//! indicator (popping in from the centre) when checked, beside an optional label. Shares the
-//! change-widget pattern with [`Toggle`](super::Toggle): flipping it emits
-//! `Action::value("checkbox-change", SignalData::Bool(new))` to an
-//! [`on_change`](Checkbox::on_change) handler.
+//! indicator (popping in from the centre) when checked, beside an optional label. Its state is
+//! controlled or uncontrolled, as in React and as a [`Toggle`](super::Toggle)'s:
+//! [`value`](Checkbox::value) takes the caller's value,
+//! [`default_value`](Checkbox::default_value) where it starts on its own, and
+//! [`on_change`](Checkbox::on_change) hears the user's flips.
 //!
 //! **HTML's `<label>` with its `<input type="checkbox">`.** The box is a part of its own — the
 //! control: one Tab stop, one pick letter, flashed, dimmed and ringed by the library on the box
-//! alone. The checkbox is a row of that box and a [`Label`], laid out by the library; a click on the
-//! label (anywhere outside the box) clicks the box ([`EventCx::click_part`](crate::event::EventCx::click_part)),
-//! as a `<label>` clicks its input — and the checkbox's one pick letter is the row's, so picking it
-//! clicks the box the same way. While disabled the box is dimmed and the label muted.
+//! alone. The checkbox is a row of that box and a [`Label`], laid out by the library; a click on
+//! the label (anywhere outside the box) clicks the box
+//! ([`EventCx::click_part`](crate::event::EventCx::click_part)), as a `<label>` clicks its input —
+//! and the checkbox's one pick letter is the row's, so picking it clicks the box the same way.
+//! While disabled the box is dimmed and the label muted.
 //!
 //! ```ignore
-//! Checkbox::new().checked(settings.confirm_quit).label("Confirm quit")
+//! Checkbox::new().value(settings.confirm_quit).label("Confirm quit")
 //! ```
 
 mod box_part;
 
-use crate::action::{Action, SignalData};
 use crate::builders::{EventExt, HintExt, LayoutExt, PlaceExt, PresenceExt, StyleExt};
 use crate::component::{Base, Component, PaintCx};
 use crate::layout::metrics;
 use crate::style::{Align, Direction};
 use crate::widgets::Label;
 use box_part::CheckboxBox;
-use heca_reactive::{Signal, SignalGet, SignalUpdate, SignalWith, signal};
-use std::cell::RefCell;
-use std::rc::Rc;
+use heca_reactive::{Signal, SignalGet, SignalWith, signal};
 
 /// The area the box sits in — the part a click on the label clicks.
 const BOX_AREA: &str = "box";
 /// The area the label sits in.
 const LABEL_AREA: &str = "label";
-
-/// What a flip tells: the handler [`on_change`](Checkbox::on_change) set, shared with the box that
-/// flips, so setting it again replaces it.
-type ChangeHandler = Rc<RefCell<Option<Box<dyn Fn(Action)>>>>;
-
-/// **The input's activation behaviour**: flip the state (the mark follows it) and tell the handler.
-fn flip(checked: Signal<bool>, on_change: &ChangeHandler) {
-    let new = !checked.get_untracked();
-    checked.set(new);
-    if let Some(f) = on_change.borrow().as_ref() {
-        f(Action::value("checkbox-change", SignalData::Bool(new)));
-    }
-}
 
 /// Which side of the box the [`Checkbox`] label sits on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, heca_grid_ui_macros::PropName)]
@@ -56,28 +42,26 @@ pub enum LabelSide {
     Left,
 }
 
-/// A boolean checkbox with an optional, clickable label. Emits `checkbox-change` with the new
-/// [`bool`] when it flips (a click on the box or the label, the `activate` keys or its pick letter).
+/// A boolean checkbox with an optional, clickable label, flipped by a click on the box or the
+/// label, the `activate` keys or its pick letter.
 pub struct Checkbox {
     base: Base,
-    /// Checked state, exposed reactively via [`state`](Checkbox::state).
-    checked: Signal<bool>,
+    /// Checked or not — the caller's, or its own.
+    checked: crate::builders::Controlled<bool>,
     /// The label's text; the label leaves the row while it is empty.
     label: Signal<String>,
-    on_change: ChangeHandler,
 }
 
 #[heca_grid_ui_macros::props]
 impl Checkbox {
     /// A new checkbox, unchecked and label-less by default.
     pub fn new() -> Self {
-        let checked = signal(false);
+        let checked = crate::builders::Controlled::new(false);
         let text = signal(String::new());
-        let on_change: ChangeHandler = Rc::default();
         let base = Base::new();
         let disabled = base.disabled;
         // The box is the control and follows the checkbox's own `disabled` — the same value.
-        let part = CheckboxBox::new(checked, Rc::clone(&on_change))
+        let part = CheckboxBox::new(checked.clone())
             .area(BOX_AREA)
             .disabled(disabled)
             // The row holds the one pick letter, as a `<label>` is clickable.
@@ -96,7 +80,6 @@ impl Checkbox {
             base,
             checked,
             label: text,
-            on_change,
         }
         .direction(Direction::Row)
         .align(Align::Center)
@@ -111,16 +94,25 @@ impl Checkbox {
         .on_click(|ev| ev.click_part(BOX_AREA))
     }
 
-    /// **Whether it is checked** — fixed, or the caller's own state: a `Signal<bool>` is kept equal
-    /// both ways, so setting it checks the box and a click writes it (a controlled input). Before the
-    /// checkbox is first laid out the mark starts where the state is; after, it fills or empties.
+    /// **Whether it is checked — the caller's value** (React's controlled `checked`). A
+    /// `Signal<bool>` is shared both ways: a flip writes it. A fixed or derived value is shown as
+    /// it is: a flip only tells [`on_change`](Self::on_change). The mark fills or empties to each
+    /// state.
     ///
     /// ```ignore
-    /// Checkbox::new().checked(settings.confirm_quit).label("Confirm quit")
+    /// Checkbox::new().value(settings.confirm_quit).label("Confirm quit")
     /// ```
     #[heca_grid_ui_macros::prop]
-    pub fn checked(self, checked: impl crate::builders::IntoLive<bool>) -> Self {
-        checked.into_live().bind(&self.checked, &self.base);
+    pub fn value(self, checked: impl crate::builders::IntoLive<bool>) -> Self {
+        self.checked.control(checked, &self.base);
+        self
+    }
+
+    /// **Where it starts, then its own** (React's `defaultChecked`): the checkbox keeps its state
+    /// from here, and [`on_change`](Self::on_change) hears each flip.
+    #[heca_grid_ui_macros::prop]
+    pub fn default_value(self, checked: bool) -> Self {
+        self.checked.start_at(checked, &self.base);
         self
     }
 
@@ -142,22 +134,12 @@ impl Checkbox {
         })
     }
 
-    /// Set the change handler. Receives `Action::value("checkbox-change",
-    /// SignalData::Bool(new_state))` each time the box is toggled.
+    /// **What to do when the user flips it**, with the new state. Not told when the caller moves
+    /// the value.
     #[heca_grid_ui_macros::host_only("behaviour crosses as an Intent, never a callback")]
-    pub fn on_change(self, f: impl Fn(Action) + 'static) -> Self {
-        *self.on_change.borrow_mut() = Some(Box::new(f));
+    pub fn on_change(self, f: impl Fn(bool) + 'static) -> Self {
+        self.checked.on_change(f);
         self
-    }
-
-    /// The checked-state signal — bind UI to it reactively.
-    pub fn state(&self) -> Signal<bool> {
-        self.checked
-    }
-
-    /// Current checked state (untracked read).
-    pub fn is_checked(&self) -> bool {
-        self.checked.get_untracked()
     }
 }
 
@@ -188,7 +170,6 @@ impl Default for Checkbox {
     }
 }
 
-impl LayoutExt for Checkbox {}
 impl StyleExt for Checkbox {}
 
 #[cfg(test)]

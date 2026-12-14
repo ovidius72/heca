@@ -74,7 +74,7 @@ reinventing something, and it will be rejected.
      segment, divider between) — which is exactly a pane's title bar, already used there and in
      the showcase.
    - **`heca/src/components/`** — app-side compositions shared by a second surface
-     (`FolderLine`, `PaneName`). Its `mod.rs` carries the widget-vs-component test.
+     (`FolderLine`). Its `mod.rs` carries the widget-vs-component test.
    - **`heca/src/chrome/<group>/<surface>/`** — components still living beside their only surface
      (`surfaces/expose/pane_card/`, `providers/workspaces/pane_row.rs`, `panes/pane/shell/`). A component is
      born next to its surface and moves up the day a **second** caller wants it.

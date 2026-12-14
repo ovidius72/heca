@@ -49,11 +49,17 @@ pub(crate) fn ask_action_arguments(
     let choices = Choices::of(&missing, &Places::of(state, &meta.args, &missing, &given));
     let label = meta.label.clone();
     let placeholder = format!("{label} › {}: {}", missing.name, missing.description);
-    let palette = CommandPalette::new()
-        .placeholder(&placeholder)
-        .search(search_model(state, "arguments", state.settings.search_case))
-        .source(move |query| choices.commands(&meta.name, &given, &missing, query, &emit));
-    open_command_palette(state, None, None, Some(palette));
+    let search = search_model(state, "arguments", state.settings.search_case);
+    let prepared = move |query: heca_reactive::Signal<String>| {
+        CommandPalette::new()
+            .placeholder(&placeholder)
+            .search(search)
+            .commands(move || {
+                use heca_reactive::SignalGet as _;
+                choices.commands(&meta.name, &given, &missing, &query.get(), &emit)
+            })
+    };
+    open_command_palette(state, None, None, Some(Box::new(prepared)));
     Ok(())
 }
 

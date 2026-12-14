@@ -64,10 +64,8 @@ impl Pane {
     /// from the frame — a terminal its `widgets.terminal.padding`, a header its inset — so a
     /// content that declares nothing sits right against the border. `.padding(x)` still sets one.
     pub fn new() -> Self {
-        let mut base = Base::new().outline(Outline::of(Edge::Theme));
-        base.style.layout.direction = Direction::Column;
         Self {
-            base,
+            base: Base::new().outline(Outline::of(Edge::Theme)),
             border_width: None,
             border_color: None,
             frost: None,
@@ -75,6 +73,7 @@ impl Pane {
             active_border_color: None,
             active_glow: None,
         }
+        .direction(Direction::Column)
         // The theme's surfaces' corner, unless it declares its own.
         .radius(heca_theme::RadiusToken::theme(heca_theme::measure!(
             border_radius
@@ -83,9 +82,7 @@ impl Pane {
 
     /// A horizontal (row) pane.
     pub fn row() -> Self {
-        let mut pane = Self::new();
-        pane.base.style.layout.direction = Direction::Row;
-        pane
+        Self::new().direction(Direction::Row)
     }
 
     /// **The kind of border this pane draws** — none, a continuous line, or the corner-bracket
@@ -190,7 +187,8 @@ impl Pane {
 
     /// **Whether this is the active pane** — the one the keyboard is in. The pane follows it in
     /// place, nothing rebuilt: its frame takes the `active_*` colour and glow — one width whatever
-    /// the state, so a change of focus moves nothing — what it holds is tinted with that colour, and it is where the keyboard lands when nothing inside holds it.
+    /// the state, so a change of focus moves nothing — what it holds is tinted with that colour,
+    /// and it is where the keyboard lands when nothing inside holds it.
     ///
     /// ```ignore
     /// Pane::new()
@@ -261,8 +259,8 @@ impl Pane {
     }
 
     /// The glow around its frame now. A pane that follows [`current`](Self::current) wears the
-    /// active glow, in the frame's colour, while it is active and none otherwise; any other pane its
-    /// explicit `.glow(..)`. `None` leaves the theme's rest glow, added at paint.
+    /// active glow, in the frame's colour, while it is active and none otherwise; any other pane
+    /// its explicit `.glow(..)`. `None` leaves the theme's rest glow, added at paint.
     fn glow(&self) -> Option<crate::scene::Glow> {
         if self.active.is_none() {
             return self.base.style.visual.glow;
@@ -388,7 +386,6 @@ impl Default for Pane {
     }
 }
 
-impl LayoutExt for Pane {}
 impl StyleExt for Pane {}
 impl Parent for Pane {}
 

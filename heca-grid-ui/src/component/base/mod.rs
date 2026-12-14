@@ -66,6 +66,25 @@ pub struct BaseFields {
     /// default, so every focusable widget shows it; `BaseFields::focus_ring``(false)` is CSS
     /// `outline: none`, for a surface that shows focus its own way (a dialog, a terminal).
     pub(crate) focus_ring: bool,
+    /// **A control** — a button, a row, a switch: one keyboard stop and one click target as soon as
+    /// something listens to its click, and the state layer of one. Declared by the control in its
+    /// constructor (`Base::new().control(true)`); a container that listens to clicks (to focus
+    /// itself) stays a container.
+    pub(crate) control: bool,
+    /// **Whether the control takes the press for its whole box**, so its content never sees it.
+    /// `true` by default; a control holding controls of its own — a notification card with its
+    /// buttons — says `false`, so those still take their own press.
+    pub(crate) whole_press: bool,
+    /// **Kept in view while this is true**, as well as while the keyboard has it — the cursor a
+    /// list moves onto a row, the focus of the field a caret is in. Set with
+    /// `Base::reveal_while`.
+    pub(crate) reveal_while: Option<Signal<bool>>,
+    /// **Kept in view only while this is true** — `false` while the mouse moved the cursor (what
+    /// the pointer is on is in view already). Set with `FocusExt::reveal_when`.
+    pub(crate) reveal_allowed: Option<Signal<bool>>,
+    /// **The reveal gate in force** — its own [`reveal_allowed`](Self::reveal_allowed), else the
+    /// nearest ancestor's, resolved by the layout pass (CSS-style inheritance).
+    pub(crate) reveal_gate: Option<Signal<bool>>,
     /// **The tone of its focus ring** — CSS `outline-color`, set with `BaseFields::focus_ring_tone`.
     /// `None` takes the theme's ring.
     pub(crate) focus_ring_tone: Option<crate::Tone>,
@@ -658,21 +677,14 @@ pub struct BaseFields {
     pub(crate) hidden_value: Option<crate::builders::LiveValue<bool>>,
     /// The weight its text declares — fixed or followed — if it declares one; `None` inherits.
     pub(crate) weight_value: Option<crate::builders::LiveValue<crate::style::FontWeight>>,
-    /// The spaces that follow a value (`gap(move || …)`, `padding(move || …)`), each with where it
-    /// goes, applied by every layout pass.
-    pub(crate) space_values: Vec<(
-        crate::builders::SpaceField,
-        crate::builders::LiveValue<crate::style::Space>,
-    )>,
+    /// **The layout fields that follow a value** — `width(move || …)`, `gap(move || …)`,
+    /// `overflow_y(move || …)` — each with how it is written, applied by every layout pass: the one
+    /// mechanism every followed layout field goes through.
+    pub(crate) layout_values: Vec<crate::builders::LayoutValue>,
     /// The size variant, when it follows a value (`size(move || …)`), applied by every layout pass
     /// before the variant is passed down; `None` from the value means "take the parent's".
     pub(crate) size_variant_value:
         Option<crate::builders::LiveValue<Option<crate::style::WidgetSize>>>,
-    /// Sizes that follow a value (`width(move || …)`), applied by every layout pass.
-    pub(crate) size_values: Vec<(
-        crate::builders::SizeField,
-        crate::builders::LiveValue<crate::style::Length>,
-    )>,
 }
 
 /// **What a widget said it shows**, waiting for its first layout to be followed.
@@ -693,4 +705,7 @@ pub(crate) struct ContentArea {
     pub(crate) area: &'static str,
     /// It holds one thing: a fill replaces it, rather than adding beside it.
     pub(crate) single: bool,
+    /// The children go **into this widget, before its own part in `area`** rather than into that
+    /// part ([`Base::content_before`]).
+    pub(crate) before: bool,
 }

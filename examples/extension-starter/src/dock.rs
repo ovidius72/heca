@@ -1,6 +1,6 @@
 //! **A dock** — a panel the user places in a sidebar, moves, folds and hides. The same dock is
-//! placed twice here, once in each sidebar: a second placement is a second `Notes::new(..)` with its
-//! own id, never a second implementation. Where it ends up is the user's choice (`[[docks]]` in
+//! placed twice here, once in each sidebar: a second placement is a second `Notes::new(..)` with
+//! its own id, never a second implementation. Where it ends up is the user's choice (`[[docks]]` in
 //! `config.toml`); the lines in `register` are only the default.
 
 use heca::{ChromeCtx, ContainerContribution, Contribution, Intent, Provider, RegionSet, regions};
@@ -61,7 +61,7 @@ impl Provider for Notes {
                 // A button runs an action by name. `.on_hint(..)` gives it a letter in the
                 // `prefix+/` picker, which runs the same action from the keyboard.
                 .child(
-                    Button::new("Open the panel")
+                    Button::from("Open the panel")
                         .on_click(|ev| ev.dispatch(Intent::new("starter.toggle_panel")))
                         .on_hint(Intent::new("starter.toggle_panel")),
                 )

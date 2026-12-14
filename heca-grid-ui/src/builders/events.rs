@@ -59,7 +59,7 @@ pub trait EventExt: Component + Sized {
     /// would be refused). The native twin of a description's `.on_press(Intent)`:
     ///
     /// ```ignore
-    /// Button::new("Restart").on_press(Intent::new("docker.restart").arg("id", id))
+    /// Button::from("Restart").on_press(Intent::new("docker.restart").arg("id", id))
     /// ```
     ///
     /// - The intent goes to the nearest container listening with [`on_dispatch`](Self::on_dispatch)
@@ -130,6 +130,19 @@ pub trait EventExt: Component + Sized {
     /// The pointer left this widget.
     fn on_pointer_leave(self, f: impl FnMut(&mut crate::event::EventCx<'_>) + 'static) -> Self {
         self.on(crate::event::EventKind::PointerLeave, f)
+    }
+
+    /// **The pointer passes through where it covers nothing** — CSS `pointer-events: none` on a
+    /// box whose children take the pointer: a column of cards over the page is under the pointer
+    /// only on a card, and the page between them still answers it. Its children are reached and
+    /// hovered as ever.
+    ///
+    /// ```ignore
+    /// Flex::column().pass_through(true).child(cards)
+    /// ```
+    fn pass_through(mut self, through: bool) -> Self {
+        self.base_mut().surface = through;
+        self
     }
 
     /// The wheel turned over this widget. Stop propagation to keep it from also scrolling whatever
@@ -222,8 +235,8 @@ pub trait EventExt: Component + Sized {
         self.on(crate::event::EventKind::Unmount, f)
     }
 
-    /// A drag began on this widget (it declared a [`draggable`](super::DragExt::draggable) id and the
-    /// pointer travelled past the threshold).
+    /// A drag began on this widget (it declared a [`draggable`](super::DragExt::draggable) id and
+    /// the pointer travelled past the threshold).
     fn on_drag_start(self, f: impl FnMut(&mut crate::event::EventCx<'_>) + 'static) -> Self {
         self.on(crate::event::EventKind::DragStart, f)
     }
@@ -316,7 +329,7 @@ pub fn listen(
     // target (`is_one_click_target`). Asked of the widget's kind, not of every widget with a
     // handler: the dock wrapper and the pane shell listen to clicks to focus themselves and must
     // not become a stop or claim the press.
-    if kind.presses_widget() && widget.is_control() {
+    if kind.presses_widget() && widget.base().is_control() {
         widget.base_mut().set_tab_stop(true);
     }
     widget

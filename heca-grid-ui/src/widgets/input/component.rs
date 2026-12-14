@@ -36,15 +36,15 @@ impl Component for Input {
             self.cursor.set(text.chars().count());
             self.anchor.set(None);
             self.seen_text = text;
-            self.blink_origin = crate::clock::now();
+            self.caret.restart();
         }
         self.cursor
             .set(self.cursor.get_untracked().min(self.char_count()));
         let mut view = self.view.borrow_mut();
-        view.multiline = self.multiline;
+        view.multiline = self.multiline.get_untracked();
         view.font = self.base.font;
         view.caret_width = self.base.input_style.caret_width.max(0.0);
-        let lines = if self.multiline {
+        let lines = if self.multiline.get_untracked() {
             self.max_lines
                 .unwrap_or(self.base.input_style.max_lines)
                 .max(1)
@@ -127,10 +127,7 @@ impl Component for Input {
             }
             Event::Widget(WidgetIntent::EditSubmit) => {
                 if let Some(submit) = &self.on_submit {
-                    submit(Action::value(
-                        "input-submit",
-                        SignalData::String(self.value_str()),
-                    ));
+                    submit(self.value_str());
                     Handled::Yes
                 } else {
                     Handled::No
@@ -144,7 +141,7 @@ impl Component for Input {
             // and the selection cycle reads `click_count`: 1 = caret, 2 = word, 3 = all,
             // 4 = deselect and start again.
             Event::PointerDown(p) => {
-                self.blink_origin = crate::clock::now();
+                self.caret.restart();
                 self.anchor.set(None);
                 self.cursor
                     .set(self.view.borrow().index_at(p.pos, self.text_origin(), true));
@@ -182,7 +179,7 @@ impl Component for Input {
                 let text = text.replace("\r\n", "\n").replace('\r', "\n");
                 let text: String = text
                     .chars()
-                    .filter(|ch| self.multiline || *ch != '\n')
+                    .filter(|ch| self.multiline.get_untracked() || *ch != '\n')
                     .collect();
                 self.insert_text(&text);
                 Handled::Yes
@@ -214,42 +211,6 @@ impl Component for Input {
             self.base.mark_needs_layout();
         }
         handled
-    }
-
-    // The caret is driven by real time (`blink_origin`), not the frame `dt`. `tick`
-    // does no continuous animation; it only damages the field when the caret actually
-    // toggles, so a blink repaints just the input's rect (not the whole scene). The
-    // wake at the next toggle is scheduled via `next_redraw`.
-    // syntax-ok: kept until this widget follows its values through the library
-    fn advance(&mut self, _dt: f32) -> bool {
-        if self.base.focused.get_untracked() {
-            // Written only when it flips; the field and its caret are drawn again by following it.
-            let on = self.caret_visible();
-            if self.caret.get_untracked() != on {
-                self.caret.set(on);
-            }
-        }
-        false
-    }
-
-    // syntax-ok: kept until this widget follows its values through the library
-    fn own_redraw(&self) -> Option<f32> {
-        // Its tooltip, its flash and what it holds are woken by the library's walk, focused or not.
-        let period = self.blink_period();
-        if !self.base.focused.get_untracked() || period <= 0.0 {
-            return None;
-        }
-        // Time until the caret flips: the next half-period boundary.
-        let phase = crate::clock::since(self.blink_origin)
-            .as_secs_f32()
-            .rem_euclid(period);
-        let half = period / 2.0;
-        let caret = if phase < half {
-            half - phase
-        } else {
-            period - phase
-        };
-        Some(caret)
     }
 }
 

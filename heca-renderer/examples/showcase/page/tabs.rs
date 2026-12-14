@@ -1,19 +1,19 @@
 use super::*;
 
 pub(super) fn build(_cx: &DemoCx<'_>) -> Tabs {
-    let report = |a: Action| println!("[showcase] {} -> {:?}", a.name, a.data);
-    Tabs::empty()
-        .tab(
+    let report = |value: String| println!("[showcase] tabs -> {value}");
+    Tabs::new()
+        .child(
             Choice::new("files")
                 .child(Icon::new(Glyph::FolderOpen))
                 .child(Label::new("FILES")),
         )
-        .tab(
+        .child(
             Choice::new("issues")
                 .child(Label::new("ISSUES"))
                 .child(Badge::danger("3")),
         )
-        .tab(Choice::labeled("log", "LOG"))
-        .selected(1)
+        .child(Choice::labeled("log", "LOG"))
+        .default_value("issues")
         .on_change(report)
 }

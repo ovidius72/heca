@@ -15,15 +15,15 @@ impl Input {
             // key" fixup existed to paper over.
             GridKey::Char(_) | GridKey::Space => return Handled::No,
             GridKey::Enter
-                if self.multiline
+                if self.multiline.get_untracked()
                     && !crate::event::modifiers().ctrl
                     && !crate::event::modifiers().meta
                     && !crate::event::modifiers().alt =>
             {
                 self.insert('\n')
             }
-            GridKey::ArrowUp if self.multiline => self.move_vertical(true),
-            GridKey::ArrowDown if self.multiline => self.move_vertical(false),
+            GridKey::ArrowUp if self.multiline.get_untracked() => self.move_vertical(true),
+            GridKey::ArrowDown if self.multiline.get_untracked() => self.move_vertical(false),
             GridKey::Backspace => self.backspace(self.delete_granularity()),
             GridKey::Delete => self.delete(self.delete_granularity()),
             GridKey::ArrowLeft => self.move_caret(true, self.granularity()),
@@ -40,7 +40,7 @@ impl Input {
         let n = self.char_count();
         self.anchor.set((n > 0).then_some(0));
         self.cursor.set(n);
-        self.blink_origin = crate::clock::now();
+        self.caret.restart();
     }
 
     /// Movement granularity from the current modifiers: Ctrl/Cmd → to start/end,
@@ -59,7 +59,7 @@ impl Input {
     /// **extends/shrinks** the selection (anchoring at the start position);
     /// without Shift it collapses any selection and moves the caret.
     pub(super) fn move_caret(&mut self, left: bool, gran: Granularity) {
-        self.blink_origin = crate::clock::now();
+        self.caret.restart();
 
         if crate::event::modifiers().shift {
             // Begin anchoring at the caret if no selection is active yet.
@@ -127,7 +127,7 @@ impl Input {
             self.anchor.set(None);
         }
         self.cursor.set(next);
-        self.blink_origin = crate::clock::now();
+        self.caret.restart();
     }
 }
 

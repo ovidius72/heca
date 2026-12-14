@@ -11,12 +11,14 @@ use crate::{DropdownItem, Events, Intent, PropMap, PropValue, ViewEvent, WidgetI
 /// # The model (SwiftUI/Flutter-style)
 /// A node is **five things, all owned by *this* node**:
 /// - [`kind`](Self::kind) — which widget it is ([`WidgetId`]).
-/// - [`props`](Self::props) — its **own** styling/content values ([`PropMap`] = `name → PropValue`).
+/// - [`props`](Self::props) — its **own** styling/content values ([`PropMap`] = `name →
+/// PropValue`).
 ///   Props are **per node**: `.prop("gap", …)` on a `Column` styles *the column*, not its children.
 ///   (That's why the props next to `.child(…)` calls look like "sibling" props — they belong to the
 ///   node you called `.prop` on, i.e. the container.)
 /// - [`events`](Self::events) — its **own** event → [`Intent`] bindings. Behaviour is an action
-///   **id** (+ args), never a Rust closure, so the tree stays serializable across the plugin boundary.
+///   **id** (+ args), never a Rust closure, so the tree stays serializable across the plugin
+///   boundary.
 /// - [`actions`](Self::actions) — **verbs it answers to by name**, each bound to an [`Intent`]. An
 ///   event is fired *at* a node by what the user did to it; an action is a name a key binding, the
 ///   palette or a script says out loud, and the node on screen that declares it is the one that
@@ -25,8 +27,9 @@ use crate::{DropdownItem, Events, Intent, PropMap, PropValue, ViewEvent, WidgetI
 ///   props / events / children. Composition is recursive: a child is styled exactly like its parent,
 ///   by putting props on *that child*.
 ///
-/// The builder just chains for ergonomics; the children are a vector underneath — `.child(n)` appends
-/// one and `.child([a, b])` appends many, so `Column().child(a).child(b)` ≡ `Column().child([a, b])`.
+/// The builder just chains for ergonomics; the children are a vector underneath — `.child(n)`
+/// appends one and `.child([a, b])` appends many, so `Column().child(a).child(b)` ≡
+/// `Column().child([a, b])`.
 ///
 /// ```ignore
 /// ViewNode::new(WidgetId::VStack)
@@ -46,12 +49,12 @@ use crate::{DropdownItem, Events, Intent, PropMap, PropValue, ViewEvent, WidgetI
 /// ```
 ///
 /// # Style props — every kind, no list
-/// **Any field of `Layout` or `Visual` is a prop on
-/// any kind**, named exactly as the field is. Layout: `padding`, `margin` (+ per-side), `gap`,
-/// `gap_spacing`, `align`, `align_self`, `justify`, `justify_items`, `justify_self`, `direction`,
-/// `width`, `height`, min/max sizes, `flex`, `order`, `flex_grow`, `flex_shrink`, `hidden`, `grid_cell`, `size`,
-/// `overflow` (`"visible"`, `"clip"`, `"scroll"`).
-/// Appearance: `fill`, `border`, `glow`, `radius`, `font_size`.
+/// **Any field of `Layout` or `Visual` is a prop on any kind**, named exactly as the field is.
+/// Layout: `padding`, `margin` (+ per-side), `gap`, `gap_spacing`, `align`, `align_self`,
+/// `justify`, `justify_items`, `justify_self`, `direction`, `width`, `height`, min/max sizes,
+/// `flex`, `order`, `flex_grow`, `flex_shrink`, `hidden`, `grid_cell`, `size`, `overflow`
+/// (`"visible"`, `"clip"`, `"scroll"`). Appearance: `fill`, `border`, `glow`, `radius`,
+/// `font_size`.
 ///
 /// `realize` does **not** enumerate them — it merges by name against each half's own fields, so a
 /// field added to either is settable from a description with no change to the mapper.
@@ -87,9 +90,9 @@ use crate::{DropdownItem, Events, Intent, PropMap, PropValue, ViewEvent, WidgetI
 /// signals. Appearance **used to be** in this group; it has since left.
 ///
 /// # Props & events by kind
-/// Missing/mistyped props are ignored (the widget keeps its default) — the model is untrusted input,
-/// so `realize` is total, and a bad value costs only itself: its neighbours on the same node still
-/// apply. The table below is a **reader's summary**; the widget's builders are the authority:
+/// Missing/mistyped props are ignored (the widget keeps its default) — the model is untrusted
+/// input, so `realize` is total, and a bad value costs only itself: its neighbours on the same node
+/// still apply. The table below is a **reader's summary**; the widget's builders are the authority:
 ///
 /// | Kind | Props it reads | Events |
 /// |------|----------------|--------|
@@ -97,46 +100,61 @@ use crate::{DropdownItem, Events, Intent, PropMap, PropValue, ViewEvent, WidgetI
 /// | `Card` | `text` (title) + children | — |
 /// | `Surface` | (container — children only) | — |
 /// | `Panel` | `text` (the heading; omit it and no header row is drawn) + children | — |
-/// | `Scroll` | `axes` (`vertical` \| `horizontal` \| `both`, default vertical), `follow_bottom` (Bool, default false) + children | scroll lifecycle |
-/// | `Line` | `start_x` / `start_y` / `end_x` / `end_y` (Float shares), `arrows` (`none` \| `start` \| `end` \| `both`) | — |
+/// | `Scroll` | `axes` (`vertical` \| `horizontal` \| `both`, default vertical), `follow_bottom`
+/// (Bool, default false) + children | scroll lifecycle |
+/// | `Line` | `start_x` / `start_y` / `end_x` / `end_y` (Float shares), `arrows` (`none` \| `start`
+/// \| `end` \| `both`) | — |
 /// | `TreeLayout` | first child is parent, remaining children are branches | — |
 /// | `MessageList` | `message` (initial text entry), `visible_lines` (Int) + children | — |
-/// | `Resizable` | `grip` (optional Glyph override; default diagonal corner strokes) + content children; shared `min_height` / `max_height` | — |
-/// | `Label` | `text`, `bold`, `italic`, `underline`, `strikethrough`, `preserve_whitespace` (Bool), `wrap` (Bool), `max_lines` (Int) | — |
+/// | `Resizable` | `grip` (optional Glyph override; default diagonal corner strokes) + content
+/// children; shared `min_height` / `max_height` | — |
+/// | `Label` | `text`, `bold`, `italic`, `underline`, `strikethrough`, `preserve_whitespace`
+/// (Bool), `wrap` (Bool), `max_lines` (Int) | — |
 /// | `Badge` / `Tag` / `Alert` | `text` | — |
 /// | `Button` / `BadgeButton` | `text`, `variant`, `size` | `press` |
 /// | `Icon` / `IconButton` / `RailCell` | `icon` (Glyph **name**), `size` | `press` (button/rail) |
-/// | `Input` | `text` (the **value**), `placeholder`, `placeholder_on_focus` (Bool, default false), `name`, `multiline` (Bool, default false), `max_lines` (Int, theme default) | `change` · `submit` |
+/// | `Input` | `text` (the **value**), `placeholder`, `placeholder_on_focus` (Bool, default false),
+/// `name`, `multiline` (Bool, default false), `max_lines` (Int, theme default) | `change` ·
+/// `submit` |
 /// | `Toggle` | `on` (Bool), `name` | `change` |
 /// | `Checkbox` | `checked` (Bool), `text` (label), `name` | `change` |
 /// | `Gauge` | `value` (Float) | — |
 /// | `StatusDot` | — | — |
-/// | `Separator` | `orientation` (`horizontal` \| `vertical`, default horizontal), `length` (Float px; omit to stretch) | — |
-/// | `Splitter` | `orientation` (`vertical` \| `horizontal`, default vertical), `line` (Bool) | `resize` (arg `delta`, Float px) |
-/// | `LandingSlot` | `label` (the letter), `filled` (Bool), `while_dragging` (the drag kind it appears for), `accepting` (the drag kind it takes), `edge` (Bool: a line, not a place) | — |
-/// | `DockFrame` | `text` (title), `expanded` / `frameless` / `active` / `nav_selected` (Bool); **slot**: `header`, `header_actions`, else body (default) | `toggle` |
-/// | `Toast` | `text` (title), `severity`, `icon`, `body`, `action_text`, `dismissible` | `press` · `dismiss` · `action` |
-/// | `Choice` | `value` (Text/Int), `text` (childless sugar) + children | `press` (standalone only) |
-/// | `Select` / `Tabs` | `selected` (Int) + `Choice` children | `change` (carries the chosen **value**) |
-/// | `ItemGroup` | `text` (header), `expanded` (Bool) + children (the rows) | `toggle` (carries the new `expanded`) |
+/// | `Separator` | `orientation` (`horizontal` \| `vertical`, default horizontal), `length` (Float
+/// px; omit to stretch) | — |
+/// | `Splitter` | `orientation` (`vertical` \| `horizontal`, default vertical), `line` (Bool) |
+/// `resize` (arg `delta`, Float px) |
+/// | `LandingSlot` | `label` (the letter), `filled` (Bool), `while_dragging` (the drag kind it
+/// appears for), `accepting` (the drag kind it takes), `edge` (Bool: a line, not a place) | — |
+/// | `DockFrame` | `text` (title), `expanded` / `frameless` / `active` / `nav_selected` (Bool);
+/// **slot**: `header`, `header_actions`, else body (default) | `toggle` |
+/// | `Toast` | `text` (title), `severity`, `icon`, `body`, `action_text`, `dismissible` | `press` ·
+/// `dismiss` · `action` |
+/// | `Choice` | `value` (Text/Int), `text` (childless sugar) + children | `press` (standalone only)
+/// |
+/// | `Select` / `Tabs` | `selected` (Int) + `Choice` children | `change` (carries the chosen
+/// **value**) |
+/// | `ItemGroup` | `text` (header), `expanded` (Bool) + children (the rows) | `toggle` (carries the
+/// new `expanded`) |
 /// | `MarkerGroup` | `active` (Bool), `nav_selected` (Bool) + children | — (an indicator) |
-/// | `Grid` | `columns` / `rows` / `areas` (List of CSS-like strings); per-**child**: `area`, or `col`/`row`/`col_span`/`row_span` | — |
+/// | `Grid` | `columns` / `rows` / `areas` (List of CSS-like strings); per-**child**: `area`, or
+/// `col`/`row`/`col_span`/`row_span` | — |
 /// | `KeyHintGroup` | `open` (the **action** that opens the picker) + children | — |
 ///
-/// Every kind also takes a **`hint`** event (what a `prefix+/` pick does to it) and an **`actions`**
-/// map (verbs it answers to by name) — both universal, both read once for every kind.
+/// Every kind also takes a **`hint`** event (what a `prefix+/` pick does to it) and an
+/// **`actions`** map (verbs it answers to by name) — both universal, both read once for every kind.
 ///
 /// A **`"name"` prop** on a value widget (`Input`/`Toggle`/`Checkbox`) opts it into a submitted
 /// modal's returned data (`ModalResult::Action { data }`, see `OverlayHost::open_modal`).
 ///
 /// # Options are children (`Select` / `Tabs` / `Choice`)
 /// An option is **a node with a value and arbitrary content**, and the options of a picker are its
-/// **children** — never a `props["options"]` list of strings. That is what lets a declarative option
-/// compose an icon + a label exactly like a native one:
+/// **children** — never a `props["options"]` list of strings. That is what lets a declarative
+/// option compose an icon + a label exactly like a native one:
 ///
 /// ```ignore
 /// ViewNode::new(WidgetId::Select)
-///     .prop("selected", PropValue::Int(1))
+///     .prop("value", PropValue::Text("high".into()))
 ///     .on(ViewEvent::Change, Intent::new("set_level"))
 ///     .child(ViewNode::new(WidgetId::Choice)
 ///         .prop("value", PropValue::Text("high".into()))
@@ -148,16 +166,15 @@ use crate::{DropdownItem, Events, Intent, PropMap, PropValue, ViewEvent, WidgetI
 /// the options are reordered — so `realize` maps it back through the options' `value` props and
 /// fires the bound intent with **`args["value"]`** set (`{"value": "high"}`). An option with no
 /// `value` falls back to `args["index"]`. A child of a `Select`/`Tabs` that is not a `Choice` is
-/// ignored (realize is total for untrusted input). A childless `Choice` desugars `text` to a `Label`
-/// child — children win, the same precedence as `Button`.
+/// ignored (realize is total for untrusted input). A childless `Choice` desugars `text` to a
+/// `Label` child — children win, the same precedence as `Button`.
 ///
 /// # Named child slots
-/// A widget with **several places for children** (a `DockFrame`'s header vs body vs
-/// header actions) needs no change to this shape: `children` stays one flat `Vec`, and the
-/// **child** says where it goes with a **`slot` prop**. A widget may declare a *default* slot
-/// (`DockFrame`'s body) — an unslotted child lands there; in a widget without one, an unslotted child
-/// is ignored. An unknown slot name is debug-logged and falls back to the default (or is ignored),
-/// never a panic.
+/// A widget with **several places for children** (a `DockFrame`'s header vs body vs header actions)
+/// needs no change to this shape: `children` stays one flat `Vec`, and the **child** says where it
+/// goes with a **`slot` prop**. A widget may declare a *default* slot (`DockFrame`'s body) — an
+/// unslotted child lands there; in a widget without one, an unslotted child is ignored. An unknown
+/// slot name is debug-logged and falls back to the default (or is ignored), never a panic.
 ///
 /// **Coverage** enumerates the host's registered definitions. Live controls such as `ScrollBar`
 /// receive serialized inputs through a host adapter to their native props/signals; no signal
@@ -217,7 +234,8 @@ pub struct ViewNode {
     #[serde(default, skip_serializing_if = "Events::is_empty")]
     pub actions: Events,
     /// Child nodes, in order. A **vector**, not a fixed slot: containers (`Column`/`Row`/`Card`/…)
-    /// render them; leaves leave it empty. Each child is a full `ViewNode` with its own props/events.
+    /// render them; leaves leave it empty. Each child is a full `ViewNode` with its own
+    /// props/events.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub children: Vec<ViewNode>,
 }
@@ -261,7 +279,7 @@ impl ViewNode {
     /// ```ignore
     /// ViewNode::new(WidgetId::Row)
     ///     .menu([
-    ///         DropdownItem::with_intent("close", "Close", Intent::new("docker.stop").arg("id", id)),
+    /// DropdownItem::with_intent("close", "Close", Intent::new("docker.stop").arg("id", id)),
     ///         DropdownItem::new("rename", "Rename").danger(false),
     ///     ])
     /// ```
@@ -375,7 +393,8 @@ impl ViewNode {
     ///
     /// Unbound, a pick falls back to [`press`](Self::on_press), so every actionable node is
     /// reachable by letter for free. Bind it when the two genuinely differ: heca's sidebar row
-    /// activates the pane and leaves the sidebar on a click, and stays in the sidebar on a hint pick.
+    /// activates the pane and leaves the sidebar on a click, and stays in the sidebar on a hint
+    /// pick.
     pub fn on_hint(self, intent: Intent) -> Self {
         self.on(ViewEvent::Hint, intent)
     }

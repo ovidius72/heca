@@ -34,7 +34,7 @@ fn programmatic_unmount_returns_focus_to_the_underlying_dialog() {
         .children
         .push(heca_grid_ui::WidgetModel::new(
             CommandPalette::new()
-                .command(Command::new("Folder", || {}))
+                .commands(vec![Command::new("Folder", || {})])
                 .default_open(true),
         ));
     heca_grid_ui::focus::settle_focus(&mut root);
@@ -170,8 +170,10 @@ fn a_modal_with_a_field_following_its_open_signal_returns_focus_to_its_opener() 
 fn confirming_a_modal_returns_focus_before_the_host_can_unmount_it() {
     let activated = Rc::new(Cell::new(0));
     let count = activated.clone();
-    let palette = CommandPalette::new().command(Command::new("Select", || {}));
-    let open = palette.open_signal();
+    let open = signal(false);
+    let palette = CommandPalette::new()
+        .commands(vec![Command::new("Select", || {})])
+        .open(open);
     let mut ui = Flex::column()
         .child(Button::primary("Opener").on_click(move |_| count.set(count.get() + 1)))
         .child(palette);

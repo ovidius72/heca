@@ -1,8 +1,7 @@
-//! [`Toggle`] — a Tron switch: a rounded track with a knob that **slides**
-//! left (off) → right (on). It is the first **change widget**: flipping it emits
-//! a semantic [`Action::value("toggle-change", …)`](Action::value) carrying the
-//! new boolean state to an [`on_change`](Toggle::on_change) handler — the same
-//! "app receives only semantic actions" model the catalog prescribes.
+//! [`Toggle`] — a Tron switch: a rounded track with a knob that **slides** left (off) → right (on).
+//! Its state is controlled or uncontrolled, as in React: [`value`](Toggle::value) takes the
+//! caller's value, [`default_value`](Toggle::default_value) where it starts on its own, and
+//! [`on_change`](Toggle::on_change) hears the user's flips.
 //!
 //! It is a control like [`Button`](super::Button): its flip is its own click listener (the DOM's
 //! activation behaviour of `<input type=checkbox switch>`), so a click, the `activate` keys and a
@@ -10,7 +9,6 @@
 //! disabled and rings it while the keyboard has it. The knob slides to each new state through the
 //! library's [`Transition`](crate::Transition): a flip half-way back takes only the way it undoes.
 
-use crate::action::{Action, SignalData};
 use crate::builders::{EventExt, LayoutExt};
 use crate::component::{Base, Component, PaintCx};
 use crate::component::{Edge, Outline};
@@ -19,25 +17,17 @@ use crate::scene::Glow;
 use crate::style::Length;
 use crate::style::SpaceExt as _;
 use heca_core::layout::{Point, Rectangle, Size};
-use heca_reactive::{Signal, SignalGet, SignalUpdate, signal};
-use std::cell::RefCell;
-use std::rc::Rc;
-
-/// What a flip tells: the handler [`on_change`](Toggle::on_change) set, shared with the click
-/// listener that flips it, so setting it again replaces it.
-type ChangeHandler = Rc<RefCell<Option<Box<dyn Fn(Action)>>>>;
+use heca_reactive::SignalGet;
 
 // Per-widget glow, intended: this widget's own measure, still scaled by `glow_size`.
 
-/// A sliding on/off switch. Emits `toggle-change` with the new [`bool`] when
-/// flipped (pointer press or Space/Enter while focused).
+/// A sliding on/off switch, flipped by a press, Space/Enter while focused, or its pick letter.
 pub struct Toggle {
     base: Base,
-    /// On/off state, exposed reactively via [`state`](Toggle::state).
-    on: Signal<bool>,
+    /// On or off — the caller's, or its own.
+    on: crate::builders::Controlled<bool>,
     /// The knob's position, 0.0 (off) → 1.0 (on), moving to each new state.
     knob: crate::Animated<f32>,
-    on_change: ChangeHandler,
 }
 
 #[heca_grid_ui_macros::props]
@@ -45,73 +35,62 @@ impl Toggle {
     /// A new toggle, off by default.
     pub fn new() -> Self {
         let mut base = Base::new()
+            .control(true)
             .outline(Outline::of(Edge::Theme))
             .radius(heca_theme::RadiusToken::ROUND)
             .press_strength(Some(|theme| theme.colors.widgets.toggle.flash))
             .dims_when_disabled(true);
-        let on = signal(false);
+        let on = crate::builders::Controlled::new(false);
         // An even pace: the knob travels at one speed, whichever way and from wherever it is.
         let knob = base.animate_flag(
-            on,
+            on.signal(),
             crate::Transition::new(crate::Timing::theme(|theme| {
                 theme.widgets.toggle.anim_duration
             }))
             .easing(crate::Easing::Linear),
         );
-        let on_change: ChangeHandler = Rc::default();
-        let told = Rc::clone(&on_change);
-        let widget = Self {
-            base,
-            on,
-            knob,
-            on_change,
-        };
+        let flips = on.clone();
+        let widget = Self { base, on, knob };
         // Read from the theme at every layout, at the toggle's own size, so a reloaded theme and
         // a new size re-measure it.
         widget
-            .on_click(move |_| flip(on, &told))
+            // Its activation behaviour: the user flips it.
+            .on_click(move |_| {
+                flips.flip();
+            })
             .width(Length::theme(crate::measure!(widgets.toggle.track_width)))
             .height(Length::theme(crate::measure!(widgets.toggle.track_height)))
     }
 
-    /// **Whether it is on** — fixed, or the caller's own state: a `Signal<bool>` is kept equal both
-    /// ways, so setting it flips the toggle and a click writes it (a controlled input). Before the
-    /// toggle is first laid out the knob starts where the state is; after, it slides there.
+    /// **Whether it is on — the caller's value** (React's controlled `checked`). A `Signal<bool>`
+    /// is shared both ways: a flip writes it. A fixed or derived value is shown as it is: a flip
+    /// only tells [`on_change`](Self::on_change), and the toggle moves when the caller moves the
+    /// value. The knob slides to each new state.
     ///
     /// ```ignore
-    /// Toggle::new().on(settings.wrap)          // the caller's signal, both ways
+    /// Toggle::new().value(settings.wrap)                     // the caller's signal, both ways
+    /// Toggle::new().value(locked).on_change(|on| ask_to_unlock(on))   // the caller decides
     /// ```
     #[heca_grid_ui_macros::prop]
-    pub fn on(self, on: impl crate::builders::IntoLive<bool>) -> Self {
-        on.into_live().bind(&self.on, &self.base);
+    pub fn value(self, on: impl crate::builders::IntoLive<bool>) -> Self {
+        self.on.control(on, &self.base);
         self
     }
 
-    /// Set the change handler. Receives `Action::value("toggle-change",
-    /// SignalData::Bool(new_state))` each time the toggle flips.
+    /// **Where it starts, then its own** (React's `defaultChecked`): the toggle keeps its state
+    /// from here, and [`on_change`](Self::on_change) hears each flip.
+    #[heca_grid_ui_macros::prop]
+    pub fn default_value(self, on: bool) -> Self {
+        self.on.start_at(on, &self.base);
+        self
+    }
+
+    /// **What to do when the user flips it**, with the new state. Not told when the caller moves
+    /// the value.
     #[heca_grid_ui_macros::host_only("behaviour crosses as an Intent, never a callback")]
-    pub fn on_change(self, f: impl Fn(Action) + 'static) -> Self {
-        *self.on_change.borrow_mut() = Some(Box::new(f));
+    pub fn on_change(self, f: impl Fn(bool) + 'static) -> Self {
+        self.on.on_change(f);
         self
-    }
-
-    /// The on/off state signal — bind UI to it reactively.
-    pub fn state(&self) -> Signal<bool> {
-        self.on
-    }
-
-    /// Current on/off state (untracked read).
-    pub fn is_on(&self) -> bool {
-        self.on.get_untracked()
-    }
-}
-
-/// **Its activation behaviour**: flip the state (the knob follows it) and tell the handler.
-fn flip(on: Signal<bool>, on_change: &ChangeHandler) {
-    let new = !on.get_untracked();
-    on.set(new);
-    if let Some(f) = on_change.borrow().as_ref() {
-        f(Action::value("toggle-change", SignalData::Bool(new)));
     }
 }
 
@@ -121,9 +100,6 @@ impl Component for Toggle {
     }
     fn base_mut(&mut self) -> &mut Base {
         &mut self.base
-    }
-    fn is_control(&self) -> bool {
-        true
     }
 
     fn paint(&self, cx: &mut PaintCx) {
@@ -211,8 +187,6 @@ impl Default for Toggle {
     }
 }
 
-impl LayoutExt for Toggle {}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -238,7 +212,7 @@ mod tests {
     /// **Set on before it is shown, the knob starts there** — nothing slides.
     #[test]
     fn set_on_it_starts_on() {
-        let mut toggle = laid_out(Toggle::new().on(true));
+        let mut toggle = laid_out(Toggle::new().value(true));
         assert!((toggle.knob.get() - 1.0).abs() < SAME);
         assert!(!toggle.tick(full_travel() / 2.0), "nothing moves");
     }
@@ -281,9 +255,9 @@ mod tests {
     fn the_callers_state_goes_both_ways() {
         use heca_reactive::{SignalGet as _, SignalUpdate as _};
         let state = heca_reactive::signal(false);
-        let mut widget = laid_out(Toggle::new().on(state));
+        let mut widget = laid_out(Toggle::new().value(state));
         state.set(true);
-        assert!(widget.on.get_untracked(), "the caller's signal sets it");
+        assert!(widget.on.current(), "the caller's signal sets it");
         crate::component::click(&mut widget, &[]);
         assert!(!state.get_untracked(), "a click writes the caller's signal");
     }
@@ -298,7 +272,7 @@ mod tests {
             &mut toggle,
             &crate::event::Event::Widget(crate::event::WidgetIntent::Activate),
         );
-        assert!(toggle.is_on(), "flipped");
+        assert!(toggle.on.current(), "flipped");
         assert!(toggle.base.press_amount() > 0.0, "its press is lit");
     }
 
@@ -310,17 +284,17 @@ mod tests {
         let mut toggle = laid_out(Toggle::new());
         toggle.base.disabled.set(true);
         crate::component::click(&mut toggle, &[]);
-        assert!(!toggle.is_on(), "a click does not flip it");
+        assert!(!toggle.on.current(), "a click does not flip it");
         toggle.base.focus(true);
         crate::dispatch(
             &mut toggle,
             &crate::event::Event::Widget(crate::event::WidgetIntent::Activate),
         );
-        assert!(!toggle.is_on(), "the activate keys do not flip it");
+        assert!(!toggle.on.current(), "the activate keys do not flip it");
         for (letter, _) in crate::hint::collect_hints(&toggle) {
             crate::hint::fire_hint(&mut toggle, &letter);
         }
-        assert!(!toggle.is_on(), "its pick letter does not flip it");
+        assert!(!toggle.on.current(), "its pick letter does not flip it");
         assert_eq!(
             toggle.base.press_amount(),
             0.0,
@@ -335,7 +309,7 @@ mod tests {
         let hints = crate::hint::collect_hints(&toggle);
         assert_eq!(hints.len(), 1, "it has a letter");
         assert!(crate::hint::fire_hint(&mut toggle, &hints[0].0));
-        assert!(toggle.is_on());
+        assert!(toggle.on.current());
     }
 
     /// **Its corner is the theme's round corner, read when it is drawn** — a new share re-rounds

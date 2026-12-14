@@ -44,17 +44,18 @@ fn laid_out(card: Mounted<Card>) -> WidgetModel {
     root
 }
 
-/// The text of the label under the keyed place `key`.
-fn text_at(root: &mut WidgetModel, key: &str) -> String {
+/// The node at the keyed place `key`.
+fn keyed<'a>(root: &'a WidgetModel, key: &str) -> &'a dyn Component {
     let path = crate::component::path_where(root.as_ref(), &|base: &Base| {
         base.key.as_deref() == Some(key)
     })
-    .expect("the keyed label");
-    let node = crate::component::node_at_mut(root.as_mut(), &path).expect("the node");
-    node.as_any_mut()
-        .downcast_mut::<Label>()
-        .map(|label| label.text_signal().get_untracked())
-        .expect("a label")
+    .expect("the keyed node");
+    crate::component::node_at(root.as_ref(), &path).expect("the node")
+}
+
+/// The text of the label at the keyed place `key`.
+fn text_at(root: &WidgetModel, key: &str) -> String {
+    keyed(root, key).text_summary().expect("a label")
 }
 
 #[test]
@@ -68,7 +69,7 @@ fn render_runs_once_however_often_its_values_change() {
     }
     assert_eq!(renders() - before, 1);
     assert_eq!(
-        text_at(&mut root, "name"),
+        text_at(&root, "name"),
         "d",
         "the value is followed, not read once"
     );
@@ -88,19 +89,10 @@ fn equal_properties_do_not_render_again() {
 #[test]
 fn new_properties_render_again_and_keep_the_keyed_children() {
     let name = signal(String::from("a"));
-    let mut old = laid_out(Card::new("First", name));
-    // What the user did to the old tree: a keyed child now holds a value of its own.
-    let path = crate::component::path_where(old.as_ref(), &|base: &Base| {
-        base.key.as_deref() == Some("state")
-    })
-    .expect("the keyed label");
-    let node = crate::component::node_at_mut(old.as_mut(), &path).expect("the node");
-    let held = node
-        .as_any_mut()
-        .downcast_mut::<Label>()
-        .map(|label| label.text_signal())
-        .expect("a label");
-    held.set("typed".into());
+    let old = laid_out(Card::new("First", name));
+    // The keyed child of the old tree, by its identity: kept, it is the same node, with whatever
+    // value the user left in it.
+    let kept = keyed(&old, "state").base().focus_id();
 
     let before = renders();
     let mut new = WidgetModel::new(Flex::column().child(Card::new("Second", name).key("card")));
@@ -108,8 +100,8 @@ fn new_properties_render_again_and_keep_the_keyed_children() {
     LayoutEngine::new().compute(new.as_mut(), Size::new(300.0, 200.0));
     assert_eq!(renders() - before, 1, "new properties render again");
     assert_eq!(
-        text_at(&mut new, "state"),
-        "typed",
+        keyed(&new, "state").base().focus_id(),
+        kept,
         "the keyed child was kept"
     );
 }
@@ -179,8 +171,8 @@ impl View for Titled {
 
 #[test]
 fn an_optional_property_starts_at_its_default_and_is_set_by_its_builder() {
-    let mut plain = laid_out_any(Titled::new("A"));
-    assert_eq!(text_at(&mut plain, "subtitle"), "");
-    let mut set = laid_out_any(Titled::new("A").subtitle("below"));
-    assert_eq!(text_at(&mut set, "subtitle"), "below");
+    let plain = laid_out_any(Titled::new("A"));
+    assert_eq!(text_at(&plain, "subtitle"), "");
+    let set = laid_out_any(Titled::new("A").subtitle("below"));
+    assert_eq!(text_at(&set, "subtitle"), "below");
 }

@@ -9,7 +9,7 @@ use crate::chrome::WidgetModel;
 use crate::providers::ChromeCtx;
 use heca_grid_ui::Tone;
 use heca_grid_ui::builders::{IdentityExt, ToneExt, TooltipExt};
-use heca_grid_ui::widgets::{Glyph, Icon, Label, Tag};
+use heca_grid_ui::widgets::{Glyph, Icon, Label, Tag, TagSegment};
 use heca_reactive::{Signal, SignalGet as _};
 
 pub(super) struct StatusLine {
@@ -63,10 +63,9 @@ impl BarItem for StatusLine {
             Some(Tone::Accent),
             "What the keyboard is doing",
         );
-        Tag::from_label(panes)
-            .leading(panes_icon)
-            .segment_label_with(focus, focus_icon)
-            .segment_label_with(mode, mode_icon)
+        Tag::of(TagSegment::new(panes).leading(panes_icon))
+            .segment(TagSegment::new(focus).leading(focus_icon))
+            .segment(TagSegment::new(mode).leading(mode_icon))
             .key(&self.id)
             .into()
     }

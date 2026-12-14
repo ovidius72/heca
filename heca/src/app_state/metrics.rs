@@ -70,6 +70,14 @@ impl AppState {
         )
     }
 
+    /// **The terminal's padding as configured** — `[appearance.terminal] padding*`, or the theme's
+    /// `widgets.terminal.padding` where it says nothing, at the UI font.
+    pub(crate) fn terminal_padding(&self) -> heca_config::theme::Padding {
+        self.appearance
+            .terminal
+            .effective_terminal_padding(&self.theme, self.app_ui_font_size())
+    }
+
     /// What every terminal's own zoom is added to: the configured terminal size plus the app zoom.
     pub(crate) fn terminal_zoom_base(&self) -> f32 {
         self.font_config.size.terminal + self.app_font_zoom

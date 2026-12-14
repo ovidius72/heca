@@ -27,6 +27,8 @@ heca-grid-ui-macros = { path = "../heca-grid-ui-macros" }
 
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
 resvg = { version = "0.48.1", default-features = false }
+# A described picture written in place arrives as a `data:` URL, and most tools write those in base64.
+base64 = "0.22"
 
 [lints]
 workspace = true

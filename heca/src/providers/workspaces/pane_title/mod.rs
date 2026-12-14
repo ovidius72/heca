@@ -8,7 +8,7 @@
 
 use heca_grid_ui::builders::{LayoutExt, Parent, PresenceExt};
 use heca_grid_ui::component::{Component, View};
-use heca_grid_ui::style::{Spacing, WidgetSize};
+use heca_grid_ui::style::{FontWeight, Spacing, WidgetSize};
 use heca_grid_ui::widgets::{Flex, Glyph, Icon, Label};
 
 use super::pane_pip::PanePip;
@@ -34,11 +34,8 @@ impl View for PaneTitle {
                     .align("center")
                     .gap(Spacing::S2)
                     .flex(1.0)
-                    .child(
-                        crate::components::PaneName::new("")
-                            .build()
-                            .text(move || head.get().title),
-                    )
+                    // Bold: the name is what a pane row is read by.
+                    .child(Label::new(move || head.get().title).font_weight(FontWeight::Bold))
                     // Smaller than the name and in the foreground colour (`muted` is unreadable on
                     // a selected row): the size and the parentheses make it read as secondary.
                     .child(

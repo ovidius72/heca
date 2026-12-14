@@ -1,8 +1,8 @@
 use super::*;
 
 pub(super) fn build(_cx: &DemoCx<'_>) -> Flex {
-    let caption = Caption::new("Build output");
-    let text = caption.text_signal();
+    // The field's text, shown by the caption below it as it is typed.
+    let text = signal(String::from("Build output"));
     Flex::column()
         .gap(Spacing::S2)
         .child(
@@ -10,11 +10,7 @@ pub(super) fn build(_cx: &DemoCx<'_>) -> Flex {
                 .size(WidgetSize::Normal)
                 .content_tone(Tone::Accent),
         )
-        .child(Input::new().value("Build output").on_change(move |action| {
-            if let SignalData::String(value) = action.data {
-                text.set(value);
-            }
-        }))
-        .child(caption)
+        .child(Input::new().value(text))
+        .child(Caption::new(text))
         .child(Caption::new(""))
 }

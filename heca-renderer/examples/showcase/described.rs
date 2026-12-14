@@ -110,12 +110,12 @@ pub(super) fn native_twin(theme: &Theme) -> Panel {
             ButtonGroup::new()
                 .display(heca_grid_ui::widgets::Display::IconOnly)
                 .child(
-                    Button::new("Close")
+                    Button::from("Close")
                         .icon(Glyph::Close)
                         .on_click(|_| println!("[showcase] native close")),
                 )
                 .child(
-                    Button::new("Split")
+                    Button::from("Split")
                         .icon(Glyph::SquareSplitHorizontal)
                         .on_click(|_| println!("[showcase] native split")),
                 ),

@@ -144,17 +144,15 @@ fn described_palette_completion_prefers_suggestions_over_fallbacks() {
         .name("folder")
         .query("Pro")
         .default_open(true)
-        .command(
+        .commands(vec![
             Command::new("Create", Intent::new("create"))
                 .completion("Pro")
                 .fallback(true),
-        )
-        .command(
             Command::new("Existing", Intent::new("open"))
                 .completion("Projects/HeCa/")
                 .path("/Projects/HeCa")
                 .detail("Existing folder"),
-        )
+        ])
         .into_node();
     assert_eq!(
         node.children[1]

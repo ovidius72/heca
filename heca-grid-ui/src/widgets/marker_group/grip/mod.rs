@@ -43,5 +43,3 @@ impl Component for MarkerGrip {
         &mut self.base
     }
 }
-
-impl LayoutExt for MarkerGrip {}

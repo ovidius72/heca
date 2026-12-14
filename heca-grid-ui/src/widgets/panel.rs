@@ -15,13 +15,14 @@ use crate::builders::{LayoutExt, Parent, PresenceExt, StyleExt};
 use crate::component::{Base, Component};
 use crate::style::Direction;
 use crate::widgets::{Label, Separator};
-use heca_reactive::{Signal, SignalUpdate, SignalWith};
+use heca_reactive::{Signal, SignalWith};
 
 /// A titled section container.
 pub struct Panel {
     base: Base,
     /// The header label's own text signal, kept so [`title`](Panel::title) drives the live label
-    /// rather than rebuilding it — and so a host can retitle a mounted panel with no rebuild at all.
+    /// rather than rebuilding it — and so a host can retitle a mounted panel with no rebuild at
+    /// all.
     title: Signal<String>,
 }
 
@@ -30,46 +31,45 @@ impl Panel {
     /// An untitled panel. Add content with `.child(...)`; add a heading with
     /// [`title`](Panel::title).
     pub fn new() -> Self {
-        let mut base = Base::new();
-        base.style.layout.direction = Direction::Column;
-        base.style.layout.padding =
-            crate::style::Space::theme(crate::measure!(widgets.panel.padding));
-        base.style.layout.gap = crate::style::Space::theme(crate::measure!(widgets.panel.gap));
         // The header and its rule exist from the start and follow the title: out of the layout
         // while it is empty, so an untitled panel draws neither — no blank line, no bare rule —
         // and setting a title never splices children in at the front after content is attached.
-        let header = Label::new(String::new())
+        let title = heca_reactive::signal(String::new());
+        let header = Label::new(title)
             .font_size(crate::style::TextToken::theme(crate::measure!(
                 widgets.panel.title_size
             )))
             .font_weight(crate::style::FontWeight::Bold);
-        let title = header.text_signal();
         let untitled = move || title.with(String::is_empty);
         // The rule under the heading is what makes the title read as a header band rather than
         // the first line of the content. It takes the theme's border colour, like every other
         // separator, so it follows a theme change without the panel knowing anything about it.
-        let base = base.child([
+        let base = Base::new().child([
             crate::WidgetModel::new(header.hidden(untitled)),
             crate::WidgetModel::new(Separator::horizontal().hidden(untitled)),
         ]);
         Self { base, title }
+            .direction(Direction::Column)
+            .padding(crate::style::Space::theme(crate::measure!(
+                widgets.panel.padding
+            )))
+            .gap(crate::style::Space::theme(crate::measure!(
+                widgets.panel.gap
+            )))
     }
 
     /// A panel with a heading. The same as `Panel::new().title(t)`.
-    pub fn titled(title: impl Into<String>) -> Self {
+    pub fn titled(title: impl crate::builders::IntoLive<String>) -> Self {
         Self::new().title(title)
     }
 
-    /// Set the heading. An empty title hides the header rather than leaving a blank line.
+    /// Set the heading — fixed, or a value that changes (a `Signal<String>`, a function reading
+    /// signals), followed in place. An empty title hides the header rather than leaving a blank
+    /// line.
     #[heca_grid_ui_macros::prop]
-    pub fn title(self, title: impl Into<String>) -> Self {
-        self.title.set(title.into());
+    pub fn title(self, title: impl crate::builders::IntoLive<String>) -> Self {
+        title.into_live().bind(&self.title, &self.base);
         self
-    }
-
-    /// The heading's text signal — set it to retitle a mounted panel in place.
-    pub fn title_signal(&self) -> Signal<String> {
-        self.title
     }
 }
 
@@ -88,6 +88,5 @@ impl Component for Panel {
     }
 }
 
-impl LayoutExt for Panel {}
 impl StyleExt for Panel {}
 impl Parent for Panel {}

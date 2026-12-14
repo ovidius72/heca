@@ -530,12 +530,6 @@ fn every_paint_share_is_todays() {
             0.28,
         ),
         ("row.bar_glow_intensity", w.row.bar_glow_intensity, 0.16),
-        ("row.attention_fill_alpha", w.row.attention_fill_alpha, 40.0),
-        (
-            "row.attention_border_alpha",
-            w.row.attention_border_alpha,
-            235.0,
-        ),
         ("gauge.warning_from", w.gauge.warning_from, 0.6),
         ("gauge.danger_from", w.gauge.danger_from, 0.85),
         ("gauge.glow_intensity", w.gauge.glow_intensity, 0.12),

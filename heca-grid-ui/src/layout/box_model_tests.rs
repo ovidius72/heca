@@ -31,7 +31,6 @@ impl Component for Framed {
     }
 }
 
-impl LayoutExt for Framed {}
 impl Parent for Framed {}
 
 /// Where the child that fills `framed` lands, with `framed` 100 × 60.

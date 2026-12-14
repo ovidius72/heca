@@ -26,7 +26,9 @@ fn press(input: &mut Input, key: GridKey, mods: Modifiers) {
 #[test]
 fn both_modes_keep_configured_editing_shortcuts_and_selection_replacement() {
     for multiline in [false, true] {
-        let mut input = Input::new().multiline(multiline).value("alpha beta");
+        let mut input = Input::new()
+            .multiline(multiline)
+            .default_value("alpha beta");
         common::give_keyboard(&mut input);
         layout(&mut input, &Theme::default());
         let ctrl = Modifiers {
@@ -74,7 +76,7 @@ fn multiline_caret_and_select_all_match_the_painted_text_at_every_size() {
                 .multiline(true)
                 .size(size)
                 .width(width)
-                .value("fsdafads  afdsfsad f afs\na afsd");
+                .default_value("fsdafads  afdsfsad f afs\na afsd");
             common::give_keyboard(&mut input);
             layout(&mut input, &theme);
             let scene = common::paint(&input, &theme);
@@ -139,7 +141,7 @@ fn multiline_honors_max_height_and_keeps_the_caret_inside_its_scroll_viewport() 
         .multiline(true)
         .max_lines(20)
         .max_height(70.0)
-        .value("one\ntwo\nthree\nfour\nfive\nsix\nseven\neight");
+        .default_value("one\ntwo\nthree\nfour\nfive\nsix\nseven\neight");
     common::give_keyboard(&mut input);
     layout(&mut input, &theme);
     let outer = input.base().bounds;
@@ -159,7 +161,7 @@ fn multiline_scrollbar_drag_reaches_the_scroll_region_without_moving_the_caret()
     let mut input = Input::new()
         .multiline(true)
         .max_lines(2)
-        .value("one\ntwo\nthree\nfour\nfive\nsix\nseven\neight");
+        .default_value("one\ntwo\nthree\nfour\nfive\nsix\nseven\neight");
     common::give_keyboard(&mut input);
     layout(&mut input, &theme);
     let viewport = input.base().children[0].base().bounds;

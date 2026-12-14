@@ -94,6 +94,26 @@ fn tags_keep_segments_and_icon_properties_reach_the_native_icon() {
     );
 }
 
+/// **A described tag whose words must keep their width** draws as the native one written with
+/// `TagSegment::shrink(0.0)`: the words stay whole and the later segment gives way.
+#[test]
+fn a_described_tag_whose_words_keep_their_width_draws_as_native() {
+    let words = "a/very/long/path/that/never/fits/beside/its/detail/in/this/width";
+    let detail = "a detail that is long as well, and gives way";
+    // In a row as wide as the window, so the chip is held narrower than what it holds.
+    same_scene(
+        Flex::row().width("100%").child(
+            Tag::of(TagSegment::new(Label::new(words)).shrink(0.0))
+                .segment(Flex::row().child(Label::new(detail))),
+        ),
+        &view::HStack::new().width_pct(1.0).child(
+            view::Tag::new(words)
+                .segment_shrink(false)
+                .child(view::HStack::new().child(view::Label::new(detail))),
+        ),
+    );
+}
+
 #[test]
 fn all_dot_states_use_the_native_status_signal() {
     for (native, described) in [

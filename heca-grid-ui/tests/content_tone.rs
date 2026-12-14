@@ -98,10 +98,10 @@ fn a_live_tone_restores_inheritance_and_follows_theme_changes() {
     }
 }
 
-/// Show the dialog the way a host does, through its handle, and let it settle.
-fn open(mut d: Dialog) -> Dialog {
-    d.handle().show();
-    d.tick(0.016);
+/// Show the dialog the way a host does, through its open signal, and let it settle.
+fn open(d: Dialog) -> Dialog {
+    let mut d = d.open(heca_reactive::signal(true));
+    d.tick(heca_grid_ui::testing::FRAME_SECONDS);
     d
 }
 
@@ -114,7 +114,7 @@ fn a_destructive_dialog_says_its_message_in_the_danger_colour() {
         Dialog::new("Delete pane?")
             .body(Label::new("This cannot be undone."))
             .danger(true)
-            .action(Button::new("Cancel")),
+            .action(Button::from("Cancel")),
     );
     let runs = text_colours(&mut d);
     assert_eq!(

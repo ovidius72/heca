@@ -361,7 +361,7 @@ pub struct AppState {
     /// very often). See `mouse::update_cursor`.
     pub current_cursor: winit::window::CursorIcon,
     /// **Is the pointer resting on a toast card**, written by
-    /// [`ToastStack::hovered_signal`](heca_grid_ui::widgets::ToastStack::hovered_signal).
+    /// [`ToastStack::hovered`](heca_grid_ui::widgets::ToastStack::hovered).
     ///
     /// A signal rather than a callback because it is a *state*: true for as long as the pointer
     /// stays. The stack reports the fact and nothing more — it has no clock and does not know what

@@ -84,7 +84,7 @@ impl LinkTargets {
     fn follow(&mut self) {
         let now = Shown {
             links: self.shared.links.borrow().clone(),
-            cell: self.shared.cell.get(),
+            cell: self.shared.cell(),
             content: self.shared.content_box(),
         };
         if self.shown.as_ref() == Some(&now) {
@@ -99,8 +99,6 @@ impl LinkTargets {
         self.base.mark_needs_layout();
     }
 }
-
-impl LayoutExt for LinkTargets {}
 
 impl Component for LinkTargets {
     fn base(&self) -> &Base {

@@ -1,5 +1,4 @@
-//! The [`Component`] side of [`List`]: building on the first layout, choosing the window after each
-//! one, and the keys.
+//! The [`Component`] side of [`List`]: choosing the window after each layout, and the keys.
 
 use super::*;
 use crate::component::{Component, Event, Handled, WidgetIntent};
@@ -11,12 +10,12 @@ impl<T: Clone + Eq + std::hash::Hash + 'static> List<T> {
         if len == 0 {
             return;
         }
-        let next = match self.selected.get_untracked() {
+        let next = match self.selected.current() {
             None => 0,
             Some(at) if down => (at + 1).min(len - 1),
             Some(at) => at.saturating_sub(1),
         };
-        self.selected.set(Some(next));
+        self.selected.user_changed(Some(next));
     }
 
     /// The viewport's height: the list's own box.
@@ -31,7 +30,7 @@ impl<T: Clone + Eq + std::hash::Hash + 'static> List<T> {
             self.item_h = (sum / count as f64).round();
         }
         let len = self.items.get_untracked().len();
-        let offset = self.scroll.map_or(0.0, |s| f64::from(s.get_untracked()));
+        let offset = f64::from(self.scroll.get_untracked());
         let visible = self.visible.as_ref().map(|n| n.now_untracked());
         let (start, end, above, below) = if self.item_h > 0.0 {
             let item_h = self.item_h;
@@ -72,10 +71,10 @@ impl<T: Clone + Eq + std::hash::Hash + 'static> List<T> {
     /// A selection moved by anything but the pointer brings its row into view; one the pointer moved
     /// does not. A row not built yet is scrolled to by the estimate, and brings itself exactly into
     /// view once built.
-    fn follow_selection(&mut self, now: Option<usize>) {
+    pub(super) fn follow_selection(&mut self, now: Option<usize>) {
         let by_keyboard = !self.pointed.replace(false);
         self.by_keyboard.set(by_keyboard);
-        let (Some(at), true, Some(scroll)) = (now, by_keyboard, self.scroll) else {
+        let (Some(at), true, scroll) = (now, by_keyboard, self.scroll) else {
             return;
         };
         let (start, end) = self.window.get_untracked();
@@ -99,18 +98,6 @@ impl<T: Clone + Eq + std::hash::Hash + 'static> Component for List<T> {
         &mut self.base
     }
 
-    fn remeasure(&mut self) {
-        if !self.built {
-            self.build();
-            // Followed from here, once every builder has run and named the signal it is.
-            let selected = self.selected;
-            self.base.on_change(
-                move || selected.get(),
-                |list: &mut Self, now| list.follow_selection(now),
-            );
-        }
-    }
-
     fn on_layout(&mut self) {
         self.place_window();
     }
@@ -122,7 +109,7 @@ impl<T: Clone + Eq + std::hash::Hash + 'static> Component for List<T> {
             Event::Widget(WidgetIntent::MenuDown) => self.step(true),
             Event::Widget(WidgetIntent::MenuUp) => self.step(false),
             Event::Widget(WidgetIntent::Activate) => {
-                match (self.selected.get_untracked(), &self.on_choose) {
+                match (self.selected.current(), self.rows.choose.borrow().as_ref()) {
                     (Some(at), Some(choose)) => choose(at),
                     _ => return Handled::No,
                 }

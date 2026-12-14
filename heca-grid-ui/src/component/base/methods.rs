@@ -2,16 +2,20 @@
 
 use super::*;
 
+/// The area a [`one_child`](Base::one_child) widget's own children are: itself.
+const ONE_CHILD: &str = "";
+
 impl Base {
     /// **How far its outlines reach past its box**, in whole logical pixels — what its
-    /// [`outline`](crate::component::BaseFields::outline) draws outside the box (a selection edge, a ring), taking no layout
-    /// space, like a CSS `outline`. The glow and the focus ring are not counted.
+    /// [`outline`](crate::component::BaseFields::outline) draws outside the box (a selection edge,
+    /// a ring), taking no layout space, like a CSS `outline`. The glow and the focus ring are not
+    /// counted.
     pub fn outline_reach(&self, theme: &heca_theme::Theme) -> f32 {
         self.outline.reach(theme, self)
     }
 
-    /// **The width of its own border**, in whole logical pixels — CSS `border`: drawn inside its box
-    /// and part of it, so the layout lays what it holds out inside it
+    /// **The width of its own border**, in whole logical pixels — CSS `border`: drawn inside its
+    /// box and part of it, so the layout lays what it holds out inside it
     /// ([`Outline::border`](crate::component::Outline::border)).
     pub fn border_width(&self, theme: &heca_theme::Theme) -> f32 {
         self.outline.border(theme, self)
@@ -57,6 +61,26 @@ impl Base {
         self.slot_area(None, area, false)
     }
 
+    /// **Its callers' children go here, before its own part in area `part`** — HTML's `<slot>`
+    /// written before a part of the widget's own. The part stays after everything a caller adds, in
+    /// the tree as on screen — so in Tab order and in the picker's letters too — however many
+    /// children come after the widget was built: a toolbar's trailing ⋮.
+    ///
+    /// ```ignore
+    /// let base = Base::new().child(WidgetModel::new(more.area(MORE))).content_before(MORE);
+    /// ```
+    pub fn content_before(mut self, part: &'static str) -> Self {
+        self.content_areas
+            .retain(|declared| declared.slot.is_some());
+        self.content_areas.push(super::ContentArea {
+            slot: None,
+            area: part,
+            single: false,
+            before: true,
+        });
+        self
+    }
+
     /// **Where the children a caller puts in slot `name` go** — HTML `<slot name="..">`: the part
     /// in area `area`. A caller fills it with
     /// [`child_in_slot`](crate::builders::Parent::child_in_slot); a widget's own builder for that
@@ -86,11 +110,28 @@ impl Base {
         self.slot_area(Some(name), area, true)
     }
 
+    /// **Its children are one thing** — a layer's panel, a wrapper that shows and hides what it
+    /// holds: a new child replaces the last, children that followed a value included, through the
+    /// same door every child takes ([`fill_content`](Self::fill_content)). Said once, in the
+    /// widget's constructor; no builder of its own clears or pushes.
+    ///
+    /// ```ignore
+    /// let base = Base::new().one_child();
+    /// self.base.fill_content(None, panel);   // in place of the last panel
+    /// ```
+    pub fn one_child(self) -> Self {
+        self.slot_area(None, ONE_CHILD, true)
+    }
+
     /// Slot `slot` is filled in the part in `area`; said again, the last declaration wins.
     fn slot_area(mut self, slot: Option<&'static str>, area: &'static str, single: bool) -> Self {
         self.content_areas.retain(|declared| declared.slot != slot);
-        self.content_areas
-            .push(super::ContentArea { slot, area, single });
+        self.content_areas.push(super::ContentArea {
+            slot,
+            area,
+            single,
+            before: false,
+        });
         self
     }
 
@@ -107,6 +148,16 @@ impl Base {
             debug_assert!(slot.is_none(), "this widget has no slot named {slot:?}");
             return self;
         };
+        if self
+            .content_areas
+            .iter()
+            .any(|declared| declared.slot == slot && declared.before)
+        {
+            return self;
+        }
+        if area == ONE_CHILD {
+            return self;
+        }
         let Some(path) = self.nearest_area(area) else {
             debug_assert!(false, "content area {area:?} names no part of this widget");
             return self;
@@ -129,12 +180,35 @@ impl Base {
             .content_areas
             .iter()
             .any(|declared| declared.slot == slot && declared.single);
+        let before = self
+            .content_areas
+            .iter()
+            .find(|declared| declared.slot == slot && declared.before)
+            .map(|declared| declared.area);
         let part = self.content_mut(slot);
         if single {
             part.children.clear();
             part.bound.clear();
         }
-        children.attach(part);
+        match before.and_then(|area| {
+            part.children
+                .iter()
+                .position(|c| c.base().grid_area.as_deref() == Some(area))
+        }) {
+            // Added where the slot is: the widget's own parts from there on move after them, and
+            // so does every list that follows a value among them.
+            Some(at) => {
+                let own = part.children.split_off(at);
+                let ranges = part.bound.len();
+                children.attach(part);
+                let added = part.children.len() - at;
+                for range in &mut part.bound[..ranges] {
+                    range.shift_after(at, added);
+                }
+                part.children.extend(own);
+            }
+            None => children.attach(part),
+        }
     }
 
     /// **The way to the nearest part in area `name`**, level by level — the shallowest one wins, so
@@ -239,6 +313,62 @@ impl Base {
         self
     }
 
+    /// **It is a control** — a button, a row, a switch: one keyboard stop and one click target as
+    /// soon as something listens to its click, with a control's hover and press layer. Declared
+    /// once, in the control's constructor.
+    ///
+    /// ```ignore
+    /// let base = Base::new().control(true);
+    /// ```
+    pub fn control(mut self, control: bool) -> Self {
+        self.control = control;
+        self
+    }
+
+    /// **Whether the control takes the press for its whole box** (`true` by default) — `false` for
+    /// a control that holds controls of its own, so their press stays theirs.
+    ///
+    /// ```ignore
+    /// let base = Base::new().control(true).whole_press(false);   // a card with its own buttons
+    /// ```
+    pub fn whole_press(mut self, whole: bool) -> Self {
+        self.whole_press = whole;
+        self
+    }
+
+    /// **Kept in view while `cursor` is true**, as well as while the keyboard has it — CSS
+    /// `scrollIntoView` for the item a list's cursor is on, or the field a caret is in. The
+    /// scrolling region around it follows.
+    ///
+    /// ```ignore
+    /// let base = Base::new().reveal_while(nav);
+    /// ```
+    pub fn reveal_while(mut self, cursor: Signal<bool>) -> Self {
+        self.reveal_while = Some(cursor);
+        self
+    }
+
+    /// **Whether it asks to be kept in view now** — the keyboard on it, or its
+    /// [`reveal_while`](Self::reveal_while) cursor, and its
+    /// [`reveal_when`](crate::builders::FocusExt::reveal_when) allowing it. An open layer is never
+    /// looked into for this: what a dialog holds is brought into view by its own scrolling.
+    pub fn wants_visible(&self) -> bool {
+        let cursor =
+            self.focused_by_keyboard() || self.reveal_while.is_some_and(|on| on.get_untracked());
+        let gate = self.reveal_gate.or(self.reveal_allowed);
+        cursor && gate.is_none_or(|on| on.get_untracked())
+    }
+
+    /// Whether it declared itself a [`control`](Self::control).
+    pub fn is_control(&self) -> bool {
+        self.control
+    }
+
+    /// Whether, as a control, it takes the press for its whole box.
+    pub fn takes_whole_press(&self) -> bool {
+        self.control && self.whole_press
+    }
+
     /// **The tone of its focus ring** — CSS `outline-color`: the tone shifted for contrast, so the
     /// ring matches what it surrounds (a destructive button rings in danger). `None` takes the
     /// theme's ring.
@@ -277,8 +407,9 @@ impl Base {
         self.children.get_mut(step)
     }
 
-    /// **Seat `surface` above everything else this widget holds, under the name `key`** — how a window
-    /// puts a dialog, a menu or a palette on screen. Re-seating under the same key replaces it.
+    /// **Seat `surface` above everything else this widget holds, under the name `key`** — how a
+    /// window puts a dialog, a menu or a palette on screen. Re-seating under the same key replaces
+    /// it.
     ///
     /// The seat is the holder's, written on the surface's **own box**: out of the flow at the
     /// holder's origin, both sizes left to the surface (a layer declares itself full-window, a
@@ -325,7 +456,8 @@ impl Base {
     /// any button, no run of them, no press from a key or a pick letter. The one place the rule is
     /// written; every door that uses a widget asks it.
     ///
-    /// It is not "is there anything to press": that is [`activatable`](crate::component::BaseFields::activatable), asked
+    /// It is not "is there anything to press": that is
+    /// [`activatable`](crate::component::BaseFields::activatable), asked
     /// beside it only where a press is made up (a key or a pick pressing a control). Kept apart on
     /// purpose — a control that listens only to a right or a triple click is never activatable, yet
     /// an enabled one is used.
@@ -352,8 +484,10 @@ impl Base {
             || v.glow.is_some()
     }
 
-    /// **The name this widget declares itself by** — its [`key`](crate::component::BaseFields::key), or its
-    /// [`scope_key`](crate::component::BaseFields::scope_key) when it names a region rather than a row.
+    /// **The name this widget declares itself by** — its
+    /// [`key`](crate::component::BaseFields::key), or its
+    /// [`scope_key`](crate::component::BaseFields::scope_key) when it names a region rather than a
+    /// row.
     ///
     /// The two fields stay separate for the reasons given on each: one says *which row*, the other
     /// *which region containing rows*, and only the first is a steppable cursor stop. But both are
@@ -402,6 +536,13 @@ impl Base {
             width: crate::Length::Auto,
             height: crate::Length::Auto,
         });
+        // On the window wherever it is written (`position: fixed`): a layer declared deep in a
+        // page still covers the window and does not scroll with the page.
+        base.style.layout.fixed = true;
+        // A layer passes the pointer through where it covers nothing, wherever it is written —
+        // the same rule a seated surface follows (`seat_surface`). Written in a page, a closed
+        // dialog's window-sized box must not take the presses meant for the page under it.
+        base.surface = true;
         // A layer over the window holds the keyboard for what it shows; a ring round the whole
         // window would mark nothing.
         base.focus_ring(false)
@@ -417,6 +558,11 @@ impl Base {
             press_strength: Some(super::control_press),
             dims_when_disabled: false,
             focus_ring: true,
+            control: false,
+            whole_press: true,
+            reveal_while: None,
+            reveal_allowed: None,
+            reveal_gate: None,
             focus_ring_tone: None,
             grid_area: None,
             node: None,
@@ -508,9 +654,8 @@ impl Base {
             bound: Vec::new(),
             hidden_value: None,
             weight_value: None,
-            space_values: Vec::new(),
+            layout_values: Vec::new(),
             size_variant_value: None,
-            size_values: Vec::new(),
         }))
     }
 
@@ -575,9 +720,9 @@ impl Base {
         }
     }
 
-    /// **Declare the weight of its text** — fixed or followed; the layout pass resolves it and hands
-    /// it to every text inside that declares none (CSS `font-weight`). A change lays it out again,
-    /// because bold text is wider.
+    /// **Declare the weight of its text** — fixed or followed; the layout pass resolves it and
+    /// hands it to every text inside that declares none (CSS `font-weight`). A change lays it out
+    /// again, because bold text is wider.
     pub(crate) fn declare_font_weight(
         &mut self,
         weight: crate::builders::LiveValue<crate::style::FontWeight>,
@@ -613,12 +758,12 @@ impl Base {
         if self.style.layout.hidden != hidden {
             self.style.layout.hidden = hidden;
             // **Coming back, it has no box yet.** A hidden widget is `display: none`, so the layout
-            // gives it a zero rect at the origin; revealing it does not undo that, and the bounds it
-            // still carries say it is a nothing in the window's top-left corner. Most of a widget
-            // draws from those bounds and so draws nothing — but an icon is a glyph at the font's
-            // size, drawn wherever its box says it is, so a revealed button put its icon in the
-            // corner of the screen for the frame before the next layout reached it. During a drag
-            // that is continuous, and it is red when the button is a destructive one.
+            // gives it a zero rect at the origin; revealing it does not undo that, and the bounds
+            // it still carries say it is a nothing in the window's top-left corner. Most of a
+            // widget draws from those bounds and so draws nothing — but an icon is a glyph at the
+            // font's size, drawn wherever its box says it is, so a revealed button put its icon in
+            // the corner of the screen for the frame before the next layout reached it. During a
+            // drag that is continuous, and it is red when the button is a destructive one.
             //
             // Clearing the layout node says the truth — nothing has placed this yet — and
             // [`paint_child`](crate::paint_child) already declines to draw what has never been
@@ -628,6 +773,19 @@ impl Base {
                 self.node = None;
             }
             self.mark_needs_layout();
+        }
+    }
+
+    /// **Declare it in or out of the layout while it is being built** — the
+    /// [`hidden`](crate::builders::PresenceExt::hidden) builder. Building asks for nothing: the
+    /// widget is laid out with its tree, so a widget that was never placed asks for no frame. One
+    /// already placed is changed as [`set_hidden`](Self::set_hidden) changes it.
+    pub(crate) fn declare_hidden(&mut self, hidden: bool) {
+        if self.node.is_some() {
+            self.set_hidden(hidden);
+        } else if self.style.layout.hidden != hidden {
+            self.style.layout.hidden = hidden;
+            self.needs_layout.set(true);
         }
     }
 
@@ -655,7 +813,8 @@ impl Base {
 
     /// **This widget shows what `read` reads: when any of it changes, the widget is measured and
     /// drawn again** — and the host is asked for the frame. What a widget's size depends on (a
-    /// label's text) is declared once, where the value is handed over; nothing checks it every frame.
+    /// label's text) is declared once, where the value is handed over; nothing checks it every
+    /// frame.
     ///
     /// The browser's shape: changing an element's text re-lays it out with nothing else written;
     /// Flutter's `markNeedsLayout` from a render object's setter; SwiftUI re-running a view's
@@ -727,9 +886,9 @@ impl Base {
     }
 
     /// **After `read` gives a new value, run `act` on this widget with it** — once, in the next
-    /// frame, never otherwise. The mechanism behind the public `on_change(value, ..)`:
-    /// SwiftUI `.onChange(of:perform:)`, React `useEffect(fn, [deps])`. `W` is the widget whose base
-    /// this is; `act` receives it back.
+    /// frame, never otherwise. The mechanism behind the public `on_change(value, ..)`: SwiftUI
+    /// `.onChange(of:perform:)`, React `useEffect(fn, [deps])`. `W` is the widget whose base this
+    /// is; `act` receives it back.
     ///
     /// For an action — something the widget does because the value changed (bring the selected row
     /// into view, hand out letters as a picker opens). A value the widget only *shows* is followed
@@ -752,18 +911,13 @@ impl Base {
     pub(crate) fn start_watching(&mut self) {
         let scope = self.scope;
         if self.open_due.is_none() {
-            // **Its open flag drives its arrival and exit**, whoever writes it: the frame walk shows
-            // or closes the widget when the flag and its presence disagree. The first value counts
-            // too, so a flag raised before the first layout is not lost.
+            // **Its open flag drives its arrival and exit**, whoever writes it: the frame walk
+            // shows or closes the widget when the flag and its presence disagree. The first value
+            // counts too, so a flag raised before the first layout is not lost.
             let (open, due) = (self.open, std::rc::Rc::new(std::cell::Cell::new(None)));
             let said = due.clone();
             heca_reactive::with_scope(scope, || {
-                heca_reactive::create_effect(move |seen: Option<()>| {
-                    said.set(Some(heca_reactive::SignalGet::get(&open)));
-                    if seen.is_some() {
-                        request_frame();
-                    }
-                })
+                crate::component::keep_due(said, move || heca_reactive::SignalGet::get(&open));
             });
             self.open_due = Some(due);
         }
@@ -797,9 +951,9 @@ impl Base {
         }
     }
 
-    /// **A value moving to each new value of `source`** — CSS `transition`, SwiftUI
-    /// `.animation(_, value:)`. Read the handle where the widget draws; the widget is drawn again on
-    /// every frame the value moves, and nothing steps it by hand:
+    /// **A value moving to each new value of `source`** — CSS `transition`, SwiftUI `.animation(_,
+    /// value:)`. Read the handle where the widget draws; the widget is drawn again on every frame
+    /// the value moves, and nothing steps it by hand:
     ///
     /// ```ignore
     /// // a toggle's knob, in its constructor:
@@ -885,7 +1039,8 @@ impl Base {
         self.animate(amount, how)
     }
 
-    /// **Where this element's text colour is held** ([`content_tone`](crate::builders::ToneExt::content_tone)) —
+    /// **Where this element's text colour is held**
+    /// ([`content_tone`](crate::builders::ToneExt::content_tone)) —
     /// made in the widget's scope the first time it is set, and drawing the widget again whenever
     /// it changes.
     pub(crate) fn content_tone_target(&mut self) -> Signal<Option<crate::Tone>> {
@@ -1037,6 +1192,34 @@ impl Base {
         self.content_size_signal.get().copied()
     }
 
+    /// **A value worked out again at the moment it says it changes** — the library's `Timer`: a
+    /// clock's words, a "3m ago" that turns into "4m ago". `read` gives the value now and how long
+    /// until it next changes (`None`: never again); the library works it out again then, and the
+    /// host sleeps until that moment — no frame in between, none at all while the widget is not
+    /// shown. **What `read` reads is followed**: a deadline it reads from a signal, said or moved
+    /// after the timer was made, is worked out again at the next frame, so it is never missed.
+    ///
+    /// ```ignore
+    /// let words = base.timer(move || (ago(at), until_next_change(at)));
+    /// // in the widget's tree:
+    /// Label::new(move || words.get())
+    /// ```
+    pub fn timer<T: Clone + PartialEq + 'static>(
+        &mut self,
+        read: impl Fn() -> (T, Option<std::time::Duration>) + 'static,
+    ) -> crate::animation::Timer<T> {
+        use crate::animation::run::{Ticking, TimerRun};
+        let (first, _) = read();
+        let out = heca_reactive::signal(first);
+        // Made in the widget's scope: what it follows is let go with the widget.
+        let ticking = heca_reactive::with_scope(self.scope, || Ticking::new(out, read));
+        self.runs
+            .push(Box::new(TimerRun(std::cell::RefCell::new(ticking))));
+        crate::animation::Timer {
+            value: out.read_only(),
+        }
+    }
+
     /// **A value moving from `from` to `to` on its own** — CSS `animation`. It plays from the
     /// moment it is made, once unless the cycle repeats, and rests at `to`; read the handle where
     /// the widget draws:
@@ -1060,8 +1243,10 @@ impl Base {
         self.repaint_on(out);
         let state = std::rc::Rc::new(std::cell::RefCell::new(Looping::new(out, from, to, how)));
         let playing = heca_reactive::signal(true);
+        let paused = heca_reactive::signal(false);
         let restarts = heca_reactive::signal(());
-        let (plays, restarted) = (
+        let (plays, holds, restarted) = (
+            std::rc::Rc::downgrade(&state),
             std::rc::Rc::downgrade(&state),
             std::rc::Rc::downgrade(&state),
         );
@@ -1075,6 +1260,12 @@ impl Base {
                 |looping, on| Some(looping.play(on)),
             );
             follow_control(
+                holds,
+                move || paused.get(),
+                FirstRun::Applies,
+                |looping, held| looping.hold(held),
+            );
+            follow_control(
                 restarted,
                 move || restarts.get(),
                 FirstRun::Learns,
@@ -1085,13 +1276,16 @@ impl Base {
         crate::animation::Cycling {
             value: out.read_only(),
             playing,
+            paused,
             restarts,
             running_follower: crate::component::followers::FollowerSlot::new(self.scope),
+            paused_follower: crate::component::followers::FollowerSlot::new(self.scope),
         }
     }
 
     /// **Step the values it moves by `dt` seconds** — the frame walk's, after presence. `shown`:
-    /// this widget and every ancestor are shown, as the walk worked out. `true` while any of them still moves.
+    /// this widget and every ancestor are shown, as the walk worked out. `true` while any of them
+    /// still moves.
     pub(crate) fn step_runs(&mut self, dt: f32, shown: bool) -> bool {
         self.runs
             .iter()
@@ -1110,9 +1304,9 @@ impl Base {
     }
 
     /// **The pixels of a measure for this widget** — at its own font and its own size variant, the
-    /// way the layout reads its padding: a theme measure written per size
-    /// (`[widgets.tabs] underline_height = { small = "thin", normal = "medium" }`) gives this size's
-    /// step, an `em` is a share of this font. For what paint draws that the layout does not place.
+    /// way the layout reads its padding: a theme measure written per size (`[widgets.tabs]
+    /// underline_height = { small = "thin", normal = "medium" }`) gives this size's step, an `em`
+    /// is a share of this font. For what paint draws that the layout does not place.
     ///
     /// ```ignore
     /// let thickness = self.base.resolve(BorderToken::Theme(measure!(widgets.tabs.underline_height)));
@@ -1174,8 +1368,8 @@ impl Base {
     }
 
     /// The rect an **inset state highlight** should cover — a hover tint, an active pill:
-    /// [`bounds`](crate::component::BaseFields::bounds) pulled in by `inset` on each side, but **never further than this
-    /// widget's own padding** on that side.
+    /// [`bounds`](crate::component::BaseFields::bounds) pulled in by `inset` on each side, but
+    /// **never further than this widget's own padding** on that side.
     ///
     /// The inset exists so a pill's rounded corners never contend with a rounded container's, and
     /// the space padding already reserves is enough for that. Past the padding it would be cutting
@@ -1184,8 +1378,7 @@ impl Base {
     /// above and below it.
     ///
     /// Every widget that draws an inset highlight asks here, so the rule holds for the next one
-    /// too.
-    /// **Advance this widget's presence, and finish the exit when it has played out.**
+    /// too. **Advance this widget's presence, and finish the exit when it has played out.**
     ///
     /// An exit holds the surface on screen while it plays: [`Component::close`] leaves `visible`
     /// **true** so the frames can be drawn, and something has to take it down when the gesture
@@ -1230,10 +1423,10 @@ impl Base {
         animating
     }
 
-    /// **Where this widget's content goes** — [`bounds`](crate::component::BaseFields::bounds) less its own border and
-    /// padding on each side, the CSS content box. A widget that draws its own content (a label's
-    /// text) draws it here: drawing into the whole box put a padded label's text against its left
-    /// edge, so a letter given room on both sides sat to one side of it.
+    /// **Where this widget's content goes** — [`bounds`](crate::component::BaseFields::bounds) less
+    /// its own border and padding on each side, the CSS content box. A widget that draws its own
+    /// content (a label's text) draws it here: drawing into the whole box put a padded label's text
+    /// against its left edge, so a letter given room on both sides sat to one side of it.
     pub fn content_rect(&self) -> Rectangle {
         let b = self.bounds;
         let l = &self.style.layout;

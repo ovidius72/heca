@@ -10,8 +10,10 @@ fn command_palette_query_takes_the_edit_intents() {
     let ran = std::rc::Rc::new(std::cell::Cell::new(0u8));
     let (r1, r2) = (ran.clone(), ran.clone());
     let mut p = CommandPalette::new()
-        .command(Command::new("Close pane", move || r1.set(1)))
-        .command(Command::new("Toggle sidebar", move || r2.set(2)))
+        .commands(vec![
+            Command::new("Close pane", move || r1.set(1)),
+            Command::new("Toggle sidebar", move || r2.set(2)),
+        ])
         .default_open(true);
 
     // Type a query that matches only "Close pane", then select-all + type over it: the field must
@@ -34,7 +36,7 @@ fn command_palette_query_takes_the_edit_intents() {
     let ran = std::rc::Rc::new(std::cell::Cell::new(0u8));
     let r = ran.clone();
     let mut p = CommandPalette::new()
-        .command(Command::new("Close pane", move || r.set(1)))
+        .commands(vec![Command::new("Close pane", move || r.set(1))])
         .default_open(true);
     for c in "zzz".chars() {
         type_text(&mut p, &c.to_string());

@@ -122,8 +122,9 @@ fn a_column_shows_a_letter_only_where_it_can_be_seen() {
     );
 }
 
-/// **A float's terminal is drawn after the tiled one**: tree order is paint order, so the surface of
-/// the pane that comes later in the workspace is later in the scene, and the flush draws it over.
+/// **A float's terminal is drawn after the tiled one**: tree order is paint order, so the surface
+/// of the pane that comes later in the workspace is later in the scene, and the flush draws it
+/// over.
 #[test]
 fn a_floats_terminal_comes_after_the_tiled_ones_in_the_scene() {
     use heca_grid_ui::component::{PaintCx, paint_child};
@@ -214,7 +215,7 @@ fn ordinary_children_are_retained_in_tiled_and_floating_panes() {
                     Flex::column()
                         .key("fixture")
                         .child(
-                            Button::new(key)
+                            Button::from(key)
                                 .key(key)
                                 .on_click(move |_| clicked.borrow_mut().push(id)),
                         )
@@ -227,7 +228,7 @@ fn ordinary_children_are_retained_in_tiled_and_floating_panes() {
     let (mut window, mut ws) = laid_out(&model);
     assert!(ws.set_props(&model));
     assert_eq!(mounted.get(), 2);
-    window.base_mut().children.push(ws);
+    window = heca_grid_ui::builders::Parent::child(window, ws);
     LayoutEngine::new().compute(&mut window, heca_grid_ui::Size::new(800.0, 600.0));
 
     let ws = named(&window, WORKSPACE_KEY);

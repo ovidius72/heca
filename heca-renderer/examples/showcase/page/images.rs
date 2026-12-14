@@ -1,5 +1,6 @@
 //! Native and described images use the same loaders, sizing and scene commands.
 use super::*;
+use heca_grid_ui::image::ImageSource;
 use heca_grid_ui::{Image, ImageFit, Svg};
 use heca_view::build::Style as _;
 use heca_view::{ViewImageFit, build};
@@ -10,7 +11,7 @@ pub(super) fn build(theme: &Theme) -> Flex {
         .join("assets/showcase")
         .to_string_lossy()
         .into_owned();
-    let described = build::Image::load("image.svg")
+    let described = build::Image::from(heca_view::ViewImageSource::file("image.svg"))
         .asset_root(root.clone())
         .fit(ViewImageFit::Cover)
         .width_pct(1.0)
@@ -34,7 +35,7 @@ pub(super) fn build(theme: &Theme) -> Flex {
                         .gap("2")
                         .child(Label::new("Inline SVG · contain"))
                         .child(
-                            Svg::new(svg)
+                            Svg::from(ImageSource::svg(svg))
                                 .width(Length::FULL)
                                 .aspect_ratio(1.0)
                                 .fit(ImageFit::Contain)
@@ -46,7 +47,7 @@ pub(super) fn build(theme: &Theme) -> Flex {
                         .gap("2")
                         .child(Label::new("PNG · cover"))
                         .child(
-                            Image::load("image.png")
+                            Image::from(ImageSource::file("image.png"))
                                 .asset_root(root.clone())
                                 .width(Length::FULL)
                                 .aspect_ratio(1.0)
@@ -59,7 +60,7 @@ pub(super) fn build(theme: &Theme) -> Flex {
                         .gap("2")
                         .child(Label::new("JPEG · stretch"))
                         .child(
-                            Image::load("image.jpg")
+                            Image::from(ImageSource::file("image.jpg"))
                                 .asset_root(root)
                                 .width(Length::FULL)
                                 .aspect_ratio(1.0)

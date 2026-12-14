@@ -94,7 +94,7 @@ impl Presence {
     }
 
     /// **Follow an open flag** — for a surface driven by a signal rather than by a caller (a
-    /// composing widget binding `open_signal`). States the truth; the rules above still apply.
+    /// composing widget handing its own signal to `.open(..)`). States the truth; the rules above still apply.
     pub fn follow(&mut self, open: bool) {
         match open {
             true => {
@@ -187,7 +187,7 @@ mod tests {
         assert!(p.is_open());
         assert!(p.leave(), "it may go now");
         assert!(!p.is_leaving());
-        assert!(!p.tick(1.0 / 60.0));
+        assert!(!p.tick(crate::testing::FRAME_SECONDS));
         assert_eq!(p.frame(), AnimationFrame::IDENTITY);
     }
 

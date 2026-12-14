@@ -21,6 +21,10 @@ pub fn subtree_next_redraw(base: &crate::Base) -> Option<f32> {
         crate::widgets::tooltip::wake(base),
         crate::flash::wake(base),
     );
+    // Its timed values: a stepped cycle's next jump, a timer's next tick.
+    for run in &base.runs {
+        soonest = soonest_redraw(soonest, run.wake());
+    }
     for child in base.children.iter() {
         // Framework feedback also applies to a child that overrides its own deadline hook.
         soonest = soonest_redraw(
@@ -50,6 +54,10 @@ pub fn dispatch(node: &mut dyn Component, ev: &Event) -> Handled {
     // Children that follow a value are put in step first, as the layout pass does, so an event
     // reaches the tree its values describe — not the one from the last frame.
     crate::builders::apply_bound_tree(node);
+    // An action after a value changed (`on_change`) that is still waiting runs before the event, as
+    // a browser has run the last `input` listener before the next key: what the event meets is the
+    // tree its values describe.
+    super::reaction::run_due_tree(node);
     // **What is held down is remembered here, once.** It is an announcement about the device, so it
     // is recorded before it is passed on and everything else reads it from
     // [`event::modifiers`](crate::event::modifiers) — instead of each widget keeping a private copy
@@ -114,7 +122,7 @@ pub fn deliver(node: &mut dyn Component, ev: &Event) -> Handled {
 /// Whether `node` is a control a press can use: it listens to clicks and a use reaches it.
 fn is_pressable(node: &dyn Component) -> bool {
     let base = node.base();
-    node.is_control() && base.activatable && base.usable()
+    node.base().is_control() && base.activatable && base.usable()
 }
 
 /// Press `node`: a real click at its centre, through the same rules a mouse click goes through.
@@ -193,8 +201,8 @@ pub(crate) fn focus_path(node: &dyn Component) -> Option<Vec<usize>> {
 ///
 /// An empty path means `node` **is** the target, and the walk turns around there. **A key and typed
 /// text never visit its children**: the target is the widget that answers, exactly as it is for the
-/// pointer, and the event bubbles back up from it. The difference is only in how each one is found —
-/// hit-testing walks to the deepest widget under the cursor, and focus is asserted by the deepest
+/// pointer, and the event bubbles back up from it. The difference is only in how each one is found
+/// — hit-testing walks to the deepest widget under the cursor, and focus is asserted by the deepest
 /// widget that holds it.
 ///
 /// **A [`Event::Widget`] intent is the one exception**: at the target it is offered to the target's
@@ -224,8 +232,8 @@ pub(crate) fn deliver_to_path(node: &mut dyn Component, path: &[usize], ev: &Eve
         // keyboard leaves `activate` to its own keys.
         return press(node);
     } else if matches!(ev, Event::Widget(_)) {
-        // **An intent enters the focused region.** It is not a key — it is what a key *resolved to*,
-        // a capability named out loud (`ScrollPageDown`, `Dismiss`), so it is addressed to the
+        // **An intent enters the focused region.** It is not a key — it is what a key *resolved
+        // to*, a capability named out loud (`ScrollPageDown`, `Dismiss`), so it is addressed to the
         // focused region and whichever widget in there owns that capability answers. A raw key
         // stops at the owner, which is what keeps the first row in a list from eating an Enter
         // meant for the cursor.
@@ -246,11 +254,11 @@ pub(crate) fn deliver_to_path(node: &mut dyn Component, path: &[usize], ev: &Eve
         // up the chain is the *event*, which is the delegation seam.
         //
         // The divergence from a click is deliberate: clicking a child of a clickable box **is**
-        // clicking the box, because the pointer is over both, while picking a row is **not** picking
-        // the pane that holds it. A pick is nominal, not spatial. Without this, a pickable pane
-        // holding pickable rows fires both and you land on the pane — and every such container would
-        // hand-write the DOM's `e.target !== e.currentTarget` guard, which is N copies of a rule
-        // that belongs here.
+        // clicking the box, because the pointer is over both, while picking a row is **not**
+        // picking the pane that holds it. A pick is nominal, not spatial. Without this, a pickable
+        // pane holding pickable rows fires both and you land on the pane — and every such container
+        // would hand-write the DOM's `e.target !== e.currentTarget` guard, which is N copies of a
+        // rule that belongs here.
         run_pick(node);
     }
     react(node, ev)
@@ -269,7 +277,7 @@ pub(crate) fn run_pick(node: &mut dyn Component) {
     if let Some(hint) = &node.base().hint {
         crate::intent::dispatching_to(node.base().dispatch_to.clone(), || hint.run());
         // A picked control shows it was pressed, as a click on it does.
-        if node.is_control() {
+        if node.base().is_control() {
             node.base_mut().press.trigger();
         }
         return;
@@ -326,7 +334,7 @@ pub(crate) fn new_click() {
 pub(crate) fn react(node: &mut dyn Component, ev: &Event) -> Handled {
     let kind = ev.kind();
     let used = kind.uses_widget()
-        && node.is_control()
+        && node.base().is_control()
         && node.base().usable()
         && node.base().handlers.as_ref().is_some_and(|h| h.has(kind));
     if used {
@@ -347,8 +355,8 @@ pub(crate) fn react(node: &mut dyn Component, ev: &Event) -> Handled {
 }
 
 /// **Click `node`'s part `name`**, as [`EventCx::click_part`](crate::event::EventCx::click_part)
-/// asked: found by its area, clicked through the one programmatic click, given the keyboard — unless
-/// a control already used this click.
+/// asked: found by its area, clicked through the one programmatic click, given the keyboard —
+/// unless a control already used this click.
 fn click_part(node: &mut dyn Component, name: &str) {
     if CLICK_TAKEN.with(std::cell::Cell::get).is_some() {
         return;
@@ -392,8 +400,8 @@ pub(crate) fn after_subtree(node: &mut dyn Component, ev: &Event, handled: Handl
 }
 
 /// **The widget's own event code, as that widget** — a dispatch it makes there takes its route
-/// (`BaseFields::dispatch_to`). Every walk calls a widget through this, so no widget, and no walk, has
-/// to remember it.
+/// (`BaseFields::dispatch_to`). Every walk calls a widget through this, so no widget, and no walk,
+/// has to remember it.
 pub(crate) fn own_event(node: &mut dyn Component, ev: &Event) -> Handled {
     let route = node.base().dispatch_to.clone();
     crate::intent::dispatching_to(route, || node.on_event(ev))
@@ -453,7 +461,7 @@ pub(crate) fn reveal_requests_in<'a>(
         for child in &node.base().children {
             collect(child.as_ref(), requests);
         }
-        if node.wants_visible() {
+        if node.base().wants_visible() {
             requests.push((node.base().focus_id(), node.base().bounds));
         }
     }

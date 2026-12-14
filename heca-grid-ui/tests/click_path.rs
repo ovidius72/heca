@@ -32,7 +32,7 @@ fn wiring_a_click_makes_every_control_focusable_and_one_click_target() {
     let wired: Vec<(&str, Box<dyn Component>)> = vec![
         (
             "Button",
-            Box::new(Button::new("Go").on_click(recorder(&log))),
+            Box::new(Button::from("Go").on_click(recorder(&log))),
         ),
         (
             "IconButton",
@@ -103,7 +103,11 @@ fn a_container_with_a_click_handler_still_lets_its_child_button_take_the_press()
     let inner = seen();
     let mut shell = Flex::column()
         .padding(Spacing::S4)
-        .child(Button::new("Close").key("close").on_click(recorder(&inner)))
+        .child(
+            Button::from("Close")
+                .key("close")
+                .on_click(recorder(&inner)),
+        )
         .on_click(recorder(&outer));
     assert!(!shell.focusable(), "a listener is not a keyboard stop");
     assert!(

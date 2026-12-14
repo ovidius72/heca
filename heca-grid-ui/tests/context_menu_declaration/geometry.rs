@@ -1,5 +1,4 @@
 use super::*;
-use heca_reactive::{SignalGet as _, SignalUpdate as _};
 
 #[test]
 fn keyboard_menus_are_centered_on_the_component_that_declares_them() {
@@ -27,7 +26,7 @@ fn keyboard_menu_uses_its_declaring_ancestor_not_the_small_focused_child() {
     let owner = Row::new()
         .at_rect(300.0, 140.0, 400.0, 450.0)
         .context_menu(menu_named("Rename"))
-        .child(Button::new("Input").at_rect(10.0, 20.0, 60.0, 30.0));
+        .child(Button::from("Input").at_rect(10.0, 20.0, 60.0, 30.0));
     let mut root = Flex::column().child(owner);
     LayoutEngine::new().compute(&mut root, Size::new(1000.0, 800.0));
     root.base().children[0].base().children[0]
@@ -47,7 +46,7 @@ fn resolving_a_keyboard_anchor_does_not_build_the_menu() {
     let built = Rc::new(std::cell::Cell::new(0));
     let seen = built.clone();
     let mut root = Flex::column().child(
-        Button::new("Target")
+        Button::from("Target")
             .at_rect(300.0, 140.0, 400.0, 450.0)
             .context_menu(move |_| {
                 seen.set(seen.get() + 1);
@@ -66,7 +65,7 @@ fn resolving_a_keyboard_anchor_does_not_build_the_menu() {
 
 #[test]
 fn a_host_menu_without_a_declaration_uses_the_focused_components_bounds() {
-    let mut root = Flex::column().child(Button::new("Target").at_rect(300.0, 140.0, 400.0, 450.0));
+    let mut root = Flex::column().child(Button::from("Target").at_rect(300.0, 140.0, 400.0, 450.0));
     LayoutEngine::new().compute(&mut root, Size::new(1000.0, 800.0));
     let target = root.base().children[0].base();
     target.focus(true);
@@ -80,7 +79,7 @@ fn a_host_menu_without_a_declaration_uses_the_focused_components_bounds() {
 fn a_keyboard_menu_near_the_viewport_edge_stays_visible_after_resizing() {
     let opened = recording_sink();
     let mut root = Flex::column().child(
-        Button::new("Target")
+        Button::from("Target")
             .at_rect(940.0, 740.0, 40.0, 40.0)
             .context_menu(menu_named("Rename")),
     );
@@ -136,11 +135,11 @@ fn the_anchor_is_read_from_the_event_that_asked_for_the_menu() {
     );
 
     // The panel hangs off the bottom edge, so the row it is *about* stays readable.
-    let panel = MenuAnchor::Under(bounds).open(ContextMenu::new("m"));
-    assert_eq!(
-        panel.anchor_signal().get_untracked(),
-        Point::new(bounds.loc.x, bounds.loc.y + bounds.size.h),
-    );
+    let mut panel = MenuAnchor::Under(bounds).open(menu_named("Rename"));
+    LayoutEngine::new().compute(&mut panel, Size::new(1000.0, 800.0));
+    let at = panel.panel_bounds().loc;
+    assert!((at.x - bounds.loc.x).abs() < 5.0);
+    assert!((at.y - (bounds.loc.y + bounds.size.h)).abs() < 5.0);
 }
 
 /// **The rows stack.** A menu is a vertical list, and the declared path always clones — so
@@ -199,10 +198,9 @@ fn a_menu_near_the_edge_is_clamped_on_the_first_layout_pass() {
                 .child(MenuItem::new().label("Rename").on_click(|| {}))
                 .child(MenuItem::new().label("Close").on_click(|| {})),
         )
-        .default_open(true);
-    // Anchored hard against the bottom-right corner: unclamped, the panel would hang off-screen.
-    menu.anchor_signal()
-        .set(heca_core::layout::Point::new(390.0, 290.0));
+        .default_open(true)
+        // Anchored hard against the bottom-right corner: unclamped, the panel would hang off-screen.
+        .anchor(heca_core::layout::Point::new(390.0, 290.0));
 
     LayoutEngine::new().compute(&mut menu, viewport);
 
@@ -225,9 +223,9 @@ fn a_menu_mounted_in_a_holder_lands_at_its_anchor() {
                 .child(MenuItem::new().label("Rename").on_click(|| {}))
                 .child(MenuItem::new().label("Close").on_click(|| {})),
         )
-        .default_open(true);
+        .default_open(true)
+        .anchor(heca_core::layout::Point::new(120.0, 90.0));
     let anchor = heca_core::layout::Point::new(120.0, 90.0);
-    menu.anchor_signal().set(anchor);
     let mut holder = Flex::column()
         .width(Length::Px(800.0))
         .height(Length::Px(600.0))
@@ -252,5 +250,34 @@ fn a_menu_mounted_in_a_holder_lands_at_its_anchor() {
     assert!(
         (at.x - anchor.x).abs() < 0.5 && (at.y - anchor.y).abs() < 0.5,
         "the menu opens where it was asked for, not where its holder put it: {at:?}",
+    );
+}
+
+/// **A menu opens on the caller's signal, at the point it follows** — a right-click writes where
+/// and opens it, the way the showcase's context menu is driven.
+#[test]
+fn a_menu_opens_on_its_callers_signal_at_the_point_it_follows() {
+    use heca_grid_ui::FrameWalk as _;
+    use heca_reactive::SignalUpdate as _;
+    let open = heca_reactive::signal(false);
+    let at = heca_reactive::signal(Point::new(40.0, 60.0));
+    let mut menu = menu_named("Rename").open(open).anchor(at);
+    let viewport = Size::new(1000.0, 800.0);
+    LayoutEngine::new().compute(&mut menu, viewport);
+    assert!(
+        !menu.is_shown(),
+        "closed while the caller's signal is false"
+    );
+
+    let point = Point::new(300.0, 200.0);
+    at.set(point);
+    open.set(true);
+    let _ = menu.tick(heca_grid_ui::testing::FRAME_SECONDS);
+    LayoutEngine::new().compute(&mut menu, viewport);
+    let b = menu.panel_bounds();
+    assert!(menu.is_shown(), "up once the caller's signal is true");
+    assert!(
+        (b.loc.x - point.x).abs() < 5.0 && (b.loc.y - point.y).abs() < 5.0,
+        "at the point the caller moved it to: {b:?}",
     );
 }

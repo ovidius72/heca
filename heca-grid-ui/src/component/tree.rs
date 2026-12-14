@@ -106,8 +106,8 @@ pub fn area<'a>(root: &'a dyn Component, name: &str) -> Option<&'a dyn Component
 /// swap its contents outright.
 ///
 /// It hands back the **slot** rather than the component, because replacing a part means replacing
-/// the model: `*slot = crate::WidgetModel::new(new_thing)`. Searching from a [`Base`] rather than a `Component` is
-/// what lets a widget ask about its own parts while it is still being built.
+/// the model: `*slot = crate::WidgetModel::new(new_thing)`. Searching from a [`Base`] rather than a
+/// `Component` is what lets a widget ask about its own parts while it is still being built.
 pub fn area_slot<'a>(base: &'a mut Base, name: &str) -> Option<&'a mut crate::WidgetModel> {
     for child in base.children.iter_mut() {
         if child.base().grid_area.as_deref() == Some(name) {
@@ -251,7 +251,13 @@ pub fn asks_for_layout(root: &dyn Component) -> bool {
 /// **This is the element's own displacement** — CSS `transform` on a box the layout already
 /// placed. A host placing a retained tree at an absolute point is the same operation from the other
 /// end, so the app uses this rather than a copy of its own.
+///
+/// A box placed on the window (`position: fixed`) inside the shifted subtree stays where it is, as
+/// a fixed box stays put while the page around it scrolls.
 pub fn shift_subtree(c: &mut dyn Component, dx: f64, dy: f64) {
+    if crate::component::is_fixed(c) {
+        return;
+    }
     c.base_mut().bounds.loc.x += dx;
     c.base_mut().bounds.loc.y += dy;
     let n = c.base().children.len();
@@ -265,7 +271,8 @@ pub fn shift_subtree(c: &mut dyn Component, dx: f64, dy: f64) {
 /// bubble or a group of notifications is moved after layout. The layout engine sized and arranged
 /// the box and everything in it; this moves the finished box, children and all, so its top-left
 /// corner lands on `to` (CSS `transform: translate`). Where `to` is comes from the shared placement
-/// rules ([`place_anchored`](crate::widgets::place_anchored), [`place_beside`](crate::widgets::place_beside), …).
+/// rules ([`place_anchored`](crate::widgets::place_anchored),
+/// [`place_beside`](crate::widgets::place_beside), …).
 ///
 /// Returns whether it moved. A box laid out once and kept (an overlay's panel, a menu) must be
 /// repainted when it moved; a bubble laid out again every paint must not ask, or it would ask
@@ -303,6 +310,16 @@ pub fn place_floating(c: &mut dyn Component, to: Point) -> bool {
 /// because then there is nothing to adopt.
 pub fn wrap_transparently(base: &mut Base, child: &dyn Component) {
     wrap_transparently_as(base, child.base().style.layout);
+}
+
+/// **The widget a wrapper transparent to layout stands for** — the one child it wraps; to the
+/// layout it *is* that child. `None` for every other widget. The one place that says which child it
+/// is, so nothing else finds it by position.
+pub(crate) fn wrapped(c: &dyn Component) -> Option<&dyn Component> {
+    let base = c.base();
+    base.transparent
+        .then(|| base.children.last().map(|child| child.as_ref()))
+        .flatten()
 }
 
 /// [`wrap_transparently`] from the child's layout, for a wrapper that holds the child already.

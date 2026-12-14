@@ -33,7 +33,8 @@ fn letter_spacing_widens_the_label_by_its_step_on_every_character() {
     let chars = 7.0;
     let added = chars * font * f64::from(LetterSpacing::Wide.em());
     assert!(
-        // The layout snaps each box to whole pixels, so the two widths can each be off by under one.
+        // The layout snaps each box to whole pixels, so the two widths can each be off by under
+        // one.
         (wide.base().bounds.size.w - plain.base().bounds.size.w - added).abs() < 1.0,
         "seven characters, each {} em wider: {} vs {}",
         LetterSpacing::Wide.em(),
@@ -48,8 +49,8 @@ fn letter_spacing_widens_the_label_by_its_step_on_every_character() {
     );
 }
 
-/// A box that holds the text at the font's own spacing does not hold it spaced out — the cut is made
-/// on the wider cell, so the spaced text is cut instead of drawn past the box.
+/// A box that holds the text at the font's own spacing does not hold it spaced out — the cut is
+/// made on the wider cell, so the spaced text is cut instead of drawn past the box.
 #[test]
 fn a_spaced_label_is_cut_on_its_wider_cell() {
     let text = "projects";
@@ -112,14 +113,15 @@ fn line_height_sets_a_one_line_label_and_the_pitch_of_a_wrapped_one() {
 
 #[test]
 fn a_transform_changes_what_is_shown_not_what_the_label_holds() {
-    let (label, _) = laid_out(Label::new("members · 4").transform(TextTransform::Uppercase));
+    let words = heca_reactive::signal("members · 4".to_string());
+    let (label, _) = laid_out(Label::new(words).transform(TextTransform::Uppercase));
     assert_eq!(runs(&label)[0].text, "MEMBERS · 4");
     assert_eq!(
         label.text_summary().as_deref(),
         Some("members · 4"),
         "the accessible name keeps the casing it was written in",
     );
-    assert_eq!(label.text_signal().get_untracked(), "members · 4");
+    assert_eq!(words.get_untracked(), "members · 4");
 
     // The box is measured on the shown text: `ß` shows as `SS`, one character more.
     let (written, _) = laid_out(Label::new("straße").truncate(Ellipsis::None));

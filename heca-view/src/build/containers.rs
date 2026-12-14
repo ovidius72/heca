@@ -145,8 +145,8 @@ impl Surface {
         self.prop("outlined", outlined)
     }
 
-    /// **Wear the panel look** — a menu's material: the theme's surface fill, corner radius, edge and
-    /// a drop shadow as deep as `elevation` says. Mirrors grid-ui `Surface::elevation`.
+    /// **Wear the panel look** — a menu's material: the theme's surface fill, corner radius, edge
+    /// and a drop shadow as deep as `elevation` says. Mirrors grid-ui `Surface::elevation`.
     pub fn elevation(self, elevation: crate::ViewElevation) -> Self {
         self.prop("elevation", elevation)
     }
@@ -208,16 +208,17 @@ impl Row {
     pub fn previous_tint(self, colour: &str) -> Self {
         self.prop("previous_tint", PropValue::Color(colour.to_string()))
     }
-    /// The colour of the attention pulse.
-    pub fn attention_color(self, colour: &str) -> Self {
-        self.prop("attention_color", PropValue::Color(colour.to_string()))
-    }
 }
 
 impl ItemGroup {
-    /// Whether the group is open.
+    /// Whether the group is open — yours: a fold sends `toggle` and the group folds when you
+    /// describe it again.
     pub fn open(self, on: bool) -> Self {
         self.prop("open", on)
+    }
+    /// Whether the group starts open; it then folds with the user's clicks on its own.
+    pub fn default_open(self, on: bool) -> Self {
+        self.prop("default_open", on)
     }
 }
 
@@ -237,9 +238,14 @@ impl DockFrame {
         self.prop("fold_hint_tone", tone)
     }
 
-    /// Whether the frame is open.
+    /// Whether the frame is open — yours: a fold sends `toggle` and the frame folds when you
+    /// describe it again.
     pub fn open(self, on: bool) -> Self {
         self.prop("open", on)
+    }
+    /// Whether the frame starts open; it then folds with the user's clicks on its own.
+    pub fn default_open(self, on: bool) -> Self {
+        self.prop("default_open", on)
     }
     /// Drop the frame's own border.
     pub fn frameless(self, on: bool) -> Self {
@@ -416,8 +422,8 @@ impl Overlay {
     pub fn blocking(self, on: bool) -> Self {
         self.prop("blocking", PropValue::Bool(on))
     }
-    /// **Whether opening takes the keyboard.** Default `true` (a dialog, a menu); `false` leaves the
-    /// keyboard in the control beside it — mirrors grid-ui `Overlay::keyboard`.
+    /// **Whether opening takes the keyboard.** Default `true` (a dialog, a menu); `false` leaves
+    /// the keyboard in the control beside it — mirrors grid-ui `Overlay::keyboard`.
     pub fn keyboard(self, takes: bool) -> Self {
         self.prop("keyboard", PropValue::Bool(takes))
     }

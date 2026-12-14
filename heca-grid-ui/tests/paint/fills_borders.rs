@@ -197,7 +197,7 @@ fn non_container_widgets_drop_their_border_at_zero_border_width() {
         ),
         (
             "toggle",
-            visible_border_widths_at_zero(Toggle::new().on(true)),
+            visible_border_widths_at_zero(Toggle::new().value(true)),
         ),
     ] {
         assert!(

@@ -74,8 +74,8 @@ fn each_pane_wears_one_letter_shared_with_its_sidebar_row() {
 }
 
 /// **A column is somewhere a pane is moved to, not somewhere `prefix+/` sends you** — the same rule
-/// its sidebar view already follows. Lettered in the ordinary picker, it was a second letter for its
-/// first pane.
+/// its sidebar view already follows. Lettered in the ordinary picker, it was a second letter for
+/// its first pane.
 #[test]
 fn a_column_is_not_lettered_by_the_ordinary_picker() {
     let (_window, ws) = laid_out(&two_columns());
@@ -129,7 +129,7 @@ fn a_panes_letter_takes_the_keyboard_out_of_a_dock() {
         .push(heca_grid_ui::WidgetModel::new(
             Flex::column().child(Terminal::unbound()),
         ));
-    window.base_mut().children.push(ws);
+    window = heca_grid_ui::builders::Parent::child(window, ws);
     let docked = vec![0, 0];
     assert!(
         heca_grid_ui::collect_hints(&window)
@@ -184,10 +184,8 @@ fn a_terminal_is_named_for_what_it_is() {
 #[test]
 fn the_keyboard_menu_targets_the_selected_pane_without_a_focusable_child() {
     use heca_grid_ui::widgets::Label;
-    use heca_reactive::SignalUpdate as _;
     let mut model = two_columns();
-    let seams = seams();
-    seams.pane.active_pane.set(Some(PaneId(10)));
+    let seams = seams_following(heca_reactive::signal(Some(PaneId(10))));
     model.panes.insert(
         PaneId(20),
         PaneEntry::new(|_| heca_grid_ui::WidgetModel::new(Label::new("Readout"))),
@@ -224,7 +222,7 @@ fn the_keyboard_menu_includes_the_contents_primary_action() {
         PaneId(20),
         PaneEntry::new(|_| {
             WidgetModel::new(
-                Button::new("Content")
+                Button::from("Content")
                     .container_actions([MenuItem::new().label("Refresh readout").on_click(|| {})])
                     .context_menu(|_| {
                         ContextMenu::new("readout.actions").child(

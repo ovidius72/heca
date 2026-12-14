@@ -57,7 +57,6 @@ mod tests {
     use crate::builders::{IdentityExt, Parent};
     use crate::widgets::{Flex, Surface};
     use heca_core::layout::Size;
-    use heca_reactive::SignalUpdate;
 
     /// Force bounds on a widget (layout doesn't run in these unit tests).
     fn at(mut w: impl Component + 'static, y: f64, h: f64) -> crate::WidgetModel {
@@ -66,11 +65,17 @@ mod tests {
     }
 
     fn tree() -> Flex {
+        tree_showing_ws(true)
+    }
+
+    /// [`tree`], its first row shown while `ws` is true.
+    fn tree_showing_ws(ws: bool) -> Flex {
+        use crate::builders::PresenceExt as _;
         let mut root = Flex::column();
         root.base_mut().bounds = Rectangle::new(Point::new(0.0, 0.0), Size::new(100.0, 100.0));
         root.base_mut()
             .children
-            .push(at(Surface::new().key("ws:0"), 0.0, 20.0));
+            .push(at(Surface::new().key("ws:0").visible(ws), 0.0, 20.0));
         root.base_mut()
             .children
             .push(at(Surface::new().key("pane:7"), 20.0, 20.0));
@@ -93,8 +98,7 @@ mod tests {
 
     #[test]
     fn a_hidden_subtree_has_no_navigable_rows() {
-        let root = tree();
-        root.base().children[0].base().visible.set(false);
+        let root = tree_showing_ws(false);
         let keys: Vec<String> = collect_keys(&root).into_iter().map(|(k, _)| k).collect();
         assert_eq!(
             keys,

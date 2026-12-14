@@ -67,7 +67,8 @@ fn a_state_highlight_never_crops_the_content_it_covers() {
 
 /// **An overlay must not eat a key its panel did not want.** `Keymap::dispatch` offers the raw key
 /// first and the semantic intent second, so claiming the key stops the walk before the intent
-/// arrives — which is how Esc stopped closing an overlay and `Ctrl+h` never reached `item_previous`.
+/// arrives — which is how Esc stopped closing an overlay and `Ctrl+h` never reached
+/// `item_previous`.
 #[test]
 fn a_blocking_overlay_reports_a_key_its_panel_ignored_as_unhandled() {
     use heca_grid_ui::WidgetIntent;
@@ -197,9 +198,9 @@ fn a_hidden_wrapper_leaves_the_slot_to_the_visible_one() {
 /// A widget's layout node is written by the engine as it walks, so one the walk has never reached
 /// still has none — and its default bounds sit at the window's origin with no size. Drawing it
 /// there is a real defect, not a theoretical one: a widget added *while* its tree is being laid out
-/// (a button's words put back when a pane widens, an overflow trigger built inside the decision that
-/// needed it) was drawn in the top-left corner of the screen for the frame before the next layout
-/// reached it — a red flicker in the corner throughout a divider drag.
+/// (a button's words put back when a pane widens, an overflow trigger built inside the decision
+/// that needed it) was drawn in the top-left corner of the screen for the frame before the next
+/// layout reached it — a red flicker in the corner throughout a divider drag.
 ///
 /// The rule is in the one place every widget's paint passes through, so no widget opts in and none
 /// can forget it. The next layout gives the new child a box and it is drawn from then on.
@@ -208,7 +209,7 @@ fn a_widget_that_has_never_been_laid_out_paints_nothing() {
     let theme = Theme::default();
 
     let painted = |laid_out: bool| -> usize {
-        let mut button = Button::new("Close").icon(Glyph::Minus);
+        let mut button = Button::from("Close").icon(Glyph::Minus);
         if laid_out {
             LayoutEngine::new()
                 .base_font(13.0)

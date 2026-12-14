@@ -15,8 +15,6 @@ use heca_reactive::{Signal, SignalGet};
 /// one of them, which widened the tile and pushed the picture to one side. Each part still carries
 /// a name (its area), so it is found by name, never by position.
 pub(super) fn parts(name: &str, picture: Signal<Option<ImageSource>>) -> Flex {
-    // Nothing to load while there is no picture; the part is hidden then.
-    let nothing = || ImageSource::bytes(Vec::new());
     Flex::row()
         .align("center")
         .justify("center")
@@ -29,8 +27,8 @@ pub(super) fn parts(name: &str, picture: Signal<Option<ImageSource>>) -> Flex {
         )
         // The picture fills the tile: a logo is its own tile, as in a pane row.
         .child(
-            Image::from_source(nothing())
-                .src(move || picture.get().unwrap_or_else(nothing))
+            Image::new()
+                .src(picture)
                 .fill_parent()
                 .area(PICTURE)
                 .hidden(move || picture.get().is_none()),

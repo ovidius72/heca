@@ -1,10 +1,9 @@
 //! A small caption aligned with a quiet horizontal rule.
 
-use crate::builders::Parent as _;
 use crate::style::Spacing;
-use crate::widgets::{Flex, Label, Separator};
-use crate::{Base, Component, LayoutExt, PaintCx, Tone, ToneExt, WidgetModel, WidgetSize};
-use heca_reactive::{Signal, SignalGet, SignalUpdate, signal};
+use crate::widgets::{Label, Separator};
+use crate::{Base, Component, LayoutExt, PresenceExt as _, Tone, ToneExt, WidgetModel, WidgetSize};
+use heca_reactive::{Signal, SignalUpdate, SignalWith as _, signal};
 
 /// A theme-sized label and rule, composed from ordinary widgets.
 ///
@@ -21,49 +20,42 @@ use heca_reactive::{Signal, SignalGet, SignalUpdate, signal};
 ///     .gap("2");
 /// ```
 pub struct Caption {
-    row: Flex,
+    base: Base,
     text: Signal<String>,
 }
 
 #[heca_grid_ui_macros::props]
 impl Caption {
-    /// Shown, and laid out at a size that holds something.
-    fn has_room(&self) -> bool {
-        let size = self.row.base().bounds.size;
-        self.is_shown() && size.w > 0.0 && size.h > 0.0
+    /// A small, muted caption — fixed text or text that changes (a `Signal<String>`, a
+    /// `Memo<String>`, a function reading signals), the values [`Label::new`] takes. The line
+    /// follows the theme's border colour.
+    pub fn new(text: impl crate::builders::IntoLive<String>) -> Self {
+        let shown = signal(String::new());
+        // A row of its words and a rule, out of the layout while the words are blank — the
+        // library follows them, and an author's own `.hidden(..)` given after wins.
+        let caption = Self {
+            base: Base::container().child(parts(shown)),
+            text: shown,
+        }
+        .direction(crate::style::Direction::Row)
+        .width(crate::style::Length::FULL)
+        .size(WidgetSize::Small)
+        .content_tone(Tone::Muted)
+        .align("center")
+        .gap(Spacing::S0_5)
+        .padding_x(Spacing::S0_5);
+        // The words first, so it is born shown or not by what it says.
+        text.into_live().bind(&shown, &caption.base);
+        caption.hidden(move || shown.with(|text| text.trim().is_empty()))
     }
 
-    /// A small, muted caption. The line follows the theme's border colour.
-    pub fn new(text: impl Into<String>) -> Self {
-        let text = signal(text.into());
-        let mut row = Flex::row()
-            .width(crate::style::Length::FULL)
-            .size(WidgetSize::Small)
-            .content_tone(Tone::Muted)
-            .align("center")
-            .gap(Spacing::S0_5)
-            .padding_x(Spacing::S0_5)
-            .child(parts(text));
-        // An empty caption takes no room (`taffy_style`): its text is measured again when it
-        // changes, so the caption appears or goes with it (the library follows it).
-        row.base_mut().relayout_on(text);
-        Self { row, text }
-    }
-
-    /// Set the caption text without replacing its label or rule.
     /// **What it says** — a fixed text or one that changes (a `Signal<String>`, a `Memo<String>`,
-    /// a function reading signals). Blank text collapses automatically.
+    /// a function reading signals). Blank text collapses it.
     #[heca_grid_ui_macros::prop]
     pub fn text(self, text: impl crate::builders::IntoLive<String>) -> Self {
         // The label reads this signal: binding it is the whole change.
-        text.into_live().bind(&self.text, self.row.base());
-        self.row.base().mark_needs_layout();
+        text.into_live().bind(&self.text, &self.base);
         self
-    }
-
-    /// Update a mounted caption through the same signal its label reads.
-    pub fn text_signal(&self) -> Signal<String> {
-        self.text
     }
 }
 
@@ -74,18 +66,12 @@ fn parts(text: Signal<String>) -> [WidgetModel; 2] {
     ]
 }
 
-impl Caption {
-    fn is_empty(&self) -> bool {
-        self.text.get_untracked().trim().is_empty()
-    }
-}
-
 impl Component for Caption {
     fn base(&self) -> &Base {
-        self.row.base()
+        &self.base
     }
     fn base_mut(&mut self) -> &mut Base {
-        self.row.base_mut()
+        &mut self.base
     }
 
     fn set_text(&self, text: String) -> bool {
@@ -94,50 +80,10 @@ impl Component for Caption {
     }
 
     fn text_summary(&self) -> Option<String> {
-        (!self.is_empty()).then(|| self.text.get_untracked())
-    }
-
-    fn taffy_style(&self) -> taffy::Style {
-        let mut style = self.row.taffy_style();
-        // Content presence must not overwrite an author's own `.hidden(true)` setting.
-        if self.is_empty() {
-            style.display = taffy::Display::None;
-        }
-        style
-    }
-
-    fn is_shown(&self) -> bool {
-        !self.is_empty() && self.row.is_shown()
-    }
-
-    /// The row's own paint; its parts are drawn by the walk, through
-    /// [`around_children`](Component::around_children).
-    fn paint(&self, cx: &mut PaintCx) {
-        if self.has_room() {
-            self.row.paint(cx);
-        }
-    }
-
-    /// Nothing of it until a layout has given it room — a caption revealed after being collapsed
-    /// waits for its new layout instead of stamping its parts at a stale size.
-    fn around_children(&self, cx: &mut PaintCx, children: &mut dyn FnMut(&mut PaintCx)) {
-        if self.has_room() {
-            self.row.around_children(cx, children);
-        }
-    }
-
-    fn paint_over(&self, cx: &mut PaintCx) {
-        if self.has_room() {
-            self.row.paint_over(cx);
-        }
-    }
-
-    fn on_layout(&mut self) {
-        self.row.on_layout();
+        self.text
+            .with_untracked(|text| (!text.trim().is_empty()).then(|| text.clone()))
     }
 }
-
-impl LayoutExt for Caption {}
 
 #[cfg(test)]
 mod tests;

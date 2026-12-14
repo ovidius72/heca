@@ -649,8 +649,7 @@ The measures of the `Row` widget.
 
 | key | default | kind | what it controls |
 | --- | --- | --- | --- |
-| `selection_inset` | `"1"` (4 px) | space step | Inset of the active/hover selection pill from the row edges, so its rounded corners never contend with a rounded container's corners. |
-| `attention_glow` | 1.2 | number | Peak halo of the attention pulse border, as a share of the theme's glow radius. |
+| `selection_inset` | `"0.5"` (2 px) | space step | Inset of the active/hover selection pill from the row edges, so its rounded corners never contend with a rounded container's corners. Small, so the pill keeps a row's air between its edge and what it marks: in a `Tinted` card (`S1_5`) the text sits `S1` inside the pill, not against it. |
 | `glow` | 1 | number | A filled row's rest halo, as a share of the theme's glow radius. |
 | `bar_width` | `thick` (3 px) | line width | Width of the left accent bar shown when active. |
 | `pill_bar_width` | 2.5 px | line width | The pill cursor's leading bar (`CursorLook::Pill`): its width, where it starts down the row and how much of the row it spans, and its corners — a menu entry's look, kept as it was drawn. |
@@ -667,8 +666,6 @@ The measures of the `Row` widget.
 | `bar_glow_radius` | `"2"` (8 px) | space step | The active bar's halo — a step; `bar_glow` adapts it. |
 | `bar_glow` | 1 | number | The bar halo's share of its step: today's 8 px, where `sm` is 8 px. |
 | `bar_glow_intensity` | 0.16 | number | The bar halo's strength. |
-| `attention_fill_alpha` | 40 | number | The attention pulse's fill opacity at its peak, on the 0–255 scale. |
-| `attention_border_alpha` | 235 | number | The attention pulse's border opacity at its peak, on the 0–255 scale. |
 | `selection_border_scale` | 1.5 | number | The selection outline, as a share of the focus line width. |
 | `selection_border_floor` | `medium` (2 px) | line width | The selection outline's least width. |
 

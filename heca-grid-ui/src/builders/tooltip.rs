@@ -7,7 +7,7 @@ pub trait TooltipExt: Component + Sized {
     /// **What this widget says on hover.**
     ///
     /// ```ignore
-    /// Button::new("Close").icon(Glyph::Minus).tooltip("Close the pane")
+    /// Button::from("Close").icon(Glyph::Minus).tooltip("Close the pane")
     /// ```
     ///
     /// One line, on the widget, on **every** widget — and the framework owns the rest: the reveal
@@ -24,7 +24,8 @@ pub trait TooltipExt: Component + Sized {
     /// **What it takes** ([`IntoTip`](crate::widgets::tooltip::IntoTip)): words, which wrap and
     /// keep their line breaks (`"zsh\npane-1"` is two lines); a `Signal<String>`, which the bubble
     /// follows live without the widget being rebuilt; or a whole widget — a segmented
-    /// [`Tag`](crate::widgets::Tag), a row of parts — laid out inside the bubble like anything else.
+    /// [`Tag`](crate::widgets::Tag), a row of parts — laid out inside the bubble like anything
+    /// else.
     ///
     /// ```ignore
     /// row.tooltip(Tag::new().segment(program).segment(model).segment(folder))
@@ -62,11 +63,11 @@ pub trait TooltipExt: Component + Sized {
     }
 
     /// **Show this widget's tooltip after the library's shorter rest**
-    /// ([`QUICK_SHARE`](crate::widgets::tooltip::QUICK_SHARE) of the default) instead of the default — for a tip
-    /// that carries what the widget had to cut short (a branch name in a narrow row), so the reader
-    /// who goes to the pointer for it is not kept waiting. A name instead of a number at the call
-    /// site; the one that [`tooltip_delay`](Self::tooltip_delay) takes stays for a delay
-    /// that is genuinely its own. No-op when the widget has declared no tooltip.
+    /// ([`QUICK_SHARE`](crate::widgets::tooltip::QUICK_SHARE) of the default) instead of the
+    /// default — for a tip that carries what the widget had to cut short (a branch name in a narrow
+    /// row), so the reader who goes to the pointer for it is not kept waiting. A name instead of a
+    /// number at the call site; the one that [`tooltip_delay`](Self::tooltip_delay) takes stays for
+    /// a delay that is genuinely its own. No-op when the widget has declared no tooltip.
     #[heca_grid_ui_macros::prop]
     fn tooltip_quick(mut self, quick: bool) -> Self {
         if quick && let Some(tip) = self.base_mut().tooltip.as_mut() {

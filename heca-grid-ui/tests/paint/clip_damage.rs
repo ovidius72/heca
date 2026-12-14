@@ -89,7 +89,7 @@ fn focused_input_requests_a_timed_caret_redraw_not_continuous() {
 
     // The caret is never a continuous animation: tick reports no animating frame.
     assert!(
-        !input.tick(0.016),
+        !input.tick(heca_grid_ui::testing::FRAME_SECONDS),
         "an input never drives the continuous redraw loop"
     );
     // Unfocused: nothing to redraw on a timer.
@@ -170,7 +170,7 @@ fn every_surface_animation_frame_damages_the_surface_through_its_final_exit() {
             let overlay = ui.base_mut().children[1].as_mut();
             let previous = overlay.base().presence.frame();
             let was_shown = overlay.is_shown();
-            let moving = overlay.tick(1.0 / 60.0);
+            let moving = overlay.tick(heca_grid_ui::testing::FRAME_SECONDS);
             let changed =
                 previous != overlay.base().presence.frame() || was_shown != overlay.is_shown();
             // A spinner elsewhere must not mask a missing surface invalidation.

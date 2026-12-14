@@ -7,14 +7,16 @@ use heca_grid_ui::prelude::*;
 use heca_grid_ui::{DrawCommand, LayoutEngine, Point, Size, Theme};
 
 #[test]
-fn toggle_flip_emits_change_action_with_new_value() {
-    use heca_grid_ui::{Action, SignalData};
+fn toggle_flip_reports_the_new_value() {
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    let log: Rc<RefCell<Vec<Action>>> = Rc::new(RefCell::new(Vec::new()));
+    let log: Rc<RefCell<Vec<bool>>> = Rc::new(RefCell::new(Vec::new()));
     let sink = log.clone();
-    let mut toggle = Toggle::new().on_change(move |a| sink.borrow_mut().push(a));
+    let on = heca_reactive::signal(false);
+    let mut toggle = Toggle::new()
+        .value(on)
+        .on_change(move |value| sink.borrow_mut().push(value));
     LayoutEngine::new().compute(&mut toggle, Size::new(200.0, 80.0));
 
     let b = toggle.base().bounds;
@@ -23,31 +25,25 @@ fn toggle_flip_emits_change_action_with_new_value() {
 
     // A press outside the track does nothing.
     click_at(&mut toggle, outside, PointerButton::Left);
-    assert!(!toggle.is_on());
-    assert!(log.borrow().is_empty(), "missed press emits no action");
+    assert!(!on.get_untracked());
+    assert!(log.borrow().is_empty(), "missed press reports nothing");
 
     // A press inside flips it on and reports the new value.
     click_at(&mut toggle, center, PointerButton::Left);
-    assert!(toggle.is_on(), "press flips the toggle on");
-    assert_eq!(
-        log.borrow().last(),
-        Some(&Action::value("toggle-change", SignalData::Bool(true))),
-    );
+    assert!(on.get_untracked(), "press flips the toggle on");
+    assert_eq!(log.borrow().last(), Some(&true));
 
     // Pressing again flips it back off.
     click_at(&mut toggle, center, PointerButton::Left);
-    assert!(!toggle.is_on());
-    assert_eq!(
-        log.borrow().last(),
-        Some(&Action::value("toggle-change", SignalData::Bool(false))),
-    );
+    assert!(!on.get_untracked());
+    assert_eq!(log.borrow().last(), Some(&false));
 }
 
 #[test]
 fn toggle_keyboard_activation_flips_via_focus() {
     use heca_grid_ui::FocusManager;
 
-    let mut ui = Flex::row().child(Toggle::new().on(true));
+    let mut ui = Flex::row().child(Toggle::new().default_value(true));
     LayoutEngine::new().compute(&mut ui, Size::new(200.0, 80.0));
 
     let mut focus = FocusManager::new();
@@ -55,7 +51,13 @@ fn toggle_keyboard_activation_flips_via_focus() {
     assert_eq!(focus.focused(&mut ui), Some(0), "toggle is focusable");
 
     // Space toggles the focused switch off (it started on).
-    focus.deliver_key(&mut ui, GridKey::Space);
+    heca_grid_ui::dispatch(
+        &mut ui,
+        &Event::Key {
+            key: GridKey::Space,
+            pressed: true,
+        },
+    );
     let on = ui.base().children[0].base().focused.get_untracked();
     assert!(on, "toggle holds focus after activation");
 }
@@ -87,7 +89,7 @@ fn toggle_knob_slides_toward_target_on_tick() {
     click_at(&mut toggle, press, PointerButton::Left);
     // Advance enough frames to complete the slide.
     for _ in 0..30 {
-        toggle.tick(0.016);
+        toggle.tick(heca_grid_ui::testing::FRAME_SECONDS);
     }
     let on_x = knob_x(&toggle);
     assert!(on_x > off_x, "knob slides right when turned on");
@@ -95,7 +97,8 @@ fn toggle_knob_slides_toward_target_on_tick() {
 
 #[test]
 fn disabled_toggle_is_inert_and_unfocusable() {
-    let mut toggle = Toggle::new().disabled(true);
+    let on = heca_reactive::signal(false);
+    let mut toggle = Toggle::new().value(on).disabled(true);
     LayoutEngine::new().compute(&mut toggle, Size::new(200.0, 80.0));
     assert!(
         !toggle.focusable(),
@@ -105,36 +108,32 @@ fn disabled_toggle_is_inert_and_unfocusable() {
     let b = toggle.base().bounds;
     let center = Point::new(b.loc.x + b.size.w / 2.0, b.loc.y + b.size.h / 2.0);
     click_at(&mut toggle, center, PointerButton::Left);
-    assert!(!toggle.is_on(), "disabled toggle ignores presses");
+    assert!(!on.get_untracked(), "disabled toggle ignores presses");
 }
 
 #[test]
-fn checkbox_toggle_emits_change_action_with_new_value() {
-    use heca_grid_ui::{Action, SignalData};
+fn checkbox_toggle_reports_the_new_value() {
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    let log: Rc<RefCell<Vec<Action>>> = Rc::new(RefCell::new(Vec::new()));
+    let log: Rc<RefCell<Vec<bool>>> = Rc::new(RefCell::new(Vec::new()));
     let sink = log.clone();
-    let mut cb = Checkbox::new().on_change(move |a| sink.borrow_mut().push(a));
+    let checked = heca_reactive::signal(false);
+    let mut cb = Checkbox::new()
+        .value(checked)
+        .on_change(move |value| sink.borrow_mut().push(value));
     LayoutEngine::new().compute(&mut cb, Size::new(200.0, 80.0));
 
     let b = cb.base().bounds;
     let center = Point::new(b.loc.x + b.size.w / 2.0, b.loc.y + b.size.h / 2.0);
 
     click_at(&mut cb, center, PointerButton::Left);
-    assert!(cb.is_checked(), "press checks the box");
-    assert_eq!(
-        log.borrow().last(),
-        Some(&Action::value("checkbox-change", SignalData::Bool(true))),
-    );
+    assert!(checked.get_untracked(), "press checks the box");
+    assert_eq!(log.borrow().last(), Some(&true));
 
     click_at(&mut cb, center, PointerButton::Left);
-    assert!(!cb.is_checked(), "press again unchecks");
-    assert_eq!(
-        log.borrow().last(),
-        Some(&Action::value("checkbox-change", SignalData::Bool(false))),
-    );
+    assert!(!checked.get_untracked(), "press again unchecks");
+    assert_eq!(log.borrow().last(), Some(&false));
 }
 
 #[test]
@@ -142,13 +141,14 @@ fn checkbox_label_is_clickable_and_side_positions_the_box() {
     use heca_grid_ui::LabelSide;
 
     // Right label (default): clicking far right (on the label) toggles.
-    let mut cb = Checkbox::new().label("ENABLE");
+    let checked = heca_reactive::signal(false);
+    let mut cb = Checkbox::new().value(checked).label("ENABLE");
     LayoutEngine::new().compute(&mut cb, Size::new(400.0, 40.0));
     let b = cb.base().bounds;
     let far_right = Point::new(b.loc.x + b.size.w - 4.0, b.loc.y + b.size.h / 2.0);
     click_at(&mut cb, far_right, PointerButton::Left);
     assert!(
-        cb.is_checked(),
+        checked.get_untracked(),
         "clicking the (right) label toggles the box"
     );
 
@@ -179,7 +179,7 @@ fn checkbox_paints_indicator_only_when_checked() {
 
     let mut unchecked = Checkbox::new();
     LayoutEngine::new().compute(&mut unchecked, Size::new(80.0, 80.0));
-    let mut checked = Checkbox::new().checked(true);
+    let mut checked = Checkbox::new().value(true);
     LayoutEngine::new().compute(&mut checked, Size::new(80.0, 80.0));
 
     // Unchecked: just the box. Checked: box + indicator.

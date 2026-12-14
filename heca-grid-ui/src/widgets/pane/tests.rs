@@ -159,9 +159,15 @@ fn what_a_pane_holds_keeps_moving() {
     // Nothing moves before it is laid out: a pane on screen has been.
     LayoutEngine::new().compute(&mut pane, Size::new(200.0, 100.0));
     pane.tick(0.0);
-    assert!(pane.tick(0.016), "the spinner inside turns");
+    assert!(
+        pane.tick(crate::testing::FRAME_SECONDS),
+        "the spinner inside turns"
+    );
     focused.set(true);
-    assert!(pane.tick(0.016), "and still turns once the pane is active");
+    assert!(
+        pane.tick(crate::testing::FRAME_SECONDS),
+        "and still turns once the pane is active"
+    );
 }
 
 /// The clip in force where the pane's border is drawn, as the renderer will apply it: every clip

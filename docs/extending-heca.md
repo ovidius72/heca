@@ -167,7 +167,7 @@ its `Notes` provider contributes a dock containing a label and a Terminal to `si
 | a list of the palette, or something added to one of heca's lists | `demo.palette_list("containers").sigil('%').items(..).render_item(..)` | client | items are `PaletteItem`s (title, description, icon, keys, `on_choose(Intent)`); `render_item(\|item, row\| row.trailing(..))` adds to the row (a widget, or a description from a plugin); heca's lists are `command`, `pane`, `workspace`, `session`, `follow`, `notification`; see [The palette's lists](#the-palettes-lists) |
 | a service | `demo.service("s", factory)` | server | something that lives inside the server, once; see [A service inside the server](#a-service-inside-the-server) |
 | a listener | `service.on("session.changed", \|svc, cx, ev\| …)` | server | THE EVENTS on a service; see [Sessions and their projects](#sessions-and-their-projects) |
-| a folder line | `heca::FolderLine::new().path(p)` | client | the line heca shows a pane's directory with — see [Sessions and their projects](#sessions-and-their-projects) |
+| a folder line | `heca::FolderLine::new(p)` | client | the line heca shows a pane's directory with — see [Sessions and their projects](#sessions-and-their-projects) |
 | a client of a running server (a test, a probe, a tool) | `heca::socket::request(path, line, &limits)`; `heca::socket::Attached::open(path, &limits)` then `.send(..)` / `.receive()` | outside | the same code heca's window and `heca rpc` run, so it moves with the protocol version; never write the attach preface or the frames by hand |
 | a terminal agent driver | `demo.agent_driver(MyDriver::new())` | terminal owner | implements `heca::agent::AgentDriver`; scoped as `demo.<driver id>` and used by the same launch/report path as built-in drivers |
 
@@ -536,7 +536,7 @@ fn create_room(rooms: &mut Rooms, cx: &mut ActionCx<'_, Msg>, intent: &Intent) -
 ```
 
 A dock reads the same key for the workspace **its window** shows, as a value to follow:
-`cx.state().active_workspace()` (a signal, so a binding on it follows workspace switches with nothing
+`cx.state().active_workspace()` (a read-only signal, so a binding on it follows workspace switches with nothing
 rebuilt), and the event `workspace.focused` is raised when it changes (THE EVENTS):
 
 ```rust
@@ -817,12 +817,13 @@ A name heca has no event for is refused out loud at start-up. `heca rpc --events
 event to scripts, as `{"SessionChanged":{"kind":"created","session":{…}}}`.
 
 **Showing a folder the way heca does** is `heca::FolderLine` — a folder glyph and the path, cut from
-the front so the end survives, the whole path on hover. Place it like any widget; its path follows a
-signal, and an empty path hides the line and its gap:
+the front so the end survives, the whole path on hover. Place it like any widget, sized with the
+`.size(..)` every widget has; its path follows a signal, and an empty path hides the line and its gap:
 
 ```rust
-let line = heca::FolderLine::new().path("~/projects/heca").size(WidgetSize::Caption).indent(Spacing::S2);
-let path = line.path_signal();
+use heca::FolderLineProps as _;                     // its own builders: `.indent(..)`
+let path = signal("~/projects/heca".to_string());   // yours, kept to follow a `cd`
+let line = heca::FolderLine::new(path).indent(Spacing::S2).size(WidgetSize::Caption);
 let card = Flex::column().child(Label::new(member)).child(line);
 path.set(new_folder);           // in place, no rebuild
 ```

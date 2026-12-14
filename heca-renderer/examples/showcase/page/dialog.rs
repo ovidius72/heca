@@ -1,9 +1,12 @@
+use super::animated_surface::AnimatedSurface;
+use super::delete_dialog::DeleteDialog;
 use super::*;
 
-pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
-    let open_it = cx.open_it;
-    let dialog_open = cx.dialog_open;
-
+/// The two buttons, each with the layer it opens declared beside it — the layers are on the
+/// window wherever they are written.
+pub(super) fn build(_cx: &DemoCx<'_>) -> Flex {
+    let dialog_open = signal(false);
+    let surface_open = signal(false);
     Flex::row()
         .gap(Spacing::S3)
         .align("center")
@@ -12,5 +15,7 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
         )
         // The bare animated `Overlay` — one builder, `.animation(..)`, and nothing else
         // wired: no registry, no id, no host pass.
-        .child(Button::secondary("ANIMATED SURFACE…").on_click(move |_| open_it.set(true)))
+        .child(Button::secondary("ANIMATED SURFACE…").on_click(move |_| surface_open.set(true)))
+        .child(DeleteDialog::new(dialog_open))
+        .child(AnimatedSurface::new(surface_open))
 }

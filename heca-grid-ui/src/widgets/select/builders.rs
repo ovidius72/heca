@@ -1,21 +1,21 @@
-//! The builder API: how a [`Select`] is constructed and configured, plus the
-//! accessors a host reads (the selected index and its label).
+//! The builder API: how a [`Select`] is constructed and configured.
 
 use super::*;
-use crate::builders::IntoChildren as _;
 use crate::builders::Parent;
-use crate::builders::{LayoutExt, PlaceExt};
+use crate::builders::{FocusExt as _, LayoutExt, PlaceExt};
 use crate::component::{Edge, Outline};
 use crate::style::Fill;
 use crate::style::{Align, Length, Space, Spacing};
 use crate::widgets::choice::Choice;
+use crate::widgets::options::{OptionGroup, OptionLook, Options};
 use crate::widgets::{Flex, Grid, Overlay, ScrollRegion};
 use heca_reactive::signal;
+use std::rc::Rc;
 
 #[heca_grid_ui_macros::props]
 impl Select {
-    /// An empty select — add options with [`option`](Select::option).
-    pub fn empty() -> Self {
+    /// An empty select — give it options with [`child`](Parent::child).
+    pub fn new() -> Self {
         let mut base = Base::new()
             .outline(Outline::of(Edge::Theme))
             .radius(heca_theme::RadiusToken::CONTROL)
@@ -26,10 +26,19 @@ impl Select {
         let vis_rows = signal(MAX_VISIBLE);
         let open = signal(false);
         let trigger = signal(heca_core::layout::Rectangle::from_size(Size::new(0.0, 0.0)));
-        let options = signal(0_usize);
+        let options = Options::new();
+        // The chosen option, echoed in the trigger: drawn again whenever it changes, whoever moves
+        // it.
+        let shown = options.clone();
+        base.repaint_on(move || {
+            let _ = shown.shown();
+        });
         // The open list: the options as a column the engine lays out, scrolling past
         // `vis_rows` rows.
+        // An option is kept in view only after a key moved the cursor to it.
+        let by_keyboard = signal(true);
         let list = ScrollRegion::new()
+            .reveal_when(by_keyboard)
             .visible_children(vis_rows)
             .padding_y(crate::style::Space::theme(crate::measure!(
                 widgets.select.panel_padding
@@ -38,9 +47,9 @@ impl Select {
             .grow(1.0)
             .align_self(Align::Start)
             .area(LIST_AREA);
-        // The list's layer: light, the keyboard left with the control, hung from the trigger, in the
-        // accent edge and halo of an open control. In the control's flow for its WIDTH only — the
-        // control is as wide as its widest option, and as tall as one line.
+        // The list's layer: light, the keyboard left with the control, hung from the trigger, in
+        // the accent edge and halo of an open control. In the control's flow for its WIDTH only —
+        // the control is as wide as its widest option, and as tall as one line.
         let layer = Overlay::new()
             .blocking(false)
             .keyboard(false)
@@ -50,9 +59,9 @@ impl Select {
             .panel_glow(list_glow())
             .open(open)
             .panel(Flex::column().child(list));
-        // **The trigger is one line plus its padding**, as a native `<select>` is: its value slot is
-        // one line tall and stops short of the chevron, and the layer shares the slot's one cell so
-        // it gives the width and takes no height. A tall option echoed in the slot is cut there.
+        // **The trigger is one line plus its padding**, as a native `<select>` is: its value slot
+        // is one line tall and stops short of the chevron, and the layer shares the slot's one cell
+        // so it gives the width and takes no height. A tall option echoed in the slot is cut there.
         let value = Flex::row()
             .min_height(Length::Lh(1.0))
             .margin_right(Space::theme(crate::measure!(widgets.select.gutter)))
@@ -64,26 +73,25 @@ impl Select {
             .template_column("auto")
             .child(crate::WidgetModel::new(value))
             .child(crate::WidgetModel::new(layer.row(1).column(1)));
+        let empty = options.clone();
         Self {
-            base: base.child(crate::WidgetModel::new(cell)),
-            option_states: Vec::new(),
-            option_cursors: Vec::new(),
-            selected: signal(0),
+            base: base
+                .child(crate::WidgetModel::new(cell))
+                .content_area(LIST_AREA),
+            options,
             open,
-            highlight: 0,
-            by_keyboard: signal(true),
+            highlight: signal(0),
+            by_keyboard,
             vis_rows,
             trigger,
             natural_h: Vec::new(),
-            options,
-            on_change: None,
         }
         // Hug the widest option instead of stretching to fill a column parent.
         .align_self(Align::Start)
         .padding_y(Space::theme(crate::measure!(widgets.select.padding_y)))
         // An empty select has nothing to hug, so it keeps the theme's width until it has options.
         .min_width(move || {
-            if options.get() == 0 {
+            if empty.count() == 0 {
                 Length::theme(crate::measure!(widgets.select.empty_width))
             } else {
                 Length::Auto
@@ -91,46 +99,40 @@ impl Select {
         })
     }
 
-    /// A new select over plain-text `options`; the first is selected.
+    /// A new select over plain-text `options`.
     ///
-    /// Sugar: each string becomes a [`Choice::labeled`] child whose **value is the text itself**.
-    /// It builds exactly the tree [`option`](Select::option) would — there is one option model, not
-    /// a "simple mode".
-    pub fn new(options: impl IntoIterator<Item = impl Into<String>>) -> Self {
-        let mut select = Self::empty();
-        for option in options {
-            let text: String = option.into();
-            select = select.option(Choice::labeled(text.clone(), text));
-        }
-        select
+    /// Sugar: each string becomes a [`Choice::labeled`] child whose **value is the text itself** —
+    /// exactly the children a caller would give with [`child`](Parent::child).
+    pub fn from(options: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        Self::new().child(
+            options
+                .into_iter()
+                .map(|option| {
+                    let text: String = option.into();
+                    Choice::labeled(text.clone(), text)
+                })
+                .collect::<Vec<_>>(),
+        )
     }
 
-    /// Append a composed option.
-    ///
-    /// Typed to [`Choice`] on purpose: the control keeps the row's selected-state
-    /// [`Signal`](Choice::state) so it can drive the selection in place, and a `crate::WidgetModel`
-    /// would have thrown that away. It is also the contract — the rows of a select **are** options.
-    #[heca_grid_ui_macros::host_only("a composed value, not a scalar — built from `children`")]
-    pub fn option(mut self, choice: Choice) -> Self {
-        // The row's box spans the whole list, so its pill, its hover tint and its hit rect reach the
-        // edges; its content starts on the trigger's inset and stops short of the chevron and the
-        // scrollbar lane.
-        let choice = choice
-            .reveal_when(self.by_keyboard)
-            .align_self(Align::Stretch)
-            .padding_left(Space::theme(crate::measure!(widgets.select.padding_x)))
-            .padding_right(Space::Calc(heca_theme::Calc::add(
-                heca_theme::Term::Theme(crate::measure!(widgets.select.gutter)),
-                heca_theme::Term::Theme(crate::measure!(widgets.choice.base_padding)),
-            )));
-        self.option_states.push(choice.state());
-        self.option_cursors.push(choice.cursor_state());
-        if let Some(list) = self.list_mut() {
-            crate::WidgetModel::new(choice).attach(list.base_mut());
+    /// **How an option belongs to the list**: shown chosen and under the cursor while the list is
+    /// open, a row of the list. Its click is
+    /// the control's: a press on the list picks the row under the pointer.
+    pub(super) fn group(&self) -> OptionGroup {
+        let (open, shown, options, cursor) = (
+            self.open,
+            self.options.clone(),
+            self.options.clone(),
+            self.highlight,
+        );
+        OptionGroup {
+            chosen: Rc::new(move |value| open.get() && shown.shown().as_deref() == Some(value)),
+            cursor: Some(Rc::new(move |value| {
+                open.get() && options.index_of(value) == Some(cursor.get())
+            })),
+            pick: None,
+            look: OptionLook::ListRow,
         }
-        self.options.update(|count| *count += 1);
-        self.sync_option_states();
-        self
     }
 
     /// **The font size** — a text step (`TextSize::Sm`), a theme measure, or pixels; see
@@ -141,30 +143,43 @@ impl Select {
         self
     }
 
-    /// Select an initial option (clamped to the option count). Call it **after** the options.
+    /// **Which option is chosen — the caller's value** (React's controlled `value`): the chosen
+    /// option's `value`. A `Signal<String>` is shared both ways: a pick writes it. A fixed or
+    /// derived value is shown as it is: a pick only tells [`on_change`](Self::on_change), and the
+    /// choice moves when the caller moves it. A value naming no option shows the first.
+    ///
+    /// ```ignore
+    /// let level = signal(String::from("MEDIUM"));
+    /// Select::from(["LOW", "MEDIUM", "HIGH"]).value(level)
+    /// ```
     #[heca_grid_ui_macros::prop]
-    pub fn selected(self, index: usize) -> Self {
-        let i = index.min(self.count().saturating_sub(1));
-        self.selected.set(i);
-        self.sync_option_states();
+    pub fn value(self, value: impl crate::builders::IntoLive<String>) -> Self {
+        self.options.control(value, &self.base);
         self
     }
 
-    /// Set the change handler. Receives `Action::value("select-change",
-    /// SignalData::Usize(index))` when the selection changes.
+    /// **Where it starts, then its own** (React's `defaultValue`): the select keeps its choice from
+    /// here, and [`on_change`](Self::on_change) hears each pick. Unset, the first option.
+    #[heca_grid_ui_macros::prop]
+    pub fn default_value(self, value: impl Into<String>) -> Self {
+        self.options.start_at(value.into(), &self.base);
+        self
+    }
+
+    /// **What to do when the user picks an option**, with its `value`. Not told when the caller
+    /// moves the value.
     #[heca_grid_ui_macros::host_only("behaviour crosses as an Intent, never a callback")]
-    pub fn on_change(mut self, f: impl Fn(Action) + 'static) -> Self {
-        self.on_change = Some(Box::new(f));
+    pub fn on_change(self, f: impl Fn(String) + 'static) -> Self {
+        self.options.on_change(f);
         self
-    }
-
-    /// The selected-index signal — bind UI to it reactively.
-    pub fn state(&self) -> Signal<usize> {
-        self.selected
-    }
-
-    /// The currently selected index (untracked read).
-    pub fn index(&self) -> usize {
-        self.selected.get_untracked()
     }
 }
+
+impl Default for Select {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// The options are children: `.child(..)` puts them in the list, as any children are given.
+impl Parent for Select {}

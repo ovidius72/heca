@@ -428,11 +428,11 @@ impl ScrollRegion {
                     );
                 if pos.x >= lane_x && vp.contains(*pos) {
                     self.page_toward(false, *pos, Some(cause));
-                    self.track_repeat = Some(TrackRepeat {
+                    self.track_repeat.set(Some(TrackRepeat {
                         horizontal: false,
                         pos: *pos,
-                        next_in: metrics().seconds(metrics().scroll_region.track_repeat_delay),
-                    });
+                        since: crate::clock::now(),
+                    }));
                     return Handled::Yes;
                 }
             }
@@ -446,11 +446,11 @@ impl ScrollRegion {
                     );
                 if pos.y >= lane_y && vp.contains(*pos) {
                     self.page_toward(true, *pos, Some(cause));
-                    self.track_repeat = Some(TrackRepeat {
+                    self.track_repeat.set(Some(TrackRepeat {
                         horizontal: true,
                         pos: *pos,
-                        next_in: metrics().seconds(metrics().scroll_region.track_repeat_delay),
-                    });
+                        since: crate::clock::now(),
+                    }));
                     return Handled::Yes;
                 }
             }
@@ -506,10 +506,11 @@ impl ScrollRegion {
                 };
                 self.set_offset_x((frac * max_off) as f32, Some(cause));
                 Handled::Yes
-            } else if let Some(tr) = &mut self.track_repeat {
+            } else if let Some(held) = self.track_repeat.get_untracked() {
                 // A held track press is a grab: track the cursor (the repeat
                 // pages toward wherever it is now) and consume the move.
-                tr.pos = *pos;
+                self.track_repeat
+                    .set(Some(TrackRepeat { pos: *pos, ..held }));
                 Handled::Yes
             } else if self.in_scrollbar_lane(*pos, vp) {
                 // The cursor is over a scrollbar lane, so the lane owns it: without this the

@@ -59,8 +59,6 @@ impl Component for Picture {
     }
 }
 
-impl LayoutExt for Picture {}
-
 #[cfg(test)]
 mod tests {
     use super::*;

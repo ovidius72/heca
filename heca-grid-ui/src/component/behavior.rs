@@ -395,42 +395,6 @@ pub trait Component: AsAny {
         let _ = (ev, handled);
     }
 
-    /// **Whether this widget is a control** — a button, a row — that becomes one keyboard stop
-    /// and one click target as soon as something listens to its click. `false` by default: a
-    /// container that listens to clicks (to focus itself) stays a container.
-    fn is_control(&self) -> bool {
-        false
-    }
-
-    /// **Whether this control takes the press for its whole box** (one click target), so its
-    /// composed content never sees it. `true` for a control by default; a control built from other
-    /// controls — a notification card with its own buttons — says `false`, so those still take
-    /// their own press.
-    fn takes_whole_press(&self) -> bool {
-        self.is_control()
-    }
-
-    /// **Show only your icon, keeping your words** — or go back to showing both.
-    ///
-    /// A question a container asks a child it is short of room for, answered by whatever the child
-    /// happens to be. `false` by default: a widget with nothing to shorten simply ignores it, and a
-    /// widget with no icon must ignore it, since hiding its words would leave an empty box.
-    ///
-    /// It is a trait method because a container holds
-    /// `dyn Component`, so without one the only way to ask would be to know the child's concrete
-    /// type — which is exactly the coupling a container must not have. The container decides *what*
-    /// is shown; the widget owns *how it looks* when it is, including that a button with no words
-    /// is square and one with words is not.
-    fn set_icon_only(&mut self, _on: bool) {}
-
-    /// **Take this variant**, if you are the kind of widget that has one.
-    ///
-    /// A container asks a child it is styling as a group — a
-    /// [`ButtonGroup`](crate::widgets::ButtonGroup) does, so its own affordance reads the same as
-    /// the buttons beside it. `false` by default: a widget with no variant ignores it, and one that
-    /// was given its own keeps it (that is the widget's judgement, not the container's).
-    fn set_variant(&mut self, _variant: crate::widgets::ButtonVariant) {}
-
     /// **The cursor is on you** — if you are the kind of widget that shows that.
     ///
     /// `false` by default: a widget with no such state ignores it. A container that moves a cursor
@@ -452,15 +416,10 @@ pub trait Component: AsAny {
     /// Takes `&self` because the text is a signal, so this is a write to reactive state and not a
     /// structural change: nothing above it has to be rebuilt, re-laid-out or re-keyed.
     ///
-    /// It is a trait method for the same reason [`set_icon_only`](Self::set_icon_only) is: a
-    /// container holds `dyn Component`, so without one the only way to ask would be to know the
-    /// child's concrete type.
+    /// It is a trait method because a container holds `dyn Component`, so without one the only way
+    /// to ask would be to know the child's concrete type.
     fn set_text(&self, _text: String) -> bool {
         false
-    }
-
-    fn wants_visible(&self) -> bool {
-        self.base().focused_by_keyboard()
     }
 
     /// The rect this widget occupies **for input**, or `None` when it takes none at all.
@@ -747,6 +706,9 @@ impl<C: Component + ?Sized> FrameWalk for C {
         for child in self.base_mut().children.iter_mut() {
             animating |= child.tick_shown(dt, shown);
         }
+        // And once they have stepped: a child whose exit ended this frame goes in this frame, not a
+        // frame later — so the frame it vanishes is the frame what is around it moves up.
+        crate::builders::apply_bound(self.base_mut());
         animating | self.advance(dt)
     }
 
@@ -769,5 +731,5 @@ impl<C: Component + ?Sized> FrameWalk for C {
 /// assert!(!heca_grid_ui::is_one_click_target(&Row::new()));
 /// ```
 pub fn is_one_click_target(widget: &dyn Component) -> bool {
-    widget.takes_whole_press() && widget.base().focusable
+    widget.base().takes_whole_press() && widget.base().focusable
 }

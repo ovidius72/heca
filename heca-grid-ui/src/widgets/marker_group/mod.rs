@@ -81,7 +81,9 @@ impl MarkerGroup {
             .visible(marker);
         let hovered = grip.base().pointer.hovered;
         Self {
-            base: Base::new().child(crate::WidgetModel::new(grip)),
+            base: Base::new()
+                .reveal_while(nav)
+                .child(crate::WidgetModel::new(grip)),
             marker,
             gutter,
             active,
@@ -117,12 +119,6 @@ impl MarkerGroup {
         self.reserve_gutter()
     }
 
-    /// The active-state signal — bind UI to it reactively (the host writes it when
-    /// the group's selection changes; the bar repaints from it).
-    pub fn state(&self) -> Signal<bool> {
-        self.active
-    }
-
     /// Set the sidebar-nav **cursor** state (full-opacity bar, no active glow).
     ///
     /// No DOM attribute; ARIA `aria-selected`.
@@ -130,11 +126,6 @@ impl MarkerGroup {
     pub fn nav_selected(mut self, on: impl crate::builders::IntoLive<bool>) -> Self {
         on.into_live().paint_in(self.nav, &mut self.base);
         self
-    }
-
-    /// The nav-cursor signal — bind UI to it reactively.
-    pub fn nav_state(&self) -> Signal<bool> {
-        self.nav
     }
 
     /// `true` while the pointer is over the left grip gutter. The host reads this
@@ -175,12 +166,6 @@ impl Component for MarkerGroup {
         true
     }
 
-    /// The navigation cursor is "the current one" for this list, so an enclosing scroll region
-    /// keeps it in view — the keyboard half of scrolling, without the host wiring it per list.
-    fn wants_visible(&self) -> bool {
-        self.nav.get_untracked() || self.base.focused_by_keyboard()
-    }
-
     fn base(&self) -> &Base {
         &self.base
     }
@@ -189,7 +174,6 @@ impl Component for MarkerGroup {
     }
 }
 
-impl LayoutExt for MarkerGroup {}
 impl Parent for MarkerGroup {}
 
 #[cfg(test)]
@@ -202,25 +186,26 @@ mod tests {
     #[test]
     fn defaults_inactive_and_unhovered() {
         let g = MarkerGroup::new();
-        assert!(!g.state().get_untracked(), "a fresh group is inactive");
+        assert!(!g.active.get_untracked(), "a fresh group is inactive");
         assert!(!g.hovered().get_untracked(), "a fresh group is not hovered");
     }
 
     #[test]
     fn active_sets_the_signal() {
         let g = MarkerGroup::new().current(true);
-        assert!(g.state().get_untracked());
+        assert!(g.active.get_untracked());
     }
 
     #[test]
     fn state_handle_drives_the_widget() {
-        // The host binds the returned signal; setting it flips the group's state
-        // without rebuilding the widget.
-        let g = MarkerGroup::new();
-        g.state().set(true);
+        // The host passes its own signal; setting it flips the group's state without
+        // rebuilding the widget.
+        let current = signal(false);
+        let g = MarkerGroup::new().current(current);
+        current.set(true);
         assert!(
-            g.state().get_untracked(),
-            "writing the state handle activates the group"
+            g.active.get_untracked(),
+            "writing the host's signal activates the group"
         );
     }
 

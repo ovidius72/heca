@@ -192,6 +192,7 @@ fn a_smooth_region_glides_to_its_target_instead_of_jumping() {
     let mut r = region_with_children(&[60.0, 60.0, 60.0]).smooth_scroll(true);
     r.sync_shift(); // the first sync snaps: a surface opens where it belongs
     assert!(r.applied_offset.abs() < 1e-9, "starts settled at the top");
+    r.tick(crate::testing::FRAME_SECONDS); // shown for a frame, as on screen
 
     r.scroll_to(80.0); // programmatic — the eased path
     assert!(
@@ -199,7 +200,7 @@ fn a_smooth_region_glides_to_its_target_instead_of_jumping() {
         "not there yet on the frame the move was asked for: {}",
         r.applied_offset,
     );
-    r.tick(1.0 / 60.0);
+    r.tick(crate::testing::FRAME_SECONDS);
     assert!(
         (r.applied_offset - r.shift.get_untracked().y).abs() < 1e-9,
         "the content sits where the glide is in the same frame: {} against {}",
@@ -207,7 +208,7 @@ fn a_smooth_region_glides_to_its_target_instead_of_jumping() {
         r.shift.get_untracked().y,
     );
     let mut frames = 0;
-    while r.tick(1.0 / 60.0) && frames < 120 {
+    while r.tick(crate::testing::FRAME_SECONDS) && frames < 120 {
         frames += 1;
     }
     assert!(
@@ -252,6 +253,7 @@ fn a_smooth_region_opens_where_it_belongs() {
 fn a_drag_lands_at_once_while_a_wheel_glides() {
     let mut r = region_with_children(&[60.0, 60.0, 60.0]).smooth_scroll(true);
     r.sync_shift();
+    r.tick(crate::testing::FRAME_SECONDS); // shown for a frame, as on screen
 
     let wheel = wheel(0.0, 3.0);
     r.set_offset_y(50.0, Some(&wheel));
@@ -261,7 +263,7 @@ fn a_drag_lands_at_once_while_a_wheel_glides() {
         r.applied_offset,
     );
     let mut frames = 0;
-    while r.tick(1.0 / 60.0) && frames < 240 {
+    while r.tick(crate::testing::FRAME_SECONDS) && frames < 240 {
         frames += 1;
     }
     assert!(frames > 1, "over several frames — that is the glide");
@@ -279,10 +281,10 @@ fn a_drag_lands_at_once_while_a_wheel_glides() {
 /// the centring pad, so `max_offset` is `0` whenever it fits, and clamping the range to
 /// `[0, 0]` left it "frozen under the mouse".
 ///
-/// That is reversed: the wheel must not scroll content that already fits. Freedom to scroll what is entirely visible is not responsiveness,
-/// it is a way to lose the picture — and in the exposé it did exactly that, wheeling the whole
-/// map out of the window with no way back but the keyboard. Overscroll is a **cushion past the
-/// ends**; content that fits has no ends to cushion.
+/// That is reversed: the wheel must not scroll content that already fits. Freedom to scroll what is
+/// entirely visible is not responsiveness, it is a way to lose the picture — and in the exposé it
+/// did exactly that, wheeling the whole map out of the window with no way back but the keyboard.
+/// Overscroll is a **cushion past the ends**; content that fits has no ends to cushion.
 #[test]
 fn a_wheel_does_not_move_an_overscrolling_region_whose_content_fits() {
     let mut r = sized(
@@ -327,11 +329,12 @@ fn a_horizontal_delta_scrolls_a_horizontal_overscrolling_region() {
 #[test]
 fn moving_the_cursor_cancels_a_wheel_on_an_overscrolling_region() {
     // Tall enough to actually overflow, so there is a wheel position to cancel.
+    let cursor = heca_reactive::signal(false);
     let row = crate::widgets::Row::new()
+        .nav_selected(cursor)
         .width(40.0)
         .height(40.0)
         .shrink(0.0);
-    let cursor = row.nav_state();
     let mut r = sized(
         ScrollRegion::new()
             .overscroll(true)
@@ -365,7 +368,7 @@ fn the_content_can_never_be_pushed_off_screen() {
         r.on_event(&wheel(0.0, 20.0));
     }
     for _ in 0..200 {
-        r.tick(1.0 / 60.0);
+        r.tick(crate::testing::FRAME_SECONDS);
     }
     let child = r.base.children[0].base().bounds;
     let vp = r.base.bounds;

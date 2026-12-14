@@ -104,7 +104,7 @@ fn tooltip_reveals_after_a_hover_delay_and_hides_on_leave() {
 fn any_widget_declares_its_own_tooltip_without_being_wrapped() {
     use heca_grid_ui::TooltipExt;
 
-    let mut button = Button::new("Close")
+    let mut button = Button::from("Close")
         .tooltip("Close the pane")
         .tooltip_delay(heca_grid_ui::Motion::Time(
             std::time::Duration::from_millis(20),
@@ -148,7 +148,7 @@ fn any_widget_declares_its_own_tooltip_without_being_wrapped() {
 fn a_pending_tooltip_asks_the_host_to_wake_for_it() {
     use heca_grid_ui::TooltipExt;
 
-    let mut button = Button::new("Close").tooltip("Close the pane");
+    let mut button = Button::from("Close").tooltip("Close the pane");
     LayoutEngine::new().compute(&mut button, Size::new(300.0, 200.0));
     assert_eq!(
         button.next_redraw(),
@@ -251,8 +251,8 @@ fn tooltip_flips_to_fit_the_viewport() {
     );
 }
 
-/// **A quick tooltip is a name for a shorter rest**, on every widget: the library's own quick delay,
-/// shorter than the default, and nothing at all on a widget that declared no tooltip.
+/// **A quick tooltip is a name for a shorter rest**, on every widget: the library's own quick
+/// delay, shorter than the default, and nothing at all on a widget that declared no tooltip.
 #[test]
 fn a_quick_tooltip_rests_for_the_librarys_quick_delay() {
     use heca_grid_ui::widgets::tooltip::{QUICK_SHARE, default_delay};
@@ -336,10 +336,10 @@ fn contains(outer: heca_grid_ui::Rectangle, inner: heca_grid_ui::Rectangle) -> b
 /// around its words, never measured by counting characters on one line.
 #[test]
 fn a_multi_line_tooltip_stays_inside_its_bubble() {
-    let (one, one_texts) = hovered_tip(Button::new("X").tooltip("zsh").tooltip_delay(
+    let (one, one_texts) = hovered_tip(Button::from("X").tooltip("zsh").tooltip_delay(
         heca_grid_ui::Motion::Time(std::time::Duration::from_millis(0)),
     ));
-    let (two, two_texts) = hovered_tip(Button::new("X").tooltip("zsh\npane-1").tooltip_delay(
+    let (two, two_texts) = hovered_tip(Button::from("X").tooltip("zsh\npane-1").tooltip_delay(
         heca_grid_ui::Motion::Time(std::time::Duration::from_millis(0)),
     ));
     assert_eq!(
@@ -377,7 +377,7 @@ fn a_tooltip_holds_a_widget() {
     let tag = Tag::new("claude")
         .segment_text("opus")
         .segment_text("~/projects/heca");
-    let (bubble, texts) = hovered_tip(Button::new("X").tooltip(tag).tooltip_delay(
+    let (bubble, texts) = hovered_tip(Button::from("X").tooltip(tag).tooltip_delay(
         heca_grid_ui::Motion::Time(std::time::Duration::from_millis(0)),
     ));
     for word in ["claude", "opus", "~/projects/heca"] {
@@ -393,14 +393,14 @@ fn a_tooltip_holds_a_widget() {
 #[test]
 fn a_tooltip_follows_the_signal_it_was_given() {
     let words = signal("before".to_string());
-    let mut button = Button::new("X")
+    let mut button = Button::from("X")
         .tooltip(words)
         .tooltip_delay(heca_grid_ui::Motion::Time(
             std::time::Duration::from_millis(0),
         ));
     assert_eq!(
         hovered_tip(
-            Button::new("X")
+            Button::from("X")
                 .tooltip(words)
                 .tooltip_delay(heca_grid_ui::Motion::Time(
                     std::time::Duration::from_millis(0)
@@ -415,10 +415,10 @@ fn a_tooltip_follows_the_signal_it_was_given() {
     assert_eq!(hovered_tip(button).1[0].0, "after");
 }
 
-/// **A bubble that appears, or goes, is a change to repaint — with nothing marking it.** It comes on
-/// a timed wake, when no event touched the widget; a host that repaints only what changed
-/// (`collect_damage`) must still get the bubble's whole rect, or it draws the bubble cut to whatever
-/// else changed, or not at all. Going, the old rect is repainted too, so no ghost stays.
+/// **A bubble that appears, or goes, is a change to repaint — with nothing marking it.** It comes
+/// on a timed wake, when no event touched the widget; a host that repaints only what changed
+/// (`collect_damage`) must still get the bubble's whole rect, or it draws the bubble cut to
+/// whatever else changed, or not at all. Going, the old rect is repainted too, so no ghost stays.
 ///
 /// A host paints and then asks what changed (the showcase), so the bubble may come due between the
 /// two: then it is not on screen yet, and the widget asks for one more frame at once.
@@ -432,7 +432,7 @@ fn a_bubble_appearing_or_going_is_damage_with_its_whole_rect() {
         let mut cx = PaintCx::new(&mut scene, &theme).with_viewport(vp);
         heca_grid_ui::paint_child(root, &mut cx);
     };
-    let mut root = Flex::row().child(Button::new("X").tooltip("zsh\npane-1").tooltip_delay(
+    let mut root = Flex::row().child(Button::from("X").tooltip("zsh\npane-1").tooltip_delay(
         heca_grid_ui::Motion::Time(std::time::Duration::from_millis(50)),
     ));
     LayoutEngine::new().compute(&mut root, vp);
@@ -446,7 +446,7 @@ fn a_bubble_appearing_or_going_is_damage_with_its_whole_rect() {
     );
     paint(&root);
     let _ = heca_grid_ui::collect_damage(&root); // the hover itself
-    let (bubble, _) = hovered_tip(Button::new("X").tooltip("zsh\npane-1").tooltip_delay(
+    let (bubble, _) = hovered_tip(Button::from("X").tooltip("zsh\npane-1").tooltip_delay(
         heca_grid_ui::Motion::Time(std::time::Duration::from_millis(0)),
     ));
     let covers = |damage: heca_grid_ui::Rectangle| damage.size.h >= b.size.h + bubble.size.h;
@@ -485,7 +485,7 @@ fn a_bubble_appearing_or_going_is_damage_with_its_whole_rect() {
 fn a_bubble_by_the_right_edge_is_kept_inside_the_window() {
     let vp = Size::new(400.0, 300.0);
     let mut root = Flex::row().width("100%").justify("end").child(
-        Button::new("X")
+        Button::from("X")
             .tooltip("a long tooltip near the right edge")
             .tooltip_delay(heca_grid_ui::Motion::Time(
                 std::time::Duration::from_millis(0),

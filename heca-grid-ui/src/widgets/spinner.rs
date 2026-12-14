@@ -1,7 +1,7 @@
-//! [`Spinner`] — an indeterminate loading indicator. A display widget whose sweep is the
-//! library's [`Cycle`](crate::Cycle), repeated for as long as it is shown. The scene has no rotation primitive, so the spinner
-//! is a **ring of dots** (placed with sin/cos) whose brightness sweeps around
-//! the circle — a rotating glow without rotating any geometry.
+//! [`Spinner`] — an indeterminate loading indicator. A display widget whose sweep is the library's
+//! [`Cycle`](crate::Cycle), repeated for as long as it is shown. The scene has no rotation
+//! primitive, so the spinner is a **ring of dots** (placed with sin/cos) whose brightness sweeps
+//! around the circle — a rotating glow without rotating any geometry.
 
 use crate::builders::LayoutExt;
 use crate::component::{Base, Component, PaintCx};
@@ -78,7 +78,8 @@ impl Component for Spinner {
             );
             let glow = Some(Glow {
                 color: accent,
-                // Per-widget glow, intended: this widget's own measure, still scaled by `glow_size`.
+                // Per-widget glow, intended: this widget's own measure, still scaled by
+                // `glow_size`.
                 radius: metrics().spinner.glow_radius.resolve(self.base.font)
                     * metrics().spinner.glow,
                 intensity: metrics().spinner.glow_intensity * brightness,
@@ -100,8 +101,6 @@ impl Default for Spinner {
     }
 }
 
-impl LayoutExt for Spinner {}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -119,7 +118,9 @@ mod tests {
     /// **It sweeps round at an even pace for as long as it is shown, and rests while hidden.**
     #[test]
     fn it_sweeps_while_shown() {
-        let mut spinner = Spinner::new();
+        use crate::builders::PresenceExt as _;
+        let shown = heca_reactive::signal(true);
+        let mut spinner = Spinner::new().visible(shown);
         crate::layout::LayoutEngine::new().compute(&mut spinner, Size::new(100.0, 100.0));
         spinner.tick(0.0);
         assert!(spinner.tick(period() / 4.0));
@@ -129,7 +130,7 @@ mod tests {
             spinner.phase.get()
         );
         assert!(spinner.tick(period()), "round again: it does not stop");
-        spinner.base().visible.set(false);
+        shown.set(false);
         assert!(!spinner.tick(period() / 4.0), "hidden, nothing moves");
     }
 }

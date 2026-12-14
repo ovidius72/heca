@@ -15,6 +15,13 @@ pub(crate) trait Run {
     /// Step by `dt` seconds. `shown`: the widget and every ancestor are shown — a value nobody sees
     /// does not move and asks for no frame. `true` while it is still moving.
     fn step(&self, dt: f32, shown: bool) -> bool;
+
+    /// **Seconds until its value next changes, for a run that does not move on every frame** — a
+    /// stepped cycle's next jump, a timer's next tick. `None`: nothing timed (at rest, or moving on
+    /// every frame, which [`step`](Self::step) already says). The host sleeps until the soonest.
+    fn wake(&self) -> Option<f32> {
+        None
+    }
 }
 
 // ── A transition: to each new value of its source ────────────────────────────────────────────────
@@ -85,6 +92,12 @@ impl<T: Interpolate> Moving<T> {
         // (c) The same target changes nothing.
         if to == self.run_to {
             return None;
+        }
+        // (g) Nothing lies between here and `to` — a value appearing from none: a jump, written
+        // now, shown or not, as a cut is.
+        if self.out.get_untracked().interpolate(&to, 0.0) == to {
+            self.rest_at(to.clone());
+            return Some(to);
         }
         // (h) Nobody sees it: no run, no frame; shown again, it is simply there. A cut has no run
         // to skip, so it is written now, shown or not: whoever reads the value reads the new one.
@@ -351,8 +364,11 @@ pub(crate) struct Looping<T> {
     to: T,
     /// Runs finished since it last started.
     laps: u32,
-    /// Whether it plays (CSS `animation-play-state`).
+    /// Whether it plays — stopped, it rests at `from`.
     playing: bool,
+    /// Held where it is (CSS `animation-play-state: paused`): it neither moves nor asks for a wake,
+    /// and goes on from there when let go.
+    held: bool,
     /// Playing but not running yet, or hidden mid-run: it starts from `from` at the next shown step.
     resume: bool,
     /// Whether the last step saw the widget shown — `false` until one has.
@@ -371,6 +387,7 @@ impl<T: Interpolate> Looping<T> {
             to,
             laps: 0,
             playing: false,
+            held: false,
             resume: false,
             shown: false,
         }
@@ -406,6 +423,16 @@ impl<T: Interpolate> Looping<T> {
         }
     }
 
+    /// **Hold it where it is, or let it go on** — CSS `animation-play-state: paused`. Nothing is
+    /// written: the value stays where it was.
+    pub(crate) fn hold(&mut self, held: bool) -> Option<T> {
+        self.held = held;
+        if !held && self.clock.is_running() {
+            crate::component::request_frame();
+        }
+        None
+    }
+
     /// Start over from `from`, if it plays.
     pub(crate) fn restart(&mut self) -> Option<T> {
         self.playing.then(|| self.play(true))
@@ -425,14 +452,17 @@ impl<T: Interpolate> Looping<T> {
             let value = self.begin();
             return (Some(value), self.clock.is_running());
         }
-        if !self.clock.is_running() {
+        if !self.clock.is_running() || self.held {
             return (None, false);
         }
         if self.clock.tick(dt) {
             let p = self.clock.progress().unwrap_or_default();
+            // A stepped pace changes only at its jumps: it sleeps until the next one (`wake`)
+            // instead of asking for every frame.
+            let every_frame = self.easing.next_jump(p).is_none();
             return (
                 Some(self.from.interpolate(&self.to, self.easing.apply(p))),
-                true,
+                every_frame,
             );
         }
         // A run ended: another, or rest at `to`.
@@ -442,10 +472,25 @@ impl<T: Interpolate> Looping<T> {
             Repeat::Times(times) => self.laps < times,
         };
         if again && self.clock.start() {
-            (Some(self.from.clone()), true)
+            (
+                Some(self.from.clone()),
+                self.easing.next_jump(0.0).is_none(),
+            )
         } else {
             (Some(self.to.clone()), false)
         }
+    }
+}
+
+impl<T> Looping<T> {
+    /// Seconds until a stepped run's next jump, or the end of the run.
+    fn wake(&self) -> Option<f32> {
+        if self.held {
+            return None;
+        }
+        let p = self.clock.progress()?;
+        let next = self.easing.next_jump(p)?;
+        self.clock.seconds_until(next)
     }
 }
 
@@ -496,5 +541,95 @@ impl<T: Interpolate> Run for CycleRun<T> {
             out.set(value);
         }
         going
+    }
+
+    fn wake(&self) -> Option<f32> {
+        self.0.borrow().wake()
+    }
+}
+
+// ── A timer: a value worked out again when it says it changes ───────────────────────────────────
+
+/// **A timer's state**: what it shows, how to work it out, and when that next changes.
+pub(crate) struct Ticking<T> {
+    out: Signal<T>,
+    /// The value now, and how long until it next changes (`None`: it never does again).
+    read: std::rc::Rc<dyn Fn() -> (T, Option<std::time::Duration>)>,
+    /// **Set when a value `read` reads has changed** — it is worked out again at the next shown
+    /// frame, so a deadline it reads (one set later, moved, cleared) is never missed.
+    stale: std::rc::Rc<std::cell::Cell<bool>>,
+    /// When it is worked out again — `None` once it never changes again.
+    due: Option<std::time::Instant>,
+    /// Whether the last step saw the widget shown: a timer nobody sees asks for no wake.
+    shown: bool,
+}
+
+impl<T: Clone + PartialEq + 'static> Ticking<T> {
+    /// A timer showing what `read` says now.
+    pub(crate) fn new(
+        out: Signal<T>,
+        read: impl Fn() -> (T, Option<std::time::Duration>) + 'static,
+    ) -> Self {
+        let read: std::rc::Rc<dyn Fn() -> (T, Option<std::time::Duration>)> =
+            std::rc::Rc::new(read);
+        let stale = std::rc::Rc::new(std::cell::Cell::new(false));
+        // What it reads is followed: a change marks it to be worked out again, and asks a frame.
+        let (follows, marks) = (read.clone(), stale.clone());
+        heca_reactive::create_effect(move |first: Option<()>| {
+            let _ = follows();
+            if first.is_some() {
+                marks.set(true);
+                crate::component::request_frame();
+            }
+        });
+        let mut ticking = Self {
+            out,
+            read,
+            stale,
+            due: None,
+            shown: false,
+        };
+        ticking.work_out();
+        // Worked out again at its first shown frame, so what was said after it was made counts.
+        ticking.due = Some(crate::clock::now());
+        ticking
+    }
+
+    fn work_out(&mut self) {
+        let (value, next) = (self.read)();
+        if self.out.get_untracked() != value {
+            self.out.set(value);
+        }
+        self.due = next.map(|after| crate::clock::now() + after);
+    }
+}
+
+/// A timer as its base keeps it.
+pub(crate) struct TimerRun<T>(pub(crate) RefCell<Ticking<T>>);
+
+impl<T: Clone + PartialEq + 'static> Run for TimerRun<T> {
+    fn step(&self, _dt: f32, shown: bool) -> bool {
+        let mut ticking = self.0.borrow_mut();
+        ticking.shown = shown;
+        let due = ticking.due.is_some_and(|due| crate::clock::now() >= due);
+        if shown && (due || ticking.stale.get()) {
+            ticking.stale.set(false);
+            ticking.work_out();
+        }
+        // Never every frame: it wakes the host at its next change.
+        false
+    }
+
+    fn wake(&self) -> Option<f32> {
+        let ticking = self.0.borrow();
+        // A timer nobody sees asks for no wake, changed or not: it is worked out once it is shown.
+        if ticking.stale.get() && ticking.shown {
+            return Some(0.0);
+        }
+        let due = ticking.due.filter(|_| ticking.shown)?;
+        Some(
+            due.saturating_duration_since(crate::clock::now())
+                .as_secs_f32(),
+        )
     }
 }

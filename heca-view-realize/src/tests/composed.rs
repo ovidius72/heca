@@ -211,7 +211,7 @@ fn every_widget_kind_can_be_shown_and_closed() {
         // reason the sweep ticks here instead of asserting straight through.
         let mut frames = 0;
         while w.presence().is_some_and(|p| p.is_leaving()) && frames < 600 {
-            w.tick(1.0 / 60.0);
+            w.tick(heca_grid_ui::testing::FRAME_SECONDS);
             frames += 1;
         }
 
@@ -359,7 +359,7 @@ fn a_described_list_builds_what_is_on_screen_and_reports_moves_and_choices() {
     w.base_mut().style.layout.height = Length::FULL;
     w.base().focus(false);
     let frame = |w: &mut heca_grid_ui::WidgetModel| {
-        w.tick(0.016);
+        w.tick(heca_grid_ui::testing::FRAME_SECONDS);
         LayoutEngine::new().compute(w.as_mut(), viewport);
     };
     for _ in 0..3 {

@@ -5,7 +5,7 @@ fn widget_size_scales_font_and_box_proportionally() {
     // Big is the reference look; Normal (the default) and Small scale down — font
     // and the whole box shrink together so the control stays balanced.
     let measure = |size: WidgetSize| -> (f32, Rectangle) {
-        let mut b = Button::new("RUN").size(size);
+        let mut b = Button::from("RUN").size(size);
         LayoutEngine::new().compute(&mut b, Size::new(400.0, 100.0));
         (b.base().font, b.base().bounds)
     };
@@ -27,7 +27,7 @@ fn widget_size_scales_font_and_box_proportionally() {
     );
 
     // The default is Normal.
-    let mut default_btn = Button::new("RUN");
+    let mut default_btn = Button::from("RUN");
     LayoutEngine::new().compute(&mut default_btn, Size::new(400.0, 100.0));
     assert_eq!(default_btn.base().font, normal_f, "default size is Normal");
 }

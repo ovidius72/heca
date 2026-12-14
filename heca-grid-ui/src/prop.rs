@@ -107,9 +107,8 @@ pub trait SetProp: Sized {
     /// Apply every property the caller can supply.
     ///
     /// **Order is not something anyone has to think about.** Call this *after* attaching children
-    /// and every property is independent: a builder that clamps against its children
-    /// (`Select::selected`) sees the real ones, so there is no sequencing for an author, a caller
-    /// or an agent to get right. Iteration follows [`PROP_NAMES`](Self::PROP_NAMES) purely so the
+    /// and every property is independent: a builder that reads its children sees the real ones, so
+    /// there is no sequencing for an author, a caller or an agent to get right. Iteration follows [`PROP_NAMES`](Self::PROP_NAMES) purely so the
     /// result is reproducible, not because the order carries meaning.
     ///
     /// If a widget ever gains two properties whose order genuinely matters, that is a bug **in
@@ -190,11 +189,13 @@ impl FromProp for heca_theme::Color {
 }
 
 impl FromProp for crate::image::ImageSource {
-    /// A picture by its file path — what a description brings for one.
+    /// A file path, or inline content as a `data:` URL ([`ImageSource::from_text`]).
+    ///
+    /// [`ImageSource::from_text`]: crate::image::ImageSource::from_text
     fn from_prop(value: &PropInput) -> Option<Self> {
         value
             .as_text()
-            .map(|path| crate::image::ImageSource::file(path.to_owned()))
+            .and_then(crate::image::ImageSource::from_text)
     }
 }
 

@@ -2,6 +2,7 @@
 //! steps it.
 
 use super::{Distance, Glide, Gliding, millis};
+use crate::builders::PresenceExt as _;
 use crate::component::{Component, FrameWalk};
 use crate::layout::LayoutEngine;
 use crate::testing::Frames;
@@ -29,7 +30,12 @@ fn lay_out(root: &mut dyn Component) {
 
 /// A widget gliding a number toward `source` with the time constant [`TAU`], laid out and shown.
 fn gliding(source: Signal<f64>) -> (Flex, Gliding<f64>) {
-    let mut root = Flex::row();
+    gliding_while(source, signal(true))
+}
+
+/// [`gliding`], shown while `shown` is true.
+fn gliding_while(source: Signal<f64>, shown: Signal<bool>) -> (Flex, Gliding<f64>) {
+    let mut root = Flex::row().visible(shown);
     let value = root.base_mut().glide(source, settle());
     lay_out(&mut root);
     root.tick(0.0);
@@ -169,9 +175,8 @@ fn an_action_after_a_glide_step_runs_in_the_same_frame() {
 #[test]
 fn a_cut_is_written_now_shown_or_not() {
     let source = signal(0.0);
-    let mut root = Flex::row();
+    let mut root = Flex::row().visible(false);
     let value = root.base_mut().glide(source, Glide::new(millis(0)));
-    root.base().visible.set(false);
     lay_out(&mut root);
     source.set(100.0);
     assert!(near(value.get(), 100.0), "written now: {}", value.get());
@@ -216,11 +221,11 @@ fn a_snap_at_rest_changes_nothing() {
 #[test]
 fn a_hidden_glide_neither_moves_nor_asks() {
     let frames = Frames::count();
-    let source = signal(0.0);
-    let (mut root, value) = gliding(source);
+    let (source, shown) = (signal(0.0), signal(true));
+    let (mut root, value) = gliding_while(source, shown);
     source.set(100.0);
     root.tick(FRAME);
-    root.base().visible.set(false);
+    shown.set(false);
     assert!(!root.tick(FRAME), "hidden mid-glide, it stops");
     frames.served();
     source.set(50.0);
@@ -229,7 +234,7 @@ fn a_hidden_glide_neither_moves_nor_asks() {
         0,
         "a new target while hidden asks for nothing"
     );
-    root.base().visible.set(true);
+    shown.set(true);
     assert!(!root.tick(FRAME), "shown again: no glide");
     assert!(near(value.get(), 50.0), "{}", value.get());
 }

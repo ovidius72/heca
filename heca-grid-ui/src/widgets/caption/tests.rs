@@ -1,6 +1,8 @@
 use super::*;
 use crate::FrameWalk as _;
-use crate::{DrawCommand, LayoutEngine, Parent, Scene, Size, Theme, paint_child};
+use crate::widgets::Flex;
+use crate::{DrawCommand, LayoutEngine, PaintCx, Parent, Scene, Size, Theme, paint_child};
+use heca_reactive::SignalGet as _;
 
 fn scene(widget: &dyn Component, theme: &Theme) -> Vec<DrawCommand> {
     let mut scene = Scene::new();
@@ -50,8 +52,8 @@ fn blank_text_removes_padding_rule_and_parent_gap_without_caller_visibility() {
 
 #[test]
 fn text_updates_keep_the_same_label_and_rule() {
-    let mut caption = Caption::new("Build");
-    let text = caption.text_signal();
+    let text = signal("Build".to_owned());
+    let mut caption = Caption::new(text);
     let nodes: Vec<_> = caption
         .base()
         .children
@@ -112,9 +114,10 @@ fn constructor_and_signal_builders_preserve_common_properties_in_either_order() 
 #[test]
 fn live_text_never_overrides_an_authors_hidden_setting() {
     use crate::PresenceExt;
-    let mut caption = Caption::new("").hidden(true);
+    let text = signal(String::new());
+    let mut caption = Caption::new(text).hidden(true);
     for value in ["Build", "", "Logs"] {
-        caption.text_signal().set(value.to_owned());
+        text.set(value.to_owned());
         caption.tick(0.0);
         LayoutEngine::new().compute(&mut caption, Size::new(300.0, 100.0));
         assert!(!caption.is_shown());
@@ -124,9 +127,10 @@ fn live_text_never_overrides_an_authors_hidden_setting() {
 
 #[test]
 fn revealing_a_collapsed_caption_waits_for_its_new_layout() {
-    let mut caption = Caption::new("");
+    let text = signal(String::new());
+    let mut caption = Caption::new(text);
     LayoutEngine::new().compute(&mut caption, Size::new(300.0, 100.0));
-    caption.text_signal().set("Build".to_owned());
+    text.set("Build".to_owned());
     caption.tick(0.0);
     assert!(scene(&caption, &Theme::default()).is_empty());
     LayoutEngine::new().compute(&mut caption, Size::new(300.0, 100.0));

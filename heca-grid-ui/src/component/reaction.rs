@@ -1,10 +1,15 @@
 //! **An action after a value changes** — the one mechanism behind `on_change(value, ..)` (D23):
 //! SwiftUI's `.onChange(of:perform:)`, React's `useEffect(fn, [deps])`, Flutter's
-//! `didUpdateWidget`. A widget says what it follows and what to do; the library runs it once, in the
-//! frame after the value changed, and never otherwise. Nothing checks the value every frame.
+//! `didUpdateWidget`. A widget says what it follows and what to do; the library runs it once, after
+//! the value changed — in the next frame, or before the next event reaches the tree if that comes
+//! first — and never otherwise. Nothing checks the value every frame.
+//!
+//! The next event is the browser's rule: an `input` listener has run before the next key arrives.
+//! A palette that filters on its query has filtered before the arrow that moves through the result,
+//! even when both came in one frame — and no widget keeps a flag to find that out.
 
 use std::any::Any;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 /// **A component seen as `Any`**, so a reaction a widget registered on itself can be handed that
@@ -79,5 +84,27 @@ pub(crate) fn run_due<C: super::Component + ?Sized>(widget: &mut C) {
         .collect();
     for act in due {
         act(widget.as_any_mut());
+    }
+}
+
+/// **A value the frame walk acts on, its first one included** — what an open flag or a followed
+/// focus signal says, kept in `due` for the next frame to take. Unlike a [`Reaction`], the value it
+/// starts with counts: a flag already raised before the first layout is acted on, not learnt as
+/// where it began. A later change asks for a frame; the first value is taken by the frame the
+/// widget is first laid out in anyway.
+pub(crate) fn keep_due<T: 'static>(due: Rc<Cell<Option<T>>>, read: impl Fn() -> T + 'static) {
+    heca_reactive::create_effect(move |seen: Option<()>| {
+        due.set(Some(read()));
+        if seen.is_some() {
+            crate::component::request_frame();
+        }
+    });
+}
+
+/// [`run_due`] on `node` and everything below it — what `dispatch` runs before an event goes in.
+pub(crate) fn run_due_tree(node: &mut dyn super::Component) {
+    run_due(node);
+    for child in node.base_mut().children.iter_mut() {
+        run_due_tree(child.as_mut());
     }
 }

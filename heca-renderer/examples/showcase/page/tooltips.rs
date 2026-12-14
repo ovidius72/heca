@@ -59,10 +59,10 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Flex {
             "Header size",
         ))
         // Words with a line break are two lines, inside the bubble.
-        .child(Button::new("Two lines").tooltip("zsh\npane-1"))
+        .child(Button::from("Two lines").tooltip("zsh\npane-1"))
         // The same door takes a widget: a segmented tag inside the bubble.
         .child(
-            Button::new("A tag").tooltip(
+            Button::from("A tag").tooltip(
                 Tag::new("claude")
                     .segment_text("opus")
                     .segment_text("~/projects/heca"),

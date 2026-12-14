@@ -46,13 +46,13 @@ fn the_trigger_is_one_line_plus_its_padding_whatever_its_options() {
         let pad = size
             .pick(&theme.widgets.select.padding_y)
             .resolve_in(font, &theme);
-        let (_, short_h, border) = trigger(Select::new(["LOW", "HIGH"]).size(size));
+        let (_, short_h, border) = trigger(Select::from(["LOW", "HIGH"]).size(size));
         let want = line + 2.0 * pad + 2.0 * border;
         assert!(
             (short_h - f64::from(want)).abs() <= 1.0,
             "{size:?}: {short_h}, want {want}"
         );
-        let (_, tall_h, _) = trigger(Select::empty().option(two_lines()).size(size));
+        let (_, tall_h, _) = trigger(Select::new().child(two_lines()).size(size));
         assert!(
             (tall_h - short_h).abs() <= 1.0,
             "{size:?}: a two-line option leaves the trigger one line: {tall_h} vs {short_h}"
@@ -71,14 +71,45 @@ fn an_empty_select_keeps_the_themes_width_and_a_short_one_hugs_its_options() {
             .resolve_by_size(font, &theme)
             .normal,
     );
-    let (empty_w, _, _) = trigger(Select::empty());
+    let (empty_w, _, _) = trigger(Select::new());
     assert!(
         (empty_w - empty_width).abs() <= 1.0,
         "empty: {empty_w}, want {empty_width}"
     );
-    let (short_w, _, _) = trigger(Select::new(["A"]));
+    let (short_w, _, _) = trigger(Select::from(["A"]));
     assert!(
         short_w < empty_width - 1.0,
         "a one-letter select is narrower than the empty width: {short_w} vs {empty_width}"
     );
+}
+
+/// **Every row spans the list and starts its content on the control's inset** — a row of the list
+/// is as wide as the list (its pill and hover tint reach the edges), and its content sits
+/// `widgets.select.padding_x` in, as the trigger's own text does, whatever the row's length.
+#[test]
+fn every_row_spans_the_list_and_starts_its_content_on_the_inset() {
+    let theme = heca_theme::Theme::default();
+    let mut sel = Select::from(["A", "A MUCH LONGER OPTION"]);
+    LayoutEngine::new().compute(&mut sel, Size::new(600.0, 400.0));
+    let list = heca_grid_ui::area(&sel, "list").expect("the select's list");
+    let font = WidgetSize::Normal.font(&theme);
+    let inset = f64::from(
+        WidgetSize::Normal
+            .pick(&theme.widgets.select.padding_x)
+            .resolve_in(font, &theme),
+    );
+    let width = list.base().bounds.size.w;
+    for row in &list.base().children {
+        let (bounds, content) = (row.base().bounds, row.base().children[0].base().bounds);
+        assert!(
+            (bounds.size.w - width).abs() < 0.5,
+            "a row spans the list: {} vs {width}",
+            bounds.size.w
+        );
+        assert!(
+            (content.loc.x - bounds.loc.x - inset).abs() < 0.5,
+            "its content starts {inset} in: {}",
+            content.loc.x - bounds.loc.x
+        );
+    }
 }

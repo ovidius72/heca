@@ -28,7 +28,6 @@
 // not only in downstream ones. Without it the macro would need a different path when used here.
 extern crate self as heca_grid_ui;
 
-pub mod action;
 pub mod animation;
 pub mod builders;
 /// The library's clock: what time it is, for every widget that moves with time. See [`clock`].
@@ -65,7 +64,6 @@ pub use window::WindowContext;
 /// API (which uses `Rectangle`/`Size`) need no direct `heca-core` dependency.
 pub use heca_core::layout::{Point, Rectangle, Size};
 
-pub use action::{Action, SignalData};
 pub use animation::{
     Animate, Animated, Animation, AnimationFrame, Cycle, Cycling, Easing, Fade, Interpolate,
     Presence, Sequence, Slide, SlideFrom, Steps, Transition, Zoom, ZoomFade, smoothstep,
@@ -87,7 +85,7 @@ pub use component::{
 };
 pub use cursor::{Cursor, cursor_at};
 pub use drag::{DropAction, DropHit, DropSide, Flow, resolve_at, source_at};
-pub use effects::{Attention, Flash};
+pub use effects::Flash;
 pub use event::typed_text;
 pub use event::{
     DragEvent, EventCx, EventKind, Handlers, PointerButton, PointerEvent, RawPointer,
@@ -138,18 +136,17 @@ pub use widgets::{
     CursorLook, Dialog, DockFrame, DockFrameVariant, DotStatus, DotStrip, DotStripState, Elapsed,
     ElapsedFormat, Ellipsis, Flex, FocusScope, Gauge, Glyph, Grid, HintPlacement, Icon, IconButton,
     Image, ImageFit, ImageState, Input, ItemGroup, KeyCap, KeyHint, KeyHintGroup, Keycap,
-    KeycapVariant, Label, LabelSide, LandingSlot, Line, MarkerGroup, MessageFeed, MessageList,
-    NfGlyph, NfIcon, Orientation, Overlay, OverlayPosition, Pane, Panel, ProgressBar, RailCell,
-    RegionMode, Resizable, RevealAlign, Row, RowVariant, ScrollBar, ScrollInfo, ScrollRegion,
-    Select, Separator, Spinner, Splitter, StatusDot, Surface, Svg, Tabs, Tag, Toast, ToastAction,
-    ToastPosition, ToastSeverity, ToastSpec, ToastStack, Toggle, Tooltip, TooltipSide, TreeLayout,
-    Visibility, keycap_size, keycap_size_nf, paint_keycap, paint_keycap_nf,
+    KeycapVariant, Label, LabelSide, LandingSlot, Line, MarkerGroup, MessageList, NfGlyph, NfIcon,
+    Orientation, Overlay, OverlayPosition, Pane, Panel, ProgressBar, RailCell, RegionMode,
+    Resizable, RevealAlign, Row, RowVariant, ScrollBar, ScrollInfo, ScrollRegion, Select,
+    Separator, Spinner, Splitter, StatusDot, Surface, Svg, Tabs, Tag, TagSegment, Toast,
+    ToastAction, ToastPosition, ToastSeverity, ToastSpec, ToastStack, Toggle, Tooltip, TooltipSide,
+    TreeLayout, Visibility, keycap_size, keycap_size_nf, paint_keycap, paint_keycap_nf,
 };
 
 /// Common imports for building UIs.
 pub mod prelude {
     pub use crate::FlashHandle;
-    pub use crate::action::{Action, SignalData};
     pub use crate::animation::{
         Animate, Animated, Animation, AnimationFrame, Cycle, Cycling, Easing, Fade, Interpolate,
         Sequence, Slide, SlideFrom, Steps, Transition, Zoom, ZoomFade,
@@ -184,10 +181,10 @@ pub mod prelude {
         CommandPalette, ContextMenu, Dialog, DockFrame, DockFrameVariant, DotStatus, DotStrip,
         DotStripState, Elapsed, ElapsedFormat, Ellipsis, Flex, FocusScope, Gauge, Glyph, Grid,
         HintPlacement, Icon, IconButton, Input, ItemGroup, KeyHint, KeyHintGroup, Keycap, Label,
-        LabelSide, LandingSlot, Line, MarkerGroup, MenuEntry, MenuItem, MessageFeed, MessageList,
-        NfGlyph, NfIcon, Orientation, Pane, ProgressBar, RailCell, RegionMode, Resizable,
-        RevealAlign, Row, RowVariant, ScrollBar, ScrollInfo, ScrollRegion, Select, Separator,
-        Spinner, StatusDot, Surface, Tabs, Tag, Toast, ToastAction, ToastPosition, ToastSeverity,
+        LabelSide, LandingSlot, Line, MarkerGroup, MenuEntry, MenuItem, MessageList, NfGlyph,
+        NfIcon, Orientation, Pane, ProgressBar, RailCell, RegionMode, Resizable, RevealAlign, Row,
+        RowVariant, ScrollBar, ScrollInfo, ScrollRegion, Select, Separator, Spinner, StatusDot,
+        Surface, Tabs, Tag, TagSegment, Toast, ToastAction, ToastPosition, ToastSeverity,
         ToastSpec, ToastStack, Toggle, Tooltip, TooltipSide, TreeLayout, Visibility,
     };
 }

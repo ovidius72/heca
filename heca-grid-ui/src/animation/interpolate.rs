@@ -25,6 +25,25 @@ pub trait Interpolate: Clone + PartialEq + 'static {
     fn interpolate(&self, to: &Self, t: f32) -> Self;
 }
 
+/// **A pair moves as each of its two moves** — an underline's place and width.
+impl<A: Interpolate, B: Interpolate> Interpolate for (A, B) {
+    fn interpolate(&self, to: &Self, t: f32) -> Self {
+        (self.0.interpolate(&to.0, t), self.1.interpolate(&to.1, t))
+    }
+}
+
+/// **A value that may be absent**: between two present values it moves; to or from an absent one
+/// it jumps, as a CSS transition from `auto` does — an underline placed for the first time appears
+/// where it belongs instead of sliding in from nowhere.
+impl<T: Interpolate> Interpolate for Option<T> {
+    fn interpolate(&self, to: &Self, t: f32) -> Self {
+        match (self, to) {
+            (Some(from), Some(to)) => Some(from.interpolate(to, t)),
+            _ => to.clone(),
+        }
+    }
+}
+
 impl Interpolate for f32 {
     fn interpolate(&self, to: &Self, t: f32) -> Self {
         self + (to - self) * t

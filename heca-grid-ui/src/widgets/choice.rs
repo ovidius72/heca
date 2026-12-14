@@ -1,9 +1,10 @@
 //! [`Choice`] — a **selectable container that carries a value and composes arbitrary content**.
 //!
 //! It is the option primitive: one `Choice` = one alternative the user can pick.
-//! [`Select`](crate::widgets::Select) mounts them as its dropdown rows and [`Tabs`](crate::widgets::Tabs) as
-//! its segments (and, later, `ContextMenu` / `CommandPalette` as their entries) — so the *look* of an option
-//! is written once, here, and its *content* is whatever the caller composes.
+//! [`Select`](crate::widgets::Select) mounts them as its dropdown rows and
+//! [`Tabs`](crate::widgets::Tabs) as its segments (and, later, `ContextMenu` / `CommandPalette` as
+//! their entries) — so the *look* of an option is written once, here, and its *content* is whatever
+//! the caller composes.
 //!
 //! # `Choice` vs a list [`Row`](super::Row)
 //! Both are selectable, both compose their content, both are a single Tab stop. They differ in
@@ -13,10 +14,11 @@
 //! |---|---|---|
 //! | Shape | a **row** of its own children | **any content**, hugging it |
 //! | Carries | a label | a **value** — the thing chosen |
-//! | Use for | sidebar / menu lists that look like rows | choosing among **alternatives** (`Select`, `Tabs`) |
+//! | Use for | sidebar / menu lists that look like rows | choosing among **alternatives**
+//! (`Select`, `Tabs`) |
 //!
-//! Rule of thumb: if you're building a list of rows, use a list `Row`; if the user is **picking one of
-//! several**, use `Choice`.
+//! Rule of thumb: if you're building a list of rows, use a list `Row`; if the user is **picking one
+//! of several**, use `Choice`.
 //!
 //! # Content is children
 //! `Choice` paints only its own chrome — the selected pill, the hover tint, the press flash, the
@@ -30,7 +32,8 @@ use crate::builders::{LayoutExt, Parent};
 use crate::component::{Base, Component, PaintCx};
 use crate::style::{Align, Direction, Justify, Space};
 use crate::widgets::Label;
-use heca_reactive::{Signal, SignalGet, signal};
+use crate::widgets::options::{OptionGroup, OptionLook};
+use heca_reactive::{Signal, SignalGet, SignalUpdate as _, signal};
 
 /// A selectable option: **a value plus composed content**.
 ///
@@ -51,8 +54,8 @@ use heca_reactive::{Signal, SignalGet, signal};
 ///
 /// The **value** is what the choice *means* (`"high"`), independent of what it *shows* (an icon and
 /// the word `HIGH`). Its consumers report the chosen option by index; the host maps that index back
-/// to this value — which is what lets a declarative author receive `{"value": "high"}` instead of an
-/// opaque `1`.
+/// to this value — which is what lets a declarative author receive `{"value": "high"}` instead of
+/// an opaque `1`.
 pub struct Choice {
     base: Base,
     /// The value this option stands for. A plain `String` on purpose: `heca-grid-ui` never depends
@@ -65,10 +68,10 @@ pub struct Choice {
     /// `Select`), which moves one cursor over many options. The option draws it, so it is clipped
     /// and scrolled with the option, and asks an enclosing scroll region to keep it in view.
     cursor: Signal<bool>,
-    /// Whether the cursor here should be brought into view: `true` while the keyboard moved it,
-    /// `false` while the pointer did — what you point at is already visible, and scrolling it would
-    /// move it out from under the mouse (the same rule as [`Row::reveal_when`](super::Row)).
-    reveal: Signal<bool>,
+    /// How it sits in the set holding it — what its padding follows.
+    look: Signal<OptionLook>,
+    /// Whether it has joined a set ([`join`](Self::join)) — it joins one once.
+    joined: bool,
 }
 
 #[heca_grid_ui_macros::props]
@@ -76,7 +79,11 @@ impl Choice {
     /// A new option standing for `value`, with **no content** — compose it with
     /// [`child`](Parent::child).
     pub fn new(value: impl Into<String>) -> Self {
+        let cursor = signal(false);
+        let look = signal(OptionLook::Own);
         let mut base = Base::new()
+            .control(true)
+            .reveal_while(cursor)
             .radius(heca_theme::RadiusToken::CONTROL)
             .dims_when_disabled(true);
         // One option = one Tab stop: focus never descends into the composed content.
@@ -87,21 +94,36 @@ impl Choice {
             base,
             value: value.into(),
             selected: signal(false),
-            cursor: signal(false),
-            reveal: signal(true),
+            cursor,
+            look,
+            joined: false,
         }
         .direction(Direction::Row)
         .align(Align::Center)
         .justify(Justify::Start)
         .padding(Space::Theme(crate::measure!(widgets.choice.base_padding)))
+        // A row of a dropdown list starts its content on the trigger's inset and stops short of the
+        // chevron and the scrollbar lane; any other option keeps its own padding.
+        .padding_left(move || match look.get() {
+            OptionLook::Own => Space::Theme(crate::measure!(widgets.choice.base_padding)),
+            OptionLook::ListRow => Space::theme(crate::measure!(widgets.select.padding_x)),
+        })
+        .padding_right(move || match look.get() {
+            OptionLook::Own => Space::Theme(crate::measure!(widgets.choice.base_padding)),
+            OptionLook::ListRow => Space::Calc(heca_theme::Calc::add(
+                heca_theme::Term::Theme(crate::measure!(widgets.select.gutter)),
+                heca_theme::Term::Theme(crate::measure!(widgets.choice.base_padding)),
+            )),
+        })
         .gap(Space::Theme(crate::measure!(widgets.choice.gap)))
     }
 
     /// Sugar for the common case: an option standing for `value`, showing `label`.
     ///
-    /// Builds exactly the child a caller would compose by hand (`Choice::new(v).child(Label::new(l))`)
-    /// — there is one content model, not a "simple mode".
-    /// The text is fixed or one that changes — the values [`Label::new`](crate::widgets::Label::new) takes.
+    /// Builds exactly the child a caller would compose by hand
+    /// (`Choice::new(v).child(Label::new(l))`) — there is one content model, not a "simple mode".
+    /// The text is fixed or one that changes — the values
+    /// [`Label::new`](crate::widgets::Label::new) takes.
     pub fn labeled(
         value: impl Into<String>,
         label: impl crate::builders::IntoLive<String>,
@@ -123,30 +145,54 @@ impl Choice {
         self
     }
 
-    /// The selected-state signal — bind it so a container can flip the selection **in place**,
-    /// without rebuilding the tree.
-    pub fn state(&self) -> Signal<bool> {
+    /// **The keyboard's cursor is on this option** — a list whose cursor moves hands each option
+    /// `move || cursor.get() == index`, and the option draws the cursor and asks to be kept in
+    /// view. The same builder a [`Row`](super::Row) takes.
+    #[heca_grid_ui_macros::prop]
+    pub fn nav_selected(mut self, on: impl crate::builders::IntoLive<bool>) -> Self {
+        on.into_live().paint_in(self.cursor, &mut self.base);
+        self
+    }
+
+    /// **Join a set of options** ([`Tabs`](super::Tabs), [`Select`](super::Select)) — once, the
+    /// first layout that finds it there: it shows chosen and under the cursor from the set's value,
+    /// its click picks its value, and it sits the way the set lays its options. Nothing is written
+    /// into it afterwards.
+    pub(crate) fn join(&mut self, group: &OptionGroup) {
+        if self.joined {
+            return;
+        }
+        self.joined = true;
+        let group = group.clone();
+        let value = self.value.clone();
+        let chosen = group.chosen.clone();
+        crate::builders::LiveValue::live({
+            let value = value.clone();
+            move || chosen(&value)
+        })
+        .paint_in(self.selected, &mut self.base);
+        if let Some(cursor) = group.cursor {
+            let value = value.clone();
+            crate::builders::LiveValue::live(move || cursor(&value))
+                .paint_in(self.cursor, &mut self.base);
+        }
+        if let Some(pick) = group.pick {
+            crate::builders::listen(self, crate::event::EventKind::Click, move |_| pick(&value));
+        }
+        if group.look != OptionLook::Own {
+            self.look.set(group.look);
+        }
+    }
+
+    /// Whether it shows itself chosen — what a test of the strip or list holding it reads.
+    #[cfg(test)]
+    pub(crate) fn state(&self) -> Signal<bool> {
         self.selected
     }
 
     /// The hover-state signal.
     pub fn hovered(&self) -> Signal<bool> {
         self.base.pointer.hovered
-    }
-}
-
-/// What the list holding an option drives: its keyboard cursor.
-impl Choice {
-    /// The cursor-state signal — the list holding this option sets it to show its keyboard cursor
-    /// here.
-    pub(crate) fn cursor_state(&self) -> Signal<bool> {
-        self.cursor
-    }
-
-    /// Bring the cursor into view only while `allowed` is `true` (see the field).
-    pub(crate) fn reveal_when(mut self, allowed: Signal<bool>) -> Self {
-        self.reveal = allowed;
-        self
     }
 }
 
@@ -198,20 +244,8 @@ impl Component for Choice {
         };
         cx.with_content_color(content_color, children);
     }
-
-    fn is_control(&self) -> bool {
-        true
-    }
-
-    /// The list's cursor is here: an enclosing scroll region keeps it in view — unless the pointer
-    /// put it here.
-    fn wants_visible(&self) -> bool {
-        let cursor = self.cursor.get_untracked() || self.base.focused_by_keyboard();
-        cursor && self.reveal.get_untracked()
-    }
 }
 
-impl LayoutExt for Choice {}
 /// Content is children: `.child(..)` appends any component (the [`labeled`](Choice::labeled) sugar
 /// builds the same child).
 impl Parent for Choice {}

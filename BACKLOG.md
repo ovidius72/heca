@@ -1666,7 +1666,7 @@ Source: `docs/chrome-and-ui.md` §2.6.1–2.6.2
   (plan §2.6.2) — a widget's content is *another widget tree*, e.g. `Label`/`Button` holding
   `Row[Icon, Text]`, not just a scalar string. **Direction locked with the user (2026-07-08).**
   - **Why (current gap):** the model is *named but not built*. grid-ui leaves take scalars
-    (`Label::new(String)`, `Button::new(String)`), so you can't put an Icon + Text inside a Label
+    (`Label::new(String)`, `Button::from(String)`), so you can't put an Icon + Text inside a Label
     today; and `realize()` (`heca/src/chrome/realize.rs`) implements only **4 of ~30** `WidgetKind`
     arms (Column/Row/Label/Button) — every other kind falls to an **empty placeholder**. So neither
     "any widget renders" nor "any widget accepts a child subtree" is true yet.

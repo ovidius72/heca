@@ -157,7 +157,7 @@ pub(crate) fn resolve_color(spec: &str, theme: &Theme) -> Option<String> {
 /// rather than going quietly missing.
 ///
 /// Call it **after** children are attached — properties are order-independent on that condition,
-/// which is what lets a builder that clamps against its children (`Select::selected`) see them.
+/// which is what lets a builder that reads its children see them.
 pub(crate) fn with_props<W: SetProp>(widget: W, node: &ViewNode, theme: &Theme) -> W {
     widget.apply_props(|key| node.props.get(key).and_then(|v| prop_to_input(v, theme)))
 }

@@ -148,7 +148,8 @@ fn the_pane_declares_its_own_identity() {
 /// pane stop reading as active, and nothing else notices.
 #[test]
 fn a_pane_publishes_its_frame_colour_to_everything_it_holds() {
-    let (cb, _) = recording_callbacks();
+    let active = heca_reactive::signal(None);
+    let (cb, _) = recording_callbacks_following(active);
     let mut m = model(7);
     // A colour of its own, unlike the theme's accent, so the two cannot be mistaken.
     m.active_border_color = heca_grid_ui::Color::rgb(10, 200, 90);
@@ -179,7 +180,7 @@ fn a_pane_publishes_its_frame_colour_to_everything_it_holds() {
         .count();
         (count, root)
     };
-    cb.active_pane.set(Some(m.pane_id));
+    active.set(Some(m.pane_id));
     let (alone, _) = in_frame_colour(None);
     let (holding, root) = in_frame_colour(Some(heca_grid_ui::WidgetModel::new(
         heca_grid_ui::widgets::Pane::new().bracketed(),
@@ -268,7 +269,8 @@ fn a_focused_pane_still_glows() {
     use heca_grid_ui::Component;
     use heca_reactive::{SignalGet as _, SignalUpdate as _};
 
-    let (cb, _) = crate::chrome::panes::pane::testing::recording_callbacks();
+    let active = heca_reactive::signal(None);
+    let (cb, _) = crate::chrome::panes::pane::testing::recording_callbacks_following(active);
     let m = model(3);
     let mut root = heca_grid_ui::widgets::Flex::row().child({
         let mut tree = PaneShell {
@@ -303,14 +305,14 @@ fn a_focused_pane_still_glows() {
         "an unfocused pane is not where the keyboard lands"
     );
 
-    cb.active_pane.set(Some(m.pane_id));
+    active.set(Some(m.pane_id));
     assert!(
         glows(&mut root) != rest,
         "a focused one wears its own glow, without the tree being rebuilt or ticked to get it",
     );
     assert!(fallback(&root), "and the keyboard lands on it");
 
-    cb.active_pane.set(None);
+    active.set(None);
     assert!(
         glows(&mut root) == rest && !fallback(&root),
         "focus moving away takes both off again",
@@ -448,7 +450,8 @@ fn what_a_pane_holds_is_drawn_under_the_panes_round_corners() {
 #[test]
 fn the_frame_draws_the_configured_width_active_or_not() {
     use heca_reactive::SignalUpdate as _;
-    let (cb, _) = recording_callbacks();
+    let active = heca_reactive::signal(None);
+    let (cb, _) = recording_callbacks_following(active);
     let mut m = model(4);
     m.border_width = 3.0;
     let mut root = heca_grid_ui::widgets::Flex::row().child({
@@ -472,6 +475,6 @@ fn the_frame_draws_the_configured_width_active_or_not() {
             .collect::<Vec<_>>()
     };
     assert_eq!(widths(&mut root), vec![3.0], "at rest");
-    cb.active_pane.set(Some(m.pane_id));
+    active.set(Some(m.pane_id));
     assert_eq!(widths(&mut root), vec![3.0], "active: the same width");
 }

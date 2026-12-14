@@ -143,14 +143,21 @@ fn every_tooltip_waits_the_default_the_host_sets_and_a_quick_one_half() {
 /// — and a tooltip written by hand stays either way.
 #[test]
 fn a_button_offers_its_words_only_while_it_shows_just_its_icon() {
-    let words = |b: &Button| b.base().tooltip.as_ref().map(|t| t.text.get_untracked());
-    let shown = Button::new("Split").icon(Glyph::SquareSplitVertical);
+    // What it says on hover: nothing when it has no tip, or a tip with no words to show.
+    let words = |b: &Button| {
+        b.base()
+            .tooltip
+            .as_ref()
+            .map(|t| t.text.get_untracked())
+            .filter(|words| !words.is_empty())
+    };
+    let shown = Button::from("Split").icon(Glyph::SquareSplitVertical);
     assert_eq!(
         words(&shown),
         None,
         "its words are on screen: nothing to add"
     );
-    let icon = Button::new("Split")
+    let icon = Button::from("Split")
         .icon(Glyph::SquareSplitVertical)
         .icon_only(true);
     assert_eq!(
@@ -160,7 +167,7 @@ fn a_button_offers_its_words_only_while_it_shows_just_its_icon() {
     );
     let back = icon.icon_only(false);
     assert_eq!(words(&back), None, "words back: the tooltip goes");
-    let own = Button::new("Split")
+    let own = Button::from("Split")
         .icon(Glyph::SquareSplitVertical)
         .tooltip("Split the column")
         .icon_only(true);

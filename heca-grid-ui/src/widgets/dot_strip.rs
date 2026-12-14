@@ -1,10 +1,11 @@
 //! [`DotStrip`] — a row of dots with a window over it: a map of a long strip of things, and of how
 //! much of the strip is in view.
 //!
-//! The window is **still**; the dots move through it. Each dot is one item of the strip, lit or not;
-//! the window says which stretch of the strip is in view, in dot units and **not** in whole dots —
-//! `1.5..3.0` is half of the second item and all of the third — so a dot half in view sits half in
-//! the frame. The strip is shifted so the middle of the window is always the middle of the widget.
+//! The window is **still**; the dots move through it. Each dot is one item of the strip, lit or
+//! not; the window says which stretch of the strip is in view, in dot units and **not** in whole
+//! dots — `1.5..3.0` is half of the second item and all of the third — so a dot half in view sits
+//! half in the frame. The strip is shifted so the middle of the window is always the middle of the
+//! widget.
 //!
 //! Display only: the host writes the state ([`DotStripState`]) and the widget follows it.
 
@@ -39,14 +40,12 @@ pub struct DotStrip {
 impl DotStrip {
     /// An empty strip: no dots, no window.
     pub fn new() -> Self {
-        let mut base =
-            Base::new().outline(crate::component::Outline::of(crate::component::Edge::Theme));
-        // Like a dot, it never gives way: squeezing it would shift every dot off the frame.
-        base.style.layout.flex_shrink = Some(0.0);
         Self {
-            base,
+            base: Base::new().outline(crate::component::Outline::of(crate::component::Edge::Theme)),
             state: signal(DotStripState::default()),
         }
+        // Like a dot, it never gives way: squeezing it would shift every dot off the frame.
+        .shrink(0.0)
     }
 
     /// **Show this state** — a value, or one that changes (a `Signal`, a `Memo`, a function reading
@@ -68,12 +67,6 @@ impl DotStrip {
         state.into_live().layout_in(self.state, &mut self.base);
         self
     }
-
-    /// The state signal, to write from the host.
-    #[heca_grid_ui_macros::host_only("a live host signal, which static data cannot drive")]
-    pub fn state_signal(&self) -> Signal<DotStripState> {
-        self.state
-    }
 }
 
 impl Default for DotStrip {
@@ -83,10 +76,10 @@ impl Default for DotStrip {
 }
 
 impl DotStrip {
-    /// **The strip's measures, in px**: a dot's diameter, the distance between two dots' centres and
-    /// the air above and below them. The dot is a share of the font; the air between dots and above
-    /// them is the theme's own steps (`Sm` and `Xs`), so a theme that spaces things more spaces this
-    /// more. Read by the widget's size and by its painting, so the two cannot disagree.
+    /// **The strip's measures, in px**: a dot's diameter, the distance between two dots' centres
+    /// and the air above and below them. The dot is a share of the font; the air between dots and
+    /// above them is the theme's own steps (`Sm` and `Xs`), so a theme that spaces things more
+    /// spaces this more. Read by the widget's size and by its painting, so the two cannot disagree.
     fn metrics(&self) -> (f64, f64, f64) {
         let font = self.base.font;
         let dot = f64::from(font * metrics().dot_strip.dot_em);
@@ -162,5 +155,3 @@ impl Component for DotStrip {
         }
     }
 }
-
-impl LayoutExt for DotStrip {}

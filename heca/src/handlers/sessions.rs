@@ -30,8 +30,8 @@ fn running_server(name: &str) -> Result<crate::server::socket::registry::Running
         .ok_or_else(|| format!("no running heca server is called {name}"))
 }
 
-/// **`stop_server`** — stop the running server with this name. This window's own server goes
-/// the way `kill_server` sends it, so it is judged and confirmed the same; another one is stopped by
+/// **`stop_server`** — stop the running server with this name. This window's own server goes the
+/// way `kill_server` sends it, so it is judged and confirmed the same; another one is stopped by
 /// heca pointed at it (`heca --kill-server`), and the server list is asked again.
 pub(crate) fn handle_stop_server(
     state: &mut AppState,
@@ -189,7 +189,7 @@ pub(crate) fn handle_rename_session(
             .into(),
         body: heca_view::build::Input::new()
             .name("name")
-            .value(current)
+            .default_value(current)
             .into(),
         actions: vec![
             ModalAction::new("ok", &words.accept).disabled_when_empty("name"),

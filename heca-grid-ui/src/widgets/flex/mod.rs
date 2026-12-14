@@ -8,7 +8,7 @@
 //! Use `Flex` to *group and position*; reach for a surface when you want
 //! something actually drawn. Builders come from [`LayoutExt`] and [`Parent`].
 
-use crate::builders::{LayoutExt, Parent, PresenceExt};
+use crate::builders::{LayoutExt, Parent};
 use crate::component::{Base, Component};
 use crate::style::Direction;
 
@@ -32,25 +32,11 @@ impl Flex {
         Self::with_direction(Direction::Column)
     }
 
-    /// **A slot with nothing in it** — CSS `display: none`: it takes no room and no gap, as an
-    /// absent element does, so a row without its leading part starts its text where every other
-    /// row does. It holds an optional part's place (a [`DockFrame`](super::DockFrame)'s header actions, a
-    /// [`Toast`](super::Toast)'s body) until the holder puts the real part there.
-    ///
-    /// ```ignore
-    /// Grid::new().child(Flex::empty().area(ICON_AREA))   // a toast's icon place, until it has one
-    /// ```
-    ///
-    /// **Never a sized box or a spacer**: a box with a size is `Flex::row().width(..)`, and a gap
-    /// between parts is the holder's `gap` or a named grid area.
-    pub fn empty() -> Self {
-        Self::row().hidden(true)
-    }
-
     fn with_direction(direction: Direction) -> Self {
-        let mut base = Base::container();
-        base.style.layout.direction = direction;
-        Self { base }
+        Self {
+            base: Base::container(),
+        }
+        .direction(direction)
     }
 }
 
@@ -156,7 +142,6 @@ impl Component for Flex {
     }
 }
 
-impl LayoutExt for Flex {}
 impl Parent for Flex {}
 
 #[cfg(test)]

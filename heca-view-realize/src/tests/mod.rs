@@ -86,7 +86,7 @@ fn sample_node(kind: WidgetId) -> ViewNode {
         "dialog" => node.text("Title").prop("opened", true.into()).child(ViewNode::new("label").text("Body")),
         "command_palette" => node.prop("opened", true.into()).child(ViewNode::new("command").text("Run").on_press(Intent::new("run"))),
         "toast_stack" => node.child(ViewNode::new("toast").key("1").text("Ready")),
-        "image" => node.prop("svg", PropValue::Text("<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16'><rect width='16' height='16'/></svg>".into()))
+        "image" => node.prop("src", PropValue::Text("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16'><rect width='16' height='16'/></svg>".into()))
             .prop("width", 16.0.into()).prop("height", 16.0.into())
             .child(ViewNode::new("label").text("loading").prop("slot", PropValue::Text("loading".into()))),
         // Containers: give them a child, which a correct arm attaches.
@@ -148,7 +148,7 @@ fn sample_node(kind: WidgetId) -> ViewNode {
         }
 
         // Leaves with their own state.
-        "toggle" => node.prop("on", PropValue::Bool(true)),
+        "toggle" => node.prop("value", PropValue::Bool(true)),
         "gauge" => node.prop("value", PropValue::Float(0.5)),
         "progress" => node.prop("value", PropValue::Float(0.5)),
         "nf_icon" => node.prop("glyph", PropValue::Text("command".into())),
@@ -200,7 +200,7 @@ fn sample_node(kind: WidgetId) -> ViewNode {
             ),
 
         // Live state is supplied through the typed native adapter.
-        "scroll_bar" => node.prop("scroll_height", 1000.0.into()).prop("client_height", 100.0.into()).prop("scroll_top", 50.0.into()).prop("height", 120.0.into()),
+        "scroll_bar" => node.prop("scroll_height", 1000.0.into()).prop("client_height", 100.0.into()).prop("value", 50.0.into()).prop("height", 120.0.into()),
         "pane" | "focus_scope" | "chrome_region" | "keyed" => node
             .child(ViewNode::new("button").text("Content").on("press", Intent::new("noop"))),
         // What it shows is its region's; alone it has no rows to count, so it is a bare node.

@@ -286,7 +286,8 @@ A misspelt key is reported as unknown. Neither is silently ignored.
 | `[line]` | `[border_widths]` |
 | `float_accent` | `float_pane_border` |
 | `sidebar_drag_ghost_bg` / `_fg` / `sidebar_drag_source_bg` / `_border` | `drag_ghost_bg` / `drag_ghost_fg` / `drag_source_bg` / `drag_source_border` |
-| `widgets.dock_frame.glow_scale`, `widgets.icon.halo_radius_frac`, `widgets.item.bar_glow_radius_scale`, `widgets.row.rest_glow_scale`, `widgets.row.attention_glow_scale` | `widgets.dock_frame.glow`, `widgets.icon.glow`, `widgets.item.glow`, `widgets.row.glow`, `widgets.row.attention_glow` |
+| `widgets.dock_frame.glow_scale`, `widgets.icon.halo_radius_frac`, `widgets.item.bar_glow_radius_scale`, `widgets.row.rest_glow_scale` | `widgets.dock_frame.glow`, `widgets.icon.glow`, `widgets.item.glow`, `widgets.row.glow` |
+| `widgets.row.attention_glow_scale`, `widgets.row.attention_glow`, `widgets.row.attention_fill_alpha`, `widgets.row.attention_border_alpha` | nothing: a row asking for attention flashes like any widget, with the theme's `[flash]` |
 | `pane_padding`, `widgets.pane.padding` | `widgets.terminal.padding` (the space around a terminal's text belongs to the terminal, not the pane) |
 | word steps in `[spacing]` (`xs`, `sm`, `md`…) and values like `padding = "md"` | the number steps (`"1"`, `"2"`, `"3"`…) |
 | `flash.duration_s`, `flash.pause_s` | `flash.duration`, `flash.pause`, as times with their unit (`"2s"`, `"1s"`) |

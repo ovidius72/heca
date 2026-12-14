@@ -4,8 +4,8 @@ use crate::widgets::{Button, Input};
 
 fn confirm() -> Dialog {
     Dialog::new("Delete pane?")
-        .action(Button::new("Cancel"))
-        .action(Button::new("Delete"))
+        .action(Button::from("Cancel"))
+        .action(Button::from("Delete"))
         .size(crate::WidgetSize::Large)
         .default_open(true)
 }
@@ -93,15 +93,17 @@ fn the_baseline_follows_the_inherited_size_variant() {
 fn a_dialog_opened_in_a_window_lands_centred() {
     use crate::FrameWalk as _;
     let viewport = Size::new(1600.0, 900.0);
+    let open = heca_reactive::signal(false);
     let mut dialog = Dialog::new("Rename Pane")
+        .open(open)
         .body(Input::new())
-        .action(Button::new("Cancel"))
-        .action(Button::new("Rename"));
+        .action(Button::from("Cancel"))
+        .action(Button::from("Rename"));
     let mut engine = crate::LayoutEngine::new();
     engine.compute(&mut dialog, viewport);
-    dialog.handle().show();
+    heca_reactive::SignalUpdate::set(&open, true);
     for _ in 0..3 {
-        dialog.tick(0.016);
+        dialog.tick(crate::testing::FRAME_SECONDS);
         engine.compute(&mut dialog, viewport);
     }
     let panel = dialog.panel_bounds();
@@ -131,10 +133,11 @@ fn a_dialog_seated_as_a_surface_lands_centred() {
     use crate::FrameWalk as _;
     use crate::builders::LayoutExt as _;
     let viewport = Size::new(1600.0, 900.0);
+    let open = heca_reactive::signal(false);
     let dialog = Dialog::new("Rename Pane")
+        .open(open)
         .body(Input::new())
-        .action(Button::new("Rename"));
-    let handle = dialog.handle();
+        .action(Button::from("Rename"));
     let mut window = crate::widgets::Flex::column()
         .width(Length::FULL)
         .height(Length::FULL);
@@ -143,9 +146,9 @@ fn a_dialog_seated_as_a_surface_lands_centred() {
         .seat_surface("rename", crate::WidgetModel::new(dialog));
     let mut engine = crate::LayoutEngine::new();
     engine.compute(&mut window, viewport);
-    handle.show();
+    heca_reactive::SignalUpdate::set(&open, true);
     for _ in 0..3 {
-        window.tick(0.016);
+        window.tick(crate::testing::FRAME_SECONDS);
         engine.compute(&mut window, viewport);
     }
     let panel = crate::component::area(&window, crate::widgets::overlay::PANEL_AREA)
@@ -174,7 +177,7 @@ fn a_missing_part_takes_no_row_and_no_gap() {
     let place = |dialog: Dialog| {
         let mut dialog = dialog
             .body(crate::widgets::Label::new("Are you sure?"))
-            .action(Button::new("Cancel"))
+            .action(Button::from("Cancel"))
             .default_open(true);
         crate::LayoutEngine::new()
             .base_font(16.0)

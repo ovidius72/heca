@@ -58,7 +58,7 @@ pub trait LayoutExt: LayoutTarget + Sized {
     /// their `remeasure`, and text simply inherits the scaled font.
     ///
     /// The variant **cascades to composed content**: children that don't set their own inherit
-    /// it during layout, so `Button::new("Save").icon(Glyph::Check).size(WidgetSize::Small)`
+    /// it during layout, so `Button::from("Save").icon(Glyph::Check).size(WidgetSize::Small)`
     /// shrinks the button *and* its `Icon`/`Label`. Setting it here marks it explicit
     /// ([`Layout::size_explicit`](crate::style::Layout::size_explicit)), which both pins this
     /// widget's variant and makes **it** the one its own children inherit.
@@ -129,8 +129,8 @@ pub trait LayoutExt: LayoutTarget + Sized {
     /// docs said prefer the token and the token was used 8 times against this one's 112, because
     /// advice loses to whichever name is shorter.
     ///
-    /// **The value may change** — a `Signal<Space>`, a `Memo<Space>` or a function reading values is
-    /// followed from the next layout, as a size is: CSS `gap`.
+    /// **The value may change** — a `Signal<Space>`, a `Memo<Space>` or a function reading values
+    /// is followed from the next layout, as a size is: CSS `gap`.
     fn gap(mut self, v: impl crate::builders::IntoLive<crate::style::Space>) -> Self {
         crate::builders::set_space(self.layout_target(), crate::builders::SpaceField::Gap, v);
         self
@@ -250,14 +250,26 @@ pub trait LayoutExt: LayoutTarget + Sized {
             .margin_bottom = Some(v.into());
         self
     }
-    /// Main-axis distribution.
-    fn justify(mut self, j: impl Into<Justify>) -> Self {
-        self.layout_target().authored_style_mut().layout.justify = j.into();
+    /// Main-axis distribution — a keyword (`Justify::End`, `"end"`), or one that changes (a
+    /// `Signal`, a function reading signals), followed in place.
+    fn justify(mut self, j: impl crate::builders::IntoLive<Justify>) -> Self {
+        crate::builders::set_layout_value(
+            self.layout_target(),
+            crate::builders::LayoutField::Justify,
+            j,
+            |layout, j| layout.justify = j,
+        );
         self
     }
-    /// Cross-axis alignment of this component's **children**.
-    fn align(mut self, a: impl Into<Align>) -> Self {
-        self.layout_target().authored_style_mut().layout.align = a.into();
+    /// Cross-axis alignment of this component's **children** — a keyword (`Align::Center`,
+    /// `"center"`), or one that changes, followed in place.
+    fn align(mut self, a: impl crate::builders::IntoLive<Align>) -> Self {
+        crate::builders::set_layout_value(
+            self.layout_target(),
+            crate::builders::LayoutField::Align,
+            a,
+            |layout, a| layout.align = a,
+        );
         self
     }
     /// Cross-axis alignment of **this** component inside its parent (CSS `align-self`),
@@ -300,6 +312,15 @@ pub trait LayoutExt: LayoutTarget + Sized {
     fn padding(mut self, p: impl crate::builders::IntoLive<crate::style::Space>) -> Self {
         // The shorthand, as in CSS: every side takes it, so what an axis or a side said before is
         // gone; one said after it still wins.
+        use crate::builders::SpaceField;
+        for side in [
+            SpaceField::PaddingX,
+            SpaceField::PaddingY,
+            SpaceField::PaddingLeft,
+            SpaceField::PaddingRight,
+        ] {
+            crate::builders::unfollow_space(self.layout_target(), side);
+        }
         let layout = &mut self.layout_target().authored_style_mut().layout;
         layout.padding_x = None;
         layout.padding_y = None;
@@ -328,18 +349,29 @@ pub trait LayoutExt: LayoutTarget + Sized {
         self
     }
 
-    /// **Inner padding left+right** — pixels or a step.
+    /// **Inner padding left+right** — pixels or a step, or one that changes (a `Signal`, a
+    /// function reading signals), followed in place.
     ///
-    /// There was no pixel form of this: `pad_x` took only a token, so a caller wanting a measured
-    /// horizontal inset had to reach for `padding_xy` and restate the vertical one.
-    fn padding_x(mut self, p: impl Into<crate::style::Space>) -> Self {
-        self.layout_target().authored_style_mut().layout.padding_x = Some(p.into());
+    /// ```ignore
+    /// Flex::row().padding_x(Spacing::S2)                              // fixed
+    /// Flex::row().padding_x(move || Space::from(indent.get()))        // follows `indent`
+    /// ```
+    fn padding_x(mut self, p: impl crate::builders::IntoLive<crate::style::Space>) -> Self {
+        crate::builders::set_space(
+            self.layout_target(),
+            crate::builders::SpaceField::PaddingX,
+            p,
+        );
         self
     }
 
     /// **Inner padding top+bottom** — see [`padding_x`](LayoutExt::padding_x).
-    fn padding_y(mut self, p: impl Into<crate::style::Space>) -> Self {
-        self.layout_target().authored_style_mut().layout.padding_y = Some(p.into());
+    fn padding_y(mut self, p: impl crate::builders::IntoLive<crate::style::Space>) -> Self {
+        crate::builders::set_space(
+            self.layout_target(),
+            crate::builders::SpaceField::PaddingY,
+            p,
+        );
         self
     }
 
@@ -348,19 +380,23 @@ pub trait LayoutExt: LayoutTarget + Sized {
     /// Reserving space along a single edge is not the same as padding the axis: the opposite side
     /// should not move because this one needed room. A `ScrollRegion` keeping its content clear of
     /// its scrollbar is the case that asked for it.
-    fn padding_left(mut self, p: impl Into<crate::style::Space>) -> Self {
-        self.layout_target()
-            .authored_style_mut()
-            .layout
-            .padding_left = Some(p.into());
+    ///
+    /// A space, or one that changes (a `Signal`, a function reading signals), followed in place.
+    fn padding_left(mut self, p: impl crate::builders::IntoLive<crate::style::Space>) -> Self {
+        crate::builders::set_space(
+            self.layout_target(),
+            crate::builders::SpaceField::PaddingLeft,
+            p,
+        );
         self
     }
     /// Inner padding on the right only — see [`padding_left`](Self::padding_left).
-    fn padding_right(mut self, p: impl Into<crate::style::Space>) -> Self {
-        self.layout_target()
-            .authored_style_mut()
-            .layout
-            .padding_right = Some(p.into());
+    fn padding_right(mut self, p: impl crate::builders::IntoLive<crate::style::Space>) -> Self {
+        crate::builders::set_space(
+            self.layout_target(),
+            crate::builders::SpaceField::PaddingRight,
+            p,
+        );
         self
     }
     /// Inner padding on the top only — see [`padding_left`](Self::padding_left).
@@ -378,9 +414,9 @@ pub trait LayoutExt: LayoutTarget + Sized {
     }
     /// Width along the main/cross axis, in any of the spellings a size is written in:
     /// `.width(Size::S6)` / `.width("6")` a step of size, `.width("200px")` / `.width(200)` px
-    /// (`"200"` is an error: in a string a bare number is a step), `.width("50%")` a fraction of the parent,
-    /// `.width("auto")` content-sized, `.width(Length::HALF)` the same fraction without a number
-    /// to mistype. See [`Length`](crate::style::Length) for the whole vocabulary.
+    /// (`"200"` is an error: in a string a bare number is a step), `.width("50%")` a fraction of
+    /// the parent, `.width("auto")` content-sized, `.width(Length::HALF)` the same fraction without
+    /// a number to mistype. See [`Length`](crate::style::Length) for the whole vocabulary.
     ///
     /// **Setting neither width nor height already fills the parent** across the cross axis, exactly
     /// as CSS `align-items: stretch` does — so `.width(Length::FULL)` on a child that fills says
@@ -421,8 +457,13 @@ pub trait LayoutExt: LayoutTarget + Sized {
     /// ```ignore
     /// Flex::row().overflow_x(Overflow::Hidden).child(dots)
     /// ```
-    fn overflow_x(mut self, overflow: crate::Overflow) -> Self {
-        self.layout_target().authored_style_mut().layout.overflow_x = overflow;
+    fn overflow_x(mut self, overflow: impl crate::builders::IntoLive<crate::Overflow>) -> Self {
+        crate::builders::set_layout_value(
+            self.layout_target(),
+            crate::builders::LayoutField::OverflowX,
+            overflow,
+            |layout, overflow| layout.overflow_x = overflow,
+        );
         self
     }
 
@@ -432,8 +473,13 @@ pub trait LayoutExt: LayoutTarget + Sized {
     /// ```ignore
     /// Flex::column().overflow_y(Overflow::Scroll).child(rows)
     /// ```
-    fn overflow_y(mut self, overflow: crate::Overflow) -> Self {
-        self.layout_target().authored_style_mut().layout.overflow_y = overflow;
+    fn overflow_y(mut self, overflow: impl crate::builders::IntoLive<crate::Overflow>) -> Self {
+        crate::builders::set_layout_value(
+            self.layout_target(),
+            crate::builders::LayoutField::OverflowY,
+            overflow,
+            |layout, overflow| layout.overflow_y = overflow,
+        );
         self
     }
 
@@ -504,9 +550,9 @@ pub trait LayoutExt: LayoutTarget + Sized {
 
     /// **Take what is left, starting from the content** — CSS `flex-grow` alone: the child is as
     /// big as its content, then takes `g` of the space the siblings leave (a spacer pushing them to
-    /// the ends, a label filling the rest of a row). For `n` parts of the whole, whatever each holds,
-    /// use [`flex`](LayoutExt::flex). Like a part, a growing child whose content scrolls is held by
-    /// its parent: its content never opens it past the room it was given.
+    /// the ends, a label filling the rest of a row). For `n` parts of the whole, whatever each
+    /// holds, use [`flex`](LayoutExt::flex). Like a part, a growing child whose content scrolls is
+    /// held by its parent: its content never opens it past the room it was given.
     fn grow(mut self, g: f32) -> Self {
         self.layout_target().authored_style_mut().layout.flex_grow = g;
         self
@@ -565,8 +611,7 @@ pub trait LayoutExt: LayoutTarget + Sized {
     ///
     /// **Visual only**, as in CSS: it moves where the child is laid out, not where it is in the
     /// tree, so paint order, Tab order and the order the picker hands out letters are unchanged. In
-    /// a
-    /// [`Grid`](crate::widgets::Grid) it orders what the grid places itself; a child placed with
+    /// a [`Grid`](crate::widgets::Grid) it orders what the grid places itself; a child placed with
     /// `.row` / `.column` / `.area` stays where it said.
     ///
     /// Declarative form: the `order` property — `{"order": 3}` or `{"order": [0, 5]}`.
@@ -594,7 +639,7 @@ pub trait LayoutExt: LayoutTarget + Sized {
     /// followed in place — a submit button off while its field is empty:
     ///
     /// ```ignore
-    /// Button::new("Save").disabled(move || name.get().trim().is_empty())
+    /// Button::from("Save").disabled(move || name.get().trim().is_empty())
     /// ```
     ///
     /// HTML `disabled`.
@@ -613,6 +658,6 @@ pub trait LayoutExt: LayoutTarget + Sized {
     }
 }
 
-/// A child handed over as a [`WidgetModel`](crate::WidgetModel) takes the same arrangement builders
-/// as any widget: `child.fill_parent()`, `content.shrink(1.0)`.
-impl LayoutExt for crate::WidgetModel {}
+/// **Every widget takes the layout builders**: nothing opts in. A child handed over as a
+/// [`WidgetModel`](crate::WidgetModel) takes them too: `child.fill_parent()`, `content.shrink(1.0)`.
+impl<T: LayoutTarget + Sized> LayoutExt for T {}

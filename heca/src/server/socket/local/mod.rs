@@ -2,9 +2,9 @@
 //!
 //! heca serves one kind of socket on every system: a Unix domain socket. Unix has it in `std`;
 //! Windows 10 (build 1809) and later have it in the system and the `uds_windows` crate gives it the
-//! same API, so [`UnixListener`] and [`UnixStream`] are the same code to the listener, the wire link,
-//! `heca rpc` and the client that starts the background server. What `std` does not carry over is
-//! four small things about the socket *file*, and they are the whole of this folder:
+//! same API, so [`UnixListener`] and [`UnixStream`] are the same code to the listener, the wire
+//! link, `heca rpc` and the client that starts the background server. What `std` does not carry
+//! over is four small things about the socket *file*, and they are the whole of this folder:
 //!
 //! | | Unix | Windows |
 //! | --- | --- | --- |
@@ -12,6 +12,11 @@
 //! | [`identity`] — is this file still the one I made? | device and inode | volume serial and file index |
 //! | [`restrict_to_owner`] | mode `0600` | nothing: the folder's access list holds it (`private_fs`) |
 //! | [`detach`] — the background server leaves the terminal | its own process group | no console, its own process group |
+//!
+//! And one promise about the *stream*, kept by both: **`shutdown` ends a read another thread is
+//! waiting in** — what stops the wire link's reader. Neither system keeps it by itself: Winsock
+//! leaves a waiting read waiting (the stream cancels it), and macOS sometimes misses a read that is
+//! just starting (the stream waits in `poll` first, which it never misses).
 
 #[cfg(unix)]
 mod unix;
@@ -34,6 +39,32 @@ mod tests {
 
     fn folder() -> tempfile::TempDir {
         tempfile::tempdir().unwrap()
+    }
+
+    /// **`shutdown` ends a read another thread is waiting in, however just it started** — the
+    /// promise the wire link's reader is stopped by. A plain macOS socket misses about one read in
+    /// a thousand that is entering `recv` as the shutdown lands, and the thread waits for good: so
+    /// thousands of reads are each cut off as they begin, and every one must end.
+    #[test]
+    fn shutdown_ends_a_read_that_is_just_starting() {
+        use std::io::Read;
+        use std::time::Duration;
+        for _ in 0..5000 {
+            let (stream, _peer) = UnixStream::pair().unwrap();
+            let mut reading = stream.try_clone().unwrap();
+            let (ended, end) = std::sync::mpsc::channel();
+            let reader = std::thread::spawn(move || {
+                let _ = reading.read(&mut [0; 4]);
+                let _ = ended.send(());
+            });
+            std::thread::yield_now();
+            stream.shutdown(std::net::Shutdown::Both).unwrap();
+            assert!(
+                end.recv_timeout(Duration::from_secs(2)).is_ok(),
+                "a read was left waiting after shutdown"
+            );
+            reader.join().unwrap();
+        }
     }
 
     #[test]

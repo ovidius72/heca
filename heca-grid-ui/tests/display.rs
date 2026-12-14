@@ -1,4 +1,4 @@
-use heca_reactive::{SignalGet as _, SignalUpdate as _};
+use heca_reactive::SignalUpdate as _;
 mod common;
 
 use heca_grid_ui::FrameWalk as _;
@@ -157,9 +157,7 @@ fn a_dot_strip_moves_its_dots_through_a_still_frame() {
     use heca_grid_ui::{DotStrip, DotStripState};
     let theme = Theme::default();
     let probe = |lit: Vec<bool>, window: (f32, f32)| {
-        let strip = DotStrip::new();
-        strip.state_signal().set(DotStripState { lit, window });
-        let mut strip = strip;
+        let mut strip = DotStrip::new().state(DotStripState { lit, window });
         LayoutEngine::new()
             .base_font(15.0)
             .compute(&mut strip, Size::new(400.0, 50.0));
@@ -381,7 +379,6 @@ fn a_panel_titles_itself_whichever_order_it_is_built_in() {
             drawn_at(&mut panel, size, "nginx").y > content_at_padding.y,
             "{which}: the content starts below the heading and its rule"
         );
-        assert_eq!(panel.title_signal().get_untracked(), "Containers");
     }
 
     // An untitled panel keeps the heading out of the layout rather than leaving a blank line.
@@ -395,9 +392,10 @@ fn a_panel_titles_itself_whichever_order_it_is_built_in() {
     // And a title can be cleared back to nothing — on a panel already on screen, too.
     let mut cleared = Panel::titled("Gone").title("").child(Label::new("nginx"));
     assert_eq!(drawn_at(&mut cleared, size, "nginx"), content_at_padding);
-    let mut mounted = Panel::titled("Shown").child(Label::new("nginx"));
+    let title = heca_reactive::signal("Shown".to_string());
+    let mut mounted = Panel::titled(title).child(Label::new("nginx"));
     assert!(draws(&mut mounted, "Shown"));
-    mounted.title_signal().set(String::new());
+    title.set(String::new());
     assert_eq!(
         drawn_at(&mut mounted, size, "nginx"),
         content_at_padding,
@@ -439,14 +437,13 @@ fn an_untitled_panel_starts_its_content_at_its_padding() {
     );
 }
 
-/// **A slot with nothing in it takes no gap** — the text after an empty slot starts where it
-/// would with no slot at all.
+/// **A hidden slot takes no gap** — the text after it starts where it would with no slot at all.
 #[test]
-fn an_empty_slot_takes_no_room_and_no_gap() {
+fn a_hidden_slot_takes_no_room_and_no_gap() {
     let size = Size::new(300.0, 40.0);
     let mut with_slot = Flex::row()
         .gap(Spacing::S4)
-        .child(Flex::empty())
+        .child(Flex::row().hidden(true))
         .child(Label::new("text"));
     let mut without = Flex::row().gap(Spacing::S4).child(Label::new("text"));
     assert_eq!(
@@ -503,7 +500,10 @@ fn spinner_animates_and_paints_its_ring() {
     let theme = Theme::default();
     let mut spinner = Spinner::new();
     LayoutEngine::new().compute(&mut spinner, Size::new(40.0, 40.0));
-    assert!(spinner.tick(0.016), "spinner keeps requesting frames");
+    assert!(
+        spinner.tick(heca_grid_ui::testing::FRAME_SECONDS),
+        "spinner keeps requesting frames"
+    );
 
     let scene = common::paint(&spinner, &theme);
     let dots = common::rects(&scene).len();
@@ -546,13 +546,14 @@ fn progress_bar_fill_eases_toward_value() {
             .nth(1)
     };
 
-    let mut bar = ProgressBar::new().width(Length::Px(200.0));
+    let done = heca_reactive::signal(0.0_f32);
+    let mut bar = ProgressBar::new().value(done).width(Length::Px(200.0));
     LayoutEngine::new().compute(&mut bar, Size::new(200.0, 20.0));
     assert_eq!(fill_w(&bar), None, "no fill at zero");
 
-    bar.set(0.5);
+    done.set(0.5);
     for _ in 0..40 {
-        bar.tick(0.016);
+        bar.tick(heca_grid_ui::testing::FRAME_SECONDS);
     }
     let w = fill_w(&bar).expect("fill present after raising value");
     assert!(
@@ -580,6 +581,14 @@ fn gauge_lights_segments_by_value() {
 
     assert_eq!(lit(&empty), 0, "empty gauge lights nothing");
     assert_eq!(lit(&full), 12, "full gauge lights all 12 segments");
+
+    // The caller's value, followed: nothing rebuilt.
+    let load = heca_reactive::signal(0.0_f32);
+    let mut following = Gauge::new().value(load);
+    LayoutEngine::new().compute(&mut following, Size::new(168.0, 18.0));
+    assert_eq!(lit(&following), 0, "at the caller's zero");
+    heca_reactive::SignalUpdate::set(&load, 1.0);
+    assert_eq!(lit(&following), 12, "and full when the caller's value is");
 }
 
 #[test]
@@ -678,11 +687,12 @@ fn tag_lays_out_leading_and_label_and_hugs_content() {
 
 #[test]
 fn tag_with_multiple_segments_lays_them_in_a_row() {
-    use heca_grid_ui::{Component, Glyph, Icon, Label, Tag};
-    let leading = Icon::new(Glyph::File).size(13.0);
+    use heca_grid_ui::{Component, Glyph, Icon, Label, Tag, TagSegment};
     let mut tag = Tag::new("main")
         .leading(Icon::new(Glyph::GitBranch).size(13.0))
-        .segment_label_with(Label::new("5 +152 -12"), leading);
+        .segment(
+            TagSegment::new(Label::new("5 +152 -12")).leading(Icon::new(Glyph::File).size(13.0)),
+        );
     LayoutEngine::new().compute(&mut tag, Size::new(400.0, 40.0));
 
     assert_eq!(tag.base().children.len(), 2, "two segments");
@@ -692,4 +702,28 @@ fn tag_with_multiple_segments_lays_them_in_a_row() {
         s1.loc.x > s0.loc.x + s0.size.w - 1.0,
         "the second segment sits right of the first"
     );
+}
+
+/// **An icon that names no size is a square of the font it inherits** — at every size variant, and
+/// for the Nerd Font icon as for the glyph icon.
+#[test]
+fn an_icon_with_no_size_is_a_square_of_its_font() {
+    use heca_grid_ui::{Glyph, Icon, LayoutExt, NfGlyph, NfIcon};
+    for variant in [WidgetSize::Small, WidgetSize::Normal, WidgetSize::Large] {
+        // The variant, not the glyph's pixels: `LayoutExt::size`.
+        let mut icon = LayoutExt::size(Icon::new(Glyph::GitBranch), variant);
+        let mut nf = LayoutExt::size(NfIcon::new(NfGlyph::Command), variant);
+        for (name, widget) in [
+            ("Icon", &mut icon as &mut dyn Component),
+            ("NfIcon", &mut nf),
+        ] {
+            LayoutEngine::new().compute(widget, Size::new(200.0, 200.0));
+            let (bounds, font) = (widget.base().bounds, f64::from(widget.base().font));
+            assert_eq!(
+                (bounds.size.w, bounds.size.h),
+                (font, font),
+                "{name} at {variant:?}"
+            );
+        }
+    }
 }

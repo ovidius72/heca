@@ -56,4 +56,3 @@ impl Component for CornerGrip {
         crate::component::paint_widget(&self.grid, cx);
     }
 }
-impl LayoutExt for CornerGrip {}

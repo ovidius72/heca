@@ -87,6 +87,12 @@ impl Countdown {
         Some(1.0 - (left / self.span).clamp(0.0, 1.0))
     }
 
+    /// **Seconds until the run is `share` of the way through** — `None` at rest, `0.0` once past.
+    pub(crate) fn seconds_until(&self, share: f32) -> Option<f32> {
+        let left = self.left?;
+        Some((left - (1.0 - share.clamp(0.0, 1.0)) * self.span).max(0.0))
+    }
+
     /// Whether a run is going.
     pub(crate) fn is_running(&self) -> bool {
         self.left.is_some()

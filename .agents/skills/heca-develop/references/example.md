@@ -42,8 +42,8 @@ impl View for SessionList {
 
 impl View for FolderLine {
     fn render(&self) -> impl Component {
-        let path = self.path;                                 // handed on, not read here
-        Label::new(path).hidden(move || path.with(String::is_empty))
+        Label::new(self.path.clone())                         // handed on, not read here
+            .hidden(self.path.clone().map(|p| p.is_empty()))  // read by the builder, later
     }
 }
 ```

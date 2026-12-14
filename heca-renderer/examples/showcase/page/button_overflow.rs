@@ -12,22 +12,22 @@ pub(super) fn build(cx: &DemoCx<'_>) -> Surface {
                 .size(WidgetSize::Small)
                 .gap(Spacing::S0_5)
                 .child(
-                    Button::new("Split")
+                    Button::from("Split")
                         .icon(Glyph::Plus)
                         .on_click(|_| println!("[showcase] split")),
                 )
                 .child(
-                    Button::new("Zoom")
+                    Button::from("Zoom")
                         .icon(Glyph::FrameCorners)
                         .on_click(|_| println!("[showcase] zoom")),
                 )
                 .child(
-                    Button::new("Float")
+                    Button::from("Float")
                         .icon(Glyph::Sidebar)
                         .on_click(|_| println!("[showcase] float")),
                 )
                 .child(
-                    Button::new("Close")
+                    Button::from("Close")
                         .icon(Glyph::Minus)
                         .on_click(|_| println!("[showcase] close")),
                 ),

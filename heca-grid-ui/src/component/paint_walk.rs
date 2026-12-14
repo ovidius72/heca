@@ -146,7 +146,7 @@ fn paint_state(c: &dyn Component, cx: &mut PaintCx) {
     let disabled = base.disabled.get_untracked();
     let flash = base
         .press_strength
-        .filter(|_| c.is_control() && !disabled)
+        .filter(|_| c.base().is_control() && !disabled)
         .map(|strength| base.press.amount() * strength(theme))
         .filter(|amount| *amount > 0.0);
     let dim = disabled && base.dims_when_disabled;

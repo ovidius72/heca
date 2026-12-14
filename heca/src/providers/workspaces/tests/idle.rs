@@ -42,7 +42,7 @@ fn moving_focus_between_dock_rows_does_not_keep_asking_for_frames() {
     let frame = |root: &mut heca_grid_ui::widgets::ScrollRegion| {
         heca_grid_ui::frame_served();
         // Rows, columns and workspace frames follow the store's focus themselves.
-        let animating = root.tick(0.016);
+        let animating = root.tick(heca_grid_ui::testing::FRAME_SECONDS);
         heca_grid_ui::LayoutEngine::new().compute(root, heca_grid_ui::Size::new(300.0, 600.0));
         let theme = heca_grid_ui::Theme::default();
         let mut scene = heca_grid_ui::Scene::new();
@@ -104,7 +104,7 @@ fn a_flash_on_a_row_that_is_not_on_screen_does_not_keep_the_loop_awake() {
     }
     for i in 0..6 {
         heca_grid_ui::frame_served();
-        let animating = root.tick(0.016);
+        let animating = root.tick(heca_grid_ui::testing::FRAME_SECONDS);
         heca_grid_ui::LayoutEngine::new().compute(&mut root, heca_grid_ui::Size::new(300.0, 600.0));
         let theme = heca_grid_ui::Theme::default();
         let mut scene = heca_grid_ui::Scene::new();
@@ -150,7 +150,7 @@ fn a_visible_rows_flash_pulses_for_its_whole_time_on_an_idle_window() {
     let (mut pulses, mut lit_before, mut last_lit) = (0, false, Duration::ZERO);
     loop {
         heca_grid_ui::frame_served();
-        root.tick(0.016);
+        root.tick(heca_grid_ui::testing::FRAME_SECONDS);
         heca_grid_ui::LayoutEngine::new().compute(&mut root, heca_grid_ui::Size::new(300.0, 600.0));
         let mut scene = heca_grid_ui::Scene::new();
         heca_grid_ui::paint_child(&root, &mut heca_grid_ui::PaintCx::new(&mut scene, &theme));

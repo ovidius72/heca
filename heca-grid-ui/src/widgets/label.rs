@@ -33,13 +33,13 @@ use crate::layout::metrics;
 use crate::scene::{TextAlign, TextStyle};
 use crate::style::{FontWeight, Length, LetterSpacing, LineHeight, TextTransform};
 use heca_core::layout::{Point, Rectangle, Size};
-use heca_reactive::{Signal, SignalGet, SignalUpdate, SignalWith, signal};
+use heca_reactive::{Signal, SignalGet, SignalWith, signal};
 
 /// **What a label does when its text does not fit its box.**
 ///
-/// Two ways to cut, because the two kinds of text read from opposite ends: a **label** is identified
-/// by its beginning (`Move focus to the column…`), a **path** by its end (`…/projects/heca/src`).
-/// Cutting a path at the tail throws away the only part anyone reads.
+/// Two ways to cut, because the two kinds of text read from opposite ends: a **label** is
+/// identified by its beginning (`Move focus to the column…`), a **path** by its end
+/// (`…/projects/heca/src`). Cutting a path at the tail throws away the only part anyone reads.
 ///
 /// And [`None`](Ellipsis::None), which is the *opt-out*: keep the natural width and overflow. It
 /// used to be the default, and nobody chose it — it was what the field held before truncation
@@ -76,11 +76,12 @@ pub struct Label {
     letter_spacing: LetterSpacing,
     /// How tall one line is — a one-line label's height, and a wrapping label's line pitch.
     line_height: LineHeight,
-    /// The case the text is shown in. The text itself (and [`text_summary`](Component::text_summary))
+    /// The case the text is shown in. The text itself (and
+    /// [`text_summary`](Component::text_summary))
     /// stays as written.
     transform: TextTransform,
-    /// Slanted (a synthesized oblique — see the module docs). A [`Signal`]: a parent can drive it from
-    /// state without rebuilding the tree.
+    /// Slanted (a synthesized oblique — see the module docs). A [`Signal`]: a parent can drive it
+    /// from state without rebuilding the tree.
     italic: Signal<bool>,
     /// A rule under the text — drawn by this widget, not shaped.
     underline: Signal<bool>,
@@ -106,9 +107,9 @@ pub struct Label {
     /// Character indices **in the source text** to draw as marks — a fuzzy match's hits. Empty (the
     /// default) means one text run, exactly as before marks existed.
     ///
-    /// A [`Signal`]: an enclosing widget drives it from
-    /// state. A search surface re-marks its rows on every keystroke, and rebuilding a hundred labels
-    /// per character to change a colour is not a rebuild anyone can afford.
+    /// A [`Signal`]: an enclosing widget drives it from state. A search surface re-marks its rows
+    /// on every keystroke, and rebuilding a hundred labels per character to change a colour is not
+    /// a rebuild anyone can afford.
     marks: Signal<Vec<usize>>,
     /// The mark colour. Unset ⇒ the theme accent.
     mark_color: Option<Color>,
@@ -127,11 +128,11 @@ impl Label {
     /// Label::new(move || format!("{} rows", n.get()))         // derived
     /// ```
     #[heca_grid_ui_macros::prop]
-    pub fn text(mut self, text: impl crate::builders::IntoLive<String>) -> Self {
+    pub fn text(self, text: impl crate::builders::IntoLive<String>) -> Self {
         text.into_live().bind(&self.text, &self.base);
-        self.remeasure();
         self
     }
+
     /// **A label showing `text`** — fixed (`"Save"`, a `String`) or one that changes (a
     /// `Signal<String>`, a `Memo<String>`, a function reading signals), the same values
     /// [`text`](Self::text) takes. DOM `textContent`, SwiftUI `Text(verbatim:)`.
@@ -169,7 +170,6 @@ impl Label {
         };
         // What it says decides its size: a new text is measured and drawn by the library.
         label.base.relayout_on(move || text.with(|_| ()));
-        label.remeasure();
         label
     }
 
@@ -193,7 +193,6 @@ impl Label {
     #[heca_grid_ui_macros::prop]
     pub fn truncate(mut self, mode: Ellipsis) -> Self {
         self.truncate = mode;
-        self.remeasure();
         self
     }
 
@@ -225,10 +224,7 @@ impl Label {
         wrap.into_live().layout_in(self.wrap, &mut self.base);
         // Shrinkable either way: a label that cannot be handed less than its natural width neither
         // wraps nor cuts, because there is never less width to work in.
-        self.base.style.layout.flex_shrink = Some(1.0);
-        self.base.style.layout.min_width = Some(Length::Px(0.0));
-        self.remeasure();
-        self
+        self.shrink(1.0).min_width(Length::Px(0.0))
     }
 
     /// Preserve spaces and explicit newlines when wrapping (default false).
@@ -244,31 +240,16 @@ impl Label {
     ///
     /// Only meaningful with [`wrap`](Self::wrap); a cutting label is one line already. The measure
     /// and the paint both take the cap from the one wrap function, so the box is sized for exactly
-    /// the lines that are drawn. `n` is at least 1.
+    /// the lines that are drawn. `n` is at least 1; `None` is no cap. Fixed, or a value that
+    /// changes (a `Signal<usize>`, a `Signal<Option<usize>>`, a function reading signals), followed
+    /// in place: a new cap re-measures it — one cap can drive several labels (a card's title and
+    /// body).
     #[heca_grid_ui_macros::prop]
-    pub fn max_lines(self, n: usize) -> Self {
-        self.max_lines.set(Some(n.max(1)));
+    pub fn max_lines(mut self, n: impl crate::builders::IntoLive<Option<usize>>) -> Self {
+        n.into_live()
+            .map(|n| n.map(|n| n.max(1)))
+            .layout_in(self.max_lines, &mut self.base);
         self
-    }
-
-    /// Take the line cap from a **caller-owned** signal instead of this label's own, so one cap can
-    /// drive several labels — a card's title and body share one.
-    #[heca_grid_ui_macros::host_only("bound to a live host signal, which static data cannot drive")]
-    pub fn with_max_lines_signal(mut self, max_lines: Signal<Option<usize>>) -> Self {
-        self.max_lines = max_lines;
-        self
-    }
-
-    /// The line-cap signal — `None` for no cap. Set it to change the cap in place; the next layout
-    /// pass re-measures.
-    pub fn max_lines_signal(&self) -> Signal<Option<usize>> {
-        self.max_lines
-    }
-
-    /// The wrap signal — reflow the label in place, without rebuilding it. Flipping it changes the
-    /// label's measure, so the next layout pass re-measures and everything below it moves.
-    pub fn wrap_signal(&self) -> Signal<bool> {
-        self.wrap
     }
 
     /// Draw these **source character indices** as marks — accented and bold — leaving the rest of
@@ -276,9 +257,9 @@ impl Label {
     /// text instead of over-painted by whoever did the matching.
     ///
     /// The indices are into the **source** string, and stay correct through a cut or a reflow: a
-    /// truncated label drops the marks whose characters went and shifts the survivors, and a wrapped
-    /// one carries them to the line the character landed on. An index past the end of the text is
-    /// ignored — a caller's indices and a signal-driven text can disagree for a frame.
+    /// truncated label drops the marks whose characters went and shifts the survivors, and a
+    /// wrapped one carries them to the line the character landed on. An index past the end of the
+    /// text is ignored — a caller's indices and a signal-driven text can disagree for a frame.
     ///
     /// Empty (the default) means the label paints exactly one text run, as it always has.
     ///
@@ -290,12 +271,6 @@ impl Label {
     pub fn marks(mut self, indices: impl crate::builders::IntoLive<Vec<usize>>) -> Self {
         indices.into_live().paint_in(self.marks, &mut self.base);
         self
-    }
-
-    /// The marks signal — re-mark the label in place, without rebuilding it. A search surface uses
-    /// this to move the highlights as the query changes.
-    pub fn marks_signal(&self) -> Signal<Vec<usize>> {
-        self.marks
     }
 
     /// Draw in the theme's **muted** colour — secondary text, like a description under a title.
@@ -323,8 +298,9 @@ impl Label {
     }
 
     /// The width of one character at the resolved font: the monospace advance plus the letter
-    /// spacing. **The one cell** — the measure, the cut, the wrap, the marks and the decorations all
-    /// take it from here, so spacing the letters can never leave the text and its box disagreeing.
+    /// spacing. **The one cell** — the measure, the cut, the wrap, the marks and the decorations
+    /// all take it from here, so spacing the letters can never leave the text and its box
+    /// disagreeing.
     fn cell(&self) -> f64 {
         f64::from(self.base.font * (MONO_ADVANCE_RATIO + self.letter_spacing.em()))
     }
@@ -350,8 +326,9 @@ impl Label {
     ///
     /// The single answer to "what is on screen", so the glyphs, the rects the decorations follow,
     /// and any test all agree. The wrap is recomputed from the current bounds at every paint, using
-    /// the same [`wrap_lines`](crate::font::wrap_lines) the layout measure used to decide the height — two
-    /// spellings would put the text on a different number of lines than the box was sized for.
+    /// the same [`wrap_lines`](crate::font::wrap_lines) the layout measure used to decide the
+    /// height — two spellings would put the text on a different number of lines than the box was
+    /// sized for.
     fn drawn_lines(&self) -> Vec<String> {
         self.drawn_indexed()
             .into_iter()
@@ -437,9 +414,10 @@ impl Label {
         wanted > 0 && last_drawn.is_none_or(|last| last + 1 < wanted)
     }
 
-    /// Text horizontal alignment.
+    /// **Where the text sits across its box** — CSS `text-align`. Not the layout's
+    /// [`align`](crate::builders::LayoutExt::align), which places a widget's children.
     #[heca_grid_ui_macros::prop]
-    pub fn align(mut self, align: TextAlign) -> Self {
+    pub fn text_align(mut self, align: TextAlign) -> Self {
         self.align = align;
         self
     }
@@ -478,29 +456,26 @@ impl Label {
     #[heca_grid_ui_macros::prop]
     pub fn letter_spacing(mut self, spacing: LetterSpacing) -> Self {
         self.letter_spacing = spacing;
-        self.remeasure();
         self
     }
 
     /// **How tall one line is** — CSS `line-height`, as a step of the font size:
     /// [`Tight`](LineHeight::Tight), [`Normal`](LineHeight::Normal) (the default),
-    /// [`Relaxed`](LineHeight::Relaxed) or [`Loose`](LineHeight::Loose). The text sits in the middle
-    /// of its line; a wrapping label stacks its lines this far apart.
+    /// [`Relaxed`](LineHeight::Relaxed) or [`Loose`](LineHeight::Loose). The text sits in the
+    /// middle of its line; a wrapping label stacks its lines this far apart.
     #[heca_grid_ui_macros::prop]
     pub fn line_height(mut self, height: LineHeight) -> Self {
         self.line_height = height;
-        self.remeasure();
         self
     }
 
     /// **The case the text is shown in** — CSS `text-transform`: [`None`](TextTransform::None) (the
-    /// default), [`Uppercase`](TextTransform::Uppercase), [`Lowercase`](TextTransform::Lowercase) or
-    /// [`Capitalize`](TextTransform::Capitalize). Only what is drawn changes: the text, the accessible
-    /// name and the tooltip of a cut label keep the casing it was written in.
+    /// default), [`Uppercase`](TextTransform::Uppercase), [`Lowercase`](TextTransform::Lowercase)
+    /// or [`Capitalize`](TextTransform::Capitalize). Only what is drawn changes: the text, the
+    /// accessible name and the tooltip of a cut label keep the casing it was written in.
     #[heca_grid_ui_macros::prop]
     pub fn transform(mut self, transform: TextTransform) -> Self {
         self.transform = transform;
-        self.remeasure();
         self
     }
 
@@ -512,11 +487,6 @@ impl Label {
     pub fn italic(mut self, italic: impl crate::builders::IntoLive<bool>) -> Self {
         italic.into_live().layout_in(self.italic, &mut self.base);
         self
-    }
-
-    /// The slant signal — flip it in place, no rebuild.
-    pub fn italic_signal(&self) -> Signal<bool> {
-        self.italic
     }
 
     /// Draw a rule **under** the text. A decoration, not a font attribute: the label paints it as a
@@ -532,11 +502,6 @@ impl Label {
         self
     }
 
-    /// The underline signal — flip it in place, no rebuild (a link that underlines on hover).
-    pub fn underline_signal(&self) -> Signal<bool> {
-        self.underline
-    }
-
     /// Draw a rule **through** the text (a struck-out / completed item).
     ///
     /// CSS `text-decoration: line-through`; SwiftUI `.strikethrough()`.
@@ -546,11 +511,6 @@ impl Label {
             .into_live()
             .paint_in(self.strikethrough, &mut self.base);
         self
-    }
-
-    /// The strikethrough signal — flip it in place, no rebuild.
-    pub fn strikethrough_signal(&self) -> Signal<bool> {
-        self.strikethrough
     }
 
     /// The rect of each **text run itself** inside the label's bounds — the decorations' reference,
@@ -605,14 +565,8 @@ impl Label {
     ) -> Self {
         if let Some(size) = size.into_option() {
             crate::builders::set_font_size(&mut self, size);
-            self.remeasure();
         }
         self
-    }
-
-    /// The reactive text signal, so callers can update the label live.
-    pub fn text_signal(&self) -> Signal<String> {
-        self.text
     }
 }
 
@@ -659,7 +613,8 @@ impl Component for Label {
         }
     }
 
-    /// Monospace measure from the resolved font ([`BaseFields::font`](crate::component::BaseFields::font)), the letter spacing, the line
+    /// Monospace measure from the resolved font
+    /// ([`BaseFields::font`](crate::component::BaseFields::font)), the letter spacing, the line
     /// height and the shown (transformed) text.
     fn remeasure(&mut self) {
         let text = self.shown_text();
@@ -812,10 +767,6 @@ impl Component for Label {
     }
 }
 
-// Gives `Label` the shared builders — notably `size` (the size variant) and
-// width/height — even though it has no children.
-impl LayoutExt for Label {}
-
 #[cfg(test)]
 mod padding_tests {
     use super::*;
@@ -889,4 +840,12 @@ mod optional_tests {
             Some(TextToken::Step(TextSize::Sm))
         );
     }
+}
+
+/// **A line cap as a label holds it** — at least one line, or none at all. What
+/// [`Label::max_lines`] and a toast's shared cap follow.
+pub(crate) fn line_cap(
+    n: impl crate::builders::IntoLive<usize>,
+) -> crate::builders::LiveValue<Option<usize>> {
+    n.into_live().map(|n| Some(n.max(1)))
 }

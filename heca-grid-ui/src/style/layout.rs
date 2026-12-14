@@ -44,10 +44,10 @@ pub struct Layout {
     /// [`align`](Self::align) for it alone (CSS `align-self`). `None` ⇒ follow the parent.
     ///
     /// The reason it exists: the default [`Align::Stretch`] makes an `Auto`-sized node fill its
-    /// parent across the cross axis, so a content-hugging control (a [`Select`](crate::widgets::Select),
-    /// which sizes itself to its widest option) would silently go full-width inside a column. A
-    /// widget that must hug sets `Some(Align::Start)` and keeps its intrinsic size in either
-    /// direction of parent.
+    /// parent across the cross axis, so a content-hugging control (a
+    /// [`Select`](crate::widgets::Select), which sizes itself to its widest option) would silently
+    /// go full-width inside a column. A widget that must hug sets `Some(Align::Start)` and keeps
+    /// its intrinsic size in either direction of parent.
     pub align_self: Option<Align>,
     /// **Grid only** — how this container's items are placed **horizontally inside their cell**
     /// (CSS `justify-items`). `None` ⇒ taffy's default (`Stretch`: an item fills its cell).
@@ -81,7 +81,8 @@ pub struct Layout {
     pub margin_right: Option<Length>,
     /// Top margin override; `None` ⇒ [`margin_y`](Self::margin_y), then [`margin`](Self::margin).
     pub margin_top: Option<Length>,
-    /// Bottom margin override; `None` ⇒ [`margin_y`](Self::margin_y), then [`margin`](Self::margin).
+    /// Bottom margin override; `None` ⇒ [`margin_y`](Self::margin_y), then
+    /// [`margin`](Self::margin).
     pub margin_bottom: Option<Length>,
     /// Uniform inner padding (all sides), unless overridden per axis by
     /// [`padding_x`](Self::padding_x) / [`padding_y`](Self::padding_y).
@@ -93,15 +94,18 @@ pub struct Layout {
     /// Left padding override; `None` ⇒ use [`padding_x`](Self::padding_x), then
     /// [`padding`](Self::padding). Mirrors the per-side margins.
     pub padding_left: Option<Space>,
-    /// Right padding override; `None` ⇒ [`padding_x`](Self::padding_x), then [`padding`](Self::padding).
+    /// Right padding override; `None` ⇒ [`padding_x`](Self::padding_x), then
+    /// [`padding`](Self::padding).
     ///
     /// This is what lets a widget reserve space along one edge without moving the opposite one — a
     /// [`ScrollRegion`](crate::widgets::ScrollRegion) keeping its content clear of the scrollbar,
     /// for instance, where padding the whole axis would inset the far side for no reason.
     pub padding_right: Option<Space>,
-    /// Top padding override; `None` ⇒ [`padding_y`](Self::padding_y), then [`padding`](Self::padding).
+    /// Top padding override; `None` ⇒ [`padding_y`](Self::padding_y), then
+    /// [`padding`](Self::padding).
     pub padding_top: Option<Space>,
-    /// Bottom padding override; `None` ⇒ [`padding_y`](Self::padding_y), then [`padding`](Self::padding).
+    /// Bottom padding override; `None` ⇒ [`padding_y`](Self::padding_y), then
+    /// [`padding`](Self::padding).
     pub padding_bottom: Option<Space>,
     pub width: Length,
     pub height: Length,
@@ -132,7 +136,8 @@ pub struct Layout {
     ///
     /// | value | means |
     /// |---|---|
-    /// | `1.0` beside `3.0` beside `1.0` | a fifth, three fifths, a fifth — **whatever each holds** |
+    /// | `1.0` beside `3.0` beside `1.0` | a fifth, three fifths, a fifth — **whatever each holds**
+    /// |
     /// | `0.0` | as big as its content, no part of the rest (CSS `flex: none`) |
     ///
     /// What it does depends on the parent, which is the whole reason it is a property and not an
@@ -220,6 +225,13 @@ pub struct Layout {
     /// the node out of its parent's flow, so it neither takes space from its siblings nor is moved
     /// by them.
     pub placement: Option<Placement>,
+    /// **Placed on the window, wherever it is written** (CSS `position: fixed`, the DOM's top
+    /// layer): the box is the window's, at the window's corner, whatever holds it — it takes no
+    /// room from its parent, is not cut by it, and does not move when an ancestor scrolls. What a
+    /// layer over everything is (an [`Overlay`](crate::widgets::Overlay), a
+    /// [`Dialog`](crate::widgets::Dialog), a [`CommandPalette`](crate::widgets::CommandPalette)),
+    /// so it is written where it belongs in the tree and no host has to move it to the root.
+    pub fixed: bool,
     /// What it does with what it holds past its box across (CSS `overflow-x`) — see [`Overflow`].
     pub overflow_x: Overflow,
     /// What it does with what it holds past its box down (CSS `overflow-y`) — see [`Overflow`].
@@ -310,6 +322,7 @@ impl Default for Layout {
             wrap: false,
             grid_cell: None,
             placement: None,
+            fixed: false,
             overflow_x: Overflow::Visible,
             overflow_y: Overflow::Visible,
         }
@@ -439,7 +452,20 @@ impl Layout {
                     Length::Auto => own.to_taffy(font_px, self.size),
                     other => other.to_taffy(font_px, self.size),
                 };
+                let window = crate::layout::viewport();
                 match self.placement {
+                    // The window's box, wherever it is written; before a window is known, the
+                    // parent's, as an absolute box.
+                    Some(_)
+                        if self.fixed
+                            && (window.w as f32).is_finite()
+                            && (window.h as f32).is_finite() =>
+                    {
+                        Size {
+                            width: Dimension::length(window.w as f32),
+                            height: Dimension::length(window.h as f32),
+                        }
+                    }
                     Some(p) => Size {
                         width: axis(p.width, self.width),
                         height: axis(p.height, self.height),

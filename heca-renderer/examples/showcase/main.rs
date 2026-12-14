@@ -78,23 +78,20 @@ impl Component for IndicatorSwatch {
     }
 }
 
-impl LayoutExt for IndicatorSwatch {}
-
 /// Map a winit logical key onto the renderer-agnostic `GridKey`.
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{Window, WindowId};
 
-/// Build the retained UI tree. `Flex` is layout-only; `Card`/`Button` are the
-/// styled surfaces.
-/// Live theme controls, backed by signals so a `Select` change is picked up by
-/// the next frame's `build_scene` (which reads `self.theme`). Demonstrates that
-/// border width, radius and glow are all configurable at runtime, not hardcoded.
-/// Intensity options in the order shown by the INTENSITY select.
-const INTENSITY_OPTS: [Intensity; 4] = [
-    Intensity::Off,
-    Intensity::Low,
-    Intensity::Medium,
-    Intensity::Heavy,
+/// Build the retained UI tree. `Flex` is layout-only; `Card`/`Button` are the styled surfaces. Live
+/// theme controls, backed by signals so a `Select` change is picked up by the next frame's
+/// `build_scene` (which reads `self.theme`). Demonstrates that border width, radius and glow are
+/// all configurable at runtime, not hardcoded. Intensity options in the order shown by the
+/// INTENSITY select.
+const INTENSITY_OPTS: [(&str, Intensity); 4] = [
+    ("OFF", Intensity::Off),
+    ("LOW", Intensity::Low),
+    ("MEDIUM", Intensity::Medium),
+    ("HEAVY", Intensity::Heavy),
 ];
 
 /// Overlay-panel frame options, in the order shown by the OVERLAY FRAME select.
@@ -102,18 +99,18 @@ const INTENSITY_OPTS: [Intensity; 4] = [
 /// showcase cannot read (it builds its own `Theme` and never loads `config.toml`),
 /// so the control writes the same `theme.colors.overlay_frame` token the config
 /// path writes in the real app.
-const OVERLAY_FRAME_OPTS: [FrameStyle; 3] = [
-    FrameStyle::Bracketed,
-    FrameStyle::Bordered,
-    FrameStyle::None,
+const OVERLAY_FRAME_OPTS: [(&str, FrameStyle); 3] = [
+    ("BRACKETED", FrameStyle::Bracketed),
+    ("BORDERED", FrameStyle::Bordered),
+    ("NONE", FrameStyle::None),
 ];
 
-/// Size-select options, in dropdown order (`NORMAL`, `SMALL`, `LARGE`, `HEADER`).
-const SIZE_OPTS: [WidgetSize; 4] = [
-    WidgetSize::Normal,
-    WidgetSize::Small,
-    WidgetSize::Large,
-    WidgetSize::Header,
+/// Size-select options, in dropdown order.
+const SIZE_OPTS: [(&str, WidgetSize); 4] = [
+    ("NORMAL", WidgetSize::Normal),
+    ("SMALL", WidgetSize::Small),
+    ("LARGE", WidgetSize::Large),
+    ("HEADER", WidgetSize::Header),
 ];
 
 /// UI zoom as a **continuous** level in `[ZOOM_MIN, ZOOM_MAX]` (the 0–5 dial). The
@@ -193,16 +190,6 @@ struct ThemeCtl {
     theme_idx: Signal<usize>,
 }
 
-/// Recursively set the size variant on every widget, so a global control reflects
-/// across the whole showcase (in a real app you'd size widgets individually).
-fn apply_size(c: &mut dyn Component, size: WidgetSize) {
-    // syntax-ok: the showcase's SIZE dial forces every widget's variant, its own included — a demo control
-    c.base_mut().style.layout.size = size;
-    for child in c.base_mut().children.iter_mut() {
-        apply_size(child.as_mut(), size);
-    }
-}
-
 /// An option whose content is an icon **and** a label — the thing a `Vec<String>` of options could
 /// never express. `Choice` lays them out in a row with a theme-derived gap, and tints both together
 /// when the option is chosen.
@@ -221,12 +208,8 @@ fn level_option(value: &str, glyph: Glyph, label: &str) -> Choice {
 struct BuiltUi {
     /// The page tree: a whole-window two-axis `ScrollRegion` whose single child is the demo column.
     ui: ScrollRegion,
-    /// The overlay layer ABOVE the page scroll: viewport-anchored widgets (Dialog /
-    /// CommandPalette / ContextMenu / ToastStack) live here so they center/anchor on
-    /// the real window and never scroll or clip with the page (BUG B). Laid out and
-    /// dispatched separately, painted after `ui` — the showcase's minimal stand-in
-    /// for the app's layer stack (`LayerRegistry`).
-    overlays: Flex,
+    /// Where the reader is on the page, across and down (content px).
+    scroll: (Signal<f32>, Signal<f32>),
     /// Sidebar display mode (G5); `[` toggles full width ⇄ icon rail.
     sidebar_mode: Signal<RegionMode>,
     /// Per-cell pick-letter hints for the workspaces rail; `p` lights them up.
@@ -235,8 +218,8 @@ struct BuiltUi {
     rail_states: Vec<Signal<bool>>,
     /// The letter assigned to each rail cell during a pick.
     rail_letters: Vec<char>,
-    /// A pane's "needs attention" request; `n` sets it (flash + host beep).
-    attention_req: Signal<bool>,
+    /// A pane's "needs attention" flash; `n` fires it (flash + host beep).
+    attention: heca_grid_ui::FlashHandle,
     /// Command-palette open state; `Ctrl+K` opens it.
     palette_open: Signal<bool>,
     /// Context-menu open state + anchor; right-click opens it at the cursor.
@@ -260,9 +243,8 @@ struct GpuState {
     theme: Theme,
     /// The page tree: a whole-window two-axis `ScrollRegion` wrapping the demo column.
     ui: ScrollRegion,
-    /// The overlay layer above the page scroll (Dialog / palette / menu / toasts):
-    /// viewport-sized, dispatched before and painted after `ui`.
-    overlays: Flex,
+    /// Where the reader is on the page, across and down (content px).
+    scroll: (Signal<f32>, Signal<f32>),
     /// Host-owned sidebar display mode (G5); `[` toggles expanded ⇄ icon rail.
     sidebar_mode: Signal<RegionMode>,
     /// Workspaces-rail pick state: `p` lights the keycaps, a letter selects, Esc cancels.
@@ -273,7 +255,7 @@ struct GpuState {
     /// Toggles the centered clip-viewport demo (task B); `c` flips it.
     clip_demo: bool,
     /// A pane's "needs attention" request; `n` fires the pulse + a host beep.
-    attention_req: Signal<bool>,
+    attention: heca_grid_ui::FlashHandle,
     /// Command-palette open state; `Ctrl+K` opens it.
     palette_open: Signal<bool>,
     /// Context-menu open state + anchor; right-click opens it at the cursor.
@@ -309,13 +291,10 @@ struct GpuState {
     /// event) — not on pure-animation frames.
     layout_dirty: bool,
     /// The size variant last applied to the whole tree (the global SIZE control).
-    applied_size: WidgetSize,
+
     /// The zoom level last applied (relayout when it changes).
     applied_zoom: f32,
     focus: FocusManager,
-    /// Focus/dispatch state for the overlay layer tree (`overlays`) — its own
-    /// manager so overlay routing never disturbs the page tree's focus.
-    focus_ov: FocusManager,
     shift: bool,
     /// The widget keymap (`widget-keys-config`) — this demo host uses the built-in defaults;
     /// the heca app builds its own from `[keys.widgets]`.

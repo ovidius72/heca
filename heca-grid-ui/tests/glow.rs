@@ -53,13 +53,13 @@ fn every_widgets_glow_is_todays_at_the_default_theme() {
         ),
         (
             "button",
-            font_of(Button::new("b")),
+            font_of(Button::from("b")),
             |w| (w.button.glow_radius, w.button.glow),
             16.0,
         ),
         (
             "button rest",
-            font_of(Button::new("b")),
+            font_of(Button::from("b")),
             |w| (w.button.rest_glow_radius, w.button.rest_glow),
             12.0,
         ),
@@ -118,7 +118,7 @@ fn every_widgets_glow_is_todays_at_the_default_theme() {
         ),
         (
             "select",
-            font_of(Select::new(["a"])),
+            font_of(Select::from(["a"])),
             |w| (w.select.glow_radius, w.select.glow),
             16.0,
         ),
@@ -131,7 +131,7 @@ fn every_widgets_glow_is_todays_at_the_default_theme() {
         ),
         (
             "tabs",
-            font_of(Tabs::new(["a"])),
+            font_of(Tabs::from(["a"])),
             |w| (w.tabs.glow_radius, w.tabs.glow),
             12.0,
         ),
@@ -262,7 +262,7 @@ fn a_widgets_own_glow_share_changes_only_that_widget() {
 fn every_line_is_todays_at_the_default_theme() {
     let theme = Theme::default();
     let w = &theme.colors.widgets;
-    let select = font_of(Select::new(["a"]));
+    let select = font_of(Select::from(["a"]));
     let table = [
         (
             "button underline",

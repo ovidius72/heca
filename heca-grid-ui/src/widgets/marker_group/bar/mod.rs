@@ -1,6 +1,5 @@
 //! The bar of a [`MarkerGroup`](super::MarkerGroup): the lit line its grip holds.
 
-use crate::builders::LayoutExt;
 use crate::component::{Base, Component, PaintCx};
 use crate::layout::metrics;
 use crate::scene::Glow;
@@ -81,5 +80,3 @@ impl Component for MarkerBar {
         );
     }
 }
-
-impl LayoutExt for MarkerBar {}

@@ -17,22 +17,21 @@
 //! reason [`Select`](super::Select) types its options to [`Choice`](super::Choice).
 //!
 //! **A collapsed row presses the button itself** — a real click delivered to it on the next frame,
-//! the one path every way of pressing a button goes through. Not a copy of the handler, and not a second
-//! handler on the group: the same one, so the visible button and the menu row cannot drift.
+//! the one path every way of pressing a button goes through. Not a copy of the handler, and not a
+//! second handler on the group: the same one, so the visible button and the menu row cannot drift.
 
-use crate::builders::IntoChildren as _;
-use crate::builders::{EventExt, LayoutExt, PlaceExt, StyleExt, TooltipExt};
+use crate::builders::{LayoutExt, PresenceExt as _, StyleExt};
 use crate::component::{Base, Component};
 use crate::layout::metrics;
 use crate::style::SpaceExt as _;
 use crate::style::{Align, Direction, Justify};
+use crate::widgets::Button;
 use crate::widgets::button::ButtonVariant;
-use crate::widgets::{Button, Glyph};
+use heca_reactive::{Signal, SignalGet as _, SignalUpdate as _, signal};
 use std::cell::Cell;
-use std::rc::Rc;
 
 /// The ⋮ that opens the buttons that did not fit, found by name — it comes after them.
-const OVERFLOW_AREA: &str = "overflow";
+pub(super) const OVERFLOW_AREA: &str = "overflow";
 
 /// **How much of each button is shown**, before the group has to give any of them up.
 ///
@@ -58,8 +57,13 @@ pub enum Display {
     Full,
 }
 
+/// Whether `child` is the ⋮ — found by its name, never by its place.
+fn is_trigger(child: &crate::WidgetModel) -> bool {
+    child.base().grid_area.as_deref() == Some(OVERFLOW_AREA)
+}
+
 /// What the ⋮ is called — on hover, and as the title of the menu it opens.
-const OVERFLOW_LABEL: &str = "More actions";
+pub(super) const OVERFLOW_LABEL: &str = "More actions";
 
 /// **Nothing this group holds gives way** — every button it arranges, including its own ⋮.
 ///
@@ -67,26 +71,30 @@ const OVERFLOW_LABEL: &str = "More actions";
 /// layout takes the room out of the box itself and the control becomes a sliver. Giving way is
 /// precisely what this widget exists to replace — it hides what does not fit instead.
 ///
-/// ⚠️ **It has to be every child, not just the ones an author adds.** The ⋮ was left shrinkable, and
-/// so was the *only* thing in the row that could give: with a title beside the group competing for
-/// the room, the layout squeezed the ⋮ rather than pushing a button out of the box — so the group
-/// never saw an overflow, never moved anything into the menu, and the ⋮ absorbed the entire
+/// ⚠️ **It has to be every child, not just the ones an author adds.** The ⋮ was left shrinkable,
+/// and so was the *only* thing in the row that could give: with a title beside the group competing
+/// for the room, the layout squeezed the ⋮ rather than pushing a button out of the box — so the
+/// group never saw an overflow, never moved anything into the menu, and the ⋮ absorbed the entire
 /// shortfall. Measured at four to eight pixels wide beside a twenty-four pixel sibling, and barely
 /// clickable. Stated here once so a future child cannot miss it.
-fn never_gives_way(button: Button) -> Button {
+pub(super) fn never_gives_way(button: Button) -> Button {
     button.shrink(0.0)
 }
 
 mod overflow_menu;
 use overflow_menu::overflow_menu;
+mod trigger;
+use trigger::trigger;
 
 /// A row of related actions that fits the space it is given.
 pub struct ButtonGroup {
     base: Base,
     display: Display,
-    variant: Option<ButtonVariant>,
-    /// How many leading children are currently shown as buttons. The rest are in the menu.
-    shown: Cell<usize>,
+    /// The variant its buttons take unless they name their own — see [`variant`](Self::variant).
+    variant: Signal<Option<ButtonVariant>>,
+    /// **How many leading buttons are shown.** The rest are in the menu. Each button follows it —
+    /// hidden while its place is past it — and so does the ⋮, shown while any is.
+    shown: Signal<usize>,
     /// **How wide the row reached when it last had its words** — the right edge the layout gave its
     /// last button, not a width this widget worked out.
     ///
@@ -99,34 +107,48 @@ pub struct ButtonGroup {
     /// first decision happens to match its initial state never applies one, and the buttons keep
     /// the words the mode says they should not have.
     applied: Cell<bool>,
-    /// Whether the buttons are currently showing their words. Held rather than recomputed at paint,
-    /// because the widths measured this pass only mean something alongside the mode that produced
-    /// them.
-    words: Cell<bool>,
+    /// **Whether the buttons are showing their words** — each button follows it. Held rather than
+    /// recomputed at paint, because the widths measured this pass only mean something alongside
+    /// the mode that produced them.
+    words: Signal<bool>,
     /// The overflow button's laid-out width at the current font, the group's smallest control.
     overflow_width: Cell<Option<(f32, f64)>>,
-    /// **How many buttons it holds** — its first children; the ⋮ comes after them. What each one
-    /// says and shows is asked of the button itself (`text_summary`, `glyph_summary`).
-    buttons: usize,
-    /// **Where the ⋮ was opened**, waiting for the frame that builds its menu — built from the
-    /// buttons as they are then, so each row says its button's words of that moment.
-    open: Rc<Cell<Option<crate::component::Event>>>,
-    /// **The collapsed button a menu row chose**, pressed on the next frame as a real click — the
-    /// menu sits in a layer, so it cannot reach the button itself; it says which and wakes a frame.
-    chosen: Rc<Cell<Option<usize>>>,
+    /// **How many buttons it holds** — every child but the ⋮. What each one says and shows is
+    /// asked of the button itself (`text_summary`, `glyph_summary`).
+    buttons: Signal<usize>,
 }
 
 #[heca_grid_ui_macros::props]
 impl ButtonGroup {
     /// An empty group.
     pub fn new() -> Self {
-        let mut base = Base::new();
+        let (shown, buttons, variant) = (signal(usize::MAX), signal(0), signal(None));
+        // **Where the ⋮ was opened** and **the collapsed button a menu row chose** — each said by
+        // the gesture and acted on by the group, which holds what both need: the buttons as they
+        // are then. The menu sits in a layer, so it cannot reach a button itself.
+        let (open, chosen) = (signal(None), signal(None));
+        // The ⋮ exists from the start, hidden until something needs it — never added mid-layout —
+        // and every button a caller adds goes before it.
+        let base = Base::new()
+            .child(trigger(open, variant, move || shown.get() >= buttons.get()))
+            .content_before(OVERFLOW_AREA);
+        Self {
+            base,
+            display: Display::default(),
+            variant,
+            shown,
+            wanted_with_words: Cell::new(0.0),
+            applied: Cell::new(false),
+            words: signal(true),
+            overflow_width: Cell::new(None),
+            buttons,
+        }
         // **It arranges with a `Flex`, like anything else would.** A widget that sets direction,
         // align and justify on its own base has quietly re-implemented a row — and then owns every
         // question a row already answers (gap tokens, alignment, wrapping). The group's job is
         // deciding *what* is in the row; `Flex` decides where those things sit.
-        base.style.layout.direction = Direction::Row;
-        base.style.layout.align = Align::Center;
+        .direction(Direction::Row)
+        .align(Align::Center)
         // **It takes the room that is left, and puts its buttons at the end of it.**
         //
         // Growing is what makes the room a *fact of the parent* rather than a result of the group's
@@ -138,39 +160,24 @@ impl ButtonGroup {
         // room: a title at the left and the actions hard against the right is what a growing group
         // with `Justify::End` already looks like, without the parent needing `SpaceBetween` to
         // arrange them.
-        base.style.layout.flex_grow = 1.0;
+        .grow(1.0)
         // **It stretches to the height it is given and centres its buttons inside that**, rather
         // than being a short box the parent has to place vertically. Placing it was where the
         // trouble was: with a sibling in the row, the group ended up hanging below the strip, and
         // its buttons — and the picker letters stamped over them — went with it. Filling removes
-        // the question instead of answering it.
-        // **Its buttons sit at the end of that room.** With the room being the group's own box, an
-        // end-justified row needs no second box inside it — and a second box was actively harmful:
-        // nested inside a grown parent it was placed against a height that was not the one it ended
-        // up with, so the whole cluster hung below the strip and took the picker's letters with it
-        base.style.layout.justify = Justify::End;
-        // **A little air between the buttons, from the theme's rhythm** — the container's own `gap`,
-        // like any row's, so the buttons visibly do not touch (a destructive outline sat against its
-        // neighbour, and a pixel of air did not read by eye) yet still belong together. A caller
-        // changes it the way it changes any gap: `.gap(..)`. It is a step, so it scales with the
-        // font and UI zoom; it is not a pixel count written here.
-        base.style.layout.gap = crate::style::Space::Step(crate::style::Spacing::S1);
-        let mut g = Self {
-            base,
-            display: Display::default(),
-            variant: None,
-            shown: Cell::new(usize::MAX),
-            wanted_with_words: Cell::new(0.0),
-            applied: Cell::new(false),
-            words: Cell::new(true),
-            overflow_width: Cell::new(None),
-            buttons: 0,
-            open: Rc::default(),
-            chosen: Rc::new(Cell::new(None)),
-        };
-        // The ⋮ exists from the start, hidden until something needs it — never added mid-layout.
-        g.build_trigger();
-        g
+        // the question instead of answering it. **Its buttons sit at the end of that room.** With
+        // the room being the group's own box, an end-justified row needs no second box inside it —
+        // and a second box was actively harmful: nested inside a grown parent it was placed against
+        // a height that was not the one it ended up with, so the whole cluster hung below the strip
+        // and took the picker's letters with it
+        .justify(Justify::End)
+        // **A little air between the buttons, from the theme's rhythm** — the container's own
+        // `gap`, like any row's, so the buttons visibly do not touch (a destructive outline sat
+        // against its neighbour, and a pixel of air did not read by eye) yet still belong together.
+        // A caller changes it the way it changes any gap: `.gap(..)`. It is a step, so it scales
+        // with the font and UI zoom; it is not a pixel count written here.
+        .gap(crate::style::Space::Step(crate::style::Spacing::S1))
+        .on_menu(open, chosen)
     }
 
     /// **Add an action.** Its text is its label in the menu and its words on hover; its icon, if it
@@ -178,26 +185,19 @@ impl ButtonGroup {
     #[heca_grid_ui_macros::host_only("a child — a description adds actions through `children`")]
     pub fn child(mut self, button: Button) -> Self {
         // Its words are what it says on hover once it is showing only its icon — the button does
-        // that itself (`set_icon_only`), and stops when the words are back on screen.
-        // **The group's variant, through the one rule.** The widget decides what to keep and what
-        // to take (`Component::set_variant`), so the group asks the same question of a child as it
-        // does of its own ⋮ rather than testing a variant here: a button left at the default takes
-        // the group's, and one that named its own keeps it whole — a destructive button in a quiet
-        // row stays framed, because that is what the style says danger looks like.
-        let mut button = never_gives_way(button);
-        if let Some(v) = self.variant {
-            Component::set_variant(&mut button, v);
-        }
-        // Before the ⋮, which is always the last child.
-        self.buttons += 1;
-        let at = self.buttons.saturating_sub(1);
-        // **Built in the mode it will be shown in.** Otherwise the first layout is of buttons with
-        // their words, whatever the mode says, and the first decision is made from an arrangement
-        // that was never going to be drawn — which is how a group pinned to icons collapsed itself
-        // on the strength of widths it would never have.
-        let mut button = crate::WidgetModel::new(button);
-        button.set_icon_only(!self.words.get());
-        self.strip_mut().base_mut().children.insert(at, button);
+        // that itself, and stops when the words are back on screen.
+        // **The group's variant**, taken by a button that did not name its own — the button keeps
+        // that rule (`Button::group_variant`), so a destructive button in a quiet row stays framed.
+        let button = never_gives_way(button).group_variant(self.variant);
+        let (place, shown, words) = (self.buttons.get_untracked(), self.shown, self.words);
+        self.buttons.set(place + 1);
+        // **It follows the group's decision**: its words while the group shows words, and hidden —
+        // out of the layout, not merely invisible — while its place is past what is shown. Added as
+        // any child is: before the ⋮.
+        let button = button
+            .icon_only(move || !words.get())
+            .hidden(move || place >= shown.get());
+        self.base.fill_content(None, button);
         self
     }
 
@@ -209,15 +209,11 @@ impl ButtonGroup {
     /// when it was left at the default, which is what lets a toolbar be uniformly quiet while its
     /// close button still reads as destructive — without either fact being written twice.
     #[heca_grid_ui_macros::prop]
-    pub fn variant(mut self, variant: ButtonVariant) -> Self {
-        self.variant = Some(variant);
-        // **The ⋮ takes it too.** It is built in the constructor — before the group has been told
-        // anything — so setting the variant only on later children left it the odd one out: a
+    pub fn variant(self, variant: ButtonVariant) -> Self {
+        // Every button follows it, whenever it was added — **the ⋮ too**: left out, it was a
         // `Primary` button among ghosts, drawing its glyph in the accent, which a pane dims when it
-        // is not the active one. Its dots were invisible on every inactive pane.
-        if let Some(t) = self.base.child_in_area(OVERFLOW_AREA) {
-            t.set_variant(variant);
-        }
+        // is not the active one, and its dots were invisible on every inactive pane.
+        self.variant.set(Some(variant));
         self
     }
 
@@ -228,20 +224,18 @@ impl ButtonGroup {
         // **Start in the mode that was asked for**, so a group pinned to icons never renders its
         // words even once. Starting in the other one and correcting on the next pass is a visible
         // flash on the first frame, and a second one on every rebuild.
-        let words = display != Display::IconOnly;
-        self.words.set(words);
-        self.set_words(words);
+        self.words.set(display != Display::IconOnly);
         self
     }
 
     /// How many of the children are buttons rather than menu rows, right now.
     pub fn shown_count(&self) -> usize {
-        self.shown.get().min(self.buttons)
+        self.shown.get_untracked().min(self.buttons.get_untracked())
     }
 
     /// Whether anything has been pushed into the menu.
     pub fn is_collapsed(&self) -> bool {
-        self.shown_count() < self.buttons
+        self.shown_count() < self.buttons.get_untracked()
     }
 }
 
@@ -256,34 +250,6 @@ impl Component for ButtonGroup {
         &self.base
     }
 
-    /// Press the button a menu row chose, as a click on the button itself — the same click the
-    /// mouse and Enter deliver, so a collapsed button does exactly what it does on screen.
-    // syntax-ok: kept until this widget follows its values through the library
-    fn advance(&mut self, _dt: f32) -> bool {
-        if let Some(index) = self.chosen.take() {
-            let _ = crate::component::click(self.strip_mut(), &[index]);
-        }
-        // **The ⋮ was opened**: its menu, built now from the buttons as they are — each row's words
-        // its button's accessible name (`Component::text_summary`), the one way any widget says
-        // what it says.
-        if let Some(at) = self.open.take() {
-            let shown = self.shown.get();
-            let rows = self
-                .base
-                .children
-                .iter()
-                .take(self.buttons)
-                .map(|button| {
-                    (
-                        button.text_summary().unwrap_or_default(),
-                        button.glyph_summary(),
-                    )
-                })
-                .collect::<Vec<_>>();
-            overflow_menu(&rows, shown, &self.chosen).show(&at);
-        }
-        false
-    }
     fn base_mut(&mut self) -> &mut Base {
         &mut self.base
     }
@@ -309,7 +275,7 @@ impl Component for ButtonGroup {
     /// the edge* — and that is read, not computed. It is the same thing the pane header does for
     /// its own height: ask the finished layout, never arithmetic standing in for it.
     fn on_layout(&mut self) {
-        let count = self.buttons;
+        let count = self.buttons.get_untracked();
         if count == 0 {
             return;
         }
@@ -349,21 +315,12 @@ impl Component for ButtonGroup {
         };
         // While the words are up, remember how far the row reached — read off the last button the
         // layout placed, so it is the layout's answer and not a sum of parts.
-        if self.words.get() {
-            let shown_kids: Vec<&crate::WidgetModel> = self
-                .strip()
-                .base()
-                .children
-                .iter()
-                .filter(|c| !c.base().style.layout.hidden && c.base().bounds.size.w > 0.0)
-                .collect();
-            if let (Some(first), Some(last)) = (shown_kids.first(), shown_kids.last()) {
-                // From where the layout started the row to where it ended it — the span it took,
-                // read off both ends. Not the group's own box: end-aligned, the row's right edge is
-                // the box's whatever the content, so the box says nothing about what was wanted.
-                let span = (last.base().bounds.loc.x + last.base().bounds.size.w)
-                    - first.base().bounds.loc.x;
-                self.wanted_with_words.set(span);
+        if self.words.get_untracked() {
+            // From where the layout started the row to where it ended it — the span it took, read
+            // off both ends. Not the group's own box: end-aligned, the row's right edge is the
+            // box's whatever the content, so the box says nothing about what was wanted.
+            if let Some((start, end)) = self.shown_span() {
+                self.wanted_with_words.set(end - start);
             }
         }
 
@@ -371,16 +328,10 @@ impl Component for ButtonGroup {
             Display::Full => true,
             Display::IconOnly => false,
             Display::Auto => {
-                if self
-                    .base
-                    .children
-                    .iter()
-                    .take(self.buttons)
-                    .any(|b| b.glyph_summary().is_none())
-                {
+                if self.buttons().any(|b| b.glyph_summary().is_none()) {
                     // Nothing to fall back to; hiding the words would leave empty boxes.
                     true
-                } else if self.words.get() {
+                } else if self.words.get_untracked() {
                     outside(self) == 0
                 } else {
                     // Back on only when there is room for what they took last time — not merely
@@ -390,9 +341,8 @@ impl Component for ButtonGroup {
                 }
             }
         };
-        if words != self.words.get() {
+        if words != self.words.get_untracked() {
             self.words.set(words);
-            self.set_words(words);
             self.base.mark_needs_paint();
             // **Ask for the pass this decision needs, and get it before anything is painted.** The
             // engine settles a layout that prompted a change rather than leaving it to the next
@@ -403,11 +353,11 @@ impl Component for ButtonGroup {
             return;
         }
 
-        // **However many are outside, that many give way** — taken from the trailing end, so the row
-        // keeps its leading actions and the menu takes the rest. They are all buttons in one row, so
-        // dropping the last N frees exactly the room the first N were overflowing by; the count
-        // comes from the layout and nothing here adds a width to another.
-        let shown_now = self.shown.get().min(count);
+        // **However many are outside, that many give way** — taken from the trailing end, so the
+        // row keeps its leading actions and the menu takes the rest. They are all buttons in one
+        // row, so dropping the last N frees exactly the room the first N were overflowing by; the
+        // count comes from the layout and nothing here adds a width to another.
+        let shown_now = self.shown.get_untracked().min(count);
         let over = outside(self);
         let mut fits = shown_now.saturating_sub(over);
         // The ⋮ appears the moment anything is in the menu, and it needs room of its own — so the
@@ -415,22 +365,15 @@ impl Component for ButtonGroup {
         if over > 0 && shown_now == count {
             fits = fits.saturating_sub(1);
         }
-        // **And it takes them back when the room returns.** Giving way was one-way: a group that had
-        // collapsed stayed collapsed however wide the pane grew afterwards.
+        // **And it takes them back when the room returns.** Giving way was one-way: a group that
+        // had collapsed stayed collapsed however wide the pane grew afterwards.
         //
         // One at a time, and only against **visible slack** — the gap the layout left between the
         // group's edge and the first thing in it. Asking for a button back costs more room than
         // giving one up released, so the two thresholds cannot meet and a drag across the boundary
         // cannot strobe.
         if over == 0 && shown_now < count {
-            let first = self
-                .strip()
-                .base()
-                .children
-                .iter()
-                .find(|c| !c.base().style.layout.hidden && c.base().bounds.size.w > 0.0)
-                .map(drawn_from)
-                .unwrap_or(left);
+            let first = self.shown_span().map_or(left, |(start, _)| start);
             let slack = first - left;
             let widest = self
                 .strip()
@@ -452,7 +395,7 @@ impl Component for ButtonGroup {
         if fits != shown_now || !self.applied.get() {
             self.applied.set(true);
             self.shown.set(fits);
-            self.apply();
+            self.apply_words();
             self.base.mark_needs_paint();
             // The row now holds different buttons, so it must be placed again before it is drawn —
             // the engine settles it in this same pass. Without it the row was painted once with the
@@ -472,114 +415,97 @@ impl ButtonGroup {
     /// The group **is** the strip that arranges the buttons — they are its own children.
     ///
     /// Named `strip` rather than `row`: `row` is CSS's `grid-row` on every widget
-    /// ([`Flex::row`](crate::widgets::Flex::row)), and a private accessor should not take a word the whole
-    /// library uses.
+    /// ([`Flex::row`](crate::widgets::Flex::row)), and a private accessor should not take a word
+    /// the whole library uses.
     fn strip(&self) -> &dyn Component {
         self
     }
+    /// **What the ⋮ and its menu ask of the group, acted on the frame after they ask.** Opened: a
+    /// menu built from the buttons as they are then — each row's words its button's accessible
+    /// name (`Component::text_summary`), the one way any widget says what it says. A row chosen:
+    /// that button pressed, as a click on the button itself — the same click the mouse and Enter
+    /// deliver, so a collapsed button does exactly what it does on screen.
+    fn on_menu(
+        mut self,
+        open: Signal<Option<crate::component::Event>>,
+        chosen: Signal<Option<usize>>,
+    ) -> Self {
+        self.base.on_change(
+            move || open.get(),
+            move |group: &mut Self, at| {
+                let Some(at) = at else { return };
+                open.set(None);
+                let rows = group
+                    .buttons()
+                    .map(|button| {
+                        (
+                            button.text_summary().unwrap_or_default(),
+                            button.glyph_summary(),
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                overflow_menu(&rows, group.shown.get_untracked(), chosen).show(&at);
+            },
+        );
+        self.base.on_change(
+            move || chosen.get(),
+            move |group: &mut Self, index| {
+                let Some(at) = index.and_then(|index| group.button_index(index)) else {
+                    return;
+                };
+                chosen.set(None);
+                let _ = crate::component::click(group.strip_mut(), &[at]);
+            },
+        );
+        self
+    }
+
     fn strip_mut(&mut self) -> &mut dyn Component {
         self
     }
 
-    /// **Put the decision into the tree**: which buttons are buttons, whether they show their
-    /// words, and whether the ⋮ is there.
-    ///
-    /// One function, called from the one place the decision is made, so the tree can never be a
-    /// frame out of step with `shown`.
-    fn apply(&mut self) {
-        let count = self.buttons;
-        let shown = self.shown.get().min(count);
+    /// **The buttons, in the order they were added** — every child but the ⋮.
+    fn buttons(&self) -> impl Iterator<Item = &crate::WidgetModel> {
+        self.base.children.iter().filter(|c| !is_trigger(c))
+    }
+    /// Where the `nth` button sits among the children — the path a click to it takes.
+    fn button_index(&self, nth: usize) -> Option<usize> {
+        self.base
+            .children
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| !is_trigger(c))
+            .nth(nth)
+            .map(|(at, _)| at)
+    }
+    /// **How far the row the layout drew reaches** — the left edge of its first shown control and
+    /// the right edge of its last, read off the boxes it placed, whatever order they were added in.
+    fn shown_span(&self) -> Option<(f64, f64)> {
+        self.base
+            .children
+            .iter()
+            .map(|c| c.base())
+            .filter(|b| !b.style.layout.hidden && b.bounds.size.w > 0.0)
+            .map(|b| (b.bounds.loc.x, b.bounds.loc.x + b.bounds.size.w))
+            .reduce(|(l0, r0), (l1, r1)| (l0.min(l1), r0.max(r1)))
+    }
+
+    /// **Whether the buttons show their words, once some have gone into the menu** — the buttons
+    /// and the ⋮ follow `shown` themselves; this is the one part of the decision that depends on it.
+    fn apply_words(&mut self) {
+        let count = self.buttons.get_untracked();
+        let shown = self.shown.get_untracked().min(count);
         let words = match self.display {
             Display::Full => true,
             Display::IconOnly => false,
             // A button with no icon has nothing to fall back to, so words stay: dropping them
             // would leave an empty box.
-            Display::Auto => {
-                shown == count
-                    && self
-                        .base
-                        .children
-                        .iter()
-                        .take(count)
-                        .all(|b| b.glyph_summary().is_some())
-            }
+            Display::Auto => shown == count && self.buttons().all(|b| b.glyph_summary().is_some()),
         };
-        // The buttons, in order: the ⋮ after them is not one.
-        for (i, child) in self
-            .strip_mut()
-            .base_mut()
-            .children
-            .iter_mut()
-            .take(count)
-            .enumerate()
-        {
-            // A collapsed button is `hidden`, not merely invisible: the layout must give it no
-            // space at all, or the row it left would still be as wide as it was.
-            child.base_mut().set_hidden(i >= shown);
-        }
-        self.set_words(words);
-        self.set_trigger(shown < count);
-    }
-
-    /// **Tell each button whether it is showing its words.** The group decides *what* is shown; the
-    /// button owns *how it looks* when it is — including that a button with no words is square,
-    /// which is not a number this widget should be computing.
-    fn set_words(&mut self, words: bool) {
-        let count = self.buttons;
-        for child in self.strip_mut().base_mut().children.iter_mut().take(count) {
-            child.set_icon_only(!words);
-        }
-    }
-
-    /// Add, update or drop the trailing ⋮ that opens the menu of what did not fit.
-    /// **The ⋮, built once — at construction, before anything is laid out.**
-    ///
-    /// ⚠️ Not created while deciding what fits: that happens *inside* the layout walk, so a widget
-    /// added there has no bounds yet and the frame that paints next draws it at the window's origin
-    /// — a small thing flickering in the corner of the scrolling area whenever the header was
-    /// rebuilt, which a resize does continuously.
-    fn build_trigger(&mut self) {
-        // ⚠️ **Built once, then shown or hidden.** Making a fresh one each time the arrangement
-        // changed put a brand-new widget into the tree with no bounds yet, and the frame that
-        // painted next drew it at the window's origin — a small thing flickering in the corner
-        // of the scrolling area while a divider was dragged.
-        //
-        // **A `Button`, and icon-only like its siblings.** It was an `IconButton` — a different
-        // control with its own padding — and then a `Button` that still carried the horizontal
-        // room a label needs, so it was wider than the buttons beside it and its picker letter
-        // was placed as though it were a large target: above the ⋮ while every other letter sat
-        // below its button. A group's own affordance has to be one of the things the group
-        // arranges, on the same terms.
-        // **The group's own affordance is one of the things it arranges, on the same terms** — so
-        // it goes through the same rule its children do and never gives way either.
-        let trigger = never_gives_way(
-            Button::empty()
-                .icon(Glyph::DotsThreeVertical)
-                .variant(self.variant.unwrap_or_default())
-                .icon_only(true)
-                .tooltip(OVERFLOW_LABEL),
-        );
-        // **The anchor comes out of the gesture, never chosen by an author** — the event carries
-        // where it happened, and the menu reads it from there.
-        // A press asks for the frame that builds the menu there, from the buttons as they are then.
-        let trigger = EventExt::on_click(trigger, {
-            let open = self.open.clone();
-            move |ev: &mut crate::event::EventCx<'_>| {
-                open.set(Some(ev.event().clone()));
-                crate::component::request_frame();
-            }
-        });
-        // Nothing is declared about picking it. It is a button: a letter reaches it for that
-        // reason alone, and picking it runs this same click.
-        crate::WidgetModel::new(trigger.area(OVERFLOW_AREA)).attach(&mut self.base);
-    }
-
-    fn set_trigger(&mut self, needed: bool) {
-        if let Some(t) = self.base.child_in_area(OVERFLOW_AREA) {
-            t.base_mut().set_hidden(!needed);
+        if self.words.get_untracked() != words {
+            self.words.set(words);
         }
     }
 }
 
-impl LayoutExt for ButtonGroup {}
 impl StyleExt for ButtonGroup {}

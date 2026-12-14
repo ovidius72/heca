@@ -50,9 +50,7 @@ impl ApplicationHandler for App {
                 // it falls to the page tree (whose own overlay scan covers an open
                 // Select dropdown) and then the widget under the cursor.
                 let ev = Event::Raw(state.raw(RawPointerKind::Moved, PointerButton::Left));
-                if state.focus_ov.dispatch(&mut state.overlays, &ev) == Handled::No {
-                    state.focus.dispatch(&mut state.ui, &ev);
-                }
+                heca_grid_ui::dispatch(&mut state.ui, &ev);
                 state.window.request_redraw();
             }
             WindowEvent::MouseInput {
@@ -66,9 +64,7 @@ impl ApplicationHandler for App {
                 // outside its layout bounds; otherwise dispatch focuses the clicked
                 // widget (clearing focus on a miss) and delivers the press.
                 let ev = Event::Raw(state.raw(RawPointerKind::Pressed, PointerButton::Left));
-                if state.focus_ov.dispatch(&mut state.overlays, &ev) == Handled::No {
-                    state.focus.dispatch(&mut state.ui, &ev);
-                }
+                heca_grid_ui::dispatch(&mut state.ui, &ev);
                 state.layout_dirty = true; // a click can change content/size
                 state.window.request_redraw();
             }
@@ -90,10 +86,8 @@ impl ApplicationHandler for App {
                 // declares `on_right_click` owns its own menu, and the host only falls back to
                 // its page-level one when nothing claimed the press.
                 let ev = Event::Raw(state.raw(RawPointerKind::Pressed, PointerButton::Right));
-                let claimed = state.focus_ov.dispatch(&mut state.overlays, &ev) == Handled::Yes
-                    || state.focus.dispatch(&mut state.ui, &ev) == Handled::Yes;
-                let occluded = heca_grid_ui::overlay_occluded_at(&state.overlays, state.cursor)
-                    || heca_grid_ui::overlay_occluded_at(&state.ui, state.cursor);
+                let claimed = heca_grid_ui::dispatch(&mut state.ui, &ev) == Handled::Yes;
+                let occluded = heca_grid_ui::overlay_occluded_at(&state.ui, state.cursor);
                 if !claimed && !occluded {
                     state.menu_anchor.set(state.cursor);
                     state.menu_open.set(true);
@@ -106,13 +100,8 @@ impl ApplicationHandler for App {
                 button: MouseButton::Left,
                 ..
             } => {
-                // Deliver the release to BOTH trees so a grabbed widget (a ScrollRegion
-                // thumb drag in the page, a pressed Dialog button in the overlay layer)
-                // always ends its grab — a release must never be swallowed by one tree
-                // away from the other.
                 let ev = Event::Raw(state.raw(RawPointerKind::Released, PointerButton::Left));
-                state.focus_ov.dispatch(&mut state.overlays, &ev);
-                state.focus.dispatch(&mut state.ui, &ev);
+                heca_grid_ui::dispatch(&mut state.ui, &ev);
                 state.window.request_redraw();
             }
             WindowEvent::MouseWheel { delta, .. } => {
@@ -126,10 +115,9 @@ impl ApplicationHandler for App {
                         -(p.y as f32) / scale,
                     ),
                 };
-                let line = state.theme.font_size() * heca_grid_ui::font::MONO_LINE_RATIO;
                 let raw = state
                     .raw(RawPointerKind::Wheel, PointerButton::Left)
-                    .with_wheel(turn, line, state.shift);
+                    .with_wheel(turn, state.shift);
                 let dy_raw = raw.delta_y;
                 if state.zoom_mode || state.accel() {
                     // Wheel zooms the whole UI while in zoom mode, or with the
@@ -145,9 +133,7 @@ impl ApplicationHandler for App {
                     // the ROOT ScrollRegion scrolls the whole page (a real scroll
                     // viewport).
                     let ev = Event::Raw(raw);
-                    if state.focus_ov.dispatch(&mut state.overlays, &ev) == Handled::No {
-                        state.focus.dispatch(&mut state.ui, &ev);
-                    }
+                    heca_grid_ui::dispatch(&mut state.ui, &ev);
                     state.window.request_redraw();
                 }
             }
@@ -167,7 +153,6 @@ impl ApplicationHandler for App {
                     meta: s.super_key(),
                 });
                 heca_grid_ui::dispatch(&mut state.ui, &ev);
-                heca_grid_ui::dispatch(&mut state.overlays, &ev);
             }
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
                 // **Committed text goes in as text.** A field types from `Event::TextInput` and
@@ -185,29 +170,16 @@ impl ApplicationHandler for App {
                         _ if state.zoom_mode => state.zoom_mode_key(gk),
                         _ if state.prefix_pending => state.prefix_command(gk),
                         GridKey::Char('b') if state.ctrl => state.prefix_pending = true,
-                        // An open overlay gets first dibs on keys, but only swallows
-                        // the ones it actually consumes: a Modal/palette/Select eats the
-                        // keys it uses (nav via `WidgetIntent`, Esc/Enter/typing), while the
-                        // ToastStack eats none — so global keys (`t`, `[`, …) still work
-                        // while toasts show. `route_overlay_key` resolves the key via the widget
-                        // `Keymap` (the demo host's stand-in for config-driven `[keys.widgets]`).
-                        gk if state.route_overlay_key(&heca_grid_ui::KeyPress {
+                        // **The trees first, the host after** — as a page's keydown reaches the
+                        // focused element and bubbles before the window's own shortcuts: whatever a
+                        // widget takes (a palette's arrows and Escape, a field's typing, a
+                        // suggestion list's Tab) is its; only a key no widget takes does the host's
+                        // job below.
+                        gk if state.press_key(&heca_grid_ui::KeyPress {
                             key: gk,
                             text: event.text.as_ref().map(|t| t.to_string()),
                             mods: state.grid_mods(),
-                        }) => {}
-                        // The keys this host also uses reach the focused widget first — an open
-                        // suggestion list takes Tab to complete, Escape to close and Ctrl+K to move
-                        // up — and only a key it leaves does the host's job: Ctrl+K opens the
-                        // command palette, Tab / Shift+Tab move keyboard focus across buttons,
-                        // Escape clears focus and cancels an open rail pick.
-                        GridKey::Tab | GridKey::Escape | GridKey::Char('k')
-                            if (gk != GridKey::Char('k') || state.ctrl)
-                                && state.route_focused_key(&heca_grid_ui::KeyPress {
-                                    key: gk,
-                                    text: None,
-                                    mods: state.grid_mods(),
-                                }) == Handled::Yes => {}
+                        }) == Handled::Yes => {}
                         GridKey::Char('k') if state.ctrl => {
                             state.palette_open.set(true);
                         }
@@ -242,7 +214,7 @@ impl ApplicationHandler for App {
                         // flashes; the *host* plays the sound (grid-ui is audio-free)
                         // — here, the terminal bell.
                         GridKey::Char('n') if !heca_grid_ui::holds_keyboard(&state.ui) => {
-                            state.attention_req.set(true);
+                            state.attention.trigger(heca_grid_ui::Tone::Warning);
                             print!("\x07");
                             use std::io::Write;
                             let _ = std::io::stdout().flush();
@@ -285,17 +257,8 @@ impl ApplicationHandler for App {
                             });
                             state.window.request_redraw();
                         }
-                        // Space/Enter/typing and nav go to the focused widget — through the one
-                        // funnel (`Keymap::deliver_press`): committed text, then the key, then the
-                        // resolved `WidgetIntent`s. This surface writes none of that order.
-                        other => {
-                            let press = heca_grid_ui::KeyPress {
-                                key: other,
-                                text: event.text.as_ref().map(|t| t.to_string()),
-                                mods: state.grid_mods(),
-                            };
-                            let _ = state.route_focused_key(&press);
-                        }
+                        // Everything else was the trees' to take, and they had it first.
+                        _ => {}
                     }
                     state.layout_dirty = true; // a key can change content/size
                     state.window.request_redraw();

@@ -39,40 +39,26 @@ pub(crate) fn segment_items(
 /// Build the pane info bar's segmented [`Tag`] from what the chips said (`segment_items`). `None`
 /// when nothing was produced. Used by the terminal pane shell.
 pub(crate) fn build_pane_info_bar(items: Vec<HeaderSegment>) -> Option<Tag> {
-    if items.is_empty() {
-        return None;
-    }
-
-    let mut tag: Option<Tag> = None;
-    for HeaderSegment { name, chip, fit } in items {
-        // No explicit size → the icon inherits the bar's base font, so glyph and
-        // label stay balanced when the bar font changes.
-        use heca_grid_ui::widgets::{Ellipsis, Label};
-        use heca_grid_ui::{ToneExt, builders::IdentityExt};
-        let mut leading = Icon::new(chip.icon);
-        let mut label = Label::new(chip.text)
-            .key(segment_text_key(&name))
-            .truncate(match fit {
-                crate::chrome::panes::pane_items::Fit::PathLeft => Ellipsis::Start,
-                crate::chrome::panes::pane_items::Fit::Keep
-                | crate::chrome::panes::pane_items::Fit::End => Ellipsis::End,
-            });
-        if let Some(tone) = chip.tone {
-            leading = leading.content_tone(tone);
-            label = label.content_tone(tone);
-        }
-        // **Each chip is named by what it is**, so its words can be rewritten without the bar
-        // being rebuilt. The first chip is the tag's own label; the rest are
-        // child labels. Both answer `set_text`.
-        tag = Some(
-            match tag.take() {
-                None => Tag::from_label(label).leading(leading),
-                Some(existing) => existing.segment_label_with(label, leading),
-            }
-            .segment_shrink(fit != crate::chrome::panes::pane_items::Fit::Keep),
-        );
-    }
-    tag
+    use crate::chrome::panes::pane_items::Fit;
+    use heca_grid_ui::widgets::{Ellipsis, Label};
+    use heca_grid_ui::{TagSegment, ToneExt, builders::IdentityExt};
+    // **Each chip is named by what it is**, so its words can be rewritten without the bar being
+    // rebuilt. The icon has no size of its own: it inherits the bar's base font, so glyph and label
+    // stay balanced when the bar font changes. The chip's tone colours both.
+    let mut segments =
+        items.into_iter().map(|HeaderSegment { name, chip, fit }| {
+            TagSegment::new(Label::new(chip.text).key(segment_text_key(&name)).truncate(
+                match fit {
+                    Fit::PathLeft => Ellipsis::Start,
+                    Fit::Keep | Fit::End => Ellipsis::End,
+                },
+            ))
+            .leading(Icon::new(chip.icon))
+            .content_tone(chip.tone)
+            .shrink(if fit == Fit::Keep { 0.0 } else { 1.0 })
+        });
+    let first = segments.next()?;
+    Some(segments.fold(Tag::of(first), Tag::segment))
 }
 
 /// **What a chip's words are called**, so they can be rewritten in place.

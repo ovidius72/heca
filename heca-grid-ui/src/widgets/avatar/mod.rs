@@ -182,7 +182,6 @@ impl Avatar {
     }
 }
 
-impl LayoutExt for Avatar {}
 impl StyleExt for Avatar {}
 
 #[cfg(test)]

@@ -48,10 +48,6 @@ fn every_library_widget_is_describable_or_deliberately_not() {
             "an alias of Image; inline SVG is the Image.svg property",
         ),
         (
-            "MessageFeed",
-            "a producer handle for MessageList, not a Component",
-        ),
-        (
             "ElapsedFormat",
             "not a widget: the function type Elapsed.format takes",
         ),
@@ -86,6 +82,10 @@ fn every_library_widget_is_describable_or_deliberately_not() {
         // declaring the kind is all that is left.)
         ("Elapsed", "no described kind is declared for it yet"),
         // ── Native code composes these; a description has no use for them ──
+        (
+            "TagSegment",
+            "a part of a Tag: a description gives the Tag its words and children instead",
+        ),
         (
             "DotStrip",
             "host-only: its state is a live host signal, which static data cannot drive",

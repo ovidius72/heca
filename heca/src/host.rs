@@ -133,7 +133,7 @@ impl<'a> StateView<'a> {
     /// room stored by one is found by the other. `workspace.focused` is raised when it changes.
     pub fn active_workspace(
         &self,
-    ) -> heca_reactive::Signal<Option<crate::entry::service::WorkspaceKey>> {
+    ) -> heca_reactive::ReadSignal<Option<crate::entry::service::WorkspaceKey>> {
         self.state.workspaces.active_workspace()
     }
 

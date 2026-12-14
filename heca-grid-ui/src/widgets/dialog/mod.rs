@@ -83,18 +83,5 @@ pub struct Dialog {
     on_dismiss: builders::DismissFn,
 }
 
-/// The layout builders size the **panel** (`width`, `height`, `max_width`, …) — except the size
-/// variant, which stays on the dialog itself so the overlay and the panel inherit it, as every
-/// widget's children inherit theirs.
-impl LayoutExt for Dialog {
-    fn size(
-        mut self,
-        size: impl crate::builders::IntoLive<Option<crate::style::WidgetSize>>,
-    ) -> Self {
-        crate::builders::set_size_variant(&mut self, size);
-        self
-    }
-}
-
 /// Its callers' children go in its body; [`action`](Dialog::action) fills the actions slot.
 impl Parent for Dialog {}

@@ -7,8 +7,8 @@ use heca_reactive::{Signal, SignalGet};
 
 /// Content the way a caller builds it: a strip holding a label addressed by its `key`.
 fn content() -> (crate::WidgetModel, Signal<String>) {
-    let label = Label::new("old").key("word");
-    let text = label.text_signal();
+    let text = heca_reactive::signal("old".to_string());
+    let label = Label::new(text).key("word");
     (crate::WidgetModel::new(Flex::row().child(label)), text)
 }
 

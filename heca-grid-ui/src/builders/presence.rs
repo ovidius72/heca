@@ -148,7 +148,7 @@ pub trait PresenceExt: LayoutTarget + Sized {
     fn hidden(mut self, hidden: impl super::IntoLive<bool>) -> Self {
         let hidden = hidden.into_live();
         let base = self.layout_target().base_mut();
-        base.set_hidden(hidden.now_untracked());
+        base.declare_hidden(hidden.now_untracked());
         if hidden.changes() {
             // A layout property: the layout pass applies it (`Base::apply_hidden_value`), so a
             // change asks for that pass.

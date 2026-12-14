@@ -1,7 +1,7 @@
 //! [`BadgeButton`] — a clickable badge/chip.
 //!
-//! A small pill-shaped button that reuses the visual language of [`Badge`](crate::widgets::Badge) but is
-//! interactive like a button: hover tint, press flash, keyboard focus ring, and
+//! A small pill-shaped button that reuses the visual language of [`Badge`](crate::widgets::Badge)
+//! but is interactive like a button: hover tint, press flash, keyboard focus ring, and
 //! `Enter`/`Space` activation.
 
 use crate::builders::{LayoutExt, Parent};
@@ -14,7 +14,7 @@ use crate::style::SpaceExt as _;
 use crate::style::{Align, FontWeight, Justify, Space};
 use crate::widgets::Label;
 use crate::widgets::badge::BadgeVariant;
-use heca_reactive::{Signal, SignalGet, signal};
+use heca_reactive::{Signal, SignalGet};
 
 /// Extra fill alpha while hovered/focused.
 const HOVER_FILL_EXTRA: u8 = 22;
@@ -23,27 +23,26 @@ const HOVER_FILL_EXTRA: u8 = 22;
 /// A clickable badge/chip: its text and the theme's padding.
 pub struct BadgeButton {
     base: Base,
-    label: Signal<String>,
     variant: BadgeVariant,
 }
 
 #[heca_grid_ui_macros::props]
 impl BadgeButton {
-    /// A new accent badge button showing `label`.
-    pub fn new(label: impl Into<String>) -> Self {
+    /// A new accent badge button showing `label` — fixed, or a text that changes, followed in
+    /// place.
+    pub fn new(label: impl crate::builders::IntoLive<String>) -> Self {
         let base = Base::new()
+            .control(true)
             .outline(Outline::of(Edge::Theme))
             .radius(heca_theme::RadiusToken::ROUND)
             // Its press brightens the pill's own colours (below) rather than a flash laid over it.
             .press_strength(None)
             // A Tab stop with nothing wired to it yet, as a button is.
             .tab_stop(true);
-        let label = signal(label.into());
         // The text is a label, measured by the library; the padding is the theme's, at the
         // button's own size and font.
         Self {
             base,
-            label,
             variant: BadgeVariant::Accent,
         }
         .justify(Justify::Center)
@@ -59,22 +58,22 @@ impl BadgeButton {
     }
 
     /// Convenience constructors, one per badge variant.
-    pub fn accent(label: impl Into<String>) -> Self {
+    pub fn accent(label: impl crate::builders::IntoLive<String>) -> Self {
         Self::new(label)
     }
-    pub fn neutral(label: impl Into<String>) -> Self {
+    pub fn neutral(label: impl crate::builders::IntoLive<String>) -> Self {
         Self::new(label).variant(BadgeVariant::Neutral)
     }
-    pub fn success(label: impl Into<String>) -> Self {
+    pub fn success(label: impl crate::builders::IntoLive<String>) -> Self {
         Self::new(label).variant(BadgeVariant::Success)
     }
-    pub fn warning(label: impl Into<String>) -> Self {
+    pub fn warning(label: impl crate::builders::IntoLive<String>) -> Self {
         Self::new(label).variant(BadgeVariant::Warning)
     }
-    pub fn danger(label: impl Into<String>) -> Self {
+    pub fn danger(label: impl crate::builders::IntoLive<String>) -> Self {
         Self::new(label).variant(BadgeVariant::Danger)
     }
-    pub fn outline(label: impl Into<String>) -> Self {
+    pub fn outline(label: impl crate::builders::IntoLive<String>) -> Self {
         Self::new(label).variant(BadgeVariant::Outline)
     }
 
@@ -83,11 +82,6 @@ impl BadgeButton {
     pub fn variant(mut self, variant: BadgeVariant) -> Self {
         self.variant = variant;
         self
-    }
-
-    /// The reactive label signal, so hosts can update the text live.
-    pub fn label_signal(&self) -> Signal<String> {
-        self.label
     }
 
     /// The hover-state signal.
@@ -102,11 +96,6 @@ impl Component for BadgeButton {
     }
     fn base_mut(&mut self) -> &mut Base {
         &mut self.base
-    }
-
-    /// Its [accessible name](Component::text_summary) is its text.
-    fn text_summary(&self) -> Option<String> {
-        Some(self.label.get_untracked())
     }
 
     fn paint(&self, cx: &mut PaintCx) {
@@ -144,13 +133,8 @@ impl Component for BadgeButton {
         let text = text.lerp(lift, pulse * metrics().badge_button.pulse_text_mix);
         cx.with_content_color(text, children);
     }
-
-    fn is_control(&self) -> bool {
-        true
-    }
 }
 
-impl LayoutExt for BadgeButton {}
 impl Parent for BadgeButton {}
 
 impl BadgeButton {
@@ -231,6 +215,7 @@ mod tests {
     use crate::component::{Event, Handled};
     use crate::event::PointerButton;
     use heca_reactive::SignalUpdate;
+    use heca_reactive::signal;
     use std::cell::Cell;
     use std::rc::Rc;
 
@@ -262,12 +247,13 @@ mod tests {
     /// nothing checks it every frame.
     #[test]
     fn a_new_label_asks_for_the_layout_that_widens_the_pill() {
-        let mut b = BadgeButton::new("A");
+        let label = signal(String::from("A"));
+        let mut b = BadgeButton::new(label);
         let mut engine = crate::LayoutEngine::new();
         engine.compute(&mut b, crate::Size::new(400.0, 100.0));
         let _ = crate::take_needs_layout(&b);
         let old = b.base().bounds.size.w;
-        b.label_signal().set("HELLO".to_string());
+        label.set("HELLO".to_string());
         assert!(
             crate::take_needs_layout(&b),
             "the label changed and nobody asked for a layout"

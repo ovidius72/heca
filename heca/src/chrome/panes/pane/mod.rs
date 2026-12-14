@@ -88,7 +88,7 @@ pub(crate) fn pane_models(state: &crate::app_state::AppState) -> Vec<PaneShellMo
 /// The app's edges, gathered once. A test calls this to get exactly the seams and nothing else.
 pub(crate) fn callbacks(state: &crate::app_state::AppState) -> PaneCallbacks {
     PaneCallbacks {
-        active_pane: state.chrome_state.workspaces.active_pane_signal(),
+        active_pane: state.chrome_state.workspaces.followed_active_pane(),
         pick: std::rc::Rc::new(move |pane_id: PaneId| {
             // The pane asks; the core does. A pick focuses the pane by name, through the same door
             // a click, a keybinding and RPC use. **A pick is a keyboard gesture, not a click** —

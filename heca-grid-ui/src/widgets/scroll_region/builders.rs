@@ -6,31 +6,12 @@ use super::*;
 impl ScrollRegion {
     /// A new vertical scroll region.
     pub fn new() -> Self {
-        let mut base = Base::new();
         // Deliberately NOT focusable / not a tab-stop and it binds NO keys: heca is
         // tmux-style, so plain keys belong to the underlying app (terminal/editor).
         // Keyboard scrolling is driven by the HOST through prefix-gated, configurable
         // scroll actions that call `scroll_to`/`scroll_by`/`ensure_visible` — never by
         // the widget swallowing raw keys.
-        base.style.layout.direction = Direction::Column;
-        // A scroll viewport must be allowed to be SMALLER than its content — that
-        // is the whole point of it. Flexbox defaults fight this twice: a flex item's
-        // `min-height` is `auto` (= its content size) and this crate sets
-        // `flex_shrink: 0` so explicit widget sizes are never squished. Left at the
-        // defaults, a region inside a bounded parent (a sized `Dialog` panel) grows
-        // to its content and **overflows the panel instead of scrolling** — no
-        // overflow, so no scrollbar. Opting out of both here means a region scrolls
-        // wherever it is put, without every caller having to know this.
-        base.style.layout.min_width = Some(Length::Px(0.0));
-        base.style.layout.min_height = Some(Length::Px(0.0));
-        base.style.layout.flex_shrink = Some(1.0);
-        // Breathing room so the first and last rows don't sit flush against the
-        // clip edge, and a real gap between children — rows that touch are hard to
-        // scan. Both are theme SPACING TOKENS, not literals, so they scale with the
-        // font, the size variant and UI zoom (a px value tuned at one font size is
-        // wrong at every other). A caller can still override either.
-        base.style.layout.padding_y = Some(Spacing::S2.into());
-        base.style.layout.gap = Spacing::S3.into();
+        let mut base = Base::new();
         // Where the content sits follows where it wants to sit through the library's glide, and
         // the new place is put on the children when it moves: nothing checks it every frame.
         let aim = signal(Point::default());
@@ -43,6 +24,39 @@ impl ScrollRegion {
         base.on_change(
             move || shift.get(),
             |region: &mut Self, _| region.sync_shift(),
+        );
+        // **A held track press pages again on its own**, and **a wheel gesture ends on silence** —
+        // each a moment the library wakes for, never a count kept every frame.
+        let (track_repeat, wheel_end) = (signal(None::<TrackRepeat>), signal(None));
+        let repeats = base.timer(move || match track_repeat.get() {
+            Some(held) => {
+                let (done, next) = held.due();
+                (done, Some(next))
+            }
+            None => (0, None),
+        });
+        base.on_change(
+            move || repeats.get(),
+            move |region: &mut Self, done| {
+                if let (true, Some(held)) = (done > 0, track_repeat.get_untracked()) {
+                    region.page_toward(held.horizontal, held.pos, None);
+                }
+            },
+        );
+        let silent = base.timer(move || match wheel_end.get() {
+            Some(at) => match crate::clock::now() >= at {
+                true => (true, None),
+                false => (false, Some(at - crate::clock::now())),
+            },
+            None => (false, None),
+        });
+        base.on_change(
+            move || silent.get(),
+            |region: &mut Self, ended| {
+                if ended {
+                    region.end_scroll(None);
+                }
+            },
         );
         Self {
             base,
@@ -63,7 +77,7 @@ impl ScrollRegion {
             h_thumb_grab: None,
             thumb_hovered: false,
             h_thumb_hovered: false,
-            track_repeat: None,
+            track_repeat,
             on_scroll_start: None,
             on_scroll: None,
             on_scroll_end: None,
@@ -74,8 +88,27 @@ impl ScrollRegion {
             visible_children: None,
             anchor: None,
             last_reveal_rect: None,
-            wheel_idle: None,
+            wheel_end,
         }
+        .direction(Direction::Column)
+        // A scroll viewport must be allowed to be SMALLER than its content — that
+        // is the whole point of it. Flexbox defaults fight this twice: a flex item's
+        // `min-height` is `auto` (= its content size) and this crate sets
+        // `flex_shrink: 0` so explicit widget sizes are never squished. Left at the
+        // defaults, a region inside a bounded parent (a sized `Dialog` panel) grows
+        // to its content and **overflows the panel instead of scrolling** — no
+        // overflow, so no scrollbar. Opting out of both here means a region scrolls
+        // wherever it is put, without every caller having to know this.
+        .min_width(Length::Px(0.0))
+        .min_height(Length::Px(0.0))
+        .shrink(1.0)
+        // Breathing room so the first and last rows don't sit flush against the
+        // clip edge, and a real gap between children — rows that touch are hard to
+        // scan. Both are theme SPACING TOKENS, not literals, so they scale with the
+        // font, the size variant and UI zoom (a px value tuned at one font size is
+        // wrong at every other). A caller can still override either.
+        .padding_y(Spacing::S2)
+        .gap(Spacing::S3)
         // A viewport: what it holds keeps its own size and is cut to the region, so a press or a
         // move outside it never reaches content scrolled out of sight. Down by default.
         .vertical()
@@ -87,14 +120,38 @@ impl ScrollRegion {
     /// working scroll area attaches nothing at all and gets the wheel, the thumb, the track click
     /// **A child that stays put over the content** — not scrolled, out of the content's flow, the
     /// size of the region. What sits on the edges of a list rather than in it: an
-    /// [`EdgeHint`](crate::widgets::EdgeHint) saying how many rows wanting attention are out of sight,
-    /// a "back to top" button. It hears what is out of sight ([`Component::scroll_facts`]) and may ask
-    /// for a reveal ([`Component::take_reveal`]). It passes the pointer through where it draws nothing,
-    /// when it is a surface (`EdgeHint` is), so the rows under it stay clickable.
+    /// [`EdgeHint`](crate::widgets::EdgeHint) saying how many rows wanting attention are out of
+    /// sight, a "back to top" button. It hears what is out of sight ([`Component::scroll_facts`])
+    /// and may ask for a reveal ([`Component::take_reveal`]). It passes the pointer through where
+    /// it draws nothing, when it is a surface (`EdgeHint` is), so the rows under it stay clickable.
     ///
     /// ```ignore
     /// ScrollRegion::new().child(rows).pinned(EdgeHint::new())
     /// ```
+    /// **The vertical scroll offset, in your signal** (content px, `0` = top) — shared both ways,
+    /// as a `value` is: the region writes where it scrolled to, and an offset you write is where
+    /// it scrolls on the next layout, clamped to its content. Unset, the region keeps its own.
+    ///
+    /// ```ignore
+    /// let offset = signal(0.0);
+    /// ScrollRegion::new().scroll_offset(offset).child(rows);   // offset.set(0.0) scrolls to the top
+    /// ```
+    #[heca_grid_ui_macros::host_only("bound to a live host signal, which static data cannot drive")]
+    pub fn scroll_offset(mut self, offset: Signal<f32>) -> Self {
+        self.scroll_offset = offset;
+        self.base.relayout_on(offset);
+        self
+    }
+
+    /// **The horizontal scroll offset, in your signal** — as [`scroll_offset`](Self::scroll_offset),
+    /// for a region that scrolls sideways.
+    #[heca_grid_ui_macros::host_only("bound to a live host signal, which static data cannot drive")]
+    pub fn scroll_offset_x(mut self, offset: Signal<f32>) -> Self {
+        self.scroll_offset_x = offset;
+        self.base.relayout_on(offset);
+        self
+    }
+
     #[heca_grid_ui_macros::host_only("a child: use `children`")]
     pub fn pinned(mut self, child: impl crate::builders::IntoComponent) -> Self {
         self.base
@@ -173,13 +230,13 @@ impl ScrollRegion {
     /// `Hidden` only code does, `Clip` it does not move. The same as
     /// [`LayoutExt::overflow_x`], reachable from a description.
     #[heca_grid_ui_macros::prop]
-    pub fn overflow_x(self, overflow: crate::Overflow) -> Self {
+    pub fn overflow_x(self, overflow: impl crate::builders::IntoLive<crate::Overflow>) -> Self {
         LayoutExt::overflow_x(self, overflow)
     }
     /// **What it does past its box down** (CSS `overflow-y`) — see
     /// [`overflow_x`](Self::overflow_x).
     #[heca_grid_ui_macros::prop]
-    pub fn overflow_y(self, overflow: crate::Overflow) -> Self {
+    pub fn overflow_y(self, overflow: impl crate::builders::IntoLive<crate::Overflow>) -> Self {
         LayoutExt::overflow_y(self, overflow)
     }
     /// **How many of its children it shows before it scrolls**: its height is that many of its

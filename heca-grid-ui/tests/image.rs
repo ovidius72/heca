@@ -1,5 +1,6 @@
 //! Real decoding, layout and live state, through the public image API.
 use heca_core::layout::Size;
+use heca_grid_ui::FrameWalk as _;
 use heca_grid_ui::builders::{LayoutExt, Parent};
 use heca_grid_ui::image::{ImageData, ImageHandle, ImagePixels, ImageSource, RasterHandle};
 use heca_grid_ui::{
@@ -88,26 +89,40 @@ fn vector_raster_preserves_brand_fill_and_follows_current_color() {
 fn layout_uses_intrinsic_ratio_without_overwriting_explicit_dimensions() {
     let (_handle, _data) = ready(ImageSource::bytes(SVG.as_bytes()));
     for (mut image, expected) in [
-        (Svg::new(SVG).width(200), Size::new(200.0, 100.0)),
-        (Svg::new(SVG).height(60), Size::new(120.0, 60.0)),
         (
-            Svg::new(SVG).width(200).height(70).aspect_ratio(1.0),
+            Svg::from(ImageSource::svg(SVG)).width(200),
+            Size::new(200.0, 100.0),
+        ),
+        (
+            Svg::from(ImageSource::svg(SVG)).height(60),
+            Size::new(120.0, 60.0),
+        ),
+        (
+            Svg::from(ImageSource::svg(SVG))
+                .width(200)
+                .height(70)
+                .aspect_ratio(1.0),
             Size::new(200.0, 70.0),
         ),
         (
-            Svg::new(SVG).width(200).aspect_ratio(4.0),
+            Svg::from(ImageSource::svg(SVG))
+                .width(200)
+                .aspect_ratio(4.0),
             Size::new(200.0, 50.0),
         ),
         (
-            Svg::new(SVG).width(200).max_width(100),
+            Svg::from(ImageSource::svg(SVG)).width(200).max_width(100),
             Size::new(100.0, 50.0),
         ),
         (
-            Svg::new(SVG).width(200).aspect_ratio(4.0).max_width(100),
+            Svg::from(ImageSource::svg(SVG))
+                .width(200)
+                .aspect_ratio(4.0)
+                .max_width(100),
             Size::new(100.0, 25.0),
         ),
         (
-            Svg::new(SVG)
+            Svg::from(ImageSource::svg(SVG))
                 .width(200)
                 .placeholder(heca_grid_ui::Label::new("loading")),
             Size::new(200.0, 100.0),
@@ -165,22 +180,29 @@ fn aspect_ratio_constraints_resolve_font_relative_lengths() {
 #[test]
 fn replacing_a_source_updates_metadata_and_reports_errors() {
     let (_handle, _data) = ready(ImageSource::bytes(SVG.as_bytes()));
-    let mut image = Svg::new(SVG)
+    use heca_reactive::{SignalGet, SignalUpdate};
+    let source = heca_reactive::signal(ImageSource::bytes(SVG.as_bytes()));
+    let told = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let heard = told.clone();
+    let mut image = Svg::new()
+        .src(move || Some(source.get()))
+        .on_state(move |state| heard.borrow_mut().push(state.clone()))
         .width(200)
         .height(100)
         .fit(ImageFit::Cover)
         .placeholder(heca_grid_ui::Label::new("loading"))
         .fallback(heca_grid_ui::Label::new("unavailable"));
-    let state = image.state_signal();
-    let source = image.source_signal();
-    use heca_reactive::{SignalGet, SignalUpdate};
-    LayoutEngine::new().compute(&mut image, Size::new(500.0, 500.0));
+    let last = |image: &mut Svg| {
+        LayoutEngine::new().compute(image, Size::new(500.0, 500.0));
+        let _ = image.tick(heca_grid_ui::testing::FRAME_SECONDS);
+        told.borrow().last().cloned()
+    };
     assert!(matches!(
-        state.get_untracked(),
-        ImageState::Ready {
+        last(&mut image),
+        Some(ImageState::Ready {
             width: 80,
             height: 40
-        }
+        })
     ));
     let bad = ImageSource::bytes(b"broken image".as_slice());
     let rx = receiver();
@@ -193,8 +215,7 @@ fn replacing_a_source_updates_metadata_and_reports_errors() {
         rx.recv_timeout(Duration::from_secs(5)).unwrap();
     }
     source.set(bad);
-    LayoutEngine::new().compute(&mut image, Size::new(500.0, 500.0));
-    assert!(matches!(state.get_untracked(), ImageState::Failed(_)));
+    assert!(matches!(last(&mut image), Some(ImageState::Failed(_))));
     let mut scene = Scene::new();
     heca_grid_ui::paint_widget(&image, &mut PaintCx::new(&mut scene, &Theme::default()));
     assert!(
@@ -213,14 +234,54 @@ fn a_file_resolves_from_its_declared_asset_root() {
     let root =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../heca-renderer/assets/showcase");
     let (_handle, _data) = ready(ImageSource::file(root.join("image.png")));
-    let mut image = Image::load("image.png").asset_root(root.to_string_lossy().into_owned());
+    let told = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let heard = told.clone();
+    let mut image = Image::from(ImageSource::file("image.png"))
+        .asset_root(root.to_string_lossy().into_owned())
+        .on_state(move |state| *heard.borrow_mut() = Some(state.clone()));
     LayoutEngine::new().compute(&mut image, Size::new(500.0, 500.0));
-    use heca_reactive::SignalGet;
+    let _ = image.tick(heca_grid_ui::testing::FRAME_SECONDS);
     assert!(matches!(
-        image.state_signal().get_untracked(),
-        ImageState::Ready {
+        told.borrow().clone(),
+        Some(ImageState::Ready {
             width: 240,
             height: 120
-        }
+        })
     ));
+}
+
+/// **No picture is the fallback** — an image given none shows its fallback, as a failed load does,
+/// and is told so; a picture that arrives later replaces it, and taking it away brings it back.
+#[test]
+fn an_image_with_no_picture_shows_its_fallback_until_one_arrives() {
+    use heca_reactive::SignalUpdate;
+    let (_handle, _data) = ready(ImageSource::bytes(SVG.as_bytes()));
+    let picture = heca_reactive::signal(None::<ImageSource>);
+    let told = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let heard = told.clone();
+    let mut image = Image::new()
+        .src(picture)
+        .on_state(move |state| heard.borrow_mut().push(state.clone()))
+        .width(200)
+        .height(100)
+        .fallback(heca_grid_ui::Label::new("no picture"));
+    let shows_fallback = |image: &mut Image| {
+        LayoutEngine::new().compute(image, Size::new(500.0, 500.0));
+        let _ = image.tick(heca_grid_ui::testing::FRAME_SECONDS);
+        let mut scene = Scene::new();
+        heca_grid_ui::paint_widget(&*image, &mut PaintCx::new(&mut scene, &Theme::default()));
+        scene
+            .iter()
+            .any(|draw| matches!(draw, DrawCommand::Text(text) if text.text == "no picture"))
+    };
+    assert!(shows_fallback(&mut image), "no picture: the fallback");
+    picture.set(Some(ImageSource::bytes(SVG.as_bytes())));
+    assert!(!shows_fallback(&mut image), "a picture replaces it");
+    assert!(matches!(
+        told.borrow().last(),
+        Some(ImageState::Ready { .. })
+    ));
+    picture.set(None);
+    assert!(shows_fallback(&mut image), "taken away: the fallback again");
+    assert_eq!(told.borrow().last(), Some(&ImageState::Empty));
 }

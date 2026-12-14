@@ -8,7 +8,7 @@ use crate::layout::metrics;
 use crate::scene::Glow;
 use crate::style::Length;
 use crate::style::SpaceExt as _;
-use heca_reactive::{Signal, SignalGet, SignalUpdate, signal};
+use heca_reactive::{Signal, SignalGet, signal};
 
 // Per-widget glow, intended: this widget's own measure, still scaled by `glow_size`.
 
@@ -60,39 +60,20 @@ pub struct StatusDot {
 impl StatusDot {
     /// A new dot with the given `status`.
     pub fn new(status: DotStatus) -> Self {
-        let mut base = Base::new();
+        Self {
+            base: Base::new(),
+            status: signal(status),
+        }
         // The theme's dot size, a share of the dot's font — read by name at every layout, so a
         // reloaded theme resizes it.
-        base.style.layout.width = Length::theme(DOT_SIZE);
-        base.style.layout.height = Length::theme(DOT_SIZE);
+        .width(Length::theme(DOT_SIZE))
+        .height(Length::theme(DOT_SIZE))
         // **It never gives way.** Everything shrinks by default, which is right for text and for a
         // card carrying a design width — and wrong for a pip: squeezing one axis of a circle does
         // not make it smaller, it flattens it, and a tight sidebar row left this drawn as a 3px
         // sliver instead of a dot. It is already the smallest thing on any row it appears in, so
         // there is nothing to win by taking space from it.
-        base.style.layout.flex_shrink = Some(0.0);
-        Self {
-            base,
-            status: signal(status),
-        }
-    }
-
-    /// **Show a different status.** The pip changes in place — nothing is rebuilt, and a caller
-    /// that holds the dot does not have to hold its signal to say so.
-    #[heca_grid_ui_macros::host_only(
-        "an imperative state change, not a property a description sets"
-    )]
-    pub fn set(&self, status: DotStatus) {
-        if self.status.get_untracked() != status {
-            self.status.set(status);
-            self.base.mark_needs_paint();
-        }
-    }
-
-    /// The status signal, for a host that would rather bind than call — the same value `set`
-    /// writes.
-    pub fn status_signal(&self) -> Signal<DotStatus> {
-        self.status
+        .shrink(0.0)
     }
 
     /// **What the dot shows** — a status, or one that changes (a `Signal`, a `Memo`, a function
@@ -168,8 +149,9 @@ impl DotStatus {
     }
 }
 
-/// **Paint one dot** of `status` in `rect` — the one painter, for a [`StatusDot`] and for any widget
-/// that draws a row of them itself ([`DotStrip`](super::DotStrip)), so a dot looks the same in both.
+/// **Paint one dot** of `status` in `rect` — the one painter, for a [`StatusDot`] and for any
+/// widget that draws a row of them itself ([`DotStrip`](super::DotStrip)), so a dot looks the same
+/// in both.
 pub(super) fn paint_dot(cx: &mut PaintCx, rect: heca_core::layout::Rectangle, status: DotStatus) {
     let color = status.color(cx.theme());
     let glow = status.glows().then_some(Glow {
@@ -184,5 +166,3 @@ pub(super) fn paint_dot(cx: &mut PaintCx, rect: heca_core::layout::Rectangle, st
     });
     cx.rect(rect, color, None, (rect.size.h / 2.0) as f32, glow);
 }
-
-impl LayoutExt for StatusDot {}

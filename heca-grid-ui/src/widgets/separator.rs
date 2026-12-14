@@ -4,7 +4,6 @@
 //! stretched itself, so it spans whether or not the container stretches its
 //! children. Use [`length`](Separator::length) to cut it shorter than that.
 
-use crate::builders::LayoutExt;
 use crate::component::{Base, Component, PaintCx};
 use crate::style::Length;
 use heca_reactive::SignalGet;
@@ -125,5 +124,3 @@ impl Component for Separator {
         cx.fill(self.base.bounds, color);
     }
 }
-
-impl LayoutExt for Separator {}

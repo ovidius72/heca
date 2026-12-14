@@ -13,7 +13,7 @@ pub trait ToneExt: LayoutTarget + Sized {
     ///
     /// ```ignore
     /// Surface::new().accent(theme.colors.danger)   // this card is a danger card
-    ///     .child(Button::new("Delete"))            // …and this follows, without being told
+    ///     .child(Button::from("Delete"))            // …and this follows, without being told
     /// ```
     ///
     /// **The theme is always first.** Set nothing and every widget reads the theme's accent, which

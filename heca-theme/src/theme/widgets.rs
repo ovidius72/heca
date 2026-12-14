@@ -778,10 +778,10 @@ widget_metrics! {
     /// The measures of the `Row` widget.
     row: RowMetrics {
         /// Inset of the active/hover selection pill from the row edges, so its rounded
-        /// corners never contend with a rounded container's corners.
-        selection_inset: Space = Space::Step(Spacing::S1),
-        /// Peak halo of the attention pulse border, as a share of the theme's glow radius.
-        attention_glow: f32 = 1.2,
+        /// corners never contend with a rounded container's corners. Small, so the pill keeps a
+        /// row's air between its edge and what it marks: in a `Tinted` card (`S1_5`) the text
+        /// sits `S1` inside the pill, not against it.
+        selection_inset: Space = Space::Step(Spacing::S0_5),
         /// A filled row's rest halo, as a share of the theme's glow radius.
         glow: f32 = 1.0,
         /// Width of the left accent bar shown when active.
@@ -813,10 +813,6 @@ widget_metrics! {
         bar_glow: f32 = 1.0,
         /// The bar halo's strength.
         bar_glow_intensity: f32 = 0.16,
-        /// The attention pulse's fill opacity at its peak, on the 0–255 scale.
-        attention_fill_alpha: f32 = 40.0,
-        /// The attention pulse's border opacity at its peak, on the 0–255 scale.
-        attention_border_alpha: f32 = 235.0,
         /// The selection outline, as a share of the focus line width.
         selection_border_scale: f32 = 1.5,
         /// The selection outline's least width.

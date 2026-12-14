@@ -101,11 +101,6 @@ impl Badge {
         variant.into_live().paint_in(self.variant, &mut self.base);
         self
     }
-
-    /// The reactive label signal, so hosts can update the badge text live.
-    pub fn label_signal(&self) -> Signal<String> {
-        self.label
-    }
 }
 
 impl Component for Badge {
@@ -142,7 +137,6 @@ impl Component for Badge {
     }
 }
 
-impl LayoutExt for Badge {}
 impl Parent for Badge {}
 
 impl Badge {

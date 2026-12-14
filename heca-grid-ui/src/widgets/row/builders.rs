@@ -7,30 +7,26 @@ impl Row {
     /// A new (horizontal) row. Add content with `.child(...)`; make it
     /// clickable/selectable with [`on_click`](crate::builders::EventExt::on_click).
     pub fn new() -> Self {
-        let mut base = Base::new();
-        base.style.layout.direction = Direction::Row;
-        base.style.layout.align = Align::Center;
-        let row = Self {
-            base,
+        let nav = signal(false);
+        Self {
+            base: Base::new().control(true).reveal_while(nav),
             active: signal(false),
-            nav: signal(false),
+            nav,
             previous: signal(false),
-            reveal: None,
             // No bar by default: the selection outline already identifies the row. A bar adds a
-            // second mark for that state; where a container already draws its own (a `MarkerGroup` column in the
-            // sidebar) it came out as two lines side by side. A caller that genuinely wants one
-            // still asks: `.marker(ActiveMarker::Bar)`.
+            // second mark for that state; where a container already draws its own (a `MarkerGroup`
+            // column in the sidebar) it came out as two lines side by side. A caller that genuinely
+            // wants one still asks: `.marker(ActiveMarker::Bar)`.
             marker: ActiveMarker::None,
             border_width: None,
             cursor_look: CursorLook::Ring,
             highlight: None,
             previous_tint: None,
-            attention: Attention::new(),
-            attention_req: None,
-            attention_color: None,
             variant: RowVariant::Plain,
-        };
-        row.declare_cursor_look()
+        }
+        .direction(Direction::Row)
+        .align(Align::Center)
+        .declare_cursor_look()
     }
 
     /// **Its background at rest**, from the theme ([`RowVariant`]): `Tinted` for a card that lifts
@@ -95,42 +91,6 @@ impl Row {
         self
     }
 
-    /// Bind a **host-owned** "needs attention" request signal. When the host sets
-    /// it `true`, the row flashes `ATTENTION_PULSES` times (and the signal is
-    /// consumed back to `false`). The matching **sound** is the host's job — it
-    /// plays its beep when it sets this signal (grid-ui stays audio-free).
-    #[heca_grid_ui_macros::host_only("bound to a live host signal, which static data cannot drive")]
-    pub fn attention(mut self, req: Signal<bool>) -> Self {
-        self.attention_req = Some(req);
-        self
-    }
-
-    /// Gate this row's request to be scrolled into view on a live signal.
-    ///
-    /// **A reveal exists to bring into view something the user cannot see.** That is the keyboard's
-    /// case — the cursor moves somewhere possibly off-screen, so the region follows it. It is never
-    /// the pointer's: what you are pointing at is visible by definition, and scrolling it moves it
-    /// out from under the mouse that asked for it.
-    ///
-    /// A list whose cursor **only the keyboard moves** needs none of this and should not call it.
-    /// One whose cursor also follows the mouse must, or three correct behaviours compose into a
-    /// wrong one: hover moves the cursor here → this row asks to be visible → the region centres it
-    /// → the card slides away from the pointer, possibly onto another card, which slides again
-    /// [`CardGrid::reveal_state`](crate::widgets::CardGrid) is the signal to pass: it is `true`
-    /// while the keyboard moved the cursor and `false` while the mouse did.
-    #[heca_grid_ui_macros::host_only("bound to a live host signal, which static data cannot drive")]
-    pub fn reveal_when(mut self, allowed: Signal<bool>) -> Self {
-        self.reveal = Some(allowed);
-        self
-    }
-
-    /// Color of the attention pulse (default: the theme `warning` hue).
-    #[heca_grid_ui_macros::prop]
-    pub fn attention_color(mut self, c: Color) -> Self {
-        self.attention_color = Some(c);
-        self
-    }
-
     /// **Whether this row is the selected one** — a `bool`, or a value that changes (a
     /// `Signal<bool>`, a `Memo<bool>`, a function reading signals), which the row follows in place.
     /// A list hands each row "am I the selected one" once, and moving the selection restyles the
@@ -169,11 +129,6 @@ impl Row {
         self.declare_cursor_look()
     }
 
-    /// The active-state signal — bind UI to it reactively.
-    pub fn state(&self) -> Signal<bool> {
-        self.active
-    }
-
     /// Mark this row as the one a **back-and-forth** binding would return to — the pane
     /// `prefix+i` toggles back to, the workspace `prefix+Shift+l` does.
     ///
@@ -196,11 +151,6 @@ impl Row {
     pub fn previous(mut self, on: impl crate::builders::IntoLive<bool>) -> Self {
         on.into_live().paint_in(self.previous, &mut self.base);
         self
-    }
-
-    /// The previous-state signal — bind it so the host flips the mark in place, without a rebuild.
-    pub fn previous_state(&self) -> Signal<bool> {
-        self.previous
     }
 
     /// **Mark the cursor with a fill alone** — no outline, no glow: the row under the cursor takes
@@ -253,10 +203,5 @@ impl Row {
     /// at a row is the same act as arrowing onto it, or bind a preview to it.
     pub fn hovered(&self) -> Signal<bool> {
         self.base.pointer.hovered
-    }
-
-    /// The nav-cursor signal — bind UI to it reactively.
-    pub fn nav_state(&self) -> Signal<bool> {
-        self.nav
     }
 }

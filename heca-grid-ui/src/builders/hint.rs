@@ -41,7 +41,7 @@ pub trait HintExt: Component + Sized {
     /// use heca_grid_ui::widgets::Button;
     ///
     /// // A close button on every row would eat a letter each, for the one gesture nobody picks.
-    /// let b = Button::new("×").hintable(false);
+    /// let b = Button::from("×").hintable(false);
     /// ```
     ///
     /// **The opt-out exists because being pickable is not opt-in.** Anything you can act on — a
@@ -136,12 +136,12 @@ pub trait HintExt: Component + Sized {
     /// **The place may change** — a `Signal`, a `Memo` or a function reading values is followed,
     /// and the letter is drawn at the new place from the next frame.
     ///
-    /// [`BaseFields::hint_style`](crate::component::BaseFields::hint_style) has always been universal — every widget that
-    /// wears a letter has one — but the only way to *set* it was to wrap the widget in a
-    /// [`KeyHint`](crate::widgets::KeyHint). That is the wrapper rule again: it puts the knowledge
-    /// in every caller's discipline, and it cannot be done at all to a widget a typed container
-    /// holds, because wrapping it changes what it is — the same defect that made the tooltip a
-    /// property. One builder, on the widget.
+    /// [`BaseFields::hint_style`](crate::component::BaseFields::hint_style) has always been
+    /// universal — every widget that wears a letter has one — but the only way to *set* it was to
+    /// wrap the widget in a [`KeyHint`](crate::widgets::KeyHint). That is the wrapper rule again:
+    /// it puts the knowledge in every caller's discipline, and it cannot be done at all to a widget
+    /// a typed container holds, because wrapping it changes what it is — the same defect that made
+    /// the tooltip a property. One builder, on the widget.
     ///
     /// The wrapper writes these same four fields, so there is one slot and one rule rather than two
     /// that can drift.
@@ -225,9 +225,10 @@ pub trait HintExt: Component + Sized {
     /// `false` keeps it over the widget whatever its size. Unset, the size decides: a widget too
     /// small to cover (an icon) gets its letter beside it, anything larger over itself.
     ///
-    /// Where beside depends on the placement: a [`TopLeftCorner`](crate::widgets::HintPlacement::TopLeftCorner)
-    /// letter sits above the start, else to its left, else below — wherever there is room; any
-    /// other is a caption centred below, flipped above near the bottom edge.
+    /// Where beside depends on the placement: a
+    /// [`TopLeftCorner`](crate::widgets::HintPlacement::TopLeftCorner) letter sits above the start,
+    /// else to its left, else below — wherever there is room; any other is a caption centred below,
+    /// flipped above near the bottom edge.
     ///
     /// ```ignore
     /// Flex::row()                                   // a link in a terminal

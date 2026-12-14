@@ -94,3 +94,81 @@ fn a_part_hidden_while_empty_follows_its_children() {
     LayoutEngine::new().compute(&mut root, Size::new(200.0, 200.0));
     assert!(list_hidden(&root), "emptied: out again");
 }
+
+/// A toolbar whose own ⋮ stays after whatever its callers add.
+struct Toolbar {
+    base: Base,
+}
+
+const MORE: &str = "more";
+
+impl Toolbar {
+    fn new() -> Self {
+        Self {
+            base: Base::new()
+                .child(WidgetModel::new(Label::new("⋮").area(MORE)))
+                .content_before(MORE),
+        }
+    }
+}
+
+impl Component for Toolbar {
+    fn base(&self) -> &Base {
+        &self.base
+    }
+    fn base_mut(&mut self) -> &mut Base {
+        &mut self.base
+    }
+}
+
+impl Parent for Toolbar {}
+
+/// The words of `toolbar`'s children, in tree order.
+fn words(toolbar: &Toolbar) -> Vec<String> {
+    toolbar
+        .base()
+        .children
+        .iter()
+        .filter_map(|c| c.text_summary())
+        .collect()
+}
+
+/// **A caller's children go before the widget's own part** — added one by one, a list that follows
+/// a value among them, and the part is still last in the tree: Tab and the picker's letters reach
+/// it after them.
+#[test]
+fn children_go_before_the_part_the_slot_precedes() {
+    let items = signal(vec![String::from("b")]);
+    let mut toolbar = Toolbar::new()
+        .child(Label::new("a"))
+        .child(items.map(|word| Label::new(word.clone())))
+        .child(Label::new("c"));
+    LayoutEngine::new().compute(&mut toolbar, Size::new(400.0, 40.0));
+    assert_eq!(words(&toolbar), ["a", "b", "c", "⋮"]);
+    items.set(vec![String::from("b"), String::from("b2")]);
+    LayoutEngine::new().compute(&mut toolbar, Size::new(400.0, 40.0));
+    assert_eq!(
+        words(&toolbar),
+        ["a", "b", "b2", "c", "⋮"],
+        "the list grows where it was given, and the ⋮ stays last"
+    );
+}
+
+/// **A list of the widget's own after the part keeps following its value** when a caller's
+/// children are put in before the part — its place moves with what was added.
+#[test]
+fn an_own_list_after_the_part_still_follows_its_value() {
+    let tail = signal(vec![String::from("x")]);
+    let mut toolbar = Toolbar {
+        base: Base::new()
+            .child(WidgetModel::new(Label::new("⋮").area(MORE)))
+            .child(tail.map(|word| Label::new(word.clone())))
+            .content_before(MORE),
+    }
+    .child(Label::new("a"));
+    LayoutEngine::new().compute(&mut toolbar, Size::new(400.0, 40.0));
+    assert_eq!(words(&toolbar), ["a", "⋮", "x"]);
+    tail.set(vec![String::from("x"), String::from("y")]);
+    LayoutEngine::new().compute(&mut toolbar, Size::new(400.0, 40.0));
+    assert_eq!(words(&toolbar), ["a", "⋮", "x", "y"]);
+}

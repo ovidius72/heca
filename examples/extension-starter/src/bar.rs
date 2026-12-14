@@ -35,7 +35,7 @@ impl BarItem for PanelButton {
     }
 
     fn build(&self, _cx: &ChromeCtx<'_>) -> WidgetModel {
-        Button::new("Panel")
+        Button::from("Panel")
             .on_click(|ev| ev.dispatch(Intent::new("starter.toggle_panel")))
             .into()
     }

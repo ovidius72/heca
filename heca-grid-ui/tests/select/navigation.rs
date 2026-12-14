@@ -1,9 +1,11 @@
 use super::*;
+use heca_reactive::SignalGet as _;
 
 #[test]
 fn select_rows_outside_the_visible_window_are_not_clickable() {
     let opts: Vec<String> = (0..20).map(|n| format!("OPT{n}")).collect();
-    let mut sel = Select::new(opts);
+    let chosen = heca_reactive::signal(String::new());
+    let mut sel = Select::from(opts).value(chosen);
     give_keyboard(&mut sel);
     LayoutEngine::new().compute(&mut sel, Size::new(300.0, 400.0));
 
@@ -28,7 +30,11 @@ fn select_rows_outside_the_visible_window_are_not_clickable() {
         Point::new(past.loc.x + 10.0, past.loc.y + past.size.h / 2.0),
         PointerButton::Left,
     );
-    assert_ne!(sel.index(), 10, "a clipped row cannot be chosen");
+    assert_ne!(
+        chosen.get_untracked(),
+        "OPT10",
+        "a clipped row cannot be chosen"
+    );
 
     // Closed, the list is not drawn and takes no press: only the trigger shows.
     heca_grid_ui::dispatch(
@@ -50,7 +56,7 @@ fn select_flips_above_the_trigger_when_there_is_no_room_below() {
     let mut ui = Flex::column()
         .height(Length::Px(300.0))
         .justify(Justify::End)
-        .child(Select::new(["A", "B", "C"]));
+        .child(Select::from(["A", "B", "C"]));
     LayoutEngine::new().compute(&mut ui, Size::new(300.0, 300.0));
 
     // Paint once so the widget learns the viewport height (that is what it flips against).
@@ -78,7 +84,7 @@ fn select_flips_above_the_trigger_when_there_is_no_room_below() {
 fn select_long_list_caps_visible_rows_and_scrolls() {
     let theme = Theme::default();
     let opts: Vec<String> = (0..20).map(|n| format!("OPT{n}")).collect();
-    let mut sel = Select::new(opts);
+    let mut sel = Select::from(opts);
     LayoutEngine::new().compute(&mut sel, Size::new(300.0, 400.0));
 
     let row_texts = |s: &Select| -> Vec<String> {
@@ -134,7 +140,8 @@ fn select_long_list_caps_visible_rows_and_scrolls() {
 #[test]
 fn select_keyboard_navigates_and_escape_closes() {
     use heca_grid_ui::WidgetIntent;
-    let mut sel = Select::new(["A", "B", "C"]);
+    let chosen = heca_reactive::signal(String::new());
+    let mut sel = Select::from(["A", "B", "C"]).value(chosen);
     give_keyboard(&mut sel);
     LayoutEngine::new().compute(&mut sel, Size::new(300.0, 200.0));
     let raw = |s: &mut Select, k: GridKey| {
@@ -155,7 +162,7 @@ fn select_keyboard_navigates_and_escape_closes() {
     nav(&mut sel, WidgetIntent::MenuDown);
     nav(&mut sel, WidgetIntent::MenuDown);
     nav(&mut sel, WidgetIntent::Activate); // commit highlight (index 2)
-    assert_eq!(sel.index(), 2);
+    assert_eq!(chosen.get_untracked(), "C");
     assert!(!sel.overlay_active(), "Activate commits and closes");
 
     raw(&mut sel, GridKey::Enter); // reopen
@@ -165,7 +172,7 @@ fn select_keyboard_navigates_and_escape_closes() {
         !sel.overlay_active(),
         "Dismiss closes without changing selection"
     );
-    assert_eq!(sel.index(), 2);
+    assert_eq!(chosen.get_untracked(), "C");
 }
 
 /// **A closed select is one hover target, not two.** The chosen option is echoed inside the
@@ -175,7 +182,7 @@ fn select_keyboard_navigates_and_escape_closes() {
 fn a_closed_select_hovers_as_one_control() {
     use heca_grid_ui::{DrawCommand, Select};
 
-    let mut sel = Select::new(["NORMAL", "PREFIX"]);
+    let mut sel = Select::from(["NORMAL", "PREFIX"]);
     LayoutEngine::new().compute(&mut sel, Size::new(400.0, 200.0));
     let trigger = sel.base().bounds;
     heca_grid_ui::dispatch(
@@ -228,7 +235,7 @@ fn an_open_select_leaves_the_row_around_it_alone() {
         .gap(16.0)
         .align(Align::Center)
         .child(Label::new("MODE"))
-        .child(Select::new(["NORMAL", "PREFIX", "PASSTHROUGH"]))
+        .child(Select::from(["NORMAL", "PREFIX", "PASSTHROUGH"]))
         .child(Label::new("WORKSPACE"));
     LayoutEngine::new().compute(&mut row, Size::new(900.0, 400.0));
     let closed: Vec<f64> = row
@@ -267,7 +274,8 @@ fn an_open_select_leaves_the_row_around_it_alone() {
 fn moving_the_cursor_past_the_panel_scrolls_the_row_into_view() {
     use heca_grid_ui::WidgetIntent;
     let opts: Vec<String> = (0..20).map(|n| format!("OPT{n}")).collect();
-    let mut sel = Select::new(opts);
+    let chosen = heca_reactive::signal(String::new());
+    let mut sel = Select::from(opts).value(chosen);
     give_keyboard(&mut sel);
     LayoutEngine::new().compute(&mut sel, Size::new(300.0, 400.0));
     heca_grid_ui::dispatch(
@@ -296,7 +304,7 @@ fn moving_the_cursor_past_the_panel_scrolls_the_row_into_view() {
 fn the_row_under_the_cursor_is_highlighted() {
     use heca_grid_ui::WidgetIntent;
     let theme = Theme::default();
-    let mut sel = Select::new(["A", "B", "C"]);
+    let mut sel = Select::from(["A", "B", "C"]);
     give_keyboard(&mut sel);
     LayoutEngine::new().compute(&mut sel, Size::new(300.0, 300.0));
     heca_grid_ui::dispatch(
@@ -319,12 +327,42 @@ fn the_row_under_the_cursor_is_highlighted() {
 /// whatever its text — while the text starts where the trigger's label does.
 #[test]
 fn every_row_spans_the_whole_list() {
-    let mut sel = Select::new(["A", "A MUCH LONGER OPTION"]);
+    let mut sel = Select::from(["A", "A MUCH LONGER OPTION"]);
     LayoutEngine::new().compute(&mut sel, Size::new(400.0, 300.0));
     let rows = common::select_rows(&sel);
     let (short, long) = (rows[0].base().bounds, rows[1].base().bounds);
     assert!(
         (short.size.w - long.size.w).abs() < 0.5,
         "a short option's row is as wide as a long one's: {short:?} vs {long:?}"
+    );
+}
+
+/// **Pointing at an option does not scroll the list.** The pointer moves the cursor onto the row
+/// half cut by the panel's bottom edge, and the rows stay where they are — scrolling would slide the
+/// row out from under the pointer.
+#[test]
+fn pointing_at_a_cut_row_does_not_scroll_the_list() {
+    let opts: Vec<String> = (0..20).map(|n| format!("OPT{n}")).collect();
+    let mut sel = Select::from(opts);
+    let size = Size::new(300.0, 400.0);
+    heca_grid_ui::testing::frame(&mut sel, size);
+    let b = sel.base().bounds;
+    click_at(
+        &mut sel,
+        Point::new(b.loc.x + 5.0, b.loc.y + 5.0),
+        PointerButton::Left,
+    );
+    heca_grid_ui::testing::frame(&mut sel, size);
+    let panel = heca_grid_ui::area(&sel, "list").unwrap().base().bounds;
+    let first = common::select_rows(&sel)[0].base().bounds.loc.y;
+    let at = Point::new(panel.loc.x + 5.0, panel.loc.y + panel.size.h - 2.0);
+    heca_grid_ui::dispatch(&mut sel, &Event::pointer_moved(at));
+    for _ in 0..3 {
+        heca_grid_ui::testing::frame(&mut sel, size);
+    }
+    assert_eq!(
+        common::select_rows(&sel)[0].base().bounds.loc.y,
+        first,
+        "the rows stay under the pointer"
     );
 }

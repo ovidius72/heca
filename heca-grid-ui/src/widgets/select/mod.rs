@@ -1,15 +1,16 @@
-//! [`Select`] — a single-select dropdown whose options are [`Choice`](crate::widgets::Choice) children.
+//! [`Select`] — a single-select dropdown whose options are [`Choice`](crate::widgets::Choice)
+//! children.
 //!
 //! The first consumer of the overlay layer: while open, its option list paints in the scene's
 //! **overlay layer** (on top of everything) and it reports
-//! [`overlay_active`](crate::component::Component::overlay_active) so the host routes input to it first — letting it
-//! capture clicks on rows that fall outside its own layout bounds.
+//! [`overlay_active`](crate::component::Component::overlay_active) so the host routes input to it
+//! first — letting it capture clicks on rows that fall outside its own layout bounds.
 //!
 //! # Composed, not hand-drawn
-//! The options are **child components** ([`Choice`](crate::widgets::Choice)), so an option can be anything — a word, an
-//! icon + a label, a two-line row with a [`Badge`](super::Badge). `Select` owns only the *chrome*:
-//! the trigger box, the chevron, the panel, the keyboard cursor, the scrollbar. Each row draws
-//! itself.
+//! The options are **child components** ([`Choice`](crate::widgets::Choice)), so an option can be
+//! anything — a word, an icon + a label, a two-line row with a [`Badge`](super::Badge). `Select`
+//! owns only the *chrome*: the trigger box, the chevron, the panel, the keyboard cursor, the
+//! scrollbar. Each row draws itself.
 //!
 //! The trigger shows the chosen option **itself**, icon and all. The option lives in the list — a
 //! component is laid out in exactly one place — so the trigger draws an *image* of its content with
@@ -35,19 +36,20 @@
 //! pointer is, and never does row arithmetic — so what the user clicks and what they see can never
 //! disagree, whatever the rows contain and however tall they are.
 //!
-//! Selecting emits `Action::value("select-change", SignalData::Usize(index))`. Honors
+//! The chosen option is controlled or uncontrolled, as in React: [`value`](Select::value)
+//! takes the caller's value, [`default_value`](Select::default_value) where it starts on its
+//! own, and [`on_change`](Select::on_change) hears the user's picks. Honors
 //! [`BaseFields::disabled`](crate::component::Base).
 //!
 //! **Open-list navigation is host-configured, not hardcoded** (`widget-keys-config`),
 //! shared with [`ContextMenu`](super::ContextMenu)/[`CommandPalette`](super::CommandPalette):
-//! while open the widget is an overlay and responds to the semantic [`Event::Widget`](crate::component::Event::Widget) intents
+//! while open the widget is an overlay and responds to the semantic
+//! [`Event::Widget`](crate::component::Event::Widget) intents
 //! `MenuUp`/`MenuDown` (move the cursor), `Activate` (commit), `Dismiss` (close) — the host
 //! resolves the configurable `[keys.widgets]` keys (defaults ↑/`Ctrl+k`, ↓/`Ctrl+j`, Enter,
 //! Esc) into it. Only the **closed** trigger keeps raw activation keys (Enter / Space / ↓ open
 //! the list), delivered to the focused widget like a button.
 
-use crate::action::Action;
-use crate::builders::LayoutExt;
 use crate::component::Base;
 use heca_core::layout::Size;
 use heca_reactive::{Signal, SignalGet, SignalUpdate};
@@ -76,33 +78,26 @@ const VALUE_AREA: &str = "value";
 ///
 /// ```ignore
 /// // Sugar — plain text options (each becomes a `Choice::labeled(text, text)`).
-/// Select::new(["LOW", "MEDIUM", "HIGH"]).selected(1).on_change(|a| { /* … */ })
+/// Select::from(["LOW", "MEDIUM", "HIGH"]).default_value("MEDIUM").on_change(|v| println!("{v}"))
 ///
-/// // Composed — an option is a value plus any content.
-/// Select::empty()
-///     .option(Choice::new("low").child(Flex::row()
+/// // Composed — an option is a value plus any content, given as any child is.
+/// Select::new()
+///     .child(Choice::new("low").child(Flex::row()
 ///         .child(Icon::new(Glyph::Circle))
 ///         .child(Label::new("LOW"))))
-///     .option(Choice::new("high").child(Flex::row()
+///     .child(Choice::new("high").child(Flex::row()
 ///         .child(Icon::new(Glyph::Warning))
 ///         .child(Label::new("HIGH"))))
 /// ```
 pub struct Select {
     base: Base,
-    /// Selected-state signal of each option row, captured when the [`Choice`](crate::widgets::Choice) is added (the rows
-    /// are `crate::WidgetModel` afterwards, so their type — and this signal — is out of reach).
-    /// Keeping the signals is what lets the control flip a row's selection **in place**, with no
-    /// rebuild.
-    option_states: Vec<Signal<bool>>,
-    /// Selected index, exposed reactively via [`state`](Select::state).
-    selected: Signal<usize>,
+    /// Which option is chosen — its `value` — and the options it is one of.
+    options: crate::widgets::options::Options,
     /// Whether the dropdown is open — what the list's layer follows.
     open: Signal<bool>,
-    /// Cursor-state signal of each option row, captured like `option_states`: the control moves one
-    /// cursor over its options, and the option under it draws it.
-    option_cursors: Vec<Signal<bool>>,
-    /// The cursor row while open (keyboard/hover).
-    highlight: usize,
+    /// The cursor row while open (keyboard/hover) — each option draws the cursor while it is on
+    /// it.
+    highlight: Signal<usize>,
     /// Whether the keyboard moved the cursor last — only then does the list scroll to it (what the
     /// pointer is on is already in view).
     by_keyboard: Signal<bool>,
@@ -117,9 +112,6 @@ pub struct Select {
     /// still at their natural, engine-computed values. How many rows fit when the list opens is
     /// worked out from these, so a two-line option counts as the room it takes.
     natural_h: Vec<f64>,
-    /// How many options it has — what its least width follows (an empty select still has one).
-    options: Signal<usize>,
-    on_change: Option<Box<dyn Fn(Action)>>,
 }
 
 impl Select {
@@ -147,32 +139,4 @@ impl Select {
     fn count(&self) -> usize {
         self.rows().len()
     }
-
-    /// Push the selection down into the options: while the list is **open**, exactly one row carries
-    /// the selected state, and it tints its own content (accent) through the [`Choice`](crate::widgets::Choice).
-    ///
-    /// While it is **closed** no option is "selected" in that sense: the chosen one is standing in
-    /// the trigger, where the trigger's own box is the chrome — a selection pill drawn *inside* it
-    /// would be a box in a box. So it renders in the plain content color, exactly as the trigger's
-    /// label always has.
-    ///
-    /// Cheap and idempotent — it writes only on a real change, so every path that could have moved
-    /// the selection (or opened/closed the list) can just call it.
-    fn sync_option_states(&self) {
-        let selected = self.selected.get_untracked();
-        let set = |signal: &Signal<bool>, want: bool| {
-            if signal.get_untracked() != want {
-                signal.set(want);
-            }
-        };
-        let open = self.is_open();
-        for (i, state) in self.option_states.iter().enumerate() {
-            set(state, open && i == selected);
-        }
-        for (i, cursor) in self.option_cursors.iter().enumerate() {
-            set(cursor, open && i == self.highlight);
-        }
-    }
 }
-
-impl LayoutExt for Select {}

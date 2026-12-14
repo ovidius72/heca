@@ -33,10 +33,10 @@ mod component;
 mod slot;
 mod window;
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use crate::builders::{EventExt, IntoComponent, LayoutExt, Parent};
+use crate::builders::{Controlled, EventExt, FocusExt, IntoComponent, LayoutExt, Parent};
 use crate::component::Base;
 use crate::event::EventKind;
 use crate::style::{Direction, Length, Spacing};
@@ -48,23 +48,22 @@ use slot::{Measured, Slot};
 /// What makes the widget for one item.
 type RenderItem<T> = Rc<dyn Fn(&T, usize) -> crate::WidgetModel>;
 type ItemMenu<T> = Rc<dyn Fn(&T, usize) -> Option<crate::widgets::ContextMenu>>;
+/// What choosing a row does, given its position.
+type Choose = Rc<dyn Fn(usize)>;
 
 /// **A long list that builds only what is on screen** — see the module docs.
 pub struct List<T: Clone + Eq + std::hash::Hash + 'static> {
     base: Base,
     items: Signal<Vec<T>>,
-    render: Option<RenderItem<T>>,
-    /// What else can be done with an item — declared on its row; see [`item_menu`](List::item_menu).
-    item_menu: Option<ItemMenu<T>>,
-    selected: Signal<Option<usize>>,
-    on_choose: Option<Rc<dyn Fn(usize)>>,
-    border_width: Option<crate::style::BorderToken>,
-    /// Whether the inside has been built — on the first layout, once every builder has run.
-    built: bool,
+    /// What each row is made of — read as a row is built, so a builder given in any order reaches
+    /// every row.
+    rows: Rc<RowParts<T>>,
+    /// The selected position: the caller's, shared both ways, or the list's own.
+    selected: Controlled<Option<usize>>,
     /// The items built, `start..end`.
     window: Signal<(usize, usize)>,
     /// The scroll offset of the region inside.
-    scroll: Option<Signal<f32>>,
+    scroll: Signal<f32>,
     /// Heights of the items built, measured by the last layout.
     measured: Measured,
     /// The estimated height of one item.
@@ -74,45 +73,151 @@ pub struct List<T: Clone + Eq + std::hash::Hash + 'static> {
     below: Signal<f64>,
     /// How many items it shows before it scrolls, when it says.
     visible: Option<crate::builders::LiveValue<usize>>,
-    /// Whether the selection last moved by the keyboard (or by code) rather than the pointer — a row
-    /// brings itself into view only then.
+    /// Whether the selection last moved by the keyboard (or by code) rather than the pointer — a
+    /// row brings itself into view only then.
     by_keyboard: Signal<bool>,
     /// Set by a row the pointer moved onto, as it selects itself.
     pointed: Rc<Cell<bool>>,
-    /// The identity of the row built for each item index — what [`selected_item`](List::selected_item)
-    /// reads. A row built again for an index replaces the entry.
+    /// The identity of the row built for each item index — what
+    /// [`selected_item`](List::selected_item) reads. A row built again for an index replaces the
+    /// entry.
     row_ids: Rc<std::cell::RefCell<std::collections::HashMap<usize, u64>>>,
+}
+
+/// **What each row of a [`List`] is made of** — what its builders say, read as a row is built.
+struct RowParts<T> {
+    render: RefCell<Option<RenderItem<T>>>,
+    /// What else can be done with an item — declared on its row; see [`item_menu`](List::item_menu).
+    menu: RefCell<Option<ItemMenu<T>>>,
+    choose: RefCell<Option<Choose>>,
+    border: RefCell<Option<crate::style::BorderToken>>,
+}
+
+impl<T> Default for RowParts<T> {
+    fn default() -> Self {
+        Self {
+            render: RefCell::default(),
+            menu: RefCell::default(),
+            choose: RefCell::default(),
+            border: RefCell::default(),
+        }
+    }
 }
 
 impl<T: Clone + Eq + std::hash::Hash + 'static> List<T> {
     /// A list of `items`. Give it [`render_item`](Self::render_item) to show them.
+    ///
+    /// The inside: a region scrolling the room above, the items in the window, and the room below.
     pub fn new(items: Signal<Vec<T>>) -> Self {
-        let mut base = Base::container();
-        base.style.layout.direction = Direction::Column;
-        // It gives way in a short box — below its content's height, which is what lets the region
-        // inside scroll instead of the list running off the box.
-        base.style.layout.flex_shrink = Some(1.0);
-        base.style.layout.min_height = Some(Length::Px(0.0));
-        Self {
-            base,
+        let rows: Rc<RowParts<T>> = Rc::default();
+        let selected = Controlled::new(None);
+        let (window, above, below) = (signal((0, 0)), signal(0.0), signal(0.0));
+        let (by_keyboard, pointed) = (signal(false), Rc::new(Cell::new(false)));
+        let measured: Measured = Rc::new(Cell::new((0.0, 0)));
+        let row_ids: Rc<RefCell<std::collections::HashMap<usize, u64>>> = Rc::default();
+        let read = move || {
+            let (start, end) = window.get();
+            let items = items.get();
+            let end = end.min(items.len());
+            (start.min(end)..end)
+                .map(|i| (i, items[i].clone()))
+                .collect::<Vec<_>>()
+        };
+        let make = {
+            let (rows, selected, pointed) = (rows.clone(), selected.clone(), pointed.clone());
+            let (row_ids, measured) = (row_ids.clone(), measured.clone());
+            move |(index, item): &(usize, T)| {
+                let index = *index;
+                let (pointed, choose) = (pointed.clone(), rows.clone());
+                let (shown, user) = (selected.signal(), selected.clone());
+                let content = rows
+                    .render
+                    .borrow()
+                    .as_ref()
+                    .map(|render| render(item, index));
+                let mut row = Row::new()
+                    .padding_x(Spacing::S3)
+                    .padding_y(Spacing::S2)
+                    .nav_selected(move || shown.get() == Some(index))
+                    .reveal_when(by_keyboard)
+                    .on(EventKind::PointerEnter, move |_| {
+                        if user.current() != Some(index) {
+                            pointed.set(true);
+                            user.user_changed(Some(index));
+                        }
+                    })
+                    .on_click(move |_| {
+                        if let Some(choose) = choose.choose.borrow().as_ref() {
+                            choose(index);
+                        }
+                    })
+                    .child(content);
+                if let Some(width) = *rows.border.borrow() {
+                    // syntax-ok: the caller's own `border_width`, handed to each row as written.
+                    row = row.border_width(width);
+                }
+                let menu = rows
+                    .menu
+                    .borrow()
+                    .as_ref()
+                    .and_then(|menu| menu(item, index));
+                if let Some(menu) = menu {
+                    use crate::builders::MenuExt;
+                    row = row.context_menu(menu);
+                }
+                // The row this index has now — what `selected_item` names.
+                row_ids
+                    .borrow_mut()
+                    .insert(index, crate::Component::base(&row).focus_id());
+                Slot::new(row, measured.clone())
+            }
+        };
+        // The room of the items not built, above and below — a box as tall as they would be.
+        let room = |height: Signal<f64>| {
+            Flex::column()
+                .shrink(0.0)
+                .height(move || Length::Px(height.get() as f32))
+        };
+        let content = Flex::column()
+            .width(Length::FULL)
+            .child(room(above))
+            .child(crate::builders::BoundChildren::new(read, make))
+            .child(room(below));
+        let scroll = signal(0.0);
+        let region = ScrollRegion::new()
+            .scroll_offset(scroll)
+            .width(Length::FULL)
+            .shrink(1.0)
+            .child(content);
+        let mut list = Self {
+            base: Base::container().one_child(),
             items,
-            render: None,
-            item_menu: None,
-            selected: signal(None),
-            on_choose: None,
-            border_width: None,
-            built: false,
-            window: signal((0, 0)),
-            scroll: None,
-            measured: Rc::new(Cell::new((0.0, 0))),
+            rows,
+            selected,
+            window,
+            scroll,
+            measured,
             item_h: 0.0,
-            above: signal(0.0),
-            below: signal(0.0),
+            above,
+            below,
             visible: None,
-            by_keyboard: signal(false),
-            pointed: Rc::new(Cell::new(false)),
-            row_ids: Rc::default(),
-        }
+            by_keyboard,
+            pointed,
+            row_ids,
+        };
+        list.base
+            .fill_content(None, crate::WidgetModel::new(region));
+        // A selection that moves brings its row into view (see `follow_selection`).
+        let shown = list.selected.signal();
+        list.base.on_change(
+            move || shown.get(),
+            |list: &mut Self, now| list.follow_selection(now),
+        );
+        list.direction(Direction::Column)
+            // It gives way in a short box — below its content's height, which is what lets the
+            // region inside scroll instead of the list running off the box.
+            .shrink(1.0)
+            .min_height(Length::Px(0.0))
     }
 
     /// **What else can be done with an item** — its row declares the menu, so a right-click
@@ -124,37 +229,34 @@ impl<T: Clone + Eq + std::hash::Hash + 'static> List<T> {
     /// List::new(sessions).render_item(row).item_menu(|session, _| Some(session_menu(session)))
     /// ```
     pub fn item_menu(
-        mut self,
+        self,
         menu: impl Fn(&T, usize) -> Option<crate::widgets::ContextMenu> + 'static,
     ) -> Self {
-        self.item_menu = Some(Rc::new(menu));
+        *self.rows.menu.borrow_mut() = Some(Rc::new(menu));
         self
     }
 
     /// **The widget for one item** — `|item, index| …`, any widget. Called only for the items in
     /// view and a few beyond each edge.
-    pub fn render_item<C: IntoComponent>(
-        mut self,
-        render: impl Fn(&T, usize) -> C + 'static,
-    ) -> Self {
-        self.render = Some(Rc::new(move |item, index| {
+    pub fn render_item<C: IntoComponent>(self, render: impl Fn(&T, usize) -> C + 'static) -> Self {
+        *self.rows.render.borrow_mut() = Some(Rc::new(move |item, index| {
             render(item, index).into_component()
         }));
         self
     }
 
     /// **The selected position**, in your signal. Unset, the list keeps its own.
-    pub fn selected(mut self, selected: Signal<Option<usize>>) -> Self {
-        self.selected = selected;
+    pub fn selected(self, selected: Signal<Option<usize>>) -> Self {
+        self.selected.control(selected, &self.base);
         self
     }
 
     /// **The selected row, by its identity** — what a field that keeps the keyboard while the
     /// arrows move through this list hands to
     /// [`active_descendant`](crate::builders::FocusExt::active_descendant), so the keyboard's menu
-    /// action opens the selected row's menu. Take it once every builder has run.
+    /// action opens the selected row's menu.
     pub fn selected_item(&self) -> impl Fn() -> Option<u64> + 'static {
-        let (selected, ids) = (self.selected, self.row_ids.clone());
+        let (selected, ids) = (self.selected.signal(), self.row_ids.clone());
         move || {
             selected
                 .get_untracked()
@@ -163,15 +265,15 @@ impl<T: Clone + Eq + std::hash::Hash + 'static> List<T> {
     }
 
     /// **What choosing a row does** — Enter on the selected row, or a click. Gets its position.
-    pub fn on_choose(mut self, choose: impl Fn(usize) + 'static) -> Self {
-        self.on_choose = Some(Rc::new(choose));
+    pub fn on_choose(self, choose: impl Fn(usize) + 'static) -> Self {
+        *self.rows.choose.borrow_mut() = Some(Rc::new(choose));
         self
     }
 
     /// **The width of the selected row's outline** — the same builder
     /// [`Row::border_width`](crate::widgets::Row::border_width) is. Unset, the theme's ring.
-    pub fn border_width(mut self, width: impl Into<crate::style::BorderToken>) -> Self {
-        self.border_width = Some(width.into());
+    pub fn border_width(self, width: impl Into<crate::style::BorderToken>) -> Self {
+        *self.rows.border.borrow_mut() = Some(width.into());
         self
     }
 
@@ -193,94 +295,7 @@ impl<T: Clone + Eq + std::hash::Hash + 'static> List<T> {
         self.visible = Some(count);
         self
     }
-
-    /// The selected position's signal — read it, or write it to select a row.
-    pub fn selected_signal(&self) -> Signal<Option<usize>> {
-        self.selected
-    }
-
-    /// Build the inside: a region scrolling the room above, the items in the window, and the room
-    /// below. Once, on the first layout, when every builder has run.
-    fn build(&mut self) {
-        self.built = true;
-        let Some(render) = self.render.clone() else {
-            return;
-        };
-        let (items, window) = (self.items, self.window);
-        let read = move || {
-            let (start, end) = window.get();
-            let items = items.get();
-            let end = end.min(items.len());
-            (start.min(end)..end)
-                .map(|i| (i, items[i].clone()))
-                .collect::<Vec<_>>()
-        };
-        let make = {
-            let (selected, by_keyboard, pointed) =
-                (self.selected, self.by_keyboard, self.pointed.clone());
-            let row_ids = self.row_ids.clone();
-            let item_menu = self.item_menu.clone();
-            let (choose, measured, border) = (
-                self.on_choose.clone(),
-                self.measured.clone(),
-                self.border_width,
-            );
-            move |(index, item): &(usize, T)| {
-                let index = *index;
-                let pointed = pointed.clone();
-                let choose = choose.clone();
-                let mut row = Row::new()
-                    .padding_x(Spacing::S3)
-                    .padding_y(Spacing::S2)
-                    .nav_selected(move || selected.get() == Some(index))
-                    .reveal_when(by_keyboard)
-                    .on(EventKind::PointerEnter, move |_| {
-                        if selected.get_untracked() != Some(index) {
-                            pointed.set(true);
-                            selected.set(Some(index));
-                        }
-                    })
-                    .on_click(move |_| {
-                        if let Some(choose) = &choose {
-                            choose(index);
-                        }
-                    })
-                    .child(render(item, index));
-                if let Some(width) = border {
-                    row = row.border_width(width);
-                }
-                if let Some(menu) = item_menu.as_ref().and_then(|menu| menu(item, index)) {
-                    use crate::builders::MenuExt;
-                    row = row.context_menu(menu);
-                }
-                // The row this index has now — what `selected_item` names.
-                row_ids
-                    .borrow_mut()
-                    .insert(index, crate::Component::base(&row).focus_id());
-                Slot::new(row, measured.clone())
-            }
-        };
-        // The room of the items not built, above and below — a box as tall as they would be.
-        let room = |height: Signal<f64>| {
-            Flex::column()
-                .shrink(0.0)
-                .height(move || Length::Px(height.get() as f32))
-        };
-        let content = Flex::column()
-            .width(Length::FULL)
-            .child(room(self.above))
-            .child(crate::builders::BoundChildren::new(read, make))
-            .child(room(self.below));
-        let region = ScrollRegion::new()
-            .width(Length::FULL)
-            .shrink(1.0)
-            .child(content);
-        self.scroll = Some(region.scroll_offset());
-        self.base.children = vec![crate::WidgetModel::new(region)];
-    }
 }
-
-impl<T: Clone + Eq + std::hash::Hash + 'static> LayoutExt for List<T> {}
 
 /// **What a description may set on a list** — written out because the list is generic over its
 /// items, which the generating macro does not take; the same two lists it would produce.

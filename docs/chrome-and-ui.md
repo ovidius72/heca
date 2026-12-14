@@ -261,7 +261,7 @@ Panel::new()
     .title("Containers")
     .child(HStack::new()
         .child(Label::new(state.name))
-        .child(Button::new("Restart")
+        .child(Button::from("Restart")
             .variant(Variant::Destructive)     // semantic variant; a raw colour is also allowed now
             .size(WidgetSize::Small)
             .on_press(intent("plugin.docker.restart", { "id": state.id }))))
@@ -352,7 +352,7 @@ VStack::new().gap(8).padding(12)
     .child(Label::new(title).size(WidgetSize::Header))
     .child(HStack::new()
         .child(Badge::new(status).variant(Variant::Accent))
-        .child(Button::new("Restart").variant(Variant::Destructive)
+        .child(Button::from("Restart").variant(Variant::Destructive)
             .on_press(intent("plugin.docker.restart", { "id": id }))))
 ```
 
@@ -1347,7 +1347,7 @@ The enabler for rich items ("a CSS grid where we can put whatever we want"). taf
   a region is shown or hidden** — that is ONE state per region (`SharedChromeState::is_visible`), not a
   `RegionMode` the app keeps: `[settings] show_*` is where it starts, the toggles flip it, a reload sets it
   back. (`RegionMode` is the `ChromeRegion` widget's own mode; the app no longer drives it.)
-- **[DEFERRED] Collapsed = icon rail** (thin rail of dock icons; click *or keyboard action* to expand/hint — P2). **Two rail flavors (locked 2026-06-10):** a *tool* dock **folds** to a single icon (`DockFrame::rail(mode_signal, Glyph)`); a *list* dock (workspaces/columns/panes) **enumerates** — one `RailCell` (square icon cell) **per item**. **Icons by default**, not letters. The move/swap/focus-select **pick letters** appear over the cells via the generic **`KeyHint`** overlay, driven by a host-owned `Signal<Option<String>>`. **Shipped (grid-ui side):** `RailCell` + `KeyHint` + showcase `p`-pick demo. **App-side mapping: dropped (see the update note above); revive as the generic render-per-mode path if a Provider needs a rail.**
+- **[DEFERRED] Collapsed = icon rail** (thin rail of dock icons; click *or keyboard action* to expand/hint — P2). **Two rail flavors (locked 2026-06-10):** a *tool* dock **folds** to a single icon (`DockFrame::rail(mode, Glyph)`); a *list* dock (workspaces/columns/panes) **enumerates** — one `RailCell` (square icon cell) **per item**. **Icons by default**, not letters. The move/swap/focus-select **pick letters** appear over the cells via the generic **`KeyHint`** overlay, driven by a host-owned `Signal<Option<String>>`. **Shipped (grid-ui side):** `RailCell` + `KeyHint` + showcase `p`-pick demo. **App-side mapping: dropped (see the update note above); revive as the generic render-per-mode path if a Provider needs a rail.**
 - Stacks `DockFrame`s, scrolls (§2.8), exposes **Dock-level drop targets**.
 - **No** workspace/tree/expand/drag *semantics* — those belong to the mounted Dock. Replaces the old "Sidebar = tree-nav".
 - **Status:** new.

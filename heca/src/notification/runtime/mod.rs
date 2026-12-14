@@ -204,7 +204,7 @@ impl NotificationRuntime {
 
     /// **Hold the stack still while the pointer rests on it, and give back the time it cost.**
     ///
-    /// Driven by the signal [`ToastStack::hovered_signal`](heca_grid_ui::widgets::ToastStack::hovered_signal)
+    /// Driven by the signal [`ToastStack::hovered`](heca_grid_ui::widgets::ToastStack::hovered)
     /// writes: the widget reports whether the pointer is on a card, and the meaning of that — that
     /// a card being read must not retire under the cursor — is decided here, where the lifetime
     /// lives. Idempotent, so the caller may pass the same answer every frame.
