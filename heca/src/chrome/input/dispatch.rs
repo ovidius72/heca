@@ -42,6 +42,11 @@ pub(crate) fn dispatch_surface_pointer(state: &mut crate::app_state::AppState, e
         matches!(ev, Event::Raw(_)),
         "dispatch_surface_pointer is the pointer path; keys go through the keymap",
     );
+    if !state.workspace_ui {
+        deliver(state, ev);
+        state.mark_full_redraw();
+        return true;
+    }
     if !surface_owns_pointer(&mut state.window_root, ev) {
         return false;
     }
@@ -55,14 +60,17 @@ pub(crate) fn dispatch_surface_pointer(state: &mut crate::app_state::AppState, e
 /// Hover is worked out by the walk that routes a move. The window root's walk reaches every
 /// surface, the chrome and the panes (they are all nodes in it), so a covered dock row or a header
 /// button under a blocking overlay loses its hover, and its tooltip, by itself.
-pub(crate) fn surface_owns_pointer(window: &mut dyn Component, ev: &Event) -> bool {
+pub(crate) fn surface_owns_pointer(
+    window: &mut heca_grid_ui::runtime::WindowTree<heca_grid_ui::Flex>,
+    ev: &Event,
+) -> bool {
     let Some(pos) = ev.position() else {
         return false;
     };
-    if !heca_grid_ui::overlay_occluded_at(window, pos) {
+    if !heca_grid_ui::overlay_occluded_at(window.tree(), pos) {
         return false;
     }
-    let _ = heca_grid_ui::dispatch(window, ev);
+    let _ = window.handle(ev);
     true
 }
 
@@ -88,7 +96,7 @@ pub(crate) fn surface_owns_pointer(window: &mut dyn Component, ev: &Event) -> bo
 /// `ChromeShape::signature` changes, and `sync_chrome_signals` pushes value-state into its bound
 /// signals every frame.
 pub(crate) fn deliver(state: &mut crate::app_state::AppState, ev: &Event) -> bool {
-    let handled = heca_grid_ui::dispatch(&mut state.window_root, ev) == heca_grid_ui::Handled::Yes;
+    let handled = state.window_root.handle(ev) == heca_grid_ui::Handled::Yes;
     // A press may have moved the keyboard: settle it and announce it now, so what the key rules
     // read off the tree is current before the next key.
     if matches!(ev, Event::Raw(raw) if raw.kind == heca_grid_ui::RawPointerKind::Pressed) {
@@ -116,7 +124,7 @@ pub(crate) fn open_declared_menu_for_focus(state: &mut crate::app_state::AppStat
         }
         _ => None,
     };
-    heca_grid_ui::open_for_keyboard(&state.window_root, cursor.as_deref())
+    heca_grid_ui::open_for_keyboard(state.window_root.tree(), cursor.as_deref())
 }
 
 /// Mount every menu a widget declared and asked to open since the last frame.
@@ -237,7 +245,7 @@ pub(crate) fn drain_pending_drops(state: &mut crate::app_state::AppState) {
 /// runs the gesture, so it is the only thing that knows. It replaces the app's own
 /// drag machine answering for itself, which stopped being true the moment a row owned its dragging.
 pub(crate) fn drag_in_flight(state: &crate::app_state::AppState) -> bool {
-    heca_grid_ui::dragging(&state.window_root)
+    heca_grid_ui::dragging(state.window_root.tree())
 }
 
 /// **When does anything on screen next need a frame of its own?** Seconds from now, or `None` when
@@ -255,7 +263,7 @@ pub(crate) fn drag_in_flight(state: &crate::app_state::AppState) -> bool {
 /// in heca a tooltip stayed hidden under a resting pointer and appeared the instant you nudged the
 /// mouse by a pixel, because the nudge was what produced the frame.
 pub(crate) fn next_redraw_across_trees(state: &crate::app_state::AppState) -> Option<f32> {
-    heca_grid_ui::FrameWalk::next_redraw(&state.window_root)
+    state.window_root.next_redraw()
 }
 
 /// Tell every retained tree the pointer is gone: hover clears, any capture or drag ends.
@@ -271,7 +279,10 @@ mod surface_pointer_tests {
     use super::*;
     use heca_grid_ui::builders::{LayoutExt, Parent, TooltipExt};
     use heca_grid_ui::widgets::{Button, Flex, Label, Overlay};
-    use heca_grid_ui::{LayoutEngine, RawPointer, RawPointerKind, Size};
+    use heca_grid_ui::{
+        RawPointer, RawPointerKind, Size,
+        runtime::{WindowFrame, WindowTree},
+    };
 
     fn moved(x: f64, y: f64) -> Event {
         Event::Raw(RawPointer::new(RawPointerKind::Moved, Point::new(x, y)))
@@ -302,19 +313,19 @@ mod surface_pointer_tests {
     /// The pane is in the window's own tree, so the walk that routes the move reaches it.
     #[test]
     fn a_blocking_surface_over_a_still_pointer_clears_hover_behind_it() {
-        let mut window = crate::chrome::new_window_root();
-        crate::chrome::seat_chrome(&mut window, header());
-        LayoutEngine::new().compute(&mut window, Size::new(400.0, 300.0));
+        let mut window = WindowTree::new(crate::chrome::new_window_root(), Default::default());
+        crate::chrome::seat_chrome(window.tree_mut(), header());
+        window.frame(Size::new(400.0, 300.0), 0.0);
         // The pointer rests on the button: the tree hovers it and starts the tooltip clock.
-        let _ = heca_grid_ui::dispatch(&mut window, &moved(10.0, 10.0));
+        let _ = window.handle(&moved(10.0, 10.0));
         assert!(
-            hovered(chrome_of(&window)),
+            hovered(chrome_of(window.tree())),
             "precondition: the pointer is on the button"
         );
 
         // A blocking overlay opens in the window root — it owns every point in the viewport.
         crate::chrome::place_surface(
-            &mut window,
+            window.tree_mut(),
             "surface:1",
             heca_grid_ui::WidgetModel::new(
                 Overlay::new()
@@ -322,14 +333,14 @@ mod surface_pointer_tests {
                     .default_open(true),
             ),
         );
-        LayoutEngine::new().compute(&mut window, Size::new(400.0, 300.0));
+        window.frame(Size::new(400.0, 300.0), 0.0);
 
         // The pointer has not moved: the host re-routes a move at the same place.
         let owned = surface_owns_pointer(&mut window, &moved(10.0, 10.0));
 
         assert!(owned, "a blocking surface owns the point");
         assert!(
-            !hovered(chrome_of(&window)),
+            !hovered(chrome_of(window.tree())),
             "the button under the overlay must lose hover, or its tooltip stays up"
         );
     }
@@ -337,15 +348,15 @@ mod surface_pointer_tests {
     /// **With nothing over the pointer, nothing behind is disturbed** — the page keeps its hover.
     #[test]
     fn with_no_surface_over_the_pointer_the_page_keeps_its_hover() {
-        let mut window = crate::chrome::new_window_root();
-        crate::chrome::seat_chrome(&mut window, header());
-        LayoutEngine::new().compute(&mut window, Size::new(400.0, 300.0));
-        let _ = heca_grid_ui::dispatch(&mut window, &moved(10.0, 10.0));
+        let mut window = WindowTree::new(crate::chrome::new_window_root(), Default::default());
+        crate::chrome::seat_chrome(window.tree_mut(), header());
+        window.frame(Size::new(400.0, 300.0), 0.0);
+        let _ = window.handle(&moved(10.0, 10.0));
 
         let owned = surface_owns_pointer(&mut window, &moved(10.0, 10.0));
 
         assert!(!owned);
-        assert!(hovered(chrome_of(&window)));
+        assert!(hovered(chrome_of(window.tree())));
     }
 }
 

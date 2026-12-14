@@ -465,7 +465,10 @@ pub(super) fn build_ui(theme: &Theme, ctl: ThemeCtl) -> BuiltUi {
         .child(toast_stack)
         .child(Launcher::new(palette_open));
     BuiltUi {
-        ui,
+        ui: Page {
+            root: WindowTree::new(ui, theme.clone()),
+            restore: None,
+        },
         scroll,
         sidebar_mode,
         rail_hints,
@@ -476,5 +479,31 @@ pub(super) fn build_ui(theme: &Theme, ctl: ThemeCtl) -> BuiltUi {
         menu_open,
         menu_anchor,
         toasts,
+    }
+}
+
+/// Preserve the reader's scroll on a theme rebuild, once the new limits are measured.
+pub(super) struct Page {
+    pub(super) root: WindowTree<ScrollRegion>,
+    pub(super) restore: Option<(f32, f32)>,
+}
+
+impl heca_grid_ui::runtime::WindowHost for Page {
+    type Tree = ScrollRegion;
+    fn ui_root(&mut self) -> &mut WindowTree<ScrollRegion> {
+        &mut self.root
+    }
+    fn projection(&self) -> Option<fn(&mut Self)> {
+        self.restore
+            .map(|_| Self::restore_position as fn(&mut Self))
+    }
+}
+
+impl Page {
+    fn restore_position(&mut self) {
+        if let Some((x, y)) = self.restore.take() {
+            self.root.tree_mut().scroll_to_x(x);
+            self.root.tree_mut().scroll_to(y);
+        }
     }
 }

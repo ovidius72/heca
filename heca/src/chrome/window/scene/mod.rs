@@ -210,7 +210,7 @@ pub(in crate::chrome) fn build_region_content(
                 // only on the body would leave the wrapper content-sized and divide nothing.
                 focus_and_pick(body, &dock.id, dock.navigable, dock.movable, headed, ctx)
                     .flex(parts)
-                    .overflow_y(Overflow::Hidden),
+                    .min_height(Length::ZERO),
             )
         })
         .collect::<Vec<_>>();
@@ -249,7 +249,7 @@ pub(in crate::chrome) fn build_region_content(
             Some(heca_grid_ui::WidgetModel::new(
                 Flex::column()
                     .flex(1.0)
-                    .overflow_y(Overflow::Hidden)
+                    .min_height(Length::ZERO)
                     .child(first)
                     .child(rest),
             ))
@@ -257,17 +257,15 @@ pub(in crate::chrome) fn build_region_content(
     }
 }
 
-/// **A dock's header**, shown while its region holds more than one: the grip it is dragged by, its
-/// name, and the fold at the end — then the body, hidden while folded. A `Row` (the row a dock's
+/// **A dock's header**: the grip it is dragged by, its name, and the fold at the end —
+/// then the body, hidden while folded. A `Row` (the row a dock's
 /// cursor can stand on) holding the small widgets, at the region's normal size; the rows inside a
 /// dock are smaller.
 fn with_header(body: WidgetModel, id: &str, title: &str, folded: bool, parts: f32) -> WidgetModel {
     // A folded dock is its header alone: the body is not shown.
-    let body = WidgetModel::new(
-        heca_grid_ui::widgets::Visibility::new()
-            .visible(!folded)
-            .child(body),
-    );
+    let body = heca_grid_ui::widgets::Visibility::new()
+        .visible(!folded)
+        .child(body);
     let fold = Intent::new("chrome.container.toggle_collapsed")
         .arg("container_id", PropValue::Text(id.to_string()));
     let caret = match folded {
@@ -291,42 +289,21 @@ fn with_header(body: WidgetModel, id: &str, title: &str, folded: bool, parts: f3
     // With a share, the body fills what is left under the header and the column fills the dock's
     // slot; with none ("size me to my content") neither grows — a zero base size inside a
     // content-sized parent would collapse it to nothing.
-    let fills = |model: WidgetModel| match parts > 0.0 {
-        true => model.flex(1.0).overflow_y(Overflow::Hidden),
-        false => model,
-    };
-    fills(WidgetModel::new(
-        Flex::column().child(header).child(fills(body)),
-    ))
+    let column = Flex::column().child(header);
+    WidgetModel::new(if parts > 0.0 {
+        column
+            .flex(1.0)
+            .min_height(Length::ZERO)
+            .child(body.flex(1.0).overflow_y(Overflow::Hidden))
+    } else {
+        column.child(body)
+    })
 }
 
-/// **Lay the whole window tree out at `size`** — the one way the window is laid out, by the frame's
-/// first pass and by the paint alike. Returns how many nodes the pass changed.
-///
-/// Always the whole tree from its root: the layout is kept on the root between passes, so a second
-/// pass in the same frame answers from it and redoes only what changed in between. Laying a part
-/// of the tree out on its own would keep a second copy over the same nodes, and the two would undo
-/// each other on every pass — each frame paying for two full layouts.
-pub(crate) fn lay_out_window(root: &mut Flex, size: Size, theme: &GuiTheme) -> usize {
-    let mut engine = LayoutEngine::new().theme(theme);
-    engine.compute(root, size);
-    engine.updated_nodes()
-}
-
-/// Layout + paint a (retained) chrome root tree into a [`Scene`] at the window size.
-/// Re-run every frame; cheap and creates no signals (those live in the retained tree).
+/// Render a chrome fixture using the same frame operation as a window.
+#[cfg(test)]
 pub(crate) fn paint_chrome_root(root: &mut Flex, w: f32, h: f32, theme: &GuiTheme) -> Scene {
-    let mut scene = Scene::new();
-    {
-        let _s = crate::slow_steps::step("frame.chrome_layout");
-        lay_out_window(root, Size::new(w as f64, h as f64), theme);
-    }
-    {
-        let _s = crate::slow_steps::step("frame.chrome_paint");
-        let mut cx = PaintCx::new(&mut scene, theme).with_viewport(Size::new(w as f64, h as f64));
-        heca_grid_ui::paint_child(root, &mut cx);
-    }
-    scene
+    heca_grid_ui::testing::scene(root, Size::new(w.into(), h.into()), theme)
 }
 
 /// Build the chrome root tree from app state (the expensive part — creates the

@@ -217,8 +217,11 @@ mod tests {
         let mut root: heca_grid_ui::WidgetModel =
             heca_grid_ui::WidgetModel::new(Flex::column().child(line));
         let hidden = |root: &mut heca_grid_ui::WidgetModel| {
-            heca_grid_ui::LayoutEngine::new()
-                .compute(root.as_mut(), heca_grid_ui::Size::new(300.0, 100.0));
+            heca_grid_ui::testing::scene(
+                root.as_mut(),
+                heca_grid_ui::Size::new(300.0, 100.0),
+                &Default::default(),
+            );
             root.base().children[0].base().style.layout.hidden
         };
 

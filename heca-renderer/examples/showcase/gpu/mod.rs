@@ -103,7 +103,6 @@ impl GpuState {
             next_frame_in: None,
             deferred_frame: false,
             force_full: true, // first frame paints everything
-            layout_dirty: true,
             applied_zoom: ZOOM_DEFAULT,
             focus: FocusManager::new(),
             shift: false,

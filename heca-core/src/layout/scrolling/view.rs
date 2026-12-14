@@ -88,6 +88,10 @@ impl ScrollingRef<'_> {
         // The area is already inside its padding, so a column brought into view may touch its
         // edge: the space kept at the edges is the padding, never the gap between columns.
         let area = self.area();
+        let (min, max) = self.scroll_limits(col_x);
+        if min == max {
+            return min;
+        }
 
         // Use the stored seed: target_view_pos itself derives this fit for a fresh view.
         compute_new_view_offset(
@@ -96,6 +100,16 @@ impl ScrollingRef<'_> {
             col_x,
             col_w,
         ) - area.loc.x
+    }
+
+    /// Scroll limits relative to a column at `col_x`. If the whole strip fits, both ends
+    /// coincide: the first column starts at the left padding.
+    fn scroll_limits(&self, col_x: f64) -> (f64, f64) {
+        let area = self.area();
+        let last = self.columns.len().saturating_sub(1);
+        let end = self.column_x(last) + self.column_width(last);
+        let min = -area.loc.x - col_x;
+        (min, min + (end - area.size.w).max(0.0))
     }
 
     fn compute_view_offset_centered(&self, idx: usize) -> f64 {
@@ -153,21 +167,12 @@ impl ScrollingMut<'_> {
         if self.space.columns.is_empty() {
             return;
         }
-        let area = self.area();
-        let last = self.space.columns.len() - 1;
-        let first_left = self.reader().column_x(0);
-        let last_right = self.reader().column_x(last) + self.reader().column_width(last);
-        // Everything fits → nothing to scroll.
-        if last_right - first_left <= area.size.w {
-            return;
+        let view = self.reader();
+        let (min, max) = view.scroll_limits(view.column_x(self.view.active_column));
+        if min < max {
+            self.view.offset =
+                ViewOffset::Static((self.view.offset.current() + delta).clamp(min, max));
         }
-        // view_pos() is where the panes area's left edge falls in column space; the area the
-        // columns are laid out in starts `area.loc.x` (its padding) further right.
-        let min_view = first_left - area.loc.x; // column 0 at the area's left edge
-        let max_view = last_right - area.loc.x - area.size.w; // last column at its right edge
-        let new_view = (self.reader().view_pos() + delta).clamp(min_view, max_view);
-        let new_offset = new_view - self.reader().column_x(self.view.active_column);
-        self.view.offset = ViewOffset::Static(new_offset);
     }
 
     /// Pan the view for a drag held at the window's edge. Unlike [`scroll_view`](Self::scroll_view)
@@ -178,16 +183,10 @@ impl ScrollingMut<'_> {
         if self.space.columns.is_empty() {
             return;
         }
-        let area = self.area();
-        let last = self.space.columns.len() - 1;
-        let active_x = self.reader().column_x(self.view.active_column);
-        let last_right = self.reader().column_x(last) + self.reader().column_width(last);
-        // As offsets from the active column: from the first column at the area's left edge…
-        let min_view = -active_x - area.loc.x;
-        // …to the last column at its right edge.
-        let max_view = (last_right - area.loc.x - area.size.w - active_x).max(min_view);
+        let view = self.reader();
+        let (min, max) = view.scroll_limits(view.column_x(self.view.active_column));
         let current = self.view.offset.current();
-        let new_off = (current + delta).clamp(min_view, max_view);
+        let new_off = (current + delta).clamp(min, max);
         self.view.offset.offset(new_off - current);
     }
 
@@ -199,7 +198,8 @@ impl ScrollingMut<'_> {
 
     /// Update the working area (e.g., on resize).
     ///
-    /// The view is fitted to the new area at once when it rests, and a slide under way is sent on to
+    /// If all columns fit, the whole strip is shown unless the focus policy centers a column.
+    /// The view is fitted at once when it rests, and a slide under way is sent on to
     /// where the active column sits in the new area — a slide aimed while the area was another size
     /// would otherwise come to rest with the column partly outside (a sidebar shown while a new
     /// column slides in left it under the sidebar).

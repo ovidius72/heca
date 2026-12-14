@@ -24,13 +24,12 @@ f639e662; the contract is P054(F006)'s "Pane runtime state", section 0.1.)
 `heca` is a library plus a one-line program. Plain heca is:
 
 ```rust
-fn main() { heca::run("heca"); }
+fn main() { heca::Root::new("heca").render(heca::WorkspaceApp::new()); }
 ```
 
 A program built on heca says who it is, adds what it wants through heca's **existing doors**, and
-calls the same `heca::run(..)` with its own fixed name — `heca::run("Heca Pro")` — which titles its
-windows (`Heca Pro - ~/projects/x`). Its own icon, optional, goes with the name —
-`heca::App::new("Heca Pro").icon(include_bytes!("../assets/icon.png")).run()` — and is the window's
+renders the standard workspace with its own fixed program name, distinct from the extension id.
+Its own icon, optional, goes with the name in `RootConfig::icon(include_bytes!(…))` and is the window's
 and the Dock's while it runs (a user's `icon.png` beside the config still wins); the installed icon is
 the program's own package's. Nothing here is a second mechanism: each door fills the one heca's own
 parts use, so what is added is reachable from a key, a menu, the palette and RPC with nothing written
@@ -40,10 +39,20 @@ for any of them. A worked, runnable example: `heca/examples/extend_heca.rs`
 ```rust
 fn main() {
     let demo = heca::extension("demo");
-    // Add actions, layers and pane decorations through `demo`.
-    heca::run("heca");
+    let root = heca::Root::new("My Workspace").config(heca::RootConfig::new().extension_defaults(
+        &demo,
+        include_str!("../config/config.default.toml"),
+        include_str!("../config/keybindings.default.toml"),
+    ));
+    // Register services, actions, docks and pane decorations through `demo`.
+    root.render(heca::WorkspaceApp::new());
 }
 ```
+
+`RootConfig::extension_defaults` uses the existing extension loader; do not also register the
+same files with `demo.defaults(..)`. `heca::run(name)` and `heca::App::run` remain compatible ways
+to launch the standard workspace. For a program with its own top-level view, see
+[`root_view.rs`](../heca/examples/root_view.rs): `root.render(App::new())` is the last line.
 
 **Docks are contributed through Providers.** The canonical
 [Provider and startup region reference](widgets.md#providers-and-regions) documents adding,

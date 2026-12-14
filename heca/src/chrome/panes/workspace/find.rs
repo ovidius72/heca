@@ -10,6 +10,7 @@ use crate::app_state::AppState;
 pub(crate) fn workspace_node(state: &AppState) -> Option<&dyn Component> {
     state
         .window_root
+        .tree()
         .base()
         .children
         .iter()
@@ -21,6 +22,7 @@ pub(crate) fn workspace_node(state: &AppState) -> Option<&dyn Component> {
 pub(crate) fn workspace_node_mut(state: &mut AppState) -> Option<&mut (dyn Component + 'static)> {
     state
         .window_root
+        .tree_mut()
         .base_mut()
         .children
         .iter_mut()

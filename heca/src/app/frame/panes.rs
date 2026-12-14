@@ -4,7 +4,10 @@
 use std::collections::HashSet;
 
 use heca_core::layout::PaneId;
-use heca_grid_ui::{FrameWalk, Scene as GuiScene};
+use heca_grid_ui::{
+    Scene as GuiScene,
+    runtime::{WindowFrame, WindowHost},
+};
 use heca_renderer::terminal::TerminalStyle;
 
 use super::{FrameTerminals, FrameValues};
@@ -15,16 +18,11 @@ use crate::app::terminal_render::{
 use crate::app_state::AppState;
 use crate::chrome::panes::terminal::TerminalId;
 
-/// **Lay the window's frame out and hand the panes their box** — once a frame, before the
-/// workspace is told what it holds.
-///
-/// The chrome is built again when what it shows changed (otherwise the kept tree is reused), then
-/// laid out: the grid gives each bar its row — at least its configured height, taller when its
-/// content needs it — and the panes cell what is left. The tiling engine is told the cell's size
-/// when it changed, the same call a resize made before, so it keeps its columns, its scroll and
-/// its slides, and lays them out for the box the panes are about to be drawn in. Nothing is
-/// measured to correct a later frame: the first frame is already right.
-pub(in crate::app) fn lay_out_frame(state: &mut AppState) {
+/// Seat the current chrome before the root measures the window.
+pub(super) fn prepare_chrome(state: &mut AppState) {
+    if !state.workspace_ui {
+        return;
+    }
     let chrome_sig = chrome_shape(state).signature();
     if state.chrome_tree.as_ref().map(|t| t.sig) != Some(chrome_sig) {
         let _rebuild = crate::slow_steps::step("frame.rebuild_chrome");
@@ -32,23 +30,46 @@ pub(in crate::app) fn lay_out_frame(state: &mut AppState) {
         // **Seat the chrome subtree, keep the window root.** Every surface hangs beside the
         // chrome rather than inside it, so a rebuild — a new dock, a theme reload — leaves them
         // untouched.
-        crate::chrome::seat_chrome(&mut state.window_root, chrome_root);
+        crate::chrome::seat_chrome(state.window_root.tree_mut(), chrome_root);
         state.chrome_tree = Some(crate::chrome::RetainedChrome {
             sig: chrome_sig,
             drag_items,
             intent_source,
         });
     }
-    {
-        let _s = crate::slow_steps::step("frame.lay_out_frame");
-        let theme = crate::chrome::chrome_gui_theme(state);
-        let window = state.window_size();
-        crate::chrome::lay_out_window(&mut state.window_root, window, &theme);
+}
+
+impl WindowHost for AppState {
+    type Tree = heca_grid_ui::Flex;
+    fn ui_root(&mut self) -> &mut heca_grid_ui::runtime::WindowTree<Self::Tree> {
+        &mut self.window_root
     }
+    fn projection(&self) -> Option<fn(&mut Self)> {
+        if self.workspace_ui {
+            Some(project_workspace)
+        } else {
+            crate::chrome::panes::terminal::declared_waiting().then_some(sync_terminals)
+        }
+    }
+}
+
+/// The measured panes cell feeds the tiling engine before this frame's scene is drawn.
+fn project_workspace(state: &mut AppState) {
     let panes = state.pane_area().size;
     if state.layout().viewport() != panes {
         state.layout_mut().update_viewport(panes);
     }
+    crate::app::places::sync(state);
+    crate::chrome::seat_workspace(state);
+    crate::app::tree_focus::give_focused_pane_the_keyboard(state);
+    sync_terminals(state);
+    crate::chrome::sync_chrome_signals(state);
+}
+
+fn sync_terminals(state: &mut AppState) {
+    crate::chrome::panes::terminal::retain_owned(state);
+    crate::chrome::panes::terminal::start_declared(state);
+    crate::chrome::panes::terminal::sync_titles(state);
 }
 
 /// **Paint the window**: the workspace, the chrome and every surface, in one walk into one scene.
@@ -57,30 +78,9 @@ pub(in crate::app) fn lay_out_frame(state: &mut AppState) {
 /// the host reads where each was drawn from the scene at the flush. The scene is flushed later,
 /// once.
 pub(in crate::app) fn paint_window(state: &mut AppState, v: &FrameValues) -> GuiScene {
-    // Push value-state (selection + status) into the retained tree's bound signals so
-    // focus/mode changes update in place without a rebuild (the signature excludes them).
-    {
-        let _s = crate::slow_steps::step("frame.sync_chrome_signals");
-        crate::chrome::sync_chrome_signals(state)
-    };
-    // **Flush signal-driven structure before this frame is laid out.**
-    //
-    // Wrappers like `Visibility` apply their `hidden` flip in `tick`, so a row revealed by a
-    // signal has no box until one runs. The frame pass already ticked, but that was before the
-    // store was brought up to date — and a pane's runtime now reaches its row through the row's
-    // own subscription, which fires during that update. Without this the reveal would land a
-    // frame late, and it used to be skipped entirely whenever the sync pass reported no change.
-    //
-    // Unconditional, because "did anything change" is no longer a question one return value
-    // can answer once rows subscribe for themselves. A tick with no time and nothing pending is
-    // a walk that finds nothing.
-    state.window_root.tick(0.0);
-    let (w, h) = (v.w, v.h);
     let theme = crate::chrome::chrome_gui_theme(state);
-    let scene = {
-        let _s = crate::slow_steps::step("frame.layout_and_paint_chrome");
-        crate::chrome::paint_chrome_root(&mut state.window_root, w, h, &theme)
-    };
+    state.window_root.set_theme(&theme);
+    let scene = state.frame(heca_grid_ui::Size::new(v.w.into(), v.h.into()), 0.0);
     // **A drag draws itself.** The insertion line, the swap outline and the picture of the
     // thing under the pointer are painted by the widgets the drag passes through, inside
     // `paint_child` — so nothing opts in, and a plugin's own row gets the same feedback.
@@ -112,6 +112,7 @@ impl OnScreen {
         let (tiled, floating): (Vec<PaneId>, Vec<PaneId>) = state
             .layout()
             .active_workspace()
+            .filter(|_| state.workspace_ui)
             .map(|ws| {
                 (
                     ws.scroll()

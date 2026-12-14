@@ -79,7 +79,7 @@ pub(super) fn lay_out<T: Component + 'static>(
     h: f64,
 ) -> heca_grid_ui::WidgetModel {
     let mut root: heca_grid_ui::WidgetModel = heca_grid_ui::WidgetModel::new(node);
-    heca_grid_ui::LayoutEngine::new().compute(root.as_mut(), heca_grid_ui::Size::new(w, h));
+    heca_grid_ui::testing::scene(root.as_mut(), heca_grid_ui::Size::new(w, h), &theme());
     root
 }
 

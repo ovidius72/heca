@@ -1,0 +1,214 @@
+//! Measured boxes, their published values and clipping.
+
+use super::*;
+
+impl Base {
+    /// **Its box, relative to its parent's box, before scroll and placement shifts** — CSS's
+    /// `offsetLeft` / `offsetTop` / `offsetWidth` / `offsetHeight`, read now. The layout pass
+    /// writes it before this widget's `on_layout`, so it is current there, in paint and in an
+    /// event; scrolling or an arrival moves what is painted, never this.
+    ///
+    /// **Which to use where:** read in `on_layout`, paint or an event — `offset_box()`; follow from
+    /// a builder or a memo — [`offset_box_signal`](Self::offset_box_signal).
+    ///
+    /// ```ignore
+    /// fn on_layout(&mut self) {
+    ///     let header = self.header.base().offset_box();
+    ///     self.body_top = header.loc.y + header.size.h;
+    /// }
+    /// ```
+    pub fn offset_box(&self) -> Rectangle {
+        self.offset_box
+    }
+
+    /// **How far its content reaches, from its top-left** — CSS's `scrollWidth` / `scrollHeight`,
+    /// read now: the farthest edge of the children it lays out, never less than its own size. A
+    /// placed child (out of the flow) and a hidden one are not part of it. Written by the layout
+    /// pass with `offset_box`, and like it, before scroll shifts.
+    ///
+    /// **Which to use where:** read in `on_layout`, paint or an event — `scroll_size()`; follow
+    /// from a builder or a memo — [`scroll_size_signal`](Self::scroll_size_signal).
+    ///
+    /// ```ignore
+    /// fn on_layout(&mut self) {
+    ///     let bottom = self.base().scroll_size().h - self.base().bounds.size.h;
+    /// }
+    /// ```
+    pub fn scroll_size(&self) -> Size {
+        self.content_size.at_least(self.offset_box.size)
+    }
+
+    /// **How far its content reaches, from its top-left, NOT floored at its own size** — what
+    /// centring reads: content smaller than the box shows here as smaller, where
+    /// [`scroll_size`](Self::scroll_size) reports the box. The same children count: the ones it
+    /// lays out, not a placed or a hidden one. Written by the layout pass with
+    /// `offset_box`, before scroll shifts.
+    ///
+    /// **Which to use where:** read in `on_layout`, paint or an event — `content_size()`; follow
+    /// from a builder or a memo — [`content_size_signal`](Self::content_size_signal).
+    ///
+    /// ```ignore
+    /// fn on_layout(&mut self) {
+    ///     let slack = self.base().bounds.size.h - self.base().content_size().h;
+    /// }
+    /// ```
+    pub fn content_size(&self) -> Size {
+        self.content_size
+    }
+
+    /// **`offset_box` as a value to follow** — what a builder or a memo reads.
+    /// The layout pass publishes it once per pass, only when it changed, and all together, so a
+    /// follower runs after every box in the tree is final and sees no box new beside one old; a
+    /// scroll wakes nobody.
+    ///
+    /// **Which to use where:** follow from a builder or a memo — `offset_box_signal()`; read in
+    /// `on_layout`, paint or an event — `offset_box`.
+    ///
+    /// Asked for before it was published, it asks for one more layout pass, which publishes it.
+    ///
+    /// ```ignore
+    /// // an underline that follows the selected tab, read from the tab itself
+    /// let tab = selected_tab.base().offset_box_signal();
+    /// underline.left(move || tab.get().loc.x).width(move || tab.get().size.w)
+    /// ```
+    pub fn offset_box_signal(&self) -> heca_reactive::ReadSignal<Rectangle> {
+        self.offset_box_signal
+            .get_or_init(|| self.published(self.offset_box))
+            .read_only()
+    }
+
+    /// **[`scroll_size`](Self::scroll_size) as a value to follow** — published with
+    /// [`offset_box_signal`](Self::offset_box_signal), in the same batch.
+    ///
+    /// **Which to use where:** follow from a builder or a memo — `scroll_size_signal()`; read in
+    /// `on_layout`, paint or an event — [`scroll_size`](Self::scroll_size).
+    ///
+    /// ```ignore
+    /// let reach = region.base().scroll_size_signal();
+    /// let can_scroll = move || reach.get().h > region_height.get();
+    /// ```
+    pub fn scroll_size_signal(&self) -> heca_reactive::ReadSignal<Size> {
+        self.scroll_size_signal
+            .get_or_init(|| self.published(self.scroll_size()))
+            .read_only()
+    }
+
+    /// **`content_size` as a value to follow** — published with
+    /// [`offset_box_signal`](Self::offset_box_signal), in the same batch.
+    ///
+    /// **Which to use where:** follow from a builder or a memo — `content_size_signal()`; read in
+    /// `on_layout`, paint or an event — `content_size`.
+    ///
+    /// ```ignore
+    /// let content = region.base().content_size_signal();
+    /// let fits = move || content.get().h <= region_height.get();
+    /// ```
+    pub fn content_size_signal(&self) -> heca_reactive::ReadSignal<Size> {
+        self.content_size_signal
+            .get_or_init(|| self.published(self.content_size))
+            .read_only()
+    }
+
+    /// A value the layout pass will publish, made in this widget's scope — and one more pass
+    /// asked for, so it is published before anything is drawn from it.
+    fn published<T: 'static>(&self, before: T) -> heca_reactive::Signal<T> {
+        self.mark_needs_layout();
+        heca_reactive::with_scope(self.scope, || heca_reactive::signal(before))
+    }
+
+    /// The published box, if anything asked for it — the layout pass's half.
+    pub(crate) fn published_box(&self) -> Option<heca_reactive::Signal<Rectangle>> {
+        self.offset_box_signal.get().copied()
+    }
+
+    /// The published content reach, if anything asked for it — the layout pass's half.
+    pub(crate) fn published_scroll_size(&self) -> Option<heca_reactive::Signal<Size>> {
+        self.scroll_size_signal.get().copied()
+    }
+
+    /// The published content size, if anything asked for it — the layout pass's half.
+    pub(crate) fn published_content_size(&self) -> Option<heca_reactive::Signal<Size>> {
+        self.content_size_signal.get().copied()
+    }
+
+    /// **Where this widget's content goes** — [`bounds`](crate::component::BaseFields::bounds) less
+    /// its own border and padding on each side, the CSS content box. A widget that draws its own
+    /// content (a label's text) draws it here: drawing into the whole box put a padded label's text
+    /// against its left edge, so a letter given room on both sides sat to one side of it.
+    pub fn content_rect(&self) -> Rectangle {
+        let b = self.bounds;
+        let l = &self.style.layout;
+        let font = self.font;
+        let border = f64::from(self.border_width(&crate::layout::laid_out().1));
+        let (left, right) = (
+            l.pad_left(font) as f64 + border,
+            l.pad_right(font) as f64 + border,
+        );
+        let (top, bottom) = (
+            l.pad_top(font) as f64 + border,
+            l.pad_bottom(font) as f64 + border,
+        );
+        Rectangle::new(
+            Point::new(b.loc.x + left, b.loc.y + top),
+            Size::new(
+                (b.size.w - left - right).max(0.0),
+                (b.size.h - top - bottom).max(0.0),
+            ),
+        )
+    }
+
+    pub fn highlight_rect(&self, inset: f64) -> Rectangle {
+        let b = self.bounds;
+        let l = &self.style.layout;
+        let font = self.font;
+        let (left, right) = (
+            inset.min(l.pad_left(font) as f64),
+            inset.min(l.pad_right(font) as f64),
+        );
+        let (top, bottom) = (
+            inset.min(l.pad_top(font) as f64),
+            inset.min(l.pad_bottom(font) as f64),
+        );
+        Rectangle::new(
+            Point::new(b.loc.x + left, b.loc.y + top),
+            Size::new(
+                (b.size.w - left - right).max(0.0),
+                (b.size.h - top - bottom).max(0.0),
+            ),
+        )
+    }
+
+    /// **Whether this widget cuts what it holds to its box** — its
+    /// [`Overflow`](crate::Overflow) is `Clip` or `Scroll`.
+    ///
+    /// Without it, content scrolled out of a [`ScrollRegion`](crate::widgets::ScrollRegion) stays
+    /// clickable where it *would* have been: its bounds are real, it simply isn't drawn. **Three
+    /// walks ask it**, and each one that forgets shows the same defect from a different angle:
+    /// paint (the clip itself), input ([`hit_test`](crate::pointer::hit_test) — a row past the fold
+    /// is not clickable) and the **picker** ([`hint`](crate::hint) — a row past the fold gets no
+    /// letter, and its keycap is not drawn over the bars). A fourth walk over the tree asks it too.
+    pub fn cuts_children(&self) -> bool {
+        self.style.layout.cuts()
+    }
+
+    /// **`cut` opened on each axis this widget does not cut** — that axis takes `outer`'s extent,
+    /// or the whole plane when nothing outside cuts. The one answer to "where is what it holds
+    /// cut", asked by paint (with the clip in force), the pointer and the picker, so an axis left
+    /// open is open for all three.
+    pub fn cut_open_where_uncut(&self, cut: Rectangle, outer: Option<Rectangle>) -> Rectangle {
+        let outer = outer.unwrap_or_else(crate::component::plane);
+        let layout = &self.style.layout;
+        let (x, w) = match layout.overflow_x.cuts() {
+            true => (cut.loc.x, cut.size.w),
+            false => (outer.loc.x, outer.size.w),
+        };
+        let (y, h) = match layout.overflow_y.cuts() {
+            true => (cut.loc.y, cut.size.h),
+            false => (outer.loc.y, outer.size.h),
+        };
+        Rectangle::new(
+            heca_core::layout::Point::new(x, y),
+            heca_core::layout::Size::new(w, h),
+        )
+    }
+}

@@ -35,8 +35,17 @@ pub const FRAME_SECONDS: f32 = 1.0 / 60.0;
 /// off, then the layout at `viewport`. A test that only lays out skips what a running window always
 /// does first — an edit typed into a field is acted on in the frame, not by the layout.
 pub fn frame(root: &mut dyn crate::Component, viewport: crate::Size) {
-    crate::FrameWalk::tick(root, FRAME_SECONDS);
-    crate::LayoutEngine::new().compute(root, viewport);
+    scene(root, viewport, &crate::Theme::default());
+}
+
+/// One complete headless window frame, borrowing an existing tree so it remains inspectable.
+pub fn scene(
+    root: &mut dyn crate::Component,
+    viewport: crate::Size,
+    theme: &crate::Theme,
+) -> crate::Scene {
+    use crate::runtime::WindowFrame as _;
+    crate::runtime::WindowTree::new(root, theme.clone()).frame(viewport, FRAME_SECONDS)
 }
 
 /// **Counts the frames the tree asks the host for**, from the moment it is made — it is the host's

@@ -28,7 +28,7 @@
 //! runs again because a live value changed: a shape that changes is written with live builders
 //! inside it. It runs again only when the component's holder hands it **different properties**
 //! (they are compared, which is why a `View` is `PartialEq`, and why its properties are data —
-//! behaviour is an [`Intent`](crate::Intent) value, never a closure). The new tree then takes the
+//! behaviour is an [`Intent`](heca_view::Intent) value, never a closure). The new tree then takes the
 //! place of the old one, and every node of the old tree that declared a `key` and stands at the same
 //! keyed place in the new one is kept as it was — its values, focus, scroll and animation.
 //!
@@ -64,11 +64,17 @@ pub struct Mounted<V: View> {
 impl<V: View> Mounted<V> {
     /// `props`, to be rendered the first time the node is laid out.
     pub fn new(props: V) -> Self {
+        Self::from_shared(Rc::new(props))
+    }
+
+    /// Mount the same application properties in another window, with a fresh identity, tree
+    /// and scope. No widget state or handlers are copied between windows.
+    pub fn from_shared(props: Rc<V>) -> Self {
         let mut base = Base::container();
         base.transparent = true;
         Self {
             base,
-            props: Rc::new(props),
+            props,
             handed: None,
             scopes: Vec::new(),
         }

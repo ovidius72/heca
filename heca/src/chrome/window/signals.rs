@@ -148,7 +148,7 @@ pub(crate) fn sync_chrome_signals(state: &crate::app_state::AppState) {
                     .container_cursor(mounted.id())
                     .get_untracked();
                 heca_grid_ui::select_key_in_scope(
-                    &state.window_root,
+                    state.window_root.tree(),
                     mounted.id(),
                     cursor.as_deref(),
                 );

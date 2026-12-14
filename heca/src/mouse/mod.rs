@@ -37,7 +37,7 @@ pub fn on_cursor_moved(state: &mut AppState, pos: (f32, f32)) -> Option<WmAction
 /// stays cursor-free (it only emits a `Scene`) — the OS cursor is a host concern.
 pub(crate) fn update_cursor(state: &mut AppState, pos: (f32, f32)) {
     let icon = cursor_icon(heca_grid_ui::cursor_at(
-        &state.window_root,
+        state.window_root.tree(),
         heca_core::layout::types::Point::new(pos.0 as f64, pos.1 as f64),
     ));
     if state.current_cursor != icon {
@@ -195,7 +195,7 @@ pub fn process_edge_scroll(state: &mut AppState) -> bool {
     // **The columns scroll while a pane is carried over them, near their edges** — a pane from a
     // column or from a sidebar row alike, as the drag says. A row moved inside a sidebar is over
     // the sidebar, not the columns, so it leaves them where they are.
-    let carrying_pane = heca_grid_ui::dragged_kind(&state.window_root).as_deref()
+    let carrying_pane = heca_grid_ui::dragged_kind(state.window_root.tree()).as_deref()
         == Some(crate::chrome::PANE_DRAG_KIND);
     if !carrying_pane {
         return false;

@@ -185,6 +185,7 @@ pub(crate) async fn init_state(
     event_loop: &ActiveEventLoop,
     event_proxy: crate::app::events::WindowProxy,
     launch_mode: crate::app::cli::LaunchMode,
+    program: &crate::WorkspaceApp,
 ) -> std::io::Result<Box<AppState>> {
     let redraw_proxy = event_proxy.clone();
     install_frame_request(move || {
@@ -431,7 +432,11 @@ pub(crate) async fn init_state(
         status_note: None,
         focused_pane,
         input_mode: InputMode::Normal,
-        window_root: crate::chrome::new_window_root(),
+        workspace_ui: program.is_workspace(),
+        window_root: heca_grid_ui::runtime::WindowTree::new(
+            program.window_tree(),
+            Default::default(),
+        ),
         chrome_tree: None,
         terminals: std::collections::HashMap::new(),
         terminal_presses: Default::default(),

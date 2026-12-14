@@ -14,7 +14,13 @@ pub(crate) fn seat_workspace(state: &mut AppState) {
     let model = gather(state, headers);
     let is_workspace =
         |c: &heca_grid_ui::WidgetModel| c.base().key.as_deref() == Some(WORKSPACE_KEY);
-    let seated = state.window_root.base().children.iter().any(is_workspace);
+    let seated = state
+        .window_root
+        .tree()
+        .base()
+        .children
+        .iter()
+        .any(is_workspace);
     if !seated {
         let seams = WorkspaceSeams {
             column: crate::chrome::panes::column::callbacks(state),
@@ -39,13 +45,14 @@ pub(crate) fn seat_workspace(state: &mut AppState) {
             },
         };
         crate::chrome::seat_in_window(
-            &mut state.window_root,
+            state.window_root.tree_mut(),
             &[WORKSPACE_SEAT],
             heca_grid_ui::WidgetModel::new(workspace(seams)),
         );
     }
     let took = state
         .window_root
+        .tree_mut()
         .base_mut()
         .children
         .iter_mut()
@@ -61,8 +68,11 @@ pub(crate) fn seat_workspace(state: &mut AppState) {
 /// Drop the workspace, and with it every pane in it: a config reload changes what they were built
 /// from (the theme, the fonts, the shortcuts), and the next frame builds them afresh.
 pub(crate) fn clear_workspace(state: &mut AppState) {
+    if !state.workspace_ui {
+        return;
+    }
     crate::chrome::seat_in_window(
-        &mut state.window_root,
+        state.window_root.tree_mut(),
         &[WORKSPACE_KEY, WORKSPACE_SEAT],
         heca_grid_ui::WidgetModel::new(crate::chrome::empty_seat(WORKSPACE_SEAT)),
     );

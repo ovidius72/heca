@@ -8,55 +8,22 @@ use crate::app_state::AppState;
 impl Frame {
     /// **Clear the scene, then lay the bottom layers**: the frosted z=0 background and the top bar.
     pub(in crate::app) fn clear_and_background(&mut self, state: &mut AppState) {
-        let bg = state.theme.background.to_linear_f32x4();
-        // Transparent window: clear fully transparent so empty/background areas show the frosted
-        // vibrancy at full strength. Chrome panels draw translucent (chrome_alpha) on top; opaque
-        // panes/text/borders stay crisp. transparent == false reproduces today's opaque clear
-        // exactly.
-        let (clear_r, clear_g, clear_b, clear_a) = if state.appearance.is_transparent() {
-            (0.0, 0.0, 0.0, 0.0)
+        let background = if state.appearance.is_transparent() {
+            heca_grid_ui::Color::TRANSPARENT
         } else {
-            (bg[0] as f64, bg[1] as f64, bg[2] as f64, bg[3] as f64)
+            state.theme.background
         };
-        // **Only part repainted: the rest of the picture is kept**, and only the damaged part is
-        // cleared — to the same colour, so what is drawn over it is what a full repaint draws.
-        let colour = wgpu::Color {
-            r: clear_r,
-            g: clear_g,
-            b: clear_b,
-            a: clear_a,
-        };
-        let load = match self.damage {
-            Some(r) => {
-                let rect = [
-                    r.loc.x as f32,
-                    r.loc.y as f32,
-                    r.size.w as f32,
-                    r.size.h as f32,
-                ];
-                state
-                    .compositor
-                    .clear_region(&mut self.encoder, rect, self.v.scale, colour);
-                wgpu::LoadOp::Load
-            }
-            None => wgpu::LoadOp::Clear(colour),
-        };
-        self.encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            multiview_mask: None,
-            label: Some("clear"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &self.scene,
-                resolve_target: None,
-                depth_slice: None,
-                ops: wgpu::Operations {
-                    load,
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            occlusion_query_set: None,
-            timestamp_writes: None,
+        let damage = self.damage.map(|r| {
+            [
+                r.loc.x as f32,
+                r.loc.y as f32,
+                r.size.w as f32,
+                r.size.h as f32,
+            ]
         });
+        state
+            .compositor
+            .clear_scene(&mut self.encoder, damage, self.v.scale, background);
 
         // ── z=0 background layer (heca-owned frosted gradient) ──
         //

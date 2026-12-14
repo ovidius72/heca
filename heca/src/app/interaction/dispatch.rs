@@ -27,7 +27,7 @@ pub(super) fn target_overlay(
     named.or_else(|| {
         state
             .layers
-            .top_modal_id(&state.window_root)
+            .top_modal_id(state.window_root.tree())
             .map(crate::chrome::OverlayId)
     })
 }

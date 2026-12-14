@@ -284,7 +284,23 @@ heca-grid-ui/src/widgets/<name>/mod.rs  a widget (section 4)
 3. the handler writes the store; the store raises the event (`pane.focused`), seen by scripts on
    `heca rpc --events`;
 4. every property that reads the changed value re-evaluates; only the widgets whose value changed
-   are drawn again. `render()` does not run.
+   are drawn again. `render()` does not run. If a value changes during another window's turn, it
+   wakes the windows that observe it, not the one that wrote it. Multiple writes before a window
+   draws need only one redraw request.
+
+### 3.11 The application root [exists]
+
+`heca::Root::new(title).render(App::new())` starts the native program. `#[heca_grid_ui::view(root)]`
+on the application's properties gives it `new` and its optional property builders. It implements
+the same `View::render(&self)` as a child: the library calls it, not `main`. Every GUI window
+mounts a fresh tree; a CLI or server invocation mounts none. For the standard workspace and a
+program's contributed docks, use `heca::WorkspaceApp::new()` instead of a custom app.
+
+The author does not call `frame`, schedule redraws, route input, or present the scene. The native
+adapters (heca and the showcase) use `heca_grid_ui::runtime::WindowTree`: it measures, lets a
+controller update content that depends on a measured box, and paints in the same frame. That is
+why closing a sidebar cannot leave the terminals at the previous width for one frame.
+[`root_view.rs`](../heca/examples/root_view.rs) is a runnable custom app.
 
 ---
 
@@ -376,9 +392,10 @@ impl RoomsDock {
 
 ```rust
 fn main() {
-    let rooms = heca::extension("rooms")                                     // identity, once [exists]
-        .defaults(include_str!("../config.default.toml"),
-                  include_str!("../keybindings.default.toml"));
+    let rooms = heca::extension("rooms");
+    let root = heca::Root::new("Rooms").config(heca::RootConfig::new().extension_defaults(
+        &rooms, include_str!("../config.default.toml"), include_str!("../keybindings.default.toml"),
+    ));
 
     rooms.action("join").label("Join room").run(|cx, intent| { /* … */ Handled::Yes });   // [exists]
 
@@ -388,7 +405,7 @@ fn main() {
     regions("sidebar.right").append(move || RoomsDock::new("rooms", shown.clone()));       // [exists]
     bars("bar.bottom").end(|| RoomCount);                                                   // [exists]
 
-    heca::run("heca");
+    root.render(heca::WorkspaceApp::new());
 }
 
 impl Provider for RoomsDock {                                                // controller [exists]

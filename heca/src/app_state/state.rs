@@ -178,7 +178,9 @@ pub struct AppState {
     /// destroyed by a resize, a sidebar toggle or a theme reload, losing its open state, its
     /// half-played arrival and its focus. Here it survives all of them, and a surface can be placed
     /// before the first chrome has ever been built.
-    pub window_root: heca_grid_ui::Flex,
+    pub window_root: heca_grid_ui::runtime::WindowTree<heca_grid_ui::Flex>,
+    /// Only the standard workspace projects terminal panes and chrome into their measured slots.
+    pub(crate) workspace_ui: bool,
     /// What the last chrome **build** produced — its signature and the handles that came with it.
     /// The tree it built lives in [`window_root`](Self::window_root) as child 0; this is the
     /// bookkeeping about it, so dropping it forces a rebuild without taking any surface with it.

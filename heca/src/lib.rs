@@ -47,12 +47,13 @@ pub use chrome::{
 pub use chrome::{IntoPaletteItems, PaletteItem, PaletteList, PaletteRow};
 pub use components::{FolderLine, FolderLineProps};
 pub use entry::{
-    ActionCatalogSnapshot, ActionCx, ActionRequest, ActionResult, Extension, ExtensionConfigError,
-    ExternalRequest, LayerBuilder, LayerCx, Permit, ProjectCx, Projection, RequestOutcome,
-    RequestRef, Requester, SavedError, Scope, Sender, ServerEvent, Service, ServiceCx,
-    ServiceInbox, ServiceRegistration, ServiceResult, ServiceSendError, ServiceState,
-    ServiceTicket, SessionChange, SessionEntry, SessionEvent, SessionKey, SessionState, Sessions,
-    StartCx, StateEvent, Stop, SubmitError, Update, WorkspaceKey, extension, register_widget,
+    ActionCatalogSnapshot, ActionCx, ActionRequest, ActionResult, App, Extension,
+    ExtensionConfigError, ExternalRequest, LayerBuilder, LayerCx, Permit, ProjectCx, Projection,
+    RequestOutcome, RequestRef, Requester, Root, RootConfig, SavedError, Scope, Sender,
+    ServerEvent, Service, ServiceCx, ServiceInbox, ServiceRegistration, ServiceResult,
+    ServiceSendError, ServiceState, ServiceTicket, SessionChange, SessionEntry, SessionEvent,
+    SessionKey, SessionState, Sessions, StartCx, StateEvent, Stop, SubmitError, Update,
+    WorkspaceApp, WorkspaceKey, extension, register_widget, run,
 };
 pub use heca_view::{Intent, PropMap, PropValue};
 pub use heca_view_realize::WidgetDefinition;
@@ -61,11 +62,8 @@ pub use providers::{ChromeCtx, Provider, ProviderCx, ProviderHandles};
 /// Talking to a running heca server from outside it — see [`socket::request`] and [`socket::Attached`].
 pub use server::socket::client as socket;
 
-use app::events::handle_window_event;
-use app::events::{AppEvent, LoopEvent, WindowKey, WindowProxy};
+use app::events::{LoopEvent, WindowKey, WindowProxy};
 pub(crate) use app::focus::switch_workspace_tracked;
-use app::interaction::dispatch_intent;
-use app::lifecycle::handle_about_to_wait;
 use app::registry::{build_keymaps, build_registry};
 pub(crate) use app::selection::{collect_all_pane_candidates, find_pane_location};
 use app::startup::init_state as build_initial_state;
@@ -73,9 +71,7 @@ use app::terminal_metrics::refresh_terminal_cell_size;
 use app_state::AppState;
 use heca_config::theme::AppConfig;
 pub use heca_core::layout::PaneId;
-use winit::application::ApplicationHandler;
-use winit::event::WindowEvent;
-use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
+use winit::event_loop::{ActiveEventLoop, EventLoopProxy};
 
 use winit::window::WindowId;
 
@@ -127,6 +123,7 @@ struct ParkedWindow {
 /// are shared; each window has its own connection to the server, its own view and its own copy of
 /// the registry.
 struct HecaApp {
+    content: WorkspaceApp,
     launch_mode: crate::app::cli::LaunchMode,
     startup_error: Option<std::io::Error>,
     state: Option<Box<AppState>>,
@@ -258,6 +255,7 @@ impl HecaApp {
     fn new(
         event_proxy: EventLoopProxy<LoopEvent>,
         launch_mode: crate::app::cli::LaunchMode,
+        content: WorkspaceApp,
     ) -> Self {
         let app_config = AppConfig::load();
         let registry = build_registry();
@@ -270,6 +268,7 @@ impl HecaApp {
         crate::app::conflicts::settle_drag_modifiers(&app_config.config.settings, &mut conflicts);
 
         Self {
+            content,
             launch_mode,
             startup_error: None,
             state: None,
@@ -512,6 +511,7 @@ impl HecaApp {
             event_loop,
             proxy,
             launch,
+            &self.content,
         ))?;
         let mut registry = self.base_registry.clone();
         let mut later = crate::app::conflicts::Conflicts::default();
@@ -696,240 +696,6 @@ fn notify_reload_outcome(outcome: Result<(), heca_config::loader::ConfigError>) 
                 .originator()
                 .send();
         }
-    }
-}
-
-impl ApplicationHandler<LoopEvent> for HecaApp {
-    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        if self.state.is_none() && self.parked.is_empty() {
-            crate::entry::widgets::freeze();
-            if let Err(error) = self.open_window(event_loop, self.launch_mode.clone()) {
-                self.startup_error = Some(error);
-                event_loop.exit();
-            }
-        }
-    }
-
-    fn window_event(
-        &mut self,
-        _event_loop: &ActiveEventLoop,
-        window_id: WindowId,
-        event: WindowEvent,
-    ) {
-        let Some(key) = self.key_of(window_id) else {
-            return;
-        };
-        self.activate(key);
-        let state = match self.state.as_mut() {
-            Some(s) => s,
-            None => return,
-        };
-
-        let _slow = crate::slow_steps::step("client.window_event");
-        handle_window_event(&self.registry, &self.keymaps, state, event);
-    }
-
-    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        // Every window's turn: its server updates, its reload, its frame.
-        for key in self.window_keys() {
-            if self.activate(key) {
-                self.window_about_to_wait(event_loop);
-            }
-        }
-    }
-
-    fn user_event(&mut self, event_loop: &ActiveEventLoop, event: LoopEvent) {
-        match event {
-            LoopEvent::NewWindow { session } => self.open_another_window(event_loop, session),
-            LoopEvent::Window { window, event } => {
-                if self.activate(window) {
-                    self.window_event_from_loop(event_loop, event);
-                }
-            }
-        }
-    }
-}
-
-impl HecaApp {
-    /// The end of a turn for the window being handled.
-    fn window_about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        let _slow = crate::slow_steps::step("client.about_to_wait");
-        self.receive_server();
-        // Config reload requested via keybinding — do it before borrowing state.
-        let reload = self
-            .state
-            .as_mut()
-            .and_then(|state| state.pending_reload.take());
-        if let Some(reason) = reload {
-            let result = self.reload_config(reason);
-            match reason {
-                crate::app_state::ReloadReason::Explicit => notify_reload_outcome(result),
-                crate::app_state::ReloadReason::Session => {
-                    if let Err(error) = result
-                        && let Some(state) = &mut self.state
-                    {
-                        state.status_note = Some(error.to_string());
-                    }
-                }
-            }
-        }
-
-        if let Some(ref mut state) = self.state {
-            handle_about_to_wait(event_loop, state);
-            // After this turn's input and server updates, relay our view if a window follows us,
-            // and report where we are looking for the `--events` stream.
-            let _s = crate::slow_steps::step("wait.report_view");
-            state.report_view_if_followed();
-            state.report_presence_if_changed();
-        }
-    }
-
-    /// One of the window being handled's own events.
-    fn window_event_from_loop(&mut self, event_loop: &ActiveEventLoop, event: AppEvent) {
-        self.receive_server();
-        if matches!(event, AppEvent::CloseWindow) {
-            self.close_active(event_loop);
-            return;
-        }
-        let Some(state) = self.state.as_mut() else {
-            return;
-        };
-        match event {
-            AppEvent::CloseWindow => {}
-            // **Only a wake.** The turn this event brings round ends in `about_to_wait`, which reads
-            // the terminals and mirrors the chrome once and asks for a frame if anything changed —
-            // doing it here as well read everything twice per wake. The wake latch is reset as the
-            // frame starts (or at the end of a turn that asks for none), so a terminal writing
-            // without pause wakes the loop at most once per frame.
-            AppEvent::BackendWake => {}
-            // **A widget asked for a frame** (`request_frame`): what it painted differently is found by
-            // comparing scenes, so it is not a mark that repaints the whole window.
-            AppEvent::RequestRedraw => {
-                crate::app::frame_reasons::report("event RequestRedraw");
-                state.window.request_redraw();
-            }
-            AppEvent::ChromeIntent { source, intent } => {
-                let _ = dispatch_intent(state, &self.registry, source, intent);
-                state.mark_full_redraw();
-                crate::app::frame_reasons::report("event ChromeIntent");
-                state.window.request_redraw();
-            }
-            AppEvent::TerminalInput { terminal, input } => {
-                let _slow = crate::slow_steps::step("client.terminal_input");
-                // **A frame only when the input changed something on screen** — each handler marks
-                // that itself (a selection grew, the history scrolled, the view snapped down). A
-                // key's echo and a program's answer to the mouse arrive as output, which asks for
-                // its own frame; redrawing the whole window on every key and every pointer move
-                // over a terminal was most of the frames drawn while typing.
-                let marked_before = std::mem::replace(&mut state.needs_redraw, false);
-                crate::app::terminal_host::on_terminal_input(
-                    state,
-                    &self.registry,
-                    terminal,
-                    input,
-                );
-                let changed = state.needs_redraw;
-                state.needs_redraw |= marked_before;
-                if changed {
-                    crate::app::frame_reasons::report("event TerminalInput");
-                    state.window.request_redraw();
-                }
-            }
-            AppEvent::RaiseNotification { draft } => {
-                // `notification::raise` is the host's clock, on the event loop's own turn, never
-                // the caller's — shared with the name-keyed `notify` action.
-                crate::notification::raise(state, draft);
-                crate::app::frame_reasons::report("event RaiseNotification");
-                state.window.request_redraw();
-            } // Answered before the state guard above (it must reply even while starting).
-        }
-    }
-}
-
-/// **The program heca runs as** — its name and, optionally, its icon — in THE SYNTAX:
-///
-/// ```ignore
-/// heca::App::new("Heca Pro").icon(include_bytes!("../assets/icon.png")).run();
-/// ```
-///
-/// `heca::run("heca")` is `App::new("heca").run()`. The icon is the window's (Windows, Linux) and
-/// the Dock's (macOS) while the program runs; without one, heca's own logo. A user's `icon.png`
-/// beside `config.toml` wins over both. The installed app's icon comes from its package.
-pub struct App {
-    name: String,
-    icon: Option<&'static [u8]>,
-}
-
-impl App {
-    /// A program called `name` — the window's title before a session, and the `{app}` of titles.
-    pub fn new(name: impl Into<String>) -> Self {
-        Self {
-            name: name.into(),
-            icon: None,
-        }
-    }
-
-    /// Its icon: an encoded image (PNG), shown for the window and the Dock while it runs.
-    pub fn icon(mut self, png: &'static [u8]) -> Self {
-        self.icon = Some(png);
-        self
-    }
-
-    /// Run it — [`run`] with this name and icon.
-    pub fn run(self) {
-        if let Some(icon) = self.icon {
-            crate::entry::app_icon::set(icon);
-        }
-        run(self.name);
-    }
-}
-
-/// Run heca: answer a command-line question and return, or open the window and run until it closes.
-///
-/// The whole of the `heca` program, and the last line of any program built on it — whatever a
-/// crate adds first is picked up here.
-///
-/// `app_name` is the program's own fixed name — `heca::run("heca")`, `heca::run("Heca Pro")`: the
-/// window's title before it attaches to a session, and the `{app}` of the title formats.
-pub fn run(app_name: impl Into<String>) {
-    crate::entry::app_name::set(app_name.into());
-    // Where this heca's config and data live is this heca's own setting: no program in a pane, and
-    // no heca started inside one, inherits it.
-    heca_core::backend::terminal::keep_from_panes(heca_config::state_file::HOST_ONLY_ENV);
-    if let Some(result) = heca_core::agent::launcher::run_if_requested() {
-        let code = result.unwrap_or_else(|error| {
-            // The private entry runs either an agent launch or one of its reports.
-            eprintln!("[heca] agent integration: {error}");
-            1
-        });
-        std::process::exit(code);
-    }
-    // Command-line questions — `--help`, `--show-keys`, `--list-actions`, `--describe-action` —
-    // are answered and exited before the window, so a script can ask heca anything without a GPU.
-    // One table dispatches and documents them; see `app::cli`.
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    if crate::app::cli::run_if_requested(&args) {
-        return;
-    }
-    // **The launcher the agents' integrations run now runs this heca** — so a hook installed from a
-    // build that has since gone works again the moment any heca opens. See `agent::launcher`.
-    if let Err(error) = crate::agent::launcher::refresh() {
-        eprintln!("[heca] could not point the agent launcher at this heca: {error}");
-    }
-    let event_loop = EventLoop::<LoopEvent>::with_user_event()
-        .build()
-        .expect("Failed to create event loop");
-    event_loop.set_control_flow(ControlFlow::Wait);
-    let event_proxy = event_loop.create_proxy();
-    // Ordinary windows connect to the shared daemon; only standalone hosts it in-process.
-    let mut app = HecaApp::new(event_proxy, crate::app::cli::launch_mode(&args));
-    event_loop
-        .run_app(&mut app)
-        .expect("Failed to run event loop");
-    if let Some(error) = app.startup_error {
-        // Said where it will be seen — also when heca was opened from the Dock, with no terminal.
-        crate::app::startup_notice::show("heca could not open", &error.to_string());
-        std::process::exit(1);
     }
 }
 

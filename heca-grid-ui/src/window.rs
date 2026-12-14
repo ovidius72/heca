@@ -14,7 +14,9 @@
 //! two.enter();   /* window two handles its event */   two.leave();
 //! ```
 //!
-//! A program with one window needs none of this: what it installed stays installed.
+//! A live UI observer requests redraws from the window in which it was registered, not from
+//! whichever window changes the value. A shared value can therefore wake several windows.
+//! A program with one window needs no context switching: what it installed stays installed.
 
 use crate::component::{FrameWake, frame_waker};
 use heca_core::layout::Size;

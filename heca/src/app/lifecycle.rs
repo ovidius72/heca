@@ -7,7 +7,6 @@ use crate::app::mutations::after_config_change;
 use crate::app::mutations::close_pane_by_id_anywhere;
 use crate::app_state::{AppState, InputMode};
 use crate::mouse;
-use heca_grid_ui::FrameWalk;
 use std::time::{Duration, Instant};
 use winit::event_loop::{ActiveEventLoop, ControlFlow};
 
@@ -174,10 +173,10 @@ pub(crate) fn handle_about_to_wait(event_loop: &ActiveEventLoop, state: &mut App
     // **Which surfaces are mid-exit, before anything advances.** The tick below is the one that
     // advances them — they are children of this tree — so the registry has to look either side of
     // it to catch the frame an exit finishes. Reading it afterwards misses that frame entirely.
-    let leaving_before = state.layers.leaving_before_tick(&state.window_root);
+    let leaving_before = state.layers.leaving_before_tick(state.window_root.tree());
     let mut chrome_animating = {
         let _s = step("wait.tree_tick");
-        state.window_root.tick(dt)
+        state.window_root.advance(dt)
     };
     // **A drag held past a widget's edge scrolls it**, every frame with the mouse still — a
     // terminal's selection dragged above it scrolls the history. The widget does the scrolling;
@@ -189,7 +188,7 @@ pub(crate) fn handle_about_to_wait(event_loop: &ActiveEventLoop, state: &mut App
         };
         chrome_animating |= {
             let _s = step("wait.edge_scroll_held");
-            heca_grid_ui::edge_scroll(&mut state.window_root, dt, speed)
+            heca_grid_ui::edge_scroll(state.window_root.tree_mut(), dt, speed)
         };
     }
     // The tree is the one truth about where the keyboard is; the store follows it.
@@ -206,7 +205,7 @@ pub(crate) fn handle_about_to_wait(event_loop: &ActiveEventLoop, state: &mut App
         let _s = step("wait.retire_exits");
         state
             .layers
-            .retire_finished_exits(&mut state.window_root, &leaving_before)
+            .retire_finished_exits(state.window_root.tree_mut(), &leaving_before)
     };
     // A surface that opened under a pointer that is not moving covers what the pointer was on:
     // hover is only worked out on a move, so it is prompted here.
@@ -243,7 +242,7 @@ pub(crate) fn handle_about_to_wait(event_loop: &ActiveEventLoop, state: &mut App
 
     // The system's window carries the same title the window shows in its top bar and reports to
     // the server — one title, from the session and the window's number.
-    if state.client.title != state.system_title {
+    if state.workspace_ui && state.client.title != state.system_title {
         state.system_title.clone_from(&state.client.title);
         state.window.set_title(&state.system_title);
     }

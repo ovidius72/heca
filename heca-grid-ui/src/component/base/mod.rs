@@ -2,7 +2,14 @@
 
 use super::*;
 
-mod methods;
+mod appearance;
+mod children;
+mod geometry;
+mod init;
+mod interaction;
+mod motion;
+mod observation;
+mod presence;
 #[cfg(test)]
 mod tests;
 
@@ -657,15 +664,14 @@ pub struct BaseFields {
     /// `on_layout`.
     pub(crate) offset_box: Rectangle,
     /// How far its in-flow content reaches, as the last layout left it, not floored at its own
-    /// size — see [`content_size`](Self::content_size); [`scroll_size`](Self::scroll_size) is this
+    /// size — see [`Base::content_size`]; [`Base::scroll_size`] is this
     /// floored. Written with [`offset_box`](Self::offset_box).
     pub(crate) content_size: Size,
     /// [`offset_box`](Self::offset_box) as a value to follow — see
     /// [`offset_box_signal`](Self::offset_box_signal). Made when first asked for, so a widget
     /// nobody follows costs nothing.
     offset_box_signal: std::cell::OnceCell<heca_reactive::Signal<Rectangle>>,
-    /// [`scroll_size`](Self::scroll_size) as a value to follow — see
-    /// [`scroll_size_signal`](Self::scroll_size_signal).
+    /// [`Base::scroll_size`] as a value to follow — see [`Base::scroll_size_signal`].
     scroll_size_signal: std::cell::OnceCell<heca_reactive::Signal<Size>>,
     /// [`content_size`](Self::content_size) as a value to follow — see
     /// [`content_size_signal`](Self::content_size_signal).

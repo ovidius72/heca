@@ -94,6 +94,43 @@ fn part(window: &Flex, name: &str) -> heca_core::layout::Rectangle {
         .unwrap_or_else(|| panic!("the window has a {name} part"))
 }
 
+#[test]
+fn the_dock_title_glow_is_visible_above_its_row() {
+    use heca_grid_ui::DrawCommand;
+
+    let theme = GuiTheme::default();
+    let mut window = window_with(&one_pane_tree(1), &theme);
+    let size = heca_grid_ui::Size::new(1000.0, 600.0);
+    let scene = heca_grid_ui::testing::scene(&mut window, size, &theme);
+    let header =
+        heca_grid_ui::node_with_key(&window, &crate::chrome::dock_header_key("workspaces"))
+            .expect("the mounted dock's title row")
+            .base()
+            .bounds;
+    let mut clips = Vec::new();
+    for cmd in scene.iter() {
+        match cmd {
+            DrawCommand::PushClip(rect) => clips.push(rect.loc.y),
+            DrawCommand::PopClip => {
+                clips.pop().expect("paired clip");
+            }
+            DrawCommand::Rect(r) if r.rect == header => {
+                let Some(glow) = r.glow else { continue };
+                let top = clips.iter().copied().fold(0.0, f64::max);
+                let halo = f64::from(glow.radius);
+                assert!(
+                    halo > 0.0 && top <= header.loc.y - halo,
+                    "header top {}, glow radius {halo}, clipping tops {clips:?}",
+                    header.loc.y
+                );
+                return;
+            }
+            _ => {}
+        }
+    }
+    panic!("the title row at {header:?} did not draw its glow");
+}
+
 /// **A sidebar taller than the window is held to it**, at every window size: the sidebar and the
 /// panes end where the bottom bar begins, and the bottom bar is whole inside the window.
 #[test]
@@ -103,7 +140,7 @@ fn a_sidebar_with_more_rows_than_fit_keeps_the_window_to_the_window() {
     for (w, h) in [(1280.0, 800.0), (800.0, 600.0)] {
         let mut window = window_with(&tree, &theme);
         let size = heca_core::layout::Size::new(w, h);
-        crate::chrome::lay_out_window(&mut window, size, &theme);
+        heca_grid_ui::testing::scene(&mut window, size, &theme);
         let (left, bottom) = (part(&window, "left"), part(&window, BarId::Bottom.as_str()));
         let panes = crate::chrome::panes_box_in(&window).expect("the panes cell");
         let bar_top = bottom.loc.y;

@@ -139,6 +139,60 @@ fn a_column_keeps_its_proportion_when_the_window_changes() {
     }
 }
 
+/// Closing a sidebar cannot hide a column on the left and expose unused room past the last one.
+#[test]
+fn toggling_a_sidebar_does_not_scroll_past_the_end_of_the_columns() {
+    crate::clock::hold();
+    let mut space = space_with_columns(2);
+    space.options.padding = Padding {
+        left: 10.0,
+        right: 20.0,
+        ..Padding::default()
+    };
+    for focus in [0, 1] {
+        space.m().activate_column(focus);
+        settle(&mut space);
+
+        for width in [900.0, 1280.0, 900.0] {
+            space.m().update_working_area(area(width));
+            let view = space.r();
+            let inside = view.area();
+            let columns = view.columns_with_positions();
+            let first = columns.first().unwrap().rect;
+            let last = columns.last().unwrap().rect;
+            assert_eq!(view.active_column_idx(), focus);
+            assert_eq!(first.loc.x, inside.loc.x, "both half-width columns fit");
+            assert_eq!(last.loc.x + last.size.w, inside.loc.x + inside.size.w);
+        }
+    }
+    crate::clock::release();
+}
+
+#[test]
+fn widening_until_fixed_columns_fit_respects_the_centering_policy() {
+    crate::clock::hold();
+    for policy in [CenterFocusedColumn::Never, CenterFocusedColumn::Always] {
+        let mut space = test_scrolling_space();
+        space.options.center_focused_column = policy;
+        for id in 1..=2 {
+            space
+                .m()
+                .add_column(None, test_column(id, ColumnWidth::Fixed(600.0)), true);
+        }
+        settle(&mut space);
+        space.m().update_working_area(area(1500.0));
+        let columns = space.r().columns_with_positions();
+        let first = columns.first().unwrap().rect;
+        let active = columns.last().unwrap().rect;
+        if policy == CenterFocusedColumn::Always {
+            assert_eq!(active.loc.x + active.size.w / 2.0, 750.0);
+        } else {
+            assert_eq!(first.loc.x, 0.0, "the old overflow is gone");
+        }
+    }
+    crate::clock::release();
+}
+
 /// **The focused column stays on screen when the window changes, and a slide in flight is left to
 /// finish** — the view resting on a column re-fits it to the new window (niri re-fits on a resize),
 /// while a view that is still sliding keeps sliding to where it was going.

@@ -79,3 +79,86 @@ fn a_background_job_can_request_the_next_frame() {
         "a fresh ask after the host took the request"
     );
 }
+
+#[test]
+fn an_idle_window_paints_the_latest_title_in_one_requested_frame() {
+    use heca_grid_ui::{DrawCommand, Label, LayoutEngine, PaintCx, Scene, Size, Theme};
+    use heca_reactive::{SignalUpdate as _, signal};
+
+    let frames = Frames::count();
+    let title = signal(String::from("before"));
+    let mut label = Label::new(title);
+    let size = Size::new(320.0, 100.0);
+    LayoutEngine::new().compute(&mut label, size);
+    frames.served();
+
+    title.set("intermediate".into());
+    title.set("after".into());
+    assert_eq!(frames.asked(), 1, "two updates wake the idle host once");
+
+    LayoutEngine::new().compute(&mut label, size);
+    let mut scene = Scene::new();
+    heca_grid_ui::paint_child(&label, &mut PaintCx::new(&mut scene, &Theme::default()));
+    let words: Vec<_> = scene
+        .iter()
+        .filter_map(|cmd| match cmd {
+            DrawCommand::Text(text) => Some(text.text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(words, ["after"]);
+    assert_eq!(
+        frames.asked(),
+        0,
+        "painting the title does not wake the host again"
+    );
+}
+
+#[test]
+fn a_live_title_wakes_its_own_window_even_during_another_windows_turn() {
+    use heca_grid_ui::{Label, LayoutEngine, Size};
+    use heca_reactive::{SignalUpdate as _, signal};
+
+    let first = Frames::count();
+    let title = signal(String::from("before"));
+    let mut label = Label::new(title);
+    LayoutEngine::new().compute(&mut label, Size::new(320.0, 100.0));
+    let _first_window = heca_grid_ui::WindowContext::capture();
+    first.served();
+
+    let second = Frames::count();
+    title.set("after".into());
+    assert_eq!(
+        (first.asked(), second.asked()),
+        (1, 0),
+        "only the window displaying the changed value needs a frame"
+    );
+}
+
+#[test]
+fn a_shared_title_wakes_each_window_until_its_label_is_removed() {
+    use heca_grid_ui::{Label, LayoutEngine, Size, WindowContext};
+    use heca_reactive::{SignalUpdate as _, signal};
+
+    let title = signal(String::from("before"));
+    let show = || {
+        let frames = Frames::count();
+        let mut label = Label::new(title);
+        LayoutEngine::new().compute(&mut label, Size::new(320.0, 100.0));
+        frames.served();
+        (WindowContext::capture(), frames, label)
+    };
+    let (a, first, left) = show();
+    let (b, second, _right) = show();
+    title.set("shared".into());
+    assert_eq!((first.asked(), second.asked()), (1, 1));
+
+    a.enter();
+    first.served();
+    drop(left);
+    b.enter();
+    second.served();
+    a.enter();
+    title.set("only on the right".into());
+    assert_eq!((first.asked(), second.asked()), (0, 1));
+}

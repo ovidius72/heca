@@ -105,7 +105,7 @@ pub(crate) fn placement_for(
 pub(crate) fn region_on_screen(state: &crate::app_state::AppState, region: RegionId) -> bool {
     match region {
         RegionId::LeftSidebar | RegionId::RightSidebar => {
-            crate::chrome::window::pane_area::sidebar_on_screen_in(&state.window_root, region)
+            crate::chrome::window::pane_area::sidebar_on_screen_in(state.window_root.tree(), region)
         }
         RegionId::TopBar | RegionId::BottomBar => false,
     }

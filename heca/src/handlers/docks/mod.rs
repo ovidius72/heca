@@ -314,7 +314,8 @@ pub fn handle_resize_container(
         return Err(format!("no dock '{container_id}' is placed"));
     };
     let height = |id: &str| {
-        heca_grid_ui::node_with_key(&state.window_root, id).map(|seat| seat.base().bounds.size.h)
+        heca_grid_ui::node_with_key(state.window_root.tree(), id)
+            .map(|seat| seat.base().bounds.size.h)
     };
     // The open docks of the region, as shown, with their heights on screen.
     let open: Vec<(String, f64)> = state
@@ -346,7 +347,7 @@ pub fn handle_resize_container(
     // rebuilt and a drag of the edge goes on under the pointer.
     for ((id, _), share) in open.iter().zip(shares) {
         state.chrome_host.set_share(id, share);
-        if let Some(seat) = heca_grid_ui::node_with_key_mut(&mut state.window_root, id) {
+        if let Some(seat) = heca_grid_ui::node_with_key_mut(state.window_root.tree_mut(), id) {
             seat.set_flex(share);
         }
     }
@@ -463,11 +464,13 @@ pub fn handle_layer_visibility(
     let Some(id) = state.layers.by_name(name) else {
         return Ok(());
     };
-    let visible = state.layers.is_visible_named(&state.window_root, name);
+    let visible = state
+        .layers
+        .is_visible_named(state.window_root.tree(), name);
     let show = layer_shows(show, arguments, &shown_with, visible);
     match show {
-        true => state.layers.show(&mut state.window_root, id),
-        false => state.layers.hide(&mut state.window_root, id),
+        true => state.layers.show(state.window_root.tree_mut(), id),
+        false => state.layers.hide(state.window_root.tree_mut(), id),
     }
     Ok(())
 }

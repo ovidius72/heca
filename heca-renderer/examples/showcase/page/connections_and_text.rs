@@ -107,32 +107,29 @@ pub(super) fn build(theme: &Theme) -> Grid {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use heca_grid_ui::FrameWalk as _;
 
     #[test]
     fn resizing_the_editor_keeps_its_top_and_the_button_gap_fixed() {
         let theme = Theme::default();
-        let mut demo = build(&theme).width(900.0);
-        let frame = |root: &mut dyn Component| {
-            LayoutEngine::new()
-                .theme(&theme)
-                .compute(root, Size::new(900.0, 900.0));
-        };
-        frame(&mut demo);
+        let mut demo = WindowTree::new(build(&theme).width(900.0), theme);
+        let viewport = Size::new(900.0, 900.0);
+        demo.frame(viewport, 0.0);
         let positions = |root: &dyn Component| {
             let editor = root.base().children[2].base();
             let field = editor.children[1].base().bounds;
             let footer = editor.children[2].base().bounds;
             (field.loc.y, footer.loc.y - field.loc.y - field.size.h)
         };
-        let before = positions(&demo);
+        let before = positions(demo.tree());
         for delta in [80.0, -1000.0, 40.0] {
-            let height = demo.base().children[2].base().children[1]
+            let height = demo.tree().base().children[2].base().children[1]
                 .base()
                 .bounds
                 .size
                 .h;
-            let grip = demo.base().children[2].base().children[1].base().children[1]
+            let grip = demo.tree().base().children[2].base().children[1]
+                .base()
+                .children[1]
                 .base()
                 .children[1]
                 .base()
@@ -142,16 +139,12 @@ mod tests {
                 grip.loc.y + grip.size.h / 2.0,
             );
             let to = Point::new(from.x, from.y + delta);
-            heca_grid_ui::dispatch(
-                &mut demo,
-                &Event::pointer_pressed(from, PointerButton::Left),
-            );
-            heca_grid_ui::dispatch(&mut demo, &Event::pointer_moved(to));
-            demo.tick(0.0);
-            frame(&mut demo);
-            heca_grid_ui::dispatch(&mut demo, &Event::pointer_released(to, PointerButton::Left));
-            let after = positions(&demo);
-            let resized = demo.base().children[2].base().children[1]
+            demo.handle(&Event::pointer_pressed(from, PointerButton::Left));
+            demo.handle(&Event::pointer_moved(to));
+            demo.frame(viewport, 0.0);
+            demo.handle(&Event::pointer_released(to, PointerButton::Left));
+            let after = positions(demo.tree());
+            let resized = demo.tree().base().children[2].base().children[1]
                 .base()
                 .bounds
                 .size

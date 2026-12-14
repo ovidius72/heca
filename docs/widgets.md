@@ -72,19 +72,18 @@ other index into `children`.
 ## Mental model
 
 ```
-Build a tree         Lay out              Paint                 Rasterize
-─────────────        ──────────           ──────────            ──────────
-Flex / Card /        LayoutEngine         Component::paint  →   heca-renderer
-Button / ...   ───►  .compute(root,  ───► writes DrawCommands   enqueue_scene
-(retained tree)      window_size)         into a Scene          → GPU
+Application          Window runtime                      Renderer
+───────────          ──────────────                      ────────
+Root::render(app) →  mount the view for each window
+                     measure and paint its tree → Scene → GPU
 ```
 
 - A **`Component`** owns a **`Base`** (style, computed `bounds`, visibility/disabled/focus
-  signals, children) and implements `paint`/`event`/`tick`.
+  signals, children). A widget can draw its own chrome; the runtime draws its children.
 - **Layout** is `taffy` Flexbox at component-internal altitude — it lays widgets *inside*
   a panel; it never positions windows/panes.
 - **Reactivity**: a `Signal<T>` is a `Copy` handle; `.get()` subscribes, `.set()` marks
-  dirty. The host coalesces dirty signals into a repaint.
+  dirty. Each observing window coalesces changes into a repaint.
 - The library **never** touches `wgpu`/`winit`. The host owns the window/event loop and
   feeds the emitted `Scene` to `heca-renderer`.
 
@@ -98,7 +97,9 @@ Button / ...   ───►  .compute(root,  ───► writes DrawCommands   
 
 ```toml
 [dependencies]
-heca-grid-ui = { path = "../heca-grid-ui" }   # for rendering you also want heca-renderer
+heca = { path = "../heca" }                   # the native application entry
+heca-grid-ui = { path = "../heca-grid-ui" }   # widgets and View
+heca-reactive = { path = "../heca-reactive" } # live values
 ```
 
 Pull the common API in via the prelude, and live values from `heca-reactive`:
@@ -116,108 +117,53 @@ The prelude re-exports: all widgets; the builder traits (`LayoutExt`, `StyleExt`
 ### 2. Build a retained tree
 
 ```rust
-let theme = Theme::grid_tron();
-let mut ui = Flex::column()
-    .padding(24.0)
-    .gap(16.0)
-    .child(Card::new("UPLINK")
-        .background(theme.surface)
-        .border(theme.accent, 1.5)
-        .glow(theme.glow)
-        .child(Label::new("ONLINE").color(theme.foreground)))
-    .child(Button::primary("DEREZ").on_click(|_| println!("clicked")));
+Card::new("UPLINK").child(Label::new("ONLINE"))
 ```
 
-### 3. Lay out, paint, render — each frame
+### 3. Mount the application
 
 ```rust
-use heca_grid_ui::{LayoutEngine, PaintCx, Scene, Size};
+use heca_grid_ui::component::{Component, View};
+use heca_grid_ui::Label;
 
-// (a) size the root to the window and compute layout. The theme carries the UI
-//     font every widget inherits (see "Font sizing"): lay out with
-//     `theme.with_font_size(f)` and a font change reflows the whole tree.
-ui.base_mut().style.width  = Length::Px(win_w);
-ui.base_mut().style.height = Length::Px(win_h);
-LayoutEngine::new()
-    .theme(&theme)
-    .compute(&mut ui, Size::new(win_w as f64, win_h as f64));
+#[heca_grid_ui::view(root)]
+#[derive(PartialEq)]
+struct App { greeting: String }
 
-// (b) paint into a fresh Scene. Pass the window size as the viewport so overlay
-//     widgets (Select) can flip/cap their popup against the screen edges.
-let mut scene = Scene::new();
-{
-    let mut cx = PaintCx::new(&mut scene, &theme)
-        .with_viewport(Size::new(win_w as f64, win_h as f64));
-    ui.paint(&mut cx);
+impl View for App {
+    fn render(&self) -> impl Component + 'static { Label::new(self.greeting.clone()) }
 }
 
-// (c) hand the Scene to the renderer (heca-renderer)
-heca_renderer::scene::enqueue_scene(&mut grid_renderer, &mut text_renderer, &scene);
+fn main() { heca::Root::new("Hello").render(App::new("Welcome".to_owned())); }
 ```
 
-See [`heca-renderer/examples/showcase/main.rs`](../heca-renderer/examples/showcase/main.rs) for a
-complete winit + wgpu host (`cargo run -p heca-renderer --example showcase`).
+`Root::render(app)` launches the native program. `View::render(&self)` describes the children of
+one mounted instance. Neither the application nor a plugin drives frames. A plugin describes its
+tree as `ViewNode` and the host mounts it. Only a native backend uses `heca_grid_ui::runtime`:
+`WindowTree` receives input and time and `WindowFrame::frame` returns the complete `Scene`.
+See the [native example](../heca/examples/root_view.rs) and the [UI model](ui-model.md).
 
 **Layout comes first, and nothing is painted before it has a box.** A widget's layout node is
 written as the engine walks, so one the walk has never reached has no bounds — and its default ones
 sit at the window's origin with no size. The paint pass skips such a widget entirely rather than
 drawing it there. You get this without asking for it, in both directions:
 
-- **Building a tree, then painting it without laying it out, draws nothing.** That is the order the
-  app always uses, and a test that paints must compute layout first.
+- **The runtime measures before painting.** Headless tests get the same order with
+  `heca_grid_ui::testing::scene(&mut tree, size, &theme)`.
 - **A widget added to a tree *while* that tree is being laid out** — a container putting a child
   back once the room returns, say — is simply not drawn until the next layout reaches it. Without
   the rule it appeared in the top-left corner of the window for one frame, which during a drag is a
   continuous flicker.
 
-### 4. Wire input
-
-The host maps platform keys onto the renderer-agnostic `GridKey`/`Modifiers` and drives
-the tree:
+### 4. Handle input on the widget
 
 ```rust
-// Pointer: ONE kind of event, carrying the button and the modifiers. The framework hit-tests it,
-// pairs the press with the release, counts the run, and delivers what it meant — a `Click`, a
-// `RightClick`, an `Enter`/`Leave`, a drag — and a press focuses what it landed on. **Every event,
-// pointer and key alike, goes in through `heca_grid_ui::dispatch` from the root**: a key reaches the
-// widget holding the focus and bubbles through what holds it (an open palette's arrows reach the
-// palette around its field), a press reaches an open overlay outside its parent's box. There is
-// no second door.
-heca_grid_ui::dispatch(&mut ui, &Event::pointer_moved(pos));
-heca_grid_ui::dispatch(&mut ui, &Event::pointer_pressed(pos, PointerButton::Left));
-heca_grid_ui::dispatch(&mut ui, &Event::pointer_released(pos, PointerButton::Left));
-heca_grid_ui::dispatch(&mut ui, &Event::wheel(pos, delta_x, delta_y));
-// A real device: say what it reported and let the library fill in lines and pixels alike — a
-// trackpad's logical pixels counted in lines of the UI text (the library knows its line), Shift
-// turning a plain wheel sideways. Every host converts the same way.
-let raw = RawPointer::new(RawPointerKind::Wheel, pos).with_wheel(WheelTurn::Pixels(0.0, 24.0), shift);
-heca_grid_ui::dispatch(&mut ui, &Event::Raw(raw));
-
-// The pointer left the window: hover, capture and any drag end with it.
-heca_grid_ui::dispatch(&mut ui, &Event::pointer_cancelled());
-
-// modifiers (broadcast so text widgets can do word/line editing)
-heca_grid_ui::dispatch(&mut ui, &Event::ModifiersChanged(mods));
-
-// keyboard: the key for shortcuts and navigation, the TEXT for typing — a field types from
-// `TextInput` alone, so nothing has to reconstruct a character from a combo key.
-if let Some(text) = committed_text {
-    heca_grid_ui::dispatch(&mut ui, &Event::TextInput(text));
-}
-// Files dropped on the window, and where: delivered like a click, to the widget under `pos`.
-heca_grid_ui::dispatch(&mut ui, &Event::FilesDropped { paths: vec![dropped_path], pos });
-// The tree first; only a key no widget takes is the host's (like a window's own shortcuts).
-if heca_grid_ui::dispatch(&mut ui, &Event::Key { key, pressed: true }) == Handled::No {
-    match key {
-        GridKey::Tab    => focus.advance(&mut ui, !mods.shift),  // Shift+Tab = backward
-        GridKey::Escape => focus.clear(&mut ui),
-        _ => {}
-    }
-}
-
-// animations (hover, caret blink, spinner, sliding underline, …)
-let still_animating = ui.tick(dt_seconds);   // request another frame while true
+Button::primary("Refresh").on_press(heca::Intent::new("refresh"))
 ```
+
+The application registers the `refresh` action, not an input loop. The runtime routes
+pointer events to the hit widget and keys to the focused widget; events bubble through
+their ancestors. See [the event model](#the-event-model--the-framework-resolves-the-pointer-and-walks-the-tree).
 
 ---
 
@@ -276,7 +222,7 @@ Embedded by every widget; holds shared state. Access via `component.base()` /
 | `overlay_occludes(&self, pos: Point) -> bool` | `false` | Whether the widget's **overlay surface geometrically covers** `pos`. Distinct from `overlay_active` (input grab): a non-grabbing toast card still occludes the points it covers; a **modal** ([`Dialog`](#dialog) scrim, open [`CommandPalette`](#commandpalette)) occludes the whole viewport; an open [`Select`](#select) occludes its panel rect. A host checks it (via the free fn `heca_grid_ui::overlay_occluded_at(root, pos)`, which scans a tree) before synthesizing a page-level action from raw input — e.g. right-click → context menu must not fire under an overlay. `ContextMenu` deliberately keeps the default so a second right-click re-anchors it. |
 | `text_summary(&self) -> Option<String>` | first child that has one | The **accessible name** of the widget's content: the plain text of a composed subtree. `Label` supplies it; a `Choice` holding an `Icon` + `Label("HIGH")` summarizes to `"HIGH"`. It exists because a control sometimes needs the *text* of content whose type it cannot see (children are `impl Component`) — it is the widget's **name**, never its value: a [`Select`](#select)'s or a [`Tabs`](#tabs)' value is which option is chosen — the caller's `.value(..)`, as the DOM's `select.value`. Override it in a widget that renders text it owns. |
 | `glyph_summary(&self) -> Option<Glyph>` | first child that has one | The **glyph** the widget carries, the way `text_summary` is its words: an `Icon` answers with its own; a `Button` with an icon with that one. Override it in a widget that draws a glyph it owns. |
-| `paint(&self, cx: &mut PaintCx)` | base chrome + children | Emit `DrawCommand`s. |
+| `paint(&self, cx: &mut PaintCx)` | base chrome | Draw this widget only. The runtime paints the children. |
 | `on_event_capture(&mut self, ev) -> Handled` | `No` | Handle an event **before** this widget's children see it. `Yes` stops the walk. See [the event model](#the-event-model--the-framework-resolves-the-pointer-and-walks-the-tree). |
 | `on_event(&mut self, ev) -> Handled` | `No` | Handle an event the children **declined**. Registered [`EventExt`](#what-every-widget-gets) handlers run just before it, so an author's handler can take the event from the widget's own behaviour. |
 | `hit_bounds(&self) -> Option<Rectangle>` | `Some(bounds)` | The rect this widget occupies **for input**, or `None` when it takes none at all. Overridden by a widget that draws a floating panel (a menu, a palette) or that is inert right now (a closed [`Overlay`](#overlay), whose subtree is still laid out). |
@@ -1897,15 +1843,11 @@ request one every pass). A test fails the build if anything writes the field dir
 self.base.children.remove(i);
 self.base.mark_needs_layout();
 
-// In the host's frame, BEFORE it decides whether to lay out:
-if heca_grid_ui::take_needs_layout(&root) {
-    layout_dirty = true;
-}
 ```
 
 `take_needs_layout(root)` walks the tree, uses up the requests as it reads them, and answers a
 **bool** — there is nothing to union, because layout is a whole-tree pass. It is the layout twin of
-the damage walk, and a host calls it the same way, once a frame. A check that must only look —
+the damage walk. The window runtime consumes these requests before painting. A check that must only look —
 inside the library, or in a test — calls `asks_for_layout(root)`, which leaves every request for
 the host to take.
 
@@ -6294,7 +6236,7 @@ from its contents, so callers do not branch on filename extensions.
 | | what it does |
 |---|---|
 | `new()` | An image with no picture yet — say which with `src`; until then its `fallback` shows. `Image::from(source)` starts from one. |
-| `.src(picture)` | The picture — the image's one door for it: a source (`ImageSource::file(path)`, `ImageSource::svg(text)`, `ImageSource::bytes(data)`, or a path as text), `None` for no picture (the `fallback` shows), or a value that chan… |
+| `.src(picture)` | The picture — the image's one door for it: a source (`ImageSource::file(path)`, `ImageSource::svg(text)`, `ImageSource::bytes(data)`; |
 | `.asset_root(root)` | Resolve relative filenames against this explicit directory, such as a plugin package root. |
 | `.fit(fit)` | Contain (default), cover or stretch the picture inside its laid-out box. |
 | `.color(color)` | CSS `currentColor` for SVGs; unset inherits the enclosing control or theme foreground. Bitmap pixels and explicit SVG brand colours are preserved. |
@@ -8099,10 +8041,8 @@ row.tooltip(Tag::new(program).segment_text(model).segment_text(folder)); // a wi
 below) holding the content, padded with steps of the theme's rhythm. Words are a wrapping `Label`
 that keeps their line breaks. Nothing in it is measured by hand, so whatever it holds fits.
 
-> ⚠️ **The bubble is drawn by `paint_child`, not by the widget's own `paint`.** Anything that paints
-> a tree with a bare `.paint(cx)` shows the widget and none of the three things the framework draws
-> over it — no tooltip, no hint letter, no drag feedback. Hosts and tests must go through
-> `paint_child`, exactly as the letter already requires.
+> **The runtime draws the bubble**, just like a hint letter or drag feedback. No extra pass is
+> needed in an application. To inspect it in a headless test, use `heca_grid_ui::testing::scene`.
 
 **The bubble is an [`Overlay`](#overlay)** placed beside the widget (`.beside(rect, side, gap)`),
 framed with the accent edge at `tooltip_border`, the theme's glow at `GlowLevel::Thin` and a hover
@@ -10548,8 +10488,7 @@ let mut root = Flex::row()
     .padding(Spacing::S2)                              // token, not a literal
     .child(Tag::new(label).color(theme.colors.accent));
 
-LayoutEngine::new().theme(&theme).compute(&mut root, viewport);
-root.paint(&mut cx);
+// Place this subtree in the view returned by the application's render().
 ```
 
 Margins work on the **root** as well as on a child — `compute` offsets the root by its own

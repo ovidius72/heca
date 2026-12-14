@@ -6,6 +6,7 @@ use super::countdown::Countdown;
 use super::glide::Glide;
 use super::interpolate::{Distance, Interpolate};
 use super::transition::{Cycle, Easing, Repeat, Transition};
+use crate::component::{FrameWake, observe_frame};
 use heca_reactive::{Signal, SignalGet, SignalUpdate};
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
@@ -88,7 +89,7 @@ impl<T: Interpolate> Moving<T> {
     /// **Go to `to`** — the rules of a transition. Returns what to write now: the value itself
     /// when it is a cut. Written by the caller, once this state is let go, so whoever follows the
     /// value may read it back.
-    fn retarget(&mut self, to: T) -> Option<T> {
+    fn retarget(&mut self, to: T, window: &FrameWake) -> Option<T> {
         // (c) The same target changes nothing.
         if to == self.run_to {
             return None;
@@ -127,7 +128,7 @@ impl<T: Interpolate> Moving<T> {
         self.run_to = to.clone();
         // (d, e) The time is read for this run; none at all is a cut.
         if self.clock.start_share(share) {
-            crate::component::request_frame();
+            window.request();
             None
         } else {
             self.pos_from = target;
@@ -171,7 +172,7 @@ pub(crate) fn follow_source<T: Interpolate>(
     state: Weak<RefCell<Moving<T>>>,
     source: crate::builders::LiveValue<T>,
 ) {
-    heca_reactive::create_effect(move |seen: Option<()>| {
+    observe_frame(move |seen: Option<()>, window| {
         let value = source.now();
         let Some(state) = state.upgrade() else { return };
         let (out, write) = {
@@ -180,7 +181,7 @@ pub(crate) fn follow_source<T: Interpolate>(
                 moving.rest_at(value.clone());
                 Some(value)
             } else {
-                moving.retarget(value)
+                moving.retarget(value, window)
             };
             (moving.out, write)
         };
@@ -238,7 +239,7 @@ impl<T: Distance> Settling<T> {
     }
 
     /// **Head for `to`.** Returns what to write now: the target itself when it is a cut.
-    fn retarget(&mut self, to: T) -> Option<T> {
+    fn retarget(&mut self, to: T, window: &FrameWake) -> Option<T> {
         if to == self.target {
             return None;
         }
@@ -253,7 +254,7 @@ impl<T: Distance> Settling<T> {
             self.pending = true;
             return None;
         }
-        crate::component::request_frame();
+        window.request();
         None
     }
 
@@ -303,7 +304,7 @@ pub(crate) fn follow_glide<T: Distance>(
     snaps: Signal<()>,
 ) {
     let snapped = state.clone();
-    heca_reactive::create_effect(move |seen: Option<()>| {
+    observe_frame(move |seen: Option<()>, window| {
         let value = source.now();
         let Some(state) = state.upgrade() else { return };
         let (out, write) = {
@@ -312,7 +313,7 @@ pub(crate) fn follow_glide<T: Distance>(
                 settling.target = value.clone();
                 Some(value)
             } else {
-                settling.retarget(value)
+                settling.retarget(value, window)
             };
             (settling.out, write)
         };
@@ -410,13 +411,13 @@ impl<T: Interpolate> Looping<T> {
 
     /// **Play or stop.** Stopped, it rests at `from` and asks for nothing. Playing, it starts from
     /// `from` — now, when the widget is shown; at the next shown step, when it is not yet.
-    pub(crate) fn play(&mut self, playing: bool) -> T {
+    pub(crate) fn play(&mut self, playing: bool, window: &FrameWake) -> T {
         self.playing = playing;
         self.clock.cancel();
         self.resume = playing && !self.shown;
         if playing && self.shown {
             let value = self.begin();
-            crate::component::request_frame();
+            window.request();
             value
         } else {
             self.from.clone()
@@ -425,17 +426,17 @@ impl<T: Interpolate> Looping<T> {
 
     /// **Hold it where it is, or let it go on** — CSS `animation-play-state: paused`. Nothing is
     /// written: the value stays where it was.
-    pub(crate) fn hold(&mut self, held: bool) -> Option<T> {
+    pub(crate) fn hold(&mut self, held: bool, window: &FrameWake) -> Option<T> {
         self.held = held;
         if !held && self.clock.is_running() {
-            crate::component::request_frame();
+            window.request();
         }
         None
     }
 
     /// Start over from `from`, if it plays.
-    pub(crate) fn restart(&mut self) -> Option<T> {
-        self.playing.then(|| self.play(true))
+    pub(crate) fn restart(&mut self, window: &FrameWake) -> Option<T> {
+        self.playing.then(|| self.play(true, window))
     }
 
     fn advance(&mut self, dt: f32, shown: bool) -> (Option<T>, bool) {
@@ -509,9 +510,9 @@ pub(crate) fn follow_control<T: Interpolate, V: Clone + PartialEq + 'static>(
     state: Weak<RefCell<Looping<T>>>,
     read: impl Fn() -> V + 'static,
     first: FirstRun,
-    act: impl Fn(&mut Looping<T>, V) -> Option<T> + 'static,
+    act: impl Fn(&mut Looping<T>, V, &FrameWake) -> Option<T> + 'static,
 ) {
-    heca_reactive::create_effect(move |seen: Option<()>| {
+    observe_frame(move |seen: Option<()>, window| {
         let value = read();
         let Some(state) = state.upgrade() else { return };
         if seen.is_none() && first == FirstRun::Learns {
@@ -519,7 +520,7 @@ pub(crate) fn follow_control<T: Interpolate, V: Clone + PartialEq + 'static>(
         }
         let (out, write) = {
             let mut looping = state.borrow_mut();
-            let write = act(&mut looping, value);
+            let write = act(&mut looping, value, window);
             (looping.out, write)
         };
         if let Some(value) = write {
@@ -575,11 +576,11 @@ impl<T: Clone + PartialEq + 'static> Ticking<T> {
         let stale = std::rc::Rc::new(std::cell::Cell::new(false));
         // What it reads is followed: a change marks it to be worked out again, and asks a frame.
         let (follows, marks) = (read.clone(), stale.clone());
-        heca_reactive::create_effect(move |first: Option<()>| {
+        observe_frame(move |first: Option<()>, window| {
             let _ = follows();
             if first.is_some() {
                 marks.set(true);
-                crate::component::request_frame();
+                window.request();
             }
         });
         let mut ticking = Self {
@@ -596,7 +597,7 @@ impl<T: Clone + PartialEq + 'static> Ticking<T> {
     }
 
     fn work_out(&mut self) {
-        let (value, next) = (self.read)();
+        let (value, next) = heca_reactive::untrack(|| (self.read)());
         if self.out.get_untracked() != value {
             self.out.set(value);
         }

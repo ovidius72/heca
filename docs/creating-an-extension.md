@@ -5,7 +5,7 @@
 properties is [widgets.md](widgets.md).*
 
 An **extension** is a Rust program built on heca: it says who it is, adds what it wants through the
-doors heca already has, and calls the same `heca::run(..)` plain heca calls. heca-pro is one. Nothing
+doors heca already has, and renders `WorkspaceApp` through the same native root as plain heca. heca-pro is one. Nothing
 an extension adds is special: heca's own docks, bars and overlays are added the same way.
 
 ## 1. Copy the starter kit
@@ -37,17 +37,19 @@ Run it with `cargo run`. Inside heca's own repository it is `cargo run -p heca-e
 ## 2. Say who it is
 
 ```rust
-let starter = heca::extension("starter").defaults(
+let starter = heca::extension("starter");
+let root = heca::Root::new("Starter").config(heca::RootConfig::new().extension_defaults(
+    &starter,
     include_str!("../config/config.default.toml"),
     include_str!("../config/keybindings.default.toml"),
-);
+));
 ```
 
 - The name (`starter`) prefixes everything it registers: `starter.toggle_panel`, `starter.panel`,
   `starter.notes`. Pick one that is yours.
 - Its defaults sit between heca's defaults and the user's own `config.toml` / `keybindings.toml`,
   so the user changes your keys and settings the same way as heca's (`heca --show-keys` lists them).
-- Register everything **before** `heca::run(..)`: it is queued and applied as heca starts.
+- Register contributions **before** `root.render(heca::WorkspaceApp::new())`: they are queued and applied as heca starts.
 
 ## 3. Where things go
 

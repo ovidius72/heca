@@ -168,7 +168,7 @@ pub(crate) fn open_command_palette(
         parent,
         LayerKind::OnDemand,
         heca_grid_ui::WidgetModel::new(palette),
-        &mut state.window_root,
+        state.window_root.tree_mut(),
     );
 
     state

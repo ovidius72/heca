@@ -196,12 +196,12 @@ fn follow<T: Clone + PartialEq + 'static>(
 ///
 /// [`Base::follow_as`]: crate::component::Base::follow_as
 fn follow_here<T: Clone + PartialEq + 'static>(target: Signal<T>, read: impl Fn() -> T + 'static) {
-    heca_reactive::create_effect(move |built: Option<()>| {
+    crate::component::observe_frame(move |built: Option<()>, window| {
         let value = read();
         if target.get_untracked() != value {
             target.set(value);
             if built.is_some() {
-                crate::component::request_frame();
+                window.request();
             }
         }
     });

@@ -23,13 +23,8 @@ fn a_row_carries_no_workspace_label() {
     // What is *drawn*, not what the tree holds — the question is whether a workspace name ever
     // reaches the screen.
     let viewport = heca_grid_ui::Size::new(1200.0, 800.0);
-    heca_grid_ui::LayoutEngine::new().compute(root.as_mut(), viewport);
-    let mut scene = heca_grid_ui::Scene::new();
     let theme = heca_grid_ui::theme::Theme::default();
-    heca_grid_ui::paint_widget(
-        &root,
-        &mut heca_grid_ui::PaintCx::new(&mut scene, &theme).with_viewport(viewport),
-    );
+    let scene = heca_grid_ui::testing::scene(root.as_mut(), viewport, &theme);
     let seen: Vec<String> = scene
         .iter()
         .filter_map(|c| match c {
@@ -86,7 +81,11 @@ fn the_assembled_map_stays_inside_the_window() {
             &shipped_keys(),
             None,
         );
-        heca_grid_ui::LayoutEngine::new().compute(root.as_mut(), heca_grid_ui::Size::new(w, h));
+        heca_grid_ui::testing::scene(
+            root.as_mut(),
+            heca_grid_ui::Size::new(w, h),
+            &Default::default(),
+        );
         let drawn = crate::chrome::surfaces::expose::testing::cards_bounds(root.as_ref())
             .expect("the map has cards");
         assert!(
@@ -122,8 +121,11 @@ fn the_map_owns_its_picker_and_every_card_is_a_target() {
     );
     // Open, as the host shows it: a closed map is gone to every walk, its picker included.
     root.show();
-    heca_grid_ui::LayoutEngine::new()
-        .compute(root.as_mut(), heca_grid_ui::Size::new(1280.0, 800.0));
+    heca_grid_ui::testing::scene(
+        root.as_mut(),
+        heca_grid_ui::Size::new(1280.0, 800.0),
+        &Default::default(),
+    );
 
     assert!(
         heca_grid_ui::collect_actions(root.as_ref()).contains(&PICK_ACTION.to_string()),
@@ -151,15 +153,10 @@ fn the_backdrop_is_the_painting_themes_background_at_its_scrim() {
     );
     root.show();
     let viewport = heca_grid_ui::Size::new(1200.0, 800.0);
-    heca_grid_ui::LayoutEngine::new().compute(root.as_mut(), viewport);
     let mut theme = heca_grid_ui::theme::Theme::default();
     theme.colors.background = heca_grid_ui::Color::rgb(0x21, 0x43, 0x65);
     theme.colors.interaction.scrim = 77;
-    let mut scene = heca_grid_ui::Scene::new();
-    heca_grid_ui::paint_widget(
-        &root,
-        &mut heca_grid_ui::PaintCx::new(&mut scene, &theme).with_viewport(viewport),
-    );
+    let scene = heca_grid_ui::testing::scene(root.as_mut(), viewport, &theme);
     let veil = theme.colors.background.with_alpha(77);
     assert!(
         scene

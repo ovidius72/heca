@@ -50,7 +50,7 @@ pub use flash::FlashExt;
 pub use focus::FocusExt;
 pub use hint::HintExt;
 pub use identity::{IdentityExt, IntoName, IntoNames};
-pub use layout::{AsWidget, LayoutExt};
+pub use layout::{AsWidget, LayoutExt, LayoutTarget};
 pub use live_value::{IntoLive, LiveValue};
 pub(crate) use live_value::{
     LayoutField, LayoutValue, SizeField, SpaceField, apply_size_values, apply_size_variant_value,

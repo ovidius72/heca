@@ -50,7 +50,7 @@ impl ApplicationHandler for App {
                 // it falls to the page tree (whose own overlay scan covers an open
                 // Select dropdown) and then the widget under the cursor.
                 let ev = Event::Raw(state.raw(RawPointerKind::Moved, PointerButton::Left));
-                heca_grid_ui::dispatch(&mut state.ui, &ev);
+                state.ui.root.handle(&ev);
                 state.window.request_redraw();
             }
             WindowEvent::MouseInput {
@@ -64,8 +64,8 @@ impl ApplicationHandler for App {
                 // outside its layout bounds; otherwise dispatch focuses the clicked
                 // widget (clearing focus on a miss) and delivers the press.
                 let ev = Event::Raw(state.raw(RawPointerKind::Pressed, PointerButton::Left));
-                heca_grid_ui::dispatch(&mut state.ui, &ev);
-                state.layout_dirty = true; // a click can change content/size
+                state.ui.root.handle(&ev);
+                state.ui.root.invalidate_layout();
                 state.window.request_redraw();
             }
             WindowEvent::MouseInput {
@@ -86,12 +86,13 @@ impl ApplicationHandler for App {
                 // declares `on_right_click` owns its own menu, and the host only falls back to
                 // its page-level one when nothing claimed the press.
                 let ev = Event::Raw(state.raw(RawPointerKind::Pressed, PointerButton::Right));
-                let claimed = heca_grid_ui::dispatch(&mut state.ui, &ev) == Handled::Yes;
-                let occluded = heca_grid_ui::overlay_occluded_at(&state.ui, state.cursor);
+                let claimed = state.ui.root.handle(&ev) == Handled::Yes;
+                let occluded =
+                    heca_grid_ui::overlay_occluded_at(state.ui.root.tree(), state.cursor);
                 if !claimed && !occluded {
                     state.menu_anchor.set(state.cursor);
                     state.menu_open.set(true);
-                    state.layout_dirty = true;
+                    state.ui.root.invalidate_layout();
                     state.window.request_redraw();
                 }
             }
@@ -101,7 +102,7 @@ impl ApplicationHandler for App {
                 ..
             } => {
                 let ev = Event::Raw(state.raw(RawPointerKind::Released, PointerButton::Left));
-                heca_grid_ui::dispatch(&mut state.ui, &ev);
+                state.ui.root.handle(&ev);
                 state.window.request_redraw();
             }
             WindowEvent::MouseWheel { delta, .. } => {
@@ -133,7 +134,7 @@ impl ApplicationHandler for App {
                     // the ROOT ScrollRegion scrolls the whole page (a real scroll
                     // viewport).
                     let ev = Event::Raw(raw);
-                    heca_grid_ui::dispatch(&mut state.ui, &ev);
+                    state.ui.root.handle(&ev);
                     state.window.request_redraw();
                 }
             }
@@ -152,7 +153,7 @@ impl ApplicationHandler for App {
                     shift: s.shift_key(),
                     meta: s.super_key(),
                 });
-                heca_grid_ui::dispatch(&mut state.ui, &ev);
+                state.ui.root.handle(&ev);
             }
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
                 // **Committed text goes in as text.** A field types from `Event::TextInput` and
@@ -183,15 +184,17 @@ impl ApplicationHandler for App {
                         GridKey::Char('k') if state.ctrl => {
                             state.palette_open.set(true);
                         }
-                        GridKey::Tab => state.focus.advance(&mut state.ui, !state.shift),
+                        GridKey::Tab => state.focus.advance(state.ui.root.tree_mut(), !state.shift),
                         GridKey::Escape => {
                             state.set_rail_pick(false);
-                            state.focus.clear(&mut state.ui);
+                            state.focus.clear(state.ui.root.tree_mut());
                         }
                         // `[` collapses the sidebar to its icon rail (G5) and back,
                         // but only when nothing is focused — so it still types into
                         // a focused Input.
-                        GridKey::Char('[') if !heca_grid_ui::holds_keyboard(&state.ui) => {
+                        GridKey::Char('[')
+                            if !heca_grid_ui::holds_keyboard(state.ui.root.tree()) =>
+                        {
                             let next = match state.sidebar_mode.get_untracked() {
                                 RegionMode::CollapsedRail => RegionMode::Expanded,
                                 _ => RegionMode::CollapsedRail,
@@ -200,20 +203,26 @@ impl ApplicationHandler for App {
                         }
                         // `p` opens/closes a workspaces-rail pick: every pane cell
                         // shows its letter keycap (the generic KeyHint overlay).
-                        GridKey::Char('p') if !heca_grid_ui::holds_keyboard(&state.ui) => {
+                        GridKey::Char('p')
+                            if !heca_grid_ui::holds_keyboard(state.ui.root.tree()) =>
+                        {
                             let on = !state.rail_pick;
                             state.set_rail_pick(on);
                         }
                         // While a pick is open, a letter selects its pane cell.
                         GridKey::Char(c) if state.rail_pick => state.rail_pick_select(c),
                         // `c` toggles the centered clip-viewport demo (task B).
-                        GridKey::Char('c') if !heca_grid_ui::holds_keyboard(&state.ui) => {
+                        GridKey::Char('c')
+                            if !heca_grid_ui::holds_keyboard(state.ui.root.tree()) =>
+                        {
                             state.clip_demo = !state.clip_demo;
                         }
                         // `n` fires a "needs attention" pulse on a pane. The widget
                         // flashes; the *host* plays the sound (grid-ui is audio-free)
                         // — here, the terminal bell.
-                        GridKey::Char('n') if !heca_grid_ui::holds_keyboard(&state.ui) => {
+                        GridKey::Char('n')
+                            if !heca_grid_ui::holds_keyboard(state.ui.root.tree()) =>
+                        {
                             state.attention.trigger(heca_grid_ui::Tone::Warning);
                             print!("\x07");
                             use std::io::Write;
@@ -224,7 +233,9 @@ impl ApplicationHandler for App {
                         // AND the action's button variant, because **the developer raising a
                         // notification chooses how its action reads** — the stack builds what the
                         // spec says and picks no face of its own.
-                        GridKey::Char('t') if !heca_grid_ui::holds_keyboard(&state.ui) => {
+                        GridKey::Char('t')
+                            if !heca_grid_ui::holds_keyboard(state.ui.root.tree()) =>
+                        {
                             state.toasts.update(|v| {
                                 let id = v.iter().map(|s| s.id).max().unwrap_or(0) + 1;
                                 let (severity, variant, how) = match id % 4 {
@@ -260,7 +271,7 @@ impl ApplicationHandler for App {
                         // Everything else was the trees' to take, and they had it first.
                         _ => {}
                     }
-                    state.layout_dirty = true; // a key can change content/size
+                    state.ui.root.invalidate_layout();
                     state.window.request_redraw();
                 }
             }

@@ -1,36 +1,19 @@
 use super::*;
 
-pub(super) fn build_scene(
-    root: &dyn Component,
+pub(super) fn decorate_scene(
+    scene: &mut Scene,
     theme: &Theme,
     w: f32,
     h: f32,
     show_clip_demo: bool,
-) -> Scene {
-    let mut scene = Scene::new();
-    {
-        let mut cx = PaintCx::new(&mut scene, theme).with_viewport(Size::new(w as f64, h as f64));
-        // Background fill as the first scene command (not a clear pass): scissored to
-        // the damage region it clears only the changed area, so the rest of the
-        // persistent scene texture is preserved for damage-region redraw.
-        cx.rect(
-            Rectangle::from_size(Size::new(w as f64, h as f64)),
-            theme.colors.background,
-            None,
-            0.0,
-            None,
-        );
-        // One tree: the layers written in it (dialog, palette, menu, toasts) paint above the
-        // page on their own, placed on the window.
-        heca_grid_ui::paint_widget(root, &mut cx);
-    }
+) {
     // Clip-primitive demo (task B), toggled by `c`: a centered overlay viewport
     // whose text content is taller than the box and offset by a fractional amount,
     // wrapped in `with_clip`. The renderer scissors it, so the top and bottom lines
     // are sliced cleanly at the panel edges instead of spilling out — the editor's
     // pixel-scroll foundation. Painted into the overlay layer so it sits on top.
     if show_clip_demo {
-        let mut cx = PaintCx::new(&mut scene, theme).with_viewport(Size::new(w as f64, h as f64));
+        let mut cx = PaintCx::new(scene, theme).with_viewport(Size::new(w as f64, h as f64));
         let (pw, ph) = (240.0, 150.0);
         let panel = Rectangle::new(
             Point::new((w as f64 - pw) * 0.5, (h as f64 - ph) * 0.5),
@@ -84,5 +67,4 @@ pub(super) fn build_scene(
         spacing: 3.0,
         opacity: theme.colors.intensity.scanline_opacity(),
     }));
-    scene
 }

@@ -27,7 +27,7 @@ fn insert_menu_layer(state: &mut AppState, id: OverlayId, panel: ContextMenu) {
         parent,
         LayerKind::OnDemand,
         heca_grid_ui::WidgetModel::new(panel),
-        &mut state.window_root,
+        state.window_root.tree_mut(),
     );
 }
 

@@ -106,5 +106,5 @@ pub(crate) fn mount_notification_stack(state: &mut AppState) {
     // by whoever reads it, so a surface that registers nothing still answers for itself.
     root.base_mut().lock = false;
 
-    place_surface(&mut state.window_root, &surface_name(), root);
+    place_surface(state.window_root.tree_mut(), &surface_name(), root);
 }

@@ -44,7 +44,7 @@ pub(crate) fn domain_for(state: &AppState, source: InteractionSource) -> Domain 
     if base_context_is_dormant(
         state
             .layers
-            .top_modal_id(&state.window_root)
+            .top_modal_id(state.window_root.tree())
             .map(|id| state.layers.surface_key(id)),
         crate::chrome::content_covered(state),
         source,
@@ -52,7 +52,7 @@ pub(crate) fn domain_for(state: &AppState, source: InteractionSource) -> Domain 
         // A terminal shown in what covers the panes, holding the keyboard — not a pane's terminal
         // behind it, which may still hold it under something that did not take it.
         let terminal_keys = state.window_keyboard_terminal().is_some()
-            && heca_grid_ui::keyboard_owner(&state.window_root).is_some_and(|o| o.in_surface);
+            && heca_grid_ui::keyboard_owner(state.window_root.tree()).is_some_and(|o| o.in_surface);
         return Domain::Overlay { terminal_keys };
     }
     let keyboard_driven = matches!(

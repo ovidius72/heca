@@ -94,7 +94,7 @@ fn a_zoom_moves_a_spacing_step_with_no_rebuild() {
     let size = heca_core::layout::Size::new(1280.0, 800.0);
     let gap_at = |window: &mut Flex, font: f32| {
         let theme = GuiTheme::default().with_font_size(font);
-        crate::chrome::lay_out_window(window, size, &theme);
+        heca_grid_ui::testing::scene(window, size, &theme);
         crate::chrome::panes_box_in(window).expect("laid out").loc.x - 200.0
     };
     assert_eq!(gap_at(&mut window, 16.0), 16.0, "a step 4 is the UI font");
@@ -263,10 +263,12 @@ fn the_second_layout_of_a_frame_changes_nothing() {
     );
     crate::chrome::seat_chrome(&mut window, frame);
     let size = heca_core::layout::Size::new(1280.0, 800.0);
+    let mut engine = heca_grid_ui::LayoutEngine::new().theme(&theme);
     for frame in 0..3 {
-        crate::chrome::lay_out_window(&mut window, size, &theme);
+        heca_grid_ui::testing::scene(&mut window, size, &theme);
+        engine.compute(&mut window, size);
         assert_eq!(
-            crate::chrome::lay_out_window(&mut window, size, &theme),
+            engine.updated_nodes(),
             0,
             "frame {frame}: the paint's pass redid nodes the first pass had just laid out"
         );

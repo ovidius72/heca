@@ -30,21 +30,14 @@ fn a_card_draws_nothing_outside_itself_however_narrow_it_gets() {
         // parent that gives it one — as the map does. At the root of a layout a percentage has
         // nothing to be a percentage of.
         use heca_grid_ui::builders::{LayoutExt as _, Parent as _};
-        let strip = heca_grid_ui::widgets::Flex::row()
+        let mut strip = heca_grid_ui::widgets::Flex::row()
             .width(heca_grid_ui::Length::Px(box_w as f32))
             .child(row);
-        let root = lay_out(strip, box_w, 200.0);
-        if box_w == 80.0 {
-            fn dump(n: &dyn heca_grid_ui::Component, d: usize) {
-                eprintln!("{:i$}{:?}", "", n.base().bounds, i = d * 2);
-                for c in &n.base().children {
-                    dump(c.as_ref(), d + 1);
-                }
-            }
-            dump(root.as_ref(), 0);
-        }
-        let mut scene = heca_grid_ui::Scene::new();
-        heca_grid_ui::paint_widget(&root, &mut heca_grid_ui::PaintCx::new(&mut scene, &theme()));
+        let scene = heca_grid_ui::testing::scene(
+            &mut strip,
+            heca_grid_ui::Size::new(box_w, 200.0),
+            &theme(),
+        );
 
         for cmd in scene.iter() {
             if let heca_grid_ui::DrawCommand::Text(t) = cmd
@@ -70,7 +63,7 @@ fn a_card_draws_nothing_outside_itself_however_narrow_it_gets() {
 fn a_card_shows_the_folder_its_pane_is_in() {
     let text_of = |folder: Option<&str>| {
         let (cb, _sink) = callbacks();
-        let (row, _cell) = PaneCard {
+        let (mut row, _cell) = PaneCard {
             pane_id: PaneId(7),
             folder,
             name: "editor",
@@ -82,9 +75,8 @@ fn a_card_shows_the_folder_its_pane_is_in() {
             cb: &cb,
         }
         .build();
-        let root = lay_out(row, 400.0, 200.0);
-        let mut scene = heca_grid_ui::Scene::new();
-        heca_grid_ui::paint_widget(&root, &mut heca_grid_ui::PaintCx::new(&mut scene, &theme()));
+        let scene =
+            heca_grid_ui::testing::scene(&mut row, heca_grid_ui::Size::new(400.0, 200.0), &theme());
         scene
             .iter()
             .filter_map(|c| match c {
@@ -132,12 +124,9 @@ fn the_current_card_is_filled_and_the_last_visited_one_grey() {
             cb: &cb,
         }
         .build();
-        let root = lay_out(row.width(Length::FULL).height(Length::FULL), 300.0, 200.0);
-        let mut scene = heca_grid_ui::Scene::new();
-        heca_grid_ui::paint_child(
-            root.as_ref(),
-            &mut heca_grid_ui::PaintCx::new(&mut scene, &theme()),
-        );
+        let mut row = row.width(Length::FULL).height(Length::FULL);
+        let scene =
+            heca_grid_ui::testing::scene(&mut row, heca_grid_ui::Size::new(300.0, 200.0), &theme());
         let rects: Vec<_> = scene
             .iter()
             .filter_map(|c| match c {
@@ -206,12 +195,11 @@ fn card(active: bool, next: Option<PaneId>) -> Built {
 /// focus the keyboard follows are the *same* signal, so there is nothing to keep in step.
 #[test]
 fn a_card_shows_its_name_and_its_cell_shares_the_cards_cursor_signal() {
-    let (root, cursor, _) = card(true, None);
-    let mut scene = heca_grid_ui::Scene::new();
-    heca_grid_ui::paint_widget(
-        &root,
-        &mut heca_grid_ui::PaintCx::new(&mut scene, &theme())
-            .with_viewport(heca_grid_ui::Size::new(200.0, 100.0)),
+    let (mut root, cursor, _) = card(true, None);
+    let scene = heca_grid_ui::testing::scene(
+        root.as_mut(),
+        heca_grid_ui::Size::new(200.0, 100.0),
+        &theme(),
     );
     let drawn: Vec<String> = scene
         .iter()
@@ -387,7 +375,7 @@ fn a_card_is_one_pick_target_not_two() {
         cb: &cb,
     }
     .build();
-    heca_grid_ui::LayoutEngine::new().compute(&mut card, heca_grid_ui::Size::new(200.0, 100.0));
+    heca_grid_ui::testing::scene(&mut card, heca_grid_ui::Size::new(200.0, 100.0), &theme());
 
     let targets = heca_grid_ui::collect_hints(&card);
     assert_eq!(

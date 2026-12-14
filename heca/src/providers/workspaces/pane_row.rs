@@ -444,11 +444,7 @@ mod tests {
     /// Lay the row out in a sidebar-sized box and return every run of text it actually drew.
     fn painted_text(row: Row) -> Vec<String> {
         let mut root = Flex::column().child(row);
-        heca_grid_ui::LayoutEngine::new()
-            .compute(&mut root, heca_core::layout::Size::new(300.0, 200.0));
-        let mut scene = heca_grid_ui::Scene::new();
-        let theme = heca_grid_ui::theme::Theme::default();
-        heca_grid_ui::paint_widget(&root, &mut heca_grid_ui::PaintCx::new(&mut scene, &theme));
+        let scene = paint(&mut root);
         scene
             .iter()
             .filter_map(|cmd| match cmd {
@@ -497,11 +493,11 @@ mod tests {
 
     /// Lay `root` out and paint it.
     fn paint(root: &mut Flex) -> heca_grid_ui::Scene {
-        heca_grid_ui::LayoutEngine::new().compute(root, heca_core::layout::Size::new(300.0, 200.0));
-        let mut scene = heca_grid_ui::Scene::new();
-        let theme = heca_grid_ui::theme::Theme::default();
-        heca_grid_ui::paint_widget(root, &mut heca_grid_ui::PaintCx::new(&mut scene, &theme));
-        scene
+        heca_grid_ui::testing::scene(
+            root,
+            heca_grid_ui::Size::new(300.0, 200.0),
+            &Default::default(),
+        )
     }
 
     fn says(scene: &heca_grid_ui::Scene, text: &str) -> bool {
@@ -638,8 +634,7 @@ mod tests {
         };
 
         let mut root = Flex::column().child(row);
-        heca_grid_ui::LayoutEngine::new()
-            .compute(&mut root, heca_core::layout::Size::new(300.0, 200.0));
+        paint(&mut root);
 
         let content = metadata_column(&root).expect("the card stacks a name and its metadata");
         let name_row = &content.base().children[0];

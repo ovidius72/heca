@@ -9,7 +9,7 @@ use heca_core::layout::types::Point;
 /// Whether the places should be shown this frame: a pane is being carried — from a column, a
 /// sidebar or anywhere else that offers one, as the drag says — or a column pick is open.
 pub(crate) fn wanted(state: &AppState) -> bool {
-    let carried = heca_grid_ui::dragged_kind(&state.window_root).as_deref()
+    let carried = heca_grid_ui::dragged_kind(state.window_root.tree()).as_deref()
         == Some(crate::chrome::PANE_DRAG_KIND);
     carried || matches!(state.input_mode, InputMode::ColumnPick { .. })
 }

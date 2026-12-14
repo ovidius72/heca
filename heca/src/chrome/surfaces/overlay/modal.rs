@@ -52,7 +52,7 @@ pub(crate) fn open_modal(
         parent,
         LayerKind::OnDemand,
         root,
-        &mut state.window_root,
+        state.window_root.tree_mut(),
     );
     state.overlays.completions.insert(id, Box::new(completion));
     state.overlays.forms.insert(id, forms);
@@ -111,7 +111,7 @@ pub(crate) fn open_view_layer(
         kind,
         node,
         realized,
-        &mut state.window_root,
+        state.window_root.tree_mut(),
     );
     state.needs_redraw = true;
     Ok(id)

@@ -25,10 +25,12 @@ fn main() {
     // **Who it is.** Every name it registers is under this one (`starter.panel`, `starter.notes`…),
     // and its default keys and settings sit between heca's defaults and the user's own files, so
     // the user changes them the same way as heca's.
-    let starter = heca::extension("starter").defaults(
+    let starter = heca::extension("starter");
+    let root = heca::Root::new("Starter").config(heca::RootConfig::new().extension_defaults(
+        &starter,
         include_str!("../config/config.default.toml"),
         include_str!("../config/keybindings.default.toml"),
-    );
+    ));
 
     actions::register(&starter);
     dock::register(&starter);
@@ -37,5 +39,5 @@ fn main() {
     panes::register(&starter);
 
     // The same call plain heca makes: everything above was queued and is applied as heca starts.
-    heca::run("heca");
+    root.render(heca::WorkspaceApp::new());
 }

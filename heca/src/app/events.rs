@@ -236,7 +236,7 @@ pub(crate) fn handle_window_event(
             // runs, because a release resolves to no action and an in-flight prefix sequence is
             // driven by presses.
             if event.state != ElementState::Pressed {
-                if layer_holds_keyboard(state) {
+                if layer_holds_keyboard(state) || !state.workspace_ui {
                     let key_text = event.logical_key.to_text().unwrap_or("").to_string();
                     let combo = build_event_combo(
                         &event.logical_key,
@@ -245,9 +245,9 @@ pub(crate) fn handle_window_event(
                         state.modifiers,
                     );
                     if let Some((key, _)) = crate::app::registry::combo_to_grid(&combo) {
-                        let handled = state.widget_keymap.deliver_release(key, |ev| {
-                            heca_grid_ui::dispatch(&mut state.window_root, ev)
-                        });
+                        let handled = state
+                            .widget_keymap
+                            .deliver_release(key, |ev| state.window_root.handle(ev));
                         if matches!(handled, Handled::Yes) {
                             state.mark_full_redraw();
                         }
@@ -355,7 +355,7 @@ pub(crate) fn handle_window_event(
             // announcement, and everything that reads it afterwards (the cursor below, a drag's
             // move-versus-swap outline) must see the new answer, not the one before the change.
             let mods = grid_modifiers(state.modifiers);
-            let _ = heca_grid_ui::dispatch(&mut state.window_root, &Event::ModifiersChanged(mods));
+            let _ = state.window_root.handle(&Event::ModifiersChanged(mods));
             // Refresh the cursor affordance: pressing/releasing Cmd over a link
             // toggles the pointer cue even without pointer movement.
             mouse::update_cursor(state, state.mouse.pos);
@@ -401,7 +401,7 @@ pub(crate) fn handle_window_event(
             // **A drag a widget holds survives leaving the window**: the system keeps sending its
             // moves and its release from outside, so a selection dragged below the window keeps
             // scrolling. Only a pointer nothing holds is cancelled.
-            if heca_grid_ui::pointer_held(&state.window_root) {
+            if heca_grid_ui::pointer_held(state.window_root.tree()) {
                 return;
             }
             // One walk is enough: `cancel_every_tree` already feeds the whole window tree,

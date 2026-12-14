@@ -202,7 +202,9 @@ pub(crate) fn register(state: &mut crate::app_state::AppState) -> Option<crate::
         },
         folders,
     );
-    let already_up = state.layers.is_visible_named(&state.window_root, &name);
+    let already_up = state
+        .layers
+        .is_visible_named(state.window_root.tree(), &name);
     let here = open_on(
         state.layout(),
         already_up,

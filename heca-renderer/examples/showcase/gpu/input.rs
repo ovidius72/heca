@@ -13,7 +13,7 @@ impl GpuState {
             .set_target_size(self.config.width, self.config.height);
         self.compositor
             .resize(&self.device, self.config.width, self.config.height);
-        self.layout_dirty = true; // window size feeds layout
+        self.ui.root.invalidate_layout();
         self.window.request_redraw();
     }
 
@@ -117,7 +117,7 @@ impl GpuState {
     /// (`Ctrl+K`, `Tab`, …).
     pub(crate) fn press_key(&mut self, press: &heca_grid_ui::KeyPress) -> Handled {
         let keymap = self.keymap.clone();
-        keymap.deliver_press(press, |ev| heca_grid_ui::dispatch(&mut self.ui, ev))
+        keymap.deliver_press(press, |ev| self.ui.root.handle(ev))
     }
 
     /// A key pressed while in zoom mode. The mode stays active (so you can keep

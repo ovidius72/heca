@@ -13,7 +13,7 @@ use heca_grid_ui::Component;
 /// ⚠️ **This is not a list of surfaces, and must not become one again**. It once
 /// had a `Layer(LayerId)` arm beside `Chrome`, from the days when a layer owned a tree of its own.
 /// Every surface is seated in the window root, so a layer *is* a child of the chrome's own
-/// tree: `Layer(id)` resolved to `chrome::surface_node(&state.window_root, id)`, a node the
+/// tree: `Layer(id)` resolved to `chrome::surface_node(state.window_root.tree(), id)`, a node the
 /// `Chrome` walk had already descended into. So the two arms named one tree, every registry-owned
 /// surface's widgets were collected **twice** — once at their path from the root, once at their
 /// path from the layer — and one button carried two candidates. Measured, not inferred: a root
@@ -106,7 +106,7 @@ pub(crate) fn hint_surface_root<'a>(
     surface: &HintSurface,
 ) -> Option<&'a dyn heca_grid_ui::Component> {
     match surface {
-        HintSurface::Window => Some(&state.window_root as &dyn heca_grid_ui::Component),
+        HintSurface::Window => Some(state.window_root.tree() as &dyn heca_grid_ui::Component),
         // **Wherever that pane is held.** A pane is a node in the workspace, in a column or
         // floating, so the surface resolves to the pane's own node. One function, read by every
         // side — offering a letter, running the pick and collecting the targets all ask here, so
@@ -123,7 +123,9 @@ fn hint_surface_root_mut<'a>(
     surface: &HintSurface,
 ) -> Option<&'a mut dyn heca_grid_ui::Component> {
     match surface {
-        HintSurface::Window => Some(&mut state.window_root as &mut dyn heca_grid_ui::Component),
+        HintSurface::Window => {
+            Some(state.window_root.tree_mut() as &mut dyn heca_grid_ui::Component)
+        }
         HintSurface::Pane(pane_id) => {
             crate::chrome::panes::workspace::pane_node_mut(state, *pane_id)
         }
@@ -227,6 +229,7 @@ pub(crate) fn fire_widget_action(state: &crate::app_state::AppState, name: &str)
     // which descends in document order and would have let the chrome shadow it.
     state
         .window_root
+        .tree()
         .base()
         .children
         .iter()
@@ -243,5 +246,5 @@ pub(crate) fn fire_widget_action(state: &crate::app_state::AppState, name: &str)
 /// sweep: the loop that used to follow this one re-cleared nodes the root walk had already cleared,
 /// and reached only the surfaces the registry owned — never one placed without registering.
 pub(crate) fn clear_hint_letters(state: &crate::app_state::AppState) {
-    heca_grid_ui::clear_hints(&state.window_root);
+    heca_grid_ui::clear_hints(state.window_root.tree());
 }

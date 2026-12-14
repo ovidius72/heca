@@ -54,7 +54,7 @@ pub(crate) fn register_named_layer(
         None,
         LayerKind::OnDemand,
         root,
-        &mut state.window_root,
+        state.window_root.tree_mut(),
     );
     state.needs_redraw = true;
     id

@@ -49,7 +49,7 @@ impl Reaction {
         let due: Rc<RefCell<Option<DueAction>>> = Rc::default();
         let act = Rc::new(act);
         let pending = due.clone();
-        heca_reactive::create_effect(move |seen: Option<T>| {
+        super::observe_frame(move |seen: Option<T>, window| {
             let value = read();
             // The first run only learns the value: a reaction is to a change.
             if seen.as_ref().is_some_and(|seen| *seen != value) {
@@ -59,7 +59,7 @@ impl Reaction {
                         act(widget, changed);
                     }
                 }));
-                crate::component::request_frame();
+                window.request();
             }
             value
         });
@@ -93,10 +93,10 @@ pub(crate) fn run_due<C: super::Component + ?Sized>(widget: &mut C) {
 /// where it began. A later change asks for a frame; the first value is taken by the frame the
 /// widget is first laid out in anyway.
 pub(crate) fn keep_due<T: 'static>(due: Rc<Cell<Option<T>>>, read: impl Fn() -> T + 'static) {
-    heca_reactive::create_effect(move |seen: Option<()>| {
+    super::observe_frame(move |seen: Option<()>, window| {
         due.set(Some(read()));
         if seen.is_some() {
-            crate::component::request_frame();
+            window.request();
         }
     });
 }

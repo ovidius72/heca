@@ -319,6 +319,10 @@ fn view_arg(ty: &syn::Type) -> (proc_macro2::TokenStream, proc_macro2::TokenStre
 /// widget. A field marked `#[optional]` is left out of `new` (it starts at its `Default`) and set
 /// with a builder of its own name, from the `<T>Props` trait this writes beside it.
 ///
+/// `#[view(root)]` generates the same constructor and property builders for a native application
+/// definition. Its constructor returns the properties themselves: `root.render(App::new(..))`
+/// mounts a fresh view from them in each window. Regular `#[view]` returns a placed `Mounted<T>`.
+///
 /// ```ignore
 /// #[heca_grid_ui::view]
 /// #[derive(PartialEq)]
@@ -337,7 +341,18 @@ fn view_arg(ty: &syn::Type) -> (proc_macro2::TokenStream, proc_macro2::TokenStre
 ///
 /// [`View`]: https://docs.rs/heca-grid-ui
 #[proc_macro_attribute]
-pub fn view(_attr: TokenStream, item: TokenStream) -> TokenStream {
+pub fn view(attr: TokenStream, item: TokenStream) -> TokenStream {
+    let root = if attr.is_empty() {
+        false
+    } else {
+        let mode = parse_macro_input!(attr as syn::Ident);
+        if mode != "root" {
+            return syn::Error::new_spanned(mode, "expected #[view] or #[view(root)]")
+                .to_compile_error()
+                .into();
+        }
+        true
+    };
     let mut input = parse_macro_input!(item as syn::ItemStruct);
     let syn::Fields::Named(fields) = &mut input.fields else {
         return syn::Error::new_spanned(&input, "a view's properties are named fields")
@@ -369,7 +384,12 @@ pub fn view(_attr: TokenStream, item: TokenStream) -> TokenStream {
         quote! { #i: #convert(#i) }
     });
     let opt_names = optional.iter().map(|(i, _)| i);
-    let new_doc = format!("A `{name}` from its required properties, ready to place.");
+    let new_doc = format!("A `{name}` from its required properties.");
+    let target = if root {
+        quote! { #name #ty_generics }
+    } else {
+        quote! { ::heca_grid_ui::component::Mounted<#name #ty_generics> }
+    };
     let props = if optional.is_empty() {
         quote! {}
     } else {
@@ -381,10 +401,19 @@ pub fn view(_attr: TokenStream, item: TokenStream) -> TokenStream {
         });
         let bodies = optional.iter().map(|(i, t)| {
             let (arg, convert) = view_arg(t);
-            quote! {
-                fn #i(self, value: #arg) -> Self {
-                    let value: #t = #convert(value);
-                    self.with_props(move |props| props.#i = value)
+            if root {
+                quote! {
+                    fn #i(mut self, value: #arg) -> Self {
+                        self.#i = #convert(value);
+                        self
+                    }
+                }
+            } else {
+                quote! {
+                    fn #i(self, value: #arg) -> Self {
+                        let value: #t = #convert(value);
+                        self.with_props(move |props| props.#i = value)
+                    }
                 }
             }
         });
@@ -394,21 +423,26 @@ pub fn view(_attr: TokenStream, item: TokenStream) -> TokenStream {
                 #(#sigs)*
             }
             impl #impl_generics #trait_name
-                for ::heca_grid_ui::component::Mounted<#name #ty_generics> #where_clause
+                for #target #where_clause
             {
                 #(#bodies)*
             }
         }
     };
+    let props_value = quote! { Self {
+        #(#req_names,)* #(#opt_names: ::core::default::Default::default(),)*
+    }};
+    let construct = if root {
+        props_value
+    } else {
+        quote! { ::heca_grid_ui::component::Mounted::new(#props_value) }
+    };
     quote! {
         #input
         impl #impl_generics #name #ty_generics #where_clause {
             #[doc = #new_doc]
-            #vis fn new(#(#req_args),*) -> ::heca_grid_ui::component::Mounted<Self> {
-                ::heca_grid_ui::component::Mounted::new(Self {
-                    #(#req_names,)*
-                    #(#opt_names: ::core::default::Default::default(),)*
-                })
+            #vis fn new(#(#req_args),*) -> #target {
+                #construct
             }
         }
         #props

@@ -303,7 +303,7 @@ fn the_tree_learns_the_modifiers_before_the_app_reacts_to_them() {
     // the check passes whatever the order is. It did, until the guard was run against the bug it
     // was written for.
     let announced = body
-        .find("heca_grid_ui::dispatch(")
+        .find(".handle(&Event::ModifiersChanged(")
         .expect("the modifiers branch no longer announces to the tree — move this guard with it");
     let reacted = body
         .find("update_cursor")

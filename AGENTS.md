@@ -23,6 +23,7 @@ Read the page before touching what it covers. Each is the one place its subject 
 | before you… | read |
 | --- | --- |
 | design anything: views, state, actions, events, lifecycle | [`docs/ui-model.md`](docs/ui-model.md), [`docs/lifecycle.md`](docs/lifecycle.md) |
+| start a native app, mount its root or change how a host draws a frame | [`docs/ui-model.md` § 3.11](docs/ui-model.md#311-the-application-root-exists) |
 | write a widget or a component — THE SYNTAX, THE EVENTS, the recipe | [`docs/components.md`](docs/components.md) |
 | touch the widget model, `ViewNode`, input handling — RULE ZERO, the event traps | [`docs/widget-architecture.md`](docs/widget-architecture.md) |
 | build any UI (the catalog; the thing you need usually exists) | [`docs/widgets.md`](docs/widgets.md) |

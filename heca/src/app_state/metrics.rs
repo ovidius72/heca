@@ -20,7 +20,7 @@ impl AppState {
     /// that the first frame replaces before it draws anything, by laying the window's frame out
     /// before the workspace is placed.
     pub(crate) fn pane_area(&self) -> heca_core::layout::types::Rectangle {
-        crate::chrome::panes_box_in(&self.window_root).unwrap_or_else(|| {
+        crate::chrome::panes_box_in(self.window_root.tree()).unwrap_or_else(|| {
             heca_core::layout::types::Rectangle::new(
                 heca_core::layout::types::Point::default(),
                 self.window_size(),

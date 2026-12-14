@@ -75,6 +75,14 @@ pub(crate) fn set_frame_waker(wake: FrameWake) {
 pub fn frame_waker() -> FrameWake {
     FRAME.with(|frame| frame.borrow().clone())
 }
+
+/// A UI effect requests frames from its observing window, even if another window writes the
+/// signal. The observer doesn't keep a closed window alive or change the current host context.
+pub(crate) fn observe_frame<T: 'static>(observe: impl Fn(Option<T>, &FrameWake) -> T + 'static) {
+    let owner = FRAME.with_borrow(|wake| wake.0.as_ref().map(Arc::downgrade).unwrap_or_default());
+    heca_reactive::create_effect(move |previous| observe(previous, &FrameWake(owner.upgrade())));
+}
+
 /// Request a redraw through the same mechanism background jobs use.
 pub fn request_frame() {
     frame_waker().request();

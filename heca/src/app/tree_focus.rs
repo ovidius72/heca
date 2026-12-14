@@ -17,7 +17,7 @@ use crate::app_state::AppState;
 /// A dialog or the palette over a dock does not take the dock from under it — closing it hands the
 /// keyboard back — so while one is open this still names the dock it will return to.
 pub(crate) fn focused_dock(state: &AppState) -> Option<String> {
-    heca_grid_ui::page_scope(&state.window_root)
+    heca_grid_ui::page_scope(state.window_root.tree())
 }
 
 /// **Give the keyboard to the dock mounted as `mount`.**
@@ -27,7 +27,7 @@ pub(crate) fn focused_dock(state: &AppState) -> Option<String> {
 /// region was only just revealed — is asked for again once the tree has been rebuilt
 /// ([`settle_window_focus`]), so the request is not lost.
 pub(crate) fn focus_dock(state: &mut AppState, mount: &str) {
-    if heca_grid_ui::focus_scope(&mut state.window_root, mount) {
+    if heca_grid_ui::focus_scope(state.window_root.tree_mut(), mount) {
         state.chrome_state.clear_dock_focus_request();
     } else {
         state.chrome_state.request_dock_focus(mount.to_string());
@@ -38,7 +38,7 @@ pub(crate) fn focus_dock(state: &mut AppState, mount: &str) {
 /// back to the panes. Cancels a request for that dock that has not landed yet.
 pub(crate) fn release_dock(state: &mut AppState, mount: &str) {
     state.chrome_state.clear_dock_focus_request();
-    heca_grid_ui::release_scope(&mut state.window_root, mount);
+    heca_grid_ui::release_scope(state.window_root.tree_mut(), mount);
     give_focused_pane_the_keyboard(state);
 }
 
@@ -48,8 +48,11 @@ pub(crate) fn give_focused_pane_the_keyboard(state: &mut AppState) {
     use crate::chrome::panes::workspace::{pane_node, workspace_node};
 
     state.pane_keyboard_wanted = None;
-    if state.layers.top_modal_id(&state.window_root).is_some()
-        || (heca_grid_ui::keyboard_holder(&state.window_root).is_some()
+    if state
+        .layers
+        .top_modal_id(state.window_root.tree())
+        .is_some()
+        || (heca_grid_ui::keyboard_holder(state.window_root.tree()).is_some()
             && !workspace_node(state).is_some_and(heca_grid_ui::contains_keyboard))
     {
         return;
@@ -65,14 +68,14 @@ pub(crate) fn give_focused_pane_the_keyboard(state: &mut AppState) {
         return;
     }
     let focus = pane.base().focus_id();
-    heca_grid_ui::focus_component_by_id(&mut state.window_root, focus);
+    heca_grid_ui::focus_component_by_id(state.window_root.tree_mut(), focus);
 }
 
 /// Make the window tree's keyboard single, land any dock request the tree was not ready for, and
 /// tell the store where the keyboard is. Called once a frame after the tree has ticked, and after a
 /// press, so what the key rules read is current.
 pub(crate) fn settle_window_focus(state: &mut AppState) {
-    heca_grid_ui::settle_focus(&mut state.window_root);
+    heca_grid_ui::settle_focus(state.window_root.tree_mut());
     if state.pane_keyboard_wanted.is_some() {
         if state.pane_keyboard_wanted == state.focused_pane {
             give_focused_pane_the_keyboard(state);
@@ -81,7 +84,7 @@ pub(crate) fn settle_window_focus(state: &mut AppState) {
         }
     }
     if let Some(mount) = state.chrome_state.dock_focus_request() {
-        if heca_grid_ui::focus_scope(&mut state.window_root, &mount) {
+        if heca_grid_ui::focus_scope(state.window_root.tree_mut(), &mount) {
             state.chrome_state.clear_dock_focus_request();
         } else if state.chrome_host.provider(&mount).is_none() {
             // The dock went away before it ever appeared: nothing is left to take the keyboard.

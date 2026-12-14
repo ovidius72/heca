@@ -86,21 +86,7 @@ pub(super) fn begin(state: &mut AppState) -> Option<FrameValues> {
     }
     state.needs_redraw = false;
     let _ = crate::chrome::sync_chrome_state(state);
-    // The window's frame first: the bars take their rows and the panes cell what is left, and the
-    // tiling engine is told the cell's size — so the workspace below is placed in the box it is
-    // drawn in, on this very frame.
-    panes::lay_out_frame(state);
-    // Tell the workspace what the columns and the floats are this frame: it keeps the panes that
-    // are still there, builds the ones that arrived and places each itself.
-    crate::app::places::sync(state);
-    crate::chrome::seat_workspace(state);
-    crate::app::tree_focus::give_focused_pane_the_keyboard(state);
-    // A terminal is kept only while something owns it: a pane that is shown, or a named terminal.
-    crate::chrome::panes::terminal::retain_owned(state);
-    // The terminals extensions declared since the last frame are started now, so the scenes
-    // painted next already place them.
-    crate::chrome::panes::terminal::start_declared(state);
-    crate::chrome::panes::terminal::sync_titles(state);
+    panes::prepare_chrome(state);
 
     let phys_size = state.window.inner_size();
     let scale = state.scale_factor as f32;

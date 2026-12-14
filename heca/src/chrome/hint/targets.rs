@@ -200,6 +200,7 @@ fn window_slot_of(state: &crate::app_state::AppState, target: &HintTarget) -> Op
     let first = *target.path.first()?;
     state
         .window_root
+        .tree()
         .base()
         .children
         .get(first)?
@@ -255,17 +256,23 @@ fn visible_hint_targets(
     // The panes are judged by their own frames below, so the window's walk leaves the workspace to
     // them: a pane's targets would otherwise be collected twice, once at their path from the root
     // and once at their path from the pane.
-    let workspace_at = state.window_root.base().children.iter().position(|c| {
-        c.base().key.as_deref() == Some(crate::chrome::panes::workspace::WORKSPACE_KEY)
-    });
-    for group in heca_grid_ui::collect_hints_by_surface_scoped(&state.window_root, scope) {
+    let workspace_at = state
+        .window_root
+        .tree()
+        .base()
+        .children
+        .iter()
+        .position(|c| {
+            c.base().key.as_deref() == Some(crate::chrome::panes::workspace::WORKSPACE_KEY)
+        });
+    for group in heca_grid_ui::collect_hints_by_surface_scoped(state.window_root.tree(), scope) {
         let targets: Vec<(HintTarget, Rectangle)> = group
             .targets
             .iter()
             .filter(|(path, _)| path.first() != workspace_at.as_ref())
             .map(|(path, bounds)| {
                 (
-                    HintTarget::new(&HintSurface::Window, &state.window_root, path.clone()),
+                    HintTarget::new(&HintSurface::Window, state.window_root.tree(), path.clone()),
                     *bounds,
                 )
             })
@@ -304,7 +311,7 @@ fn visible_hint_targets(
             let live = group
                 .key
                 .as_deref()
-                .is_some_and(|slot| state.layers.slot_is_live(&state.window_root, slot));
+                .is_some_and(|slot| state.layers.slot_is_live(state.window_root.tree(), slot));
             let declares = |yes: bool| live && yes;
             (
                 layer_occluders(declares(group.lock), group.bounds),

@@ -15,11 +15,11 @@ use std::time::{Duration, Instant};
 use heca_reactive::{Signal, SignalGet, SignalUpdate, signal};
 
 use heca_grid_ui::prelude::*;
+use heca_grid_ui::runtime::{WindowFrame, WindowTree};
 use heca_grid_ui::scene::{DrawCommand, ScanlineCmd};
 use heca_grid_ui::widgets::{ContextMenu, KeyCap, Menu, NfGlyph, NfIcon, Overlay};
 use heca_grid_ui::{
-    Component, Event, LayoutEngine, PaintCx, Panel, Point, RawPointer, RawPointerKind, Rectangle,
-    Scene, Size,
+    Component, Event, PaintCx, Panel, Point, RawPointer, RawPointerKind, Rectangle, Scene, Size,
 };
 use heca_renderer::grid::GridRenderer;
 use heca_renderer::scene::enqueue_scene;
@@ -207,7 +207,7 @@ fn level_option(value: &str, glyph: Glyph, label: &str) -> Choice {
 /// a plugin would ship over the boundary.
 struct BuiltUi {
     /// The page tree: a whole-window two-axis `ScrollRegion` whose single child is the demo column.
-    ui: ScrollRegion,
+    ui: page::Page,
     /// Where the reader is on the page, across and down (content px).
     scroll: (Signal<f32>, Signal<f32>),
     /// Sidebar display mode (G5); `[` toggles full width ⇄ icon rail.
@@ -242,7 +242,7 @@ struct GpuState {
     scale_factor: f64,
     theme: Theme,
     /// The page tree: a whole-window two-axis `ScrollRegion` wrapping the demo column.
-    ui: ScrollRegion,
+    ui: page::Page,
     /// Where the reader is on the page, across and down (content px).
     scroll: (Signal<f32>, Signal<f32>),
     /// Host-owned sidebar display mode (G5); `[` toggles expanded ⇄ icon rail.
@@ -287,9 +287,6 @@ struct GpuState {
     /// or scroll change can alter unknown regions). Cleared after the frame; pure
     /// animation frames instead repaint just the widgets that flagged themselves.
     force_full: bool,
-    /// Layout is recomputed only when a layout input changed (resize/font/content
-    /// event) — not on pure-animation frames.
-    layout_dirty: bool,
     /// The size variant last applied to the whole tree (the global SIZE control).
 
     /// The zoom level last applied (relayout when it changes).
@@ -313,7 +310,7 @@ mod page;
 mod scene;
 use described::*;
 use page::build_ui;
-use scene::build_scene;
+use scene::decorate_scene;
 
 fn main() {
     let event_loop = EventLoop::new().expect("event loop");
