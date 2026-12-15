@@ -7,8 +7,52 @@
     "updatedAt": "2026-12-03T19:45:09.355Z",
     "sessionInfo": [
       {
+        "sessionId": "mcp-process:c5e747e0-b957-4649-9ae0-d5dc3b00230e",
+        "createdAt": "2026-12-15T12:59:37.411Z"
+      },
+      {
+        "sessionId": "mcp-process:8141910b-6596-4fc9-b89d-e8dfb9e43574",
+        "createdAt": "2026-12-15T10:05:39.934Z"
+      },
+      {
+        "sessionId": "mcp-process:5c3a8ec5-6366-40c5-8a71-a607ca688e32",
+        "createdAt": "2026-12-15T09:23:50.360Z"
+      },
+      {
+        "sessionId": "mcp-process:ccdefceb-5b43-4146-a6ec-e2570c0dfa4b",
+        "createdAt": "2026-12-14T22:26:32.800Z"
+      },
+      {
+        "sessionId": "mcp-process:810cf6de-f806-4156-927b-f88cdd9dd5c9",
+        "createdAt": "2026-12-14T22:25:29.849Z"
+      },
+      {
+        "sessionId": "mcp-process:3737fe64-08cd-449f-870f-a8eca414b637",
+        "createdAt": "2026-12-14T11:17:57.925Z"
+      },
+      {
+        "sessionId": "mcp-process:c67a8a21-3ad3-4ce2-b689-0436423ff1ff",
+        "createdAt": "2026-12-14T11:17:41.247Z"
+      },
+      {
+        "sessionId": "mcp-process:f312931d-29c0-4da9-8ee3-5cedf89d6ae5",
+        "createdAt": "2026-12-14T10:25:02.302Z"
+      },
+      {
+        "sessionId": "mcp-process:51f1e8d3-2a67-4e41-88ef-e68bbf3517f6",
+        "createdAt": "2026-12-14T09:52:56.894Z"
+      },
+      {
+        "sessionId": "mcp-process:f85ce994-3a5e-45f9-8b9f-9b39c4543d12",
+        "createdAt": "2026-12-14T09:52:23.939Z"
+      },
+      {
+        "sessionId": "mcp-process:3772854c-f9df-4ca2-9ad6-349edda6267d",
+        "createdAt": "2026-12-13T19:09:01.737Z"
+      },
+      {
         "sessionId": "mcp-process:4b0c5bb0-3e8e-4555-af84-03eaa67bb464",
-        "createdAt": "2026-12-03T19:44:45.419Z"
+        "createdAt": "2026-12-13T08:26:27.501Z"
       },
       {
         "sessionId": "mcp-process:fc5884f1-9cb3-47bc-9201-8b6266f39088",
@@ -25,50 +69,6 @@
       {
         "sessionId": "mcp-process:b4ceef78-c3e7-45c0-9802-66e4a338e1ea",
         "createdAt": "2026-11-28T18:32:45.943Z"
-      },
-      {
-        "sessionId": "mcp-process:a33d593e-a061-44d8-a992-fc4798ed5fe2",
-        "createdAt": "2026-11-28T17:20:34.280Z"
-      },
-      {
-        "sessionId": "mcp-process:e1c0e9d9-b912-421c-920d-8304ae45806d",
-        "createdAt": "2026-11-23T12:50:09.671Z"
-      },
-      {
-        "sessionId": "mcp-process:6305f255-9e87-49ae-9f4d-f52d0af949f2",
-        "createdAt": "2026-11-20T20:16:53.730Z"
-      },
-      {
-        "sessionId": "mcp-process:b7a69b51-6533-46c6-bb57-f2f155f42398",
-        "createdAt": "2026-11-17T12:49:30.127Z"
-      },
-      {
-        "sessionId": "mcp-process:6d6865ac-0560-4033-aab5-eb8c8c7ce438",
-        "createdAt": "2026-11-16T15:32:36.433Z"
-      },
-      {
-        "sessionId": "mcp-process:30d1afc7-c737-4563-a538-d90426a3cf85",
-        "createdAt": "2026-11-12T18:19:45.449Z"
-      },
-      {
-        "sessionId": "mcp-process:dc504c13-2240-43da-8899-bad3e718ac51",
-        "createdAt": "2026-11-11T07:34:23.399Z"
-      },
-      {
-        "sessionId": "mcp-process:4a6d23ed-1c33-4fa6-aa9e-ca2d81c7c33c",
-        "createdAt": "2026-11-04T15:52:31.509Z"
-      },
-      {
-        "sessionId": "mcp-process:80c7a347-1c2b-4500-ac1a-2fc174887129",
-        "createdAt": "2026-11-04T10:08:27.043Z"
-      },
-      {
-        "sessionId": "mcp-process:bcb34529-16fd-4db9-8c7a-60dfd3a99ed0",
-        "createdAt": "2026-10-28T12:54:55.135Z"
-      },
-      {
-        "sessionId": "mcp-process:768e3b80-32e0-48ab-9733-01238db93a65",
-        "createdAt": "2026-10-28T07:00:46.710Z"
       }
     ]
   },

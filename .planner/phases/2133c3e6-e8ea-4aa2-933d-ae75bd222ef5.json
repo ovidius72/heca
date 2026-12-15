@@ -197,7 +197,7 @@
           "id": "f40866fe-5311-451f-be73-73303541f969-check-001-remove-the-style-writes-fill-comes-from-the-place-or-a-declared-default",
           "number": 1,
           "title": "Remove the style writes; fill comes from the place or a declared default",
-          "checked": false
+          "checked": true
         },
         {
           "id": "f40866fe-5311-451f-be73-73303541f969-check-002-every-placement-still-fills-tiled-floating-overlay",
@@ -219,7 +219,7 @@
       "startedAt": "",
       "completedAt": "",
       "createdAt": "2026-11-24T09:49:06.782Z",
-      "updatedAt": "2026-12-01T10:46:43.961Z",
+      "updatedAt": "2026-12-13T08:26:21.232Z",
       "sessionInfo": [],
       "activeOwnerSession": ""
     },
@@ -415,7 +415,7 @@
     }
   ],
   "createdAt": "2026-12-01T10:46:23.762Z",
-  "updatedAt": "2026-12-01T20:07:55.461Z",
+  "updatedAt": "2026-12-13T08:26:21.232Z",
   "handoff": "",
   "handoffUpdatedAt": "",
   "handoffAudit": null,

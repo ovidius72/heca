@@ -23,10 +23,10 @@
   "acceptedDecisions": [
     {
       "id": "6a2a9ff6-fd3b-4431-aff7-7bbf9f4621cf",
-      "title": "Lifecycle API: on_mount/on_unmount, on_appear/on_disappear, on_change as builders; app.on for the app; state-preserving move internal",
-      "decision": "Public lifecycle moments, as builders available on ANY widget (the library's, written once; the shape of SwiftUI modifiers): on_mount / on_unmount (enters / leaves the tree, once each; what on_mount returns closes by itself on unmount), on_appear / on_disappear (visible / not visible while staying in the tree, any number of times), on_change(value, ..) (an action after a value changes). The app's moments are events heard with app.on(\"…\"). Not offered: every frame, after every redraw, on_update (render() runs once per mount), on_create/on_dispose. Methods with an empty default body on a trait are rejected (an anti-pattern). One trait per moment (Angular's OnInit/OnDestroy shape) is rejected: in Rust the library holds widgets as Box<dyn Widget> and cannot ask whether a type also implements OnMount without an extra declaration every author would have to remember. A plugin uses the same names as props of a described node, each carrying an Intent. A move in the tree (a dock to the other sidebar, a pane tiled ↔ floating, a reorder) keeps the component mounted and its state: the library does it internally (the DOM's state-preserving moveBefore + connectedMoveCallback model, one moment, not Flutter's deactivate/activate pair) and rewires keyboard scope, hint letters and the container's published colour/tone itself. A public builder for the move is NOT offered now: see the idea \"Public on_connected_move builder — if a real case appears\".",
-      "rationale": "Agreed with Antonio 2026-12-01 after comparing Flutter (State: initState, didChangeDependencies, didUpdateWidget, deactivate/activate, dispose; AppLifecycleListener), SwiftUI (identity-bound @State/@StateObject, onAppear/onDisappear, task/task(id:), onChange(of:initial:), scenePhase), the DOM (connectedCallback/disconnectedCallback, connectedMoveCallback with moveBefore) and Angular (one interface per hook). Four kinds of moment exist in all of them: mount/unmount, appear/disappear, a value changed, the app. Builders on any widget keep behaviour on the widget (THE SYNTAX), give plugins the same names, fix the signature by the builder's parameter type, and let a new moment be added later in one place without touching any widget. Verified 2026-12-01: today a dock moved between sidebars keeps its Provider and ProviderHandles (heca/src/chrome/docks/host/mod.rs relocate) but its content is rebuilt (build_contribution per region build, heca/src/chrome/window/scene/mod.rs:150) — state is lost on a move, which the internal move fixes.",
-      "implementationNotes": "Built in P114(F013)/T604. Provider::on_activate (heca/src/providers/mod.rs:155) is on_mount under another name: on_mount lands beside it, old deprecated (D19), heca-pro told. The internal move's name in code may follow the DOM (connected_move). App events: P115(F013)/T605.",
+      "title": "Intrinsic lifecycle: #[lifecycle] on the impl; mount/unmount and appear/disappear; on_change is a reaction",
+      "decision": "A native widget or View declares its own lifecycle methods once in an inherent impl annotated #[heca_grid_ui::lifecycle], not a hook list on #[view]. The receiver is that instance, never the first child returned by its render(). The four phases are on_mount / on_unmount (once for every instance that enters / permanently leaves the tree) and on_appear / on_disappear (effective visibility while mounted). Every mount is paired with an unmount even if no custom handler was declared. A custom on_unmount runs while the instance is intact; the resource returned by on_mount is released automatically. on_change(value, ..) is a reaction to a value change, not a phase. There is no on_render or on_destroy phase. A listener attached by a builder to a placed node listens to that node, not to the enclosing View's lifecycle. The app's moments are events heard with app.on(\"…\"). Not offered: every frame, after every redraw, on_update (render() runs once per mount), on_create/on_dispose. Methods with an empty default body on a trait are rejected (an anti-pattern). One trait per moment (Angular's OnInit/OnDestroy shape) is rejected: in Rust the library holds widgets as Box<dyn Widget> and cannot ask whether a type also implements OnMount without an extra declaration every author would have to remember. A plugin uses the same names as props of a described node, each carrying an Intent. A move in the tree (a dock to the other sidebar, a pane tiled ↔ floating, a reorder) keeps the component mounted and its state: the library does it internally (the DOM's state-preserving moveBefore + connectedMoveCallback model, one moment, not Flutter's deactivate/activate pair) and rewires keyboard scope, hint letters and the container's published colour/tone itself. A public builder for the move is NOT offered now: see the idea \"Public on_connected_move builder — if a real case appears\".",
+      "rationale": "Agreed with Antonio 2026-12-01 after comparing Flutter (State: initState, didChangeDependencies, didUpdateWidget, deactivate/activate, dispose; AppLifecycleListener), SwiftUI (identity-bound @State/@StateObject, onAppear/onDisappear, task/task(id:), onChange(of:initial:), scenePhase), the DOM (connectedCallback/disconnectedCallback, connectedMoveCallback with moveBefore) and Angular (one interface per hook). Four kinds of moment exist in all of them: mount/unmount, appear/disappear, a value changed, the app. Builders on any widget keep behaviour on the widget (THE SYNTAX), give plugins the same names, fix the signature by the builder's parameter type, and let a new moment be added later in one place without touching any widget. Verified 2026-12-01: today a dock moved between sidebars keeps its Provider and ProviderHandles (heca/src/chrome/docks/host/mod.rs relocate) but its content is rebuilt (build_contribution per region build, heca/src/chrome/window/scene/mod.rs:150) — state is lost on a move, which the internal move fixes. On 2026-12-14 Antonio chose one annotated impl for the native type's own hooks: the methods are their own inventory. Unlike a list on #[view], it cannot drift out of step with the implementation; the same authoring form applies to native widgets and Views.",
+      "implementationNotes": "Implementation belongs to P114(F013)/T604. Provider::on_activate (heca/src/providers/mod.rs:155) is on_mount under another name: on_mount lands beside it, old deprecated (D19), heca-pro told. The internal move's name in code may follow the DOM (connected_move). App events: P115(F013)/T605. For the native lifecycle block, reject unknown hook names and invalid signatures at compile time. The macro is an authoring choice, not a second dispatcher. The runtime wiring into native widgets and Mounted<View> remains to be implemented; this decision does not start or complete T604.\n\nNative bridge agreed with Antonio: #[heca_grid_ui::widget] on the native impl Component, #[view] or #[view(root)] on a View. Keep generic types and resolve hook calls statically. Authors use concrete types, no type registry, boxes or trait objects to declare hooks. Visible removal sends disappear, unmount, then releases the owned guard; a hidden removal does not repeat disappear.",
       "acceptedAt": "2026-12-01T14:41:28.598Z"
     },
     {
@@ -36,6 +36,22 @@
       "rationale": "Antonio 2026-12-01: \"Devi verificare in heca che stiamo correggendo proprio perché malfatto. Devi controllare gli standards\" — then chose option A (Material/Apple-style fixed grid) over font-relative rem (Tailwind), and a 16 default font. Verified: Tailwind 4.1 theme.css (--spacing 0.25rem; --radius-xs..4xl 0.125–2rem; --text-xs..9xl 0.75–8rem). Material 3 / Apple fixed dp/pt grids recalled, not verified from their pages. Fixed radius/border/focus stay crisp and configurable; text alone scales with the user's font.",
       "implementationNotes": "Built in P114(F013)/T598 C16. Every visible change goes on T598's eye-check list (widget, before → after). The SpacingScale doc (heca-theme/src/theme/spacing.rs) and heca-grid-ui/src/style/space.rs, which said \"a share of the font\", are rewritten.",
       "acceptedAt": "2026-12-01T21:27:46.229Z"
+    },
+    {
+      "id": "f3bc86f2-5977-42d2-947c-38a1a27e7099",
+      "title": "Native Root.render(app) owns the application bootstrap; the frame is a host implementation detail",
+      "decision": "For an application author the native entry is heca::Root::new(title).config(RootConfig::new().icon(png).extension_defaults(&extension, config_text, keys_text)).render(app). One call enters the existing native bootstrap; no run, event loop, input routing, timer, redraw, Scene or frame calls are left to the author. heca-pro can use heca’s standard workspace and register its extension services, dock and pane lines before render. Program title is distinct from extension namespace. Icons and extension TOML defaults reuse the existing precedence and validation; CLI and server startup do not mount a window. Window timing, measured controller projection and subtree paint belong to the internal host/runtime contract, not the application API. A host must not paint only the root widget. A public rename, if actually necessary, must be recorded for heca-pro in its migration list.",
+      "rationale": "The first presented scene must already reflect the measured panes cell; the showcase must not silently draw just its outer widget.",
+      "implementationNotes": "",
+      "acceptedAt": "2026-12-14T19:09:32.545Z"
+    },
+    {
+      "id": "79d784a8-967d-4d17-92fc-380ac82fc5e7",
+      "title": "previous! samples one value per mounted instance and call site",
+      "decision": "Use previous!(&current) for opt-in sample history. One call borrows a value, returns the preceding owned sample as Option<T>, and replaces it with the current one. The first call returns None. Repeated equal values are still samples. No props annotation, Signal, rerender, or subscription is required.",
+      "rationale": "The caller wants useRef-like instance memory without allocating history for every prop, signal or store field, and without maintaining a map in each component.",
+      "implementationNotes": "Keep the typed replace operation in one helper; the macro selects one slot per mounted instance and call site. Do not key by the argument address or share a static value across instances or windows. A later callback must retain the correct owner; hiding or a state-preserving move keeps the slot, unmount frees it. Verify inputs 3/7/7 yield None/Some(3)/Some(7), independent call sites and instances, and a fresh mount after teardown. No history before sampling, no implicit per-entity tracking at one call site, and no tracking of intermediate writes. This is separate from T616 producer-side transitions. Contract only; no implementation or checklist completion claimed.",
+      "acceptedAt": "2026-12-15T13:42:33.948Z"
     }
   ],
   "completionCriteria": [],
@@ -47,7 +63,12 @@
     "d41a2594-5a44-4c26-93e7-f268f2223862",
     "63cdb820-0714-468e-9de9-a78a2b25e354",
     "7be039ca-3a21-42e6-ae0d-b8db84348fc5",
-    "44837cf5-6193-46f5-8586-3855d292ec02"
+    "44837cf5-6193-46f5-8586-3855d292ec02",
+    "3d0f86d8-c66f-4b59-b001-d1e494ffaa5c",
+    "e912c9b9-2ed5-4c28-b549-c4e3ead55dbc",
+    "b1e0b728-5fe2-414e-b150-210b9c8c3af5",
+    "49e0bc83-088e-46d1-9f7f-ab3629122cc1",
+    "68aa7f39-bf1d-469d-8a7c-7f966e8dc1e0"
   ],
   "tasks": [
     {
@@ -77,9 +98,9 @@
         {
           "id": "76efcc67-095f-4814-9779-741a541ee3fb",
           "title": "API removals and widget shapes decided in T598",
-          "decision": "Removed (each with syntax rule + heca-pro note): ScrollAxes/ViewScrollAxes (→ overflow per axis), the holder-mark slot mechanism (Base::slot, fill_slot, slotted, slotted_mut, slot_in) and Flex::empty (→ content_area / named_content_area / single_content_area + child_in_slot), Item and Tile (→ Row + RowVariant::List; repeated compositions as their own components), DockFrame .leading (→ composition in .header, which takes the title's place), flex::container()/Container, ChromeConfig (→ AppState::window_size). Select/Tabs (approved, not built): Select::new()/Tabs::new() without args (empty() and text sugar removed), .value(signal) written back (D13), .option(value, || content) / .tab(value, || content), .options(list, value_of, content) over keyed, generic Select<V = String>, content any component or ViewNode, the chosen option echoed as a real child. Badges take the holder's font (em padding) + min_width_to_height. Select height = 1lh + padding. Command palette also on Super+P (macOS) / Ctrl+Shift+P.",
-          "rationale": "Antonio's decisions during T598: one path per capability, D13 for every value a widget changes, composition over slot holes.",
-          "implementationNotes": "Kept by decision: .grow; IconButton (to be composed from Button after the stop); bar item flex (an item's width is its content, .order places it, flex shares only the leftover).",
+          "decision": "Removed (each with syntax rule + heca-pro note): ScrollAxes/ViewScrollAxes (→ overflow per axis), the holder-mark slot mechanism (Base::slot, fill_slot, slotted, slotted_mut, slot_in) (→ content_area / named_content_area / single_content_area + child_in_slot), Item and Tile (→ Row + RowVariant::List; repeated compositions as their own components), DockFrame .leading (→ composition in .header, which takes the title's place), flex::container()/Container, ChromeConfig (→ AppState::window_size). Flex::empty() (a hidden placeholder filled later) is NOT removed yet: it goes in P114(F013)/T613 — a part that comes and goes is the real part with `.hidden(live)`. Select/Tabs (decided 2026-12-13, replaces the 2026-12-03 shape): `Select::new()` / `Tabs::new()` empty and `Select::from([..])` / `Tabs::from([..])` for text options (empty(), option(), tab() removed); options are real children `.child(..)` (also from changing lists), recognised by type (Choice); the value is the chosen option's `value` (String), not an index. Values every widget the user changes (Select, Tabs, Toggle, Checkbox, Input, ScrollBar): React/Flutter controlled/uncontrolled — `.value(v)` (a Signal is shared both ways; a fixed or derived value is read-only, the user's change only reaches on_change), `.default_value(v)` (start, then the widget keeps its own), `.on_change(|typed value| ..)` only on the user's change; no getter reads a widget's value (the caller owns it: a signal, or what on_change gives). Open/closed is a separate property `.open(v)` / `.default_open(v)` (DockFrame, ItemGroup, Overlay, Dialog, CommandPalette, ContextMenu) — a Select has both a value and an open list. Constructors: `X::new()` takes no value, `X::from(value)` starts from one (Button::new() empty, Button::from(\"Save\")). Badges take the holder's font (em padding) + min_width_to_height. Select height = 1lh + padding. Command palette also on Super+P (macOS) / Ctrl+Shift+P.",
+          "rationale": "Antonio's decisions during T598 (2026-12-03) and in the review of 2026-12-13: one path per capability, the caller owns every value a widget changes (D13), composition over slot holes, one name for the user-changed value across widgets as Flutter's `value` + `onChanged`.",
+          "implementationNotes": "Kept by decision: .grow; IconButton (to be composed from Button after the stop); bar item flex (an item's width is its content, .order places it, flex shares only the leftover). Built so far (uncommitted, worktree heca-114-598): controlled/uncontrolled with the names `.selected/.on/.checked/.scroll_top` — to be renamed to `.value/.default_value` in T613; Button::new()/from() done.",
           "acceptedAt": "2026-12-03T19:42:21.020Z"
         }
       ],
@@ -188,7 +209,7 @@
       "startedAt": "2026-12-01T17:45:14.101Z",
       "completedAt": "",
       "createdAt": "2026-12-01T10:47:20.793Z",
-      "updatedAt": "2026-12-03T19:42:21.020Z",
+      "updatedAt": "2026-12-13T08:26:05.855Z",
       "sessionInfo": [
         {
           "sessionId": "mcp-process:fc5884f1-9cb3-47bc-9201-8b6266f39088",
@@ -205,52 +226,61 @@
       "priority": 2,
       "shortName": "lifecycle-on-mount-on-unmount",
       "title": "Lifecycle: on_mount/on_unmount, on_appear/on_disappear, on_change — every widget and component moved to them",
-      "status": "planned",
+      "status": "in-progress",
       "description": "Analysis: the lifecycle analysis (per level: widget, component, dock, overlay, bar item, service, extension, plugin, app), to be moved into docs/ when decided. Names decided by Antonio 2026-12-01.\n\nDecided names:\n- on_mount / on_unmount — enters / leaves the tree, once each. What on_mount returns (subscriptions, started work) closes by itself on unmount (as ProviderHandles today, heca/src/providers/mod.rs:236), so on_unmount is only for work that does not close itself.\n- on_appear / on_disappear — becomes visible / stops being visible while staying in the tree (a dock collapsed or its region hidden, an Overlay closed but kept, a row scrolled out), any number of times.\n- on_change(value, ..) — after a value changes, an action (not a redraw).\n- The app's moments are events heard with app.on(\"…\") — task in P115.\n- Never offered to authors: every frame (the library's FrameWalk) and after every redraw; render() runs once per mount, so no on_update.\n- Open: whether on_create/on_dispose are needed beside on_mount/on_unmount (they differ only if a component can be moved in the tree without being unmounted — check what a pane/dock move and a keyed reorder do today).\n- Open: where they are declared — Antonio's proposal of two traits, Widget and Component, declaring their lifecycle implementation; the builder form (.on_mount(..) on any widget) for the user of a widget and for plugins (described nodes carry an Intent per moment, e.g. \"on_mount\": \"rooms.loaded\"). Decide before code; compare DOM / Flutter / SwiftUI.\n\nToday (verified 2026-12-01):\n- Widget (heca-grid-ui/src/component/behavior.rs): show/close/toggle with Presence (:104, :166, :177), on_focus/on_blur (:461, :466), on_layout/on_placed (:512, :541), tick/next_redraw (:551, :567; advance/own_redraw under FrameWalk in T598's groundwork), set_props (:35). No mount/unmount, no appear/disappear separate from the enter/exit animation. In T598's groundwork a widget's watches start at its first layout (start_watching) — a mount moment without a name.\n- Component with render(): not built yet (T598).\n- Dock: on_activate (providers/mod.rs:155) is on_mount under another name; stop only by dropping ProviderHandles.\n\nWork:\n1. Decide declaration form (traits / builders) and on_create/on_dispose, with the DOM/Flutter/SwiftUI comparison.\n2. Build on_mount/on_unmount, on_appear/on_disappear, on_change in the library; start_watching becomes the library's mount.\n3. Review EVERY widget in heca-grid-ui/src/widgets/ and EVERY component in heca/src/ (components/, chrome/, providers/) and move each to these APIs: hand-made start/stop, polling for visibility, per-frame checks of a value → the lifecycle moment.\n4. Provider::on_activate: on_mount lands beside it, old deprecated (D19); heca-pro told.\n5. Syntax-check rules that stop the old forms (a new API arrives with its rules).\n6. Tests sabotaged (mount once, unmount closes what mount returned, appear/disappear on collapse and on an Overlay closed, on_change after the change); clippy macOS + Windows; docs/ and widget comments updated; eye check in a test heca stopped right after.",
       "descriptionUpdatedAt": "2026-12-01T14:04:40.582Z",
-      "notes": "",
-      "statusLog": [],
+      "notes": "T604, first verified increment, on top of T609 (f6b3f096). Preflight: reuse the existing first-layout mount/intent route, EventExt listeners, Base membership flag and unmount_child; no new widget, public hook or second event bus. The stale task description predates D23: the intrinsic declaration is already agreed. Moved only the mount traversal out of the oversized pointer module as approved. Two regressions were red before the fix: discarded never-mounted values sent Unmount; removing a hidden mounted subtree did not unmount it until the returned value was dropped. Membership now ends once at removal, not on visibility changes or duplicate drops. The context-menu teardown suite also guards against sending Unmount through generic input handlers when the reactive runtime is gone. 1,478 grid-ui tests/doctests in 75 suites pass, including pick and keyed reorder; native + xwin MSVC all-target Clippy and delta syntax/format pass. No commit. C1 is partial: effective visibility, intrinsic lifecycle macro, mount-returned resource ownership and its host context still need implementation. No checklist item marked complete.\n\nT604 visibility contract confirmed by Antonio: removing a visible instance sends on_disappear, then on_unmount while intact, then releases the on_mount resource. No duplicate disappear for an already hidden or never-shown instance; a move remaining visible emits neither pair. Compared Flutter Offstage/deactivate/dispose, React Activity and useEffect cleanup, SwiftUI onDisappear/identity, and DOM IntersectionObserver/custom-element moves against primary docs. None supplies this exact universal ordering. The comparison and acceptance cases are in docs/lifecycle.md, marked decided, not yet implemented. No new checklist item completed.\n\nT604, visibility listeners implemented in the dedicated worktree (uncommitted). Native EventExt and realized ViewNode events on_mount/on_appear/on_disappear/on_unmount share one path. Observation uses the real window frame, viewport and active segment clips; a retained overlay reopens without remounting, a partly visible scroll row appears, and echoes such as a closed Select trigger do not make a hidden option appear. Visible removal sends Disappear before Unmount and hidden removal does not repeat Disappear. Real native/description tests failed before implementation; removing the echo guard also made the Select regression fail. 1,688 tests/doctests in 91 suites passed; macOS + Windows all-target Clippy, syntax, widget catalog, formatting and heca all-target check passed. C1 remains partial: the intrinsic #[lifecycle] impl and release of its mount-returned resource while the instance is intact are not implemented. Provider/dock migrations, state-preserving reparenting and visual acceptance still open. No commit.\n\nNative intrinsic phases implemented in the dedicated worktree (uncommitted): #[widget] and #[view] bridge the same #[lifecycle] inherent impl, including generic owners; no global hook registry or author-written Box/dyn. A native destructor pairs the hooks even for an unboxed window root. Resource lifetime is per mount, not per render or shared props. heca::MountCx::on subscribes to the existing window ChromeEventBus. Verified a generic native widget through hide, show, explicit removal and drop; an unboxed root; new properties and a replaced child without resubscribing; the same app mounted in two windows, hidden and removed while the other window is current. Intentionally dropping the guard immediately made all four tests fail; restored and reran. 3,422 tests/doctests in 122 suites passed, including bad macro examples and pick-by-letter; all-target Clippy macOS + MSVC, fmt, syntax and widget tables clean. Documented migration for a plain View without #[view] and native Drop ownership. Split the old C1 into the accepted four phases and its already-planned on_change reaction so it is clear which is verified. Public value reaction, migrations, move preservation and final eye-check remain open.\n\nAuthoring simplification approved by Antonio: the retained ownership bound is declared once on Component. Views now write fn render(&self) -> impl Component; no Box, dyn, or explicit lifetime in the return type. Native and showcase views, public examples and composition builders in this branch use the short form. It failed with E0477 before the trait change on the generic lifecycle fixture; the same fixture now compiles and passes. A real external-style root example also compiled with the previous explicit + 'static under -D warnings. App, showcase, realize and extension starter all-targets checked; 3,494 tests/doctests in 128 suites and macOS/Windows all-target Clippy passed. No change to lifetime of callback borrows, checklist scope, or status.\n\nDocumentation pass requested by Antonio, no runtime changes: docs/components.md now shows how to define a View in its own mod.rs, re-export its type and use it with a live value; docs/widgets.md and widgets/mod.rs distinguish the native widget form and placed-node listeners. Reviewed the widgets directory; clarified Visibility, ScrollRegion, retained Overlay and Toast where the distinction matters. Lifecycle guide differentiates implemented node phases from pending surface migrations and the public general on_change reaction. Both new widgets module doctests pass; the Markdown Preview/export/consumer and Reticle examples compiled in an isolated consuming crate; generated widget tables match. Fixed two stale Rustdoc links found during the audit; public cargo doc for heca-grid-ui and heca builds. This is documentation, not the widget migration or final acceptance.\n\nC2 widget migration resumed. Preflight: reuse Base::on_change and the existing input/frame reaction queue; no public lifecycle phase, command, or new task. Input used to compare the displayed text with the text its selection belonged to at every remeasure. Reproduced a real incorrect edit: after selecting \"old\", replacing it from the caller with \"café\" and typing \"!\" before another frame yielded \"!é\" instead of \"café!\". Input now observes text changes through the shared reaction; caret/selection settle before input or frame, and the same pending reaction can be consumed before standalone measurement. Ordinary actions are not flushed by measurement. An accepted edit keeps its insertion point, a rejected or normalized edit reconciles against the displayed text without a second user callback. Removing the rejection reconciliation reproduced an out-of-range Backspace in the focused test; the fix was restored. Checked the full current delta: 3,499 tests/doctests in 128 suites; native and Windows MSVC all-target Clippy, formatting, delta syntax and generated widget tables passed. Also corrected a Clippy-only doc indentation issue left by the preceding docs pass. No commit/push. C2 is not complete: ScrollRegion::advance still polls offscreen attention and the public pinned-child take_reveal contract each frame (EdgeHint). A replacement must retain exact geometry, flash expiry, keyboard picks and nested regions; opening a surface, an asynchronous image result and a visibility transition are distinct. No change to T616 or T617.",
+      "statusLog": [
+        {
+          "id": "fb7a705e-f32b-4c5c-9802-3f8dd62e640b",
+          "date": "2026-12-15T10:05:40.568Z",
+          "fromStatus": "planned",
+          "toStatus": "in-progress",
+          "title": "planned → in-progress",
+          "description": ""
+        }
+      ],
       "decisions": [],
       "acceptedDecisions": [],
       "checklist": [
         {
-          "id": "dbc60a83-3f87-4b59-a6ac-4545e9e0fff4-check-002-library-on-mount-on-unmount-on-appear-on-disappear-on-change",
+          "id": "dbc60a83-3f87-4b59-a6ac-4545e9e0fff4-check-001-library-intrinsic-on-mount-on-unmount-and-on-appear-on-disappear-for-native-widgets-and-views-including-mount-owned-resources",
           "number": 1,
-          "title": "Library: on_mount/on_unmount, on_appear/on_disappear, on_change",
-          "checked": false
+          "title": "Library: intrinsic on_mount/on_unmount and on_appear/on_disappear for native widgets and Views, including mount-owned resources.",
+          "checked": true
         },
         {
-          "id": "dbc60a83-3f87-4b59-a6ac-4545e9e0fff4-check-003-every-widget-in-heca-grid-ui-moved-to-the-lifecycle-api",
+          "id": "dbc60a83-3f87-4b59-a6ac-4545e9e0fff4-check-002-every-widget-in-heca-grid-ui-moved-to-the-lifecycle-api",
           "number": 2,
           "title": "Every widget in heca-grid-ui moved to the lifecycle API",
           "checked": false
         },
         {
-          "id": "dbc60a83-3f87-4b59-a6ac-4545e9e0fff4-check-004-every-component-in-heca-moved-to-the-lifecycle-api",
+          "id": "dbc60a83-3f87-4b59-a6ac-4545e9e0fff4-check-003-every-component-in-heca-moved-to-the-lifecycle-api",
           "number": 3,
           "title": "Every component in heca moved to the lifecycle API",
           "checked": false
         },
         {
-          "id": "dbc60a83-3f87-4b59-a6ac-4545e9e0fff4-check-005-provider-on-activate-on-mount-beside-it-old-deprecated-heca-pro-told",
+          "id": "dbc60a83-3f87-4b59-a6ac-4545e9e0fff4-check-004-provider-on-activate-on-mount-beside-it-old-deprecated-heca-pro-told",
           "number": 4,
           "title": "Provider::on_activate → on_mount beside it, old deprecated; heca-pro told",
           "checked": false
         },
         {
-          "id": "dbc60a83-3f87-4b59-a6ac-4545e9e0fff4-check-006-syntax-check-rules-for-the-old-forms",
+          "id": "dbc60a83-3f87-4b59-a6ac-4545e9e0fff4-check-005-syntax-check-rules-for-the-old-forms",
           "number": 5,
           "title": "Syntax-check rules for the old forms",
           "checked": false
         },
         {
-          "id": "dbc60a83-3f87-4b59-a6ac-4545e9e0fff4-check-007-tests-sabotaged-clippy-macos-windows-docs-widget-comments",
+          "id": "dbc60a83-3f87-4b59-a6ac-4545e9e0fff4-check-006-tests-sabotaged-clippy-macos-windows-docs-widget-comments",
           "number": 6,
           "title": "Tests (sabotaged), clippy macOS + Windows, docs + widget comments",
           "checked": false
         },
         {
-          "id": "dbc60a83-3f87-4b59-a6ac-4545e9e0fff4-check-008-antonio-eye-check",
+          "id": "dbc60a83-3f87-4b59-a6ac-4545e9e0fff4-check-007-antonio-eye-check",
           "number": 7,
           "title": "Antonio eye check",
           "checked": false
@@ -260,18 +290,29 @@
           "number": 8,
           "title": "Internal state-preserving move: a dock to the other sidebar, a pane tiled ↔ floating, a reorder keep the component mounted and its state; keyboard scope, hint letters and published colour/tone rewired by the library (decision on P114; public builder = idea I036)",
           "checked": false
+        },
+        {
+          "id": "dbc60a83-3f87-4b59-a6ac-4545e9e0fff4-check-009-library-public-on-change-value-action-reaction-distinct-from-the-four-lifecycle-phases-and-from-a-control-reporting-a-user-edit",
+          "number": 9,
+          "title": "Library: public on_change(value, action) reaction, distinct from the four lifecycle phases and from a control reporting a user edit.",
+          "checked": false
         }
       ],
       "subtasks": [],
       "dependsOn": [],
       "pauseSnapshot": null,
       "pauseHistory": [],
-      "startedAt": "",
+      "startedAt": "2026-12-15T10:05:40.568Z",
       "completedAt": "",
       "createdAt": "2026-12-01T14:04:40.496Z",
-      "updatedAt": "2026-12-01T14:41:36.740Z",
-      "sessionInfo": [],
-      "activeOwnerSession": ""
+      "updatedAt": "2026-12-15T14:55:14.996Z",
+      "sessionInfo": [
+        {
+          "sessionId": "mcp-process:8141910b-6596-4fc9-b89d-e8dfb9e43574",
+          "createdAt": "2026-12-15T10:05:40.362Z"
+        }
+      ],
+      "activeOwnerSession": "mcp-process:8141910b-6596-4fc9-b89d-e8dfb9e43574"
     },
     {
       "id": "374f2035-7386-45b2-b7dc-513760868095",
@@ -281,11 +322,20 @@
       "priority": 3,
       "shortName": "every-component-and-widget-in",
       "title": "Every component and widget in its own folder: `<name>/mod.rs`, no flat files",
-      "status": "planned",
+      "status": "in-progress",
       "description": "Antonio's rule (mandatory): every component and every widget lives in its own folder as `<name>/mod.rs` (plus private files in that folder). No flat `<name>.rs` component files.\n\nCurrent state (measured 2026-12-03 in worktree heca-114-598): 73 files define a component/widget and are not a `mod.rs`.\n- ~50 flat widget files in heca-grid-ui/src/widgets/ (e.g. alert.rs, avatar.rs, badge.rs, badge_button.rs, button_group.rs, card.rs, card_grid.rs, choice.rs, dock_frame.rs, dot_strip.rs, label.rs, row.rs, tabs.rs, tag.rs, toggle.rs, tooltip.rs, visibility.rs …).\n- ~12 inside a widget folder but not named mod.rs (button/component.rs, select/component.rs, overlay/component.rs, input/component.rs, input/content.rs, scroll_region/component.rs, command_palette/component.rs, context_menu/presenter.rs, dialog/component.rs, checkbox/box_part.rs, list/slot.rs, resizable/grip.rs, toast/stack.rs) — decide per case: the widget's own type moves to mod.rs; a second component in the folder gets its own sub-folder.\n- heca: components/folder_line.rs, components/pane_name.rs (shared by the workspaces dock and the exposé card → heca/src/components/pane_name/mod.rs); providers/workspaces/{column_group, dock_view, pane_row, workspace_frame}.rs; chrome/surfaces/expose/{column_card, empty_card, expose_grid, workspace_row}.rs; chrome/bars/builtin/{column_dots, sidebar_toggle, status_line, version, window_title, workspace_name}.rs and bars/item.rs; chrome/panes/column/shell.rs; chrome/panes/terminal/links.rs.\n- Placement rule (docs/ui-model.md §3.9): a component is born beside its surface (`heca/src/chrome/<group>/<surface>/<name>/mod.rs`) and moves to `heca/src/components/<name>/mod.rs` when a second surface imports it.\n\nSteps:\n1. Move every hit to `<name>/mod.rs` (pure move; module paths and `use` lines updated; no code change). Keep git history readable (one move per file).\n2. Add a syntax-check rule `component-in-own-folder`: a file defining a component/widget (impl Component / impl View / #[view] / tree-building fn) that is not `<name>/mod.rs` (test files exempt) fails; must-catch and must-leave fixtures.\n3. Update D20 and §3.9 in docs/ui-model.md, AGENTS.md pointers if any, docs/widgets.md links: \"always a folder `<name>/mod.rs`\".\n4. Suites, clippy mac + xwin, syntax check clean.\n\nEdge cases: re-exports in widgets/mod.rs and lib.rs keep the same public paths (no API change for heca-pro); doc links pointing at old file paths updated; generated docs (widget-props) regenerated.",
       "descriptionUpdatedAt": "2026-12-03T18:54:56.771Z",
       "notes": "",
-      "statusLog": [],
+      "statusLog": [
+        {
+          "id": "7c94380e-7a22-49b4-a940-312a0249b996",
+          "date": "2026-12-13T19:09:04.360Z",
+          "fromStatus": "planned",
+          "toStatus": "in-progress",
+          "title": "planned → in-progress",
+          "description": ""
+        }
+      ],
       "decisions": [],
       "acceptedDecisions": [],
       "checklist": [
@@ -318,18 +368,53 @@
           "number": 5,
           "title": "Suites, clippy mac + xwin, syntax check",
           "checked": false
+        },
+        {
+          "id": "374f2035-7386-45b2-b7dc-513760868095-check-006-panename-removed-it-only-repeated-label-s-defaults-label-already-cuts-at-its-end-callers-use-label-directly-agent-lines-use-the-new-agenttext-view-agent-line-text-mod-rs-engine-fix-a-view-s-transparent-wrapper-uses-minmax-0-auto-tracks-so-a-view-in-a-content-sized-parent-cuts-instead-of-overflowing-library-test-review-passed",
+          "number": 6,
+          "title": "PaneName — removed (it only repeated Label's defaults: Label already cuts at its end); callers use Label directly, agent lines use the new AgentText View (agent_line/text/mod.rs); engine fix: a View's transparent wrapper uses minmax(0, auto) tracks so a View in a content-sized parent cuts instead of overflowing (+ library test); review passed",
+          "checked": true
+        },
+        {
+          "id": "374f2035-7386-45b2-b7dc-513760868095-check-007-folderline-components-folder-line-mod-rs-view-with-render-no-hand-made-base-wrapper-redundant-max-width-shrink-dropped-with-sabotage-evidence-review-passed",
+          "number": 7,
+          "title": "FolderLine — components/folder_line/mod.rs, View with render() (no hand-made Base/wrapper); redundant .max_width/.shrink dropped with sabotage evidence; review passed",
+          "checked": true
+        },
+        {
+          "id": "374f2035-7386-45b2-b7dc-513760868095-check-008-taskline-agent-line-task-line-mod-rs-view-with-render-prop-task-livevalue-string-the-facts-task-binding-moves-to-the-agent-task-entry-of-the-built-in-lines-review-passed",
+          "number": 8,
+          "title": "TaskLine — agent_line/task_line/mod.rs, View with render() (prop: task LiveValue<String>); the facts→task binding moves to the \"agent_task\" entry of the built-in lines; review passed",
+          "checked": true
+        },
+        {
+          "id": "374f2035-7386-45b2-b7dc-513760868095-check-009-sessionline-agent-line-session-line-mod-rs-view-with-render-prop-title-livevalue-string-the-facts-setting-title-binding-moves-to-the-agent-session-entry-of-the-built-in-lines-review-passed",
+          "number": 9,
+          "title": "SessionLine — agent_line/session_line/mod.rs, View with render() (prop: title LiveValue<String>); the facts+setting→title binding moves to the \"agent_session\" entry of the built-in lines; review passed",
+          "checked": true
+        },
+        {
+          "id": "374f2035-7386-45b2-b7dc-513760868095-check-010-agentline-agent-line-mod-rs-build-view-with-render-props-as-live-values-agent-status-view-the-facts-props-binding-moves-to-the-agent-entry-of-the-built-in-lines-review-passed",
+          "number": 10,
+          "title": "AgentLine — agent_line/mod.rs build() → View with render() (props as live values: agent, status view); the facts→props binding moves to the \"agent\" entry of the built-in lines; review passed",
+          "checked": false
         }
       ],
       "subtasks": [],
       "dependsOn": [],
       "pauseSnapshot": null,
       "pauseHistory": [],
-      "startedAt": "",
+      "startedAt": "2026-12-13T19:09:04.360Z",
       "completedAt": "",
       "createdAt": "2026-12-03T18:54:56.606Z",
-      "updatedAt": "2026-12-03T18:54:56.606Z",
-      "sessionInfo": [],
-      "activeOwnerSession": ""
+      "updatedAt": "2026-12-14T08:14:41.166Z",
+      "sessionInfo": [
+        {
+          "sessionId": "mcp-process:3772854c-f9df-4ca2-9ad6-349edda6267d",
+          "createdAt": "2026-12-13T19:09:04.127Z"
+        }
+      ],
+      "activeOwnerSession": "mcp-process:3772854c-f9df-4ca2-9ad6-349edda6267d"
     },
     {
       "id": "26edbed1-8ac4-47ff-ad93-94ca39372354",
@@ -403,11 +488,28 @@
       "priority": 5,
       "shortName": "one-library-entry-lays-out-and",
       "title": "One library entry (the root): lays out, paints, advances and takes events for a tree; every host on it; Component::paint trap closed",
-      "status": "planned",
-      "description": "## READ THE TASK NOTES FIRST\nThe notes hold the entry-point decision (ONE way only, like ReactDOM's createRoot(..).render(..), used the same by the heca app and the showcase) and the full worked example from main.rs. Lines marked NEW there do not exist yet. The showcase rewrite is P114(F013)/T611; components that lay themselves out are P114(F013)/T612 — both depend on this task.\n\n## Why\nThe showcase window opened EMPTY. Cause: `heca-renderer/examples/showcase/scene.rs:24,27` painted the page with `root.paint(&mut cx)`, which since the library owns the paint walk draws the widget ALONE (`heca-grid-ui/src/component/paint_walk.rs:111` doc: \"Never `c.paint(cx)`\"). Root cause of the class: the library has NO single entry that lays out and paints a root. `FrameWalk` (`heca-grid-ui/src/component/behavior.rs:680`) only ticks animations and reports `next_redraw`. So every host writes `LayoutEngine::compute` + `PaintCx` + a paint call by hand and picks the call itself: the heca app `paint_chrome_root` uses `paint_child` (`heca/src/chrome/window/scene/mod.rs:312-332`), the showcase used `.paint` (wrong, silent), others use `paint_widget`. A rule every host must remember is the bug.\n\n## State in worktree `../heca-114-598` (branch heca-114-598)\n- TEMPORARY call-site patch to REMOVE here: `showcase/scene.rs:24,27` and `showcase/sweeps.rs:149` switched from `.paint(&mut cx)` to `heca_grid_ui::paint_widget(..)`.\n\n## Steps\n1. **The root, in heca-grid-ui.** NEW API, name agreed with Antonio before writing (see notes): created once with the UI tree (+ theme); each frame the host gives the window size and gets the `Scene`; the root lays out, paints, advances animations (`FrameWalk`), reports the next redraw and takes the window's events. The host never chooses a paint call. Built on `LayoutEngine` + `paint_child` + `FrameWalk`. Tests first, sabotaged.\n2. **Every host on it:** heca app `heca/src/chrome/window/scene/mod.rs` (`build_chrome_root` stays the app's controller; `lay_out_window` / `paint_chrome_root` go onto the root) and its frame loop; the showcase host (`scene.rs`, overlays too, `gpu/render.rs layout_page`, `sweeps.rs`); the test sites (`heca/src/providers/workspaces/pane_row.rs:440,493,634`, `row_lines.rs:189`, `chrome/surfaces/expose/tests/picture.rs:29,159`, `expose/pane_card/tests.rs:47,87`, `chrome/input/dispatch.rs:302,320,337`, `chrome/panes/terminal/title.rs:189,192`). Remove the temporary patch above.\n3. **Close the `Component::paint` trap:** rename the trait method so it says it draws the widget alone, or a syntax-check rule refusing `.paint(` outside a widget's own impl — public API change = Antonio decides (heca-pro note if renamed).\n4. Docs: docs/widgets.md / docs/ui-model.md / AGENTS.md where a host frame is described.\n\n## Rules\nProject Guidelines (THE SYNTAX, D20/D28–D30, fix in the library, sabotaged tests, docs updated). One scoped cargo at a time. Antonio eye-checks app and showcase (ask before launching; close after). Commit only on his word.\n\n## Estimate\n~1 h agent time + eye-check.",
-      "descriptionUpdatedAt": "2026-12-03T22:16:22.535Z",
-      "notes": "## The entry point — ONE way (Antonio, 2026-12-03)\nLike ReactDOM's createRoot(container).render(<App/>): a root created once in the library with the UI tree; each frame the host asks it for the Scene at the window size. The root lays out, paints, advances animations and says when to redraw. The heca app and the showcase use it the same way, each inside its own event loop. No host calls LayoutEngine / PaintCx / paint_child / paint directly. Rejected: a second form where the library owns the event loop (a `run(App)` call) — it would be a second path over the same core, and the heca app must own its loop (terminals, server, GPU cells). Name of the root type: Antonio decides (`Root` below is a placeholder).\n\n## Example (lines marked NEW do not exist yet; winit calls to check against the showcase's host)\n`#[heca_grid_ui::view]` EXISTS (heca-grid-ui-macros/src/lib.rs:341, re-exported heca-grid-ui/src/lib.rs:125; used by PaneTitle, PanePip). `View::render(&self) -> impl Component + 'static` (heca-grid-ui/src/component/view.rs:47).\n\n1. main.rs — window and root, once:\n```rust\nfn main() {\n    let theme = Theme::default();\n    let root = Root::new(Showcase::new(), theme);        // NEW: the root, created once\n    winit::event_loop::EventLoop::new().unwrap().run_app(&mut Host::new(root)).unwrap();\n}\n```\n2. The root component — composition only, no layout or paint:\n```rust\n// showcase/mod.rs\n#[heca_grid_ui::view]\npub struct Showcase {}\n\nimpl View for Showcase {\n    fn render(&self) -> impl Component {\n        ScrollRegion::new().child(\n            Flex::column()\n                .gap(Spacing::S4)\n                .child([Buttons::new(), Inputs::new(), Chrome::new()]), // each section: a component in its own <name>/mod.rs\n        )\n    }\n}\n```\n3. A section — a component like any other:\n```rust\n// showcase/buttons/mod.rs\n#[heca_grid_ui::view]\npub struct Buttons {}\n\nimpl View for Buttons {\n    fn render(&self) -> impl Component {\n        Flex::row().gap(Spacing::S2).child([\n            Button::new(\"Primary\").on_click(|ev| ev.dispatch(Intent::new(\"demo.primary\"))),\n            Button::new(\"Secondary\").variant(ButtonVariant::Secondary),\n        ])\n    }\n}\n```\n(How children of different component types go into one `.child([..])` must follow the library's IntoChildren rules — check.)\n4. The host — the winit loop passes events and asks for the scene:\n```rust\n// host.rs\nimpl ApplicationHandler for Host {\n    fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, event: WindowEvent) {\n        match event {\n            WindowEvent::RedrawRequested => {\n                let scene = self.root.frame(self.size(), self.dt());   // NEW: lays out, paints, advances\n                self.gpu.render(&scene);\n                if let Some(wait) = self.root.next_redraw() {          // when to redraw\n                    self.schedule(wait);\n                }\n            }\n            other => self.root.handle(other),                          // NEW: events enter through the root\n        }\n    }\n}\n```\nThe heca app is the same: its root is the window component (sidebar, bars, panes) built from values its controller passes; its loop also draws the terminal cells and talks to the server besides `root.frame(..)`. Today that work is hand-written in heca/src/chrome/window/scene/mod.rs (`build_chrome_root`, `lay_out_window` :312, `paint_chrome_root` with `paint_child` :329) — it moves onto the root.",
-      "statusLog": [],
+      "status": "done",
+      "description": "## READ THE TASK NOTES FIRST\nThe notes hold the entry-point decision (ONE way only, like ReactDOM's createRoot(..).render(..), used the same by the heca app and the showcase) and the full worked example from main.rs. Lines marked NEW there do not exist yet. The showcase rewrite is P114(F013)/T611; components that lay themselves out are P114(F013)/T612 — both depend on this task.\n\n## Why\nThe showcase window opened EMPTY. Cause: `heca-renderer/examples/showcase/scene.rs:24,27` painted the page with `root.paint(&mut cx)`, which since the library owns the paint walk draws the widget ALONE (`heca-grid-ui/src/component/paint_walk.rs:111` doc: \"Never `c.paint(cx)`\"). Root cause of the class: the library has NO single entry that lays out and paints a root. `FrameWalk` (`heca-grid-ui/src/component/behavior.rs:680`) only ticks animations and reports `next_redraw`. So every host writes `LayoutEngine::compute` + `PaintCx` + a paint call by hand and picks the call itself: the heca app `paint_chrome_root` uses `paint_child` (`heca/src/chrome/window/scene/mod.rs:312-332`), the showcase used `.paint` (wrong, silent), others use `paint_widget`. A rule every host must remember is the bug.\n\n## State in worktree `../heca-114-598` (branch heca-114-598)\n- TEMPORARY call-site patch to REMOVE here: `showcase/scene.rs:24,27` and `showcase/sweeps.rs:149` switched from `.paint(&mut cx)` to `heca_grid_ui::paint_widget(..)`.\n\n## Steps\n1. **The root, in heca-grid-ui.** NEW API, name agreed with Antonio before writing (see notes): created once with the UI tree (+ theme); each frame the host gives the window size and gets the `Scene`; the root lays out, paints, advances animations (`FrameWalk`), reports the next redraw and takes the window's events. The host never chooses a paint call. Built on `LayoutEngine` + `paint_child` + `FrameWalk`. Tests first, sabotaged.\n2. **Every host on it:** heca app `heca/src/chrome/window/scene/mod.rs` (`build_chrome_root` stays the app's controller; `lay_out_window` / `paint_chrome_root` go onto the root) and its frame loop; the showcase host (`scene.rs`, overlays too, `gpu/render.rs layout_page`, `sweeps.rs`); the test sites (`heca/src/providers/workspaces/pane_row.rs:440,493,634`, `row_lines.rs:189`, `chrome/surfaces/expose/tests/picture.rs:29,159`, `expose/pane_card/tests.rs:47,87`, `chrome/input/dispatch.rs:302,320,337`, `chrome/panes/terminal/title.rs:189,192`). Remove the temporary patch above.\n3. **Close the `Component::paint` trap:** rename the trait method so it says it draws the widget alone, or a syntax-check rule refusing `.paint(` outside a widget's own impl — public API change = Antonio decides (heca-pro note if renamed).\n4. Docs: docs/widgets.md / docs/ui-model.md / AGENTS.md where a host frame is described.\n\n## Rules\nProject Guidelines (THE SYNTAX, D20/D28–D30, fix in the library, sabotaged tests, docs updated). One scoped cargo at a time. Antonio eye-checks app and showcase (ask before launching; close after). Commit only on his word.\n\n## Estimate\n~1 h agent time + eye-check.\n\n---\n**Completion summary:**\nApplication Root and per-window runtime completed in heca-114-598, including first-frame geometry, unclipped Workspaces header glow and correct sRGB backgrounds across themes. Antonio approved the app and showcase. No commit, push or PR for these final changes.",
+      "descriptionUpdatedAt": "2026-12-14T22:22:47.019Z",
+      "notes": "2026-12-13 (from T613 work, uncommitted in ../heca-114-598): the showcase no longer has a separate `overlays` tree — one tree, layers are `position: fixed` wherever written, every event goes in through `heca_grid_ui::dispatch` from the root (showcase/gpu/input.rs, app.rs, scene.rs, gpu/render.rs). The root entry of this task is still to build; the host still calls LayoutEngine / paint_widget by hand.\n\n2026-12-14, first contract check on a7f56563: heca-grid-ui/tests/frame_request.rs now exercises a real live Label. Two writes on an idle window coalesce to one redraw, paint the last title and ask for no further frame. The two-window regression is RED on the checkpoint: when B is current, writing a signal displayed only in A wakes B (counts A=0, B=1). FrameWake coalesces correctly; reactive watchers call the ambient request_frame. Bind UI invalidation to the observing window, not the writer. For resize, heca app/frame::begin lays out the chrome and updates the tiling viewport before seat_workspace gathers the new model; paint follows. Existing dock-division and terminal-surface tests pass separately; an integrated assertion on the first presented scene is still needed. No Root signature chosen; no production edit.\n\n2026-12-14, T609 wake fix after the agreed split (uncommitted): removed component/base/methods.rs and split builders/bound.rs into authoring, keyed reconciliation, presence, range and tests; no public rename. Before the fix all 796 grid-ui lib tests passed, and the A/B regression still failed (0,1). Reactive UI invalidation now captures a weak window requester in component/frame.rs::observe_frame rather than waking the writer. Tests cover single-window coalescing, a write on B for an A-only label, and one shared title waking each subscribing window until a label is removed. All 1474 scoped tests/doctests passed; delta syntax clean, 13 existing on main comparison; native/Windows Clippy passed. Catalog regenerated (one stale Image row). Full rustdoc is still blocked by 13 unresolved links in otherwise untouched files (component/behavior.rs, component/view.rs, focus/door.rs, widgets/button/component.rs, command_palette/{row/mod,mod}.rs, icon_button.rs, input/mod.rs, marker_group/mod.rs, progress.rs, scroll_region/reveal.rs). Still open: integrated proof of first scene on dock resize, then the Root API review. No T604 or production host migration.\n\n2026-12-14 eye-check: initial placement correct. After toggling the left sidebar, focus on column 1 is OK; closing it with focus on column 2 clips column 1. Reproduced without UI or redraw in heca-core with Windowed::with_shape(two panes stacked in column 1, one in column 2), default half-width columns and animations settled. Growing the pane viewport 900 -> 1280 produces strip edges 0..1280 with column 1 focused, but -190..1090 with column 2 focused (190 blank on right); shrinking back to 900 restores 0..900. ScrollingMut::update_working_area installs the new area then re-fits using an offset relative to the active column: a fully visible active column preserves an out-of-bounds strip position. Distinct from a first-frame-only paint issue. Proposed: constrain the fitted horizontal position to content bounds on resize in the non-centering policy, preserving intentional center/overflow behavior. No core source change or new task made.\n\n2026-12-14 follow-up: fixed the focus-column-2 sidebar toggle in heca-core/src/layout/scrolling/view.rs. Uncentered fitting now uses the only valid offset when every column fits inside the padded viewport. Fit and horizontal panning/edge scrolling use the same bounds; when the strip overflows, the old fit (including an in-flight slide target) and explicit centering remain intact. Added regression tests in scrolling/tests/view.rs for both focuses, asymmetric padding, hide/show, and previously overflowing fixed columns with/without explicit centering. The unfixed case missed the right edge by 190 logical pixels; all 320 core lib tests now pass. No gap/config changes. Previous test window was already closed and its isolated server was stopped. First-frame scene integration and eye-check on the fixed binary remain separate from this core proof.\n\n2026-12-14 first-presentation checkpoint, verified on the live macOS app with the approved scope. A temporary diagnostic marked set_region_visibility when the left sidebar actually changed and recorded the terminal HostDraw::Surface rectangles after Frame::finish (after queue.present). Automated RPC created two columns, left stacked with two terminals, right with one. Verified the first presented scene immediately after each action: close/open with focus on column 2, then close/open with focus on column 1. Independent expected geometry: 1000x600 logical window, sidebar width 200 + gap 12, inter-pane gap 8, no headers/borders/terminal padding. Open: viewport 788 wide, x=212/610, column widths 390; closed: viewport 1000 wide, x=0/504, widths 496; left heights 296 with y=0/304, right height 600 in both states. All 4 first presentations matched for all 3 terminal ids; not just the next stable frame. Isolated HOME, config and server; window/server stopped. Probe removed from both production files, ordinary binary rebuilt; measurement harness, patch, config and numeric trace saved as session artifacts (not a CI test). No public Root API landed. Integration constraint for review: measure chrome, project session/layout into that measured area, then settle and paint in the same frame; neither winit nor domain concepts belong in grid-ui. The earlier red multi-window and resize/eye-check entries above are historical.\n\nRoot, RootHost and RootFrame now drive headless measurement, optional controller projection, subtree paint and input. Both new regression tests were green, went red when the subtree walk was deliberately replaced with widget-only paint, and were restored. App and showcase migration is being validated; not marking either complete until the actual paths pass.\n\nThe native Root/RootConfig bootstrap, standard workspace and custom View path now compile. CLI/server use the original launch code. The showcase and the named host test sites use runtime::WindowTree and the same frame operation, including measured scroll restore and input. Nine showcase tests and 511 chrome tests pass. C3 will be attested on a real post-migration presentation; C5/C6/C7/C8 remain open.\n\nThe agreed authoring entry is heca::Root/RootConfig, with #[view(root)] generating plain per-program properties, Mounted::from_shared building independent window state, and runtime::WindowTree removed from the author prelude. Config and keybindings use the existing extension loader; verified --show-config without GUI/server and an effective user override. heca-pro uses its existing API unchanged; no shipped public name was removed. The syntax tables were split by agreement: real indexed host fixtures reject root.paint and paint_widget, accept root.render. Docs and runnable custom/standard examples updated.\n\nPost-migration live first-presentation probe passed on macOS: four real sidebar actions (hide/show with each column focused), all three terminal ids, first presented geometry 390 px open and 496 px closed, focus unchanged. No probe remains in source. Native Root::render now owns bootstrap, view(root) generates required and optional props without a mounted tree, and the per-window runtime handles input, time and scene production. Compatibility paths and CLI are preserved.\n\nFinal delta gates passed: 3,602 tests/doctests in 116 test results over the six changed crates, native and xwin MSVC all-target Clippy -D warnings, cargo fmt, syntax (zero new findings vs a7f56563), generated widget tables, and clean diff checks. The 13 historical syntax findings against main are unchanged; standalone rustdoc of the full inherited UI-model branch had separate pre-existing unresolved links, not a clean release certification. C8 is reserved for Antonio’s visual judgement.\n\nWorkspaces header regression reproduced in the real mounted sidebar fixture: header top 54, halo radius 10, active clip tops 33/54/54. The region stack and dock wrappers now declare their shrinkable minimum instead of clipping the header; the content body still owns its overflow. The formerly failing scene test and all 47 chrome window scene tests pass. No local padding, glow override or widget API change. Authoring examples now use Root and widget handlers, not a manual paint/input/tick loop. C8 awaits Antonio’s visual judgement of the corrected app and showcase.\n\nLatest macOS gate after the dock fix: 3,603 tests/doctests passed in 116 suites; native and MSVC all-target Clippy passed, delta syntax/fmt/widget tables clean. Antonio confirmed that the Workspaces glow fades correctly in the isolated native window. He observed a problem in the separate showcase eye-check. C8 is not checked and T609 stays open until the symptom is identified and verified.\n\nShowcase colour report reproduced with a real Metal sRGB texture: feeding the theme channels directly to the GPU clear yielded RGB (42,56,66) for grid_tron background (6,10,14). Compositor::clear_scene now takes a theme Color and owns conversion, full/partial clear and transparent clearing; both the application and showcase use it. GPU readback now matches theme bytes for the full scene and a partial repaint, preserving undamaged pixels. No palette or user config changes. Awaiting a second showcase eye-check.\n\nAntonio observed washed-out colours on other themes too. Extended the Metal readback regression to both full and partial clears of every bundled showcase palette loaded without user overrides: grid_tron #060a0e, mocha #1e1e2e, latte #eff1f5. Pixel bytes match in all six cases; transparent clearing and preservation of undamaged pixels pass too.\n\nAntonio approved the corrected glow of the mounted Workspaces dock and confirmed that the showcase colours are correct when switching themes. All 8 acceptance items met. Final delta gates: 3,603 tests/doctests in 116 suites; macOS and x86_64-pc-windows-msvc all-target Clippy -D warnings, fmt, THE SYNTAX and widget tables pass. The isolated heca window/server were stopped. After the showcase observation its bounded supervisor reported SIGXCPU (the imposed CPU-time budget); its process is gone. This visual check does not certify performance or close T614. Work remains uncommitted pending review.\n\nCorrection to the preceding visual sign-off: Antonio reported the showcase closed while he was still testing. Its harness imposed a 22 CPU-second soft budget and the recorded exit was SIGXCPU. His colour observation stands, but his overall showcase check was interrupted. Leave C8 unchecked and T609 in progress until he finishes.\n\nFinal visual sign-off: Antonio reopened the corrected showcase for an uninterrupted check and confirmed it works. The isolated window exited normally (status 0), not by the CPU watchdog. He previously confirmed the Workspaces glow and colours across theme changes. C8 is now accepted for both the app and showcase.",
+      "statusLog": [
+        {
+          "id": "7249a8d6-8b51-43c5-8b87-a5f0d8ef529d",
+          "date": "2026-12-14T11:17:58.694Z",
+          "fromStatus": "planned",
+          "toStatus": "in-progress",
+          "title": "planned → in-progress",
+          "description": ""
+        },
+        {
+          "id": "d41a2594-5a44-4c26-93e7-f268f2223862-check-002-in-progress-done",
+          "date": "2026-12-14T22:22:47.015Z",
+          "fromStatus": "in-progress",
+          "toStatus": "done",
+          "title": "in-progress → done",
+          "description": "Application Root and per-window runtime completed in heca-114-598, including first-frame geometry, unclipped Workspaces header glow and correct sRGB backgrounds across themes. Antonio approved the app and showcase. No commit, push or PR for these final changes."
+        }
+      ],
       "decisions": [],
       "acceptedDecisions": [],
       "checklist": [
@@ -415,60 +517,65 @@
           "id": "d41a2594-5a44-4c26-93e7-f268f2223862-check-001-agree-the-root-s-name-with-antonio",
           "number": 1,
           "title": "Agree the root's name with Antonio",
-          "checked": false
+          "checked": true
         },
         {
           "id": "d41a2594-5a44-4c26-93e7-f268f2223862-check-002-the-root-in-heca-grid-ui-tests-sabotaged",
           "number": 2,
           "title": "The root in heca-grid-ui + tests (sabotaged)",
-          "checked": false
+          "checked": true
         },
         {
           "id": "d41a2594-5a44-4c26-93e7-f268f2223862-check-003-heca-app-frame-on-the-root",
           "number": 3,
           "title": "heca app frame on the root",
-          "checked": false
+          "checked": true
         },
         {
           "id": "d41a2594-5a44-4c26-93e7-f268f2223862-check-004-showcase-host-and-all-test-sites-on-the-root-temporary-paint-widget-patch-removed",
           "number": 4,
           "title": "Showcase host and all test sites on the root; temporary paint_widget patch removed",
-          "checked": false
+          "checked": true
         },
         {
           "id": "d41a2594-5a44-4c26-93e7-f268f2223862-check-005-component-paint-trap-closed-antonio-s-choice-rename-or-syntax-rule",
           "number": 5,
           "title": "Component::paint trap closed (Antonio's choice: rename or syntax rule)",
-          "checked": false
+          "checked": true
         },
         {
           "id": "d41a2594-5a44-4c26-93e7-f268f2223862-check-006-docs-updated",
           "number": 6,
           "title": "Docs updated",
-          "checked": false
+          "checked": true
         },
         {
           "id": "d41a2594-5a44-4c26-93e7-f268f2223862-check-007-suites-clippy-mac-xwin-fmt-syntax-check",
           "number": 7,
           "title": "Suites, clippy mac + xwin, fmt, syntax-check",
-          "checked": false
+          "checked": true
         },
         {
           "id": "d41a2594-5a44-4c26-93e7-f268f2223862-check-008-antonio-s-eye-check-app-showcase",
           "number": 8,
           "title": "Antonio's eye-check: app + showcase",
-          "checked": false
+          "checked": true
         }
       ],
       "subtasks": [],
       "dependsOn": [],
       "pauseSnapshot": null,
       "pauseHistory": [],
-      "startedAt": "",
-      "completedAt": "",
+      "startedAt": "2026-12-14T11:17:58.694Z",
+      "completedAt": "2026-12-14T22:22:47.015Z",
       "createdAt": "2026-12-03T21:40:42.711Z",
-      "updatedAt": "2026-12-03T22:16:22.533Z",
-      "sessionInfo": [],
+      "updatedAt": "2026-12-14T22:22:47.015Z",
+      "sessionInfo": [
+        {
+          "sessionId": "mcp-process:3737fe64-08cd-449f-870f-a8eca414b637",
+          "createdAt": "2026-12-14T11:17:58.492Z"
+        }
+      ],
       "activeOwnerSession": ""
     },
     {
@@ -684,10 +791,494 @@
       "updatedAt": "2026-12-03T22:16:23.637Z",
       "sessionInfo": [],
       "activeOwnerSession": ""
+    },
+    {
+      "id": "3d0f86d8-c66f-4b59-b001-d1e494ffaa5c",
+      "phaseId": "d5614577-e73e-478c-b7b2-d09aab4cff36",
+      "number": 613,
+      "shortId": "MV58V",
+      "priority": 9,
+      "shortName": "review-fixes-of-the-t598-work",
+      "title": "Review fixes of the T598 work: nothing written by hand, one way per capability",
+      "status": "in-progress",
+      "description": "Fixes found in the review of the uncommitted T598 work in worktree ../heca-114-598 (branch heca-114-598), agreed with Antonio on 2026-12-13. Rule for every item: THE SYNTAX (one nested expression, builders only, no style/number/colour written by hand, no child found by position, no tree surgery with children.push/insert/pop/clear, nothing written into a widget from outside), DRY (one path per capability), SOLID, docs/ui-model.md decisions. Every fix is tested and every test sabotaged; docs/widgets.md + in-file comments + heca-pro migration note updated; syntax-check, widget-props, clippy macOS + xwin clean.\n\nNumbered items (the checklist uses the same numbers):\n\n1. Stale docs: docs/components.md:405 and docs/overlay-design.md:74-80 still describe `on_change(|action|)` with `SignalData`. Rewrite to the controlled/uncontrolled model (typed `on_change`, `default_*`).\n2. Tabs::selected (heca-grid-ui/src/widgets/tabs.rs, fn follow_selection) registers a new reaction on every call. Register the follow once, in the constructor.\n3. Showcase: `.area(\"open-dialog\")` (heca-renderer/examples/showcase/page/dialog.rs:15) was added only so sweeps.rs finds the button. Remove it; the test finds the button by what it says (text_summary \"DELETE PANE (DIALOG)…\"). Same review for `.area(\"dialog\")` on DeleteDialog.\n4. Comment lines over 100 columns in touched widgets (dock_frame, item_group, input, scroll_bar, checkbox, badge_button, choice, action.rs, layout/build.rs, style/layout.rs…). Rewrap.\n5. ui-model.md is not a planning document: add to it only the decisions agreed in chat (controlled/uncontrolled + default_* + typed on_change; plugin values controlled, default_* start; getters that hand out inner signals removed; layers position: fixed + pointer passthrough; X::new() empty / X::from(value); Select/Tabs options as real children, value = option value; CommandPalette .commands(value) + .query(value); Animation as a builder on every widget; menu after AppStore). Progress is tracked here in F013, never in ui-model.\n6. Constructors writing their own style by hand (`base.style.layout.X = ..`): Button (button/builders.rs:28-30), ButtonGroup (button_group/mod.rs:128-157), Overlay (overlay/mod.rs:207-211), Panel (panel.rs:34-37), Row (row/builders.rs:11-12), ScrollBar (scroll_bar.rs:40), Tag (tag/mod.rs:56-66), Toast (toast/mod.rs:124-131), Tooltip (tooltip.rs:480-481), and every other widget of the same class (≈43 files). Rewrite with builders after `Self { .. }`. Extend scripts/syntax-check.py so a widget writing its OWN style by hand is flagged (today `hand-style` only sees another widget's style).\n7. Tree surgery by hand: Tag (`leading` children.insert(0), `segment_shrink` pop/push, `append_to_segment` by index, label_segment insert), Toast actions (toast/mod.rs:307 push), ButtonGroup (button_group/mod.rs:200 insert), Overlay::panel (overlay/mod.rs:257-268 clear+push), Input::multiline (input/builders.rs:276-277 clear+push), heca window_root.rs:54 (children.insert). Rewrite as declared parts / composition.\n8. Showcase apply_size (heca-renderer/examples/showcase/main.rs:200) walks the tree writing every widget's style.size. The size variant is inherited from the parent: set it once on the root.\n9. CommandPalette query: the `query_changed` flag set from the field's on_change and polled by `sync_query` in remeasure (command_palette/view.rs:121, mod.rs sync_query). Replace with `.query(value)` (caller's) and results that follow it; no dirty flag, no polling.\n10. Terminal: `TerminalHandle::show` (heca/src/chrome/panes/terminal/component/handle.rs ~134) still writes metrics, link modifier and view into Shared cells by hand. Make them values the terminal follows, as done for the scrollbar and the chip (viewport.rs `controls`).\n\nThen, in order:\n11. Select and Tabs: `X::new()` empty, `X::from([..])` text options; options are real children (also from changing lists `.child(list.map(..))`), recognised by type (Choice, also through transparent wrappers) at each layout; value = the option's `value` (String), not an index — `.selected`, `.default_selected`, typed `on_change(|value|)`; remove `empty()`, `option()`, `tab()`, the hand-slot attach (select/builders.rs:131). realize select/tabs arms and heca-view SDK follow.\n12. CommandPalette: one door `.commands(impl IntoLive<Vec<Command>>)` + `.query(impl IntoLive<String>)`; remove `command()`, `mode_with_commands()`, `source()`; commands carry their mode (`Command::mode(scope)`). heca-view SDK `.command` follows.\n13. is_control → a declaration on Base set only by controls (`Base::new().control(true)`); `takes_whole_press` → `Base::whole_press(false)`. Remove the trait methods. Controls: Button, IconButton, BadgeButton, Choice, RailCell, Toggle, Toast, CheckboxBox, Row.\n14. Animation: a builder on every widget, `.animation(Animation::Fade)` / `Slide` / `Zoom` / `ZoomFade` / `Animation::of(custom)`, applied by the library's paint walk (presence frame) for every widget; easy to use, extensible (the Animate trait, one file per animation), usable by extensions and plugins (describable). Continuous animations (a pulse, a spin) are Animations too, reusable. Toast and Overlay stop applying the presence frame by hand (around_children).\n15. Row's hand-painted attention pulse (row/component.rs paint_over ~335) becomes the reusable pulse Animation of item 14 (not a widget's own painting). Eye-check with Antonio.\n16. wants_visible → `Base::reveal_while(signal)` and `Base::reveal(false)`; remove the 7 overrides (dock_frame, marker_group, row, choice, input caret, overlay, context_menu presenter); document the trait question.\n17. Caption as a composition (Flex + Label + hidden), not a widget forwarding five hooks to an inner Flex. Remeasure groups that already have a library home: Visibility and Toast hidden → `.hidden(live)`; List build-once → on_mount; fixed sizes from the font → Length em/lh/calc.\n18. Content colour from a widget's own state (around_children in Choice, Badge, BadgeButton, Button, Row, Avatar, Checkbox, RailCell) and accent (Pane, Toast) → declarations the paint walk applies (a live content colour, `accent` taking a live value). Design shown to Antonio first.\n19. focus/door.rs:148 and Base::start_watching open_due: the same \"first value counts\" effect written twice → one library helper.\n20. syntax-check `missing-library-capability`: once the repeated groups are moved, allow per-widget paint_over (own chrome above content), layout-algorithm on_layout and self-measuring remeasure; count what the override does, not the file.\n21. Showcase rest: page/mod.rs is one big function with lets and hand colours (`caption`, `card` closures), hand right-click menu code in app.rs; the page starts scrolled ~7000px because the FOCUS RING demo starts focused. Rewrite as components in THE SYNTAX.\n22. The heca server test `server::wire::socket::tests::flushing_before_drop_writes_the_rpc_answer_and_detach_in_order` sometimes hangs when the whole heca suite runs in parallel: investigate.\n23. Remaining getters handing out inner signals: Badge::label_signal, StatusDot::status_signal, DotStrip::state_signal, Icon/NfIcon::glyph_signal, KeyHint::hint_signal, ChromeRegion::mode_signal, Visibility::visible_signal, List::selected_signal, Image::state_signal/source_signal, open_signal on KeyHintGroup/Toast/Dialog/Overlay/ContextMenu (+anchor_signal)/CommandPalette (+query_signal).\n24. Context menu presented by the library (no install_menu_sink, no pending_menus queue), extension/plugin rows read from AppStore — after D8 AppStore exists.",
+      "descriptionUpdatedAt": "2026-12-13T08:10:25.100Z",
+      "notes": "",
+      "statusLog": [
+        {
+          "id": "263e6a91-ad9e-4f9b-9c7f-4b51c703db63",
+          "date": "2026-12-13T08:26:28.350Z",
+          "fromStatus": "planned",
+          "toStatus": "in-progress",
+          "title": "planned → in-progress",
+          "description": ""
+        }
+      ],
+      "decisions": [],
+      "acceptedDecisions": [],
+      "checklist": [
+        {
+          "id": "3d0f86d8-c66f-4b59-b001-d1e494ffaa5c-check-001-1-stale-docs-on-on-change-action-signaldata-components-md-overlay-design-md",
+          "number": 1,
+          "title": "1. Stale docs on on_change(Action)/SignalData (components.md, overlay-design.md)",
+          "checked": true
+        },
+        {
+          "id": "3d0f86d8-c66f-4b59-b001-d1e494ffaa5c-check-002-2-tabs-selected-registers-its-follow-once-in-the-constructor",
+          "number": 2,
+          "title": "2. Tabs::selected registers its follow once, in the constructor",
+          "checked": true
+        },
+        {
+          "id": "3d0f86d8-c66f-4b59-b001-d1e494ffaa5c-check-003-3-showcase-no-area-used-as-a-test-hook-test-finds-the-button-by-its-words",
+          "number": 3,
+          "title": "3. Showcase: no .area used as a test hook; test finds the button by its words",
+          "checked": true
+        },
+        {
+          "id": "3d0f86d8-c66f-4b59-b001-d1e494ffaa5c-check-004-4-rewrap-comment-lines-over-100-columns-in-touched-files",
+          "number": 4,
+          "title": "4. Rewrap comment lines over 100 columns in touched files",
+          "checked": true
+        },
+        {
+          "id": "3d0f86d8-c66f-4b59-b001-d1e494ffaa5c-check-005-5-ui-model-md-add-only-the-decisions-agreed-in-chat-tracking-stays-in-f013",
+          "number": 5,
+          "title": "5. ui-model.md: add only the decisions agreed in chat; tracking stays in F013",
+          "checked": true
+        },
+        {
+          "id": "3d0f86d8-c66f-4b59-b001-d1e494ffaa5c-check-006-6-widget-constructors-no-own-style-written-by-hand-all-43-files-syntax-check-rule-for-own-style",
+          "number": 6,
+          "title": "6. Widget constructors: no own style written by hand (all ~43 files) + syntax-check rule for own style",
+          "checked": false
+        },
+        {
+          "id": "3d0f86d8-c66f-4b59-b001-d1e494ffaa5c-check-007-7-no-tree-surgery-by-hand-tag-toast-actions-buttongroup-overlay-panel-input-multiline-window-root",
+          "number": 7,
+          "title": "7. No tree surgery by hand: Tag, Toast actions, ButtonGroup, Overlay::panel, Input::multiline, window_root",
+          "checked": true
+        },
+        {
+          "id": "3d0f86d8-c66f-4b59-b001-d1e494ffaa5c-check-008-8-showcase-apply-size-size-set-once-on-the-root-inherited",
+          "number": 8,
+          "title": "8. Showcase apply_size: size set once on the root, inherited",
+          "checked": true
+        },
+        {
+          "id": "3d0f86d8-c66f-4b59-b001-d1e494ffaa5c-check-009-9-commandpalette-no-query-changed-flag-polling-results-follow-the-query-value",
+          "number": 9,
+          "title": "9. CommandPalette: no query_changed flag / polling — results follow the query value",
+          "checked": true
+        },
+        {
+          "id": "3d0f86d8-c66f-4b59-b001-d1e494ffaa5c-check-010-10-terminal-terminalhandle-show-writes-nothing-by-hand-values-the-terminal-follows",
+          "number": 10,
+          "title": "10. Terminal: TerminalHandle::show writes nothing by hand — values the terminal follows",
+          "checked": true
+        },
+        {
+          "id": "3d0f86d8-c66f-4b59-b001-d1e494ffaa5c-check-011-11-select-tabs-new-from-options-as-real-children-value-option-value",
+          "number": 11,
+          "title": "11. Select/Tabs: new()/from(), options as real children, value = option value",
+          "checked": true
+        },
+        {
+          "id": "3d0f86d8-c66f-4b59-b001-d1e494ffaa5c-check-012-12-commandpalette-commands-value-query-value-remove-command-mode-with-commands-source",
+          "number": 12,
+          "title": "12. CommandPalette: .commands(value) + .query(value); remove command/mode_with_commands/source",
+          "checked": true
+        },
+        {
+          "id": "3d0f86d8-c66f-4b59-b001-d1e494ffaa5c-check-013-13-is-control-base-control-true-on-controls-only-whole-press",
+          "number": 13,
+          "title": "13. is_control → Base::control(true) on controls only; whole_press",
+          "checked": true
+        },
+        {
+          "id": "3d0f86d8-c66f-4b59-b001-d1e494ffaa5c-check-014-14-animation-as-a-builder-on-every-widget-extensible-usable-by-extensions-and-plugins",
+          "number": 14,
+          "title": "14. Animation as a builder on every widget, extensible, usable by extensions and plugins",
+          "checked": false
+        },
+        {
+          "id": "3d0f86d8-c66f-4b59-b001-d1e494ffaa5c-check-015-15-row-attention-pulse-reusable-pulse-animation-eye-check",
+          "number": 15,
+          "title": "15. Row attention pulse → reusable pulse Animation (eye-check)",
+          "checked": false
+        },
+        {
+          "id": "3d0f86d8-c66f-4b59-b001-d1e494ffaa5c-check-016-16-wants-visible-base-reveal-while-reveal",
+          "number": 16,
+          "title": "16. wants_visible → Base::reveal_while / reveal",
+          "checked": true
+        },
+        {
+          "id": "3d0f86d8-c66f-4b59-b001-d1e494ffaa5c-check-017-17-caption-as-composition-remeasure-groups-with-an-existing-library-home",
+          "number": 17,
+          "title": "17. Caption as composition; remeasure groups with an existing library home",
+          "checked": true
+        },
+        {
+          "id": "3d0f86d8-c66f-4b59-b001-d1e494ffaa5c-check-018-18-content-colour-accent-from-state-paint-walk-declarations-design-first",
+          "number": 18,
+          "title": "18. Content colour / accent from state → paint-walk declarations (design first)",
+          "checked": false
+        },
+        {
+          "id": "3d0f86d8-c66f-4b59-b001-d1e494ffaa5c-check-019-19-one-library-helper-for-first-value-counts-focus-door-open-due",
+          "number": 19,
+          "title": "19. One library helper for 'first value counts' (focus door + open_due)",
+          "checked": true
+        },
+        {
+          "id": "3d0f86d8-c66f-4b59-b001-d1e494ffaa5c-check-020-20-syntax-check-missing-library-capability-counts-what-the-override-does",
+          "number": 20,
+          "title": "20. syntax-check missing-library-capability counts what the override does",
+          "checked": true
+        },
+        {
+          "id": "3d0f86d8-c66f-4b59-b001-d1e494ffaa5c-check-021-21-showcase-rest-in-the-syntax-page-mod-rs-right-click-starts-scrolled",
+          "number": 21,
+          "title": "21. Showcase rest in THE SYNTAX (page/mod.rs, right-click, starts scrolled)",
+          "checked": false
+        },
+        {
+          "id": "3d0f86d8-c66f-4b59-b001-d1e494ffaa5c-check-022-22-investigate-the-intermittent-hang-of-the-server-socket-test",
+          "number": 22,
+          "title": "22. Investigate the intermittent hang of the server socket test",
+          "checked": true
+        },
+        {
+          "id": "3d0f86d8-c66f-4b59-b001-d1e494ffaa5c-check-023-23-remaining-getters-that-hand-out-inner-signals",
+          "number": 23,
+          "title": "23. Remaining getters that hand out inner signals",
+          "checked": true
+        },
+        {
+          "id": "3d0f86d8-c66f-4b59-b001-d1e494ffaa5c-check-024-24-context-menu-presented-by-the-library-after-appstore-d8",
+          "number": 24,
+          "title": "24. Context menu presented by the library — after AppStore (D8)",
+          "checked": false
+        },
+        {
+          "id": "3d0f86d8-c66f-4b59-b001-d1e494ffaa5c-check-025-25-one-name-for-the-user-changed-value-value-default-value-on-change-on-select-tabs-toggle-checkbox-input-scrollbar-rename-selected-on-checked-scroll-top-open-default-open-stays-for-open-closed-dockframe-itemgroup-overlay-dialog-commandpalette-contextmenu-plugin-sdk-realize-follow",
+          "number": 25,
+          "title": "25. One name for the user-changed value: .value / .default_value / on_change on Select, Tabs, Toggle, Checkbox, Input, ScrollBar (rename .selected/.on/.checked/.scroll_top); .open / .default_open stays for open/closed (DockFrame, ItemGroup, Overlay, Dialog, CommandPalette, ContextMenu); plugin SDK + realize follow",
+          "checked": true
+        },
+        {
+          "id": "3d0f86d8-c66f-4b59-b001-d1e494ffaa5c-check-026-26-remove-flex-empty-toast-s-icon-body-actions-dismiss-places-and-realize-containers-rs-become-the-real-parts-with-hidden-live-syntax-check-message-stops-recommending-it",
+          "number": 26,
+          "title": "26. Remove Flex::empty(): Toast's icon/body/actions/dismiss places and realize containers.rs become the real parts with .hidden(live); syntax-check message stops recommending it",
+          "checked": true
+        },
+        {
+          "id": "3d0f86d8-c66f-4b59-b001-d1e494ffaa5c-check-027-27-review-pass-2026-12-13-findings-still-open-f2-buttongroup-positions-decisions-written-into-children-f3-keyed-set-text-by-key-pane-header-words-written-from-outside-f9-input-on-submit-untyped-action-f10-scrollregion-advance-track-repeat-wheel-idle-end-tell-pinned-per-frame-row-pulse-buttongroup-advance-toaststack-cards-made-once-for-severity-icon-actions-lifetime-until-toast-takes-live-values-done-in-the-pass-layoutext-on-every-widget-label-text-align-gauge-progressbar-value-live-set-state-removed-controlled-current-flip-base-control-whole-press-base-reveal-while-focusext-reveal-when-base-timer-stepped-cycles-wake-cycling-paused-keyed-lists-play-arrival-exit-messagelist-children-eventext-pass-through-socket-poll-before-read",
+          "number": 27,
+          "title": "27. Review pass (2026-12-13) findings still open: F2 ButtonGroup positions/decisions written into children; F3 Keyed + set_text_by_key (pane header words written from outside); F9 Input::on_submit untyped (Action); F10 ScrollRegion advance (track repeat, wheel-idle end, tell_pinned per frame) + Row pulse + ButtonGroup advance; ToastStack cards made once for severity/icon/actions/lifetime until Toast takes live values. Done in the pass: LayoutExt on every widget, Label::text_align, Gauge/ProgressBar value live (set/state removed), Controlled current/flip, Base::control/whole_press, Base::reveal_while + FocusExt::reveal_when, Base::timer + stepped cycles wake + Cycling::paused, keyed lists play arrival/exit, MessageList children, EventExt::pass_through, socket poll-before-read.",
+          "checked": false
+        },
+        {
+          "id": "3d0f86d8-c66f-4b59-b001-d1e494ffaa5c-check-028-28-stopped-2026-12-13-usage-limit-all-suites-green-at-stop-grid-ui-1435-heca-1717-realize-151-showcase-9-also-done-after-c27-base-one-child-overlay-panel-visibility-list-context-menu-presenter-use-fill-content-one-layoutvalue-mechanism-for-followed-size-space-overflow-layoutext-overflow-x-y-take-live-values-input-multiline-follows-a-signal-no-rebuild-messagelist-children-toaststack-keyed-cards-not-yet-re-run-after-the-last-edits-clippy-mac-xwin-fmt-syntax-check-widget-props-sabotage-of-input-multiline-overflow-still-open-c7-buttongroup-tag-toast-actions-window-root-keyed-c11-c12-c14-c15-c17-c20-c18-design-to-antonio-first-c23-f9-f10",
+          "number": 28,
+          "title": "28. Stopped 2026-12-13 (usage limit), all suites green at stop (grid-ui 1435, heca 1717, realize 151, showcase 9). Also done after C27: Base::one_child (Overlay::panel, Visibility, List, context menu presenter use fill_content), one LayoutValue mechanism for followed size/space/overflow (LayoutExt::overflow_x/y take live values), Input::multiline follows a signal (no rebuild), MessageList children, ToastStack keyed cards. Not yet re-run after the last edits: clippy mac+xwin, fmt, syntax-check, widget-props, sabotage of Input multiline overflow. Still open: C7 (ButtonGroup, Tag, Toast actions, window_root, Keyed), C11, C12, C14/C15, C17/C20, C18 (design to Antonio first), C23, F9, F10.",
+          "checked": false
+        },
+        {
+          "id": "3d0f86d8-c66f-4b59-b001-d1e494ffaa5c-check-029-29-done-after-c28-2026-12-13-toast-declared-parts-icon-body-actions-hidden-until-filled-no-flex-empty-set-part-position-by-margin-builders-tag-leading-via-declared-slot-order-1-label-segment-composed-in-order-input-on-submit-text-and-action-signaldata-removed-railcell-size-declared-no-remeasure-appstate-terminal-padding-tabs-and-select-options-derive-chosen-cursor-from-the-value-no-sync-of-per-option-flags-choice-nav-selected-also-in-the-sdk-open-needs-antonio-c11-options-as-real-children-a-library-context-vs-a-typed-child-on-tabs-select-alert-as-composition-changes-the-drawing-eye-check-f11-manual-render-workspace-set-props-per-frame-realize-on-props-c18-colour-design-syntax-check-at-26",
+          "number": 29,
+          "title": "29. Done after C28 (2026-12-13): Toast declared parts (icon/body/actions/× hidden until filled, no Flex::empty / set_part, position by margin builders); Tag leading via declared slot + order(-1), label segment composed in order; Input::on_submit(|text|) and Action/SignalData removed; RailCell size declared (no remeasure); AppState::terminal_padding; Tabs and Select options derive chosen/cursor from the value (no sync of per-option flags; Choice::nav_selected, also in the SDK). Open, needs Antonio: C11 options as real children — a library \"context\" vs a typed child on Tabs/Select; Alert as composition (changes the drawing, eye-check); F11 manual-render (workspace set_props per frame, realize on_props); C18 colour design. Syntax-check at 26.",
+          "checked": false
+        },
+        {
+          "id": "3d0f86d8-c66f-4b59-b001-d1e494ffaa5c-check-030-30-done-2026-12-13-c11-complete-shared-options-mechanism-widgets-options-rs-options-optiongroup-choice-join-optionlook-listrow-padding-tabs-and-select-new-from-child-string-value-value-naming-no-option-settles-to-the-first-realize-one-option-picker-arm-one-option-value-mapping-intent-and-form-agree-typed-sdk-value-string-showcase-one-picker-component-replaces-7-hand-indices-getters-gone-c23-part-tests-options-rs-4-select-box-row-span-inset-realize-numeric-value-named-select-pick-every-one-sabotaged-suites-grid-ui-1441-realize-153-heca-view-50-heca-1717-showcase-9-clippy-macos-xwin-clean-fmt-widget-props-0-syntax-check-24-docs-widgets-md-ui-model-d34-d35-exists-heca-pro-note-part-16",
+          "number": 30,
+          "title": "30. Done 2026-12-13: C11 complete — shared options mechanism (widgets/options.rs: Options + OptionGroup, Choice::join, OptionLook ListRow padding); Tabs and Select new()/from()/.child, String value, value naming no option settles to the first; realize one option_picker arm + one option_value mapping (intent and form agree, typed); SDK value(String); showcase one picker component replaces 7 hand indices; getters gone (C23 part). Tests: options.rs (4), select_box row span/inset, realize numeric value + named select pick; every one sabotaged. Suites: grid-ui 1441, realize 153, heca-view 50, heca 1717, showcase 9; clippy macOS+xwin clean; fmt; widget-props 0; syntax-check 24. Docs widgets.md, ui-model D34/D35 [exists], heca-pro note Part 16.",
+          "checked": false
+        },
+        {
+          "id": "3d0f86d8-c66f-4b59-b001-d1e494ffaa5c-check-031-31-done-2026-12-13-c12-complete-commandpalette-one-door-commands-intolive-vec-command-fixed-or-followed-by-a-reaction-command-clone-equal-same-copy-query-intolive-string-shared-both-ways-a-fixed-text-after-a-signal-is-a-prefill-written-through-it-never-replaces-the-binding-removed-command-mode-with-commands-source-query-signal-query-writer-label-signals-heca-open-command-palette-owns-the-query-signal-preparedpalette-fnonce-signal-string-commandpalette-for-arguments-folders-populate-gives-every-row-to-one-commands-realize-one-query-signal-sdk-commands-also-option-value-maps-a-value-naming-no-option-to-the-first-form-submits-what-is-shown-new-tests-live-values-rs-2-realize-unmatched-value-all-sabotaged-suites-grid-ui-1443-realize-154-heca-view-50-heca-1717-showcase-9-clippy-macos-xwin-clean-fmt-widget-props-0-syntax-check-24-docs-widgets-md-heca-pro-note-part-17",
+          "number": 31,
+          "title": "31. Done 2026-12-13: C12 complete — CommandPalette one door .commands(IntoLive<Vec<Command>>) (fixed or followed by a reaction; Command Clone, equal = same copy) + .query(IntoLive<String>) shared both ways (a fixed text after a signal is a prefill written through it, never replaces the binding); removed command/mode_with_commands/source/query_signal/query_writer/label_signals; heca open_command_palette owns the query signal (PreparedPalette = FnOnce(Signal<String>) -> CommandPalette for arguments/folders), populate gives every row to one .commands; realize one query signal; SDK .commands([..]). Also: option_value maps a value naming no option to the first (form submits what is shown). New tests live_values.rs (2) + realize unmatched value, all sabotaged. Suites grid-ui 1443, realize 154, heca-view 50, heca 1717, showcase 9; clippy macOS+xwin clean; fmt; widget-props 0; syntax-check 24. Docs widgets.md; heca-pro note Part 17.",
+          "checked": false
+        },
+        {
+          "id": "3d0f86d8-c66f-4b59-b001-d1e494ffaa5c-check-032-32-done-2026-12-13-c7-complete-tag-new-tagsegment-component-words-leading-cut-to-its-box-shrink-0-0-as-any-child-tag-of-tagsegment-new-leading-segment-segment-text-color-removed-from-label-segment-label-with-segment-text-keyed-segment-shrink-pop-push-append-to-segment-pane-header-map-fold-of-tagsegments-with-one-content-tone-per-segment-realize-reads-sdk-segment-shrink-for-the-first-segment-parity-test-buttongroup-new-library-slot-base-content-before-part-html-slot-before-a-part-of-the-widget-s-own-shifts-later-bound-ranges-a-still-empty-range-at-the-part-stays-before-it-so-buttons-go-in-through-fill-content-and-the-stays-last-in-tree-tab-letters-positional-take-buttons-replaced-by-buttons-button-index-shown-span-moved-to-button-group-trigger-rs-heca-window-root-born-with-two-named-empty-seats-workspace-chrome-empty-seat-rs-and-seat-in-window-replaces-a-seat-no-insert-clear-workspace-puts-the-empty-seat-back-tests-all-sabotaged-content-slots-before-own-list-after-after-every-shown-button-later-segment-icon-before-words-described-segment-shrink-parity-window-root-order-suites-grid-ui-1446-realize-155-heca-view-50-heca-1718-showcase-9-clippy-macos-xwin-fmt-widget-props-0-syntax-check-25-alert-own-style-newly-flagged-keyed-clear-push-stays-with-c27-f3-heca-pro-note-part-18",
+          "number": 32,
+          "title": "32. Done 2026-12-13: C7 complete — Tag: new TagSegment component (words + .leading, cut to its box; .shrink(0.0) as any child), Tag::of(TagSegment)/new/leading/segment/segment_text/color; removed from_label, segment_label(_with), segment_text_keyed, segment_shrink (pop/push), append_to_segment; pane header = map+fold of TagSegments with one content_tone per segment; realize reads SDK segment_shrink for the first segment (parity test). ButtonGroup: new library slot Base::content_before(PART) (HTML slot before a part of the widget's own; shifts later bound ranges, a still-empty range at the part stays before it) so buttons go in through fill_content and the ⋮ stays last in tree/Tab/letters; positional take(buttons) replaced by buttons()/button_index/shown_span; ⋮ moved to button_group/trigger.rs. heca window root born with two named empty seats (workspace, chrome; empty_seat.rs) and seat_in_window replaces a seat — no insert; clear_workspace puts the empty seat back. Tests (all sabotaged): content_slots before + own list after; ⋮ after every shown button; later segment icon before words; described segment_shrink parity; window root order. Suites grid-ui 1446, realize 155, heca-view 50, heca 1718, showcase 9; clippy macOS+xwin; fmt; widget-props 0; syntax-check 25 (Alert own-style newly flagged). Keyed clear+push stays with C27 F3. heca-pro note Part 18.",
+          "checked": false
+        },
+        {
+          "id": "3d0f86d8-c66f-4b59-b001-d1e494ffaa5c-check-033-33-done-2026-12-13-c17-c20-complete-caption-composition-row-of-words-rule-hidden-while-blank-via-hidden-live-declared-after-the-text-is-bound-so-it-is-born-shown-realize-universal-test-catches-the-order-icon-nficon-box-is-1em-square-by-declaration-size-sets-the-glyph-and-its-box-no-remeasure-visibility-transparent-wrapper-hidden-visible-the-child-is-out-of-layout-paint-letters-with-it-nothing-written-into-the-child-two-new-tests-in-transparent-wrapper-rs-list-builds-its-tree-in-new-row-parts-render-menu-choose-border-read-as-a-row-is-built-selection-is-a-controlled-option-usize-shared-both-ways-no-build-once-remeasure-new-test-border-width-in-any-order-toast-s-set-hidden-from-presence-stays-with-c14-presence-driven-syntax-check-missing-library-capability-counts-what-a-hook-does-hook-kinds-paint-over-layout-on-layout-self-measure-remeasure-not-counted-cut-text-tooltip-hide-build-once-presence-content-colour-grouped-left-9-around-children-content-colour-alert-c18-design-for-antonio-first-manual-render-display-rs-288-scrollbar-on-props-and-seat-rs-53-workspace-set-props-c24-appstore-suites-grid-ui-1450-realize-155-heca-view-50-heca-1718-showcase-9-clippy-macos-xwin-fmt-widget-props-clean-syntax-check-12",
+          "number": 33,
+          "title": "33. Done 2026-12-13: C17 + C20 complete. Caption = composition (row of words + rule) hidden while blank via .hidden(live), declared after the text is bound so it is born shown (realize universal test catches the order). Icon/NfIcon box is 1em square by declaration, .size(..) sets the glyph and its box (no remeasure). Visibility = transparent wrapper .hidden(!visible) — the child is out of layout/paint/letters with it, nothing written into the child (two new tests in transparent_wrapper.rs). List builds its tree in new(): row parts (render/menu/choose/border) read as a row is built, selection is a Controlled<Option<usize>> shared both ways, no build-once remeasure (new test: border_width in any order). Toast's set_hidden from presence stays with C14 (presence-driven). syntax-check: missing-library-capability counts what a hook does (HOOK_KINDS: paint_over / layout on_layout / self-measure remeasure not counted; cut-text tooltip, hide, build-once, presence, content colour grouped). Left: 9 around_children content colour + Alert = C18 (design for Antonio first); manual-render display.rs:288 (ScrollBar on_props) and seat.rs:53 (workspace set_props) = C24/AppStore. Suites: grid-ui 1450, realize 155, heca-view 50, heca 1718, showcase 9; clippy macOS+xwin, fmt, widget-props clean; syntax-check 12.",
+          "checked": false
+        },
+        {
+          "id": "3d0f86d8-c66f-4b59-b001-d1e494ffaa5c-check-034-c23-progress-2026-12-13-removed-getters-cardgrid-reveal-state-overlay-dialog-handle-surfacehandle-scrollregion-scroll-offset-scroll-offset-x-now-builders-taking-the-caller-s-signal-folderline-path-signal-formbindings-text-signal-read-only-text-toaststack-signal-hovered-room-max-lines-label-with-max-lines-signal-reveal-gate-inherited-from-containers-padding-x-padding-y-follow-a-live-value-and-padding-after-them-wins-left-active-pane-signal-and-base-offset-box-signal-read-only-to-review",
+          "number": 34,
+          "title": "C23 progress 2026-12-13: removed getters CardGrid::reveal_state, Overlay/Dialog handle()+SurfaceHandle, ScrollRegion::scroll_offset()/scroll_offset_x() (now builders taking the caller's signal), FolderLine::path_signal, FormBindings::text_signal (→ read-only text), ToastStack *_signal (→ hovered/room/max_lines), Label::with_max_lines_signal. Reveal gate inherited from containers; padding_x/padding_y follow a live value and .padding() after them wins. Left: active_pane_signal and Base offset_box_signal (read-only; to review).",
+          "checked": false
+        },
+        {
+          "id": "3d0f86d8-c66f-4b59-b001-d1e494ffaa5c-check-035-c23-done-2026-12-13-active-workspace-and-the-pane-with-keyboard-value-are-read-only-moved-only-through-set-active-workspace-set-active-pane-which-raise-the-events-base-offset-box-scroll-size-content-size-signal-kept-read-only-measurements-like-getboundingclientrect-no-getter-hands-out-writable-inner-state-anymore",
+          "number": 35,
+          "title": "C23 done 2026-12-13: active_workspace() and the pane-with-keyboard value are read-only (moved only through set_active_workspace/set_active_pane, which raise the events); Base offset_box/scroll_size/content_size_signal kept — read-only measurements, like getBoundingClientRect. No getter hands out writable inner state anymore.",
+          "checked": false
+        },
+        {
+          "id": "3d0f86d8-c66f-4b59-b001-d1e494ffaa5c-check-036-c27-progress-2026-12-13-toaststack-built-in-new-no-remeasure-ensure-layer-position-gap-margin-take-live-values-justify-align-and-overlay-corner-follow-a-value-f2-buttongroup-no-longer-writes-hidden-icon-only-into-its-buttons-each-button-and-the-follow-the-group-s-shown-words-signals-button-icon-only-intolive-bool-with-padding-rigid-hover-words-following-it-component-set-icon-only-removed-presenceext-hidden-at-build-asks-no-frame-base-declare-hidden-still-open-in-c27-buttongroup-variant-written-into-children-set-variant-f3-keyed-set-text-by-key-f10-advance-scrollregion-row-pulse-buttongroup-chosen-open-toaststack-cards-made-once-for-severity-icon-actions-lifetime",
+          "number": 36,
+          "title": "C27 progress 2026-12-13: ToastStack built in new() (no remeasure/ensure_layer); position/gap/margin take live values (justify/align and Overlay::corner follow a value). F2: ButtonGroup no longer writes hidden/icon_only into its buttons — each button and the ⋮ follow the group's shown/words signals; Button::icon_only(IntoLive<bool>) with padding/rigid/hover words following it; Component::set_icon_only removed; PresenceExt::hidden at build asks no frame (Base::declare_hidden). Still open in C27: ButtonGroup variant written into children/⋮ (set_variant), F3 Keyed + set_text_by_key, F10 advance (ScrollRegion, Row pulse, ButtonGroup chosen/open), ToastStack cards made once for severity/icon/actions/lifetime.",
+          "checked": false
+        },
+        {
+          "id": "3d0f86d8-c66f-4b59-b001-d1e494ffaa5c-check-037-c27-progress-2026-12-13-evening-button-group-variant-live-a-named-variant-kept-look-re-worn-on-change-replaces-component-set-variant-removed-toaststack-card-follows-its-spec-title-severity-icon-body-toast-severity-icon-dismissible-body-text-take-intolive-actions-and-lifetime-still-made-once-buttongroup-advance-removed-open-row-chosen-via-base-on-change-scrollregion-track-repeat-wheel-idle-end-are-base-timer-on-change-advance-keeps-only-tell-pinned-base-timer-follows-the-signals-its-read-reads-hollow-glide-tests-fixed-region-shown-a-frame-first-eye-check-found-sidebar-pane-row-padding-highlight-inset-changed-by-the-tailwind-scale-waiting-antonio-padding-8-or-4-2-sidebar-row-drag-shows-target-only-after-tries-trace-build-ready-waiting-repro-row-attention-duplicates-flashhandle-removal-waiting-antonio-temp-drag-trace-in-heca-grid-ui-src-pointer-drag-rs-zz-trace-remove-after",
+          "number": 37,
+          "title": "C27 progress 2026-12-13 (evening): Button::group_variant (live, a named variant kept, look re-worn on change) replaces Component::set_variant (removed); ToastStack card follows its spec (title/severity/icon/body/×; Toast::severity/icon/dismissible/body_text take IntoLive) — actions and lifetime still made once; ButtonGroup advance removed (⋮ open / row chosen via Base::on_change); ScrollRegion track repeat + wheel-idle end are Base::timer + on_change (advance keeps only tell_pinned); Base::timer follows the signals its read reads. Hollow glide tests fixed (region shown a frame first). Eye-check found: sidebar pane row padding/highlight inset changed by the Tailwind scale (waiting Antonio: padding 8 or 4/2); sidebar row drag shows target only after tries (trace build ready, waiting repro); Row::attention duplicates FlashHandle (removal waiting Antonio). Temp drag trace in heca-grid-ui/src/pointer/drag.rs (zz_trace) — remove after.",
+          "checked": false
+        }
+      ],
+      "subtasks": [],
+      "dependsOn": [],
+      "pauseSnapshot": null,
+      "pauseHistory": [],
+      "startedAt": "2026-12-13T08:26:28.350Z",
+      "completedAt": "",
+      "createdAt": "2026-12-13T08:10:24.905Z",
+      "updatedAt": "2026-12-13T18:23:46.761Z",
+      "sessionInfo": [
+        {
+          "sessionId": "mcp-process:4b0c5bb0-3e8e-4555-af84-03eaa67bb464",
+          "createdAt": "2026-12-13T08:26:28.159Z"
+        }
+      ],
+      "activeOwnerSession": "mcp-process:4b0c5bb0-3e8e-4555-af84-03eaa67bb464"
+    },
+    {
+      "id": "e912c9b9-2ed5-4c28-b549-c4e3ead55dbc",
+      "phaseId": "d5614577-e73e-478c-b7b2-d09aab4cff36",
+      "number": 614,
+      "shortId": "JNJ4W",
+      "priority": 10,
+      "shortName": "check-cpu-above-200-and-a-full",
+      "title": "Check: CPU above 200% and a full macOS freeze after closing the showcase window",
+      "status": "planned",
+      "description": "Reported by Antonio on 2026-12-13. After the showcase example (heca-renderer/examples/showcase, run with `cargo run -p heca-renderer --example showcase` from worktree ../heca-114-598) was closed, a process went above 200% CPU and the Mac froze completely, so it had to be restarted by force. He did not note the process name.\n\nWhat is known: nothing yet beyond the report. Candidate causes to check, none verified:\n- The showcase process did not exit after its window closed, and its loop kept running: heca-renderer/examples/showcase/app.rs (event loop, window close handling) and gpu/render.rs (frame loop).\n- A frame loop that keeps asking for frames: next_redraw / request_frame. The library's frame walk changed in T613 (component/behavior.rs tick_shown, component/dispatch.rs subtree_next_redraw now reading run wakes, animation/run.rs stepped cycles and TimerRun, builders/bound.rs exiting lists); a wake of 0 seconds repeated would spin.\n- A test heca server or window started for an earlier check and never stopped (ps for heca / showcase processes).\n- The GPU side (wgpu surface) after the window is gone.\n\nSteps:\n1. Ask Antonio before running anything that opens a window. Reproduce with Activity Monitor or `top -o cpu` open: run the showcase, close it, watch which process climbs; also run it under a CPU limit or with a timeout so it cannot freeze the Mac again.\n2. If it is the showcase: check that closing the window ends the process (winit ControlFlow / exit on CloseRequested), and that no wake of 0 s is returned in a loop (log next_redraw values).\n3. Add a test where possible: at rest a laid-out tree asks for no frame and no zero-second wake (testing::Frames), for the showcase page and for a stack of toasts/inputs with stepped cycles.\n4. Fix at the root, sabotage the test, report the process name and cause to Antonio.\n\nEdge cases: a focused Input caret (stepped cycle) must wake twice per blink period, never continuously; a timer whose due time is already past must not return 0 forever (TimerRun recomputes only when shown).",
+      "descriptionUpdatedAt": "2026-12-13T12:57:30.055Z",
+      "notes": "",
+      "statusLog": [],
+      "decisions": [],
+      "acceptedDecisions": [],
+      "checklist": [
+        {
+          "id": "e912c9b9-2ed5-4c28-b549-c4e3ead55dbc-check-001-reproduce-safely-with-antonio-s-go-cpu-limited-and-name-the-process",
+          "number": 1,
+          "title": "Reproduce safely (with Antonio's go, CPU-limited) and name the process",
+          "checked": false
+        },
+        {
+          "id": "e912c9b9-2ed5-4c28-b549-c4e3ead55dbc-check-002-find-the-cause-exit-on-close-zero-second-wake-loop-leftover-process",
+          "number": 2,
+          "title": "Find the cause (exit on close / zero-second wake loop / leftover process)",
+          "checked": false
+        },
+        {
+          "id": "e912c9b9-2ed5-4c28-b549-c4e3ead55dbc-check-003-test-that-a-settled-tree-asks-for-no-frame-or-zero-wake-sabotage-it",
+          "number": 3,
+          "title": "Test that a settled tree asks for no frame or zero wake; sabotage it",
+          "checked": false
+        },
+        {
+          "id": "e912c9b9-2ed5-4c28-b549-c4e3ead55dbc-check-004-fix-at-the-root-and-report-to-antonio",
+          "number": 4,
+          "title": "Fix at the root and report to Antonio",
+          "checked": false
+        }
+      ],
+      "subtasks": [],
+      "dependsOn": [],
+      "pauseSnapshot": null,
+      "pauseHistory": [],
+      "startedAt": "",
+      "completedAt": "",
+      "createdAt": "2026-12-13T12:57:29.934Z",
+      "updatedAt": "2026-12-13T12:57:29.934Z",
+      "sessionInfo": [],
+      "activeOwnerSession": ""
+    },
+    {
+      "id": "b1e0b728-5fe2-414e-b150-210b9c8c3af5",
+      "phaseId": "d5614577-e73e-478c-b7b2-d09aab4cff36",
+      "number": 615,
+      "shortId": "FRHBV",
+      "priority": 11,
+      "shortName": "terminal-text-shows-vertical-c",
+      "title": "Terminal text shows vertical cuts through glyphs (release 0.1.0-7)",
+      "status": "planned",
+      "description": "## What Antonio sees (screenshot, 2026-12-13, installed release 0.1.0-7, /Applications/heca.app)\n\nInside a terminal pane running Claude Code, the text has thin vertical gaps that cut through letters at regular horizontal positions. For example \"trascinafo\", \"premuto\", \"padding\" and \"riga\" each show strokes broken by a hairline. It happens:\n- on rows with a highlighted background (the grey band of the quoted prompt);\n- on plain rows;\n- in coloured text (the red \"You've hit your 5-hour limit\" line).\n\nThe cuts line up in columns, so they look tied to cell boundaries or to how the glyph quads or their background are placed, not to one font or colour.\n\n## Where to look (to investigate, nothing confirmed yet)\n\n- `heca-renderer/src/terminal/` and `heca-renderer/src/grid/` with `grid.wgsl`: cell backgrounds drawn over or next to glyphs, and their rounding to device pixels.\n- `heca-renderer/src/text/`, `text.wgsl` and `atlas.rs`: glyph quad placement, subpixel offset, atlas sampling and bleeding at the edges of a glyph's rectangle.\n- `heca-renderer/src/font.rs`: cell width against glyph advance. A cell width that is not a whole number of device pixels makes seams at regular columns.\n\n## Steps\n\n1. Reproduce in a test instance with its own HECA_DATA_DIR, at the same scale factor and font as Antonio's config. Read `~/.config/heca/config.toml` only, never edit it.\n2. Find which draw makes the line: capture one frame and toggle cell backgrounds and glyph pass separately. Instrument before changing code.\n3. Fix at the root, in the renderer, for every glyph and cell. Not a per-colour or per-row patch.\n4. Add a test that fails on the seam: render a run of glyphs at a fractional cell width and check that no column of pixels inside a glyph's ink is left at the background colour. Sabotage the fix and confirm the test catches it.\n5. Eye-check in the app with Antonio. Close the test instance after.\n\n## Edge cases\n\n- Retina (2x) and non-integer scale factors.\n- Font size changes and zoom.\n- Wide characters (CJK, emoji) that span two cells.\n- Selection highlight and cursor over text.\n- Box-drawing characters, which must still join with no gap.",
+      "descriptionUpdatedAt": "2026-12-13T18:10:01.852Z",
+      "notes": "",
+      "statusLog": [],
+      "decisions": [],
+      "acceptedDecisions": [],
+      "checklist": [
+        {
+          "id": "b1e0b728-5fe2-414e-b150-210b9c8c3af5-check-001-reproduce-in-a-test-instance-at-antonio-s-font-and-scale",
+          "number": 1,
+          "title": "Reproduce in a test instance at Antonio's font and scale",
+          "checked": false
+        },
+        {
+          "id": "b1e0b728-5fe2-414e-b150-210b9c8c3af5-check-002-find-which-pass-draws-the-seam-backgrounds-vs-glyphs-by-instrumenting",
+          "number": 2,
+          "title": "Find which pass draws the seam (backgrounds vs glyphs), by instrumenting",
+          "checked": false
+        },
+        {
+          "id": "b1e0b728-5fe2-414e-b150-210b9c8c3af5-check-003-fix-at-the-root-in-heca-renderer",
+          "number": 3,
+          "title": "Fix at the root in heca-renderer",
+          "checked": false
+        },
+        {
+          "id": "b1e0b728-5fe2-414e-b150-210b9c8c3af5-check-004-test-that-fails-on-the-seam-sabotage-verified",
+          "number": 4,
+          "title": "Test that fails on the seam, sabotage verified",
+          "checked": false
+        },
+        {
+          "id": "b1e0b728-5fe2-414e-b150-210b9c8c3af5-check-005-eye-check-with-antonio-close-the-test-instance",
+          "number": 5,
+          "title": "Eye-check with Antonio; close the test instance",
+          "checked": false
+        }
+      ],
+      "subtasks": [],
+      "dependsOn": [],
+      "pauseSnapshot": null,
+      "pauseHistory": [],
+      "startedAt": "",
+      "completedAt": "",
+      "createdAt": "2026-12-13T18:10:01.746Z",
+      "updatedAt": "2026-12-13T18:10:01.746Z",
+      "sessionInfo": [],
+      "activeOwnerSession": ""
+    },
+    {
+      "id": "49e0bc83-088e-46d1-9f7f-ab3629122cc1",
+      "phaseId": "d5614577-e73e-478c-b7b2-d09aab4cff36",
+      "number": 616,
+      "shortId": "G79GY",
+      "priority": 12,
+      "shortName": "observe-public-application-sta",
+      "title": "Observe public application state and receive typed change events without caller-side matching",
+      "status": "planned",
+      "description": "Goal: let window controllers and native lifecycle code observe public application state without borrowing raw AppState, keeping per-component history, or filtering a known event twice. Keep two operations distinct: a live read describes what the UI should show (including the initial value); an event describes what happened, even if a projection does not change. Display-only session properties go straight to widget builders, never through an on_update hook or a second signal.\n\nCurrent state: heca/src/entry/mount.rs:18 and heca/src/host.rs:62 accept a string and deliver &ChromeEvent even for one known event. heca/src/providers/mod.rs:481 exposes StateView to controllers; heca/src/host.rs:143 exposes a live sessions selector, but MountCx exposes only the bus. A field without a public projection or published event cannot be observed by an extension. heca/src/chrome/state/shell.rs:108 already compares the old and new session entries by stable key, but heca/src/chrome/state/events.rs:215 publishes only kind and session. On the server, heca/src/server/run/mod.rs:591 fans the change out to services and the RPC stream; see heca/src/entry/service/sessions.rs:176 and heca/src/server/events.rs:42.\n\nPlan: define a read-only, window-scoped observation boundary over the existing public state. Inventory what is already observable and demonstrate at least one currently missing agreed state projection. A controller can supply a live prop for display; lifecycle code can observe a selected public value and receive its previous/current values without a custom named event per component field. Agree the initial value, equality, delivery and cleanup semantics before code. No cloning or observing the native window, GPU or the whole AppState per frame; no direct store mutations. Reuse T604's mounted ownership/reaction mechanism where applicable; do not build a parallel bus or store.\n\nGive a statically known event a typed descriptor on the same on(...) subscription door. Example shape for review, not a frozen spelling: cx.on(events::SESSION_CHANGED, |change| ...). The callback receives the session payload directly, without if let, casts or unwrap. A normal Rust function cannot infer a unique payload type from an arbitrary &str. Preserve the dynamic name and wildcard path for scripts/runtime names. Honor the agreed array-as-OR form with one guard and one call per emission (also with repeated names); genuinely heterogeneous sets deliver a discriminated event. Unknown runtime names and compatibility behaviour must be explicit.\n\nUse session.changed as the vertical slice: previous/current describe the SAME session by key, not the last event any subscriber saw. Creation: None -> Some; rename, stop or restart: Some -> Some; deletion: Some -> None. Capture these at the producer/projection, not in every listener. Preserve or explicitly migrate existing kind/session readers, including the last-known session on deletion; check exact Rust destructuring and JSON consumers in heca-pro, and align server services, window delivery and RPC where this event is already available.\n\nBoundaries: P115(F013)/T599 owns the full AppStore migration and the conversion of remaining selectors; P115(F013)/T605 owns new app lifecycle events. P114(F013)/T604 owns local component lifecycle and reactions. This task does not introduce a component-wide on_update, a live background builder, or a store-wide snapshot of arbitrary private state. No change to those tasks' status or order.",
+      "descriptionUpdatedAt": "2026-12-15T13:00:38.689Z",
+      "notes": "",
+      "statusLog": [],
+      "decisions": [],
+      "acceptedDecisions": [],
+      "checklist": [
+        {
+          "id": "49e0bc83-088e-46d1-9f7f-ab3629122cc1-check-001-agree-the-public-read-only-observation-and-typed-event-contracts-identify-the-first-missing-state-projection-and-document-overlap-with-t599-t604-and-t605",
+          "number": 1,
+          "title": "Agree the public read-only observation and typed-event contracts; identify the first missing state projection and document overlap with T599, T604 and T605.",
+          "checked": false
+        },
+        {
+          "id": "49e0bc83-088e-46d1-9f7f-ab3629122cc1-check-002-expose-the-initial-and-changing-selected-public-state-through-the-existing-window-state-source-demonstrate-direct-visual-binding-and-a-mounted-previous-current-reaction-without-mirroring-or-polling",
+          "number": 2,
+          "title": "Expose the initial and changing selected public state through the existing window state source; demonstrate direct visual binding and a mounted previous/current reaction without mirroring or polling.",
+          "checked": false
+        },
+        {
+          "id": "49e0bc83-088e-46d1-9f7f-ab3629122cc1-check-003-provide-a-single-known-event-subscription-whose-callback-receives-its-concrete-payload-preserve-named-multi-name-and-wildcard-delivery-with-one-subscription-and-deterministic-teardown",
+          "number": 3,
+          "title": "Provide a single known-event subscription whose callback receives its concrete payload; preserve named, multi-name and wildcard delivery with one subscription and deterministic teardown.",
+          "checked": false
+        },
+        {
+          "id": "49e0bc83-088e-46d1-9f7f-ab3629122cc1-check-004-carry-same-session-previous-current-values-for-creation-rename-termination-restart-and-deletion-across-the-existing-delivery-paths-with-a-compatibility-plan-for-rust-extensions-and-rpc",
+          "number": 4,
+          "title": "Carry same-session previous/current values for creation, rename, termination, restart and deletion across the existing delivery paths, with a compatibility plan for Rust extensions and RPC.",
+          "checked": false
+        },
+        {
+          "id": "49e0bc83-088e-46d1-9f7f-ab3629122cc1-check-005-verify-typed-callback-compilation-first-observation-interleaved-session-keys-unchanged-projected-values-versus-repeated-events-duplicate-filters-multi-window-isolation-and-unmount-cleanup-update-the-author-extension-and-rpc-examples-in-english",
+          "number": 5,
+          "title": "Verify typed callback compilation, first observation, interleaved session keys, unchanged projected values versus repeated events, duplicate filters, multi-window isolation and unmount cleanup; update the author, extension and RPC examples in English.",
+          "checked": false
+        }
+      ],
+      "subtasks": [],
+      "dependsOn": [],
+      "pauseSnapshot": null,
+      "pauseHistory": [],
+      "startedAt": "",
+      "completedAt": "",
+      "createdAt": "2026-12-15T13:00:38.601Z",
+      "updatedAt": "2026-12-15T13:00:38.601Z",
+      "sessionInfo": [],
+      "activeOwnerSession": ""
+    },
+    {
+      "id": "68aa7f39-bf1d-469d-8a7c-7f966e8dc1e0",
+      "phaseId": "d5614577-e73e-478c-b7b2-d09aab4cff36",
+      "number": 617,
+      "shortId": "4JDKV",
+      "priority": 13,
+      "shortName": "add-previous-for-per-instance",
+      "title": "Add previous! for per-instance, call-site-local sample history",
+      "status": "planned",
+      "description": "Implement the P114 decision 79d784a8-967d-4d17-92fc-380ac82fc5e7, documented in docs/lifecycle.md:96. In a component callback, let before = previous!(&current) returns the preceding owned sample (Option<T>) and remembers the new one. The first call returns None. Equal values are still samples: 3, 7, 7 yields None, Some(3), Some(7). Only evaluations count; unsampled writes are not observed. No prop annotation, Signal, manual map, or separate flag is required.\n\nReuse T604's mounted instance lifetime (heca-grid-ui/src/component/lifecycle.rs:9, :93, :115). The macro supplies call-site identity; a single typed helper performs the sample-and-replace operation. Store a slot only where sampling is requested, associated with the concrete mount, not the argument address, shared View properties, or a process-wide per-line value. Enumerate the callback paths that enter an owner, including a listener registered through heca/src/entry/mount.rs:18 and invoked later while another window is current. Define and document the diagnostic for use without a live owner rather than sharing a fallback slot. A hidden or state-preserved mount keeps its samples; unmount releases them; remount starts empty.\n\nThis is local sampled history, not a component-wide snapshot, a reactive .with_previous() subscription, or producer-side previous/current event payloads (T616). It reuses the mount ownership provided by T604 C1; it is not part of the T604 widget migration and need not change its checklist.",
+      "descriptionUpdatedAt": "2026-12-15T14:37:41.133Z",
+      "notes": "",
+      "statusLog": [],
+      "decisions": [],
+      "acceptedDecisions": [],
+      "checklist": [
+        {
+          "id": "68aa7f39-bf1d-469d-8a7c-7f966e8dc1e0-check-001-implement-previous-value-over-one-typed-sampling-operation-no-tracking-at-declaration-polling-or-redraw-side-effects",
+          "number": 1,
+          "title": "Implement previous!(&value) over one typed sampling operation; no tracking at declaration, polling or redraw side effects.",
+          "checked": false
+        },
+        {
+          "id": "68aa7f39-bf1d-469d-8a7c-7f966e8dc1e0-check-002-run-deferred-callbacks-under-the-registering-instance-prove-that-distinct-call-sites-sibling-instances-and-two-windows-do-not-share-slots",
+          "number": 2,
+          "title": "Run deferred callbacks under the registering instance. Prove that distinct call sites, sibling instances and two windows do not share slots.",
+          "checked": false
+        },
+        {
+          "id": "68aa7f39-bf1d-469d-8a7c-7f966e8dc1e0-check-003-verify-first-changed-repeated-and-unsampled-values-including-an-owned-non-copy-value-prove-that-hiding-retains-history-and-unmount-remount-releases-and-resets-it",
+          "number": 3,
+          "title": "Verify first, changed, repeated and unsampled values, including an owned non-Copy value; prove that hiding retains history and unmount/remount releases and resets it.",
+          "checked": false
+        },
+        {
+          "id": "68aa7f39-bf1d-469d-8a7c-7f966e8dc1e0-check-004-document-scope-clone-semantics-and-out-of-context-behaviour-with-a-runnable-rust-example-sabotage-the-regressions-restore-the-fix-and-run-the-scoped-project-gates",
+          "number": 4,
+          "title": "Document scope, clone semantics and out-of-context behaviour with a runnable Rust example; sabotage the regressions, restore the fix and run the scoped project gates.",
+          "checked": false
+        }
+      ],
+      "subtasks": [],
+      "dependsOn": [],
+      "pauseSnapshot": null,
+      "pauseHistory": [],
+      "startedAt": "",
+      "completedAt": "",
+      "createdAt": "2026-12-15T14:37:41.059Z",
+      "updatedAt": "2026-12-15T14:37:41.059Z",
+      "sessionInfo": [],
+      "activeOwnerSession": ""
     }
   ],
   "createdAt": "2026-12-01T10:46:22.760Z",
-  "updatedAt": "2026-12-03T22:16:23.637Z",
+  "updatedAt": "2026-12-15T14:55:14.996Z",
   "handoff": "# T598 stopped; where to resume is to be discussed with Antonio first\n\nCreated at: 2026-12-01T15:58:50.082Z\nUpdated at: 2026-12-03T21:45:55.732Z\nReason: Antonio decided the resume point is not fixed: the next agent must discuss with him where to restart before doing anything.\n- F013 / P114(F013) / **P114(F013)/T598** in progress (interrupted). Planned siblings: T604 lifecycle, T607 `<name>/mod.rs` folders, T608 components take values, T609 one lay-out-and-paint entry + showcase as View components.\n- Code: worktree `../heca-114-598`, branch `heca-114-598`. Commit `0fe8c870` pushed (everything up to the stop); later changes UNCOMMITTED (below). Commit only on Antonio's word.\n- **Exact resume point: TO BE DISCUSSED WITH ANTONIO.** Do not start any work — neither T598's remaining order nor T609 — before agreeing with him where to restart. Present the options below and wait for his decision.\n\n## Current and partial state\n- T598 interrupted work: library on CSS layout, rem/em/ch/lh/calc, View with render(), slots, many approved removals (first doc). Remaining T598 order is in the first doc (\"How to resume (ordered)\") and the second doc (step-4 modifiers, modifier 1 plan for bars). Last line-by-line review = tree `70705ea2…`; 66 files since then not reviewed (second doc).\n- Rules now live in Project Guidelines, Accepted Decisions (project, F013, T598) and docs/ui-model.md D20/D28–D30 (in the worktree).\n- Uncommitted since 0fe8c870 (showcase work done after the stop):\n  - `Base` one pointer wide (`pub struct Base(Box<BaseFields>)`, Deref/DerefMut; `component/base/{mod,methods,tests}.rs`; borrow fixes `builders/bound.rs`, `widgets/overlay/lifecycle.rs`) — fixes the showcase stack overflow (widgets were ~4 KB, `Length` 8→56 bytes with calc). Verified: grid-ui 1414/0, heca 1717/0, showcase tests 7/0, clippy grid-ui clean.\n  - `stacker` removed (Antonio).\n  - TEMPORARY patch in showcase `scene.rs:24,27`, `sweeps.rs:149` (`paint_widget` instead of `.paint`) — not eye-checked; T609 replaces it.\n- Empty showcase window root cause and the full fix plan: task T609.\n\n## Options to discuss with Antonio\n1. Resume T598's interrupted order (review of the 66 files, modifiers 1/2, CSS defaults, Select/Tabs, PaneName, verification).\n2. T609 first (lay-out-and-paint entry, showcase as View components, components that lay themselves out, showcase opens at the top).\n3. Whether to commit the uncommitted `Base` / stacker / showcase changes first.\n\n## Preservation constraints\n- THE SYNTAX on every line; CSS-faithful layout; fix at the root in the library; API removals/renames only with Antonio's yes (syntax rule + heca-pro note); sabotaged tests; one scoped cargo at a time; look unchanged except decided changes (rem spacing, sidebar gaps S1/S0_5, Tinted S1_5, Section chevron S3, Select +2px, badges follow holder font); every component/widget in `<name>/mod.rs`; components read no state and never lay themselves out.\n\n## Supporting documents\n- `.planner/docs/handoff-p114-2026-12-03T19-20-02-557Z.md` — full context (read first).\n- `.planner/docs/p114-t598-cold-start-2026-12-03.md` — unreviewed files, verification, running the app, step-4 state, modifier 1 plan.\n\n## Blockers and risks\n- Showcase not eye-checked after the fixes; page opens scrolled to the end (T609 step 4).\n- PaneName blocked by a layout defect (truncated Label in a mounted View not held to its column).\n- DockFrame for the scene dock header needs Antonio's yes (look change + title-row key builder).\n\n## How to resume\n1. Read both supporting documents, T598 and T609 completely; `git -C ../heca-114-598 status`.\n2. Discuss with Antonio where to restart (options above). Do nothing else until he decides.\n3. Then follow the order he chooses; Antonio eye-checks visual changes (ask before launching, close after).",
   "handoffUpdatedAt": "2026-12-03T21:45:55.732Z",
   "handoffAudit": {
@@ -957,6 +1548,22 @@
     }
   ],
   "sessionInfo": [
+    {
+      "sessionId": "mcp-process:8141910b-6596-4fc9-b89d-e8dfb9e43574",
+      "createdAt": "2026-12-15T10:05:40.362Z"
+    },
+    {
+      "sessionId": "mcp-process:3737fe64-08cd-449f-870f-a8eca414b637",
+      "createdAt": "2026-12-14T11:17:58.492Z"
+    },
+    {
+      "sessionId": "mcp-process:3772854c-f9df-4ca2-9ad6-349edda6267d",
+      "createdAt": "2026-12-13T19:09:04.127Z"
+    },
+    {
+      "sessionId": "mcp-process:4b0c5bb0-3e8e-4555-af84-03eaa67bb464",
+      "createdAt": "2026-12-13T08:26:28.159Z"
+    },
     {
       "sessionId": "mcp-process:fc5884f1-9cb3-47bc-9201-8b6266f39088",
       "createdAt": "2026-12-01T17:45:13.910Z"
