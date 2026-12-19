@@ -2,7 +2,7 @@
 //! encoder, so their vertex data must remain distinct until submission.
 
 use super::pipeline::TextVertex;
-use super::target::{MipVertex, MipView};
+use super::target::{MipVertex, Projection};
 use crate::clip::scissor_px;
 use std::ops::Range;
 
@@ -109,11 +109,11 @@ impl Geometry {
         pass: &mut wgpu::RenderPass<'_>,
         vertices: &[TextVertex],
         draws: &[DrawRange],
-        mip: &MipView,
+        projection: &Projection,
     ) {
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
         let mut visible = draws.iter().flat_map(|draw| {
-            mip.visible(
+            projection.visible(
                 &vertices[draw.quads.start * 4..draw.quads.end * 4],
                 draw.clip,
             )

@@ -203,7 +203,7 @@ impl TextRenderer {
     pub(super) fn build_labels(
         &mut self,
         queue: &wgpu::Queue,
-        target: Option<[u32; 2]>,
+        projection: &super::target::Projection,
     ) -> (Vec<TextVertex>, Vec<DrawRange>) {
         let commands = std::mem::take(&mut self.commands);
         if commands.is_empty() {
@@ -212,6 +212,7 @@ impl TextRenderer {
 
         let scale = self.scale_factor as f32;
         // Match the shader projection, keeping the display scale for shaping.
+        let target = projection.size();
         let scale_x = target.map_or(scale, |size| size[0] as f32 / self.screen_size[0]);
         // Allocation rounds a fractional surface to a neighbouring pixel.
         // A deliberate resize beyond that must scale the bitmap on both axes.
@@ -277,9 +278,7 @@ impl TextRenderer {
             }
 
             let clip = combine_clip(crate::clip::frame_damage(), cmd.clip);
-            if clip.is_some_and(|c| {
-                super::target::outside_clip(emitted.bbox, c, self.screen_size, scale, target)
-            }) {
+            if clip.is_some_and(|c| projection.outside_clip(emitted.bbox, c)) {
                 continue;
             }
 

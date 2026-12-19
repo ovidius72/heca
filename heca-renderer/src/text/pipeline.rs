@@ -6,7 +6,7 @@ use wgpu::util::DeviceExt;
 
 use super::TextRenderer;
 use super::geometry::Geometry;
-use super::target::{MipVertex, MipView};
+use super::target::MipVertex;
 use crate::composite::content_clip_stencil_state;
 use crate::font;
 
@@ -251,8 +251,9 @@ impl TextRenderer {
             return;
         }
 
-        let target = self.attachment_size(view);
-        let (vertices, draws) = self.build_labels(queue, target);
+        let projection = self.projection(view);
+        let target = projection.size();
+        let (vertices, draws) = self.build_labels(queue, &projection);
 
         if vertices.is_empty() {
             self.commands.clear();
@@ -297,9 +298,8 @@ impl TextRenderer {
             self.geometry
                 .draw(queue, &mut rpass, &vertices, &draws, scale, size);
         } else {
-            let mip = MipView::new(view, self.screen_size, scale);
             self.geometry
-                .draw_mip(queue, &mut rpass, &vertices, &draws, &mip);
+                .draw_mip(queue, &mut rpass, &vertices, &draws, &projection);
         }
     }
 }
