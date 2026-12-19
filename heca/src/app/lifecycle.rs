@@ -416,10 +416,7 @@ fn handle_about_to_wait(state: &mut AppState) -> Option<Instant> {
         .window_occluded
         .then(|| state.hidden_read_at.map(|at| at + HIDDEN_READ_EVERY))
         .flatten();
-    let trim_wake = match state
-        .text_renderer
-        .trim_idle_pages(Instant::now(), HIDDEN_READ_EVERY)
-    {
+    let trim_wake = match state.text_renderer.trim_idle_pages(Instant::now()) {
         PageTrim::Idle => None,
         PageTrim::CheckAt(due) => Some(due),
         PageTrim::Released => {

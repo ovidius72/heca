@@ -144,12 +144,8 @@ impl TextRenderer {
     /// Between frames, release extra pages after the reuse interval.
     /// Schedule the returned deadline without drawing, and poll the device
     /// after a release so completed work can retire while the window is idle.
-    pub fn trim_idle_pages(
-        &mut self,
-        now: std::time::Instant,
-        grace: std::time::Duration,
-    ) -> PageTrim {
-        self.geometry.trim_idle_pages(now, grace)
+    pub fn trim_idle_pages(&mut self, now: std::time::Instant) -> PageTrim {
+        self.geometry.trim_idle_pages(now)
     }
 
     /// Set the clip rect (logical px, `[x, y, w, h]`) applied to subsequently

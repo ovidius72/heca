@@ -20,6 +20,9 @@ type Quad = [TextVertex; 4];
 #[cfg(test)]
 const QUAD_BYTES: u64 = size_of::<Quad>() as u64;
 const INDICES_PER_QUAD: u32 = 6;
+// Retain pages across intermittent full redraws without keeping a burst's
+// peak allocation through a long pause.
+const PAGE_REUSE_INTERVAL: Duration = Duration::from_secs(1);
 const PAGE_BYTES: u64 = 4 * 1024 * 1024;
 
 pub(super) struct DrawRange {
@@ -82,11 +85,11 @@ impl Geometry {
         trimmed
     }
 
-    pub(super) fn trim_idle_pages(&mut self, now: Instant, grace: Duration) -> PageTrim {
+    pub(super) fn trim_idle_pages(&mut self, now: Instant) -> PageTrim {
         let Some(since) = self.idle_since else {
             return PageTrim::Idle;
         };
-        let Some(due) = since.checked_add(grace) else {
+        let Some(due) = since.checked_add(PAGE_REUSE_INTERVAL) else {
             return PageTrim::Idle;
         };
         if now < due {
@@ -299,6 +302,11 @@ mod tests {
         submit(&device, &queue, &mut renderer, true);
         let second = renderer.geometry.pages[1].clone();
         submit(&device, &queue, &mut renderer, false);
+        let pause = renderer.geometry.idle_since.unwrap() + Duration::from_millis(200);
+        assert!(matches!(
+            renderer.trim_idle_pages(pause),
+            PageTrim::CheckAt(_)
+        ));
         submit(&device, &queue, &mut renderer, true);
         assert_eq!(renderer.geometry.pages[1], second);
         assert!(!submit(&device, &queue, &mut renderer, false).1);
@@ -313,15 +321,11 @@ mod tests {
         submit(&device, &queue, &mut renderer, true);
         submit(&device, &queue, &mut renderer, false);
         assert_eq!(renderer.geometry.pages.len(), 2);
-        let grace = Duration::from_secs(1);
         let since = renderer.geometry.idle_since.unwrap();
-        let due = since + grace;
-        assert_eq!(
-            renderer.trim_idle_pages(since, grace),
-            PageTrim::CheckAt(due)
-        );
-        assert_eq!(renderer.trim_idle_pages(due, grace), PageTrim::Released);
-        assert_eq!(renderer.trim_idle_pages(due, grace), PageTrim::Idle);
+        let due = since + PAGE_REUSE_INTERVAL;
+        assert_eq!(renderer.trim_idle_pages(since), PageTrim::CheckAt(due));
+        assert_eq!(renderer.trim_idle_pages(due), PageTrim::Released);
+        assert_eq!(renderer.trim_idle_pages(due), PageTrim::Idle);
         assert_eq!(renderer.geometry.pages.len(), 1);
     }
 
