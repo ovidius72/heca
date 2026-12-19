@@ -46,37 +46,46 @@ pub(super) fn glyph_quad(
     ]
 }
 
-/// **The box a set of glyph quads covers**, grown as each is added — what damage and clip culling
-/// test an emitted label against.
+/// Keep the bounds and the submitted quads together. A blurred glyph's
+/// padding comes from the atlas and can exceed its logical halo radius.
 pub(super) struct Ink {
+    verts: Vec<TextVertex>,
     min: [f32; 2],
     max: [f32; 2],
 }
 
 impl Ink {
-    pub(super) fn new() -> Self {
+    pub(super) fn with_capacity(quads: usize) -> Self {
         Self {
+            verts: Vec::with_capacity(quads * 4),
             min: [f32::MAX; 2],
             max: [f32::MIN; 2],
         }
     }
 
-    /// Take in one glyph over `rect`, leaning by `slant` as [`glyph_quad`] draws it.
-    pub(super) fn add(&mut self, rect: TextBox, slant: f32) {
-        self.min[0] = self.min[0].min(rect.x - slant * 0.5);
-        self.min[1] = self.min[1].min(rect.y);
-        self.max[0] = self.max[0].max(rect.x + slant * 0.5 + rect.w);
-        self.max[1] = self.max[1].max(rect.y + rect.h);
+    pub(super) fn push(&mut self, quad: [TextVertex; 4]) {
+        for vertex in &quad {
+            let [x, y] = vertex.position;
+            self.min[0] = self.min[0].min(x);
+            self.min[1] = self.min[1].min(y);
+            self.max[0] = self.max[0].max(x);
+            self.max[1] = self.max[1].max(y);
+        }
+        self.verts.extend(quad);
     }
 
-    /// The covered box `[x, y, w, h]`, grown by `reach` on every side (a halo's).
-    pub(super) fn bbox(&self, reach: f32) -> [f32; 4] {
-        [
-            self.min[0] - reach,
-            self.min[1] - reach,
-            (self.max[0] - self.min[0]) + reach * 2.0,
-            (self.max[1] - self.min[1]) + reach * 2.0,
-        ]
+    pub(super) fn finish(self, last_used: u64) -> Emitted {
+        let [x, y] = self.min;
+        let bbox = if self.verts.is_empty() {
+            [0.; 4]
+        } else {
+            [x, y, self.max[0] - x, self.max[1] - y]
+        };
+        Emitted {
+            verts: self.verts,
+            bbox,
+            last_used,
+        }
     }
 }
 

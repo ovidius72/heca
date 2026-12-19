@@ -114,14 +114,9 @@ fn a_quad_leans_and_its_ink_box_covers_it() {
         vec![[11.0, 20.0], [15.0, 20.0], [13.0, 28.0], [9.0, 28.0]],
         "the top moves right by half the slant and the bottom left by half"
     );
-    let mut ink = Ink::new();
-    ink.add(rect, 2.0);
-    assert_eq!(ink.bbox(0.0), [9.0, 20.0, 6.0, 8.0]);
-    assert_eq!(
-        ink.bbox(1.0),
-        [8.0, 19.0, 8.0, 10.0],
-        "a halo's reach grows every side"
-    );
+    let mut ink = Ink::with_capacity(1);
+    ink.push(quad);
+    assert_eq!(ink.finish(0).bbox, [9., 20., 6., 8.]);
 }
 
 /// **Upright text does not lean; a faux italic leans by a share of its line, at least a pixel.**

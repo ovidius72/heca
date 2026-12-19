@@ -5,7 +5,6 @@ use super::{Emitted, Ink, glyph_quad};
 use crate::text::TextBox;
 use crate::text::TextRenderer;
 use crate::text::layout::{LabelKey, RunGlyph, RunLayout};
-use crate::text::pipeline::TextVertex;
 use crate::text::queue::TextCommand;
 use crate::text::shape;
 
@@ -96,11 +95,7 @@ impl TextRenderer {
         let layout = self.run_layout_cache.get_mut(&key).expect("just inserted");
         layout.last_used = self.frame;
         if layout.glyphs.is_empty() {
-            return Emitted {
-                verts: Vec::new(),
-                bbox: [0.0; 4],
-                last_used: self.frame,
-            };
+            return Ink::with_capacity(0).finish(self.frame);
         }
 
         // Vertical: center the stable line box within the cell height, then place each
@@ -109,8 +104,7 @@ impl TextRenderer {
         let line_box_top = cmd.y + (cmd.h - layout.line_height / scale) * 0.5;
         let slant = shape::faux_italic_slant(layout.line_height, scale, cmd.faux_italic);
 
-        let mut verts: Vec<TextVertex> = Vec::with_capacity(layout.glyphs.len() * 4);
-        let mut ink = Ink::new();
+        let mut ink = Ink::with_capacity(layout.glyphs.len());
         for g in &layout.glyphs {
             // Snap the absolute cell origin once. A fractional quad filters the atlas
             // across texels and can drop its last ink column at a half-pixel edge.
@@ -130,14 +124,9 @@ impl TextRenderer {
                 .get(g.col as usize)
                 .copied()
                 .unwrap_or(cmd.color);
-            verts.extend(glyph_quad(rect, slant, g.uv, color, 0.0, g.own_colours));
-            ink.add(rect, slant);
+            ink.push(glyph_quad(rect, slant, g.uv, color, 0.0, g.own_colours));
         }
-        Emitted {
-            verts,
-            bbox: ink.bbox(0.0),
-            last_used: self.frame,
-        }
+        ink.finish(self.frame)
     }
 }
 

@@ -96,15 +96,7 @@ fn a_label_outside_the_logical_clip_can_project_inside_the_mip_scissor() {
                 .iter()
                 .any(|row| row[6 * 4..8 * 4].iter().any(|&v| v != 0))
         );
-        for (row, expected) in clipped
-            .as_chunks::<128>()
-            .0
-            .iter()
-            .zip(reference.as_chunks::<128>().0)
-        {
-            assert_eq!(&row[..8 * 4], &expected[..8 * 4]);
-            assert!(row[8 * 4..].iter().all(|&v| v == 0));
-        }
+        assert_left_clip::<128>(&clipped, &reference, 8);
         assert!(draw(Some([6.25, 0., 0., 64.])).iter().all(|&v| v == 0));
     }
 }
@@ -214,4 +206,58 @@ fn label_outside_every_possible_mip_is_culled_before_opening_a_pass() {
     });
     assert!(pixels.iter().all(|&v| v == 0));
     assert_eq!(renderer.passes(), 0);
+}
+
+#[test]
+fn clipping_preserves_the_rounded_edge_of_a_fractional_halo() {
+    let (device, queue) = crate::gpu::headless_device_or_skip!();
+    let mut renderer = TextRenderer::new(&device, FORMAT);
+    renderer.set_screen_size(&queue, 64., 64.);
+    let mut draw = |clip| {
+        render_scene(&device, &queue, &mut renderer, 64, Some(1), |renderer| {
+            renderer.set_clip(clip);
+            renderer.queue_text_in_box(
+                "█",
+                10.4,
+                0.,
+                32.,
+                32.,
+                16.,
+                [1.; 4],
+                Default::default(),
+                heca_grid_ui::scene::TextAlign::Start,
+                false,
+                None,
+                Some(super::TextGlow {
+                    radius: 2.25,
+                    color: [1.; 4],
+                    intensity: 1.,
+                }),
+            );
+        })
+    };
+    let reference = draw(None);
+    let clipped = draw(Some([0., 0., 8., 64.]));
+    assert!(
+        reference
+            .as_chunks::<256>()
+            .0
+            .iter()
+            .any(|row| row[7 * 4] != 0),
+        "the halo must reach column 7"
+    );
+    assert_left_clip::<256>(&clipped, &reference, 8);
+}
+
+fn assert_left_clip<const STRIDE: usize>(clipped: &[u8], reference: &[u8], width: usize) {
+    let edge = width * 4;
+    for (row, expected) in clipped
+        .as_chunks::<STRIDE>()
+        .0
+        .iter()
+        .zip(reference.as_chunks::<STRIDE>().0)
+    {
+        assert_eq!(&row[..edge], &expected[..edge]);
+        assert!(row[edge..].iter().all(|&v| v == 0));
+    }
 }
