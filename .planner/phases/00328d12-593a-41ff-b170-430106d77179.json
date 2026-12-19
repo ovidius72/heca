@@ -24,7 +24,8 @@
   "completionCriteria": [],
   "taskIds": [
     "3b45d70e-1e33-4fe1-9e89-51495e163196",
-    "89c05107-03f1-4271-b439-0d33f3a511ac"
+    "89c05107-03f1-4271-b439-0d33f3a511ac",
+    "439c5893-6464-4e55-94e7-6bbe891415f8"
   ],
   "tasks": [
     {
@@ -36,9 +37,9 @@
       "shortName": "appstore-every-read-live-per-i",
       "title": "AppStore: every read live, per-id values once, heca::store() and heca::dispatch(), ChromeSignals and chrome_signature removed",
       "status": "planned",
-      "description": "Execution task for phase P115(F013) — read the phase description and docs/ui-model.md (D4–D6, D8–D10, D14, D19). Depends on P114's \"a write updates its followers\".\n\nAbsorbs P113(F013)/T583 checklist C1–C5 (map ChromeSignals, delete ChromeSignals, remove chrome_signature rebuilds, tests, eye check). Inventory: heca/src/host.rs StateView (30 reads, 10 live); ChromeSignals/chrome_signature 59 uses (heca/src/chrome/window/signals.rs, retained.rs, lib.rs, app/frame/panes.rs, providers/, chrome/state/, chrome/input/dispatch.rs, chrome/docks/, handlers/docks/); `sync_bar_state` (chrome/window/bar_state.rs) per-frame copy; `select_key_in_scope` per-frame cursor push (3 call sites); pane_line closures (D10). heca-pro reads active_workspace() and pane_flash(id) (50+ rows) — per-id values created once (D9). StateView stays deprecated beside the new reads until heca-pro moved.",
-      "descriptionUpdatedAt": "2026-12-01T10:47:21.155Z",
-      "notes": "",
+      "description": "Partial progress — December 17, 2026 (heca-114-604 worktree, uncommitted)\nThe workspace mounts once and uses heca::store().workspace() to follow live column and pane lists, rectangles, and pane titles. It no longer receives the entire workspace model via set_props on every frame. Tiled-to-floating moves and the return to tiling preserve keyboard focus and the unsaved draft; windows retain independent views. In a macOS run with terminal output and unchanged geometry, 18 repaints required no new workspace layout samples. The other chrome selectors, heca::dispatch(), bar and dock projections, and removal of ChromeSignals and chrome_signature remain open.\n\nExecution task for phase P115(F013) — read the phase description and docs/ui-model.md (D4–D6, D8–D10, D14, D19). Depends on P114's \"a write updates its followers\".\n\nAbsorbs P113(F013)/T583 checklist C1–C5 (map ChromeSignals, delete ChromeSignals, remove chrome_signature rebuilds, tests, eye check). Inventory: heca/src/host.rs StateView (30 reads, 10 live); ChromeSignals/chrome_signature 59 uses (heca/src/chrome/window/signals.rs, retained.rs, lib.rs, app/frame/panes.rs, providers/, chrome/state/, chrome/input/dispatch.rs, chrome/docks/, handlers/docks/); `sync_bar_state` (chrome/window/bar_state.rs) per-frame copy; `select_key_in_scope` per-frame cursor push (3 call sites); pane_line closures (D10). heca-pro reads active_workspace() and pane_flash(id) (50+ rows) — per-id values created once (D9). StateView stays deprecated beside the new reads until heca-pro moved.",
+      "descriptionUpdatedAt": "2026-12-17T08:48:20.478Z",
+      "notes": "Workspace slice only, verified in heca-114-604 (uncommitted). The window controller mounts WorkspaceSurface once with read-only WorkspaceValues from heca::store(); only layout inputs and ongoing/finishing motion sample the core geometry after measurement. Per-ID readers drive at_rect, ordered pane seats and header text. The existing pane subtree transfers before the old seat disappears; no per-frame workspace set_props/on_props. Tests cover first-frame placement of a transparent View, geometry-only changes without a tree borrow, local draft/focus across float moves, title changes without replacing the label, and window isolation. Real isolated macOS run: 18 paints during terminal output at fixed geometry, 0 workspace samples; split, ordinary input, float/retile, reload and second window exercised, client and server stopped. THE SYNTAX against main: 0 findings; 4079 tests/doctests across changed crates, macOS Clippy, cross-Clippy for MSVC and workspace Rustdoc passed. No release performance claim. The rest of T599 (other chrome selectors, bar/dock projections, ChromeSignals/signature and dispatch facade) is not closed by this increment.",
       "statusLog": [],
       "decisions": [],
       "acceptedDecisions": [],
@@ -93,7 +94,7 @@
       "startedAt": "",
       "completedAt": "",
       "createdAt": "2026-12-01T10:47:21.088Z",
-      "updatedAt": "2026-12-01T10:47:21.088Z",
+      "updatedAt": "2026-12-17T08:48:20.474Z",
       "sessionInfo": [],
       "activeOwnerSession": ""
     },
@@ -154,15 +155,78 @@
       "updatedAt": "2026-12-01T14:41:29.006Z",
       "sessionInfo": [],
       "activeOwnerSession": ""
+    },
+    {
+      "id": "439c5893-6464-4e55-94e7-6bbe891415f8",
+      "phaseId": "00328d12-593a-41ff-b170-430106d77179",
+      "number": 620,
+      "shortId": "6KMSN",
+      "priority": 3,
+      "shortName": "present-declared-context-menus",
+      "title": "Present declared context menus from the window tree and AppStore (D39)",
+      "status": "planned",
+      "description": "Transferred from P114(F013)/T613 C21 (right-click only) and C24 by Antonio. This is the delivery of docs/ui-model.md D39 after D8, not another menu API. Existing: nearest-declaration lookup, pointer/keyboard anchors, and ContextMenu as a real component. Today heca-grid-ui/src/menu.rs:94,119 dispatches to a host sink; heca/src/app/startup.rs:200 and chrome/input/dispatch.rs:135 queue and drain it; chrome/surfaces/context_menu/present.rs:43 assembles contributions and mounts the menu. The showcase instead intercepts a right press at heca-renderer/examples/showcase/app.rs:73 and owns a separate anchor/open pair. After T599, expose the per-window contributions through AppStore (heca/src/store.rs:8); read them when the menu opens. Present the menu as one library-owned surface in the window tree for both hosts. Remove the app queue and showcase interception; preserve established public, plugin and RPC contracts or follow the compatibility/deprecation process. Do not copy heca AppState into grid-ui or create a showcase-only presenter. Keep menu instances, focus, and contributions isolated per window.",
+      "descriptionUpdatedAt": "2026-12-17T17:18:54.118Z",
+      "notes": "",
+      "statusLog": [],
+      "decisions": [],
+      "acceptedDecisions": [],
+      "checklist": [
+        {
+          "id": "439c5893-6464-4e55-94e7-6bbe891415f8-check-001-a-complete-native-right-press-release-opens-only-the-nearest-declared-menu-at-the-pointer-no-open-on-press-alone-or-through-a-blocking-surface-the-keyboard-menu-action-anchors-at-the-declaring-widget-dismissal-selection-and-focus-restoration-work-on-repeated-openings",
+          "number": 1,
+          "title": "A complete native right press/release opens only the nearest declared menu at the pointer; no open on press alone or through a blocking surface. The keyboard menu action anchors at the declaring widget. Dismissal, selection and focus restoration work on repeated openings.",
+          "checked": false
+        },
+        {
+          "id": "439c5893-6464-4e55-94e7-6bbe891415f8-check-002-extension-and-plugin-contributions-come-from-the-current-window-s-appstore-at-open-changes-between-openings-are-observed-preserve-action-dispatch-container-versus-content-menus-and-two-window-isolation",
+          "number": 2,
+          "title": "Extension and plugin contributions come from the current window’s AppStore at open; changes between openings are observed. Preserve action dispatch, container versus content menus and two-window isolation.",
+          "checked": false
+        },
+        {
+          "id": "439c5893-6464-4e55-94e7-6bbe891415f8-check-003-heca-and-the-standalone-showcase-use-the-same-presentation-path-remove-install-menu-sink-pending-menus-from-host-wiring-and-remove-showcase-menu-open-menu-anchor-and-raw-right-click-interception-a-menu-on-the-page-root-is-its-explicit-default",
+          "number": 3,
+          "title": "Heca and the standalone showcase use the same presentation path; remove install_menu_sink/pending_menus from host wiring and remove showcase menu_open/menu_anchor and raw right-click interception. A menu on the page root is its explicit default.",
+          "checked": false
+        },
+        {
+          "id": "439c5893-6464-4e55-94e7-6bbe891415f8-check-004-exercise-real-pointer-pairs-keyboard-activation-live-contributions-and-dismissal-in-retained-tree-tests-verify-the-menu-visually-in-heca-and-the-showcase",
+          "number": 4,
+          "title": "Exercise real pointer pairs, keyboard activation, live contributions and dismissal in retained-tree tests; verify the menu visually in heca and the showcase.",
+          "checked": false
+        }
+      ],
+      "subtasks": [],
+      "dependsOn": [
+        "3b45d70e-1e33-4fe1-9e89-51495e163196"
+      ],
+      "pauseSnapshot": null,
+      "pauseHistory": [],
+      "startedAt": "",
+      "completedAt": "",
+      "createdAt": "2026-12-17T17:18:54.033Z",
+      "updatedAt": "2026-12-17T17:18:54.373Z",
+      "sessionInfo": [],
+      "activeOwnerSession": ""
     }
   ],
   "createdAt": "2026-12-01T10:46:23.112Z",
-  "updatedAt": "2026-12-01T14:41:29.006Z",
+  "updatedAt": "2026-12-17T17:18:54.373Z",
   "handoff": "",
   "handoffUpdatedAt": "",
   "handoffAudit": null,
   "handoffReadAt": "",
   "handoffHistory": [],
-  "statusLog": [],
+  "statusLog": [
+    {
+      "id": "bf80b432-199a-42af-b6fd-d3b1b57620e5",
+      "date": "2026-12-17T08:27:24.487Z",
+      "fromStatus": "draft",
+      "toStatus": "planned",
+      "title": "draft → planned",
+      "description": ""
+    }
+  ],
   "sessionInfo": []
 }

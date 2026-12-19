@@ -901,62 +901,94 @@
       "status": "planned",
       "description": "Asked by Antonio 2026-11-25, after updating to v0.1.0-3 and finding the running server was the one started on 2026-11-21 18:23 from the old /Applications/heca.app (pid 78381): the new window talked to the old server without knowing. Items 5–7 added the same night (Antonio: \"1 sì, 2 sì, 3 sì\", \"T591\"), from what the restarts showed.\n\n## Current state (verified 2026-11-25)\n- heca/src/server/socket/connect.rs:20-45 `connect`: if the socket answers, the window connects and uses that server; only when it is missing does it start `current_exe --server`.\n- **Correction:** a check already exists — heca/src/server/socket/runtime.rs:188: when the attach answer is not `ATTACH_ACCEPTED` (another protocol), the window refuses and tells the user to run `heca --kill-server` by hand. It compares the protocol, not the build: a new build with the same protocol connects to an old server silently (that is what happened with v0.1.0-3).\n- After an update every server-side behaviour (terminals, spawn_command cwd T577, agent channel, typed-text path…) stays the old one until `heca --kill-server` (CLI catalog heca/src/app/cli/catalog.rs:105); the app in /Applications has no `heca` on PATH unless `install_command` was run. The action was renamed `kill-server` → `kill_server` between versions: a new `--kill-server` may not stop an old server (Antonio saw it not stop).\n\n## To build\n1. On connect, window and server tell each other their version (package version plus a build identity, so two builds of the same version are told apart).\n2. A mismatch is a notification in the window: \"The server is version X, this window is Y\", with a **Restart the server** action; it says open terminals close and workspaces/panes come back (P105). Replaces the hand-run instruction in runtime.rs:188.\n3. Restart = stop the old server cleanly (sessions saved), start this window's executable as the server, reconnect. Works against an older server too (the kill action's old name).\n4. The same check visible to scripts (`heca rpc`) and as an event.\n5. **Every stop is written to the server's log, with who asked** — `kill_server` from a window (which client, which session), from RPC/`--kill-server`, `RuntimeHandle::stop`, the inbox disconnecting. On 2026-11-25 the restored server exited with code 0 a few seconds after resuming agents, several times, and nothing said why (heca.log held only a harmless \"connection: Broken pipe\"). Stop points: heca/src/server/run/mod.rs:392 (window action), run/rpc.rs:139 (RPC), runtime/mod.rs (Event::Stop, stopped flag, Disconnected, wants_shutdown).\n6. **`resume_harness = false` must not forget the agents.** With it off, the restored server re-saved heca.sessions.json without the recorded agents (driver + session id): turning it back on brought nothing back. Off must only mean \"start a shell instead\"; the record stays (heca/src/server/session/relaunch.rs, persist).\n7. **A resumed program shows its folder.** On macOS a pane's folder comes only from the shell (OSC 7); reading a process's cwd is a TODO (heca-core/src/backend/terminal/process.rs:111). A program the server relaunches directly (claude/codex resume, spawn_command) has no shell → no folder and no git line in the sidebar. Seed the pane's folder with the folder the program was started in (the recorded spec cwd) until the program reports another. (Reading the process cwd via proc_pidinfo can follow later.)\nNot in scope (Antonio): restarting automatically without asking.\n\n## Check\nTests (sabotaged): matching versions → nothing; different → notification with the action; the action restarts and reconnects; each stop path writes its line; resume_harness off keeps the agent record; a relaunched program's pane has its folder. Clippy macOS + Windows, CI. Antonio's check: update, see the notice, restart, terminals back; a restored agent pane shows folder and git.",
       "descriptionUpdatedAt": "2026-11-25T00:17:40.500Z",
-      "notes": "",
-      "statusLog": [],
+      "notes": "Agreed with Antonio 2026-12-15 (proposal reviewed in chat):\n- Identity = package version only (Cargo workspace version). No build identity: two dev builds of the same version are not told apart; accepted.\n- The version travels as a new RPC query `server-version` (beside list-actions / describe-action in heca/src/rpc.rs), NOT in the attach answer: older clients (heca-pro too) compare `@heca-attach ok` byte for byte (heca/src/server/socket/runtime.rs:190), so changing it would stop them connecting. A server that answers the query as an unknown command is older than this window: same notice, version shown as unknown.\n- Event: yes, window event `server.version.checked`, kind same | different | unknown (it cannot reach `heca rpc --events`, which is the server's; scripts use the query).\n- Split heca/src/client/mod.rs in this task: yes.\n- Restart reuses reconnect_session (heca/src/client/sessions.rs:111); no second reconnect path. The new server must wait for the old one to release the `default` server folder lock (RELEASE_GRACE in heca/src/server/identity/mod.rs).\n- Not in scope: restarting automatically without asking. Layout templates (idea I014) later, not here.\n- Worktree heca-099-591 from main 7f58c981.",
+      "statusLog": [
+        {
+          "id": "3d04bfe3-047f-4f3a-b848-cc8f7c62ab2a",
+          "date": "2026-12-15T16:22:51.260Z",
+          "fromStatus": "planned",
+          "toStatus": "in-progress",
+          "title": "planned → in-progress",
+          "description": ""
+        },
+        {
+          "id": "fe372012-780e-4cd1-8ffc-f12232a65549-check-002-in-progress-planned",
+          "date": "2026-12-19T19:42:00.158Z",
+          "fromStatus": "in-progress",
+          "toStatus": "planned",
+          "title": "Antonio requested a fresh implementation from main when work resumes. Keep heca-099-591 at c798622d for reference only. The terminal stripe fix was recovered separately in PR #377. Preserve the accepted kill_server decision.",
+          "description": "Antonio requested a fresh implementation from main when work resumes. Keep heca-099-591 at c798622d for reference only. The terminal stripe fix was recovered separately in PR #377. Preserve the accepted kill_server decision."
+        }
+      ],
       "decisions": [],
-      "acceptedDecisions": [],
+      "acceptedDecisions": [
+        {
+          "id": "08f857a9-e030-4822-a28b-09ed01d4e6d2",
+          "title": "Restart sends only kill_server — no fallback to the old kill-server name",
+          "decision": "The restart stops the running server with `kill_server` alone; the old `kill-server` line is not sent as a fallback (C3's \"old kill name too\" is dropped).",
+          "rationale": "Every released heca (v0.1.0-2 … v0.1.0-7) knows `kill_server` and answers it in the server itself (its session ownership list includes KillServer since v0.1.0-2), so a fallback would only ever reach a build that was never released.",
+          "implementationNotes": "heca/src/server/socket/stop.rs `stop_and_wait`: sends `kill_server`, then waits until the socket refuses connections or the request timeout ends.",
+          "acceptedAt": "2026-12-15T17:21:21.809Z"
+        }
+      ],
       "checklist": [
         {
-          "id": "fe372012-780e-4cd1-8ffc-f12232a65549-check-001-version-build-identity-exchanged-on-connect",
+          "id": "fe372012-780e-4cd1-8ffc-f12232a65549-check-001-version-exchanged-on-connect-the-window-asks-the-server-its-package-version-a-server-version-rpc-query-beside-list-actions-a-server-that-does-not-know-the-query-is-an-older-server-of-unknown-version-and-gets-the-same-notice",
           "number": 1,
-          "title": "Version + build identity exchanged on connect",
-          "checked": false
+          "title": "Version exchanged on connect: the window asks the server its package version (a `server-version` RPC query beside list-actions); a server that does not know the query is an older server of unknown version and gets the same notice",
+          "checked": true
         },
         {
           "id": "fe372012-780e-4cd1-8ffc-f12232a65549-check-002-mismatch-notification-with-a-restart-the-server-action-explains-what-closes-and-what-comes-back",
           "number": 2,
           "title": "Mismatch notification with a Restart the server action (explains what closes and what comes back)",
-          "checked": false
+          "checked": true
         },
         {
-          "id": "fe372012-780e-4cd1-8ffc-f12232a65549-check-003-restart-old-server-saves-and-stops-old-kill-name-too-this-executable-starts-as-the-server-window-reconnects",
+          "id": "fe372012-780e-4cd1-8ffc-f12232a65549-check-003-restart-old-server-saves-and-stops-old-kill-name-too-waits-until-it-has-released-its-folder-this-executable-starts-as-the-server-window-reconnects-through-reconnect-session-the-protocol-refused-case-offers-the-same-action-instead-of-the-hand-run-text",
           "number": 3,
-          "title": "Restart: old server saves and stops (old kill name too), this executable starts as the server, window reconnects",
-          "checked": false
+          "title": "Restart: old server saves and stops (old kill name too), waits until it has released its folder, this executable starts as the server, window reconnects through reconnect_session; the protocol-refused case offers the same action instead of the hand-run text",
+          "checked": true
         },
         {
-          "id": "fe372012-780e-4cd1-8ffc-f12232a65549-check-004-visible-to-heca-rpc-and-as-an-event",
+          "id": "fe372012-780e-4cd1-8ffc-f12232a65549-check-004-visible-to-scripts-heca-rpc-server-version-heca-version-shows-window-and-server-and-as-a-window-event-server-version-checked-kind-same-different-unknown",
           "number": 4,
-          "title": "Visible to heca rpc and as an event",
-          "checked": false
+          "title": "Visible to scripts (`heca rpc server-version`, `heca --version` shows window and server) and as a window event `server.version.checked` (kind: same | different | unknown)",
+          "checked": true
         },
         {
-          "id": "fe372012-780e-4cd1-8ffc-f12232a65549-check-005-every-server-stop-logged-with-who-asked-window-rpc-handle-stop-inbox",
+          "id": "fe372012-780e-4cd1-8ffc-f12232a65549-check-005-every-server-stop-logged-with-who-asked-window-rpc-handle-stop-inbox-the-cause-is-passed-in-the-line-is-written-in-one-place-where-the-loop-ends",
           "number": 5,
-          "title": "Every server stop logged with who asked (window, RPC, handle stop, inbox)",
-          "checked": false
+          "title": "Every server stop logged with who asked (window, RPC, handle stop, inbox) — the cause is passed in, the line is written in one place where the loop ends",
+          "checked": true
         },
         {
           "id": "fe372012-780e-4cd1-8ffc-f12232a65549-check-006-resume-harness-false-keeps-the-recorded-agents",
           "number": 6,
           "title": "resume_harness = false keeps the recorded agents",
-          "checked": false
+          "checked": true
         },
         {
-          "id": "fe372012-780e-4cd1-8ffc-f12232a65549-check-007-relaunched-programs-get-their-start-folder-folder-git-lines-show",
+          "id": "fe372012-780e-4cd1-8ffc-f12232a65549-check-007-relaunched-programs-get-their-start-folder-folder-git-lines-show-verify-the-macos-process-cwd-reading-already-in-heca-core-process-rs-first",
           "number": 7,
-          "title": "Relaunched programs get their start folder (folder + git lines show)",
-          "checked": false
+          "title": "Relaunched programs get their start folder (folder + git lines show) — verify the macOS process-cwd reading already in heca-core process.rs first",
+          "checked": true
         },
         {
-          "id": "fe372012-780e-4cd1-8ffc-f12232a65549-check-008-tests-sabotaged-clippy-macos-windows-ci",
+          "id": "fe372012-780e-4cd1-8ffc-f12232a65549-check-008-split-heca-src-client-mod-rs-968-lines-above-the-800-stop-before-adding-to-the-client",
           "number": 8,
+          "title": "Split heca/src/client/mod.rs (968 lines, above the 800 stop) before adding to the client",
+          "checked": true
+        },
+        {
+          "id": "fe372012-780e-4cd1-8ffc-f12232a65549-check-009-tests-sabotaged-clippy-macos-windows-ci",
+          "number": 9,
           "title": "Tests (sabotaged), clippy macOS + Windows, CI",
           "checked": false
         },
         {
-          "id": "fe372012-780e-4cd1-8ffc-f12232a65549-check-009-antonio-s-check",
-          "number": 9,
+          "id": "fe372012-780e-4cd1-8ffc-f12232a65549-check-010-antonio-s-check",
+          "number": 10,
           "title": "Antonio's check",
           "checked": false
         }
@@ -965,16 +997,21 @@
       "dependsOn": [],
       "pauseSnapshot": null,
       "pauseHistory": [],
-      "startedAt": "",
+      "startedAt": "2026-12-15T16:22:51.260Z",
       "completedAt": "",
       "createdAt": "2026-11-24T23:20:30.195Z",
-      "updatedAt": "2026-11-25T00:17:40.497Z",
-      "sessionInfo": [],
+      "updatedAt": "2026-12-19T19:42:00.158Z",
+      "sessionInfo": [
+        {
+          "sessionId": "mcp-process:c8b3d290-55a3-4196-a7a1-0e704620f928",
+          "createdAt": "2026-12-15T16:22:51.074Z"
+        }
+      ],
       "activeOwnerSession": ""
     }
   ],
   "createdAt": "2026-09-29T19:21:22.414Z",
-  "updatedAt": "2026-11-25T00:17:40.497Z",
+  "updatedAt": "2026-12-19T19:42:00.158Z",
   "handoff": "# Handoff — session shutdown (quit)\n\nCreated at: 2026-11-29T10:21:09.216Z\nUpdated at: 2026-11-29T10:21:09.216Z\nReason: session shutdown (quit)\n\n## Progress snapshot\n- Features: 3/12 done, 8 active\n- Phases: 62/108 done, 17 active/discovery\n- Tasks: 417/577 done, 1 active\n\n## Current focus\n- Feature: `2809a7a4-6d53-4a58-b776-bac164bb5d03` — 🛠️ App / Chrome Features (in-progress)\n- Phase: `c192c5ca-f6ac-493a-bd8d-d95117c430aa` — app-10: Sidebar/chrome leftovers (in-progress)\n- Task: `f3446ccd-5deb-4493-9453-d6752410d1da` — The top and bottom bars hold bar items: bars(\"top\").start/center/end, order/flex, app state — like regions() for docks (in-progress)\n\n## What was being done\nNo additional execution notes were captured.\n\n## Current Task Statuses (phase c192c5ca-f6ac-493a-bd8d-d95117c430aa)\n- 📋 `5503d97c-da4a-4569-bcec-898bf81fb651` — A column can be picked by letter as the thing an action acts on (swap / move a whole column) (planned)\n- ✅ `2732d77c-f84e-4faa-a521-1e3a63ccdfc9` — Drop onto workspace for pane drags (done)\n- ✅ `865e1d62-8cef-40e8-bd4e-dc0c0723f993` — F4.4 widget migration leftovers (done)\n- ✅ `4676e673-bde6-4d6c-9ec6-56bdf362e77e` — Sidebar drop loses panes (done)\n- ✅ `e3bbfb84-499b-4e9f-b00f-26685378c24d` — Sidebar cwd appears late (done)\n- ✅ `56193253-82c2-4a4e-9f0c-91c902660e9b` — Sidebar peek action (done)\n- 📋 `e995dbdc-c15b-4d59-87c5-a16f9a3e77f3` — All text the user sees comes from a per-language file — an app-wide text system, actions first (planned)\n- 📋 `9d54e52e-d5e6-45d7-b388-6ed3d826f541` — Where the user puts a dock is saved across runs, and can be reset (planned)\n- ✅ `250975ab-4f70-411e-91f4-ae13749a51b5` — [appearance.sidebar] border_color is honoured — for every border style, bracketed included (done)\n- ✅ `22954d40-be08-40c9-bcad-a49dc8a84c4f` — A sidebar's visibility is one state: config sets where it starts, the toggle flips it, reload resets it (done)\n- ✅ `ddbbcbb1-e15d-4716-b56d-6e0faff941b3` — No literal sizes in app UI code: spacing steps, theme tokens for small text and tooltip delay, app look constants moved to theme/config (done)\n- 📋 `58fe571d-661f-4bf7-9b2f-0bdd5126b66d` — Every built-in action knows its catalog name, so confirm and the rest look it up like any named action (planned)\n- ❌ `11fe81da-b310-4338-9b8f-d8c706807f2e` — Drag preview built from widgets, not drawn by hand (canceled)\n- 📋 `ec50f490-4c43-443a-ad3e-4dac215c31d2` — Resizable sidebars: drag the edge with the mouse, and resize them in resize mode (planned)\n- 🚧 `f3446ccd-5deb-4493-9453-d6752410d1da` — The top and bottom bars hold bar items: bars(\"top\").start/center/end, order/flex, app state — like regions() for docks (in-progress)\n\n## How to resume\n1. Open task f3446ccd-5deb-4493-9453-d6752410d1da (The top and bottom bars hold bar items: bars(\"top\").start/center/end, order/flex, app state — like regions() for docks).\n2. Run handoff show <ref> (or /planner handoff show <ref>) to read the phase handoff and compare it with the latest planner data.\n3. Confirm whether the current task is already in-progress before doing implementation work.\n4. Continue with the next activity: F003/P017 is CLOSED — all nine tasks done 2026-07-27. T009 finished it: the model is now the `heca-view` crate (serde only) and `realize` is `heca-view-realize`, both below the app, and the showcase renders a described tree beside its hand-built twin. The user looked at it in the running app and approved it. Nothing in P017 is open.\n\n## Files to inspect first\n- .planner/project.json\n- .planner/features/\n- .planner/phases/c192c5ca-f6ac-493a-bd8d-d95117c430aa.json\n- .planner/.local/resume.json\n- .planner/.local/generated/PLAN.md\n\n## Blockers\n- None recorded\n\n## Next steps\n- F003/P017 is CLOSED — all nine tasks done 2026-07-27. T009 finished it: the model is now the `heca-view` crate (serde only) and `realize` is `heca-view-realize`, both below the app, and the showcase renders a described tree beside its hand-built twin. The user looked at it in the running app and approved it. Nothing in P017 is open.\n- Branch `feat/action-arg-declaration` is PUSHED and **PR #249 is open** (https://github.com/ovidius72/heca/pull/249) — 20 commits, 241 files, +6384/-1702, closing F003/P010 and F003/P017. Whole workspace green (961 tests, 24 suites), clippy 0 warnings at every commit. Awaiting review/merge.\n- F003/P011/T012 (126d0855) is still `blocked`, and its reason needs RE-CHECKING rather than planning around: the 'no chrome surface mounts a ScrollRegion' claim was verified 2026-07-17, and the 2026-07-26 sidebar scroll work may already have discharged it. Its horizontal trigger was settled 2026-07-27 as prefix+Shift+Home/End/PageUp/PageDown — the same four keys as vertical, Shift for the other axis.\n- Unblocked by T009, neither started: F003/P001/T006 (generate widget definitions for JS/Python from `WidgetKind::ALL`, which is a closed list with a coverage guard already walking it) and F003/P011/T006 (the typed builder SDK can now genuinely re-export the model). Also worth checking whether F003/P017/T003's generated property tables are reusable outside the app — they are the natural source for those generated definitions.\n\n## Recent activity\n- 2026-11-24T23:12:47.560Z [task_created] 143d3ef3-7818-4af4-a361-113c5baa6ed4: Task created: perfomance issue (phase bac56b76-b4a6-4326-aa4e-d8f2cabae7b7)\n- 2026-11-23T16:49:38.420Z [task_updated] 88c97619-9771-4cad-94cd-d77e07ef79a5: Task updated: custom key commands\n- 2026-11-23T16:43:46.644Z [task_created] 88c97619-9771-4cad-94cd-d77e07ef79a5: Task created: custom key command (phase 66b0de41-be11-474f-badf-f2b9b934eaf9)\n- 2026-11-19T14:18:54.944Z [task_updated] 25b8c84f-6a93-48ea-9206-ceb249b4c21b: Task updated: Findings from using the installed app (2026-11-19): fix and investigate each point\n- 2026-11-19T13:32:35.594Z [task_updated] 25b8c84f-6a93-48ea-9206-ceb249b4c21b: Task updated: Findings from using the installed app (2026-11-19): fix and investigate each point\n- 2026-10-23T11:14:19.578Z [task_status] 89939913-c7bb-4e78-9ae7-f2092fbcda30: Task 89939913-c7bb-4e78-9ae7-f2092fbcda30 → planned\n- 2026-10-23T11:14:14.342Z [task_status] 992e7c43-e182-4a7c-9068-a99b0d17a456: Task 992e7c43-e182-4a7c-9068-a99b0d17a456 → planned\n- 2026-10-23T11:07:26.889Z [task_status] 992e7c43-e182-4a7c-9068-a99b0d17a456: Task 992e7c43-e182-4a7c-9068-a99b0d17a456 → done\n\n## Reminder\n- This handoff remains active until every task in this phase is done/canceled, a newer handoff replaces it, or the user explicitly clears it. Reading or starting a task never clears it.",
   "handoffUpdatedAt": "2026-11-29T10:21:09.218Z",
   "handoffAudit": null,
@@ -1026,6 +1063,10 @@
     }
   ],
   "sessionInfo": [
+    {
+      "sessionId": "mcp-process:c8b3d290-55a3-4196-a7a1-0e704620f928",
+      "createdAt": "2026-12-15T16:22:51.074Z"
+    },
     {
       "sessionId": "mcp-process:6d6865ac-0560-4033-aab5-eb8c8c7ce438",
       "createdAt": "2026-11-15T08:33:59.840Z"

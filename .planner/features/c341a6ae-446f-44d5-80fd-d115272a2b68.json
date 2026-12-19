@@ -147,8 +147,24 @@
     }
   ],
   "createdAt": "2026-11-18T18:34:46.404Z",
-  "updatedAt": "2026-12-03T21:45:55.732Z",
+  "updatedAt": "2026-12-17T17:35:05.297Z",
   "sessionInfo": [
+    {
+      "sessionId": "mcp-process:15de64cb-c18e-4569-933a-8c69a55f0c49",
+      "createdAt": "2026-12-19T19:32:06.706Z"
+    },
+    {
+      "sessionId": "mcp-process:3c0f2e5d-9087-4f85-a01c-87a7ec99dbef",
+      "createdAt": "2026-12-19T19:14:44.709Z"
+    },
+    {
+      "sessionId": "mcp-process:40328511-7b8d-467b-97bd-e7abbb08b038",
+      "createdAt": "2026-12-17T10:17:37.362Z"
+    },
+    {
+      "sessionId": "mcp-process:ca344e5e-e272-428d-95ac-b1fea424c575",
+      "createdAt": "2026-12-17T09:50:43.837Z"
+    },
     {
       "sessionId": "mcp-process:8141910b-6596-4fc9-b89d-e8dfb9e43574",
       "createdAt": "2026-12-15T10:05:40.362Z"

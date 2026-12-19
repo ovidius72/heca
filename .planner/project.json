@@ -3,9 +3,57 @@
   "goal": "MANDATORY: read AGENTS.md in full.\nConsolidare Heca come workspace compositor nativo, keyboard-first e pluggable, completando piattaforma terminale, architettura chrome/plugin, libreria grid-ui, integrazione Neovim GUI e rifiniture app/chrome.\nThe gates before any code\n- §0 pre-flight, three written answers, per thing touched: which existing widget does this → if none, which planner task covers it (quote the id) → if neither, it is a proposal, not a commit.\n- §0b widget vs component: if it can be built inside heca-grid-ui, it belongs there. A component only leaves the library because it binds an app concept.\n- §0c the event system is DOM-shaped — capture → target → bubble, keys do bubble, a widget never hit-tests and never forwards, nothing focused means nothing delivered, and a cursor inside a container is not focus. Reach for a handler before an intent, a policy arm or a registry.\n- ⭐⭐ Rule Zero: write the line a plugin author would type. A registry, an id or a crate-private type means the API is missing. HintTargetRegistry, HintTargets, HintTargetId, Base::hint_target, named_press are gone and must not come back.",
   "description": "Compositore di workspace GPU-native per sviluppatori, ispirato al layout a colonne scrollabili di Niri, che unifica terminali, editor e strumenti in una singola finestra accelerata via GPU. Think tmux meets Niri meets Neovide: terminali, editor e futuri container/plugin convivono nello stesso frame con animazioni fluide, testo nitido e chrome renderizzato via GPU.",
   "projectGuidelines": {
-    "content": "## THE RULES — read before writing any code (Antonio, mandatory)\n\nThe complete rules live in the repository: `docs/ui-model.md` (THE SYNTAX + decisions D1–D30), `AGENTS.md` (§ 0 above all), `docs/layout.md`, `docs/widgets.md`, and the project skill `.agents/skills/heca-develop/SKILL.md`. The skill wins over AGENTS.md when they differ. This section is the summary every agent must keep in mind.\n\n### THE SYNTAX — every widget and component\n- One declarative nested expression (Flutter/SwiftUI shape, DOM-shaped events): `Component::new(required).prop(..).child(Grid::new().template_row(\"auto 1fr\").child([a, b])).on_click(|ev| ev.dispatch(Intent::new(\"x\")))`.\n- Never: children assembled with a Vec + push; a child found by position (`children[0]`); a style, bound or position written by hand; a widget rebuilt to change one property; a number or a pixel anywhere in the code, not even inside a string.\n- Spacing and sizes are design-system tokens (`Spacing::S1`…), in rem (D29). Units: `em`, `ch`, `lh`, `calc(..)`. Sizes are shares (`fr`, `.flex(n)`), never computed geometry.\n- If something cannot be written in this shape, the library is missing a builder: propose it (Rule Zero), never work around it.\n\n### Components (D1–D6, D13, D30)\n- A component = props struct with `#[heca_grid_ui::view]` + `impl View { fn render(&self) }`, created with `Name::new(required)` + builders for `#[optional]` props.\n- Props are data: live values (`LiveValue`/`Signal`/`Memo`) for state, `Intent`s for behaviour, never closures. A component never reads app state or app machinery (AppStore, AppState, seams, registries, contexts): the surface's controller passes values.\n- State a widget changes comes from the caller and is written back (`.open(signal)`, `.value(signal)`) — D13.\n- Compose rows of parts (`Row` + children); never a widget with slot holes.\n- Events: one way to listen, `cx.on(\"dotted.name\", ..)`; never a signal, polling loop, dedicated trait method or per-consumer callback in its place.\n\n### Layout is CSS, exactly (D28)\n- border-box (border inside, outline outside); spacing = author's gap/padding; automatic minimum 0 only for scroll containers; `.flex(n)` = `flex: n 1 0%`; `.grow` = `flex-grow`; overflow per axis; font size/weight inherit.\n- No rule CSS does not have. Where a component needs one, it writes the CSS line itself.\n\n### Folder structure (D20) — mandatory\n- Every component and widget in its own folder `<name>/mod.rs` (private files beside it). One component or widget per file. A function that builds a tree is a component.\n- A repeated composition is its own component, never inlined. It is born beside its surface (`heca/src/chrome/<group>/<surface>/<name>/mod.rs`) and moves to `heca/src/components/<name>/mod.rs` when a second surface imports it. Widgets live in `heca-grid-ui`, never in `chrome/`.\n- Files aim under 600 lines; 800 is the hard stop.\n\n### Coding standards\n- Fix at the root, in the library (widget/component), never at the call site; never the quick or smallest fix. Ask: will any other developer or agent ever have to know this problem exists? If yes, it is in the wrong place.\n- Never hardcode. Reuse the existing widget/API/pattern: one path per capability, never a second one. Search `docs/widgets.md`, `heca-grid-ui/src/widgets/`, `heca/src/components/` before building.\n- A misbehaving builder is fixed, never removed. Removing or renaming a public API is Antonio's decision; a removal gets a syntax-check rule and a heca-pro migration note.\n- Every behaviour has a test, and every test is sabotaged once (break the code, see it fail, restore).\n- Every widget change updates `docs/widgets.md` and its in-file comments, examples written in THE SYNTAX. No names, planner ids or local paths in code comments.\n- Rust: rust-best-practices (no unwrap/expect outside tests, `#[expect]` with a reason, borrow over clone). Clippy `--all-targets -D warnings` on macOS and Windows (xwin), `cargo fmt`, `python3 scripts/syntax-check.py`, `python3 scripts/widget-props.py --check`. One scoped cargo at a time, never `--workspace` by reflex.\n- Visual changes are verified by Antonio in the app (a test instance with its own `HECA_DATA_DIR`, stopped after use); green tests are not a visual check. Never touch Antonio's data, config or /Applications/heca.app.\n- Commit only on Antonio's word. Never `git checkout --` a modified file.\n\n## Worktree Lifecycle (Antonio, 2026-10-27; name and planner commits updated 2026-12-01)\n\n- From the next coding activity, start every new task in its own new worktree and branch from the latest synchronized main. Folder and branch carry the same name, `heca-<phase>-<task>`: the phase's three digits and the task number (e.g. `heca-114-598` for P114(F013)/T598), as AGENTS.md § \"One task, one worktree\" says. Do not reuse another task's worktree or edit application code/assets directly in main.\n- Finish implementation and verification, mark the task DONE with durable completion evidence, then open the code PR toward main on Antonio's word. After the merge is verified, the same agent removes its worktree, folder and merged branch. Do not leave cleanup or an unlanded task to Antonio or another agent.\n- Verify cleanliness, merged content and active use before removing anything. Preserve all other agents' work and shared dirty changes.\n- Leave the current worktrees as they are; do not retroactively rename or remove them to enforce the naming rule.\n- The canonical shared planner remains /Users/antonio/projects/heca/.planner; agents change it only through the planner tools, never through independent worktree copies. Committing and pushing `.planner/` on main is Antonio's job: an agent never git-commits or pushes it. Never replace it with a stale worktree planner or graphify copy.",
-    "updatedAt": "2026-12-03T19:45:09.355Z",
+    "content": "## THE RULES — read before writing any code (Antonio, mandatory)\n\nThe complete rules live in the repository: `docs/ui-model.md` (THE SYNTAX + decisions D1–D30), `AGENTS.md` (§ 0 above all), `docs/layout.md`, `docs/widgets.md`, and the project skill `.agents/skills/heca-develop/SKILL.md`. The skill wins over AGENTS.md when they differ. This section is the summary every agent must keep in mind.\n\n### THE SYNTAX — every widget and component\n- One declarative nested expression (Flutter/SwiftUI shape, DOM-shaped events): `Component::new(required).prop(..).child(Grid::new().template_row(\"auto 1fr\").child([a, b])).on_click(|ev| ev.dispatch(Intent::new(\"x\")))`.\n- Never: children assembled with a Vec + push; a child found by position (`children[0]`); a style, bound or position written by hand; a widget rebuilt to change one property; a number or a pixel anywhere in the code, not even inside a string.\n- Spacing and sizes are design-system tokens (`Spacing::S1`…), in rem (D29). Units: `em`, `ch`, `lh`, `calc(..)`. Sizes are shares (`fr`, `.flex(n)`), never computed geometry.\n- If something cannot be written in this shape, the library is missing a builder: propose it (Rule Zero), never work around it.\n\n### Components (D1–D6, D13, D30)\n- A component = props struct with `#[heca_grid_ui::view]` + `impl View { fn render(&self) }`, created with `Name::new(required)` + builders for `#[optional]` props.\n- Props are data: live values (`LiveValue`/`Signal`/`Memo`) for state, `Intent`s for behaviour, never closures. A component never reads app state or app machinery (AppStore, AppState, seams, registries, contexts): the surface's controller passes values.\n- State a widget changes comes from the caller and is written back (`.open(signal)`, `.value(signal)`) — D13.\n- Compose rows of parts (`Row` + children); never a widget with slot holes.\n- Events: one way to listen, `cx.on(\"dotted.name\", ..)`; never a signal, polling loop, dedicated trait method or per-consumer callback in its place.\n\n### Lifecycle ownership (D23)\n- Before proposing a hook or value reaction, ask who writes it. The parent places the child and supplies data; only the component declares behaviour tied to its own lifetime, and only the UI runtime invokes its hooks. Never attach that behaviour at the use site via a prop, a `.watch(source, handler)` builder, a two-argument `.on_change(..)` or a generic event.\n- A live prop displays a value; a control’s `.on_change(handler)` reports a user edit. Neither is a lifecycle hook. T604/C9 concerns an instance-owned reaction, not a fifth phase or a settled public method name. See `docs/lifecycle.md#ownership-rule-d23` (canonical example; in worktree heca-114-604 until merged).\n\n### Layout is CSS, exactly (D28)\n- border-box (border inside, outline outside); spacing = author's gap/padding; automatic minimum 0 only for scroll containers; `.flex(n)` = `flex: n 1 0%`; `.grow` = `flex-grow`; overflow per axis; font size/weight inherit.\n- No rule CSS does not have. Where a component needs one, it writes the CSS line itself.\n\n### Folder structure (D20) — mandatory\n- Every component and widget in its own folder `<name>/mod.rs` (private files beside it). One component or widget per file. A function that builds a tree is a component.\n- A repeated composition is its own component, never inlined. It is born beside its surface (`heca/src/chrome/<group>/<surface>/<name>/mod.rs`) and moves to `heca/src/components/<name>/mod.rs` when a second surface imports it. Widgets live in `heca-grid-ui`, never in `chrome/`.\n- Files aim under 600 lines; 800 is the hard stop.\n\n### Coding standards\n- Fix at the root, in the library (widget/component), never at the call site; never the quick or smallest fix. Ask: will any other developer or agent ever have to know this problem exists? If yes, it is in the wrong place.\n- Never hardcode. Reuse the existing widget/API/pattern: one path per capability, never a second one. Search `docs/widgets.md`, `heca-grid-ui/src/widgets/`, `heca/src/components/` before building.\n- A misbehaving builder is fixed, never removed. Removing or renaming a public API is Antonio's decision; a removal gets a syntax-check rule and a heca-pro migration note.\n- Every behaviour has a test, and every test is sabotaged once (break the code, see it fail, restore).\n- Every widget change updates `docs/widgets.md` and its in-file comments, examples written in THE SYNTAX. No names, planner ids or local paths in code comments.\n- Rust: rust-best-practices (no unwrap/expect outside tests, `#[expect]` with a reason, borrow over clone). Clippy `--all-targets -D warnings` on macOS and Windows (xwin), `cargo fmt`, `python3 scripts/syntax-check.py`, `python3 scripts/widget-props.py --check`. One scoped cargo at a time, never `--workspace` by reflex.\n- Visual changes are verified by Antonio in the app (a test instance with its own `HECA_DATA_DIR`, stopped after use); green tests are not a visual check. Never touch Antonio's data, config or /Applications/heca.app.\n- Commit only on Antonio's word. Never `git checkout --` a modified file.\n\n## Worktree Lifecycle (Antonio, 2026-10-27; name and planner commits updated 2026-12-01)\n\n- From the next coding activity, start every new task in its own new worktree and branch from the latest synchronized main. Folder and branch carry the same name, `heca-<phase>-<task>`: the phase's three digits and the task number (e.g. `heca-114-598` for P114(F013)/T598), as AGENTS.md § \"One task, one worktree\" says. Do not reuse another task's worktree or edit application code/assets directly in main.\n- Finish implementation and verification, mark the task DONE with durable completion evidence, then open the code PR toward main on Antonio's word. After the merge is verified, the same agent removes its worktree, folder and merged branch. Do not leave cleanup or an unlanded task to Antonio or another agent.\n- Verify cleanliness, merged content and active use before removing anything. Preserve all other agents' work and shared dirty changes.\n- Leave the current worktrees as they are; do not retroactively rename or remove them to enforce the naming rule.\n- The canonical shared planner remains /Users/antonio/projects/heca/.planner; agents change it only through the planner tools, never through independent worktree copies. Committing and pushing `.planner/` on main is Antonio's job: an agent never git-commits or pushes it. Never replace it with a stale worktree planner or graphify copy.",
+    "updatedAt": "2026-12-16T11:59:48.074Z",
     "sessionInfo": [
+      {
+        "sessionId": "mcp-process:15de64cb-c18e-4569-933a-8c69a55f0c49",
+        "createdAt": "2026-12-19T09:44:22.980Z"
+      },
+      {
+        "sessionId": "mcp-process:3c0f2e5d-9087-4f85-a01c-87a7ec99dbef",
+        "createdAt": "2026-12-19T08:30:44.570Z"
+      },
+      {
+        "sessionId": "mcp-process:40328511-7b8d-467b-97bd-e7abbb08b038",
+        "createdAt": "2026-12-17T10:17:37.084Z"
+      },
+      {
+        "sessionId": "mcp-process:ca344e5e-e272-428d-95ac-b1fea424c575",
+        "createdAt": "2026-12-17T09:50:43.313Z"
+      },
+      {
+        "sessionId": "mcp-process:568266c8-6689-498a-b72f-de574c04e498",
+        "createdAt": "2026-12-16T12:21:38.740Z"
+      },
+      {
+        "sessionId": "mcp-process:8cf1e949-736a-4331-99df-69328bae9e6d",
+        "createdAt": "2026-12-16T11:59:48.341Z"
+      },
+      {
+        "sessionId": "mcp-process:f6c91e83-746c-49ba-af06-81e8f7dfacec",
+        "createdAt": "2026-12-16T11:59:47.909Z"
+      },
+      {
+        "sessionId": "mcp-process:e41315e6-e9e6-411a-ae09-87c788516128",
+        "createdAt": "2026-12-16T11:58:51.802Z"
+      },
+      {
+        "sessionId": "mcp-process:406f38ef-6634-4779-ac88-5453b2bec301",
+        "createdAt": "2026-12-16T11:58:36.182Z"
+      },
+      {
+        "sessionId": "mcp-process:1be66e95-0fe3-43aa-b1b3-d5b8f062702d",
+        "createdAt": "2026-12-16T10:39:10.342Z"
+      },
+      {
+        "sessionId": "mcp-process:f6db434e-7c62-4625-bc7d-fbcc45df0bd7",
+        "createdAt": "2026-12-16T10:36:02.465Z"
+      },
+      {
+        "sessionId": "mcp-process:c8b3d290-55a3-4196-a7a1-0e704620f928",
+        "createdAt": "2026-12-15T16:22:43.013Z"
+      },
       {
         "sessionId": "mcp-process:c5e747e0-b957-4649-9ae0-d5dc3b00230e",
         "createdAt": "2026-12-15T12:59:37.411Z"
@@ -21,54 +69,6 @@
       {
         "sessionId": "mcp-process:ccdefceb-5b43-4146-a6ec-e2570c0dfa4b",
         "createdAt": "2026-12-14T22:26:32.800Z"
-      },
-      {
-        "sessionId": "mcp-process:810cf6de-f806-4156-927b-f88cdd9dd5c9",
-        "createdAt": "2026-12-14T22:25:29.849Z"
-      },
-      {
-        "sessionId": "mcp-process:3737fe64-08cd-449f-870f-a8eca414b637",
-        "createdAt": "2026-12-14T11:17:57.925Z"
-      },
-      {
-        "sessionId": "mcp-process:c67a8a21-3ad3-4ce2-b689-0436423ff1ff",
-        "createdAt": "2026-12-14T11:17:41.247Z"
-      },
-      {
-        "sessionId": "mcp-process:f312931d-29c0-4da9-8ee3-5cedf89d6ae5",
-        "createdAt": "2026-12-14T10:25:02.302Z"
-      },
-      {
-        "sessionId": "mcp-process:51f1e8d3-2a67-4e41-88ef-e68bbf3517f6",
-        "createdAt": "2026-12-14T09:52:56.894Z"
-      },
-      {
-        "sessionId": "mcp-process:f85ce994-3a5e-45f9-8b9f-9b39c4543d12",
-        "createdAt": "2026-12-14T09:52:23.939Z"
-      },
-      {
-        "sessionId": "mcp-process:3772854c-f9df-4ca2-9ad6-349edda6267d",
-        "createdAt": "2026-12-13T19:09:01.737Z"
-      },
-      {
-        "sessionId": "mcp-process:4b0c5bb0-3e8e-4555-af84-03eaa67bb464",
-        "createdAt": "2026-12-13T08:26:27.501Z"
-      },
-      {
-        "sessionId": "mcp-process:fc5884f1-9cb3-47bc-9201-8b6266f39088",
-        "createdAt": "2026-12-01T17:45:05.424Z"
-      },
-      {
-        "sessionId": "mcp-process:6c681965-8eec-405b-87f9-b2710e560d26",
-        "createdAt": "2026-11-30T20:05:23.033Z"
-      },
-      {
-        "sessionId": "mcp-process:3a2a2abd-f8e5-454a-99c3-dc0dd070997b",
-        "createdAt": "2026-11-30T13:05:02.198Z"
-      },
-      {
-        "sessionId": "mcp-process:b4ceef78-c3e7-45c0-9802-66e4a338e1ea",
-        "createdAt": "2026-11-28T18:32:45.943Z"
       }
     ]
   },
@@ -180,9 +180,9 @@
     {
       "id": "f639e662-e51c-480b-8fcc-75a71b7887bc",
       "title": "THE EVENTS: one way to listen, everywhere — on(\"name\", |ev| …)",
-      "decision": "Every listener in heca — heca's own components and providers, an extension (native, including its server services) and a plugin (WASM included) — subscribes to a state change with the same line: `on(\"dotted.name\", …)`, plus `\"*\"` for every event. Names are dotted, `<subject>.<what>.changed` style (pane.cwd.changed, chrome.container.focus.changed, session.changed). One event per subject when the changes are rare and a listener wants them together; it carries a `kind` field naming what happened (session.changed: created | renamed | terminated | restarted | deleted) and the data a listener needs, so it does not have to read state back. Never a signal, a polling loop, a dedicated trait method or a per-consumer callback in its place. Each event is emitted from ONE mutation point, and the same event reaches the scripts' stream (`heca rpc --events`). Handler shape follows the place it is declared: a window component `cx.on(name, |ev| …)`; a server service `service.on(name, |service, cx, ev| …)`, handed the service itself like the service's actions and policies.",
+      "decision": "Every listener in heca — heca's own components and providers, an extension (native, including its server services) and a plugin (WASM included) — subscribes to a state change with the same line: `on(\"dotted.name\", …)`, plus `\"*\"` for every event. Names are dotted, `<subject>.<what>.changed` style (pane.cwd.changed, chrome.container.focus.changed, session.changed). One event per subject when the changes are rare and a listener wants them together; it carries a `kind` field naming what happened (session.changed: created | renamed | terminated | restarted | deleted) and the data a listener needs, so it does not have to read state back. Never a signal, a polling loop, a dedicated trait method or a per-consumer callback in its place. Each event is emitted from ONE mutation point, and the same event reaches the scripts' stream (`heca rpc --events`). Handler shape follows the place it is declared: a window component `cx.on(name, |ev| …)`; a server service `service.on(name, |service, cx, ev| …)`, handed the service itself like the service's actions and policies.\n\nNamed window events: a component subscribes inside its own on_mount(&self, cx: &MountCx) -> ChromeSubscription. The accepted calls are `cx.on(\"session.changed\", handler)`, `cx.on([\"session.changed\", \"pane.status.changed\"], handler)`, and `cx.on(\"*\", handler)`. The array is OR, not a batch: one subscription, one callback with the actual event per matching emission, even when the filter repeats a name. Two matching emissions deliver twice even if a displayed value does not change. The wildcard covers published events on this window bus. Returning the guard keeps it while hidden and releases the whole subscription after on_unmount. The parent only places the component. This is not a live-prop reaction or an on_update hook.",
       "rationale": "Antonio, 2026-11-19: \"deve essere chiaro che anche nei plugins sarà questa la sintassi. È evidenziato?\" The contract already existed — P054(F006) decision \"Pane runtime state … (locked 2026-06-18)\", section 0.1: a typed event bus so plugins and providers react with app.on(name, handler), because plugins cannot subscribe to internal signals — but it was written only in that decision and deep in docs/chrome-and-ui.md (244, 287, 780, 1182, 1236), so an agent designing the server-side session event proposed a new trait method instead. On a single event versus one per case, Antonio: one event is fine only with a `kind` field, so a listener can skip what it does not need.",
-      "implementationNotes": "Client side exists: ChromeCtx::on (heca/src/providers/mod.rs:391) over app.on; names in heca/src/chrome/state/events.rs:235. Server side done in P111(F012)/T568: ServiceRegistration::on (heca/src/entry/service/mod.rs), ServerEvent/SessionEvent (heca/src/entry/service/sessions.rs), raised only by ServerLoop::announce_session (heca/src/server/run/mod.rs), also StreamEvent::SessionChanged (heca/src/server/events.rs). `folder_changed` dropped from the kinds: no command changes a session's folder today; add it with the command that does. Plugins: F003/T79 (event bus bridge to WASM) must expose exactly this line. Highlighted as \"⭐ THE EVENTS\" in CLAUDE.md, AGENTS.md § 0, docs/plugins.md and docs/extending-heca.md (T568).",
+      "implementationNotes": "Client side exists: ChromeCtx::on (heca/src/providers/mod.rs:391) over app.on; names in heca/src/chrome/state/events.rs:235. Server side done in P111(F012)/T568: ServiceRegistration::on (heca/src/entry/service/mod.rs), ServerEvent/SessionEvent (heca/src/entry/service/sessions.rs), raised only by ServerLoop::announce_session (heca/src/server/run/mod.rs), also StreamEvent::SessionChanged (heca/src/server/events.rs). `folder_changed` dropped from the kinds: no command changes a session's folder today; add it with the command that does. Plugins: F003/T79 (event bus bridge to WASM) must expose exactly this line. Highlighted as \"⭐ THE EVENTS\" in CLAUDE.md, AGENTS.md § 0, docs/plugins.md and docs/extending-heca.md (T568).\n\nWindow mount subscription: single-name, array-as-OR and wildcard forms are implemented in the T604 worktree (not yet merged). They use the same window bus, one callback per matching emission, and one guard. The worked example and implementation status are in docs/components.md#listening-to-named-window-events. A typed descriptor discussed in T616 is a separate design, not an accepted replacement for the name array.",
       "acceptedAt": "2026-11-19T11:44:43.111Z"
     },
     {
@@ -232,6 +232,14 @@
       "rationale": "Antonio, mandatory. The plan (ui-model §3.9, D20) said it but it was not enforced; flat files and multi-component files accumulated.",
       "implementationNotes": "Enforced by syntax-check rules one-component-per-module (per file) and, with T607, component-in-own-folder. D20 to be updated to 'always <name>/mod.rs'. Work: P114(F013)/T607.",
       "acceptedAt": "2026-12-03T19:42:20.594Z"
+    },
+    {
+      "id": "16ff554b-a8c5-4edd-8876-fff700adfe28",
+      "title": "Record every agreed signature or contract as a planner Accepted Decision",
+      "decision": "As soon as Antonio and an agent agree on a signature or contract, the agent records it under Accepted Decisions in the canonical shared planner, at the relevant project, feature, phase or task scope. Update an existing decision for the same contract rather than duplicating it. Preserve the exact agreed author-facing signature or call, its behaviour and what was not decided. Keep acceptance distinct from implementation status. A task description, checklist, chat or handoff does not replace an Accepted Decision. On resumption consult the decision before proposing or implementing a different form.",
+      "rationale": "A chat summary treated the unresolved live-prop reaction as if it reopened the already agreed named-event filter.",
+      "implementationNotes": "",
+      "acceptedAt": "2026-12-16T12:34:24.698Z"
     }
   ],
   "nextFeatureNumber": 12,
