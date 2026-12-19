@@ -61,7 +61,10 @@ impl TextRenderer {
                 line_top = layout_run.line_top;
                 line_height = layout_run.line_height;
                 for glyph in layout_run.glyphs {
-                    let physical = glyph.physical((0.0, layout_run.line_y), 1.0);
+                    // The grid replaces the shaper's pen. Remove its fractional phase
+                    // before rasterization, keeping any offset within a cluster.
+                    let physical =
+                        glyph.physical((glyph.x.round() - glyph.x, layout_run.line_y), 1.0);
                     let Some(ag) = self.atlas.glyph(
                         queue,
                         &mut self.font_system,
@@ -134,9 +137,12 @@ impl TextRenderer {
         let mut verts: Vec<TextVertex> = Vec::with_capacity(layout.glyphs.len() * 4);
         let mut ink = Ink::new();
         for g in &layout.glyphs {
-            // Grid snap: cell column → exact x, plus the glyph's intra-cell offset.
+            // Snap the absolute cell origin once. A fractional quad filters the atlas
+            // across texels and can drop its last ink column at a half-pixel edge.
+            // Rounding the advance instead would accumulate error along the row.
+            let cell_x = ((cmd.x + g.col as f32 * cell_w) * scale).round();
             let rect = TextBox {
-                x: cmd.x + g.col as f32 * cell_w + g.off_x / scale,
+                x: (cell_x + g.off_x) / scale,
                 y: line_box_top + (g.top - layout.line_top) / scale,
                 w: g.w / scale,
                 h: g.h / scale,

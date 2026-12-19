@@ -1,13 +1,18 @@
-//! Compare every pixel the retained layer will copy with a complete redraw.
-use super::{TerminalMount, queue_terminal_bands, tests::style};
+//! Pixel comparisons through the terminal layer's own rendering path.
+use super::{TerminalCopyBand, TerminalMount, queue_terminal_bands, tests::style};
 use crate::app_state::RetainedTerminalScratch;
 use heca_core::backend::{FakeBackend, PaneBackend, TerminalDamage, TerminalRowRange};
 use heca_core::layout::{Point, Rectangle, Size};
-use heca_renderer::{primitive::PrimitiveRenderer, terminal::TerminalRenderer, text::TextRenderer};
+use heca_renderer::{
+    primitive::PrimitiveRenderer,
+    terminal::{TerminalRenderer, TerminalStyle},
+    text::TextRenderer,
+};
 
 const SIDE: u32 = 64;
 const STRIDE: u32 = SIDE * 4;
 const SCALE: f64 = 2.0;
+const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 fn pixels(
     device: &wgpu::Device,
@@ -42,20 +47,68 @@ fn pixels(
     buffer.slice(..).get_mapped_range().unwrap().to_vec()
 }
 
+struct TerminalFrame {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    primitives: PrimitiveRenderer,
+    text: TextRenderer,
+}
+
+impl TerminalFrame {
+    fn new() -> Option<Self> {
+        let instance = wgpu::Instance::default();
+        let Ok(adapter) = pollster::block_on(instance.request_adapter(&Default::default())) else {
+            eprintln!("SKIPPED: no GPU adapter for terminal readback");
+            return None;
+        };
+        let (device, queue) =
+            pollster::block_on(adapter.request_device(&Default::default())).unwrap();
+        Some(Self {
+            primitives: PrimitiveRenderer::new(&device, FORMAT),
+            text: TextRenderer::new(&device, FORMAT),
+            device,
+            queue,
+        })
+    }
+
+    fn draw(
+        &mut self,
+        mount: &TerminalMount,
+        damage: &TerminalDamage,
+        style: TerminalStyle<'_>,
+        scale: f64,
+    ) -> (Vec<TerminalCopyBand>, Vec<u8>) {
+        let size = mount.surface_rect.size;
+        self.primitives
+            .set_screen_size(&self.queue, size.w as f32, size.h as f32);
+        self.text
+            .set_screen_size(&self.queue, size.w as f32, size.h as f32);
+        self.text.set_scale_factor(scale);
+        self.text.set_target_size(SIDE, SIDE);
+        self.text.begin_frame();
+        // A fresh transparent target prevents previous draws from masking a seam.
+        let scratch = RetainedTerminalScratch::new(&self.device, FORMAT, SIDE, SIDE);
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        let bands = queue_terminal_bands(
+            &mut TerminalRenderer::new(&mut self.text, &mut self.primitives),
+            mount,
+            damage,
+            style,
+            scale,
+            SIDE,
+        );
+        self.primitives
+            .render(&self.device, scratch.view(), &mut encoder);
+        self.text
+            .render(&self.queue, scratch.view(), &mut encoder, None);
+        (bands, pixels(&self.device, &self.queue, &scratch, encoder))
+    }
+}
+
 fn compare_bands(cases: &[(usize, u32, u32)]) {
-    let instance = wgpu::Instance::default();
-    let Ok(adapter) = pollster::block_on(instance.request_adapter(&Default::default())) else {
-        eprintln!("SKIPPED: no GPU adapter for terminal band readback");
+    let Some(mut frame) = TerminalFrame::new() else {
         return;
     };
-    let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).unwrap();
-    let format = wgpu::TextureFormat::Rgba8Unorm;
-    let mut primitives = PrimitiveRenderer::new(&device, format);
-    let mut text = TextRenderer::new(&device, format);
-    primitives.set_screen_size(&queue, 32.0, 32.0);
-    text.set_screen_size(&queue, 32.0, 32.0);
-    text.set_scale_factor(SCALE);
-    text.set_target_size(SIDE, SIDE);
     // At 2x the four rows span physical y = 3.75 .. 60.25. Distinct opaque
     // cell fills expose a missing neighbour even over a non-empty base.
     let mut snapshot = FakeBackend::with_cell_size(3, 4, 8.0, 7.0625)
@@ -71,22 +124,7 @@ fn compare_bands(cases: &[(usize, u32, u32)]) {
         damage: TerminalDamage::None,
     };
     for alpha in [0.6, 1.0] {
-        let mut draw = |damage| {
-            // A fresh transparent target prevents previous draws from masking a seam.
-            let scratch = RetainedTerminalScratch::new(&device, format, SIDE, SIDE);
-            let mut encoder = device.create_command_encoder(&Default::default());
-            let bands = queue_terminal_bands(
-                &mut TerminalRenderer::new(&mut text, &mut primitives),
-                &mount,
-                &damage,
-                style(7.0, alpha),
-                SCALE,
-                SIDE,
-            );
-            primitives.render(&device, scratch.view(), &mut encoder);
-            text.render(&queue, scratch.view(), &mut encoder, None);
-            (bands, pixels(&device, &queue, &scratch, encoder))
-        };
+        let mut draw = |damage| frame.draw(&mount, &damage, style(7.0, alpha), SCALE);
         let (_, full) = draw(TerminalDamage::Full);
         assert!(full.as_chunks::<4>().0.iter().all(|pixel| pixel[3] > 0));
         for &(row, top, bottom) in cases {
@@ -116,4 +154,60 @@ fn terminal_band_interior_preserves_neighbouring_pixels() {
 #[test]
 fn terminal_band_edges_preserve_surface_padding() {
     compare_bands(&[(0, 3, 18), (3, 46, 61)]);
+}
+
+fn repeated_run(letter: &str, advance: f32, scale: f64) -> TerminalMount {
+    let side = SIDE as f64 / scale;
+    let mut snapshot = FakeBackend::with_cell_size(3, 1, advance / scale as f32, side as f32)
+        .terminal_snapshot()
+        .unwrap();
+    for cell in &mut snapshot.lines[0].cells {
+        letter.clone_into(&mut cell.text);
+    }
+    let width = f64::from(snapshot.cell_w) * snapshot.cols as f64;
+    TerminalMount {
+        content_rect: Rectangle::from_size(Size::new(width, side)),
+        surface_rect: Rectangle::from_size(Size::new(side, side)),
+        snapshot,
+        damage: TerminalDamage::Full,
+    }
+}
+
+/// Compare the ink of each copy with the first glyph at an integer origin.
+/// A transparent background isolates the glyph mask from the cell fill.
+fn check_ink(frame: &mut TerminalFrame, scale: f64, font: f32, advance: f32, letter: &str) {
+    let mount = repeated_run(letter, advance, scale);
+    let (_, rgba) = frame.draw(&mount, &mount.damage, style(font, 0.0), scale);
+    let (rows, _) = rgba.as_chunks::<{ STRIDE as usize }>();
+    let ink = |x: usize| rows.iter().any(|row| row[x * 4 + 3] != 0);
+    let columns = 0..advance as usize;
+    assert!(columns.clone().any(ink), "reference glyph is blank");
+    for col in 1..mount.snapshot.cols {
+        let origin = (col as f32 * advance).round() as usize;
+        for x in columns.clone().filter(|&x| ink(x)) {
+            assert!(
+                ink(origin + x),
+                "missing ink for {letter}, font {font} at scale {scale}, cell {col}, column {x}"
+            );
+        }
+    }
+}
+
+#[test]
+fn fractional_terminal_cells_keep_every_ink_column() {
+    let Some(mut frame) = TerminalFrame::new() else {
+        return;
+    };
+    for scale in [2.0, 1.5, 1.25, 1.0] {
+        frame.text.set_scale_factor(scale);
+        for font in [12.0, 13.0, 14.0, 15.0, 16.0, 17.0] {
+            let family = style(font, 0.0).families.normal;
+            let (width, _) = frame.text.measure_monospace_cell(font, family).unwrap();
+            // The middle cell starts on a half pixel, the next on a whole pixel.
+            let advance = (width * scale as f32).floor() - 0.5;
+            for letter in ["r", "H", "g", "p", "W"] {
+                check_ink(&mut frame, scale, font, advance, letter);
+            }
+        }
+    }
 }
