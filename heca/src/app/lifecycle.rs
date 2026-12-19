@@ -293,18 +293,10 @@ pub(crate) fn handle_about_to_wait(event_loop: &ActiveEventLoop, state: &mut App
         chrome_animating,
         widget_due,
     };
-    if state.window_occluded {
-        // **Hidden: no frames, and the terminals read on a slow beat.** A frame asked for now would
-        // come back at once without drawing (no surface to wait on) and ask again — a spin at full
-        // speed for as long as the window is covered. What changed is drawn in one frame when it
-        // shows (`WindowEvent::Occluded`). The server still runs: the latch opens every
-        // `HIDDEN_READ_EVERY`, so output keeps being read, slower.
-        let now = Instant::now();
-        if state
-            .hidden_read_at
-            .is_none_or(|at| now.duration_since(at) >= HIDDEN_READ_EVERY)
-        {
-            state.hidden_read_at = Some(now);
+    if let Some(hidden) = &mut state.hidden {
+        // A hidden window cannot acquire a surface. Reuse its terminal
+        // deadline to retire GPU work without requesting another redraw.
+        if hidden.tick(Instant::now(), || state.device.poll(wgpu::PollType::Poll)) {
             state.wake_latch.reset();
         }
     } else if reasons.any() && state.client.projection_ready() {
@@ -356,19 +348,62 @@ pub(crate) fn handle_about_to_wait(event_loop: &ActiveEventLoop, state: &mut App
         },
     );
     state.widget_frame_due = schedule.widget_frame_due;
-    // Hidden, the latch is opened on a beat: come back round on it, so output held by a closed latch
-    // is read even if nothing else wakes the loop.
-    let hidden_beat = state
-        .window_occluded
-        .then(|| state.hidden_read_at.map(|at| at + HIDDEN_READ_EVERY))
-        .flatten();
-    let wake_at = match (schedule.wake_at, hidden_beat) {
-        (Some(a), Some(b)) => Some(a.min(b)),
-        (a, b) => a.or(b),
+    let hidden_beat = state.hidden.as_ref().map(|hidden| hidden.next);
+    event_loop.set_control_flow(window_wake(
+        Instant::now(),
+        event_loop.control_flow(),
+        schedule.wake_at,
+        hidden_beat,
+    ));
+}
+
+fn window_wake(
+    now: Instant,
+    previous: ControlFlow,
+    scheduled: Option<Instant>,
+    hidden: Option<Instant>,
+) -> ControlFlow {
+    // ControlFlow belongs to the event loop, not an individual window.
+    // Keep an earlier wake from another window until it has been served.
+    let pending = match previous {
+        ControlFlow::WaitUntil(at) if at > now => Some(at),
+        _ => None,
     };
-    match wake_at {
-        Some(at) => event_loop.set_control_flow(ControlFlow::WaitUntil(at)),
-        None => event_loop.set_control_flow(ControlFlow::Wait),
+    [pending, scheduled, hidden]
+        .into_iter()
+        .flatten()
+        .min()
+        .map_or(ControlFlow::Wait, ControlFlow::WaitUntil)
+}
+
+/// Exists only while the host is occluded. The queue can still own the
+/// last submitted frame even after the renderer released its buffers.
+pub(crate) struct HiddenWindow {
+    next: Instant,
+    gpu_pending: bool,
+}
+
+impl HiddenWindow {
+    pub(super) fn new(now: Instant) -> Self {
+        Self {
+            next: now,
+            gpu_pending: true,
+        }
+    }
+
+    fn tick(
+        &mut self,
+        now: Instant,
+        poll: impl FnOnce() -> Result<wgpu::PollStatus, wgpu::PollError>,
+    ) -> bool {
+        if now < self.next {
+            return false;
+        }
+        self.next = now + HIDDEN_READ_EVERY;
+        if self.gpu_pending {
+            self.gpu_pending = poll().is_ok_and(|status| !status.is_queue_empty());
+        }
+        true
     }
 }
 
@@ -381,6 +416,75 @@ pub(crate) const HIDDEN_READ_EVERY: std::time::Duration = std::time::Duration::f
 mod tests {
 
     use super::*;
+
+    #[test]
+    fn hidden_window_retries_busy_gpu_only_on_terminal_deadlines() {
+        let start = Instant::now();
+        let mut hidden = HiddenWindow::new(start);
+        let mut polls = 0;
+        let mut poll = || {
+            polls += 1;
+            Ok(if polls < 3 {
+                wgpu::PollStatus::Poll
+            } else {
+                wgpu::PollStatus::QueueEmpty
+            })
+        };
+        for beat in 0..5 {
+            let now = start + HIDDEN_READ_EVERY * beat;
+            assert!(hidden.tick(now, &mut poll));
+            assert!(!hidden.tick(now, &mut poll));
+        }
+        assert_eq!(polls, 3);
+    }
+
+    #[test]
+    fn hidden_tick_delivers_gpu_completion_without_another_submission() {
+        let Some((device, queue)) = heca_renderer::gpu::headless_device() else {
+            return;
+        };
+        let mut encoder = device.create_command_encoder(&Default::default());
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("last visible frame"),
+            size: wgpu::COPY_BUFFER_ALIGNMENT,
+            usage: wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        encoder.clear_buffer(&buffer, 0, None);
+        queue.submit([encoder.finish()]);
+        drop(buffer);
+        let (sent, received) = std::sync::mpsc::channel();
+        queue.on_submitted_work_done(move || {
+            let _ = sent.send(());
+        });
+        let start = Instant::now();
+        let mut hidden = HiddenWindow::new(start);
+        // Force one busy turn even on adapters that finish immediately.
+        hidden.tick(start, || Ok(wgpu::PollStatus::Poll));
+        let deadline = start + Duration::from_secs(5);
+        while hidden.gpu_pending {
+            assert!(Instant::now() < deadline, "GPU did not become idle");
+            hidden.tick(hidden.next, || device.poll(wgpu::PollType::Poll));
+            if hidden.gpu_pending {
+                std::thread::sleep(HIDDEN_READ_EVERY);
+            }
+        }
+        received
+            .try_recv()
+            .expect("last submission was never retired");
+    }
+
+    #[test]
+    fn quiet_sibling_preserves_the_hidden_windows_next_deadline() {
+        let now = Instant::now();
+        let next = now + HIDDEN_READ_EVERY;
+        let hidden = window_wake(now, ControlFlow::Wait, None, Some(next));
+        assert_eq!(
+            window_wake(now, hidden, None, None),
+            ControlFlow::WaitUntil(next)
+        );
+        assert_eq!(window_wake(next, hidden, None, None), ControlFlow::Wait);
+    }
 
     /// **A frame serves the deadline it reached**, and only that: one still ahead is kept.
     #[test]
