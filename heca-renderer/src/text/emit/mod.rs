@@ -192,7 +192,7 @@ const LABEL_EVICT_AFTER: u64 = 240;
 /// Drop emitted geometry unused for this many frames. Position-keyed, so an animating
 /// (moving) label churns entries every frame — evict promptly to keep the cache to
 /// roughly the set of on-screen labels.
-const EMIT_EVICT_AFTER: u64 = 4;
+pub(super) const EMIT_EVICT_AFTER: u64 = 4;
 
 impl TextRenderer {
     /// Render all queued text. Returns glyph vertices and the ranges that share a clip.

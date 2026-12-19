@@ -1,6 +1,7 @@
 //! Text geometry in whole quads. Passes in one frame may share a command
 //! encoder, so their vertex data must remain distinct until submission.
 
+use super::emit::EMIT_EVICT_AFTER;
 use super::pipeline::TextVertex;
 use crate::clip::{combine_clip, frame_damage, scissor_px};
 use std::ops::Range;
@@ -22,6 +23,7 @@ pub(super) struct Geometry {
     indices: wgpu::Buffer,
     capacity: usize,
     used: usize,
+    recent_pages: [usize; EMIT_EVICT_AFTER as usize],
 }
 
 impl Geometry {
@@ -44,12 +46,17 @@ impl Geometry {
             indices,
             capacity,
             used: 0,
+            recent_pages: [0; EMIT_EVICT_AFTER as usize],
         }
     }
 
     pub(super) fn begin_frame(&mut self) {
-        // Keep the previous frame's working set, releasing any idle pages.
-        self.pages.truncate(self.used.div_ceil(self.capacity));
+        // Full and partial repaints can alternate. Keep the high-water mark
+        // over the same short window as the emitted glyphs, plus one base page.
+        self.recent_pages.rotate_right(1);
+        self.recent_pages[0] = self.used.div_ceil(self.capacity);
+        self.pages
+            .truncate(self.recent_pages.into_iter().max().unwrap_or(0).max(1));
         self.used = 0;
     }
 
@@ -119,7 +126,7 @@ mod tests {
         let format = wgpu::TextureFormat::Rgba8Unorm;
         let mut renderer = TextRenderer::new(&device, format);
         renderer.set_screen_size(&queue, 128.0, 64.0);
-        let draw = |renderer: &mut TextRenderer| {
+        let draw = |renderer: &mut TextRenderer, dense: bool| {
             let target = device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("two text passes"),
                 size: wgpu::Extent3d {
@@ -140,15 +147,17 @@ mod tests {
             renderer.set_clip(None);
             renderer.queue_text("A", 0.0, 0.0, 16.0, [1.0; 4]);
             renderer.render(&queue, &view, &mut encoder, None);
-            renderer.set_clip(Some([0.0, 32.0, 44.0, 32.0]));
-            renderer.queue_text("MMMMMMMM", 0.0, 32.0, 16.0, [1.0; 4]);
-            renderer.set_clip(None);
-            renderer.queue_text("B", 96.0, 32.0, 16.0, [1.0; 4]);
-            renderer.render(&queue, &view, &mut encoder, None);
+            if dense {
+                renderer.set_clip(Some([0.0, 32.0, 44.0, 32.0]));
+                renderer.queue_text("MMMMMMMM", 0.0, 32.0, 16.0, [1.0; 4]);
+                renderer.set_clip(None);
+                renderer.queue_text("B", 96.0, 32.0, 16.0, [1.0; 4]);
+                renderer.render(&queue, &view, &mut encoder, None);
+            }
             queue.submit([encoder.finish()]);
             crate::gpu::rgba8_pixels(&device, &queue, &target)
         };
-        let expected = draw(&mut renderer);
+        let expected = draw(&mut renderer, true);
         let rows = expected.as_chunks::<512>().0;
         assert!(rows[..32].iter().flatten().any(|&v| v != 0));
         assert!(
@@ -166,11 +175,22 @@ mod tests {
                 .iter()
                 .any(|row| row[96 * 4..].iter().any(|&v| v != 0))
         );
+        // A light redraw between full ones must not discard the second page.
+        renderer.geometry = Geometry::with_budget(&device, QUAD_BYTES * 5);
+        assert!(expected == draw(&mut renderer, true));
+        let second = renderer.geometry.pages[1].clone();
+        draw(&mut renderer, false);
+        assert!(expected == draw(&mut renderer, true));
+        assert_eq!(renderer.geometry.pages[1], second);
+        for _ in 0..=EMIT_EVICT_AFTER {
+            renderer.begin_frame();
+        }
+        assert_eq!(renderer.geometry.pages.len(), 1);
         for capacity in [1, 2, 3, 5, 9] {
             renderer.geometry = Geometry::with_budget(&device, QUAD_BYTES * capacity);
             for _ in 0..2 {
                 assert!(
-                    expected == draw(&mut renderer),
+                    expected == draw(&mut renderer, true),
                     "corrupted output at capacity {capacity}"
                 );
             }
