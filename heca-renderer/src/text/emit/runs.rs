@@ -13,7 +13,9 @@ impl TextRenderer {
     /// Match the shader projection even when the target rounds up to whole pixels.
     /// Font rasterization still uses the nominal display scale.
     pub(super) fn run_scale_x(&self) -> f32 {
-        self.target_size[0] as f32 / self.screen_width
+        self.target_size.map_or(self.scale_factor as f32, |size| {
+            size[0] as f32 / self.screen_width
+        })
     }
 
     /// Emit one terminal row-run: shape the whole run text together (so OpenType
@@ -170,6 +172,17 @@ impl CellPens {
 #[cfg(test)]
 mod tests {
     use super::CellPens;
+
+    #[test]
+    fn terminal_runs_use_display_scale_until_given_an_explicit_target() {
+        let (device, queue) = crate::gpu::headless_device_or_skip!();
+        let mut renderer = super::TextRenderer::new(&device, wgpu::TextureFormat::Rgba8Unorm);
+        renderer.set_screen_size(&queue, 800.0, 600.0);
+        renderer.set_scale_factor(1.25);
+        assert_eq!(renderer.run_scale_x(), 1.25);
+        renderer.set_target_size(1, 1);
+        assert_eq!(renderer.run_scale_x(), 1.0 / 800.0);
+    }
 
     #[test]
     fn glyphs_in_one_cell_keep_their_shaped_distance_in_both_directions() {

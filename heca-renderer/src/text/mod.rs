@@ -50,7 +50,7 @@ pub struct TextRenderer {
     /// Logical width uploaded to the text vertex shader.
     screen_width: f32,
     /// Physical framebuffer size `[w, h]` for clamping scissor rects.
-    target_size: [u32; 2],
+    target_size: Option<[u32; 2]>,
     /// Clip rect (logical px) applied to subsequently queued text; `None` = unclipped.
     current_clip: Option<[f32; 4]>,
     /// Frame-level damage region (logical px); each label is also scissored to it
@@ -114,7 +114,7 @@ impl TextRenderer {
 
     /// Physical framebuffer size in pixels; scissor rects are clamped to it.
     pub fn set_target_size(&mut self, width: u32, height: u32) {
-        self.target_size = [width.max(1), height.max(1)];
+        self.target_size = Some([width.max(1), height.max(1)]);
     }
 
     /// How many render passes this renderer has begun since [`begin_frame`](Self::begin_frame).

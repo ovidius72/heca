@@ -261,7 +261,7 @@ impl TextRenderer {
             uniform_buffer,
             scale_factor: 1.0,
             screen_width: 1.0,
-            target_size: [1, 1],
+            target_size: None,
             current_clip: None,
             frame_vtx: 0,
             passes: 0,
@@ -372,13 +372,17 @@ impl TextRenderer {
         // same atlas. Indices/vertices live at this frame's running offset, so draws
         // reference them via `first_index` (idx_base + range) + `base_vertex`.
         let scale = self.scale_factor as f32;
+        let target_size = self.target_size.unwrap_or_else(|| {
+            let texture = view.texture();
+            [texture.width(), texture.height()]
+        });
         let idx_base = self.frame_idx;
         let base_vertex = self.frame_vtx as i32;
         for d in &draws {
             match combine_clip(crate::clip::frame_damage(), d.clip) {
-                None => rpass.set_scissor_rect(0, 0, self.target_size[0], self.target_size[1]),
+                None => rpass.set_scissor_rect(0, 0, target_size[0], target_size[1]),
                 Some(c) => {
-                    let (x, y, w, h) = crate::clip::scissor_px(c, scale, self.target_size);
+                    let (x, y, w, h) = crate::clip::scissor_px(c, scale, target_size);
                     if w == 0 || h == 0 {
                         continue; // fully outside the damage/clip — nothing visible
                     }
