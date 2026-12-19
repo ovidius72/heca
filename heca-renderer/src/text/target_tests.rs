@@ -2,12 +2,13 @@ use super::{TextBox, TextRenderer, TextStyle};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
-fn render(
+fn render_scene(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     renderer: &mut TextRenderer,
     width: u32,
     mip: Option<u32>,
+    scene: impl FnOnce(&mut TextRenderer),
 ) -> Vec<u8> {
     let level = mip.unwrap_or(0);
     let texture = device.create_texture(&wgpu::TextureDescriptor {
@@ -31,35 +32,81 @@ fn render(
     });
     let mut encoder = device.create_command_encoder(&Default::default());
     renderer.begin_frame();
-    renderer.set_clip(None);
-    renderer.queue_terminal_run(
-        "rrrrr",
-        TextBox {
-            x: 0.,
-            y: 0.,
-            w: 45.5,
-            h: 24.,
-        },
-        15.,
-        TextStyle {
-            color: [1.; 4],
-            bold: false,
-            italic: false,
-            faux_italic: false,
-            font_family: Some("Maple Mono Normal NF"),
-        },
-        9.1,
-        &[0, 1, 2, 3, 4],
-        &[[1.; 4]; 5],
-        true,
-    );
-    renderer.set_clip(Some([0., 24., 16.25, 24.]));
-    renderer.queue_text("████", 0., 24., 16., [1.; 4]);
-    renderer.set_clip(None);
-    renderer.queue_text("B", 32., 24., 16., [1.; 4]);
+    scene(renderer);
     renderer.render(queue, &view, &mut encoder, None);
     queue.submit([encoder.finish()]);
     crate::gpu::rgba8_mip_pixels(device, queue, &texture, level)
+}
+
+fn render(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    renderer: &mut TextRenderer,
+    width: u32,
+    mip: Option<u32>,
+) -> Vec<u8> {
+    render_scene(device, queue, renderer, width, mip, |renderer| {
+        renderer.set_clip(None);
+        renderer.queue_terminal_run(
+            "rrrrr",
+            TextBox {
+                x: 0.,
+                y: 0.,
+                w: 45.5,
+                h: 24.,
+            },
+            15.,
+            TextStyle {
+                color: [1.; 4],
+                bold: false,
+                italic: false,
+                faux_italic: false,
+                font_family: Some("Maple Mono Normal NF"),
+            },
+            9.1,
+            &[0, 1, 2, 3, 4],
+            &[[1.; 4]; 5],
+            true,
+        );
+        renderer.set_clip(Some([0., 24., 16.25, 24.]));
+        renderer.queue_text("████", 0., 24., 16., [1.; 4]);
+        renderer.set_clip(None);
+        renderer.queue_text("B", 32., 24., 16., [1.; 4]);
+    })
+}
+
+#[test]
+fn a_label_outside_the_logical_clip_can_project_inside_the_mip_scissor() {
+    let (device, queue) = crate::gpu::headless_device_or_skip!();
+    let mut renderer = TextRenderer::new(&device, FORMAT);
+    renderer.set_screen_size(&queue, 64., 64.);
+    for mip in [Some(1), None] {
+        let mut draw = |clip| {
+            render_scene(&device, &queue, &mut renderer, 32, mip, |renderer| {
+                renderer.set_clip(clip);
+                renderer.queue_text("██", 12., 12., 16., [1.; 4]);
+            })
+        };
+        let reference = draw(None);
+        let clipped = draw(Some([0., 0., 8., 64.]));
+        assert!(
+            reference
+                .as_chunks::<128>()
+                .0
+                .iter()
+                .any(|row| row[6 * 4..8 * 4].iter().any(|&v| v != 0))
+        );
+        for (row, expected) in clipped
+            .as_chunks::<128>()
+            .0
+            .iter()
+            .zip(reference.as_chunks::<128>().0)
+        {
+            assert_eq!(&row[..8 * 4], &expected[..8 * 4]);
+            assert!(row[8 * 4..].iter().all(|&v| v == 0));
+        }
+        assert!(draw(Some([6.25, 0., 0., 64.])).iter().all(|&v| v == 0));
+    }
 }
 
 #[test]

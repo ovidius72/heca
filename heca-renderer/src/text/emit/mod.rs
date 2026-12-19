@@ -10,7 +10,7 @@ use super::TextRenderer;
 use super::geometry::DrawRange;
 use super::pipeline::TextVertex;
 use super::{TextBox, TextGlow};
-use crate::clip::{combine_clip, intersect};
+use crate::clip::combine_clip;
 
 /// **One glyph's quad**: its four corners over `rect` (logical px), leaning by `slant` — the top
 /// moves right by half of it and the bottom left by half — sampling `uv` and tinted `color`.
@@ -276,16 +276,11 @@ impl TextRenderer {
                 continue; // nothing to draw (whitespace/empty)
             }
 
-            // Cull: a label entirely outside this frame's damage∩clip region needs no
-            // geometry at all (the per-draw scissor in `render` would clip it away
-            // anyway, but emitting + uploading it is wasted work — the whole point on a
-            // small-damage frame like a caret blink). Skip only when *provably* outside.
             let clip = combine_clip(crate::clip::frame_damage(), cmd.clip);
-            if let Some(c) = clip {
-                let i = intersect(c, emitted.bbox);
-                if i[2] <= 0.0 || i[3] <= 0.0 {
-                    continue;
-                }
+            if clip.is_some_and(|c| {
+                super::target::outside_clip(emitted.bbox, c, self.screen_size, scale, target)
+            }) {
+                continue;
             }
 
             let first = vertices.len() / 4;

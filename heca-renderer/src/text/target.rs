@@ -13,6 +13,44 @@ impl TextRenderer {
     }
 }
 
+/// Convert a physical scissor back to the logical region it can cover.
+/// An unknown mip needs the union over all possible view sizes.
+fn logical_bounds(
+    edges: [f32; 4],
+    screen: [f32; 2],
+    smallest: [f32; 2],
+    largest: [f32; 2],
+) -> [(f32, f32); 2] {
+    [0, 1].map(|i| {
+        let lo = edges[i].max(0.) / largest[i] * screen[i];
+        let hi = (edges[i + 2] / smallest[i]).min(1.) * screen[i];
+        (lo, hi)
+    })
+}
+
+/// Unknown mip extents are culled per quad by MipView::visible instead.
+pub(super) fn outside_clip(
+    ink: [f32; 4],
+    clip: [f32; 4],
+    screen: [f32; 2],
+    scale: f32,
+    target: Option<[u32; 2]>,
+) -> bool {
+    // A disjoint damage intersection must stay empty after pixel rounding.
+    if clip[2] <= 0. || clip[3] <= 0. {
+        return true;
+    }
+    let Some(size) = target else {
+        return false;
+    };
+    let size = size.map(|n| n as f32);
+    let bounds = logical_bounds(pixel_edges(clip, scale), screen, size, size);
+    bounds
+        .iter()
+        .enumerate()
+        .any(|(i, &(lo, hi))| ink[i] > hi || ink[i] + ink[i + 2] < lo)
+}
+
 /// Pack clip edges in the same vertex stream even on one-slot devices.
 /// Only implicit mip views need the wider format.
 #[repr(C)]
@@ -55,11 +93,7 @@ impl MipView {
         clip: Option<[f32; 4]>,
     ) -> impl Iterator<Item = [MipVertex; 4]> + 'a {
         let edges = clip.map_or([0., 0., f32::MAX, f32::MAX], |c| pixel_edges(c, self.scale));
-        let bounds = [0, 1].map(|i| {
-            let lo = edges[i].max(0.) / self.largest[i] * self.screen[i];
-            let hi = (edges[i + 2] / self.smallest[i]).min(1.) * self.screen[i];
-            (lo, hi)
-        });
+        let bounds = logical_bounds(edges, self.screen, self.smallest, self.largest);
         vertices
             .as_chunks::<4>()
             .0
