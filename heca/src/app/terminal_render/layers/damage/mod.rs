@@ -1,6 +1,7 @@
 //! What part of a retained texture must be redrawn, and which bands of it to copy.
 
 use heca_core::backend::{TerminalDamage, TerminalRowRange, TerminalSnapshot};
+use heca_renderer::terminal::merge_row_ranges;
 use std::hash::{Hash, Hasher};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -14,7 +15,7 @@ pub(crate) struct TerminalCopyBand {
 /// Returns `None` to skip the update entirely — the retained layer already
 /// holds the last frame's content, so unchanged rows stay visible and only the
 /// dirty rows need repainting. Returns `Some(Full)` when the layer was resized or
-/// its style render-key changed (a structural change forces every row to be
+/// its style or projection changed (a structural change forces every row to be
 /// repainted, otherwise the resized/retinted grid would show stale content).
 /// Otherwise the backend's per-frame damage passes through unchanged, so only
 /// the rows it reports are redrawn.
@@ -30,15 +31,15 @@ pub(crate) struct TerminalCopyBand {
 /// text actually overlaps it.
 pub(super) fn retained_damage_to_apply(
     resized: bool,
-    style_changed: bool,
+    render_key_changed: bool,
     graphics_changed: bool,
     mount_damage: &TerminalDamage,
     image_rows_now: &[TerminalRowRange],
     image_rows_prev: &[TerminalRowRange],
 ) -> Option<TerminalDamage> {
-    // A structural change (resize / style) still repaints every row; the per-row
+    // A structural change (resize / style / projection) still repaints every row; the per-row
     // path can't reason about the whole grid moving or re-shaping.
-    if resized || style_changed {
+    if resized || render_key_changed {
         return Some(TerminalDamage::Full);
     }
     // A `Full` text damage subsumes any image rows.
@@ -94,20 +95,6 @@ pub(super) fn ranges_overlap(a: &[TerminalRowRange], b: &[TerminalRowRange]) -> 
         .any(|ra| b.iter().any(|rb| ra.start < rb.end && rb.start < ra.end))
 }
 
-/// Sort and coalesce adjacent/overlapping row ranges into a minimal set.
-pub(super) fn merge_row_ranges(mut ranges: Vec<TerminalRowRange>) -> Vec<TerminalRowRange> {
-    ranges.retain(|r| r.end > r.start);
-    ranges.sort_by_key(|r| r.start);
-    let mut merged: Vec<TerminalRowRange> = Vec::with_capacity(ranges.len());
-    for r in ranges {
-        match merged.last_mut() {
-            Some(last) if r.start <= last.end => last.end = last.end.max(r.end),
-            _ => merged.push(r),
-        }
-    }
-    merged
-}
-
 /// Stable signature of a pane's inline-image placements, so a layer can detect
 /// when images appear, move, resize, or clear and force a full repaint.
 pub(super) fn graphics_signature(graphics: &[heca_core::backend::GraphicsPlacement]) -> u64 {
@@ -136,7 +123,6 @@ pub(super) fn terminal_damage_copy_bands(
     snapshot: &TerminalSnapshot,
     logical_height: f32,
     grid_top: f32,
-    scale_factor: f64,
     texture_height: u32,
 ) -> Vec<TerminalCopyBand> {
     match damage {
@@ -146,7 +132,9 @@ pub(super) fn terminal_damage_copy_bands(
             height: texture_height.max(1),
         }],
         TerminalDamage::Rows(ranges) => {
-            let scale = scale_factor as f32;
+            // Match the projection of the scratch texture, including the
+            // fraction of a pixel added by rounding its height up.
+            let scale = texture_height as f32 / logical_height;
             // The rows' bottom limit is the grid's own height: the padding below
             // it holds background, never rows.
             let max_height = (logical_height - grid_top).max(0.0);

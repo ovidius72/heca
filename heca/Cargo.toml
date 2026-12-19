@@ -29,6 +29,7 @@ strum = { version = "0.26", features = ["derive"] }
 rodio = { version = "0.23", default-features = false, features = ["playback", "wav", "vorbis", "mp3", "flac"] }
 
 [dev-dependencies]
+heca-renderer = { path = "../heca-renderer", features = ["testing"] }
 heca-core = { path = "../heca-core", features = ["testing"] }
 tempfile = "3"
 toml = "0.8"

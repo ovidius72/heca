@@ -8,6 +8,7 @@ use crate::app::mutations::close_pane_by_id_anywhere;
 use crate::app_state::{AppState, InputMode};
 use crate::mouse;
 use heca_grid_ui::Component;
+use heca_renderer::text::PageTrim;
 use std::time::{Duration, Instant};
 use winit::event_loop::{ActiveEventLoop, ControlFlow};
 
@@ -117,7 +118,62 @@ pub(crate) fn served_by_frame(due: Option<Instant>, frame_started: Instant) -> O
     due.filter(|due| *due > frame_started)
 }
 
-pub(crate) fn handle_about_to_wait(event_loop: &ActiveEventLoop, state: &mut AppState) {
+pub(crate) fn about_to_wait(app: &mut crate::HecaApp, event_loop: &ActiveEventLoop) {
+    let deadlines = app.window_keys().into_iter().map(|key| {
+        if app.activate(key) {
+            app.window_about_to_wait()
+        } else {
+            None
+        }
+    });
+    event_loop.set_control_flow(turn_wake(deadlines));
+}
+
+// A deadline that elapsed while serving another window still needs a turn.
+// Only requests from this pass count, so a served deadline cannot cause a spin.
+fn turn_wake(deadlines: impl IntoIterator<Item = Option<Instant>>) -> ControlFlow {
+    deadlines
+        .into_iter()
+        .flatten()
+        .min()
+        .map_or(ControlFlow::Wait, ControlFlow::WaitUntil)
+}
+
+impl crate::HecaApp {
+    /// The end of a turn for the window being handled.
+    fn window_about_to_wait(&mut self) -> Option<Instant> {
+        let _slow = crate::slow_steps::step("client.about_to_wait");
+        self.receive_server();
+        // Config reload requested via keybinding — do it before borrowing state.
+        let reload = self
+            .state
+            .as_mut()
+            .and_then(|state| state.pending_reload.take());
+        if let Some(reason) = reload {
+            let result = self.reload_config(reason);
+            match reason {
+                crate::app_state::ReloadReason::Explicit => crate::notify_reload_outcome(result),
+                crate::app_state::ReloadReason::Session => {
+                    if let Err(error) = result
+                        && let Some(state) = &mut self.state
+                    {
+                        state.status_note = Some(error.to_string());
+                    }
+                }
+            }
+        }
+
+        let state = self.state.as_mut()?;
+        let wake = handle_about_to_wait(state);
+        // Report the view after applying this turn's input and server updates.
+        let _s = crate::slow_steps::step("wait.report_view");
+        state.report_view_if_followed();
+        state.report_presence_if_changed();
+        wake
+    }
+}
+
+fn handle_about_to_wait(state: &mut AppState) -> Option<Instant> {
     // **Take the standing frame request, so the next one gets through.** Widgets coalesce their
     // asks into one (`heca_grid_ui::request_frame`); this is the point at which that one has been
     // received and a fresh ask is meaningful again. Anything marking itself further down this pass
@@ -356,19 +412,51 @@ pub(crate) fn handle_about_to_wait(event_loop: &ActiveEventLoop, state: &mut App
         },
     );
     state.widget_frame_due = schedule.widget_frame_due;
-    // Hidden, the latch is opened on a beat: come back round on it, so output held by a closed latch
-    // is read even if nothing else wakes the loop.
     let hidden_beat = state
         .window_occluded
         .then(|| state.hidden_read_at.map(|at| at + HIDDEN_READ_EVERY))
         .flatten();
-    let wake_at = match (schedule.wake_at, hidden_beat) {
-        (Some(a), Some(b)) => Some(a.min(b)),
-        (a, b) => a.or(b),
+    let trim_wake = match state.text_renderer.trim_idle_pages(Instant::now()) {
+        PageTrim::Idle => None,
+        PageTrim::CheckAt(due) => Some(due),
+        PageTrim::Released => {
+            state.gpu_retirement.request();
+            None
+        }
     };
-    match wake_at {
-        Some(at) => event_loop.set_control_flow(ControlFlow::WaitUntil(at)),
-        None => event_loop.set_control_flow(ControlFlow::Wait),
+    let gpu_wake = state
+        .gpu_retirement
+        .tick(Instant::now(), || state.device.poll(wgpu::PollType::Poll));
+    [schedule.wake_at, hidden_beat, trim_wake, gpu_wake]
+        .into_iter()
+        .flatten()
+        .min()
+}
+
+/// Poll only after resources are released. A busy queue needs another
+/// turn even if no window has a reason to submit a frame.
+#[derive(Default)]
+pub(crate) struct GpuRetirement {
+    due: Option<Instant>,
+}
+
+impl GpuRetirement {
+    pub(super) fn request(&mut self) {
+        self.due.get_or_insert_with(Instant::now);
+    }
+
+    fn tick(
+        &mut self,
+        now: Instant,
+        poll: impl FnOnce() -> Result<wgpu::PollStatus, wgpu::PollError>,
+    ) -> Option<Instant> {
+        if self.due.is_some_and(|at| at <= now) {
+            // The host's existing background interval avoids a busy loop.
+            self.due = poll()
+                .is_ok_and(|status| !status.is_queue_empty())
+                .then_some(now + HIDDEN_READ_EVERY);
+        }
+        self.due
     }
 }
 
@@ -381,6 +469,90 @@ pub(crate) const HIDDEN_READ_EVERY: std::time::Duration = std::time::Duration::f
 mod tests {
 
     use super::*;
+
+    #[test]
+    fn retirement_retries_a_busy_queue_without_needing_a_redraw() {
+        let mut retirement = GpuRetirement::default();
+        assert_eq!(retirement.tick(Instant::now(), || panic!("idle")), None);
+        retirement.request();
+        let start = Instant::now();
+        let mut polls = 0;
+        let mut poll = || {
+            polls += 1;
+            Ok(if polls < 3 {
+                wgpu::PollStatus::Poll
+            } else {
+                wgpu::PollStatus::QueueEmpty
+            })
+        };
+        for beat in 0..5 {
+            let now = start + HIDDEN_READ_EVERY * beat;
+            let expected = (beat < 2).then_some(now + HIDDEN_READ_EVERY);
+            assert_eq!(retirement.tick(now, &mut poll), expected);
+            assert_eq!(retirement.tick(now, &mut poll), expected);
+        }
+        assert_eq!(polls, 3);
+    }
+
+    #[test]
+    fn retirement_delivers_gpu_completion_without_another_submission() {
+        let Some((device, queue)) = heca_renderer::gpu::headless_device() else {
+            return;
+        };
+        let mut encoder = device.create_command_encoder(&Default::default());
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("last visible frame"),
+            size: wgpu::COPY_BUFFER_ALIGNMENT,
+            usage: wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        encoder.clear_buffer(&buffer, 0, None);
+        queue.submit([encoder.finish()]);
+        drop(buffer);
+        let (sent, received) = std::sync::mpsc::channel();
+        queue.on_submitted_work_done(move || {
+            let _ = sent.send(());
+        });
+        let mut retirement = GpuRetirement::default();
+        retirement.request();
+        let start = Instant::now();
+        // Force one busy turn even on adapters that finish immediately.
+        let mut next = retirement.tick(start, || Ok(wgpu::PollStatus::Poll));
+        let deadline = start + Duration::from_secs(5);
+        while let Some(at) = next {
+            assert!(Instant::now() < deadline, "GPU did not become idle");
+            next = retirement.tick(at, || device.poll(wgpu::PollType::Poll));
+            if next.is_some() {
+                std::thread::sleep(HIDDEN_READ_EVERY);
+            }
+        }
+        received
+            .try_recv()
+            .expect("last submission was never retired");
+    }
+
+    #[test]
+    fn a_slow_sibling_cannot_discard_a_due_gpu_wake() {
+        let now = Instant::now();
+        let due = now - Duration::from_millis(1);
+        let later = now + HIDDEN_READ_EVERY;
+        for windows in [
+            [Some(due), None, Some(later)],
+            [Some(later), Some(due), None],
+            [None, Some(later), Some(due)],
+            [Some(due), Some(due), None],
+        ] {
+            assert_eq!(turn_wake(windows), ControlFlow::WaitUntil(due));
+        }
+    }
+
+    #[test]
+    fn a_quiet_turn_does_not_inherit_the_last_windows_deadline() {
+        let next = Instant::now() + HIDDEN_READ_EVERY;
+        assert_eq!(turn_wake([Some(next), None]), ControlFlow::WaitUntil(next));
+        assert_eq!(turn_wake([None, None]), ControlFlow::Wait);
+        assert_eq!(turn_wake([]), ControlFlow::Wait);
+    }
 
     /// **A frame serves the deadline it reached**, and only that: one still ahead is kept.
     #[test]

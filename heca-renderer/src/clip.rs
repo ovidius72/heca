@@ -79,14 +79,25 @@ pub(crate) fn limit_pass(
     true
 }
 
+/// Outward-rounded physical edges shared by hardware and geometry clipping.
+pub(crate) fn pixel_edges([x, y, w, h]: [f32; 4], scale: f32) -> [f32; 4] {
+    [
+        (x * scale).floor(),
+        (y * scale).floor(),
+        ((x + w) * scale).ceil(),
+        ((y + h) * scale).ceil(),
+    ]
+}
+
 /// Convert a logical clip rect to a physical scissor rect clamped to the
 /// framebuffer `target`: `(x, y, w, h)`. A zero `w`/`h` means "fully clipped".
 pub(crate) fn scissor_px(c: [f32; 4], scale: f32, target: [u32; 2]) -> (u32, u32, u32, u32) {
     let (fw, fh) = (target[0] as f32, target[1] as f32);
-    let x0 = (c[0] * scale).floor().clamp(0.0, fw);
-    let y0 = (c[1] * scale).floor().clamp(0.0, fh);
-    let x1 = ((c[0] + c[2]) * scale).ceil().clamp(0.0, fw);
-    let y1 = ((c[1] + c[3]) * scale).ceil().clamp(0.0, fh);
+    let [left, top, right, bottom] = pixel_edges(c, scale);
+    let x0 = left.clamp(0.0, fw);
+    let y0 = top.clamp(0.0, fh);
+    let x1 = right.clamp(0.0, fw);
+    let y1 = bottom.clamp(0.0, fh);
     (
         x0 as u32,
         y0 as u32,

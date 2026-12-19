@@ -354,6 +354,8 @@ pub struct AppState {
     /// system then hands out no surface to draw on, and asking for one waits a whole second each
     /// time, the keyboard included; so nothing is drawn until it shows again.
     pub(crate) window_occluded: bool,
+    /// Retire submitted GPU resources even if no more frames are drawn.
+    pub(crate) gpu_retirement: crate::app::lifecycle::GpuRetirement,
     /// The title last given to the system's window, so it is set again only when the window's
     /// title ([`ClientState::title`](crate::client::ClientState)) changes.
     pub(crate) system_title: String,

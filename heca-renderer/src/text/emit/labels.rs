@@ -7,7 +7,6 @@ use super::{Emitted, Ink, glyph_quad};
 use crate::text::TextBox;
 use crate::text::TextRenderer;
 use crate::text::layout::{LabelKey, LabelLayout, PlacedGlyph};
-use crate::text::pipeline::TextVertex;
 use crate::text::queue::TextCommand;
 use crate::text::shape;
 use crate::text::style::{HALO_DARK_GAIN, HALO_LIGHT_GAIN, HALO_SIGMA_FRAC};
@@ -17,16 +16,13 @@ impl TextRenderer {
     /// baked). Shaping is reused from `label_cache` on a hit; a miss shapes the text
     /// and rasterizes any not-yet-seen glyphs into the atlas. Returns the [`Emitted`]
     /// quads + their ink bbox for the retained-geometry cache.
-    pub(super) fn build_emission(
+    pub(super) fn build_label_emission(
         &mut self,
         queue: &wgpu::Queue,
         cmd: &TextCommand,
         scaled_size: f32,
         scale: f32,
     ) -> Emitted {
-        if cmd.run.is_some() {
-            return self.build_run_emission(queue, cmd, scaled_size, scale);
-        }
         let key = LabelKey {
             text: cmd.text.clone(),
             size_bits: scaled_size.to_bits(),
@@ -133,11 +129,7 @@ impl TextRenderer {
         let layout = self.label_cache.get_mut(&key).expect("just inserted");
         layout.last_used = self.frame;
         if layout.glyphs.is_empty() {
-            return Emitted {
-                verts: Vec::new(),
-                bbox: [0.0; 4],
-                last_used: self.frame,
-            };
+            return Ink::with_capacity(0).finish(self.frame);
         }
 
         // Text aligns its ink; icons align their shared advance box and keep side bearings.
@@ -169,13 +161,11 @@ impl TextRenderer {
         };
 
         let halo = cmd.glow.filter(|g| g.is_visible());
-        let mut verts: Vec<TextVertex> =
-            Vec::with_capacity(layout.glyphs.len() * 4 * (1 + usize::from(halo.is_some())));
+        let mut ink = Ink::with_capacity(layout.glyphs.len() * (1 + usize::from(halo.is_some())));
 
         // Halo first, so the sharp glyphs land on top of it. ONE quad per glyph,
         // sampling a pre-blurred copy of that glyph's coverage mask — a continuous
         // falloff, rather than a stack of offset copies whose shells read as spokes.
-        let mut halo_reach = 0.0f32;
         if let Some(g) = halo {
             // Light backgrounds take a translucent tinted halo; dark ones take added
             // light. Adding light to a near-white surface does nothing, which is why
@@ -198,7 +188,6 @@ impl TextRenderer {
             let color = [g.color[0], g.color[1], g.color[2], alpha];
             // Sigma is in physical px, like everything the atlas rasterizes.
             let sigma = g.radius * HALO_SIGMA_FRAC * scale;
-            halo_reach = g.radius;
 
             // Collected first: the atlas needs `&mut self` while `push_quad` borrows
             // the frame's placement values.
@@ -229,24 +218,16 @@ impl TextRenderer {
                     entry.width as f32,
                     entry.height as f32,
                 );
-                verts.extend(glyph_quad(rect, slant, entry.uv, color, additive, false));
+                ink.push(glyph_quad(rect, slant, entry.uv, color, additive, false));
             }
         }
 
-        let mut ink = Ink::new();
         for g in &layout.glyphs {
             let rect = on_screen(g.rel_x, g.rel_y, g.w, g.h);
-            verts.extend(glyph_quad(rect, slant, g.uv, cmd.color, 0.0, g.own_colours));
-            ink.add(rect, slant);
+            ink.push(glyph_quad(rect, slant, g.uv, cmd.color, 0.0, g.own_colours));
         }
 
-        // The ink box must contain the halo too, or damage/clip culling would
-        // scissor away the very light the halo adds outside the glyph box.
-        Emitted {
-            verts,
-            bbox: ink.bbox(halo_reach),
-            last_used: self.frame,
-        }
+        ink.finish(self.frame)
     }
 }
 
@@ -298,7 +279,8 @@ mod tests {
                             None,
                         );
                         let cmd = renderer.commands.pop().unwrap();
-                        let emitted = renderer.build_emission(&queue, &cmd, size * scale, scale);
+                        let emitted =
+                            renderer.build_label_emission(&queue, &cmd, size * scale, scale);
                         assert!(
                             (emitted.verts[0].position[0] - expected_x).abs() < 0.001,
                             "{icon:?} U+{cp:04X} at {size}px / {scale}x lost its font origin",
