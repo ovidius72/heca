@@ -90,7 +90,7 @@ pub(crate) fn render_frame(state: &mut AppState) {
     if trimmed || !presented {
         // Retire completed work after releasing the renderer borrow, even
         // if the surface was unavailable and we skipped presentation.
-        let _ = state.device.poll(wgpu::PollType::Poll);
+        state.gpu_retirement.request();
     }
 }
 

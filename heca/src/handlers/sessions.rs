@@ -134,7 +134,7 @@ pub(crate) fn handle_switch_session(
 /// already closed. A covered window draws nothing to wait for.
 fn settle_before_leaving(state: &mut AppState) {
     state.layers.cut_exits(&mut state.window_root);
-    if state.hidden.is_none() {
+    if !state.window_occluded {
         // The frame the selection waits for is always drawn: asked for, and marked as needed.
         state.client.hold_selection_for_a_frame();
         state.mark_full_redraw();

@@ -149,20 +149,18 @@ pub(crate) fn handle_window_event(
         // Drawing waits for a surface the system does not give a hidden window; what changed while
         // hidden is drawn in one frame when it shows again.
         WindowEvent::Occluded(occluded) => {
+            state.window_occluded = occluded;
             if occluded {
                 state.text_renderer.suspend();
-                state.hidden.get_or_insert_with(|| {
-                    super::lifecycle::HiddenWindow::new(std::time::Instant::now())
-                });
+                state.gpu_retirement.request();
             } else {
-                state.hidden = None;
                 state.mark_full_redraw();
                 state.window.request_redraw();
             }
         }
         // Not drawn while hidden. Nothing asks for a frame while hidden (`about_to_wait`), so this is
         // a request that was already on its way: keep what it wanted for when the window shows.
-        WindowEvent::RedrawRequested if state.hidden.is_some() => {
+        WindowEvent::RedrawRequested if state.window_occluded => {
             state.frame_asked = false;
             state.needs_redraw = true;
         }

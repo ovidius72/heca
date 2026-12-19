@@ -144,6 +144,10 @@ pub struct AppState {
     /// A frame was asked for and has not started yet: the frame will reset the wake latch, so a
     /// turn in between must not (it would let every chunk of output wake the loop again).
     pub(crate) frame_asked: bool,
+    /// While the window is hidden: when the wake latch was last reset. A hidden window draws no
+    /// frames to reset it, so the terminals are read on a slow beat instead of on every chunk of
+    /// output ([`HIDDEN_READ_EVERY`](crate::app::lifecycle::HIDDEN_READ_EVERY)).
+    pub(crate) hidden_read_at: Option<std::time::Instant>,
     pub needs_redraw: bool,
     /// What the next frame repaints: the whole window, or only what changed.
     pub(crate) repaint: crate::app::frame::Repaint,
@@ -349,7 +353,9 @@ pub struct AppState {
     /// **Nothing of the window is on screen** — covered, minimized or on another desktop. The
     /// system then hands out no surface to draw on, and asking for one waits a whole second each
     /// time, the keyboard included; so nothing is drawn until it shows again.
-    pub(crate) hidden: Option<crate::app::lifecycle::HiddenWindow>,
+    pub(crate) window_occluded: bool,
+    /// Retire submitted GPU resources even if no more frames are drawn.
+    pub(crate) gpu_retirement: crate::app::lifecycle::GpuRetirement,
     /// The title last given to the system's window, so it is set again only when the window's
     /// title ([`ClientState::title`](crate::client::ClientState)) changes.
     pub(crate) system_title: String,

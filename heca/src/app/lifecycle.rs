@@ -293,10 +293,18 @@ pub(crate) fn handle_about_to_wait(event_loop: &ActiveEventLoop, state: &mut App
         chrome_animating,
         widget_due,
     };
-    if let Some(hidden) = &mut state.hidden {
-        // A hidden window cannot acquire a surface. Reuse its terminal
-        // deadline to retire GPU work without requesting another redraw.
-        if hidden.tick(Instant::now(), || state.device.poll(wgpu::PollType::Poll)) {
+    if state.window_occluded {
+        // **Hidden: no frames, and the terminals read on a slow beat.** A frame asked for now would
+        // come back at once without drawing (no surface to wait on) and ask again — a spin at full
+        // speed for as long as the window is covered. What changed is drawn in one frame when it
+        // shows (`WindowEvent::Occluded`). The server still runs: the latch opens every
+        // `HIDDEN_READ_EVERY`, so output keeps being read, slower.
+        let now = Instant::now();
+        if state
+            .hidden_read_at
+            .is_none_or(|at| now.duration_since(at) >= HIDDEN_READ_EVERY)
+        {
+            state.hidden_read_at = Some(now);
             state.wake_latch.reset();
         }
     } else if reasons.any() && state.client.projection_ready() {
@@ -348,12 +356,18 @@ pub(crate) fn handle_about_to_wait(event_loop: &ActiveEventLoop, state: &mut App
         },
     );
     state.widget_frame_due = schedule.widget_frame_due;
-    let hidden_beat = state.hidden.as_ref().map(|hidden| hidden.next);
+    let hidden_beat = state
+        .window_occluded
+        .then(|| state.hidden_read_at.map(|at| at + HIDDEN_READ_EVERY))
+        .flatten();
+    let gpu_wake = state
+        .gpu_retirement
+        .tick(Instant::now(), || state.device.poll(wgpu::PollType::Poll));
     event_loop.set_control_flow(window_wake(
         Instant::now(),
         event_loop.control_flow(),
         schedule.wake_at,
-        hidden_beat,
+        hidden_beat.into_iter().chain(gpu_wake).min(),
     ));
 }
 
@@ -361,7 +375,7 @@ fn window_wake(
     now: Instant,
     previous: ControlFlow,
     scheduled: Option<Instant>,
-    hidden: Option<Instant>,
+    maintenance: Option<Instant>,
 ) -> ControlFlow {
     // ControlFlow belongs to the event loop, not an individual window.
     // Keep an earlier wake from another window until it has been served.
@@ -369,41 +383,37 @@ fn window_wake(
         ControlFlow::WaitUntil(at) if at > now => Some(at),
         _ => None,
     };
-    [pending, scheduled, hidden]
+    [pending, scheduled, maintenance]
         .into_iter()
         .flatten()
         .min()
         .map_or(ControlFlow::Wait, ControlFlow::WaitUntil)
 }
 
-/// Exists only while the host is occluded. The queue can still own the
-/// last submitted frame even after the renderer released its buffers.
-pub(crate) struct HiddenWindow {
-    next: Instant,
-    gpu_pending: bool,
+/// Poll only after resources are released. A busy queue needs another
+/// turn even if no window has a reason to submit a frame.
+#[derive(Default)]
+pub(crate) struct GpuRetirement {
+    due: Option<Instant>,
 }
 
-impl HiddenWindow {
-    pub(super) fn new(now: Instant) -> Self {
-        Self {
-            next: now,
-            gpu_pending: true,
-        }
+impl GpuRetirement {
+    pub(super) fn request(&mut self) {
+        self.due.get_or_insert_with(Instant::now);
     }
 
     fn tick(
         &mut self,
         now: Instant,
         poll: impl FnOnce() -> Result<wgpu::PollStatus, wgpu::PollError>,
-    ) -> bool {
-        if now < self.next {
-            return false;
+    ) -> Option<Instant> {
+        if self.due.is_some_and(|at| at <= now) {
+            // The host's existing background interval avoids a busy loop.
+            self.due = poll()
+                .is_ok_and(|status| !status.is_queue_empty())
+                .then_some(now + HIDDEN_READ_EVERY);
         }
-        self.next = now + HIDDEN_READ_EVERY;
-        if self.gpu_pending {
-            self.gpu_pending = poll().is_ok_and(|status| !status.is_queue_empty());
-        }
-        true
+        self.due
     }
 }
 
@@ -418,9 +428,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn hidden_window_retries_busy_gpu_only_on_terminal_deadlines() {
+    fn retirement_retries_a_busy_queue_without_needing_a_redraw() {
+        let mut retirement = GpuRetirement::default();
+        assert_eq!(retirement.tick(Instant::now(), || panic!("idle")), None);
+        retirement.request();
         let start = Instant::now();
-        let mut hidden = HiddenWindow::new(start);
         let mut polls = 0;
         let mut poll = || {
             polls += 1;
@@ -432,14 +444,15 @@ mod tests {
         };
         for beat in 0..5 {
             let now = start + HIDDEN_READ_EVERY * beat;
-            assert!(hidden.tick(now, &mut poll));
-            assert!(!hidden.tick(now, &mut poll));
+            let expected = (beat < 2).then_some(now + HIDDEN_READ_EVERY);
+            assert_eq!(retirement.tick(now, &mut poll), expected);
+            assert_eq!(retirement.tick(now, &mut poll), expected);
         }
         assert_eq!(polls, 3);
     }
 
     #[test]
-    fn hidden_tick_delivers_gpu_completion_without_another_submission() {
+    fn retirement_delivers_gpu_completion_without_another_submission() {
         let Some((device, queue)) = heca_renderer::gpu::headless_device() else {
             return;
         };
@@ -457,15 +470,16 @@ mod tests {
         queue.on_submitted_work_done(move || {
             let _ = sent.send(());
         });
+        let mut retirement = GpuRetirement::default();
+        retirement.request();
         let start = Instant::now();
-        let mut hidden = HiddenWindow::new(start);
         // Force one busy turn even on adapters that finish immediately.
-        hidden.tick(start, || Ok(wgpu::PollStatus::Poll));
+        let mut next = retirement.tick(start, || Ok(wgpu::PollStatus::Poll));
         let deadline = start + Duration::from_secs(5);
-        while hidden.gpu_pending {
+        while let Some(at) = next {
             assert!(Instant::now() < deadline, "GPU did not become idle");
-            hidden.tick(hidden.next, || device.poll(wgpu::PollType::Poll));
-            if hidden.gpu_pending {
+            next = retirement.tick(at, || device.poll(wgpu::PollType::Poll));
+            if next.is_some() {
                 std::thread::sleep(HIDDEN_READ_EVERY);
             }
         }

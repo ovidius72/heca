@@ -399,6 +399,7 @@ pub(crate) async fn init_state(
     let mut state = Box::new(AppState {
         wake_latch,
         frame_asked: false,
+        hidden_read_at: None,
         window,
         event_proxy,
         surface,
@@ -484,7 +485,8 @@ pub(crate) async fn init_state(
         pending_drops: pending_drops.clone(),
         pending_reload: Some(crate::app_state::ReloadReason::Session),
         window_focused,
-        hidden: None,
+        window_occluded: false,
+        gpu_retirement: Default::default(),
         system_title: crate::entry::app_name::get().to_owned(),
         current_cursor: winit::window::CursorIcon::Default,
         notification_pick_open: heca_grid_ui::reactive::signal(false),
