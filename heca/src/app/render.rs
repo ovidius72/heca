@@ -85,12 +85,16 @@ pub(crate) fn render_frame(state: &mut AppState) {
     }) else {
         return;
     };
-    draw_frame(state, v);
-    // Also finish when acquiring the surface failed after terminal passes.
+    let presented = draw_frame(state, v);
     state.text_renderer.end_frame();
+    if !presented {
+        // No final submission to retire completed work. Device callbacks
+        // belong here, after the renderer has released its frame resources.
+        let _ = state.device.poll(wgpu::PollType::Poll);
+    }
 }
 
-fn draw_frame(state: &mut AppState, v: frame::FrameValues) {
+fn draw_frame(state: &mut AppState, v: frame::FrameValues) -> bool {
     use crate::slow_steps::step;
     let scene = {
         let _s = step("frame.paint_window");
@@ -123,7 +127,7 @@ fn draw_frame(state: &mut AppState, v: frame::FrameValues) {
     }) else {
         // Nothing was drawn: the next frame cannot build on this one.
         state.repaint.whole();
-        return;
+        return false;
     };
     frame.limit_to(damage);
     {
@@ -139,6 +143,7 @@ fn draw_frame(state: &mut AppState, v: frame::FrameValues) {
         frame.finish(state, &terminals)
     };
     state.repaint.remember(scene);
+    true
 }
 
 /// **The search field's prompt, in the user's own keys** — each step names what `[keys.widgets]`

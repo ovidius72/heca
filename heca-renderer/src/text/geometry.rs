@@ -60,13 +60,7 @@ impl Geometry {
         // Bridge one partial repaint between full frames. Two light frames
         // release the peak, even if rendering then stops while hidden.
         let pages = self.used.div_ceil(self.capacity);
-        let keep = pages.max(self.previous_pages).max(1);
-        if self.pages.len() > keep {
-            self.pages.truncate(keep);
-            // A skipped presentation may never submit again. Retire completed
-            // work now without waiting on the UI thread for in-flight draws.
-            let _ = self.device.poll(wgpu::PollType::Poll);
-        }
+        self.pages.truncate(pages.max(self.previous_pages).max(1));
     }
 
     pub(super) fn draw(
@@ -225,7 +219,7 @@ mod tests {
     }
 
     #[test]
-    fn skipped_frames_retire_completed_work_without_a_readback() {
+    fn skipped_frames_release_pages_without_running_host_callbacks() {
         let (device, queue) = crate::gpu::headless_device_or_skip!();
         let mut renderer = TextRenderer::new(&device, FORMAT);
         renderer.set_screen_size(&queue, 128.0, 64.0);
@@ -245,6 +239,8 @@ mod tests {
             renderer.end_frame();
         }
         assert_eq!(renderer.geometry.pages.len(), 1);
-        assert!(rx.try_recv().is_ok(), "completed work was never polled");
+        assert!(rx.try_recv().is_err(), "renderer ran a host callback");
+        device.poll(wgpu::PollType::Poll).unwrap();
+        assert!(rx.try_recv().is_ok());
     }
 }
