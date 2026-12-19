@@ -60,7 +60,13 @@ impl Geometry {
         // Bridge one partial repaint between full frames. Two light frames
         // release the peak, even if rendering then stops while hidden.
         let pages = self.used.div_ceil(self.capacity);
-        self.pages.truncate(pages.max(self.previous_pages).max(1));
+        let keep = pages.max(self.previous_pages).max(1);
+        if self.pages.len() > keep {
+            self.pages.truncate(keep);
+            // A skipped presentation may never submit again. Retire completed
+            // work now without waiting on the UI thread for in-flight draws.
+            let _ = self.device.poll(wgpu::PollType::Poll);
+        }
     }
 
     pub(super) fn draw(
@@ -124,43 +130,53 @@ mod tests {
     use super::*;
     use crate::text::TextRenderer;
 
+    const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+
+    fn submit(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        renderer: &mut TextRenderer,
+        dense: bool,
+    ) -> wgpu::Texture {
+        let target = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("two text passes"),
+            size: wgpu::Extent3d {
+                width: 128,
+                height: 64,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = target.create_view(&Default::default());
+        let mut encoder = device.create_command_encoder(&Default::default());
+        renderer.begin_frame();
+        renderer.set_clip(None);
+        renderer.queue_text("A", 0.0, 0.0, 16.0, [1.0; 4]);
+        renderer.render(queue, &view, &mut encoder, None);
+        if dense {
+            renderer.set_clip(Some([0.0, 32.0, 44.0, 32.0]));
+            renderer.queue_text("MMMMMMMM", 0.0, 32.0, 16.0, [1.0; 4]);
+            renderer.set_clip(None);
+            renderer.queue_text("B", 96.0, 32.0, 16.0, [1.0; 4]);
+            renderer.render(queue, &view, &mut encoder, None);
+        }
+        queue.submit([encoder.finish()]);
+        renderer.end_frame();
+        target
+    }
+
     #[test]
     fn small_pages_preserve_every_pass_and_split_clipped_labels() {
         let (device, queue) = crate::gpu::headless_device_or_skip!();
-        let format = wgpu::TextureFormat::Rgba8Unorm;
-        let mut renderer = TextRenderer::new(&device, format);
+        let mut renderer = TextRenderer::new(&device, FORMAT);
         renderer.set_screen_size(&queue, 128.0, 64.0);
-        let draw = |renderer: &mut TextRenderer, dense: bool| {
-            let target = device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("two text passes"),
-                size: wgpu::Extent3d {
-                    width: 128,
-                    height: 64,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-                view_formats: &[],
-            });
-            let view = target.create_view(&Default::default());
-            let mut encoder = device.create_command_encoder(&Default::default());
-            renderer.begin_frame();
-            renderer.set_clip(None);
-            renderer.queue_text("A", 0.0, 0.0, 16.0, [1.0; 4]);
-            renderer.render(&queue, &view, &mut encoder, None);
-            if dense {
-                renderer.set_clip(Some([0.0, 32.0, 44.0, 32.0]));
-                renderer.queue_text("MMMMMMMM", 0.0, 32.0, 16.0, [1.0; 4]);
-                renderer.set_clip(None);
-                renderer.queue_text("B", 96.0, 32.0, 16.0, [1.0; 4]);
-                renderer.render(&queue, &view, &mut encoder, None);
-            }
-            queue.submit([encoder.finish()]);
-            renderer.end_frame();
-            crate::gpu::rgba8_pixels(&device, &queue, &target)
+        let draw = |renderer: &mut TextRenderer, dense| {
+            crate::gpu::rgba8_pixels(&device, &queue, &submit(&device, &queue, renderer, dense))
         };
         let expected = draw(&mut renderer, true);
         let rows = expected.as_chunks::<512>().0;
@@ -180,16 +196,6 @@ mod tests {
                 .iter()
                 .any(|row| row[96 * 4..].iter().any(|&v| v != 0))
         );
-        // A light redraw between full ones must not discard the second page.
-        renderer.geometry = Geometry::with_budget(&device, QUAD_BYTES * 5);
-        assert!(expected == draw(&mut renderer, true));
-        let second = renderer.geometry.pages[1].clone();
-        draw(&mut renderer, false);
-        assert!(expected == draw(&mut renderer, true));
-        assert_eq!(renderer.geometry.pages[1], second);
-        draw(&mut renderer, false);
-        draw(&mut renderer, false);
-        assert_eq!(renderer.geometry.pages.len(), 1);
         for capacity in [1, 2, 3, 5, 9] {
             renderer.geometry = Geometry::with_budget(&device, QUAD_BYTES * capacity);
             for _ in 0..2 {
@@ -199,5 +205,46 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_single_light_frame_reuses_pages_but_two_release_them() {
+        let (device, queue) = crate::gpu::headless_device_or_skip!();
+        let mut renderer = TextRenderer::new(&device, FORMAT);
+        renderer.set_screen_size(&queue, 128.0, 64.0);
+        // A light redraw between full ones must not discard the second page.
+        renderer.geometry = Geometry::with_budget(&device, QUAD_BYTES * 5);
+        submit(&device, &queue, &mut renderer, true);
+        let second = renderer.geometry.pages[1].clone();
+        submit(&device, &queue, &mut renderer, false);
+        submit(&device, &queue, &mut renderer, true);
+        assert_eq!(renderer.geometry.pages[1], second);
+        submit(&device, &queue, &mut renderer, false);
+        submit(&device, &queue, &mut renderer, false);
+        assert_eq!(renderer.geometry.pages.len(), 1);
+    }
+
+    #[test]
+    fn skipped_frames_retire_completed_work_without_a_readback() {
+        let (device, queue) = crate::gpu::headless_device_or_skip!();
+        let mut renderer = TextRenderer::new(&device, FORMAT);
+        renderer.set_screen_size(&queue, 128.0, 64.0);
+        renderer.geometry = Geometry::with_budget(&device, QUAD_BYTES * 5);
+        // With no new submission or readback, wgpu still needs a poll to
+        // retire completed work. Register after the GPU is idle so a slow
+        // adapter cannot turn this into a race with command execution.
+        submit(&device, &queue, &mut renderer, true);
+        assert_eq!(renderer.geometry.pages.len(), 2);
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        queue.on_submitted_work_done(move || {
+            let _ = tx.send(());
+        });
+        for _ in 0..2 {
+            renderer.begin_frame();
+            renderer.end_frame();
+        }
+        assert_eq!(renderer.geometry.pages.len(), 1);
+        assert!(rx.try_recv().is_ok(), "completed work was never polled");
     }
 }
