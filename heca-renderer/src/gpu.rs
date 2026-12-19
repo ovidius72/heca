@@ -105,6 +105,21 @@ fn alpha_mode(modes: &[wgpu::CompositeAlphaMode], transparent: bool) -> wgpu::Co
         .unwrap_or(Auto)
 }
 
+/// One immutable index buffer for all pages of a quad stream. Bound
+/// each page by the device limit and by the renderer's upload budget.
+pub(crate) fn quad_page<V>(device: &wgpu::Device, bytes: u64) -> (usize, wgpu::Buffer) {
+    use wgpu::util::DeviceExt;
+    let capacity =
+        (bytes.min(device.limits().max_buffer_size) / size_of::<[V; 4]>() as u64) as usize;
+    assert!(capacity > 0);
+    let indices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("quad indices"),
+        contents: bytemuck::cast_slice(&quad_indices(capacity)),
+        usage: wgpu::BufferUsages::INDEX,
+    });
+    (capacity, indices)
+}
+
 /// Index list (`0,1,2, 0,2,3` per quad) for `quad_count` quads.
 pub(crate) fn quad_indices(quad_count: usize) -> Vec<u32> {
     let mut indices = Vec::with_capacity(quad_count * 6);

@@ -32,14 +32,7 @@ impl Geometry {
     }
 
     fn with_budget(device: &wgpu::Device, bytes: u64) -> Self {
-        // Indices use less space than vertices and repeat on every page.
-        let capacity = (bytes.min(device.limits().max_buffer_size) / QUAD_BYTES) as usize;
-        assert!(capacity > 0);
-        let indices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("text quad indices"),
-            contents: bytemuck::cast_slice(&crate::gpu::quad_indices(capacity)),
-            usage: wgpu::BufferUsages::INDEX,
-        });
+        let (capacity, indices) = crate::gpu::quad_page::<TextVertex>(device, bytes);
         Self {
             device: device.clone(),
             pages: Vec::new(),

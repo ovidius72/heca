@@ -15,10 +15,9 @@ pub struct PrimitiveRenderer {
     /// Stencil-test variant: same as `pipeline` but tests `Equal` against the
     /// rounded content-clip mask. Used when `render_clipped` is given a stencil.
     stencil_pipeline: wgpu::RenderPipeline,
-    vertex_buffer: wgpu::Buffer,
+    capacity: usize,
     index_buffer: wgpu::Buffer,
-    vertices: Vec<Vertex>,
-    indices: Vec<u32>,
+    quads: Vec<[Vertex; 4]>,
     bind_group: wgpu::BindGroup,
     uniform_buffer: wgpu::Buffer,
 }
@@ -175,27 +174,14 @@ impl PrimitiveRenderer {
             cache: None,
         });
 
-        let vertex_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("primitive_vertex_buffer"),
-            size: 1024 * 1024, // 1MB
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-
-        let index_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("primitive_index_buffer"),
-            size: 512 * 1024, // 512KB
-            usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-
+        const PAGE_BYTES: u64 = 1024 * 1024;
+        let (capacity, index_buffer) = crate::gpu::quad_page::<Vertex>(device, PAGE_BYTES);
         Self {
             pipeline,
             stencil_pipeline,
-            vertex_buffer,
+            capacity,
             index_buffer,
-            vertices: Vec::new(),
-            indices: Vec::new(),
+            quads: Vec::new(),
             bind_group,
             uniform_buffer,
         }
@@ -211,29 +197,10 @@ impl PrimitiveRenderer {
 
     /// Queue a filled rectangle.
     pub fn draw_rect(&mut self, x: f32, y: f32, w: f32, h: f32, color: [f32; 4]) {
-        let base = self.vertices.len() as u32;
-        self.vertices.push(Vertex {
-            position: [x, y],
-            color,
-        });
-        self.vertices.push(Vertex {
-            position: [x + w, y],
-            color,
-        });
-        self.vertices.push(Vertex {
-            position: [x + w, y + h],
-            color,
-        });
-        self.vertices.push(Vertex {
-            position: [x, y + h],
-            color,
-        });
-        self.indices.push(base);
-        self.indices.push(base + 1);
-        self.indices.push(base + 2);
-        self.indices.push(base);
-        self.indices.push(base + 2);
-        self.indices.push(base + 3);
+        self.quads.push(
+            [[x, y], [x + w, y], [x + w, y + h], [x, y + h]]
+                .map(|position| Vertex { position, color }),
+        );
     }
 
     /// Queue a rectangle border (outline).
@@ -288,13 +255,9 @@ impl PrimitiveRenderer {
 
     /// Queue a filled triangle.
     pub fn draw_triangle(&mut self, a: [f32; 2], b: [f32; 2], c: [f32; 2], color: [f32; 4]) {
-        let base = self.vertices.len() as u32;
-        self.vertices.push(Vertex { position: a, color });
-        self.vertices.push(Vertex { position: b, color });
-        self.vertices.push(Vertex { position: c, color });
-        self.indices.push(base);
-        self.indices.push(base + 1);
-        self.indices.push(base + 2);
+        // A degenerate second triangle shares the rectangle index stream.
+        self.quads
+            .push([a, b, c, c].map(|position| Vertex { position, color }));
     }
 
     /// Submit all queued primitives to the GPU.
@@ -319,39 +282,9 @@ impl PrimitiveRenderer {
         clip_rect: Option<(u32, u32, u32, u32)>,
         stencil: Option<&wgpu::TextureView>,
     ) {
-        if self.vertices.is_empty() {
+        if self.quads.is_empty() {
             return;
         }
-
-        let vertex_data = bytemuck::cast_slice(&self.vertices);
-        let index_data = bytemuck::cast_slice(&self.indices);
-
-        let staging_vertex = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("primitive_vertex_staging"),
-            contents: vertex_data,
-            usage: wgpu::BufferUsages::COPY_SRC,
-        });
-
-        let staging_index = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("primitive_index_staging"),
-            contents: index_data,
-            usage: wgpu::BufferUsages::COPY_SRC,
-        });
-
-        encoder.copy_buffer_to_buffer(
-            &staging_vertex,
-            0,
-            &self.vertex_buffer,
-            0,
-            vertex_data.len() as u64,
-        );
-        encoder.copy_buffer_to_buffer(
-            &staging_index,
-            0,
-            &self.index_buffer,
-            0,
-            index_data.len() as u64,
-        );
 
         let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             multiview_mask: None,
@@ -385,16 +318,77 @@ impl PrimitiveRenderer {
             &self.pipeline
         });
         rpass.set_bind_group(0, &self.bind_group, &[]);
-        rpass.set_vertex_buffer(0, self.vertex_buffer.slice(..));
         rpass.set_index_buffer(self.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
         if stencil.is_some() {
             rpass.set_stencil_reference(1);
         }
         if crate::clip::limit_pass(&mut rpass, clip_rect) {
-            rpass.draw_indexed(0..self.indices.len() as u32, 0, 0..1);
+            for page in self.quads.chunks(self.capacity) {
+                let vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("primitive vertices"),
+                    contents: bytemuck::cast_slice(page),
+                    usage: wgpu::BufferUsages::VERTEX,
+                });
+                rpass.set_vertex_buffer(0, vertices.slice(..));
+                rpass.draw_indexed(0..page.len() as u32 * 6, 0, 0..1);
+            }
         }
 
-        self.vertices.clear();
-        self.indices.clear();
+        self.quads.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dense_terminal_backgrounds_preserve_draw_order_and_clip_across_pages() {
+        let (device, queue) = crate::gpu::headless_device_or_skip!();
+        let format = wgpu::TextureFormat::Rgba8Unorm;
+        let target = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("dense terminal backgrounds"),
+            size: wgpu::Extent3d {
+                width: 200,
+                height: 110,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let mut renderer = PrimitiveRenderer::new(&device, format);
+        renderer.set_screen_size(&queue, 200., 110.);
+        for row in (0..110).step_by(2) {
+            for col in 0..200 {
+                renderer.draw_rect(
+                    col as f32,
+                    row as f32,
+                    1.,
+                    1.,
+                    [(col % 2) as f32, 0., 0., 1.],
+                );
+            }
+        }
+        renderer.draw_triangle([0., 0.], [4., 0.], [0., 4.], [0., 1., 0., 1.]);
+        let mut encoder = device.create_command_encoder(&Default::default());
+        renderer.render_clipped(
+            &device,
+            &target.create_view(&Default::default()),
+            &mut encoder,
+            Some((1, 0, 199, 110)),
+            None,
+        );
+        queue.submit([encoder.finish()]);
+        let pixels = crate::gpu::rgba8_pixels(&device, &queue, &target);
+        let rows = pixels.as_chunks::<800>().0;
+        assert_eq!(&rows[0][4..8], &[0, 255, 0, 255]);
+        for row in rows.iter().step_by(2) {
+            assert_eq!(&row[..4], &[0; 4]);
+            assert_eq!(&row[792..], &[0, 0, 0, 255, 255, 0, 0, 255]);
+        }
     }
 }
