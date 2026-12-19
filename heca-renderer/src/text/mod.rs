@@ -18,6 +18,9 @@ mod presentation;
 mod queue;
 mod shape;
 mod style;
+mod target;
+#[cfg(test)]
+mod target_tests;
 #[cfg(test)]
 mod tests;
 
@@ -105,6 +108,9 @@ impl TextRenderer {
     }
 
     /// Physical framebuffer size in pixels; scissor rects are clamped to it.
+    /// Single-mip attachments supply this automatically. For a multi-mip
+    /// texture, pass the selected mip size for exact terminal pixel snapping.
+    /// Without it, runs use the display scale and clipping stays logical.
     pub fn set_target_size(&mut self, width: u32, height: u32) {
         self.target_size = Some([width.max(1), height.max(1)]);
     }

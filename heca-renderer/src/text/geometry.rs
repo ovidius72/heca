@@ -2,7 +2,7 @@
 //! encoder, so their vertex data must remain distinct until submission.
 
 use super::pipeline::TextVertex;
-use crate::clip::{combine_clip, frame_damage, scissor_px};
+use crate::clip::scissor_px;
 use std::ops::Range;
 use wgpu::util::DeviceExt;
 
@@ -65,7 +65,7 @@ impl Geometry {
         vertices: &[TextVertex],
         draws: &[DrawRange],
         scale: f32,
-        target: [u32; 2],
+        target: Option<[u32; 2]>,
     ) {
         let (quads, tail) = vertices.as_chunks::<4>();
         debug_assert!(tail.is_empty());
@@ -92,14 +92,15 @@ impl Geometry {
             // both pieces to the corresponding slice of the vertex buffer.
             let start = draws.partition_point(|draw| draw.quads.end <= first);
             for draw in draws[start..].iter().take_while(|d| d.quads.start < end) {
-                let (x, y, w, h) = combine_clip(frame_damage(), draw.clip)
-                    .map_or((0, 0, target[0], target[1]), |c| {
-                        scissor_px(c, scale, target)
-                    });
-                if w == 0 || h == 0 {
-                    continue;
+                if let Some(size) = target {
+                    let (x, y, w, h) = draw
+                        .clip
+                        .map_or((0, 0, size[0], size[1]), |c| scissor_px(c, scale, size));
+                    if w == 0 || h == 0 {
+                        continue;
+                    }
+                    pass.set_scissor_rect(x, y, w, h);
                 }
-                pass.set_scissor_rect(x, y, w, h);
                 let local = |q: usize| (q - first) as u32 * INDICES_PER_QUAD;
                 pass.draw_indexed(
                     local(draw.quads.start.max(first))..local(draw.quads.end.min(end)),

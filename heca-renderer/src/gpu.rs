@@ -136,18 +136,32 @@ pub fn headless_device() -> Option<(wgpu::Device, wgpu::Queue)> {
 /// Read a single RGBA8 test texture in row order, stripping GPU row padding.
 #[cfg(any(test, feature = "testing"))]
 pub fn rgba8_pixels(device: &wgpu::Device, queue: &wgpu::Queue, target: &wgpu::Texture) -> Vec<u8> {
+    rgba8_mip_pixels(device, queue, target, 0)
+}
+
+#[cfg(any(test, feature = "testing"))]
+pub(crate) fn rgba8_mip_pixels(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    target: &wgpu::Texture,
+    level: u32,
+) -> Vec<u8> {
+    let size = target.size().mip_level_size(level, target.dimension());
     assert_eq!(target.format(), wgpu::TextureFormat::Rgba8Unorm);
-    let row = target.width() * 4;
+    let row = size.width * 4;
     let stride = row.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
     let buffer = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("test texture readback"),
-        size: u64::from(stride) * u64::from(target.height()),
+        size: u64::from(stride) * u64::from(size.height),
         usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
         mapped_at_creation: false,
     });
     let mut encoder = device.create_command_encoder(&Default::default());
     encoder.copy_texture_to_buffer(
-        target.as_image_copy(),
+        wgpu::TexelCopyTextureInfo {
+            mip_level: level,
+            ..target.as_image_copy()
+        },
         wgpu::TexelCopyBufferInfo {
             buffer: &buffer,
             layout: wgpu::TexelCopyBufferLayout {
@@ -155,7 +169,7 @@ pub fn rgba8_pixels(device: &wgpu::Device, queue: &wgpu::Queue, target: &wgpu::T
                 ..Default::default()
             },
         },
-        target.size(),
+        size,
     );
     queue.submit([encoder.finish()]);
     let slice = buffer.slice(..);
@@ -165,7 +179,7 @@ pub fn rgba8_pixels(device: &wgpu::Device, queue: &wgpu::Queue, target: &wgpu::T
     rx.recv_timeout(std::time::Duration::from_secs(5))
         .unwrap()
         .unwrap();
-    let mut pixels = Vec::with_capacity(row as usize * target.height() as usize);
+    let mut pixels = Vec::with_capacity(row as usize * size.height as usize);
     for line in slice
         .get_mapped_range()
         .unwrap()

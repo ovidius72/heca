@@ -1,0 +1,104 @@
+use super::{TextBox, TextRenderer, TextStyle};
+
+const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+
+fn render(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    renderer: &mut TextRenderer,
+    width: u32,
+    level: u32,
+) -> Vec<u8> {
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("text projection"),
+        size: wgpu::Extent3d {
+            width: width << level,
+            height: 64 << level,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: level + 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let view = texture.create_view(&wgpu::TextureViewDescriptor {
+        base_mip_level: level,
+        mip_level_count: Some(1),
+        ..Default::default()
+    });
+    let mut encoder = device.create_command_encoder(&Default::default());
+    renderer.begin_frame();
+    renderer.set_clip(None);
+    renderer.queue_terminal_run(
+        "rrrrr",
+        TextBox {
+            x: 0.,
+            y: 0.,
+            w: 45.5,
+            h: 24.,
+        },
+        15.,
+        TextStyle {
+            color: [1.; 4],
+            bold: false,
+            italic: false,
+            faux_italic: false,
+            font_family: Some("Maple Mono Normal NF"),
+        },
+        9.1,
+        &[0, 1, 2, 3, 4],
+        &[[1.; 4]; 5],
+        true,
+    );
+    renderer.set_clip(Some([0., 24., 16., 24.]));
+    renderer.queue_text("MMMM", 0., 24., 16., [1.; 4]);
+    renderer.set_clip(None);
+    renderer.queue_text("B", 32., 24., 16., [1.; 4]);
+    renderer.render(queue, &view, &mut encoder, None);
+    queue.submit([encoder.finish()]);
+    crate::gpu::rgba8_mip_pixels(device, queue, &texture, level)
+}
+
+#[test]
+fn implicit_projection_follows_each_attachment_even_with_cached_runs() {
+    let (device, queue) = crate::gpu::headless_device_or_skip!();
+    let mut implicit = TextRenderer::new(&device, FORMAT);
+    let mut explicit = TextRenderer::new(&device, FORMAT);
+    for renderer in [&mut implicit, &mut explicit] {
+        renderer.set_screen_size(&queue, 50.5, 51.2);
+        renderer.set_scale_factor(1.25);
+    }
+    for width in [63, 64, 63] {
+        explicit.set_target_size(width, 64);
+        let reference = render(&device, &queue, &mut explicit, width, 0);
+        assert!(reference[..width as usize * 24 * 4].iter().any(|&v| v != 0));
+        assert!(
+            reference == render(&device, &queue, &mut implicit, width, 0),
+            "width {width}"
+        );
+    }
+}
+
+#[test]
+fn implicit_mip_view_preserves_clipped_and_unclipped_text() {
+    let (device, queue) = crate::gpu::headless_device_or_skip!();
+    let mut renderer = TextRenderer::new(&device, FORMAT);
+    renderer.set_screen_size(&queue, 64., 64.);
+    let reference = render(&device, &queue, &mut renderer, 64, 0);
+    let rows = reference.as_chunks::<256>().0;
+    for columns in [0..16, 32..64] {
+        assert!(rows[24..].iter().any(|row| {
+            row[columns.start * 4..columns.end * 4]
+                .iter()
+                .any(|&v| v != 0)
+        }));
+    }
+    assert!(
+        rows[24..]
+            .iter()
+            .all(|row| row[16 * 4..32 * 4].iter().all(|&v| v == 0))
+    );
+    assert!(reference == render(&device, &queue, &mut renderer, 64, 1));
+}

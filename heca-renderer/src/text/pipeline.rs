@@ -238,7 +238,8 @@ impl TextRenderer {
             return;
         }
 
-        let (vertices, draws) = self.build_labels(queue);
+        let target = self.attachment_size(view);
+        let (vertices, draws) = self.build_labels(queue, target);
 
         if vertices.is_empty() {
             self.commands.clear();
@@ -282,17 +283,13 @@ impl TextRenderer {
         }
         // One bind group for all text now: the shared glyph atlas.
         rpass.set_bind_group(0, &self.atlas_bind_group, &[]);
-        let target_size = self.target_size.unwrap_or_else(|| {
-            let texture = view.texture();
-            [texture.width(), texture.height()]
-        });
         self.geometry.draw(
             queue,
             &mut rpass,
             &vertices,
             &draws,
             self.scale_factor as f32,
-            target_size,
+            target,
         );
     }
 }

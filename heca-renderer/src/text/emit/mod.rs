@@ -203,6 +203,7 @@ impl TextRenderer {
     pub(super) fn build_labels(
         &mut self,
         queue: &wgpu::Queue,
+        target: Option<[u32; 2]>,
     ) -> (Vec<TextVertex>, Vec<DrawRange>) {
         let commands = std::mem::take(&mut self.commands);
         if commands.is_empty() {
@@ -210,6 +211,8 @@ impl TextRenderer {
         }
 
         let scale = self.scale_factor as f32;
+        // Match the shader projection, keeping the display scale for shaping.
+        let scale_x = target.map_or(scale, |size| size[0] as f32 / self.screen_width);
         let mut vertices: Vec<TextVertex> = Vec::new();
         let mut draws: Vec<DrawRange> = Vec::new();
         let frame = self.frame;
@@ -238,7 +241,7 @@ impl TextRenderer {
                 line_box: cmd.line_box,
                 font_family: cmd.font_family.clone(),
                 scale_bits: scale.to_bits(),
-                run_scale_x_bits: cmd.run.as_ref().map_or(0, |_| self.run_scale_x().to_bits()),
+                run_scale_x_bits: cmd.run.as_ref().map_or(0, |_| scale_x.to_bits()),
                 start_col: cmd.run.as_ref().map(|r| r.start_col),
                 cell_w_bits: cmd.run.as_ref().map_or(0, |r| r.cell_w.to_bits()),
                 run_colors_hash: cmd.run.as_ref().map_or(0, |r| hash_colors(&r.col_colors)),
@@ -249,7 +252,11 @@ impl TextRenderer {
             // `label_cache`, glyph bitmaps in the atlas) and stash the final quads. A
             // hit skips straight to the append below — no per-glyph work.
             if !self.emit_cache.contains_key(&emit_key) {
-                let emitted = self.build_emission(queue, cmd, scaled_size, scale);
+                let emitted = if cmd.run.is_some() {
+                    self.build_run_emission(queue, cmd, scaled_size, scale, scale_x)
+                } else {
+                    self.build_label_emission(queue, cmd, scaled_size, scale)
+                };
                 self.emit_cache.insert(emit_key.clone(), emitted);
             }
 
@@ -263,7 +270,8 @@ impl TextRenderer {
             // geometry at all (the per-draw scissor in `render` would clip it away
             // anyway, but emitting + uploading it is wasted work — the whole point on a
             // small-damage frame like a caret blink). Skip only when *provably* outside.
-            if let Some(c) = combine_clip(crate::clip::frame_damage(), cmd.clip) {
+            let clip = combine_clip(crate::clip::frame_damage(), cmd.clip);
+            if let Some(c) = clip {
                 let i = intersect(c, emitted.bbox);
                 if i[2] <= 0.0 || i[3] <= 0.0 {
                     continue;
@@ -272,9 +280,16 @@ impl TextRenderer {
 
             let first = vertices.len() / 4;
             debug_assert!(emitted.verts.len().is_multiple_of(4));
-            vertices.extend_from_slice(&emitted.verts);
+            if let (None, Some(rect)) = (target, clip) {
+                super::target::append_clipped(&mut vertices, &emitted.verts, rect);
+                if vertices.len() / 4 == first {
+                    continue;
+                }
+            } else {
+                vertices.extend_from_slice(&emitted.verts);
+            }
             draws.push(DrawRange {
-                clip: cmd.clip,
+                clip,
                 quads: first..vertices.len() / 4,
             });
         }

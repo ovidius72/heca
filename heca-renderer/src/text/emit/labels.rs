@@ -17,16 +17,13 @@ impl TextRenderer {
     /// baked). Shaping is reused from `label_cache` on a hit; a miss shapes the text
     /// and rasterizes any not-yet-seen glyphs into the atlas. Returns the [`Emitted`]
     /// quads + their ink bbox for the retained-geometry cache.
-    pub(super) fn build_emission(
+    pub(super) fn build_label_emission(
         &mut self,
         queue: &wgpu::Queue,
         cmd: &TextCommand,
         scaled_size: f32,
         scale: f32,
     ) -> Emitted {
-        if cmd.run.is_some() {
-            return self.build_run_emission(queue, cmd, scaled_size, scale);
-        }
         let key = LabelKey {
             text: cmd.text.clone(),
             size_bits: scaled_size.to_bits(),
@@ -298,7 +295,8 @@ mod tests {
                             None,
                         );
                         let cmd = renderer.commands.pop().unwrap();
-                        let emitted = renderer.build_emission(&queue, &cmd, size * scale, scale);
+                        let emitted =
+                            renderer.build_label_emission(&queue, &cmd, size * scale, scale);
                         assert!(
                             (emitted.verts[0].position[0] - expected_x).abs() < 0.001,
                             "{icon:?} U+{cp:04X} at {size}px / {scale}x lost its font origin",
