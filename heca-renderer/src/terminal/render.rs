@@ -85,7 +85,8 @@ impl<'a> TerminalRenderer<'a> {
         surface: Option<TextBox>,
         damage: &TerminalDamage,
     ) {
-        self.render_damage(snapshot, rect, style, surface, damage, BandTarget::Scratch);
+        let rows = bands::rows_to_draw(damage, snapshot.rows);
+        self.render_damage(snapshot, rect, style, surface, &rows, BandTarget::Scratch);
     }
 
     fn render_damage(

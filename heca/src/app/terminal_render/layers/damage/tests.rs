@@ -1,6 +1,6 @@
 use super::{
     TerminalCopyBand, graphics_signature, image_row_ranges, merge_row_ranges, ranges_overlap,
-    retained_damage_to_apply, rows_to_draw, terminal_damage_copy_bands,
+    retained_damage_to_apply, terminal_damage_copy_bands,
 };
 use heca_core::backend::{TerminalDamage, TerminalRowRange, TerminalSnapshot};
 
@@ -316,25 +316,5 @@ fn graphics_signature_changes_with_placements() {
         one,
         graphics_signature(&[other_image]),
         "new image id changes it"
-    );
-}
-
-/// **The rows next to a copied band are drawn with it**: its edges round out to whole pixels that
-/// belong partly to them, so without them the copy would leave a seam of empty pixels.
-#[test]
-fn the_rows_next_to_a_damaged_band_are_drawn_with_it() {
-    let damage = TerminalDamage::Rows(vec![rng(3, 5), rng(6, 7)]);
-    assert_eq!(
-        rows_to_draw(&damage, 10),
-        TerminalDamage::Rows(vec![rng(2, 8)])
-    );
-}
-
-#[test]
-fn the_rows_drawn_stay_within_the_grid() {
-    let damage = TerminalDamage::Rows(vec![rng(0, 1), rng(9, 10)]);
-    assert_eq!(
-        rows_to_draw(&damage, 10),
-        TerminalDamage::Rows(vec![rng(0, 2), rng(8, 10)])
     );
 }

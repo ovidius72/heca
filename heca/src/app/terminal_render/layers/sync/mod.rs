@@ -1,7 +1,7 @@
 //! Keeping every terminal's retained texture up to date.
 
 use super::damage::{
-    TerminalCopyBand, graphics_signature, image_row_ranges, retained_damage_to_apply, rows_to_draw,
+    TerminalCopyBand, graphics_signature, image_row_ranges, retained_damage_to_apply,
     terminal_damage_copy_bands,
 };
 use crate::app::terminal_host::TerminalMount;
@@ -353,7 +353,7 @@ fn queue_terminal_bands(
         rect_to_text_box(mount.content_rect),
         style,
         Some(rect_to_text_box(surface)),
-        &rows_to_draw(damage, mount.snapshot.rows),
+        damage,
     );
     terminal_damage_copy_bands(
         damage,
