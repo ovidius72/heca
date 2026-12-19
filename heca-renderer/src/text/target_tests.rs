@@ -91,6 +91,7 @@ fn implicit_mip_view_preserves_clipped_and_unclipped_text() {
         return;
     };
     let mut renderer = TextRenderer::new(&device, FORMAT);
+    renderer.geometry = super::geometry::Geometry::with_budget(&device, 256);
     renderer.set_screen_size(&queue, 64., 64.);
     let reference = render(&device, &queue, &mut renderer, 64, None);
     let rows = reference.as_chunks::<256>().0;

@@ -5,9 +5,9 @@ use super::pipeline::TextVertex;
 use super::target::{MipVertex, MipView};
 use crate::clip::scissor_px;
 use std::ops::Range;
-use wgpu::util::DeviceExt;
 
 type Quad = [TextVertex; 4];
+#[cfg(test)]
 const QUAD_BYTES: u64 = size_of::<Quad>() as u64;
 const INDICES_PER_QUAD: u32 = 6;
 const PAGE_BYTES: u64 = 4 * 1024 * 1024;
@@ -21,7 +21,7 @@ pub(super) struct Geometry {
     device: wgpu::Device,
     pages: Vec<wgpu::Buffer>,
     indices: wgpu::Buffer,
-    capacity: usize,
+    page_bytes: usize,
     used: usize,
     previous_pages: usize,
 }
@@ -31,13 +31,13 @@ impl Geometry {
         Self::with_budget(device, PAGE_BYTES)
     }
 
-    fn with_budget(device: &wgpu::Device, bytes: u64) -> Self {
-        let (capacity, indices) = crate::gpu::quad_page::<TextVertex>(device, bytes);
+    pub(super) fn with_budget(device: &wgpu::Device, bytes: u64) -> Self {
+        let (_, indices) = crate::gpu::quad_page::<TextVertex>(device, bytes);
         Self {
             device: device.clone(),
             pages: Vec::new(),
             indices,
-            capacity,
+            page_bytes: bytes.min(device.limits().max_buffer_size) as usize,
             used: 0,
             previous_pages: 0,
         }
@@ -46,30 +46,66 @@ impl Geometry {
     pub(super) fn begin_frame(&mut self) {
         // Also trim for existing clients that only call begin_frame.
         self.end_frame();
-        self.previous_pages = self.used.div_ceil(self.capacity);
+        self.previous_pages = self.used.div_ceil(self.page_bytes);
         self.used = 0;
     }
 
     pub(super) fn end_frame(&mut self) -> bool {
         // Bridge one partial repaint between full frames. Two light frames
         // release the peak, even if rendering then stops while hidden.
-        let pages = self.used.div_ceil(self.capacity);
+        let pages = self.used.div_ceil(self.page_bytes);
         let keep = pages.max(self.previous_pages).max(1);
         let trimmed = self.pages.len() > keep;
         self.pages.truncate(keep);
         trimmed
     }
 
+    // Byte offsets let differently sized vertex formats share a page.
+    fn remaining<Q>(&self) -> usize {
+        let bytes = self.page_bytes - self.used % self.page_bytes;
+        let capacity = self.page_bytes / size_of::<Q>();
+        assert!(capacity > 0);
+        let room = bytes / size_of::<Q>();
+        if room == 0 { capacity } else { room }
+    }
+
+    fn upload<Q: bytemuck::Pod>(
+        &mut self,
+        queue: &wgpu::Queue,
+        pass: &mut wgpu::RenderPass<'_>,
+        quads: &[Q],
+    ) {
+        let bytes = bytemuck::cast_slice(quads);
+        let offset = self.used % self.page_bytes;
+        if offset + bytes.len() > self.page_bytes {
+            self.used += self.page_bytes - offset;
+        }
+        let page = self.used / self.page_bytes;
+        if page == self.pages.len() {
+            self.pages
+                .push(self.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("text vertices"),
+                    size: self.page_bytes as u64,
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                }));
+        }
+        let start = (self.used % self.page_bytes) as u64;
+        let buffer = &self.pages[page];
+        queue.write_buffer(buffer, start, bytes);
+        pass.set_vertex_buffer(0, buffer.slice(start..start + bytes.len() as u64));
+        self.used += bytes.len();
+    }
+
     pub(super) fn draw_mip(
-        &self,
+        &mut self,
+        queue: &wgpu::Queue,
         pass: &mut wgpu::RenderPass<'_>,
         vertices: &[TextVertex],
         draws: &[DrawRange],
         mip: &MipView,
     ) {
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
-        let capacity = self.capacity * size_of::<Quad>() / size_of::<[MipVertex; 4]>();
-        assert!(capacity > 0);
         let mut visible = draws.iter().flat_map(|draw| {
             mip.visible(
                 &vertices[draw.quads.start * 4..draw.quads.end * 4],
@@ -79,18 +115,11 @@ impl Geometry {
         let mut page = Vec::new();
         loop {
             page.clear();
-            page.extend(visible.by_ref().take(capacity));
+            page.extend(visible.by_ref().take(self.remaining::<[MipVertex; 4]>()));
             if page.is_empty() {
                 break;
             }
-            let buffer = self
-                .device
-                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("text mip vertices"),
-                    contents: bytemuck::cast_slice(&page),
-                    usage: wgpu::BufferUsages::VERTEX,
-                });
-            pass.set_vertex_buffer(0, buffer.slice(..));
+            self.upload(queue, pass, &page);
             pass.draw_indexed(0..page.len() as u32 * INDICES_PER_QUAD, 0, 0..1);
         }
     }
@@ -109,22 +138,8 @@ impl Geometry {
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
         let mut first = 0;
         while first < quads.len() {
-            let page = self.used / self.capacity;
-            let offset = self.used % self.capacity;
-            if page == self.pages.len() {
-                self.pages
-                    .push(self.device.create_buffer(&wgpu::BufferDescriptor {
-                        label: Some("text vertices"),
-                        size: self.capacity as u64 * QUAD_BYTES,
-                        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                        mapped_at_creation: false,
-                    }));
-            }
-            let end = quads.len().min(first + self.capacity - offset);
-            let start_byte = offset as u64 * QUAD_BYTES;
-            let buffer = &self.pages[page];
-            queue.write_buffer(buffer, start_byte, bytemuck::cast_slice(&quads[first..end]));
-            pass.set_vertex_buffer(0, buffer.slice(start_byte..));
+            let end = quads.len().min(first + self.remaining::<Quad>());
+            self.upload(queue, pass, &quads[first..end]);
             // A label can straddle two pages. Preserve its clip and rebase
             // both pieces to the corresponding slice of the vertex buffer.
             let start = draws.partition_point(|draw| draw.quads.end <= first);
@@ -143,7 +158,6 @@ impl Geometry {
                     0..1,
                 );
             }
-            self.used += end - first;
             first = end;
         }
     }

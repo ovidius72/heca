@@ -298,7 +298,8 @@ impl TextRenderer {
                 .draw(queue, &mut rpass, &vertices, &draws, scale, size);
         } else {
             let mip = MipView::new(view, self.screen_size, scale);
-            self.geometry.draw_mip(&mut rpass, &vertices, &draws, &mip);
+            self.geometry
+                .draw_mip(queue, &mut rpass, &vertices, &draws, &mip);
         }
     }
 }
