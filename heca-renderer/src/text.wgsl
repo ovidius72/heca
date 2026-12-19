@@ -59,8 +59,9 @@ fn vs_main(in: VertexInput) -> VertexOutput {
 }
 
 @vertex
-fn vs_mip(in: VertexInput, @location(4) edges: vec4<f32>) -> VertexOutput {
-    return project(in, edges);
+fn vs_mip(@location(0) pos_uv: vec4<f32>, @location(1) color: vec4<f32>,
+          @location(2) additive: f32, @location(3) edges: vec4<f32>) -> VertexOutput {
+    return project(VertexInput(pos_uv.xy, pos_uv.zw, color, additive), edges);
 }
 
 fn shade(in: VertexOutput) -> vec4<f32> {

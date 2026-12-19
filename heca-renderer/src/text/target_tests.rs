@@ -84,7 +84,12 @@ fn implicit_projection_follows_each_attachment_even_with_cached_runs() {
 
 #[test]
 fn implicit_mip_view_preserves_clipped_and_unclipped_text() {
-    let (device, queue) = crate::gpu::headless_device_or_skip!();
+    let Some((device, queue)) = crate::gpu::headless_with_limits(wgpu::Limits {
+        max_vertex_buffers: 1,
+        ..Default::default()
+    }) else {
+        return;
+    };
     let mut renderer = TextRenderer::new(&device, FORMAT);
     renderer.set_screen_size(&queue, 64., 64.);
     let reference = render(&device, &queue, &mut renderer, 64, None);

@@ -47,8 +47,8 @@ pub struct TextRenderer {
     geometry: geometry::Geometry,
     uniform_buffer: wgpu::Buffer,
     scale_factor: f64,
-    /// Logical width uploaded to the text vertex shader.
-    screen_width: f32,
+    /// Logical size uploaded to the text vertex shader.
+    screen_size: [f32; 2],
     /// Physical framebuffer size `[w, h]` for clamping scissor rects.
     target_size: Option<[u32; 2]>,
     /// Clip rect (logical px) applied to subsequently queued text; `None` = unclipped.

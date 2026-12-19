@@ -212,7 +212,7 @@ impl TextRenderer {
 
         let scale = self.scale_factor as f32;
         // Match the shader projection, keeping the display scale for shaping.
-        let scale_x = target.map_or(scale, |size| size[0] as f32 / self.screen_width);
+        let scale_x = target.map_or(scale, |size| size[0] as f32 / self.screen_size[0]);
         let mut vertices: Vec<TextVertex> = Vec::new();
         let mut draws: Vec<DrawRange> = Vec::new();
         let frame = self.frame;

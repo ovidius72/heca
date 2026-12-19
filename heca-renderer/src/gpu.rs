@@ -119,6 +119,13 @@ pub(crate) fn quad_indices(quad_count: usize) -> Vec<u32> {
 /// machine has no GPU adapter (a CI runner): the reason is printed.
 #[cfg(any(test, feature = "testing"))]
 pub fn headless_device() -> Option<(wgpu::Device, wgpu::Queue)> {
+    headless_with_limits(wgpu::Limits::default())
+}
+
+#[cfg(any(test, feature = "testing"))]
+pub(crate) fn headless_with_limits(
+    required_limits: wgpu::Limits,
+) -> Option<(wgpu::Device, wgpu::Queue)> {
     let instance = wgpu::Instance::default();
     let adapter = match pollster::block_on(instance.request_adapter(&Default::default())) {
         Ok(adapter) => adapter,
@@ -128,8 +135,11 @@ pub fn headless_device() -> Option<(wgpu::Device, wgpu::Queue)> {
         }
     };
     Some(
-        pollster::block_on(adapter.request_device(&Default::default()))
-            .expect("a rendering device"),
+        pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            required_limits,
+            ..Default::default()
+        }))
+        .expect("a rendering device"),
     )
 }
 

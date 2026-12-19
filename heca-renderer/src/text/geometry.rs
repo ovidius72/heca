@@ -2,6 +2,7 @@
 //! encoder, so their vertex data must remain distinct until submission.
 
 use super::pipeline::TextVertex;
+use super::target::{MipVertex, MipView};
 use crate::clip::scissor_px;
 use std::ops::Range;
 use wgpu::util::DeviceExt;
@@ -66,6 +67,41 @@ impl Geometry {
         trimmed
     }
 
+    pub(super) fn draw_mip(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        vertices: &[TextVertex],
+        draws: &[DrawRange],
+        mip: &MipView,
+    ) {
+        pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
+        let capacity = self.capacity * size_of::<Quad>() / size_of::<[MipVertex; 4]>();
+        assert!(capacity > 0);
+        let mut visible = draws.iter().flat_map(|draw| {
+            mip.visible(
+                &vertices[draw.quads.start * 4..draw.quads.end * 4],
+                draw.clip,
+            )
+        });
+        let mut page = Vec::new();
+        loop {
+            page.clear();
+            page.extend(visible.by_ref().take(capacity));
+            if page.is_empty() {
+                break;
+            }
+            let buffer = self
+                .device
+                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("text mip vertices"),
+                    contents: bytemuck::cast_slice(&page),
+                    usage: wgpu::BufferUsages::VERTEX,
+                });
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            pass.draw_indexed(0..page.len() as u32 * INDICES_PER_QUAD, 0, 0..1);
+        }
+    }
+
     pub(super) fn draw(
         &mut self,
         queue: &wgpu::Queue,
@@ -73,7 +109,7 @@ impl Geometry {
         vertices: &[TextVertex],
         draws: &[DrawRange],
         scale: f32,
-        target: Option<[u32; 2]>,
+        size: [u32; 2],
     ) {
         let (quads, tail) = vertices.as_chunks::<4>();
         debug_assert!(tail.is_empty());
@@ -99,44 +135,19 @@ impl Geometry {
             // A label can straddle two pages. Preserve its clip and rebase
             // both pieces to the corresponding slice of the vertex buffer.
             let start = draws.partition_point(|draw| draw.quads.end <= first);
-            let remaining = &draws[start..];
-            let batch = &remaining[..remaining.partition_point(|d| d.quads.start < end)];
-            // At most one clip per quad, so this allocation is bounded by the
-            // page budget. Ordinary attachments keep the hardware scissor.
-            if target.is_none() {
-                let edges: Vec<_> = batch
-                    .iter()
-                    .map(|d| {
-                        d.clip.map_or([0., 0., f32::MAX, f32::MAX], |rect| {
-                            crate::clip::pixel_edges(rect, scale)
-                        })
-                    })
-                    .collect();
-                let clips = self
-                    .device
-                    .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                        label: Some("text mip clips"),
-                        contents: bytemuck::cast_slice(&edges),
-                        usage: wgpu::BufferUsages::VERTEX,
-                    });
-                pass.set_vertex_buffer(1, clips.slice(..));
-            }
-            for (index, draw) in batch.iter().enumerate() {
-                if let Some(size) = target {
-                    let (x, y, w, h) = draw
-                        .clip
-                        .map_or((0, 0, size[0], size[1]), |c| scissor_px(c, scale, size));
-                    if w == 0 || h == 0 {
-                        continue;
-                    }
-                    pass.set_scissor_rect(x, y, w, h);
+            for draw in draws[start..].iter().take_while(|d| d.quads.start < end) {
+                let (x, y, w, h) = draw
+                    .clip
+                    .map_or((0, 0, size[0], size[1]), |c| scissor_px(c, scale, size));
+                if w == 0 || h == 0 {
+                    continue;
                 }
+                pass.set_scissor_rect(x, y, w, h);
                 let local = |q: usize| (q - first) as u32 * INDICES_PER_QUAD;
-                let instance = if target.is_none() { index as u32 } else { 0 };
                 pass.draw_indexed(
                     local(draw.quads.start.max(first))..local(draw.quads.end.min(end)),
                     0,
-                    instance..instance + 1,
+                    0..1,
                 );
             }
             self.used += end - first;

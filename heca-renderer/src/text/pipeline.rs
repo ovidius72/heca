@@ -6,6 +6,7 @@ use wgpu::util::DeviceExt;
 
 use super::TextRenderer;
 use super::geometry::Geometry;
+use super::target::{MipVertex, MipView};
 use crate::composite::content_clip_stencil_state;
 use crate::font;
 
@@ -125,17 +126,11 @@ impl Pipelines {
     }
 
     fn create(&self, stencil: bool, mip: bool) -> wgpu::RenderPipeline {
-        let vertices = Some(wgpu::VertexBufferLayout {
-            array_stride: size_of::<TextVertex>() as wgpu::BufferAddress,
-            step_mode: wgpu::VertexStepMode::Vertex,
-            attributes: &TextVertex::ATTRIBUTES,
-        });
-        let edges = Some(wgpu::VertexBufferLayout {
-            array_stride: size_of::<[f32; 4]>() as wgpu::BufferAddress,
-            step_mode: wgpu::VertexStepMode::Instance,
-            attributes: &wgpu::vertex_attr_array![4 => Float32x4],
-        });
-        let buffers = [vertices, edges];
+        let (stride, attributes) = if mip {
+            (size_of::<MipVertex>(), &MipVertex::ATTRIBUTES)
+        } else {
+            (size_of::<TextVertex>(), &TextVertex::ATTRIBUTES)
+        };
         self.device
             .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(if stencil {
@@ -148,7 +143,11 @@ impl Pipelines {
                     module: &self.shader,
                     entry_point: Some(if mip { "vs_mip" } else { "vs_main" }),
                     compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    buffers: if mip { &buffers } else { &buffers[..1] },
+                    buffers: &[Some(wgpu::VertexBufferLayout {
+                        array_stride: stride as u64,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes,
+                    })],
                 },
                 fragment: Some(wgpu::FragmentState {
                     module: &self.shader,
@@ -216,7 +215,7 @@ impl TextRenderer {
             geometry: Geometry::new(device),
             uniform_buffer,
             scale_factor: 1.0,
-            screen_width: 1.0,
+            screen_size: [1.; 2],
             target_size: None,
             current_clip: None,
             passes: 0,
@@ -233,7 +232,7 @@ impl TextRenderer {
     }
 
     pub fn set_screen_size(&mut self, queue: &wgpu::Queue, width: f32, height: f32) {
-        self.screen_width = width;
+        self.screen_size = [width, height];
         let uniforms = Uniforms {
             screen_size: [width, height],
             _pad: [0.0; 2],
@@ -293,13 +292,13 @@ impl TextRenderer {
         }
         // One bind group for all text now: the shared glyph atlas.
         rpass.set_bind_group(0, &self.atlas_bind_group, &[]);
-        self.geometry.draw(
-            queue,
-            &mut rpass,
-            &vertices,
-            &draws,
-            self.scale_factor as f32,
-            target,
-        );
+        let scale = self.scale_factor as f32;
+        if let Some(size) = target {
+            self.geometry
+                .draw(queue, &mut rpass, &vertices, &draws, scale, size);
+        } else {
+            let mip = MipView::new(view, self.screen_size, scale);
+            self.geometry.draw_mip(&mut rpass, &vertices, &draws, &mip);
+        }
     }
 }
