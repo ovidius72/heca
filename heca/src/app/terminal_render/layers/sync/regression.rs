@@ -241,3 +241,34 @@ fn terminal_ink_follows_the_projection_when_texture_width_rounds_up() {
     });
     assert!(before != after, "the projected glyphs must actually move");
 }
+
+#[test]
+fn splitting_a_terminal_run_keeps_the_last_glyph_in_place() {
+    let Some(mut frame) = TerminalFrame::new() else {
+        return;
+    };
+    let scale = 1.25;
+    let mut mount = repeated_run("r", 5, 7.1 * scale as f32, scale);
+    mount.content_rect.loc.x = 4.0;
+    let mut render = |mount: &TerminalMount| {
+        let (_, scratch) = frame.draw(mount, &TerminalDamage::Full, style(12.0, 0.0), scale);
+        rgba8_pixels(&frame.device, &frame.queue, scratch.texture())
+    };
+    let whole = render(&mount);
+    mount.snapshot.lines[0].cells[2].text.clear();
+    let split = render(&mount);
+    // Column four begins at 40.5 physical pixels. Splitting before column
+    // three must not change which side of that boundary is chosen.
+    let mut visible = false;
+    for (before, after) in whole
+        .as_chunks::<{ STRIDE as usize }>()
+        .0
+        .iter()
+        .zip(split.as_chunks::<{ STRIDE as usize }>().0)
+    {
+        let start = 40 * 4;
+        visible |= before[start..].iter().any(|&v| v != 0);
+        assert_eq!(&before[start..], &after[start..], "unchanged glyph moved");
+    }
+    assert!(visible);
+}

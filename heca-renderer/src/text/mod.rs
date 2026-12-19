@@ -29,6 +29,7 @@ use cosmic_text::{FontSystem, SwashCache, Weight};
 
 use emit::{EmitKey, Emitted};
 use layout::{LabelKey, LabelLayout, RunLayout};
+pub(crate) use queue::TerminalRun;
 use queue::TextCommand;
 
 pub struct TextRenderer {

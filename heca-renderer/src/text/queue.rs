@@ -48,21 +48,23 @@ pub(super) struct TextCommand {
 }
 
 /// Per-run terminal layout metadata carried alongside a [`TextCommand`].
-pub(super) struct TerminalRun {
-    /// Logical cell width; each glyph is snapped to `run_x + col * cell_w`.
-    pub(super) cell_w: f32,
+pub(crate) struct TerminalRun {
+    /// Absolute first column on the grid whose origin is the command's x.
+    pub(crate) start_col: usize,
+    /// Logical cell width.
+    pub(crate) cell_w: f32,
     /// Per-byte column offset within the run text: `byte_cols[b]` is the cell
     /// column (relative to the run start) of the cell that byte `b` belongs to.
     /// Length equals the run text's byte length. Derived from cell display
     /// widths, so it is a pure function of the run's cells.
-    pub(super) byte_cols: Vec<u16>,
+    pub(crate) byte_cols: Vec<u16>,
     /// Per-column foreground color: `col_colors[col]` tints the glyph snapped to
     /// that column. Lets a ligature span a color boundary while each glyph keeps
     /// its own cell's color.
-    pub(super) col_colors: Vec<[f32; 4]>,
+    pub(crate) col_colors: Vec<[f32; 4]>,
     /// Whether `calt`/`liga`/`clig` are applied. `false` disables them so the run
     /// shapes character-by-character (no ligatures).
-    pub(super) ligatures: bool,
+    pub(crate) ligatures: bool,
 }
 
 impl TextCommand {
@@ -201,6 +203,30 @@ impl TextRenderer {
         col_colors: &[[f32; 4]],
         ligatures: bool,
     ) {
+        self.queue_grid_run(
+            text,
+            rect,
+            font_size,
+            style,
+            TerminalRun {
+                start_col: 0,
+                cell_w,
+                byte_cols: byte_cols.to_vec(),
+                col_colors: col_colors.to_vec(),
+                ligatures,
+            },
+        );
+    }
+
+    /// Keep the grid origin independent of run boundaries until glyph placement.
+    pub(crate) fn queue_grid_run(
+        &mut self,
+        text: &str,
+        rect: TextBox,
+        font_size: f32,
+        style: TextStyle<'_>,
+        run: TerminalRun,
+    ) {
         self.commands.push(TextCommand {
             weight: shape::weight_of(style.bold),
             italic: style.italic,
@@ -209,12 +235,7 @@ impl TextRenderer {
             font_family: style.font_family.map(str::to_string),
             // No halo, ever (the default): cell glyphs are the hottest path in the app (thousands
             // per frame) and a halo multiplies their vertex count.
-            run: Some(TerminalRun {
-                cell_w,
-                byte_cols: byte_cols.to_vec(),
-                col_colors: col_colors.to_vec(),
-                ligatures,
-            }),
+            run: Some(run),
             ..TextCommand::new(text, rect, font_size, style.color, self.current_clip)
         });
     }

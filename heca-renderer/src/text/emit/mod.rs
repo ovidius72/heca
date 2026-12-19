@@ -111,8 +111,8 @@ pub(super) struct EmitKey {
     pub(super) scale_bits: u32,
     /// Horizontal projection baked into terminal quads (zero for labels).
     pub(super) run_scale_x_bits: u32,
-    /// True for terminal row-runs (cell-snapped emission path).
-    pub(super) run: bool,
+    /// First grid column for terminal runs, absent for labels.
+    pub(super) start_col: Option<usize>,
     /// Cell width in `f32::to_bits()` form for terminal runs (`0` otherwise);
     /// it drives per-glyph cell snapping, so it must be part of the identity.
     pub(super) cell_w_bits: u32,
@@ -239,7 +239,7 @@ impl TextRenderer {
                 font_family: cmd.font_family.clone(),
                 scale_bits: scale.to_bits(),
                 run_scale_x_bits: cmd.run.as_ref().map_or(0, |_| self.run_scale_x().to_bits()),
-                run: cmd.run.is_some(),
+                start_col: cmd.run.as_ref().map(|r| r.start_col),
                 cell_w_bits: cmd.run.as_ref().map_or(0, |r| r.cell_w.to_bits()),
                 run_colors_hash: cmd.run.as_ref().map_or(0, |r| hash_colors(&r.col_colors)),
                 ligatures: cmd.run.as_ref().is_none_or(|r| r.ligatures),

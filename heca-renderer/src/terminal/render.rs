@@ -3,7 +3,7 @@ use super::decorations::{
 };
 use super::*;
 use crate::primitive::PrimitiveRenderer;
-use crate::text::{TextBox, TextRenderer, TextStyle};
+use crate::text::{TerminalRun, TextBox, TextRenderer, TextStyle};
 use heca_core::backend::{
     HyperlinkSpan, TerminalCursorShape, TerminalDamage, TerminalLine, TerminalRowRange,
     TerminalSnapshot,
@@ -469,11 +469,10 @@ fn flush_text_run(
     if r.text.is_empty() {
         return;
     }
-    let x = px + r.start_col as f32 * cell_w;
-    text_renderer.queue_terminal_run(
+    text_renderer.queue_grid_run(
         &r.text,
         TextBox {
-            x,
+            x: px,
             y,
             w: r.col_off as f32 * cell_w,
             h: cell_h,
@@ -488,10 +487,13 @@ fn flush_text_run(
             faux_italic: r.style.faux_italic,
             font_family: Some(r.style.family),
         },
-        cell_w,
-        &r.byte_cols,
-        &r.col_colors,
-        style.ligatures,
+        TerminalRun {
+            start_col: r.start_col,
+            cell_w,
+            byte_cols: r.byte_cols,
+            col_colors: r.col_colors,
+            ligatures: style.ligatures,
+        },
     );
 }
 
