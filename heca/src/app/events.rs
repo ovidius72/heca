@@ -154,6 +154,8 @@ pub(crate) fn handle_window_event(
                 state.text_renderer.suspend();
                 state.gpu_retirement.request();
             } else {
+                // A new occlusion must serve its first terminal read immediately.
+                state.hidden_read_at = None;
                 state.mark_full_redraw();
                 state.window.request_redraw();
             }
