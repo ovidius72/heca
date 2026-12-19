@@ -9,7 +9,7 @@ use crate::app::terminal_render::{TerminalRenderState, rect_to_text_box};
 use crate::app_state::AppState;
 use crate::chrome::panes::terminal::TerminalId;
 use heca_core::backend::TerminalDamage;
-use heca_core::layout::{Point, Rectangle};
+use heca_core::layout::{Point, Rectangle, Size};
 use heca_renderer::image::ImageLayer;
 use heca_renderer::terminal::{TerminalRenderer, TerminalStyle};
 use std::hash::{Hash, Hasher};
@@ -42,7 +42,7 @@ pub(crate) fn sync_retained_terminal_layers(
         let mut pane_style = terminal_style;
         pane_style.font_size = state.terminal_font_size(pane.id);
         pane_style.surface_alpha = pane.opacity;
-        let render_key = terminal_layer_render_key(&pane_style);
+        let render_key = terminal_layer_render_key(&pane_style, mount.surface_rect.size);
 
         let physical_size = retained_terminal_texture_size(mount.surface_rect, state.scale_factor);
         // The offscreen scratch must match the pane's exact physical size. A
@@ -73,8 +73,8 @@ pub(crate) fn sync_retained_terminal_layers(
             physical_size.width,
             physical_size.height,
         );
-        let style_changed = layer.render_key != render_key;
-        if style_changed {
+        let render_key_changed = layer.render_key != render_key;
+        if render_key_changed {
             layer.render_key = render_key;
         }
         // A layer created this frame is transparent, so its first update paints
@@ -102,11 +102,11 @@ pub(crate) fn sync_retained_terminal_layers(
         // when there is nothing to do we skip the update entirely so unchanged
         // rows stay visible; otherwise only the dirty rows — text damage plus the
         // rows the inline images cover (`terminal-task-23`) — are re-rendered. A
-        // resize or style change still forces a full repaint. An image placement
+        // resize, projection or style change still forces a full repaint. An image placement
         // change or animation frame advance damages the image rows (old ∪ new).
         let Some(damage) = retained_damage_to_apply(
             resized || created,
-            style_changed,
+            render_key_changed,
             graphics_changed || anim_advanced,
             &mount.damage,
             &image_rows_now,
@@ -152,8 +152,12 @@ fn retain_live_terminal_layers(state: &mut AppState) {
     state.terminal_zoom.retain(|id| backends.is_issued(id));
 }
 
-fn terminal_layer_render_key(style: &TerminalStyle<'_>) -> u64 {
+fn terminal_layer_render_key(style: &TerminalStyle<'_>, size: Size) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    // The shader sees the logical dimensions as f32. Distinct projections can
+    // share one rounded physical texture, even when the PTY grid is unchanged.
+    (size.w as f32).to_bits().hash(&mut hasher);
+    (size.h as f32).to_bits().hash(&mut hasher);
     style.font_size.to_bits().hash(&mut hasher);
     style.surface_alpha.to_bits().hash(&mut hasher);
     style.families.normal.hash(&mut hasher);

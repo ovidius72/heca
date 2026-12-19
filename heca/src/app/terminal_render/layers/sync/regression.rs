@@ -175,7 +175,7 @@ fn repeated_run(letter: &str, cols: usize, advance: f32, scale: f64) -> Terminal
 
 /// Compare the ink of each copy with the first glyph at an integer origin.
 /// A transparent background isolates the glyph mask from the cell fill.
-fn check_ink(frame: &mut TerminalFrame, mount: &TerminalMount, scale: f64, font: f32) {
+fn check_ink(frame: &mut TerminalFrame, mount: &TerminalMount, scale: f64, font: f32) -> Vec<u8> {
     let advance = mount.snapshot.cell_w * (SIDE as f32 / mount.surface_rect.size.w as f32);
     let letter = &mount.snapshot.lines[0].cells[0].text;
     let (_, rgba) = frame.draw(mount, &mount.damage, style(font, 0.0), scale);
@@ -192,6 +192,7 @@ fn check_ink(frame: &mut TerminalFrame, mount: &TerminalMount, scale: f64, font:
             );
         }
     }
+    rgba
 }
 
 #[test]
@@ -222,12 +223,13 @@ fn terminal_ink_follows_the_projection_when_texture_width_rounds_up() {
     let scale = 1.25;
     let mut mount = repeated_run("r", 5, 11.375, scale);
     // Keep the text and target identical so a stale geometry cache is visible.
-    for width in [SIDE as f64 / scale, 50.5] {
+    let [before, after] = [SIDE as f64 / scale, 50.5].map(|width| {
         mount.surface_rect.size.w = width;
         assert_eq!(
             super::retained_terminal_texture_size(mount.surface_rect, scale).width,
             SIDE
         );
-        check_ink(&mut frame, &mount, scale, 15.0);
-    }
+        check_ink(&mut frame, &mount, scale, 15.0)
+    });
+    assert!(before != after, "the projected glyphs must actually move");
 }

@@ -14,7 +14,7 @@ pub(crate) struct TerminalCopyBand {
 /// Returns `None` to skip the update entirely — the retained layer already
 /// holds the last frame's content, so unchanged rows stay visible and only the
 /// dirty rows need repainting. Returns `Some(Full)` when the layer was resized or
-/// its style render-key changed (a structural change forces every row to be
+/// its style or projection changed (a structural change forces every row to be
 /// repainted, otherwise the resized/retinted grid would show stale content).
 /// Otherwise the backend's per-frame damage passes through unchanged, so only
 /// the rows it reports are redrawn.
@@ -30,15 +30,15 @@ pub(crate) struct TerminalCopyBand {
 /// text actually overlaps it.
 pub(super) fn retained_damage_to_apply(
     resized: bool,
-    style_changed: bool,
+    render_key_changed: bool,
     graphics_changed: bool,
     mount_damage: &TerminalDamage,
     image_rows_now: &[TerminalRowRange],
     image_rows_prev: &[TerminalRowRange],
 ) -> Option<TerminalDamage> {
-    // A structural change (resize / style) still repaints every row; the per-row
+    // A structural change (resize / style / projection) still repaints every row; the per-row
     // path can't reason about the whole grid moving or re-shaping.
-    if resized || style_changed {
+    if resized || render_key_changed {
         return Some(TerminalDamage::Full);
     }
     // A `Full` text damage subsumes any image rows.
