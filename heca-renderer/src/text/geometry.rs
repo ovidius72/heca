@@ -43,6 +43,12 @@ impl Geometry {
         }
     }
 
+    pub(super) fn suspend(&mut self) {
+        self.pages.clear();
+        self.used = 0;
+        self.previous_pages = 0;
+    }
+
     pub(super) fn begin_frame(&mut self) {
         // Also trim for existing clients that only call begin_frame.
         self.end_frame();
@@ -258,6 +264,20 @@ mod tests {
         assert_eq!(renderer.geometry.pages[1], second);
         assert!(!submit(&device, &queue, &mut renderer, false).1);
         assert!(submit(&device, &queue, &mut renderer, false).1);
+        assert_eq!(renderer.geometry.pages.len(), 1);
+    }
+
+    #[test]
+    fn suspension_drops_peak_pages_without_an_extra_redraw() {
+        let (device, queue) = crate::gpu::headless_device_or_skip!();
+        let mut renderer = TextRenderer::new(&device, FORMAT);
+        renderer.set_screen_size(&queue, 128.0, 64.0);
+        renderer.geometry = Geometry::with_budget(&device, QUAD_BYTES * 5);
+        submit(&device, &queue, &mut renderer, true);
+        assert_eq!(renderer.geometry.pages.len(), 2);
+        renderer.suspend();
+        assert!(renderer.geometry.pages.is_empty());
+        submit(&device, &queue, &mut renderer, false);
         assert_eq!(renderer.geometry.pages.len(), 1);
     }
 

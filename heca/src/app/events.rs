@@ -150,7 +150,10 @@ pub(crate) fn handle_window_event(
         // hidden is drawn in one frame when it shows again.
         WindowEvent::Occluded(occluded) => {
             state.window_occluded = occluded;
-            if !occluded {
+            if occluded {
+                state.text_renderer.suspend();
+                let _ = state.device.poll(wgpu::PollType::Poll);
+            } else {
                 state.mark_full_redraw();
                 state.window.request_redraw();
             }

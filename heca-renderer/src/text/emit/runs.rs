@@ -20,7 +20,7 @@ impl TextRenderer {
         cmd: &TextCommand,
         scaled_size: f32,
         scale: f32,
-        scale_x: f32,
+        [scale_x, bitmap_x]: [f32; 2],
     ) -> Emitted {
         let run = cmd
             .run
@@ -118,9 +118,9 @@ impl TextRenderer {
             let column = run.start_col + usize::from(g.col);
             let cell_x = ((cmd.x + column as f32 * run.cell_w) * scale_x).round();
             let rect = TextBox {
-                x: (cell_x + g.off_x) / scale_x,
+                x: cell_x / scale_x + g.off_x / bitmap_x,
                 y: line_box_top + (g.top - layout.line_top) / scale,
-                w: g.w / scale_x,
+                w: g.w / bitmap_x,
                 h: g.h / scale,
             };
             // Color each glyph by its own cell, so a ligature crossing a color

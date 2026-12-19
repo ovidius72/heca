@@ -111,7 +111,7 @@ pub(super) struct EmitKey {
     /// Scale factor in `f32::to_bits()` form.
     pub(super) scale_bits: u32,
     /// Horizontal projection baked into terminal quads (zero for labels).
-    pub(super) run_scale_x_bits: u32,
+    pub(super) run_scale_x_bits: [u32; 2],
     /// First grid column for terminal runs, absent for labels.
     pub(super) start_col: Option<usize>,
     /// Cell width in `f32::to_bits()` form for terminal runs (`0` otherwise);
@@ -213,6 +213,13 @@ impl TextRenderer {
         let scale = self.scale_factor as f32;
         // Match the shader projection, keeping the display scale for shaping.
         let scale_x = target.map_or(scale, |size| size[0] as f32 / self.screen_size[0]);
+        // Allocation rounds a fractional surface to a neighbouring pixel.
+        // A deliberate resize beyond that must scale the bitmap on both axes.
+        let width = self.screen_size[0] * scale;
+        let bitmap_x = match target {
+            Some([w, _]) if (width.floor()..=width.ceil()).contains(&(w as f32)) => scale_x,
+            _ => scale,
+        };
         let mut vertices: Vec<TextVertex> = Vec::new();
         let mut draws: Vec<DrawRange> = Vec::new();
         let frame = self.frame;
@@ -241,7 +248,10 @@ impl TextRenderer {
                 line_box: cmd.line_box,
                 font_family: cmd.font_family.clone(),
                 scale_bits: scale.to_bits(),
-                run_scale_x_bits: cmd.run.as_ref().map_or(0, |_| scale_x.to_bits()),
+                run_scale_x_bits: cmd
+                    .run
+                    .as_ref()
+                    .map_or([0; 2], |_| [scale_x, bitmap_x].map(f32::to_bits)),
                 start_col: cmd.run.as_ref().map(|r| r.start_col),
                 cell_w_bits: cmd.run.as_ref().map_or(0, |r| r.cell_w.to_bits()),
                 run_colors_hash: cmd.run.as_ref().map_or(0, |r| hash_colors(&r.col_colors)),
@@ -253,7 +263,7 @@ impl TextRenderer {
             // hit skips straight to the append below — no per-glyph work.
             if !self.emit_cache.contains_key(&emit_key) {
                 let emitted = if cmd.run.is_some() {
-                    self.build_run_emission(queue, cmd, scaled_size, scale, scale_x)
+                    self.build_run_emission(queue, cmd, scaled_size, scale, [scale_x, bitmap_x])
                 } else {
                     self.build_label_emission(queue, cmd, scaled_size, scale)
                 };

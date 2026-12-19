@@ -117,6 +117,11 @@ impl TextRenderer {
         self.passes
     }
 
+    /// Release transient vertex storage between frames while a window is hidden.
+    pub fn suspend(&mut self) {
+        self.geometry.suspend();
+    }
+
     /// Reset the per-frame buffer write offsets and advance the frame counter. Call
     /// once at the start of each frame, before any `render` passes — the counter
     /// drives cache eviction, so it must count visual frames, not the (multiple)

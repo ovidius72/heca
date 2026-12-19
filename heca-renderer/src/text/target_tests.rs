@@ -136,3 +136,22 @@ fn mip_clip_uses_physical_pixels_even_when_projection_differs_from_display_scale
         assert!(reference[start..] == pixels[start..], "mip {level}");
     }
 }
+
+#[test]
+fn scaling_the_attachment_preserves_logical_terminal_glyph_width() {
+    let (device, queue) = crate::gpu::headless_device_or_skip!();
+    let mut renderer = TextRenderer::new(&device, FORMAT);
+    renderer.set_screen_size(&queue, 64., 64.);
+    let widths = [64, 128].map(|width| {
+        render(&device, &queue, &mut renderer, width, None);
+        let run = renderer
+            .emit_cache
+            .iter()
+            .find(|(k, _)| k.run_scale_x_bits[0] == (width as f32 / 64.).to_bits())
+            .unwrap()
+            .1;
+        run.verts[1].position[0] - run.verts[0].position[0]
+    });
+    assert!(widths[0] > 0.);
+    assert_eq!(widths[0], widths[1]);
+}
