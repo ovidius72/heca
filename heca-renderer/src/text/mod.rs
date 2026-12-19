@@ -24,6 +24,7 @@ mod target_tests;
 #[cfg(test)]
 mod tests;
 
+pub use geometry::PageTrim;
 pub use style::{TextBox, TextGlow, TextStyle};
 
 /// A monospace cell's width as a share of its font size, used only when the font does not say its
@@ -138,6 +139,17 @@ impl TextRenderer {
     /// after releasing the renderer borrow.
     pub fn end_frame(&mut self) -> bool {
         self.geometry.end_frame()
+    }
+
+    /// Between frames, release extra pages after the reuse interval.
+    /// Schedule the returned deadline without drawing, and poll the device
+    /// after a release so completed work can retire while the window is idle.
+    pub fn trim_idle_pages(
+        &mut self,
+        now: std::time::Instant,
+        grace: std::time::Duration,
+    ) -> PageTrim {
+        self.geometry.trim_idle_pages(now, grace)
     }
 
     /// Set the clip rect (logical px, `[x, y, w, h]`) applied to subsequently

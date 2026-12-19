@@ -5,6 +5,16 @@ use super::pipeline::TextVertex;
 use super::target::{MipVertex, Projection};
 use crate::clip::scissor_px;
 use std::ops::Range;
+use std::time::{Duration, Instant};
+
+/// What the host needs to do after checking the transient vertex cache.
+#[derive(Debug, PartialEq, Eq)]
+#[must_use]
+pub enum PageTrim {
+    Idle,
+    CheckAt(Instant),
+    Released,
+}
 
 type Quad = [TextVertex; 4];
 #[cfg(test)]
@@ -25,6 +35,7 @@ pub(super) struct Geometry {
     page_bytes: usize,
     used: usize,
     previous_pages: usize,
+    idle_since: Option<Instant>,
 }
 
 impl Geometry {
@@ -41,6 +52,7 @@ impl Geometry {
             page_bytes: bytes.min(device.limits().max_buffer_size) as usize,
             used: 0,
             previous_pages: 0,
+            idle_since: None,
         }
     }
 
@@ -48,11 +60,13 @@ impl Geometry {
         self.pages.clear();
         self.used = 0;
         self.previous_pages = 0;
+        self.idle_since = None;
     }
 
     pub(super) fn begin_frame(&mut self) {
         // Also trim for existing clients that only call begin_frame.
         self.end_frame();
+        self.idle_since = None;
         self.previous_pages = self.used.div_ceil(self.page_bytes);
         self.used = 0;
     }
@@ -64,7 +78,26 @@ impl Geometry {
         let keep = pages.max(self.previous_pages).max(1);
         let trimmed = self.pages.len() > keep;
         self.pages.truncate(keep);
+        self.idle_since = (self.pages.len() > 1).then(Instant::now);
         trimmed
+    }
+
+    pub(super) fn trim_idle_pages(&mut self, now: Instant, grace: Duration) -> PageTrim {
+        let Some(since) = self.idle_since else {
+            return PageTrim::Idle;
+        };
+        let Some(due) = since.checked_add(grace) else {
+            return PageTrim::Idle;
+        };
+        if now < due {
+            return PageTrim::CheckAt(due);
+        }
+        // Keep the first page warm. The next frame starts a fresh allocation cycle.
+        self.pages.truncate(1);
+        self.idle_since = None;
+        self.previous_pages = 0;
+        self.used = 0;
+        PageTrim::Released
     }
 
     // Byte offsets let differently sized vertex formats share a page.
@@ -252,13 +285,17 @@ mod tests {
         }
     }
 
+    fn small_page_renderer(device: &wgpu::Device, queue: &wgpu::Queue) -> TextRenderer {
+        let mut renderer = TextRenderer::new(device, FORMAT);
+        renderer.set_screen_size(queue, 128.0, 64.0);
+        renderer.geometry = Geometry::with_budget(device, QUAD_BYTES * 5);
+        renderer
+    }
+
     #[test]
     fn a_single_light_frame_reuses_pages_but_two_release_them() {
         let (device, queue) = crate::gpu::headless_device_or_skip!();
-        let mut renderer = TextRenderer::new(&device, FORMAT);
-        renderer.set_screen_size(&queue, 128.0, 64.0);
-        // A light redraw between full ones must not discard the second page.
-        renderer.geometry = Geometry::with_budget(&device, QUAD_BYTES * 5);
+        let mut renderer = small_page_renderer(&device, &queue);
         submit(&device, &queue, &mut renderer, true);
         let second = renderer.geometry.pages[1].clone();
         submit(&device, &queue, &mut renderer, false);
@@ -270,11 +307,28 @@ mod tests {
     }
 
     #[test]
+    fn idle_after_one_light_frame_releases_the_peak_without_another_draw() {
+        let (device, queue) = crate::gpu::headless_device_or_skip!();
+        let mut renderer = small_page_renderer(&device, &queue);
+        submit(&device, &queue, &mut renderer, true);
+        submit(&device, &queue, &mut renderer, false);
+        assert_eq!(renderer.geometry.pages.len(), 2);
+        let grace = Duration::from_secs(1);
+        let since = renderer.geometry.idle_since.unwrap();
+        let due = since + grace;
+        assert_eq!(
+            renderer.trim_idle_pages(since, grace),
+            PageTrim::CheckAt(due)
+        );
+        assert_eq!(renderer.trim_idle_pages(due, grace), PageTrim::Released);
+        assert_eq!(renderer.trim_idle_pages(due, grace), PageTrim::Idle);
+        assert_eq!(renderer.geometry.pages.len(), 1);
+    }
+
+    #[test]
     fn suspension_drops_peak_pages_without_an_extra_redraw() {
         let (device, queue) = crate::gpu::headless_device_or_skip!();
-        let mut renderer = TextRenderer::new(&device, FORMAT);
-        renderer.set_screen_size(&queue, 128.0, 64.0);
-        renderer.geometry = Geometry::with_budget(&device, QUAD_BYTES * 5);
+        let mut renderer = small_page_renderer(&device, &queue);
         submit(&device, &queue, &mut renderer, true);
         assert_eq!(renderer.geometry.pages.len(), 2);
         renderer.suspend();
@@ -286,9 +340,7 @@ mod tests {
     #[test]
     fn skipped_frames_release_pages_without_running_host_callbacks() {
         let (device, queue) = crate::gpu::headless_device_or_skip!();
-        let mut renderer = TextRenderer::new(&device, FORMAT);
-        renderer.set_screen_size(&queue, 128.0, 64.0);
-        renderer.geometry = Geometry::with_budget(&device, QUAD_BYTES * 5);
+        let mut renderer = small_page_renderer(&device, &queue);
         // With no new submission or readback, wgpu still needs a poll to
         // retire completed work. Register after the GPU is idle so a slow
         // adapter cannot turn this into a race with command execution.

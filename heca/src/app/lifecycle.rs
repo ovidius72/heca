@@ -8,6 +8,7 @@ use crate::app::mutations::close_pane_by_id_anywhere;
 use crate::app_state::{AppState, InputMode};
 use crate::mouse;
 use heca_grid_ui::Component;
+use heca_renderer::text::PageTrim;
 use std::time::{Duration, Instant};
 use winit::event_loop::{ActiveEventLoop, ControlFlow};
 
@@ -415,10 +416,21 @@ fn handle_about_to_wait(state: &mut AppState) -> Option<Instant> {
         .window_occluded
         .then(|| state.hidden_read_at.map(|at| at + HIDDEN_READ_EVERY))
         .flatten();
+    let trim_wake = match state
+        .text_renderer
+        .trim_idle_pages(Instant::now(), HIDDEN_READ_EVERY)
+    {
+        PageTrim::Idle => None,
+        PageTrim::CheckAt(due) => Some(due),
+        PageTrim::Released => {
+            state.gpu_retirement.request();
+            None
+        }
+    };
     let gpu_wake = state
         .gpu_retirement
         .tick(Instant::now(), || state.device.poll(wgpu::PollType::Poll));
-    [schedule.wake_at, hidden_beat, gpu_wake]
+    [schedule.wake_at, hidden_beat, trim_wake, gpu_wake]
         .into_iter()
         .flatten()
         .min()
