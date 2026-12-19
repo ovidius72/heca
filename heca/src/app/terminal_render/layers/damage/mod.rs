@@ -108,6 +108,25 @@ pub(super) fn merge_row_ranges(mut ranges: Vec<TerminalRowRange>) -> Vec<Termina
     merged
 }
 
+/// **The rows to draw for a copy of `damage`**: each damaged range with the row on either side of
+/// it, within the `rows` there are. A copied band begins and ends on whole pixels and a row seldom
+/// does, so the pixels at a band's edges belong partly to the next row: that row is drawn too —
+/// its background and whatever its letters reach into — or the copy would lay a seam of empty
+/// pixels into the retained picture.
+pub(super) fn rows_to_draw(damage: &TerminalDamage, rows: usize) -> TerminalDamage {
+    match damage {
+        TerminalDamage::Rows(ranges) => TerminalDamage::Rows(merge_row_ranges(
+            ranges
+                .iter()
+                .map(|range| {
+                    TerminalRowRange::new(range.start.saturating_sub(1), (range.end + 1).min(rows))
+                })
+                .collect(),
+        )),
+        whole => whole.clone(),
+    }
+}
+
 /// Stable signature of a pane's inline-image placements, so a layer can detect
 /// when images appear, move, resize, or clear and force a full repaint.
 pub(super) fn graphics_signature(graphics: &[heca_core::backend::GraphicsPlacement]) -> u64 {

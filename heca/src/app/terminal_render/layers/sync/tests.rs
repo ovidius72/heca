@@ -9,7 +9,7 @@ use heca_renderer::terminal::{TerminalFontFamilies, TerminalStyle};
 // decides skip / Full / passthrough, `retained_terminal_texture_size` sizes
 // the offscreen scratch, and `terminal_layer_render_key` detects style changes.
 
-fn style(font_size: f32, surface_alpha: f32) -> TerminalStyle<'static> {
+pub(super) fn style(font_size: f32, surface_alpha: f32) -> TerminalStyle<'static> {
     TerminalStyle {
         font_size,
         families: TerminalFontFamilies {

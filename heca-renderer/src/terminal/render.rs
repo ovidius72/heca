@@ -249,9 +249,9 @@ fn render_terminal_lines(
             // background's padding ring in every dirty row (the band copy hands
             // the scratch's transparent side columns over the previously painted
             // ring). The grid stays in `rect`; only the base background spans.
-            let y = py + row_start as f32 * cell_h;
-            let h = (row_end - row_start) as f32 * cell_h;
-            primitive_renderer.draw_rect(bx, y, bw, h, surface_bg);
+            let (top, bottom) =
+                base_band((row_start, row_end), max_rows, (py, cell_h), (by, by + bh));
+            primitive_renderer.draw_rect(bx, top, bw, bottom - top, surface_bg);
         }
 
         for (row, line) in lines
@@ -578,9 +578,46 @@ fn fitted_grid(rect: TextBox, cell_w: f32, cell_h: f32) -> (usize, usize) {
     )
 }
 
+/// **Where a band of dirty rows paints the base background**, top to bottom: the rows themselves,
+/// reaching to the surface's edge when they are the grid's first or last — the padding there is
+/// part of the band a retained picture copies (its edges round out to whole pixels), so it is
+/// painted with the rows, never left empty.
+fn base_band(
+    (row_start, row_end): (usize, usize),
+    last_row: usize,
+    (grid_top, cell_h): (f32, f32),
+    (surface_top, surface_bottom): (f32, f32),
+) -> (f32, f32) {
+    let top = if row_start == 0 {
+        surface_top
+    } else {
+        grid_top + row_start as f32 * cell_h
+    };
+    let bottom = if row_end >= last_row {
+        surface_bottom
+    } else {
+        grid_top + row_end as f32 * cell_h
+    };
+    (top, bottom)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{TerminalRunStyle, TerminalTextRun};
+    use super::{TerminalRunStyle, TerminalTextRun, base_band};
+
+    #[test]
+    fn a_dirty_band_inside_the_grid_paints_its_rows_only() {
+        assert_eq!(
+            base_band((2, 4), 10, (8.5, 10.0), (0.0, 120.0)),
+            (28.5, 48.5)
+        );
+    }
+
+    #[test]
+    fn a_dirty_band_at_the_grids_edges_paints_the_padding_beyond_them() {
+        assert_eq!(base_band((0, 1), 10, (8.5, 10.0), (0.0, 120.0)).0, 0.0);
+        assert_eq!(base_band((9, 10), 10, (8.5, 10.0), (0.0, 120.0)).1, 120.0);
+    }
 
     fn run_style() -> TerminalRunStyle<'static> {
         TerminalRunStyle {

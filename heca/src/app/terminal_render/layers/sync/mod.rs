@@ -1,14 +1,15 @@
 //! Keeping every terminal's retained texture up to date.
 
 use super::damage::{
-    graphics_signature, image_row_ranges, retained_damage_to_apply, terminal_damage_copy_bands,
+    TerminalCopyBand, graphics_signature, image_row_ranges, retained_damage_to_apply, rows_to_draw,
+    terminal_damage_copy_bands,
 };
 use crate::app::terminal_host::TerminalMount;
 use crate::app::terminal_render::{TerminalRenderState, rect_to_text_box};
 use crate::app_state::AppState;
 use crate::chrome::panes::terminal::TerminalId;
 use heca_core::backend::TerminalDamage;
-use heca_core::layout::{Point, Rectangle, Size};
+use heca_core::layout::{Point, Rectangle};
 use heca_renderer::image::ImageLayer;
 use heca_renderer::terminal::{TerminalRenderer, TerminalStyle};
 use std::hash::{Hash, Hasher};
@@ -246,23 +247,14 @@ fn render_terminal_layer_update(
         timestamp_writes: None,
     });
 
-    // The texture is the surface's whole box; the grid sits at the content inset
-    // (the padding) inside it and the background fills the whole of it.
-    let local_surface = Rectangle::new(
-        Point::new(0.0, 0.0),
-        Size::new(logical_size.0 as f64, logical_size.1 as f64),
+    let copy_bands = queue_terminal_bands(
+        &mut TerminalRenderer::new(&mut state.text_renderer, &mut state.primitive_renderer),
+        mount,
+        damage,
+        terminal_style,
+        state.scale_factor,
+        physical_size.height,
     );
-    {
-        let mut terminal_renderer =
-            TerminalRenderer::new(&mut state.text_renderer, &mut state.primitive_renderer);
-        terminal_renderer.render_snapshot_damage(
-            &mount.snapshot,
-            rect_to_text_box(mount.content_rect),
-            terminal_style,
-            Some(rect_to_text_box(local_surface)),
-            damage,
-        );
-    }
     state.primitive_renderer.render(
         &state.device,
         state.terminal_layer_scratch.view(),
@@ -289,14 +281,6 @@ fn render_terminal_layer_update(
         ImageLayer::OverText,
     );
 
-    let copy_bands = terminal_damage_copy_bands(
-        damage,
-        &mount.snapshot,
-        logical_size.1,
-        mount.content_rect.loc.y as f32,
-        state.scale_factor,
-        physical_size.height,
-    );
     let layer_texture = state
         .terminal_layers
         .get(&terminal)
@@ -345,6 +329,36 @@ fn render_terminal_layer_update(
         .text_renderer
         .set_target_size(window_physical_size.width, window_physical_size.height);
 }
+
+/// Draw neighbouring rows into scratch, but replace only the original damage in the layer.
+fn queue_terminal_bands(
+    renderer: &mut TerminalRenderer<'_>,
+    mount: &TerminalMount,
+    damage: &TerminalDamage,
+    style: TerminalStyle<'_>,
+    scale_factor: f64,
+    texture_height: u32,
+) -> Vec<TerminalCopyBand> {
+    let surface = Rectangle::new(Point::new(0.0, 0.0), mount.surface_rect.size);
+    renderer.render_snapshot_damage(
+        &mount.snapshot,
+        rect_to_text_box(mount.content_rect),
+        style,
+        Some(rect_to_text_box(surface)),
+        &rows_to_draw(damage, mount.snapshot.rows),
+    );
+    terminal_damage_copy_bands(
+        damage,
+        &mount.snapshot,
+        surface.size.h as f32,
+        mount.content_rect.loc.y as f32,
+        scale_factor,
+        texture_height,
+    )
+}
+
+#[cfg(test)]
+mod regression;
 
 #[cfg(test)]
 mod tests;
