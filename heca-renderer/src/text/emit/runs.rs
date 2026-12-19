@@ -10,6 +10,12 @@ use crate::text::queue::TextCommand;
 use crate::text::shape;
 
 impl TextRenderer {
+    /// Match the shader projection even when the target rounds up to whole pixels.
+    /// Font rasterization still uses the nominal display scale.
+    pub(super) fn run_scale_x(&self) -> f32 {
+        self.target_size[0] as f32 / self.screen_width
+    }
+
     /// Emit one terminal row-run: shape the whole run text together (so OpenType
     /// ligatures/contextual alternates can form across cells), then snap every
     /// glyph back to its originating cell column so the monospace grid is exact.
@@ -117,6 +123,7 @@ impl TextRenderer {
             );
         }
 
+        let scale_x = self.run_scale_x();
         let layout = self.run_layout_cache.get_mut(&key).expect("just inserted");
         layout.last_used = self.frame;
         if layout.glyphs.is_empty() {
@@ -140,11 +147,11 @@ impl TextRenderer {
             // Snap the absolute cell origin once. A fractional quad filters the atlas
             // across texels and can drop its last ink column at a half-pixel edge.
             // Rounding the advance instead would accumulate error along the row.
-            let cell_x = ((cmd.x + g.col as f32 * cell_w) * scale).round();
+            let cell_x = ((cmd.x + g.col as f32 * cell_w) * scale_x).round();
             let rect = TextBox {
-                x: (cell_x + g.off_x) / scale,
+                x: (cell_x + g.off_x) / scale_x,
                 y: line_box_top + (g.top - layout.line_top) / scale,
-                w: g.w / scale,
+                w: g.w / scale_x,
                 h: g.h / scale,
             };
             // Color each glyph by its own cell, so a ligature crossing a color

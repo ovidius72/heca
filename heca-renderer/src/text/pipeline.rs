@@ -242,6 +242,7 @@ impl TextRenderer {
             ),
             uniform_buffer,
             scale_factor: 1.0,
+            screen_width: 1.0,
             target_size: [1, 1],
             current_clip: None,
             frame_vtx: 0,
@@ -260,6 +261,7 @@ impl TextRenderer {
     }
 
     pub fn set_screen_size(&mut self, queue: &wgpu::Queue, width: f32, height: f32) {
+        self.screen_width = width;
         let uniforms = Uniforms {
             screen_size: [width, height],
             _pad: [0.0; 2],

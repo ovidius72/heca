@@ -109,6 +109,8 @@ pub(super) struct EmitKey {
     pub(super) font_family: Option<String>,
     /// Scale factor in `f32::to_bits()` form.
     pub(super) scale_bits: u32,
+    /// Horizontal projection baked into terminal quads (zero for labels).
+    pub(super) run_scale_x_bits: u32,
     /// True for terminal row-runs (cell-snapped emission path).
     pub(super) run: bool,
     /// Cell width in `f32::to_bits()` form for terminal runs (`0` otherwise);
@@ -236,6 +238,7 @@ impl TextRenderer {
                 line_box: cmd.line_box,
                 font_family: cmd.font_family.clone(),
                 scale_bits: scale.to_bits(),
+                run_scale_x_bits: cmd.run.as_ref().map_or(0, |_| self.run_scale_x().to_bits()),
                 run: cmd.run.is_some(),
                 cell_w_bits: cmd.run.as_ref().map_or(0, |r| r.cell_w.to_bits()),
                 run_colors_hash: cmd.run.as_ref().map_or(0, |r| hash_colors(&r.col_colors)),

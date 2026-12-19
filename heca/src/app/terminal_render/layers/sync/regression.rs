@@ -156,9 +156,9 @@ fn terminal_band_edges_preserve_surface_padding() {
     compare_bands(&[(0, 3, 18), (3, 46, 61)]);
 }
 
-fn repeated_run(letter: &str, advance: f32, scale: f64) -> TerminalMount {
+fn repeated_run(letter: &str, cols: usize, advance: f32, scale: f64) -> TerminalMount {
     let side = SIDE as f64 / scale;
-    let mut snapshot = FakeBackend::with_cell_size(3, 1, advance / scale as f32, side as f32)
+    let mut snapshot = FakeBackend::with_cell_size(cols, 1, advance / scale as f32, side as f32)
         .terminal_snapshot()
         .unwrap();
     for cell in &mut snapshot.lines[0].cells {
@@ -175,9 +175,10 @@ fn repeated_run(letter: &str, advance: f32, scale: f64) -> TerminalMount {
 
 /// Compare the ink of each copy with the first glyph at an integer origin.
 /// A transparent background isolates the glyph mask from the cell fill.
-fn check_ink(frame: &mut TerminalFrame, scale: f64, font: f32, advance: f32, letter: &str) {
-    let mount = repeated_run(letter, advance, scale);
-    let (_, rgba) = frame.draw(&mount, &mount.damage, style(font, 0.0), scale);
+fn check_ink(frame: &mut TerminalFrame, mount: &TerminalMount, scale: f64, font: f32) {
+    let advance = mount.snapshot.cell_w * (SIDE as f32 / mount.surface_rect.size.w as f32);
+    let letter = &mount.snapshot.lines[0].cells[0].text;
+    let (_, rgba) = frame.draw(mount, &mount.damage, style(font, 0.0), scale);
     let (rows, _) = rgba.as_chunks::<{ STRIDE as usize }>();
     let ink = |x: usize| rows.iter().any(|row| row[x * 4 + 3] != 0);
     let columns = 0..advance as usize;
@@ -206,8 +207,27 @@ fn fractional_terminal_cells_keep_every_ink_column() {
             // The middle cell starts on a half pixel, the next on a whole pixel.
             let advance = (width * scale as f32).floor() - 0.5;
             for letter in ["r", "H", "g", "p", "W"] {
-                check_ink(&mut frame, scale, font, advance, letter);
+                let mount = repeated_run(letter, 3, advance, scale);
+                check_ink(&mut frame, &mount, scale, font);
             }
         }
+    }
+}
+
+#[test]
+fn terminal_ink_follows_the_projection_when_texture_width_rounds_up() {
+    let Some(mut frame) = TerminalFrame::new() else {
+        return;
+    };
+    let scale = 1.25;
+    let mut mount = repeated_run("r", 5, 11.375, scale);
+    // Keep the text and target identical so a stale geometry cache is visible.
+    for width in [SIDE as f64 / scale, 50.5] {
+        mount.surface_rect.size.w = width;
+        assert_eq!(
+            super::retained_terminal_texture_size(mount.surface_rect, scale).width,
+            SIDE
+        );
+        check_ink(&mut frame, &mount, scale, 15.0);
     }
 }

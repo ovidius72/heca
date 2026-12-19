@@ -19,6 +19,7 @@ fn emit_key_distinguishes_color_and_position() {
         line_box: false,
         font_family: None,
         scale_bits: 2.0f32.to_bits(),
+        run_scale_x_bits: 0,
         run: false,
         cell_w_bits: 0,
         run_colors_hash: 0,
