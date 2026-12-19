@@ -117,7 +117,62 @@ pub(crate) fn served_by_frame(due: Option<Instant>, frame_started: Instant) -> O
     due.filter(|due| *due > frame_started)
 }
 
-pub(crate) fn handle_about_to_wait(event_loop: &ActiveEventLoop, state: &mut AppState) {
+pub(crate) fn about_to_wait(app: &mut crate::HecaApp, event_loop: &ActiveEventLoop) {
+    let deadlines = app.window_keys().into_iter().map(|key| {
+        if app.activate(key) {
+            app.window_about_to_wait()
+        } else {
+            None
+        }
+    });
+    event_loop.set_control_flow(turn_wake(deadlines));
+}
+
+// A deadline that elapsed while serving another window still needs a turn.
+// Only requests from this pass count, so a served deadline cannot cause a spin.
+fn turn_wake(deadlines: impl IntoIterator<Item = Option<Instant>>) -> ControlFlow {
+    deadlines
+        .into_iter()
+        .flatten()
+        .min()
+        .map_or(ControlFlow::Wait, ControlFlow::WaitUntil)
+}
+
+impl crate::HecaApp {
+    /// The end of a turn for the window being handled.
+    fn window_about_to_wait(&mut self) -> Option<Instant> {
+        let _slow = crate::slow_steps::step("client.about_to_wait");
+        self.receive_server();
+        // Config reload requested via keybinding — do it before borrowing state.
+        let reload = self
+            .state
+            .as_mut()
+            .and_then(|state| state.pending_reload.take());
+        if let Some(reason) = reload {
+            let result = self.reload_config(reason);
+            match reason {
+                crate::app_state::ReloadReason::Explicit => crate::notify_reload_outcome(result),
+                crate::app_state::ReloadReason::Session => {
+                    if let Err(error) = result
+                        && let Some(state) = &mut self.state
+                    {
+                        state.status_note = Some(error.to_string());
+                    }
+                }
+            }
+        }
+
+        let state = self.state.as_mut()?;
+        let wake = handle_about_to_wait(state);
+        // Report the view after applying this turn's input and server updates.
+        let _s = crate::slow_steps::step("wait.report_view");
+        state.report_view_if_followed();
+        state.report_presence_if_changed();
+        wake
+    }
+}
+
+fn handle_about_to_wait(state: &mut AppState) -> Option<Instant> {
     // **Take the standing frame request, so the next one gets through.** Widgets coalesce their
     // asks into one (`heca_grid_ui::request_frame`); this is the point at which that one has been
     // received and a fresh ask is meaningful again. Anything marking itself further down this pass
@@ -363,31 +418,10 @@ pub(crate) fn handle_about_to_wait(event_loop: &ActiveEventLoop, state: &mut App
     let gpu_wake = state
         .gpu_retirement
         .tick(Instant::now(), || state.device.poll(wgpu::PollType::Poll));
-    event_loop.set_control_flow(window_wake(
-        Instant::now(),
-        event_loop.control_flow(),
-        schedule.wake_at,
-        hidden_beat.into_iter().chain(gpu_wake).min(),
-    ));
-}
-
-fn window_wake(
-    now: Instant,
-    previous: ControlFlow,
-    scheduled: Option<Instant>,
-    maintenance: Option<Instant>,
-) -> ControlFlow {
-    // ControlFlow belongs to the event loop, not an individual window.
-    // Keep an earlier wake from another window until it has been served.
-    let pending = match previous {
-        ControlFlow::WaitUntil(at) if at > now => Some(at),
-        _ => None,
-    };
-    [pending, scheduled, maintenance]
+    [schedule.wake_at, hidden_beat, gpu_wake]
         .into_iter()
         .flatten()
         .min()
-        .map_or(ControlFlow::Wait, ControlFlow::WaitUntil)
 }
 
 /// Poll only after resources are released. A busy queue needs another
@@ -489,15 +523,26 @@ mod tests {
     }
 
     #[test]
-    fn quiet_sibling_preserves_the_hidden_windows_next_deadline() {
+    fn a_slow_sibling_cannot_discard_a_due_gpu_wake() {
         let now = Instant::now();
-        let next = now + HIDDEN_READ_EVERY;
-        let hidden = window_wake(now, ControlFlow::Wait, None, Some(next));
-        assert_eq!(
-            window_wake(now, hidden, None, None),
-            ControlFlow::WaitUntil(next)
-        );
-        assert_eq!(window_wake(next, hidden, None, None), ControlFlow::Wait);
+        let due = now - Duration::from_millis(1);
+        let later = now + HIDDEN_READ_EVERY;
+        for windows in [
+            [Some(due), None, Some(later)],
+            [Some(later), Some(due), None],
+            [None, Some(later), Some(due)],
+            [Some(due), Some(due), None],
+        ] {
+            assert_eq!(turn_wake(windows), ControlFlow::WaitUntil(due));
+        }
+    }
+
+    #[test]
+    fn a_quiet_turn_does_not_inherit_the_last_windows_deadline() {
+        let next = Instant::now() + HIDDEN_READ_EVERY;
+        assert_eq!(turn_wake([Some(next), None]), ControlFlow::WaitUntil(next));
+        assert_eq!(turn_wake([None, None]), ControlFlow::Wait);
+        assert_eq!(turn_wake([]), ControlFlow::Wait);
     }
 
     /// **A frame serves the deadline it reached**, and only that: one still ahead is kept.

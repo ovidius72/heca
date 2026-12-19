@@ -65,7 +65,6 @@ use app::events::handle_window_event;
 use app::events::{AppEvent, LoopEvent, WindowKey, WindowProxy};
 pub(crate) use app::focus::switch_workspace_tracked;
 use app::interaction::dispatch_intent;
-use app::lifecycle::handle_about_to_wait;
 use app::registry::{build_keymaps, build_registry};
 pub(crate) use app::render::update_session_viewport;
 pub(crate) use app::selection::{collect_all_pane_candidates, find_pane_location};
@@ -733,12 +732,7 @@ impl ApplicationHandler<LoopEvent> for HecaApp {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        // Every window's turn: its server updates, its reload, its frame.
-        for key in self.window_keys() {
-            if self.activate(key) {
-                self.window_about_to_wait(event_loop);
-            }
-        }
+        app::lifecycle::about_to_wait(self, event_loop);
     }
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: LoopEvent) {
@@ -754,39 +748,6 @@ impl ApplicationHandler<LoopEvent> for HecaApp {
 }
 
 impl HecaApp {
-    /// The end of a turn for the window being handled.
-    fn window_about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        let _slow = crate::slow_steps::step("client.about_to_wait");
-        self.receive_server();
-        // Config reload requested via keybinding — do it before borrowing state.
-        let reload = self
-            .state
-            .as_mut()
-            .and_then(|state| state.pending_reload.take());
-        if let Some(reason) = reload {
-            let result = self.reload_config(reason);
-            match reason {
-                crate::app_state::ReloadReason::Explicit => notify_reload_outcome(result),
-                crate::app_state::ReloadReason::Session => {
-                    if let Err(error) = result
-                        && let Some(state) = &mut self.state
-                    {
-                        state.status_note = Some(error.to_string());
-                    }
-                }
-            }
-        }
-
-        if let Some(ref mut state) = self.state {
-            handle_about_to_wait(event_loop, state);
-            // After this turn's input and server updates, relay our view if a window follows us,
-            // and report where we are looking for the `--events` stream.
-            let _s = crate::slow_steps::step("wait.report_view");
-            state.report_view_if_followed();
-            state.report_presence_if_changed();
-        }
-    }
-
     /// One of the window being handled's own events.
     fn window_event_from_loop(&mut self, event_loop: &ActiveEventLoop, event: AppEvent) {
         self.receive_server();
