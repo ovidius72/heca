@@ -105,14 +105,20 @@ impl TextRenderer {
         let slant = shape::faux_italic_slant(layout.line_height, scale, cmd.faux_italic);
 
         let mut ink = Ink::with_capacity(layout.glyphs.len());
+        // Snap only when one bitmap texel maps to one target pixel. With
+        // intentional scaling, rounding can move a thin stroke off its sample.
+        let snap = scale_x == bitmap_x;
         for g in &layout.glyphs {
             // Snap the absolute cell origin once. A fractional quad filters the atlas
             // across texels and can drop its last ink column at a half-pixel edge.
             // Rounding the advance instead would accumulate error along the row.
             let column = run.start_col + usize::from(g.col);
-            let cell_x = ((cmd.x + column as f32 * run.cell_w) * scale_x).round();
+            let mut cell_x = cmd.x + column as f32 * run.cell_w;
+            if snap {
+                cell_x = (cell_x * scale_x).round() / scale_x;
+            }
             let rect = TextBox {
-                x: cell_x / scale_x + g.off_x / bitmap_x,
+                x: cell_x + g.off_x / bitmap_x,
                 y: line_box_top + (g.top - layout.line_top) / scale,
                 w: g.w / bitmap_x,
                 h: g.h / scale,

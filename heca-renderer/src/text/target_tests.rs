@@ -1,5 +1,6 @@
 use super::{TextBox, TextRenderer, TextStyle};
 
+const CELL_WIDTH: f32 = 9.1;
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 fn render_scene(
@@ -52,7 +53,7 @@ fn render(
             TextBox {
                 x: 0.,
                 y: 0.,
-                w: 45.5,
+                w: 5. * CELL_WIDTH,
                 h: 24.,
             },
             15.,
@@ -63,7 +64,7 @@ fn render(
                 faux_italic: false,
                 font_family: Some("Maple Mono Normal NF"),
             },
-            9.1,
+            CELL_WIDTH,
             &[0, 1, 2, 3, 4],
             &[[1.; 4]; 5],
             true,
@@ -177,11 +178,11 @@ fn mip_clip_uses_physical_pixels_even_when_projection_differs_from_display_scale
 }
 
 #[test]
-fn scaling_the_attachment_preserves_logical_terminal_glyph_width() {
+fn scaling_the_attachment_preserves_logical_terminal_glyph_geometry() {
     let (device, queue) = crate::gpu::headless_device_or_skip!();
     let mut renderer = TextRenderer::new(&device, FORMAT);
     renderer.set_screen_size(&queue, 64., 64.);
-    let widths = [64, 128].map(|width| {
+    let widths = [64, 13, 128].map(|width| {
         render(&device, &queue, &mut renderer, width, None);
         let run = renderer
             .emit_cache
@@ -189,10 +190,21 @@ fn scaling_the_attachment_preserves_logical_terminal_glyph_width() {
             .find(|(k, _)| k.run_scale_x_bits[0] == (width as f32 / 64.).to_bits())
             .unwrap()
             .1;
-        run.verts[1].position[0] - run.verts[0].position[0]
+        let first = run.verts[0].position[0];
+        let advance = run.verts[4].position[0] - first;
+        let expected = if width == 64 {
+            CELL_WIDTH.round()
+        } else {
+            CELL_WIDTH
+        };
+        assert!(
+            (advance - expected).abs() < 0.0001,
+            "width {width}, advance {advance}"
+        );
+        run.verts[1].position[0] - first
     });
     assert!(widths[0] > 0.);
-    assert_eq!(widths[0], widths[1]);
+    assert_eq!(widths, [widths[0]; 3]);
 }
 
 #[test]
