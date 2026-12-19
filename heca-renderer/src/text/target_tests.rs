@@ -108,3 +108,25 @@ fn implicit_mip_view_preserves_clipped_and_unclipped_text() {
         );
     }
 }
+
+#[test]
+fn mip_clip_uses_physical_pixels_even_when_projection_differs_from_display_scale() {
+    let (device, queue) = crate::gpu::headless_device_or_skip!();
+    let mut renderer = TextRenderer::new(&device, FORMAT);
+    renderer.set_screen_size(&queue, 64., 51.2);
+    renderer.set_scale_factor(1.25);
+    let reference = render(&device, &queue, &mut renderer, 82, None);
+    // Compare the clipped label, separately from terminal pixel snapping.
+    let start = 30 * 82 * 4;
+    assert!(
+        reference[start..]
+            .as_chunks::<{ 82 * 4 }>()
+            .0
+            .iter()
+            .any(|row| row[20 * 4 + 3] != 0)
+    );
+    for level in [0, 1] {
+        let pixels = render(&device, &queue, &mut renderer, 82, Some(level));
+        assert!(reference[start..] == pixels[start..], "mip {level}");
+    }
+}

@@ -43,10 +43,7 @@ pub struct TextRenderer {
     glow_alpha_scale: f32,
     font_system: FontSystem,
     swash_cache: SwashCache,
-    pipeline: wgpu::RenderPipeline,
-    /// Stencil-test variant: same as `pipeline` but tests `Equal` against the
-    /// rounded content-clip mask. Used when `render` is given a stencil view.
-    stencil_pipeline: wgpu::RenderPipeline,
+    pipelines: pipeline::Pipelines,
     geometry: geometry::Geometry,
     uniform_buffer: wgpu::Buffer,
     scale_factor: f64,
@@ -110,7 +107,7 @@ impl TextRenderer {
     /// Physical framebuffer size in pixels; scissor rects are clamped to it.
     /// Single-mip attachments supply this automatically. For a multi-mip
     /// texture, pass the selected mip size for exact terminal pixel snapping.
-    /// Without it, runs use the display scale and clipping stays logical.
+    /// Without it, runs use the display scale and the shader clips in physical pixels.
     pub fn set_target_size(&mut self, width: u32, height: u32) {
         self.target_size = Some([width.max(1), height.max(1)]);
     }

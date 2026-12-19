@@ -108,56 +108,73 @@ fn atlas_bind_group(
     })
 }
 
-/// **The text pipeline**, plain or — given a stencil state — testing the rounded content-clip mask.
-/// One definition for both, so the two cannot drift apart in anything but the stencil.
-fn text_pipeline(
-    device: &wgpu::Device,
-    layout: &wgpu::PipelineLayout,
-    shader: &wgpu::ShaderModule,
-    target_format: wgpu::TextureFormat,
-    stencil: Option<wgpu::DepthStencilState>,
-) -> wgpu::RenderPipeline {
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some(if stencil.is_some() {
-            "text_stencil_pipeline"
-        } else {
-            "text_pipeline"
-        }),
-        layout: Some(layout),
-        vertex: wgpu::VertexState {
-            module: shader,
-            entry_point: Some("vs_main"),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-            buffers: &[Some(wgpu::VertexBufferLayout {
-                array_stride: std::mem::size_of::<TextVertex>() as wgpu::BufferAddress,
-                step_mode: wgpu::VertexStepMode::Vertex,
-                attributes: &TextVertex::ATTRIBUTES,
-            })],
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: shader,
-            entry_point: Some("fs_main"),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format: target_format,
-                blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-        }),
-        primitive: wgpu::PrimitiveState {
-            topology: wgpu::PrimitiveTopology::TriangleList,
-            strip_index_format: None,
-            front_face: wgpu::FrontFace::Ccw,
-            cull_mode: None,
-            polygon_mode: wgpu::PolygonMode::Fill,
-            unclipped_depth: false,
-            conservative: false,
-        },
-        depth_stencil: stencil,
-        multisample: wgpu::MultisampleState::default(),
-        multiview_mask: None,
-        cache: None,
-    })
+/// Keep rarely used mip variants lazy. All variants share the same atlas,
+/// vertex projection and shading.
+pub(super) struct Pipelines {
+    device: wgpu::Device,
+    layout: wgpu::PipelineLayout,
+    shader: wgpu::ShaderModule,
+    format: wgpu::TextureFormat,
+    variants: [[std::sync::OnceLock<wgpu::RenderPipeline>; 2]; 2],
+}
+
+impl Pipelines {
+    fn get(&self, stencil: bool, mip: bool) -> &wgpu::RenderPipeline {
+        self.variants[usize::from(stencil)][usize::from(mip)]
+            .get_or_init(|| self.create(stencil, mip))
+    }
+
+    fn create(&self, stencil: bool, mip: bool) -> wgpu::RenderPipeline {
+        let vertices = Some(wgpu::VertexBufferLayout {
+            array_stride: size_of::<TextVertex>() as wgpu::BufferAddress,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &TextVertex::ATTRIBUTES,
+        });
+        let edges = Some(wgpu::VertexBufferLayout {
+            array_stride: size_of::<[f32; 4]>() as wgpu::BufferAddress,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &wgpu::vertex_attr_array![4 => Float32x4],
+        });
+        let buffers = [vertices, edges];
+        self.device
+            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(if stencil {
+                    "text_stencil_pipeline"
+                } else {
+                    "text_pipeline"
+                }),
+                layout: Some(&self.layout),
+                vertex: wgpu::VertexState {
+                    module: &self.shader,
+                    entry_point: Some(if mip { "vs_mip" } else { "vs_main" }),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    buffers: if mip { &buffers } else { &buffers[..1] },
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &self.shader,
+                    entry_point: Some(if mip { "fs_mip" } else { "fs_main" }),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: self.format,
+                        blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    strip_index_format: None,
+                    front_face: wgpu::FrontFace::Ccw,
+                    cull_mode: None,
+                    polygon_mode: wgpu::PolygonMode::Fill,
+                    unclipped_depth: false,
+                    conservative: false,
+                },
+                depth_stencil: stencil.then(content_clip_stencil_state),
+                multisample: wgpu::MultisampleState::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+    }
 }
 
 impl TextRenderer {
@@ -180,15 +197,13 @@ impl TextRenderer {
             bind_group_layouts: &[Some(&bind_group_layout)],
             immediate_size: 0,
         });
-        let pipeline = text_pipeline(device, &pipeline_layout, &shader, target_format, None);
-        // Tests the rounded content-clip mask (`Equal` to ref 1, set per pass). Depth disabled.
-        let stencil_pipeline = text_pipeline(
-            device,
-            &pipeline_layout,
-            &shader,
-            target_format,
-            Some(content_clip_stencil_state()),
-        );
+        let pipelines = Pipelines {
+            device: device.clone(),
+            layout: pipeline_layout,
+            shader,
+            format: target_format,
+            variants: Default::default(),
+        };
         let atlas = crate::atlas::Atlas::new(device);
         let atlas_bind_group =
             atlas_bind_group(device, &bind_group_layout, &uniform_buffer, &atlas);
@@ -197,8 +212,7 @@ impl TextRenderer {
             glow_alpha_scale: 0.0,
             font_system: font::embedded_font_system(),
             swash_cache: SwashCache::new(),
-            pipeline,
-            stencil_pipeline,
+            pipelines,
             geometry: Geometry::new(device),
             uniform_buffer,
             scale_factor: 1.0,
@@ -273,11 +287,7 @@ impl TextRenderer {
             timestamp_writes: None,
         });
 
-        rpass.set_pipeline(if stencil.is_some() {
-            &self.stencil_pipeline
-        } else {
-            &self.pipeline
-        });
+        rpass.set_pipeline(self.pipelines.get(stencil.is_some(), target.is_none()));
         if stencil.is_some() {
             rpass.set_stencil_reference(1);
         }

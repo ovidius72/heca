@@ -96,7 +96,29 @@ impl Geometry {
             // A label can straddle two pages. Preserve its clip and rebase
             // both pieces to the corresponding slice of the vertex buffer.
             let start = draws.partition_point(|draw| draw.quads.end <= first);
-            for draw in draws[start..].iter().take_while(|d| d.quads.start < end) {
+            let remaining = &draws[start..];
+            let batch = &remaining[..remaining.partition_point(|d| d.quads.start < end)];
+            // At most one clip per quad, so this allocation is bounded by the
+            // page budget. Ordinary attachments keep the hardware scissor.
+            if target.is_none() {
+                let edges: Vec<_> = batch
+                    .iter()
+                    .map(|d| {
+                        d.clip.map_or([0., 0., f32::MAX, f32::MAX], |rect| {
+                            crate::clip::pixel_edges(rect, scale)
+                        })
+                    })
+                    .collect();
+                let clips = self
+                    .device
+                    .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                        label: Some("text mip clips"),
+                        contents: bytemuck::cast_slice(&edges),
+                        usage: wgpu::BufferUsages::VERTEX,
+                    });
+                pass.set_vertex_buffer(1, clips.slice(..));
+            }
+            for (index, draw) in batch.iter().enumerate() {
                 if let Some(size) = target {
                     let (x, y, w, h) = draw
                         .clip
@@ -107,10 +129,11 @@ impl Geometry {
                     pass.set_scissor_rect(x, y, w, h);
                 }
                 let local = |q: usize| (q - first) as u32 * INDICES_PER_QUAD;
+                let instance = if target.is_none() { index as u32 } else { 0 };
                 pass.draw_indexed(
                     local(draw.quads.start.max(first))..local(draw.quads.end.min(end)),
                     0,
-                    0..1,
+                    instance..instance + 1,
                 );
             }
             self.used += end - first;
