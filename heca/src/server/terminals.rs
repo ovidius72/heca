@@ -92,7 +92,7 @@ impl Terminals<'_> {
                     "Folder {} doesn't exist, starting in {start}",
                     dir.display()
                 ))
-                .dedup_key(format!("terminal.cwd:{}", dir.display()))
+                .tag(format!("terminal.cwd:{}", dir.display()))
                 .send();
             }
         }
@@ -108,7 +108,7 @@ impl Terminals<'_> {
         if let Ensured::Kept { differs: true, .. } = ensured {
             Notification::warning("A terminal was already running for this pane")
                 .body("It keeps running as it was; the new program or folder was not applied.")
-                .dedup_key(format!("terminal.spec:{owner:?}"))
+                .tag(format!("terminal.spec:{owner:?}"))
                 .send();
         }
         Ok(ensured)

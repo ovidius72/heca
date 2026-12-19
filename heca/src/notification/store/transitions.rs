@@ -98,7 +98,7 @@ impl NotificationStore {
         draft: NotificationDraft,
         now: Instant,
     ) -> Result<NotificationStorePush, NotificationStoreError> {
-        if let Some(key) = draft.dedup_key.as_deref()
+        if let Some(key) = draft.tag.as_deref()
             && let Some(&notification_id) = self.dedup_index.get(key)
         {
             return Ok(NotificationStorePush {
@@ -115,7 +115,7 @@ impl NotificationStore {
 
             let notification_id = NotificationId::from_raw(raw_id);
             let notification = draft.build(notification_id, now);
-            if let Some(key) = notification.dedup_key.clone() {
+            if let Some(key) = notification.tag.clone() {
                 store.dedup_index.insert(key, notification_id);
             }
             store.notifications.insert(notification_id, notification);
@@ -156,7 +156,7 @@ impl NotificationStore {
             notification.lifecycle.lifetime(),
             NotificationLifetime::Auto(_)
         ) && notification.actions.is_empty();
-        let is_summary = notification.dedup_key.as_deref() == Some(OVERFLOW_KEY);
+        let is_summary = notification.tag.as_deref() == Some(OVERFLOW_KEY);
         let screenful_waiting = self.queued.len() > self.visible.len();
         if !waits || !vanishes || is_summary || !screenful_waiting {
             return None;
@@ -173,7 +173,7 @@ impl NotificationStore {
         self.overflowed = self.overflowed.saturating_add(1);
         let summary = NotificationDraft::info(more_notifications(self.overflowed))
             .body("They are in the notification history.")
-            .dedup_key(OVERFLOW_KEY)
+            .tag(OVERFLOW_KEY)
             .action(NotificationAction::new(
                 "Show all",
                 Intent::new("notification_history"),
@@ -200,7 +200,7 @@ impl NotificationStore {
         if self
             .notifications
             .get(&notification_id)
-            .is_some_and(|n| n.dedup_key.as_deref() == Some(OVERFLOW_KEY))
+            .is_some_and(|n| n.tag.as_deref() == Some(OVERFLOW_KEY))
         {
             self.overflowed = 0;
         }
@@ -228,7 +228,7 @@ impl NotificationStore {
         let Some(notification) = self.notifications.remove(&notification_id) else {
             return;
         };
-        if let Some(key) = notification.dedup_key
+        if let Some(key) = notification.tag
             && self.dedup_index.get(&key) == Some(&notification_id)
         {
             self.dedup_index.remove(&key);
@@ -413,7 +413,7 @@ impl NotificationStore {
                 assert_eq!(
                     self.notifications
                         .get(id)
-                        .and_then(|notification| notification.dedup_key.as_deref()),
+                        .and_then(|notification| notification.tag.as_deref()),
                     Some(key.as_str()),
                     "dedup index must resolve to the notification that owns its key"
                 );

@@ -1,0 +1,13 @@
+[package]
+name = "heca-reactive"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "heca's live values: signals, memos, effects, batches and the scopes that free them"
+
+[dependencies]
+floem_reactive = "0.2"
+
+[lints]
+workspace = true

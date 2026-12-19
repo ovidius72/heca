@@ -2,8 +2,53 @@
 
 use super::RealizeError;
 use heca_grid_ui::Theme;
+use heca_reactive::{Scope, Signal, SignalUpdate, signal, with_scope};
 use heca_view::ViewNode;
 use serde::{Serialize, de::DeserializeOwned};
+use std::rc::Rc;
+
+/// A control and its named form reader may be dropped in either order. Both read
+/// the same inputs until their last owner goes away; neither retains the widget.
+pub(super) struct Inputs<T> {
+    scope: Scope,
+    pub(super) source: Signal<T>,
+}
+
+impl<T: Clone + PartialEq + 'static> Inputs<T> {
+    pub(super) fn bind(value: T, widget: &mut dyn heca_grid_ui::Component) -> Rc<Self> {
+        let scope = Scope::new();
+        let inputs = Rc::new(Self {
+            scope,
+            source: with_scope(scope, || signal(value)),
+        });
+        let owner = inputs.clone();
+        widget.base_mut().props = Some(heca_grid_ui::props::PropsSlot::of(move |next: &T, _| {
+            owner.source.set(next.clone());
+        }));
+        inputs
+    }
+
+    pub(super) fn local<V: 'static>(&self, initial: V) -> Signal<V> {
+        with_scope(self.scope, || signal(initial))
+    }
+
+    pub(super) fn field(
+        self: Rc<Self>,
+        forms: &mut crate::FormBindings,
+        name: Option<String>,
+        read: impl Fn(&Self) -> heca_view::PropValue + 'static,
+    ) {
+        if let Some(name) = name {
+            forms.bind(name, Box::new(move || read(&self)));
+        }
+    }
+}
+
+impl<T> Drop for Inputs<T> {
+    fn drop(&mut self) {
+        self.scope.dispose();
+    }
+}
 
 pub(super) fn fields<T: Default + Serialize>() -> Result<Vec<String>, String> {
     let value = serde_json::to_value(T::default()).map_err(|error| error.to_string())?;

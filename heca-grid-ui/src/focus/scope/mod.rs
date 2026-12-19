@@ -13,7 +13,7 @@ use super::door::Claim;
 use super::settle::{follow, holder_path, settle};
 use super::{at, at_mut, blur_widget};
 use crate::component::Component;
-use crate::reactive::SignalGet;
+use heca_reactive::SignalGet;
 
 /// The path to the first shown region that named itself `name`, or `None`.
 fn scope_path(root: &dyn Component, name: &str) -> Option<Vec<usize>> {
@@ -46,7 +46,7 @@ fn scope_path(root: &dyn Component, name: &str) -> Option<Vec<usize>> {
 /// the control inside that held it when the region last let go. A region that has held nothing yet
 /// hands it to **the first control inside that takes the keyboard** — whatever the dock holds, a
 /// terminal, an input, a row — the way a dialog focuses its first field; only a region with no such
-/// control keeps it itself. A region that [keeps the keyboard](crate::component::Base::keeps_keyboard)
+/// control keeps it itself. A region that [keeps the keyboard](crate::component::BaseFields::keeps_keyboard)
 /// takes it itself, always, from anything inside. Taking it again while it is there changes nothing.
 ///
 /// **For the host.** It finds the region by a name string, which only the host knows; a plugin
@@ -88,7 +88,7 @@ pub fn focus_scope(root: &mut dyn Component, name: &str) -> bool {
 /// A host rebuilds a subtree — the chrome on a resize, a sidebar toggle, a workspace switch — and the
 /// widgets that held the keyboard go with the old one. When the keyboard was inside a named region
 /// of the old subtree (a dock), the region of that name in the new one takes it back, through
-/// [`focus_scope`]: a dock that [keeps the keyboard](crate::component::Base::keeps_keyboard) holds
+/// [`focus_scope`]: a dock that [keeps the keyboard](crate::component::BaseFields::keeps_keyboard) holds
 /// it itself, any other dock hands it to its first control. So a rebuild never moves the keyboard,
 /// and nobody who triggers one has to remember to put it back.
 ///
@@ -99,10 +99,10 @@ pub fn replace_child(parent: &mut dyn Component, index: usize, new: crate::Widge
     let region = holder_path(parent)
         .filter(|path| path.first() == Some(&index))
         .and_then(|path| region_on_path(parent, &path));
-    let children = &mut parent.base_mut().children;
-    match children.get_mut(index) {
+    let base = parent.base_mut();
+    match base.child_on_path_mut(index) {
         Some(slot) => *slot = new,
-        None => children.push(new),
+        None => base.children.push(new),
     }
     if let Some(name) = region {
         focus_scope(parent, &name);
@@ -111,13 +111,12 @@ pub fn replace_child(parent: &mut dyn Component, index: usize, new: crate::Widge
 
 /// The innermost named region on `path` below `root` (`root` itself not counted).
 fn region_on_path(root: &dyn Component, path: &[usize]) -> Option<String> {
-    let mut node = root;
-    let mut region = None;
-    for &i in path {
-        node = node.base().children[i].as_ref();
-        region = node.base().scope_key.clone().or(region);
-    }
-    region
+    // `root` itself not counted: the walk starts at its child.
+    crate::nodes_on_path(root, path)
+        .skip(1)
+        .fold(None, |region, node| {
+            node.base().scope_key.clone().or(region)
+        })
 }
 
 /// The path to the first shown, enabled control under the region at `path` (the region itself
@@ -199,15 +198,12 @@ pub fn keyboard_area(root: &dyn Component) -> Option<KeyboardArea> {
         base.scope_key
             .clone()
             .map(KeyboardArea::Region)
-            .or_else(|| base.surface_slot.clone().map(KeyboardArea::Surface))
+            .or_else(|| {
+                base.surface_seat()
+                    .map(|seat| KeyboardArea::Surface(seat.to_owned()))
+            })
     };
-    let mut area = area_of(root);
-    let mut node = root;
-    for &i in &path {
-        node = node.base().children[i].as_ref();
-        area = area_of(node).or(area);
-    }
-    area
+    crate::nodes_on_path(root, &path).fold(None, |area, node| area_of(node).or(area))
 }
 
 /// **The named region the keyboard is in on the page** — looking through a surface above the page
@@ -219,15 +215,11 @@ pub fn keyboard_area(root: &dyn Component) -> Option<KeyboardArea> {
 /// region, on nothing, or in a surface that took it from nothing.
 pub fn page_scope(root: &dyn Component) -> Option<String> {
     let path = holder_path(root)?;
-    let mut scope = root.base().scope_key.clone();
-    let mut in_surface = root.base().surface_slot.is_some();
-    let mut opener = root.base().focus_door.opener.get();
-    let mut node = root;
-    for &i in &path {
-        node = node.base().children[i].as_ref();
+    let (mut scope, mut in_surface, mut opener) = (None, false, 0);
+    for node in crate::nodes_on_path(root, &path) {
         let base = node.base();
         scope = base.scope_key.clone().or(scope);
-        in_surface |= base.surface_slot.is_some();
+        in_surface |= base.surface_seat().is_some();
         if opener == 0 {
             opener = base.focus_door.opener.get();
         }

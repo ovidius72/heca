@@ -202,7 +202,7 @@ fn offer_in_every_tree(
     // the chrome is child 0, so everything seated beside it is nearer the viewer. This asked the
     // registry for its visible layers, which listed only what it owned — a surface placed without
     // registering (the toast stack) was never given the chance to shadow anything.
-    for child in state.window_root.base().children.iter().rev() {
+    for child in state.window_root.tree().base().children.iter().rev() {
         if child.base().key.as_deref() == Some(crate::chrome::CHROME_KEY) {
             break;
         }
@@ -216,7 +216,7 @@ fn offer_in_every_tree(
     // early return here is what made a pane listed in BOTH sidebars get lettered in only one of
     // them (found by tracing `nodes naming it: chrome=2` while one letter went out).
     let mut offered = false;
-    offered |= heca_grid_ui::offer_hint_by_key(&state.window_root, key, label.clone());
+    offered |= heca_grid_ui::offer_hint_by_key(state.window_root.tree(), key, label.clone());
     // **A pane behind a sidebar loses its letter — the pane, not the pick.** Its keycap draws on
     // the overlay layer, so it would land on top of the very thing covering it. Its sidebar row is
     // a second view of the same pane and IS visible, so it still wears the letter and the pane
@@ -380,7 +380,10 @@ mod tests {
         use std::cell::RefCell;
         use std::rc::Rc;
 
-        let store = SharedChromeState::new(300.0, 300.0);
+        let store = SharedChromeState::new(
+            heca_grid_ui::Length::Px(300.0),
+            heca_grid_ui::Length::Px(300.0),
+        );
         let seen: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
         let log = seen.clone();
         let _sub = store.events().subscribe("hint.changed", move |e| {

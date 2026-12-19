@@ -1,4 +1,5 @@
 use super::*;
+use crate::FrameWalk as _;
 use crate::{Color, Component, DrawCommand, FlashExt, LayoutEngine, Scene, Size, Theme};
 use std::{
     sync::{
@@ -18,9 +19,6 @@ impl Component for CustomWidget {
     }
     fn base_mut(&mut self) -> &mut Base {
         &mut self.base
-    }
-    fn tick(&mut self, _dt: f32) -> bool {
-        false
     }
 }
 
@@ -57,8 +55,8 @@ fn pulses_have_a_dark_interval_and_finite_bursts_stop() {
         playback: Playback::Burst,
     };
     let style = heca_theme::FlashStyle {
-        duration_s: 1.0,
-        pause_s: 0.5,
+        duration: crate::animation::millis(1000),
+        pause: crate::animation::millis(500),
         pulses: 2,
         ..Default::default()
     };
@@ -84,32 +82,18 @@ fn pulses_have_a_dark_interval_and_finite_bursts_stop() {
         amount(repeating, style, start + Duration::from_millis(300500)),
         Some(1.0)
     );
-    for duration in [0.0, -1.0, f32::NAN, f32::INFINITY] {
-        assert_eq!(
-            amount(
-                request,
-                heca_theme::FlashStyle {
-                    duration_s: duration,
-                    ..style
-                },
-                start
-            ),
-            None
-        );
-    }
-    for pause in [-1.0, f32::NAN, f32::INFINITY] {
-        assert_eq!(
-            amount(
-                request,
-                heca_theme::FlashStyle {
-                    pause_s: pause,
-                    ..style
-                },
-                start
-            ),
-            None
-        );
-    }
+    assert_eq!(
+        amount(
+            request,
+            heca_theme::FlashStyle {
+                duration: crate::animation::millis(0),
+                ..style
+            },
+            start
+        ),
+        None,
+        "no time at all is no flash"
+    );
     assert_eq!(
         amount(
             request,
@@ -175,11 +159,10 @@ fn a_custom_widget_needs_no_animation_tick_or_paint_forwarding() {
         tone: Tone::Success,
         playback: Playback::Burst,
         started: Instant::now()
-            - Duration::from_secs_f32(
-                (theme.colors.flash.duration_s + theme.colors.flash.pause_s)
-                    * theme.colors.flash.pulses as f32
-                    + 1.0,
-            ),
+            - (theme.colors.flash.duration.duration(&theme.colors)
+                + theme.colors.flash.pause.duration(&theme.colors))
+                * theme.colors.flash.pulses
+            - Duration::from_secs(1),
     }));
     let before = frames.load(Ordering::Relaxed);
     assert!(borders(&scene(&widget, &theme)).is_empty());
@@ -197,8 +180,8 @@ fn one_pulse_stops_after_the_themed_duration_even_when_bursts_have_many_pulses()
     handle.pulse(Tone::Warning);
     let request = handle.request.get_untracked().unwrap();
     let style = heca_theme::FlashStyle {
-        duration_s: 1.0,
-        pause_s: 0.5,
+        duration: crate::animation::millis(1000),
+        pause: crate::animation::millis(500),
         pulses: 8,
         ..Default::default()
     };
@@ -218,6 +201,40 @@ fn one_pulse_stops_after_the_themed_duration_even_when_bursts_have_many_pulses()
 }
 
 #[test]
+fn clearing_attention_during_a_fade_removes_only_the_fading_border() {
+    use crate::{Animation, PresenceExt};
+
+    crate::clock::hold();
+    let handle = FlashHandle::new();
+    let mut target =
+        widget(handle).animation(Animation::Fade.duration(crate::animation::millis(200)));
+    let theme = Theme::default();
+    target.show();
+    target.tick(0.2);
+    assert!(borders(&scene(&target, &theme)).is_empty());
+
+    handle.pulse(Tone::Warning);
+    let [full] = borders(&scene(&target, &theme))[..] else {
+        panic!("expected one attention border")
+    };
+    target.close();
+    target.tick(0.1);
+    let fading = borders(&scene(&target, &theme));
+    handle.clear();
+    let cleared = borders(&scene(&target, &theme));
+    crate::clock::release();
+
+    assert_eq!(
+        fading,
+        [full.with_alpha((f32::from(full.a) * 0.5).round() as u8)]
+    );
+    assert!(cleared.is_empty());
+    assert!(target.presence().unwrap().is_leaving());
+    target.tick(0.1);
+    assert!(!target.is_shown());
+}
+
+#[test]
 fn repeating_flash_sleeps_through_the_dark_interval() {
     let frames = Arc::new(AtomicUsize::new(0));
     let requested = frames.clone();
@@ -227,8 +244,8 @@ fn repeating_flash_sleeps_through_the_dark_interval() {
     let handle = FlashHandle::new();
     let widget = widget(handle);
     let mut theme = Theme::default();
-    theme.colors.flash.duration_s = 1.0;
-    theme.colors.flash.pause_s = 10.0;
+    theme.colors.flash.duration = crate::animation::millis(1000);
+    theme.colors.flash.pause = crate::animation::millis(10000);
     handle.repeat(Tone::Warning);
     handle
         .request
@@ -261,8 +278,8 @@ fn repeating_pulses_rise_and_fall_softly_and_obey_the_total_duration() {
     handle.repeat_for(Tone::Warning, Duration::from_millis(3500));
     let request = handle.request.get_untracked().unwrap();
     let style = heca_theme::FlashStyle {
-        duration_s: 2.0,
-        pause_s: 1.0,
+        duration: crate::animation::millis(2000),
+        pause: crate::animation::millis(1000),
         ..Default::default()
     };
     assert_eq!(amount(request, style, request.started), Some(0.0));
@@ -308,8 +325,8 @@ fn a_timed_repeat_expires_even_during_the_dark_pause() {
     let handle = FlashHandle::new();
     let widget = widget(handle);
     let mut theme = Theme::default();
-    theme.colors.flash.duration_s = 1.0;
-    theme.colors.flash.pause_s = 10.0;
+    theme.colors.flash.duration = crate::animation::millis(1000);
+    theme.colors.flash.pause = crate::animation::millis(10000);
     handle.repeat_for(Tone::Warning, Duration::from_millis(2500));
     handle
         .request

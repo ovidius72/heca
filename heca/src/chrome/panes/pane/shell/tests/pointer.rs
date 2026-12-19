@@ -66,7 +66,10 @@ fn the_letter_is_centred_over_the_pane() {
         content: None::<heca_grid_ui::WidgetModel>,
     }
     .build();
-    assert_eq!(tree.base().hint_style.placement, HintPlacement::Center);
+    assert_eq!(
+        tree.base().hint_style.placement.get_untracked(),
+        HintPlacement::Center
+    );
 }
 
 /// **Clicking a pane focuses it**, by naming the action rather than calling a function.
@@ -140,14 +143,27 @@ fn a_pane_declares_a_menu_rather_than_opening_one() {
 /// it: the same pane, focused or not, is built once.
 #[test]
 fn focusing_a_pane_does_not_change_its_identity() {
-    use heca_grid_ui::reactive::SignalUpdate as _;
-    let (cb, _) = recording_callbacks();
+    use heca_reactive::SignalUpdate as _;
+    let active = heca_reactive::signal(None);
+    let (cb, _) = recording_callbacks_following(active);
     let m = model(3);
-    let before = m.key();
-    cb.active_pane.set(Some(m.pane_id));
+    let key_of = || {
+        PaneShell {
+            model: &m,
+            cb: &cb,
+            content: None::<heca_grid_ui::WidgetModel>,
+        }
+        .build()
+        .base()
+        .key
+        .clone()
+    };
+    let before = key_of();
+    active.set(Some(m.pane_id));
+    assert!(before.is_some(), "a pane is built under its own key");
     assert_eq!(
         before,
-        m.key(),
+        key_of(),
         "focus is not part of what the pane is built from"
     );
 }
@@ -177,10 +193,9 @@ fn a_tiled_pane_is_carried_as_a_picture_and_a_float_is_not_carried() {
     );
 
     let float = PaneShellModel {
-        float: Some(crate::chrome::panes::pane::FloatLook {
-            background: heca_grid_ui::Color::rgb(0, 0, 0),
-            frost: 0.0,
-        }),
+        float: Some(crate::chrome::panes::pane::FloatLook::Solid(
+            heca_grid_ui::Color::rgb(0, 0, 0),
+        )),
         ..model(8)
     };
     let float = build(&float);

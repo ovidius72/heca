@@ -275,10 +275,7 @@ impl NotificationStore {
     ///
     /// Sticky entries have no deadline and are untouched. Returns whether anything moved, so a
     /// caller can skip re-arming a timer for a stack that is all sticky.
-    pub fn extend_visible_deadlines(&mut self, by: std::time::Duration) -> bool {
-        if by.is_zero() {
-            return false;
-        }
+    pub(super) fn release_hold(&mut self, since: Instant, now: Instant) -> bool {
         let ids: Vec<NotificationId> = self.visible.iter().flatten().copied().collect();
         let mut moved = false;
         for id in ids {
@@ -287,9 +284,11 @@ impl NotificationStore {
             };
             if let NotificationPlacement::Visible {
                 expires_at: Some(deadline),
-                ..
+                visible_since,
             } = &mut notification.placement
-                && let Some(later) = deadline.checked_add(by)
+                && let Some(later) =
+                    deadline.checked_add(now.saturating_duration_since(since.max(*visible_since)))
+                && later != *deadline
             {
                 *deadline = later;
                 moved = true;
@@ -329,7 +328,7 @@ impl NotificationStore {
     }
 
     /// Resolve an explicit deduplication key to its canonical ID.
-    pub fn notification_id_for_dedup_key(&self, key: &str) -> Option<NotificationId> {
+    pub fn notification_id_for_tag(&self, key: &str) -> Option<NotificationId> {
         self.dedup_index.get(key).copied()
     }
 
@@ -346,10 +345,14 @@ impl NotificationStore {
     /// that window ([`Audience`]). Queueing and lifecycle stay session-wide; this filters only what
     /// each window is sent.
     pub fn visible_views_for(&self, client: u64) -> Vec<NotificationView> {
-        self.visible()
-            .filter(|notification| notification.audience.allows(client))
+        self.visible_for(client)
             .filter_map(notification_view)
             .collect()
+    }
+
+    pub(super) fn visible_for(&self, client: u64) -> impl Iterator<Item = &AppNotification> {
+        self.visible()
+            .filter(move |notification| notification.audience.allows(client))
     }
 
     /// **The notification history**, newest first, for the window on connection `client`: every

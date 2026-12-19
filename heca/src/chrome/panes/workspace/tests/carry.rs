@@ -24,7 +24,7 @@ fn an_open_pick_marks_the_workspace_and_the_marks_leave_with_it() {
             letter: 'c',
         },
     ];
-    let (_window, mut ws) = laid_out(&open);
+    let (_window, mut ws, surface) = lay_out_retained(&open, seams());
     let marked = keys(ws.as_ref());
     assert!(
         marked.ends_with(&[
@@ -61,7 +61,7 @@ fn an_open_pick_marks_the_workspace_and_the_marks_leave_with_it() {
         .collect();
     assert_eq!(rows, ["c"], "and in the row place");
 
-    assert!(ws.set_props(&two_columns()));
+    surface.publish(&two_columns(), ws.base_mut());
     assert_eq!(
         keys(ws.as_ref()),
         [
@@ -93,9 +93,8 @@ fn carrying_window_of(model: WorkspaceModel) -> (Flex, Drops) {
         sink.borrow_mut().push((d.source, d.target, d.side));
     });
     let mut window = crate::chrome::new_window_root();
-    let mut ws: heca_grid_ui::WidgetModel = heca_grid_ui::WidgetModel::new(workspace(seams()));
-    assert!(ws.set_props(&model));
-    window.base_mut().children.push(ws);
+    let ws = widget(seams(), &model);
+    seat_ws(&mut window, ws);
     crate::chrome::seat_chrome(
         &mut window,
         Flex::column()
@@ -238,7 +237,7 @@ fn the_window_key_opens_a_link_on_a_click_and_carries_the_pane_on_a_drag() {
     let terminal = crate::Terminal::unbound();
     model
         .panes
-        .insert(PaneId(10), PaneEntry::terminal(terminal.reference(), None));
+        .insert(PaneId(10), PaneEntry::terminal(terminal.reference()));
     terminal.show(&crate::chrome::panes::terminal::Viewport {
         rows: 12,
         scrollback_rows: 12,

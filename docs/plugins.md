@@ -198,7 +198,7 @@ keymap can bind it without running anything.
 ## 0. What all of this is for — read this before the rules
 
 **heca is meant to be extended by other people.** The target, stated by Antonio and written as
-⭐⭐ RULE ZERO in `AGENTS.md`, is that someone writing a plugin — or contributing to the project —
+⭐⭐ RULE ZERO in [`widget-architecture.md` § 8](widget-architecture.md), is that someone writing a plugin — or contributing to the project —
 authors UI the way they would in **Flutter or SwiftUI**:
 
 - a **declarative tree** of typed widgets, composed to any depth;
@@ -242,6 +242,12 @@ It is plain data, so it survives being turned into bytes.
 
 `realize` turns a tree into real widgets. It is the only path from a description to a widget.
 
+**Lifecycle hooks are not interaction events.** A plugin that places a child cannot install a
+mount or visibility hook on it through `events`, or use an `Intent` to invoke its lifecycle.
+They are not `ViewEvent` names. A description that supplies one as a string is rejected before
+any widgets are built; the error identifies the event and the node's path.
+See the [lifecycle ownership rule (D23)](lifecycle.md#ownership-rule-d23).
+
 ⚠️ **It moved below the app.** It lived in the app (`heca/src/chrome/realize.rs`) and the
 model beside it (`heca/src/chrome/view.rs`); everything below that says so is out of date. They are
 now two crates **below** `heca`: **`heca-view`** (the model — serde and nothing else, no widget
@@ -250,7 +256,7 @@ can therefore name the vocabulary without compiling the renderer, and `heca-rend
 which is below the app — renders a described tree beside its hand-built twin.
 
 **And there is a typed SDK on top of the model** (`heca-view/src/build/`): one
-Rust type per widget kind, so an author writes `VStack::new().gap(8).child(Button::new("Restart"))`
+Rust type per widget kind, so an author writes `VStack::new().gap(8).child(Button::from("Restart"))`
 and the compiler refuses what the widget cannot do. It lowers to a `ViewNode` and adds no
 capability. **That is the surface a plugin author is meant to use** — see §0 below.
 
@@ -295,9 +301,9 @@ its own builder methods:
 ```rust
 #[props]
 impl Input {
-    #[prop] pub fn placeholder(mut self, s: impl Into<String>) -> Self { .. }
+    #[prop] pub fn placeholder(mut self, s: impl IntoLive<String>) -> Self { .. }
     #[host_only("behaviour crosses as a reference, never a function")]
-    pub fn on_change(mut self, f: impl Fn(Action) + 'static) -> Self { .. }
+    pub fn on_change(self, f: impl Fn(String) + 'static) -> Self { .. }
 }
 ```
 
@@ -356,7 +362,7 @@ extension point: a future struct-shaped property needs no new variant.
 ### R3. Order never matters
 
 Properties are applied after children are attached. That removes the only real dependency there
-was — `Select` and `Tabs` clamp `selected` against the number of options, so they need the options
+was — `Select` and `Tabs` clamp `value` against the number of options, so they need the options
 to exist first.
 
 Nobody sequences anything: not an author, not a caller, not an agent. `#[prop]` **rejects any
@@ -475,7 +481,7 @@ That table is not written by hand. It is the reasons in the source, counted.
 Panel::new()
     .title("Containers")                 // a real heading; omit it and no header row is drawn
     .child(VStack::new().gap(8)
-        .child(Button::new("Refresh")
+        .child(Button::from("Refresh")
             .variant(Variant::Accent)
             .on_press(intent("docker.refresh", {}))))
 ```
@@ -502,7 +508,7 @@ Scroll::new().axes(ScrollAxes::Both).child(
         .child(Separator::horizontal())
         // Each body row IS clickable and selectable, so it is a `Row`.
         .child(Row::new().gap(12)
-            .active(selected == id)
+            .current(selected == id)
             .on_press(intent("plugin.docker.select", { "id": id }))
             .child(Label::new(name))
             .child(Badge::new(status))
@@ -566,7 +572,7 @@ Row::new()
 click, a key — wears a letter with nothing declared, so the only thing left to say is "not me":
 
 ```rust
-Button::new("×").hintable(false)   // a close button on every row would eat a letter each
+Button::from("×").hintable(false)   // a close button on every row would eat a letter each
 ```
 
 `hintable(true)` is the default and changes nothing on a widget nobody can act on: there would be
@@ -591,14 +597,13 @@ nothing for the letter to run.
   update anywhere.
 - A size as a plain number (pixels), `"auto"`, or a percentage string like `"50%"`.
 - A space — `gap`, `padding`, `margin`, and their per-axis and per-side forms — as a plain number
-  (pixels), `"8px"`, or a **step of the theme's rhythm** by name: `"none"` / `"xs"` / `"sm"` /
-  `"md"` / `"lg"`.
+  (pixels), `"8px"`, or a **step of the theme's spacing scale** by name — Tailwind's: `"0"`,
+  `"px"`, `"0.5"`, `"1"`, `"2"` (8 px), `"3"`, `"4"` …
 
-  **Prefer the step.** It is a fraction of the inherited font, resolved when the tree is laid out,
-  so your panel breathes like the rest of the app and follows a font, theme or zoom change with
-  nothing rewritten. A pixel count is tuned for one font size and wrong at every other. Use the
-  steps to group — a tight `"xs"` inside a label-and-control couple, a roomier `"md"` between
-  couples — which is a form layout with no arithmetic.
+  **Prefer the step.** A theme retunes every step at once, so your panel follows the rest of the
+  app; a pixel count nobody can retune. Use the steps to group — a tight `"1"` inside a
+  label-and-control couple, a roomier `"3"` between couples — which is a form layout with no
+  arithmetic.
 
   One parser reads these and the app's own builders take the identical spellings, so what you write
   is what native code gets. They are **not a plugin dialect**. Full reference:

@@ -48,12 +48,15 @@ impl OverlayHost {
 /// routes keyboard/pointer to its layer root (a self-contained [`Dialog`](heca_grid_ui::Dialog))
 /// and swallows everything else while it's up.
 pub(crate) fn top_modal(state: &AppState) -> Option<OverlayId> {
-    state.layers.top_modal_id(&state.window_root).map(OverlayId)
+    state
+        .layers
+        .top_modal_id(state.window_root.tree())
+        .map(OverlayId)
 }
 
 pub(crate) fn discard_overlays(state: &mut AppState) {
     for overlay in state.overlays.discard() {
-        state.layers.remove(&mut state.window_root, overlay.0);
+        state.layers.remove(state.window_root.tree_mut(), overlay.0);
     }
     state.session_dialog = None;
 }
@@ -61,7 +64,7 @@ pub(crate) fn discard_overlays(state: &mut AppState) {
 /// Is the tiled area covered by an overlay? The one input `Domain::Overlay` needs
 /// — see [`DynamicLayer::lock`](crate::chrome::surfaces::layers::DynamicLayer).
 pub(crate) fn content_covered(state: &AppState) -> bool {
-    state.layers.content_covered(&state.window_root)
+    state.layers.content_covered(state.window_root.tree())
 }
 
 /// Read the current values of an overlay's named body fields into a [`PropMap`] — the `data`
@@ -88,7 +91,7 @@ pub(crate) fn resolve(
 ) {
     let completion = state.overlays.completions.remove(&overlay);
     state.overlays.forms.remove(&overlay);
-    state.layers.remove(&mut state.window_root, overlay.0);
+    state.layers.remove(state.window_root.tree_mut(), overlay.0);
     state.needs_redraw = true;
     // **No mode is restored**. A container's keyboard focus is not a mode, an
     // overlay never takes it away, and it is simply still there when the overlay closes — so there

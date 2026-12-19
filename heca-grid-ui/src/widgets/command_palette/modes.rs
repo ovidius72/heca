@@ -11,35 +11,6 @@ pub(super) struct ModeEnter {
 }
 
 impl CommandPalette {
-    /// Declare a mode and all its commands together.
-    ///
-    /// The palette assigns `scope` to every command, so each row needs no separate
-    /// [`Command::mode`] call. The first declared mode remains the default.
-    ///
-    /// ```
-    /// use heca_grid_ui::{Command, CommandPalette};
-    /// let palette = CommandPalette::new().mode_with_commands('#', "session", [
-    ///     Command::new("My project", || {}),
-    /// ]);
-    /// ```
-    #[heca_grid_ui_macros::host_only("a mode and its command collection, not a scalar")]
-    pub fn mode_with_commands(
-        mut self,
-        sigil: char,
-        scope: impl Into<String>,
-        commands: impl IntoIterator<Item = Command>,
-    ) -> Self {
-        let scope = scope.into();
-        self = self.mode(sigil, scope.clone());
-        for command in commands {
-            self = self.command(command.mode(scope.clone()));
-        }
-        self.sync_marks();
-        self.sync_initial_selection();
-        self.sync_view();
-        self
-    }
-
     /// Prefill a query in a declared mode, using its registered sigil.
     ///
     /// `None` or an unknown scope keeps `text` unchanged. This only composes the
@@ -51,7 +22,8 @@ impl CommandPalette {
     /// ```
     /// use heca_grid_ui::{Command, CommandPalette};
     /// let palette = CommandPalette::new()
-    ///     .mode_with_commands('@', "pane", [Command::new("nvim", || {})])
+    ///     .mode('@', "pane")
+    ///     .commands(vec![Command::new("nvim", || {}).mode("pane")])
     ///     .query_in(Some("pane"), "nv")
     ///     .default_open(true);
     /// ```

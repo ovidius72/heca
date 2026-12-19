@@ -14,41 +14,23 @@ pub(crate) fn skip(c: &dyn Component) -> bool {
 }
 
 /// **What a picker can still see, walking down** — the clip an ancestor imposes on everything
-/// beneath it, narrowed at each [`clips_children`](Component::clips_children) widget on the way.
+/// beneath it, narrowed at each widget that [cuts](crate::Base::cuts_children) what it holds on the way.
 ///
 /// A row scrolled out of a [`ScrollRegion`](crate::widgets::ScrollRegion) has **real bounds** and
 /// simply is not drawn, so nothing above the tree can tell: the app asks whether a target is in the
 /// **window**, and a row hidden by the sidebar's own fold is inside the window. The tree is where
-/// the answer is, and the framework already has a name for it — paint honours `clips_children`,
+/// the answer is, and the framework already has a name for it — paint honours [`cuts_children`](crate::Base::cuts_children),
 /// input honours it (`pointer::hit_test`), and the picker was the one walk that never asked. Three
 /// letters were handed to rows past the fold and their keycaps painted over the top bar and the
 /// status bar.
 ///
-/// **The same trade input makes**: a child placed deliberately *outside* its clipping ancestor — a
-/// dropdown panel extending past a scroll region — is judged by the clip like anything else. When
-/// that needs to change it changes for input too, in both walks, and not by a special case here.
+/// Fixed layers start again at the window, just as they do for paint and input.
 pub(crate) fn narrowed(clip: Option<Rectangle>, node: &dyn Component) -> Option<Rectangle> {
-    if !node.clips_children() {
-        return clip;
-    }
-    let own = node.base().bounds;
-    // **A box with no geometry clips nothing.** Before the first layout every widget's bounds are
-    // zero, and a clip of nothing would hide everything beneath it — which took every letter off
-    // the workspaces tree in the provider's own tests, where the body is built and collected
-    // without being laid out. Degenerate bounds mean *"no answer yet"*, not *"nothing is visible"*;
-    // a widget that is genuinely collapsed is hidden or invisible, which `skip` already catches.
-    if own.size.w <= 0.0 || own.size.h <= 0.0 {
-        return clip;
-    }
-    match clip {
-        // Two clips that do not meet leave nothing visible: an empty box, which every candidate
-        // then falls outside of — rather than `None`, which means "nothing clips this".
-        Some(outer) => Some(outer.intersection(own).unwrap_or(Rectangle::new(
-            own.loc,
-            heca_core::layout::Size::new(0.0, 0.0),
-        ))),
-        None => Some(own),
-    }
+    let base = node.base();
+    let bounds = base.bounds;
+    // Before measurement a zero box is not yet a clipping boundary.
+    let cut = base.cuts_children() && bounds.size.w > 0. && bounds.size.h > 0.;
+    base.child_clip(clip, cut.then_some(bounds))
 }
 
 /// **Is this widget hidden by a clipping ancestor?**
@@ -58,7 +40,9 @@ pub(crate) fn narrowed(clip: Option<Rectangle>, node: &dyn Component) -> Option<
 /// drawn whole so it stays readable, which is the whole point of lettering a row you can only half
 /// see.
 pub(crate) fn out_of_view(node: &dyn Component, clip: Option<Rectangle>) -> bool {
-    clip.is_some_and(|c| c.intersection(node.base().bounds).is_none())
+    let base = node.base();
+    base.layer_clip(clip)
+        .is_some_and(|c| c.intersection(base.bounds).is_none())
 }
 
 /// **Has this widget been squeezed to nothing?** — laid out with no width, or no height.
@@ -93,11 +77,10 @@ pub(crate) fn unseen(node: &dyn Component, clip: Option<Rectangle>) -> bool {
 /// says "do something to me".
 ///
 /// **It reads one flag and not the handler list**, because the answer is not in the handler list:
-/// eight widgets — `Button`, `IconButton`, `BadgeButton`, `Toast`, `Choice`, `RailCell`, `Item`,
-/// `Row` — keep their action in a private field of their own, so `Handlers::has(Click)` is `false`
+/// seven widgets — `Button`, `IconButton`, `BadgeButton`, `Toast`, `Choice`, `RailCell`, `Row` — keep their action in a private field of their own, so `Handlers::has(Click)` is `false`
 /// for a `Button`. Two red tests said so before this was written. And the two spellings
 /// (`on_click`, `on_activate`) mean the same thing, so no set of `EventKind`s names it either.
-/// [`Base::activatable`](crate::component::Base::activatable) is set wherever the action is wired,
+/// [`BaseFields::activatable`](crate::component::BaseFields::activatable) is set wherever the action is wired,
 /// which is the only place that knows.
 ///
 /// **Or it holds the keyboard, with nothing lettered inside it.** A text field, a checkbox, a
@@ -135,7 +118,7 @@ fn holds_target(c: &dyn Component) -> bool {
 /// not worth having, and it is the drift this closes — the declarative side has defaulted a pick to
 /// the node's `press` all along (`heca-view-realize`).
 ///
-/// [`Base::hint`](crate::component::Base::hint) stays meaningful as the **override**: it says a pick does
+/// [`BaseFields::hint`](crate::component::BaseFields::hint) stays meaningful as the **override**: it says a pick does
 /// something *other* than acting on the widget normally.
 pub(crate) fn is_target(c: &dyn Component) -> bool {
     is_target_of(c, None)
@@ -238,7 +221,7 @@ pub fn collect_hints_scoped(
 /// **One surface's pick targets** — everything a letter could land on inside it, and what the
 /// surface itself is, so a host never has to walk back down the tree to find out.
 ///
-/// A "surface" is a node marked [`Base::surface`](crate::component::Base::surface): a layer, an
+/// A "surface" is a node marked [`BaseFields::surface`](crate::component::BaseFields::surface): a layer, an
 /// overlay, a menu, a plugin's panel — anything seated *above* the page rather than laid out in it.
 /// The page's own targets come back in a group whose [`path`](Self::path) is empty, so "is this the
 /// page or a surface" is answered by structure and never by matching a name.
@@ -251,15 +234,15 @@ pub struct SurfaceHints {
     /// The surface's laid-out box, for a host that occludes by geometry.
     pub bounds: Rectangle,
     /// What it declares about standing in front of the page —
-    /// [`Base::lock`](crate::component::Base::lock).
+    /// [`BaseFields::lock`](crate::component::BaseFields::lock).
     pub lock: bool,
     /// **Whether it holds the keyboard** — observed unless the surface overrode it.
     ///
     /// A surface that wants keys *holds focus*: `Overlay`, `ContextMenu` and `CommandPalette` all
-    /// bind their open signal to [`Base::focused`](crate::component::Base::focused), which is the
+    /// bind their open signal to [`BaseFields::focused`](crate::component::BaseFields::focused), which is the
     /// whole of how an open layer takes the keyboard. So an author writes nothing and an open
     /// overlay answers `true` by being open, while an ambient stack answers `false` by holding no
-    /// focus. [`Base::captures_keyboard`](crate::component::Base::captures_keyboard) overrides it
+    /// focus. [`BaseFields::captures_keyboard`](crate::component::BaseFields::captures_keyboard) overrides it
     /// for a surface the framework cannot read.
     pub holds_keyboard: bool,
     /// Its targets, each addressed **from the root** so one resolver still reaches them.
@@ -299,7 +282,7 @@ pub fn collect_hints_by_surface_scoped(
         match groups.iter_mut().find(|g| g.path == owner) {
             Some(g) => g.targets.push((path, bounds)),
             None => {
-                let node = node_at(root, &owner);
+                let node = crate::nearest_on_path(root, &owner);
                 groups.push(SurfaceHints {
                     key: node.base().key.clone(),
                     bounds: node.base().bounds,
@@ -325,7 +308,7 @@ fn enclosing_surface(root: &dyn Component, path: &[usize]) -> Vec<usize> {
     let mut here = Vec::new();
     let mut deepest = Vec::new();
     for &step in path {
-        let Some(child) = node.base().children.get(step) else {
+        let Some(child) = node.base().child_on_path(step) else {
             break;
         };
         node = child.as_ref();
@@ -335,18 +318,6 @@ fn enclosing_surface(root: &dyn Component, path: &[usize]) -> Vec<usize> {
         }
     }
     deepest
-}
-
-/// The node `path` names, or `root` when it names nothing left.
-fn node_at<'a>(root: &'a dyn Component, path: &[usize]) -> &'a dyn Component {
-    let mut node = root;
-    for &step in path {
-        let Some(child) = node.base().children.get(step) else {
-            return node;
-        };
-        node = child.as_ref();
-    }
-    node
 }
 
 /// **Every pick target in this tree that answers to `identity`** — a pick's address across frames.
@@ -382,7 +353,7 @@ pub fn hint_targets_of(root: &dyn Component, identity: &str) -> Vec<Vec<usize>> 
 /// A widget that can be acted on gets a letter. That is all it takes, and **where it sits never
 /// enters into it**: a button in a pane's bar, in a sidebar row, in a plugin's panel or on its own
 /// is the same button, and an author never has to know which. Anything else makes placement a thing
-/// developers must think about, which is exactly what this project refuses (AGENTS § 0d).
+/// developers must think about, which is exactly what this project refuses.
 ///
 /// The one case that genuinely needs handling is a **wrapper**: a node that exists only to hold one
 /// other node. The exposé's card is wrapped by a decorator that says what picking does, and the card

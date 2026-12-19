@@ -6,7 +6,7 @@ use crate::notification::{
     NotificationDraft, NotificationRecord, NotificationSource, NotificationStore,
 };
 use crate::server::sessions::{SessionInfo, SessionStatus};
-use heca_grid_ui::{Event, LayoutEngine, Size, WidgetIntent};
+use heca_grid_ui::{Event, Size, WidgetIntent};
 use std::{
     cell::RefCell,
     rc::Rc,
@@ -27,7 +27,11 @@ fn open(
     let owners = Default::default();
     let shortcuts = crate::chrome::ActionShortcuts::default();
     let programs = heca_config::programs::ProgramsConfig::default();
-    let panes = crate::chrome::SharedChromeState::new(280.0, 260.0).panes;
+    let panes = crate::chrome::SharedChromeState::new(
+        heca_grid_ui::Length::Px(280.0),
+        heca_grid_ui::Length::Px(260.0),
+    )
+    .panes;
     let sources = modes::RowSources {
         sessions,
         servers: &[],
@@ -60,7 +64,7 @@ fn open(
             let (chosen, id) = (chosen.clone(), row.id.clone());
             row_command(
                 row,
-                heca_grid_ui::builders::IntoTextValue::into_text_value(row.label.clone()),
+                heca_grid_ui::builders::IntoLive::<String>::into_live(row.label.clone()),
                 0,
                 move || chosen.borrow_mut().push(id.clone()),
             )
@@ -70,11 +74,11 @@ fn open(
     (palette.default_open(true), chosen, fired)
 }
 
-/// Type `text` the way a window does: the edit is picked up by the next layout.
+/// Type `text` the way a window does: each letter, then a frame.
 fn type_into(palette: &mut CommandPalette, text: &str) {
     for letter in text.chars() {
         heca_grid_ui::dispatch(palette, &Event::TextInput(letter.to_string()));
-        LayoutEngine::new().compute(palette, Size::new(1200.0, 800.0));
+        heca_grid_ui::testing::frame(palette, Size::new(1200.0, 800.0));
     }
 }
 
@@ -232,7 +236,7 @@ fn typing_the_sigil_asks_the_server_for_a_fresh_history_every_time_it_is_entered
         "typing inside the mode does not ask again"
     );
     heca_grid_ui::dispatch(palette, &Event::Widget(WidgetIntent::EditDeleteToLineStart));
-    LayoutEngine::new().compute(palette, Size::new(1200.0, 800.0));
+    heca_grid_ui::testing::frame(palette, Size::new(1200.0, 800.0));
     type_into(palette, "!");
     assert_eq!(fired.borrow().len(), 2, "entering it again asks again");
 }

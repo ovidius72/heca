@@ -196,7 +196,7 @@ fn the_same_dedup_key_raised_again_is_one_entry_that_counts_its_repeats() {
     for at in 0..2 {
         store
             .push(
-                NotificationDraft::new("Config reloaded").dedup_key("reload"),
+                NotificationDraft::new("Config reloaded").tag("reload"),
                 start + Duration::from_millis(at),
             )
             .unwrap();
@@ -212,11 +212,11 @@ fn the_same_dedup_key_raised_again_is_one_entry_that_counts_its_repeats() {
     assert_eq!(record.repeats, 2);
 
     // Dismissed and raised again, it is the same entry, counted again.
-    let id = store.notification_id_for_dedup_key("reload").unwrap();
+    let id = store.notification_id_for_tag("reload").unwrap();
     store.dismiss(id, start + Duration::from_secs(2));
     store
         .push(
-            NotificationDraft::new("Config reloaded").dedup_key("reload"),
+            NotificationDraft::new("Config reloaded").tag("reload"),
             start + Duration::from_secs(3),
         )
         .unwrap();

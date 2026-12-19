@@ -8,7 +8,7 @@ fn external_native_producer_uses_the_fluent_builder() {
     // Without a running host, send is intentionally inert. Delivery is tested by the host.
     Notification::success("Build finished")
         .body("All tests passed")
-        .dedup_key("build.result")
+        .tag("build.result")
         .send();
     Notification::info("Build started").send();
     Notification::warning("Build has warnings").sticky().send();

@@ -1,0 +1,2 @@
+# The starter's default settings. heca lays them between its own defaults and the user's config.toml.
+# Put here the defaults of anything your extension adds; the user overrides any of them in config.toml.

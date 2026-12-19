@@ -4,12 +4,12 @@
 //! time it is true and never again after — repeating it on every start is noise, and saying it
 //! nowhere leaves the thing undiscoverable. So each message has a key, and the key is remembered.
 //!
-//! Machine-written state, so it follows [`state_file`](crate::state_file): a missing or unreadable
-//! file is a first run (everything is announced again, which is harmless), and it never stops a
-//! launch.
+//! Machine-written state, so it follows [`state_file`](crate::state_file): a missing file is a first
+//! run (everything is announced again, which is harmless), an unreadable one is said and moved
+//! aside first, and neither stops a launch.
 
+use crate::state_file::StateFile;
 use std::collections::BTreeSet;
-use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
@@ -29,40 +29,51 @@ struct Persisted {
 /// twice than never.
 pub(crate) fn first_time(key: &str) -> bool {
     match crate::state_file::data_path("announced.json") {
-        Some(path) => first_time_in(&path, key),
+        Some(file) => first_time_in(&file, key),
         None => true,
     }
 }
 
 /// [`first_time`] against a chosen file — what a test uses.
-pub(crate) fn first_time_in(path: &Path, key: &str) -> bool {
-    let mut file = read(path);
+pub(crate) fn first_time_in(state: &StateFile, key: &str) -> bool {
+    let mut file = read(state);
     if !file.keys.insert(key.to_string()) {
         return false;
     }
     file.version = VERSION;
-    let _ = crate::state_file::write_json(path, &file);
+    let _ = state.write_json(&file);
     true
 }
 
-/// The file at `path`, or an empty one — the single place a bad file becomes a fresh start.
-fn read(path: &Path) -> Persisted {
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|text| serde_json::from_str::<Persisted>(&text).ok())
-        .filter(|p| p.version == VERSION)
-        .unwrap_or_default()
+/// The file at `path`, or an empty one: a file that cannot be used is said and moved aside by the
+/// one state-file reader.
+fn read(state: &StateFile) -> Persisted {
+    state.read_json(VERSION).value().unwrap_or_default()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn temp(name: &str) -> std::path::PathBuf {
+    fn temp(name: &str) -> StateFile {
         let dir =
             std::env::temp_dir().join(format!("heca-announced-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        dir.join("announced.json")
+        StateFile::at(dir.join("announced.json"))
+    }
+
+    /// A file that cannot be used is moved aside by the one state-file reader, never overwritten.
+    #[test]
+    fn a_corrupt_file_is_moved_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("announced.json");
+        std::fs::write(&path, b"not json").unwrap();
+        assert!(
+            first_time_in(&StateFile::at(&path), "a.key"),
+            "a corrupt file is a first run"
+        );
+        let aside = dir.path().join("announced.json.unreadable");
+        assert_eq!(std::fs::read(&aside).unwrap(), b"not json");
     }
 
     /// **Said once, then never** — including by the next launch, which is a fresh read of the file.
@@ -84,8 +95,7 @@ mod tests {
     #[test]
     fn an_unreadable_file_announces_again_instead_of_failing() {
         let path = temp("broken");
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, "{ not json").unwrap();
+        path.write_bytes(b"{ not json").unwrap();
         assert!(first_time_in(&path, "k"));
         assert!(
             !first_time_in(&path, "k"),

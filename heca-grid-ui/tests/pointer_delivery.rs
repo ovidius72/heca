@@ -27,6 +27,7 @@
 use heca_grid_ui::prelude::*;
 use heca_grid_ui::widgets::{Dialog, FocusScope, Overlay, ScrollRegion};
 use heca_grid_ui::{Base, Component, Event, Handled, LayoutEngine, Point, Rectangle, Size};
+use heca_reactive::SignalGet as _;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -228,7 +229,9 @@ fn a_scroll_region_delivers_the_whole_pointer_set_to_its_children() {
 /// the wheel carries its own position and is routed by it.
 #[test]
 fn the_wheel_scrolls_the_region_it_is_over() {
+    let offset = heca_reactive::signal(0.0_f32);
     let mut region = ScrollRegion::new()
+        .scroll_offset(offset)
         .width(Length::Px(200.0))
         .height(Length::Px(100.0))
         .child(
@@ -236,7 +239,6 @@ fn the_wheel_scrolls_the_region_it_is_over() {
                 .width(Length::Px(180.0))
                 .height(Length::Px(600.0)),
         );
-    let offset = region.scroll_offset();
 
     LayoutEngine::new().compute(&mut region, Size::new(200.0, 100.0));
     heca_grid_ui::dispatch(
@@ -251,7 +253,9 @@ fn the_wheel_scrolls_the_region_it_is_over() {
 /// the region by then, and a bounds check here is exactly how a drag gets stuck.
 #[test]
 fn a_thumb_drag_ends_on_a_release_outside_the_region() {
+    let offset = heca_reactive::signal(0.0_f32);
     let mut region = ScrollRegion::new()
+        .scroll_offset(offset)
         .width(Length::Px(200.0))
         .height(Length::Px(100.0))
         .child(
@@ -259,7 +263,6 @@ fn a_thumb_drag_ends_on_a_release_outside_the_region() {
                 .width(Length::Px(180.0))
                 .height(Length::Px(600.0)),
         );
-    let offset = region.scroll_offset();
     LayoutEngine::new().compute(&mut region, Size::new(200.0, 100.0));
 
     // Grab the thumb in its lane at the right edge, drag down.
@@ -288,7 +291,9 @@ fn a_thumb_drag_ends_on_a_release_outside_the_region() {
 /// click, never the session.
 #[test]
 fn a_press_recovers_a_grab_whose_release_never_arrived() {
+    let offset = heca_reactive::signal(0.0_f32);
     let mut region = ScrollRegion::new()
+        .scroll_offset(offset)
         .width(Length::Px(200.0))
         .height(Length::Px(100.0))
         .child(
@@ -296,7 +301,6 @@ fn a_press_recovers_a_grab_whose_release_never_arrived() {
                 .width(Length::Px(180.0))
                 .height(Length::Px(600.0)),
         );
-    let offset = region.scroll_offset();
     LayoutEngine::new().compute(&mut region, Size::new(200.0, 100.0));
 
     heca_grid_ui::dispatch(
@@ -322,10 +326,10 @@ fn a_press_recovers_a_grab_whose_release_never_arrived() {
 // ── Following the cursor, and not fighting the wheel ─────────────────────────────────────────
 
 /// A row that says it is the navigation cursor — the sidebar's `Row`/`MarkerGroup`/`DockFrame` do
-/// exactly this, so the rule reaches them without either side wiring anything.
+/// exactly this (`Base::reveal_while`), so the rule reaches them without either side wiring
+/// anything.
 struct Marked {
     base: Base,
-    current: Rc<Cell<bool>>,
 }
 
 impl Component for Marked {
@@ -335,19 +339,14 @@ impl Component for Marked {
     fn base_mut(&mut self) -> &mut Base {
         &mut self.base
     }
-    fn wants_visible(&self) -> bool {
-        self.current.get()
-    }
 }
 
-fn marked_row(current: &Rc<Cell<bool>>) -> Marked {
-    let mut base = Base::new();
-    base.style.layout.height = Length::Px(40.0);
-    base.style.layout.width = Length::Px(180.0);
+fn marked_row(current: heca_reactive::Signal<bool>) -> Marked {
     Marked {
-        base,
-        current: current.clone(),
+        base: Base::new().reveal_while(current),
     }
+    .height(Length::Px(40.0))
+    .width(Length::Px(180.0))
 }
 
 /// **A scroll region follows the cursor, in every region, forever.** The host wires nothing: the
@@ -355,20 +354,21 @@ fn marked_row(current: &Rc<Cell<bool>>) -> Marked {
 /// scrolling, and it used to be a call each list had to remember to make.
 #[test]
 fn a_region_scrolls_to_a_descendant_that_asks_to_be_visible() {
-    let off_screen = Rc::new(Cell::new(false));
+    let off_screen = heca_reactive::signal(false);
+    let offset = heca_reactive::signal(0.0_f32);
     let mut region = ScrollRegion::new()
+        .scroll_offset(offset)
         .width(Length::Px(200.0))
         .height(Length::Px(100.0));
     for _ in 0..4 {
-        region = region.child(marked_row(&Rc::new(Cell::new(false))));
+        region = region.child(marked_row(heca_reactive::signal(false)));
     }
-    region = region.child(marked_row(&off_screen)); // the last row, well below the fold
-    let offset = region.scroll_offset();
+    region = region.child(marked_row(off_screen)); // the last row, well below the fold
 
     LayoutEngine::new().compute(&mut region, Size::new(200.0, 100.0));
     assert_eq!(offset.get_untracked(), 0.0, "nothing is current yet");
 
-    off_screen.set(true);
+    heca_reactive::SignalUpdate::set(&off_screen, true);
     LayoutEngine::new().compute(&mut region, Size::new(200.0, 100.0));
     assert!(
         offset.get_untracked() > 0.0,
@@ -380,14 +380,15 @@ fn a_region_scrolls_to_a_descendant_that_asks_to_be_visible() {
 /// fight the user for as long as the selection sat still.
 #[test]
 fn following_the_cursor_does_not_fight_the_wheel() {
-    let current = Rc::new(Cell::new(true));
+    let current = heca_reactive::signal(true);
+    let offset = heca_reactive::signal(0.0_f32);
     let mut region = ScrollRegion::new()
+        .scroll_offset(offset)
         .width(Length::Px(200.0))
         .height(Length::Px(100.0))
-        .child(marked_row(&Rc::new(Cell::new(false))))
-        .child(marked_row(&Rc::new(Cell::new(false))))
-        .child(marked_row(&current));
-    let offset = region.scroll_offset();
+        .child(marked_row(heca_reactive::signal(false)))
+        .child(marked_row(heca_reactive::signal(false)))
+        .child(marked_row(current));
     LayoutEngine::new().compute(&mut region, Size::new(200.0, 100.0));
     let followed = offset.get_untracked();
     assert!(followed > 0.0, "it followed the cursor first");
@@ -429,4 +430,31 @@ fn the_scrollbar_lane_does_not_leak_hover_to_the_content_behind_it() {
         after_content,
         "a move over the scrollbar belongs to the scrollbar",
     );
+}
+
+/// **A cursor the mouse moved is not followed** (`reveal_when`): what the pointer is on is in view
+/// already, and scrolling to it would move it out from under the mouse.
+#[test]
+fn a_cursor_the_mouse_moved_is_not_followed() {
+    use heca_grid_ui::builders::FocusExt as _;
+    let by_keyboard = heca_reactive::signal(false);
+    let offset = heca_reactive::signal(0.0_f32);
+    let mut region = ScrollRegion::new()
+        .scroll_offset(offset)
+        .width(Length::Px(200.0))
+        .height(Length::Px(100.0));
+    for _ in 0..4 {
+        region = region.child(marked_row(heca_reactive::signal(false)));
+    }
+    region = region.child(marked_row(heca_reactive::signal(true)).reveal_when(by_keyboard));
+    LayoutEngine::new().compute(&mut region, Size::new(200.0, 100.0));
+    assert_eq!(
+        offset.get_untracked(),
+        0.0,
+        "the mouse put the cursor there"
+    );
+
+    heca_reactive::SignalUpdate::set(&by_keyboard, true);
+    LayoutEngine::new().compute(&mut region, Size::new(200.0, 100.0));
+    assert!(offset.get_untracked() > 0.0, "the keyboard did: followed");
 }

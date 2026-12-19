@@ -203,7 +203,7 @@ impl Extension {
     ///     }).collect())
     ///     .render_item(|item, row| row.trailing(Badge::new("up")));
     ///
-    /// let pro = heca::extension("heca-pro");
+    /// let pro = heca::extension("chat");
     /// pro.palette_list("session").render_item(|item, row| match item.session() {
     ///     Some(s) if is_pro(s) => row.trailing(Badge::accent("pro")),
     ///     _ => row,
@@ -213,12 +213,6 @@ impl Extension {
     /// See [`PaletteList`](crate::PaletteList).
     pub fn palette_list(&self, name: &str) -> crate::PaletteList {
         crate::PaletteList::new(name)
-    }
-
-    /// Deprecated: [`palette_list`](Self::palette_list)`(mode).render_item(..)`.
-    #[deprecated(note = "use `palette_list(mode).render_item(|item, row| row.trailing(..))`")]
-    pub fn palette(&self, mode: &str) -> crate::PaletteRows {
-        crate::PaletteRows::new(mode)
     }
 
     /// `<extension>.<short>`, or `None` — after saying why — when either half is refused. An empty

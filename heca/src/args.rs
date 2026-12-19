@@ -26,7 +26,7 @@ pub enum ArgKind {
     /// One of a fixed set of spellings, listed in `ArgDescriptor::values` /
     /// [`ArgSpec::values`] — the vocabulary the argument's own `FromStr` accepts.
     Enum,
-    /// **A dock, by its id** (`workspaces`, `heca-pro.rooms`) — text that names one of the docks
+    /// **A dock, by its id** (`workspaces`, `chat.rooms`) — text that names one of the docks
     /// mounted right now, so the palette can offer them instead of a blank field.
     Dock,
     /// **A workspace, by its index** (from 0). The palette lists the workspaces by name, the one you
@@ -227,8 +227,7 @@ impl std::fmt::Display for ArgProblem {
 ///
 /// It reports rather than decides: a [`Missing`](ArgProblem::Missing) argument means the action
 /// cannot run, while an [`Unknown`](ArgProblem::Unknown) or [`BadValue`](ArgProblem::BadValue) one
-/// costs only itself — the same rule the declarative UI model applies to a widget property
-/// (`docs/chrome-and-ui.md` Part I §6). The caller decides; this only makes sure nothing is silent.
+/// costs only itself — the same rule the declarative UI model applies to a widget property. The caller decides; this only makes sure nothing is silent.
 pub fn check_args(
     specs: &[ArgSpec],
     supplied: &std::collections::HashMap<String, String>,

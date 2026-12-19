@@ -1,7 +1,7 @@
 //! Shared fixtures for the exposé's component tests.
 //!
 //! Every component here takes plain data and no `AppState`, which is what makes a headless test
-//! possible at all (§ 0b) — these are the few values each of them needs, written once so a test
+//! possible at all — these are the few values each of them needs, written once so a test
 //! reads as the thing it is asserting rather than as its setup.
 
 use heca_core::layout::testing::Windowed;
@@ -73,13 +73,9 @@ pub(super) fn actions(sink: &Sink) -> Vec<(String, Vec<(String, i64)>)> {
 }
 
 /// Lay a component out in a box of the given size and hand back the laid-out tree.
-pub(super) fn lay_out<T: Component + 'static>(
-    node: T,
-    w: f64,
-    h: f64,
-) -> heca_grid_ui::WidgetModel {
+pub(super) fn lay_out<T: Component>(node: T, w: f64, h: f64) -> heca_grid_ui::WidgetModel {
     let mut root: heca_grid_ui::WidgetModel = heca_grid_ui::WidgetModel::new(node);
-    heca_grid_ui::LayoutEngine::new().compute(root.as_mut(), heca_grid_ui::Size::new(w, h));
+    heca_grid_ui::testing::scene(root.as_mut(), heca_grid_ui::Size::new(w, h), &theme());
     root
 }
 

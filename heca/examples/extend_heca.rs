@@ -1,8 +1,7 @@
 //! **A program built on heca** — the whole of what another crate writes to add its own dock, action
 //! and overlay to heca. Run it with `cargo run -p heca --example extend_heca`.
 //!
-//! Plain heca is `fn main() { heca::run("heca"); }`. This says who it is (`demo`) and adds three things first, each through the door
-//! heca already has for it, and then calls the same `heca::run(..)`:
+//! This says who it is (`demo`), adds its contributions and renders the standard workspace.
 //!
 //! - a **dock** in the right sidebar — placed by you like any dock: move it, hide it, and your
 //!   choice wins over the line below. It holds a **terminal**, `demo.terminal("shell")`: type in it,
@@ -119,7 +118,7 @@ fn main() {
             .default_open(false)
     });
 
-    heca::run("heca");
+    heca::Root::new("My Workspace").render(heca::WorkspaceApp::new());
 }
 
 /// `name=<layer>` — the argument `toggle_layer` takes.

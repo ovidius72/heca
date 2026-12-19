@@ -41,8 +41,10 @@ mod store;
 
 pub use action::register_notify_action;
 pub use model::*;
+pub(crate) use presentation::countdown::{ReceivedNotification, WireNotification};
+pub(crate) use presentation::toasts_for;
 pub use presentation::{
-    NotificationRecord, NotificationView, notification_record, notification_view, toasts_for,
+    NotificationRecord, NotificationView, notification_record, notification_view,
 };
 pub use runtime::NotificationRuntime;
 pub(crate) use sink::collect_during as collect_notifications;

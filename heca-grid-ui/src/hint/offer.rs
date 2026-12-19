@@ -4,8 +4,8 @@
 
 use super::collect::{is_addressable, narrowed, skip, unseen};
 use crate::component::Component;
-use crate::reactive::SignalUpdate;
 use heca_core::layout::Rectangle;
+use heca_reactive::SignalUpdate;
 
 /// **Hand `label` to `node`, unless nothing can see it there.**
 ///
@@ -85,12 +85,12 @@ fn walk<'a, C: Clone>(
 /// under the letters, which is not an error.
 pub fn offer_hint(root: &dyn Component, path: &[usize], label: Option<String>) -> bool {
     let mut node = root;
-    let mut clip = narrowed(None, root);
+    let mut clip = None;
     for step in path {
-        match node.base().children.get(*step) {
+        clip = narrowed(clip, node);
+        match node.base().child_on_path(*step) {
             Some(child) => {
                 node = child.as_ref();
-                clip = narrowed(clip, node);
             }
             None => return false,
         }
@@ -109,8 +109,8 @@ pub fn offer_hint(root: &dyn Component, path: &[usize], label: Option<String>) -
 /// than inventing a second addressing scheme for the same rows.
 ///
 /// **Whichever identity the target declares.** A row names itself with
-/// [`Base::key`](crate::component::Base::key) and a mounted container with
-/// [`Base::scope_key`](crate::component::Base::scope_key) — they answer different questions (which
+/// [`BaseFields::key`](crate::component::BaseFields::key) and a mounted container with
+/// [`BaseFields::scope_key`](crate::component::BaseFields::scope_key) — they answer different questions (which
 /// row is the cursor on; which container did this press land in) and a target has one or the other.
 /// Matching both is what keeps this a single door for the caller, who only knows the name.
 ///
@@ -307,10 +307,8 @@ pub fn clear_hints(root: &dyn Component) {
 /// — a freshly built widget has no layout node until the walk reaches it, and **nothing is painted
 /// before it has a box**, so the frame after a rebuild draws nothing where the old tree was.
 ///
-/// The case it was written for: a pane's header shows the foreground program and whether the last
-/// command succeeded. Both change twice per command, and while they were part of the header's
-/// *identity* every command threw the whole header away and built a new one — the buttons blinked
-/// out and back twice, which is what a user sees as a flash.
+/// Kept for callers that already address text by key. For native content, hand a changing value
+/// to the label instead, as pane-header chips do: the label keeps its identity without a lookup.
 ///
 /// Addressed by the node's own declared key, exactly as [`offer_hint_by_key`] is, so there is
 /// nothing to register and nothing to release when the tree does change for a real reason.

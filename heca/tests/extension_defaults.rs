@@ -1,5 +1,4 @@
-//! **An extension ships its own defaults** — what a program built on heca writes, the way heca-pro
-//! does: its settings and keys become defaults like heca's own, and the user's files still win.
+//! **An extension ships its own defaults** — what a program built on heca writes: its settings and keys become defaults like heca's own, and the user's files still win.
 //!
 //! Its own test binary, because an extension's defaults are process-wide: declaring one here must
 //! not reach heca's other tests.

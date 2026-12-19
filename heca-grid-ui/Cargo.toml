@@ -6,22 +6,34 @@ rust-version.workspace = true
 license.workspace = true
 description = "GPU-free, signal-driven, composable Grid/Tron UI component library for heca"
 
+[features]
+# Helpers for tests of code built on the library (`heca_grid_ui::testing`); tests only.
+testing = ["heca-defect/testing"]
+
 [dependencies]
+heca-defect = { path = "../heca-defect" }
 heca-core = { path = "../heca-core" }
 heca-theme = { path = "../heca-theme" }
 # The shared vocabulary for "a named action with arguments" (`Intent` / `PropValue`), so a hint
 # declaration can carry WHAT a pick would do and a host can ask its own policy about it before
-# offering a letter (F003/P082/T432). Serde-only with no dependencies of its own, so this is not a
+# offering a letter. Serde-only with no dependencies of its own, so this is not a
 # cycle and inverts nothing; the library stores the value and never reads it — the judgement stays
 # in the app (`heca/src/chrome/hint.rs`, `docs/hint-architecture.md` § 6).
 heca-view = { path = "../heca-view" }
-floem_reactive = "0.2"
-taffy = "0.7"
+heca-reactive = { path = "../heca-reactive" }
+taffy = "0.16"
 serde = { version = "1", features = ["derive"] }
 heca-grid-ui-macros = { path = "../heca-grid-ui-macros" }
 
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
 resvg = { version = "0.48.1", default-features = false }
+# A described picture written in place arrives as a `data:` URL, and most tools write those in base64.
+base64 = "0.22"
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+serde_json = "1"
+# Its own test helpers, for its integration tests.
+heca-grid-ui = { path = ".", features = ["testing"] }

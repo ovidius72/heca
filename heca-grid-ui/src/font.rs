@@ -71,12 +71,9 @@ pub const ICON_FONT_FAMILY: &str = "Phosphor-Duotone";
 /// [`Icon`](crate::widgets::Icon).
 pub const ICON_FONT_BYTES: &[u8] = include_bytes!("../assets/Phosphor-Duotone.ttf");
 
-/// Approximate advance width of a monospace glyph as a fraction of font size.
-/// Used for the Phase-A naive text measure until `cosmic-text` shaping lands.
-pub const MONO_ADVANCE_RATIO: f32 = 0.6;
-
-/// Approximate line height as a fraction of font size (Phase-A measure only).
-pub const MONO_LINE_RATIO: f32 = 1.4;
+/// The monospace proportions, defined once with the theme's units (the theme's `ch` is the
+/// advance).
+pub use heca_theme::font::{MONO_ADVANCE_RATIO, MONO_LINE_RATIO};
 
 /// Where a run's **baseline** sits inside its line box, as a fraction of the line height.
 ///
@@ -286,16 +283,16 @@ mod tests {
     #[test]
     fn a_long_word_breaks_after_a_slash_when_one_is_in_the_line() {
         assert_eq!(
-            lines("/Users/antonio/projects", 12, None),
-            ["/Users/", "antonio/", "projects"]
+            lines("/opt/example/projects", 12, None),
+            ["/opt/", "example/", "projects"]
         );
     }
 
     #[test]
     fn a_windows_path_folds_after_a_backslash_the_same_way() {
         assert_eq!(
-            lines("C:\\Users\\antonio\\src", 11, None),
-            ["C:\\Users\\", "antonio\\src"]
+            lines("C:\\Users\\someone\\src", 11, None),
+            ["C:\\Users\\", "someone\\src"]
         );
     }
 

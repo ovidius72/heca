@@ -1247,12 +1247,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "grid"
-version = "0.15.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "36119f3a540b086b4e436bb2b588cf98a68863470e0e880f4d0842f112a3183a"
-
-[[package]]
 name = "half"
 version = "2.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1317,7 +1311,9 @@ dependencies = [
  "git2",
  "heca-config",
  "heca-core",
+ "heca-defect",
  "heca-grid-ui",
+ "heca-reactive",
  "heca-renderer",
  "heca-view",
  "heca-view-realize",
@@ -1362,6 +1358,7 @@ name = "heca-core"
 version = "0.1.0-7"
 dependencies = [
  "anyhow",
+ "heca-theme",
  "image",
  "libc",
  "notify",
@@ -1374,17 +1371,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "heca-defect"
+version = "0.1.0-7"
+
+[[package]]
+name = "heca-extension-starter"
+version = "0.1.0-7"
+dependencies = [
+ "heca",
+ "heca-grid-ui",
+]
+
+[[package]]
 name = "heca-grid-ui"
 version = "0.1.0-7"
 dependencies = [
- "floem_reactive",
+ "base64",
  "heca-core",
+ "heca-defect",
+ "heca-grid-ui",
  "heca-grid-ui-macros",
+ "heca-reactive",
  "heca-theme",
  "heca-view",
  "image",
  "resvg",
  "serde",
+ "serde_json",
  "taffy",
 ]
 
@@ -1398,6 +1411,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "heca-reactive"
+version = "0.1.0-7"
+dependencies = [
+ "floem_reactive",
+]
+
+[[package]]
 name = "heca-renderer"
 version = "0.1.0-7"
 dependencies = [
@@ -1407,6 +1427,7 @@ dependencies = [
  "heca-config",
  "heca-core",
  "heca-grid-ui",
+ "heca-reactive",
  "heca-theme",
  "heca-view",
  "heca-view-realize",
@@ -1419,10 +1440,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "heca-state"
+version = "0.1.0-7"
+dependencies = [
+ "heca-defect",
+ "heca-reactive",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "heca-theme"
 version = "0.1.0-7"
 dependencies = [
  "dirs",
+ "heca-defect",
  "serde",
  "tempfile",
  "toml",
@@ -1442,6 +1474,8 @@ version = "0.1.0-7"
 dependencies = [
  "heca-core",
  "heca-grid-ui",
+ "heca-reactive",
+ "heca-theme",
  "heca-view",
  "serde",
  "serde_json",
@@ -3925,14 +3959,14 @@ dependencies = [
 
 [[package]]
 name = "taffy"
-version = "0.7.7"
+version = "0.16.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ab4f4d046dd956a47a7e1a2947083d7ac3e6aa3cfaaead36173ceaa5ab11878c"
+checksum = "0540afe6467b1fe9ac55f748212d517f3ae349e77c00aaafb3e57095576c2c8b"
 dependencies = [
- "arrayvec",
- "grid",
+ "rustc-hash 2.1.2",
  "serde",
  "slotmap",
+ "smallvec",
 ]
 
 [[package]]

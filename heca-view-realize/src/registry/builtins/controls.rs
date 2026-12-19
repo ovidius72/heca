@@ -67,26 +67,33 @@ pub(super) fn input(
     let theme = cx.theme;
     let emit = cx.emit;
     Ok({
-        let mut input = with_props(Input::new().value(text_of(node)), node, theme);
+        let (text, controlled) = described_value(
+            node,
+            "value",
+            |v| v.as_text().map(str::to_string),
+            text_of(node),
+        );
+        let mut input = with_props(Input::new(), node, theme);
+        if !controlled {
+            input = input.value(text);
+        }
+        // `text` is what the field shows either way: typed into when the field keeps its own text,
+        // the plugin's when the plugin holds it.
         if let Some(name) = name_prop(node) {
-            let sig = input.text_signal();
             cx.forms.bind(
                 name.clone(),
-                Box::new(move || PropValue::Text(sig.get_untracked())),
+                Box::new(move || PropValue::Text(text.get_untracked())),
             );
             // Also expose the live signal for reactive validation (disabled submit button).
-            cx.forms.bind_text_signal(name, sig);
+            cx.forms.bind_text_signal(name, text);
         }
-        if let Some(carrier) = change_intent(node) {
-            let emit = emit.clone();
-            input = input.on_change(move |_a: Action| emit(carrier.clone()));
+        if let Some(send) = send_change(node, emit, PropValue::Text) {
+            input = input.on_change(send);
         }
         if let Some(carrier) = intent_carrier(node, ViewEvent::Submit) {
             let emit = emit.clone();
-            input = input.on_submit(move |action| {
-                if let heca_grid_ui::SignalData::String(value) = action.data {
-                    emit(carrier.clone().arg("value", PropValue::Text(value)));
-                }
+            input = input.on_submit(move |value| {
+                emit(carrier.clone().arg("value", PropValue::Text(value)));
             });
         }
         heca_grid_ui::WidgetModel::new(input)
@@ -100,15 +107,17 @@ pub(super) fn toggle(
     let theme = cx.theme;
     let emit = cx.emit;
     Ok({
+        let (on, controlled) = described_value(node, "value", PropValue::as_bool, false);
         let mut t = with_props(Toggle::new(), node, theme);
-        if let Some(name) = name_prop(node) {
-            let sig = t.state();
-            cx.forms
-                .bind(name, Box::new(move || PropValue::Bool(sig.get_untracked())));
+        if !controlled {
+            t = t.value(on);
         }
-        if let Some(carrier) = change_intent(node) {
-            let emit = emit.clone();
-            t = t.on_change(move |_a: Action| emit(carrier.clone()));
+        if let Some(name) = name_prop(node) {
+            cx.forms
+                .bind(name, Box::new(move || PropValue::Bool(on.get_untracked())));
+        }
+        if let Some(send) = send_change(node, emit, PropValue::Bool) {
+            t = t.on_change(send);
         }
         heca_grid_ui::WidgetModel::new(t)
     })
@@ -121,16 +130,19 @@ pub(super) fn checkbox(
     let theme = cx.theme;
     let emit = cx.emit;
     Ok({
-        // `checked` arrives through the surface; the widget's own default is already false.
+        let (checked, controlled) = described_value(node, "value", PropValue::as_bool, false);
         let mut c = with_props(Checkbox::new().label(text_of(node)), node, theme);
-        if let Some(name) = name_prop(node) {
-            let sig = c.state();
-            cx.forms
-                .bind(name, Box::new(move || PropValue::Bool(sig.get_untracked())));
+        if !controlled {
+            c = c.value(checked);
         }
-        if let Some(carrier) = change_intent(node) {
-            let emit = emit.clone();
-            c = c.on_change(move |_a: Action| emit(carrier.clone()));
+        if let Some(name) = name_prop(node) {
+            cx.forms.bind(
+                name,
+                Box::new(move || PropValue::Bool(checked.get_untracked())),
+            );
+        }
+        if let Some(send) = send_change(node, emit, PropValue::Bool) {
+            c = c.on_change(send);
         }
         heca_grid_ui::WidgetModel::new(c)
     })
@@ -164,32 +176,6 @@ pub(super) fn icon_button(
             b = b.on_click(move |_| emit(carrier.clone()));
         }
         heca_grid_ui::WidgetModel::new(b)
-    })
-}
-
-pub(super) fn item(
-    node: &ViewNode,
-    cx: &mut RealizeCx<'_>,
-) -> Result<heca_grid_ui::WidgetModel, RealizeError> {
-    let emit = cx.emit;
-    Ok({
-        let mut it = Item::new(text_of(node));
-        if let Some(carrier) = press_intent(node) {
-            let emit = emit.clone();
-            it = it.on_click(move |_| emit(carrier.clone()));
-        }
-        // Slots: the row's leading / trailing affordances. It has **no default slot** — its
-        // middle is the label, which comes from `text` — so a child with neither slot name is
-        // ignored rather than silently dropped somewhere it doesn't belong.
-        for (index, child) in node.children.iter().enumerate() {
-            let realized = cx.child(node, index)?;
-            match slot_of(child) {
-                Some("leading") => it = it.leading(realized),
-                Some("trailing") => it = it.trailing(realized),
-                other => warn_unknown_slot(node, child, other, &["leading", "trailing"]),
-            }
-        }
-        heca_grid_ui::WidgetModel::new(it)
     })
 }
 
@@ -230,51 +216,46 @@ pub(super) fn select(
     node: &ViewNode,
     cx: &mut RealizeCx<'_>,
 ) -> Result<heca_grid_ui::WidgetModel, RealizeError> {
-    let theme = cx.theme;
-    let emit = cx.emit;
-    Ok({
-        let mut select = Select::empty();
-        for option in realize_options(node, cx)? {
-            select = select.option(option);
-        }
-        // After the options, so `selected` clamps against the real count. That ordering is a
-        // property of this arm's construction, not something a property author must know.
-        select = with_props(select, node, theme);
-        if let Some(on_change) = option_change(node, emit) {
-            select = select.on_change(on_change);
-        }
-        // A named `Select` is a form field like `Input`/`Toggle`/`Checkbox`: its chosen
-        // option's **value** (not the index) is marshalled into the submitted `data`. The live
-        // selection is an index signal, so bind a reader that maps it through the option values.
-        if let Some(name) = name_prop(node) {
-            let values = option_values(node);
-            let idx = select.state();
-            cx.forms.bind(
-                name,
-                Box::new(move || {
-                    PropValue::Text(values.get(idx.get_untracked()).cloned().unwrap_or_default())
-                }),
-            );
-        }
-        heca_grid_ui::WidgetModel::new(select)
-    })
+    let select = option_picker(node, cx, Select::new(), Select::value, Select::on_change)?;
+    Ok(heca_grid_ui::WidgetModel::new(select))
 }
 
 pub(super) fn tabs(
     node: &ViewNode,
     cx: &mut RealizeCx<'_>,
 ) -> Result<heca_grid_ui::WidgetModel, RealizeError> {
-    let theme = cx.theme;
-    let emit = cx.emit;
-    Ok({
-        let mut tabs = Tabs::empty();
-        for option in realize_options(node, cx)? {
-            tabs = tabs.tab(option);
-        }
-        tabs = with_props(tabs, node, theme);
-        if let Some(on_change) = option_change(node, emit) {
-            tabs = tabs.on_change(on_change);
-        }
-        heca_grid_ui::WidgetModel::new(tabs)
-    })
+    let tabs = option_picker(node, cx, Tabs::new(), Tabs::value, Tabs::on_change)?;
+    Ok(heca_grid_ui::WidgetModel::new(tabs))
+}
+
+/// What a picker is told when the user picks an option: the option's value.
+type OnPick = Box<dyn Fn(String)>;
+
+/// **A described `Select` or `Tabs`** — one arm for both, as the two hold options the same way:
+/// its `Choice` children are its options, its value is the chosen option's `value` (the plugin's
+/// under `value`, where it starts under `default_value`), a pick sends `change` with that value,
+/// and a named one is a form field submitting it.
+fn option_picker<W: heca_grid_ui::builders::Parent + heca_grid_ui::SetProp + 'static>(
+    node: &ViewNode,
+    cx: &mut RealizeCx<'_>,
+    picker: W,
+    value: fn(W, heca_reactive::Signal<String>) -> W,
+    on_change: fn(W, OnPick) -> W,
+) -> Result<W, RealizeError> {
+    let picker = picker.child(realize_options(node, cx)?);
+    let (chosen, controlled) =
+        described_value(node, "value", |v| Some(value_string(v)), String::new());
+    let mut picker = with_props(picker, node, cx.theme());
+    if !controlled {
+        picker = value(picker, chosen);
+    }
+    if let Some(change) = option_change(node, cx.emit) {
+        picker = on_change(picker, Box::new(change));
+    }
+    if let Some(name) = name_prop(node) {
+        let worth = option_value(node);
+        cx.forms
+            .bind(name, Box::new(move || worth(&chosen.get_untracked())));
+    }
+    Ok(picker)
 }

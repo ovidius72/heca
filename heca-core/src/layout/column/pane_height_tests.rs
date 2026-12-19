@@ -32,7 +32,7 @@ fn panes_never_sum_to_more_than_the_column() {
         }
         let heights = col.pane_heights(working, gaps);
         let total: f64 = heights.iter().sum();
-        let available = working - gaps * (col.panes.len() as f64 + 1.0);
+        let available = working - gaps * (col.panes.len() as f64 - 1.0);
         assert!(
             total <= available + 0.5,
             "three panes summed to {total} in {available} of room (first pane fixed at {fixed:?})"
@@ -49,7 +49,7 @@ fn panes_fill_the_column_they_are_given() {
     col.set_pane_height(0, 200.0, working, gaps);
     let heights = col.pane_heights(working, gaps);
     let total: f64 = heights.iter().sum();
-    let available = working - gaps * 4.0;
+    let available = working - gaps * 2.0;
     assert!((total - available).abs() < 0.5, "{total} of {available}");
 }
 
@@ -126,7 +126,7 @@ fn a_resize_leaves_every_other_pane_where_it_was() {
 fn a_short_column_shrinks_every_pane_rather_than_losing_one() {
     let col = column_of(5);
     let heights = col.pane_heights(200.0, 2.0);
-    let available = 200.0 - 2.0 * 6.0;
+    let available = 200.0 - 2.0 * 4.0;
     let total: f64 = heights.iter().sum();
     assert!(total <= available + 0.5, "{total} of {available}");
     assert!(
@@ -141,7 +141,7 @@ fn a_short_column_shrinks_every_pane_rather_than_losing_one() {
 fn a_dragged_split_keeps_its_proportion_when_the_window_changes() {
     let gaps = 4.0;
     let mut col = column_of(2);
-    col.set_pane_height(0, 0.6 * (800.0 - gaps * 3.0), 800.0, gaps);
+    col.set_pane_height(0, 0.6 * (800.0 - gaps), 800.0, gaps);
     for working in [800.0, 400.0] {
         let heights = col.pane_heights(working, gaps);
         let ratio = heights[0] / heights.iter().sum::<f64>();

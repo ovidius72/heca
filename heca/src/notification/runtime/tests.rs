@@ -191,7 +191,7 @@ fn system_mode_announces_the_in_app_fallback_exactly_once() {
         .system_fallback_notice()
         .expect("first raise under system mode gets the notice");
     assert_eq!(
-        notice.dedup_key.as_deref(),
+        notice.tag.as_deref(),
         Some("notification.system.unavailable")
     );
     assert!(

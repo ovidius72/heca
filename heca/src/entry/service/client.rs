@@ -8,7 +8,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use heca_grid_ui::reactive::{Signal, SignalGet, SignalUpdate, SignalWith, signal};
+use heca_reactive::{Signal, SignalGet, SignalUpdate, SignalWith, signal};
 
 use crate::server::wire::service::{ServiceUpdate, ServiceUpdateKind};
 
@@ -55,10 +55,10 @@ impl<C: 'static> ServiceState<C> {
     /// **A list in it, as children that follow it**: `pick` says where the list is, `make` how one
     /// item is shown. Hand the result to a container's `.child(..)`; when the service sends a new
     /// value, the children of the items still there are kept, new ones are made and gone ones
-    /// dropped.
+    /// dropped. Each item is its own key, so it must hash.
     ///
     /// ```ignore
-    /// Flex::column().gap(Spacing::Sm).child(shown.map(|view| &view.rooms, RoomRow::new))
+    /// Flex::column().gap(Spacing::S2).child(shown.map(|view| &view.rooms, RoomRow::new))
     /// ```
     pub fn map<T, W>(
         &self,
@@ -66,7 +66,7 @@ impl<C: 'static> ServiceState<C> {
         make: impl Fn(&T) -> W + 'static,
     ) -> heca_grid_ui::BoundChildren
     where
-        T: Clone + PartialEq + 'static,
+        T: Clone + Eq + std::hash::Hash + 'static,
         W: heca_grid_ui::builders::IntoComponent,
     {
         let value = self.value;
@@ -106,7 +106,7 @@ impl<S: Service, C: Clone + 'static> Typed<S, C> {
             self.name
         ))
         .body(error.to_string())
-        .dedup_key(format!("service:{}:unreadable", self.name))
+        .tag(format!("service:{}:unreadable", self.name))
         .send();
     }
 }

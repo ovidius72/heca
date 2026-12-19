@@ -29,7 +29,7 @@ pub struct ReportingHelper {
     /// The status heca reports for an agent the moment it starts (`settings.agents.launched_status`);
     /// empty reports nothing until the agent does.
     pub launched_status: String,
-    /// **What an installed lifecycle hook runs, when not [`executable`](Self::executable)** — a
+    /// **What an installed lifecycle hook runs, when not `executable`** — a
     /// launcher that does not disappear with a build. `None` runs `executable`. Separate because on
     /// Windows a hook can run a `.cmd` launcher and a stdio MCP server cannot, so there the server
     /// keeps the executable.

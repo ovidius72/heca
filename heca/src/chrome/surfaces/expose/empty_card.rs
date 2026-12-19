@@ -10,6 +10,7 @@
 use heca_grid_ui::Component;
 use heca_grid_ui::builders::{EventExt, HintExt, IdentityExt, LayoutExt};
 use heca_grid_ui::widgets::{GridCell, HintPlacement, Row, RowVariant};
+use heca_reactive::signal;
 
 use super::pane_card::ExposeCallbacks;
 
@@ -34,16 +35,16 @@ impl EmptyCard<'_> {
     /// Build the card and the cell the grid navigates it by — the same shape as a pane's card, so
     /// the row sizes it the same way.
     pub(crate) fn build(self) -> (Row, GridCell) {
-        let card = Row::new();
-        let cell =
-            GridCell::new(workspace_key(self.ws_idx), card.nav_state()).hovered(card.hovered());
+        // The card's cursor: the grid lights it, the card shows it and is focused by it.
+        let nav = signal(false);
+        let card = Row::new().nav_selected(nav);
+        let cell = GridCell::new(workspace_key(self.ws_idx), nav).hovered(card.hovered());
         let mut card = card
             .variant(RowVariant::Filled)
             .justify("center")
             .key(workspace_key(self.ws_idx));
         // The card the cursor is on holds the keyboard, as a pane's does, so the nav keys it does
         // not take bubble up to the grid.
-        let nav = card.nav_state();
         card.base_mut().follow_focus(nav);
         let choose = self.cb.choose_workspace.clone();
         let ws_idx = self.ws_idx;

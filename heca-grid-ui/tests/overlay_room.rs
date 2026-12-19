@@ -13,8 +13,8 @@ use heca_grid_ui::{Event, LayoutEngine, Size, WidgetIntent, holds_keyboard};
 fn a_panel_wider_than_the_window_is_narrowed_to_it_and_given_back() {
     let confirm = || {
         Dialog::new("Delete pane?")
-            .action(Button::new("Cancel"))
-            .action(Button::new("Delete"))
+            .action(Button::from("Cancel"))
+            .action(Button::from("Delete"))
             .default_open(true)
     };
     let mut dialog = confirm();
@@ -54,7 +54,7 @@ fn item_keys_move_the_keyboard_across_a_row_only_when_asked() {
         let mut overlay = Overlay::new()
             .item_keys(asked)
             .default_open(true)
-            .panel(Flex::row().child([Button::new("A"), Button::new("B")]));
+            .panel(Flex::row().child([Button::from("A"), Button::from("B")]));
         LayoutEngine::new().compute(&mut overlay, Size::new(800.0, 600.0));
         heca_grid_ui::dispatch(&mut overlay, &Event::Widget(WidgetIntent::ItemNext));
         heca_grid_ui::dispatch(&mut overlay, &Event::Widget(WidgetIntent::ItemNext));

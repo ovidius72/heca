@@ -57,33 +57,6 @@ fn stop_propagation_takes_the_event_from_the_widget_itself() {
     assert!(!heard.get(), "the handler owned the click");
 }
 
-/// Mount fires once, on the first layout pass that sees the widget — the first moment it is both
-/// in a live tree and somewhere in it.
-#[test]
-fn mount_fires_once_when_the_tree_is_first_laid_out() {
-    let mounted = Rc::new(std::cell::Cell::new(0));
-    let m = mounted.clone();
-    let mut root = Flex::row().child(Label::new("x").on_mount(move |_| m.set(m.get() + 1)));
-    assert_eq!(mounted.get(), 0, "nothing happens on construction");
-    LayoutEngine::new().compute(&mut root, Size::new(100.0, 50.0));
-    assert_eq!(mounted.get(), 1);
-    LayoutEngine::new().compute(&mut root, Size::new(100.0, 50.0));
-    assert_eq!(mounted.get(), 1, "and not again on the next pass");
-}
-
-/// Unmount fires when the tree that held the widget is thrown away — the moment to release
-/// whatever it registered with the host.
-#[test]
-fn unmount_fires_when_the_widget_is_dropped() {
-    let gone = Rc::new(std::cell::Cell::new(false));
-    let g = gone.clone();
-    {
-        let _root = Flex::row().child(Label::new("x").on_unmount(move |_| g.set(true)));
-        assert!(!gone.get());
-    }
-    assert!(gone.get(), "the rebuilt-away tree said so on its way out");
-}
-
 /// Focus is an **event**, not only a signal: the moment it arrives and the moment it leaves are
 /// both things a widget can act on.
 #[test]

@@ -29,13 +29,13 @@ fn none_declares_nothing_and_some_declares_it() {
 /// on any widget: a signal or a value derived from one, with the tree never rebuilt.
 #[test]
 fn hidden_and_visible_follow_a_changing_value() {
-    use heca_grid_ui::reactive::{SignalUpdate, SignalWith, signal};
     use heca_grid_ui::{LayoutEngine, PresenceExt, Size};
+    use heca_reactive::{SignalUpdate, SignalWith, signal};
     let rooms = signal(Vec::<String>::new());
     let failed = signal(false);
     let mut root = Flex::column()
         .child(Label::new("No rooms yet").hidden(move || !rooms.with(Vec::is_empty)))
-        .child(Button::new("Retry").visible(failed));
+        .child(Button::from("Retry").visible(failed));
     let shown = |root: &Flex, i: usize| root.base().children[i].is_shown();
     let in_layout = |root: &Flex, i: usize| !root.base().children[i].base().style.layout.hidden;
     let lay = |root: &mut Flex| LayoutEngine::new().compute(root, Size::new(200.0, 100.0));

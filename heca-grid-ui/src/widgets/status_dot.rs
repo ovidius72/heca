@@ -4,24 +4,16 @@
 
 use crate::builders::LayoutExt;
 use crate::component::{Base, Component, PaintCx};
-use crate::reactive::{Signal, SignalGet, SignalUpdate, signal};
+use crate::layout::metrics;
 use crate::scene::Glow;
 use crate::style::Length;
+use crate::style::SpaceExt as _;
+use heca_reactive::{Signal, SignalGet, signal};
 
-/// **Dot diameter, as a share of the text it sits with** — 9px at the default 15px font. A share of
-/// the font rather than a pixel count, so the dot follows a font change and a size variant: a
-/// caption-sized row (or an [`Avatar`](super::Avatar) badge) gets a smaller dot instead of one that
-/// covers what it marks.
-pub(super) const DOT_EM: f32 = 0.6;
 // Per-widget glow, intended: this widget's own measure, still scaled by `glow_size`.
-// See docs/widgets.md → "Each widget's own glow and border".
-/// Glow spread radius (px).
-const GLOW_RADIUS: f32 = 8.0;
-/// Glow intensity for active states.
-const GLOW_INTENSITY: f32 = 0.18;
-/// How much of the muted colour [`DotStatus::Dim`] keeps — this widget's own measure, as the glow
-/// numbers above are: a share of the muted colour's own opacity, so it follows the theme's muted.
-const DIM_SHARE: f32 = 0.45;
+
+/// The theme measure the dot is as wide and as tall as.
+const DOT_SIZE: crate::MeasureName = crate::measure!(widgets.status_dot.size);
 
 /// Semantic status, mapped to theme tokens at paint time.
 #[derive(
@@ -68,37 +60,20 @@ pub struct StatusDot {
 impl StatusDot {
     /// A new dot with the given `status`.
     pub fn new(status: DotStatus) -> Self {
-        let mut base = Base::new();
-        base.style.layout.width = Length::Em(DOT_EM);
-        base.style.layout.height = Length::Em(DOT_EM);
+        Self {
+            base: Base::new(),
+            status: signal(status),
+        }
+        // The theme's dot size, a share of the dot's font — read by name at every layout, so a
+        // reloaded theme resizes it.
+        .width(Length::theme(DOT_SIZE))
+        .height(Length::theme(DOT_SIZE))
         // **It never gives way.** Everything shrinks by default, which is right for text and for a
         // card carrying a design width — and wrong for a pip: squeezing one axis of a circle does
         // not make it smaller, it flattens it, and a tight sidebar row left this drawn as a 3px
         // sliver instead of a dot. It is already the smallest thing on any row it appears in, so
         // there is nothing to win by taking space from it.
-        base.style.layout.flex_shrink = Some(0.0);
-        Self {
-            base,
-            status: signal(status),
-        }
-    }
-
-    /// **Show a different status.** The pip changes in place — nothing is rebuilt, and a caller
-    /// that holds the dot does not have to hold its signal to say so.
-    #[heca_grid_ui_macros::host_only(
-        "an imperative state change, not a property a description sets"
-    )]
-    pub fn set(&self, status: DotStatus) {
-        if self.status.get_untracked() != status {
-            self.status.set(status);
-            self.base.mark_needs_paint();
-        }
-    }
-
-    /// The status signal, for a host that would rather bind than call — the same value `set`
-    /// writes.
-    pub fn status_signal(&self) -> Signal<DotStatus> {
-        self.status
+        .shrink(0.0)
     }
 
     /// **What the dot shows** — a status, or one that changes (a `Signal`, a `Memo`, a function
@@ -107,9 +82,13 @@ impl StatusDot {
     /// ```ignore
     /// StatusDot::online().status(move || pane.get().status)
     /// ```
+    ///
+    /// No DOM, Flutter or SwiftUI word for it.
+    ///
+    /// No DOM counterpart: a status pip has no web element; the name says it.
     #[heca_grid_ui_macros::host_only("a value that changes, which static data cannot drive")]
-    pub fn status(self, status: impl crate::builders::IntoStatusValue) -> Self {
-        status.into_status_value().show_in(self.status);
+    pub fn status(mut self, status: impl crate::builders::IntoLive<crate::DotStatus>) -> Self {
+        status.into_live().paint_in(self.status, &mut self.base);
         self
     }
 
@@ -159,7 +138,7 @@ impl DotStatus {
             DotStatus::Warning => t.warning,
             DotStatus::Error => t.danger,
             DotStatus::Offline => t.muted,
-            DotStatus::Dim => t.muted.with_alpha_f32(DIM_SHARE),
+            DotStatus::Dim => t.muted.with_alpha_f32(metrics().status_dot.dim_share),
             DotStatus::Active => t.accent,
         }
     }
@@ -170,16 +149,20 @@ impl DotStatus {
     }
 }
 
-/// **Paint one dot** of `status` in `rect` — the one painter, for a [`StatusDot`] and for any widget
-/// that draws a row of them itself ([`DotStrip`](super::DotStrip)), so a dot looks the same in both.
+/// **Paint one dot** of `status` in `rect` — the one painter, for a [`StatusDot`] and for any
+/// widget that draws a row of them itself ([`DotStrip`](super::DotStrip)), so a dot looks the same
+/// in both.
 pub(super) fn paint_dot(cx: &mut PaintCx, rect: heca_core::layout::Rectangle, status: DotStatus) {
     let color = status.color(cx.theme());
     let glow = status.glows().then_some(Glow {
         color,
-        radius: GLOW_RADIUS,
-        intensity: GLOW_INTENSITY,
+        // At the window's base font: a strip of dots draws them without a widget each.
+        radius: (metrics()
+            .status_dot
+            .glow_radius
+            .resolve(cx.theme().font_size())
+            * metrics().status_dot.glow),
+        intensity: metrics().status_dot.glow_intensity,
     });
     cx.rect(rect, color, None, (rect.size.h / 2.0) as f32, glow);
 }
-
-impl LayoutExt for StatusDot {}

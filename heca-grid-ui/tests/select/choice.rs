@@ -88,27 +88,3 @@ fn a_choice_is_one_tab_stop_whatever_it_contains() {
         "exactly two focusables — focus wraps"
     );
 }
-
-/// Containers must resolve a pick from the children's **real bounds**, never from row arithmetic,
-/// so what is drawn and what is clickable can never disagree.
-#[test]
-fn choice_at_resolves_a_pick_from_real_bounds() {
-    let mut list = Flex::column()
-        .child(Choice::labeled("a", "AAA").on_click(|_| {}))
-        .child(Choice::labeled("b", "BBB").on_click(|_| {}));
-    LayoutEngine::new().compute(&mut list, Size::new(200.0, 200.0));
-
-    let second = list.base().children[1].base().bounds;
-    let inside_second = Point::new(second.loc.x + 2.0, second.loc.y + 2.0);
-    assert_eq!(
-        heca_grid_ui::widgets::choice_at(&list.base().children, inside_second),
-        Some(1)
-    );
-
-    let miss = Point::new(second.loc.x - 50.0, second.loc.y - 500.0);
-    assert_eq!(
-        heca_grid_ui::widgets::choice_at(&list.base().children, miss),
-        None,
-        "a miss picks nothing"
-    );
-}

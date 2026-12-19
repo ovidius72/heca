@@ -4,7 +4,6 @@
 
 use crate::component::{Base, Component};
 use crate::event::{Event, Handled, PointerButton};
-use crate::reactive::SignalGet;
 use heca_core::layout::Rectangle;
 
 /// Deliver `ev` to exactly one widget — capture, handlers, then the widget — for the events that
@@ -34,7 +33,7 @@ pub fn deliver_path(node: &mut dyn Component, path: &[usize], ev: &Event) -> Han
         return Handled::Yes;
     }
     if let Some((head, rest)) = path.split_first() {
-        let from_subtree = match node.base_mut().children.get_mut(*head) {
+        let from_subtree = match node.base_mut().child_on_path_mut(*head) {
             Some(child) => deliver_path(child.as_mut(), rest, ev),
             None => Handled::No,
         };
@@ -49,15 +48,14 @@ pub fn deliver_path(node: &mut dyn Component, path: &[usize], ev: &Event) -> Han
 }
 
 /// Whether this widget takes the press because it is
-/// [one click target](crate::component::Base::one_click_target).
+/// [one click target](crate::component::is_one_click_target).
 ///
 /// **The primary button only.** A control claims the press that leads to its own activation;
 /// every other button carries on past it, which is what lets a right-click reach whatever answers
 /// one. Nine widgets used to write this claim by hand and all nine claimed every button.
 fn claims_primary_press(node: &dyn Component, ev: &Event) -> bool {
-    let base = node.base();
-    base.one_click_target
-        && !base.disabled.get_untracked()
+    crate::component::is_one_click_target(node)
+        && node.base().usable()
         && matches!(ev, Event::PointerDown(p) if p.button == PointerButton::Left)
 }
 
@@ -71,27 +69,18 @@ pub(super) fn broadcast_outside(node: &mut dyn Component, path: Option<&[usize]>
         deliver_self(node, ev);
     }
     let next = path.and_then(|p| p.split_first());
-    let n = node.base().children.len();
-    for i in 0..n {
+    for (i, child) in node.base_mut().children.iter_mut().enumerate() {
         let sub = match next {
             Some((head, rest)) if *head == i => Some(rest),
             _ => None,
         };
-        let child = &mut node.base_mut().children[i];
         broadcast_outside(child.as_mut(), sub, ev);
     }
 }
 
 /// The laid-out bounds of the node `path` leads to.
 fn bounds_at(root: &dyn Component, path: &[usize]) -> Rectangle {
-    let mut node = root;
-    for i in path {
-        match node.base().children.get(*i) {
-            Some(child) => node = child.as_ref(),
-            None => break,
-        }
-    }
-    node.base().bounds
+    crate::nearest_on_path(root, path).base().bounds
 }
 
 /// Deliver `ev` down `path`, **stamped with the target widget's bounds**.
@@ -129,12 +118,8 @@ impl Base {
     pub(crate) fn run_handlers(&mut self, ev: &Event) -> crate::event::HandlerOutcome {
         // **A disabled widget is not used**, whoever registered for it — no click of any button,
         // no run of them. The rule is here once, not in each control's own event code.
-        if ev.kind().uses_widget() && self.disabled.get_untracked() {
-            return crate::event::HandlerOutcome {
-                handled: Handled::No,
-                default_prevented: false,
-                captures_pointer: false,
-            };
+        if ev.kind().uses_widget() && !self.usable() {
+            return crate::event::HandlerOutcome::NOTHING;
         }
         let route = self.dispatch_to.clone();
         match self.handlers.as_mut() {
@@ -148,11 +133,7 @@ impl Base {
                 }
                 out
             }
-            None => crate::event::HandlerOutcome {
-                handled: Handled::No,
-                default_prevented: false,
-                captures_pointer: false,
-            },
+            None => crate::event::HandlerOutcome::NOTHING,
         }
     }
 }

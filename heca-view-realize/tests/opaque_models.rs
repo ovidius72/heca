@@ -44,7 +44,7 @@ fn a_realized_typed_builder_places_directly_and_preserves_its_native_input_targe
     let dynamic = &root.base().children[0];
     assert_eq!(dynamic.base().grid_area.as_deref(), Some("content"));
     assert!(
-        dynamic.base().one_click_target,
+        heca_grid_ui::is_one_click_target(dynamic.as_ref()),
         "erasure must retain the native Button node"
     );
     assert_eq!(
@@ -96,8 +96,7 @@ fn specialized_slots_accept_a_realized_tree_without_author_conversions() {
     let tag = Tag::new("First")
         .leading(dynamic_button())
         .segment(dynamic_button())
-        .append_to_segment(1, dynamic_button())
-        .segment_label_with(Label::new("Last"), dynamic_button());
+        .segment(heca_grid_ui::TagSegment::new(Label::new("Last")).leading(dynamic_button()));
     assert_eq!(tag.base().children.len(), 3);
     let mut dialog = Dialog::new("Question").action(dynamic_button());
     // Its panel is built the first time it is needed — the first layout, as in a window.
@@ -115,8 +114,12 @@ fn homogeneous_widget_collections_and_dynamic_collections_use_the_same_child_bui
         .child([Label::new("A"), Label::new("B")])
         .child(vec![dynamic_button(), dynamic_button()]);
     assert_eq!(root.base().children.len(), 4);
-    assert!(root.base().children[2].base().one_click_target);
-    assert!(root.base().children[3].base().one_click_target);
+    assert!(heca_grid_ui::is_one_click_target(
+        root.base().children[2].as_ref()
+    ));
+    assert!(heca_grid_ui::is_one_click_target(
+        root.base().children[3].as_ref()
+    ));
 }
 
 #[test]

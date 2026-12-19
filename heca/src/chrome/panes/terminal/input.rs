@@ -59,7 +59,16 @@ pub(crate) struct Grid {
 }
 
 impl Grid {
+    /// Logical size of a block of cells in the grid the terminal is actually showing.
+    pub(super) fn extent(cell: (f32, f32), cols: usize, rows: usize) -> Size {
+        Size::new(
+            cols as f64 * f64::from(cell.0),
+            rows as f64 * f64::from(cell.1),
+        )
+    }
+
     /// The most columns or rows a grid can have.
+    // syntax-ok: a count the terminal accepts, not a measure anything is drawn with
     const MAX_UNITS: f32 = 16_384.0;
 
     /// **The grid that fills `room` with cells about `nominal` big** — as many as fit, rounded up so

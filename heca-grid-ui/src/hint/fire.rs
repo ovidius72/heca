@@ -19,13 +19,9 @@ use crate::component::Component;
 /// It takes `&mut` because handlers are `FnMut`, so delivering anything needs the tree mutably.
 pub fn fire_hint(root: &mut dyn Component, path: &[usize]) -> bool {
     crate::component::new_click();
-    let mut node: &dyn Component = root;
-    for step in path {
-        match node.base().children.get(*step) {
-            Some(child) => node = child.as_ref(),
-            None => return false,
-        }
-    }
+    let Some(node) = crate::node_at(root, path) else {
+        return false;
+    };
     // **Running a pick names the target outright** — the letter was already given to it by the
     // picker that collected it, with whatever scope that picker had — so the question is only
     // whether a letter could land here at all, never which set it belongs to (`is_addressable`).
@@ -49,12 +45,13 @@ pub fn fire_hint(root: &mut dyn Component, path: &[usize]) -> bool {
 /// path leads nowhere, or when the declaration is a closure with nothing to say about itself.
 ///
 /// The whole of the library's part in candidate filtering: it hands back the declaration and takes
-/// no view. Which candidates are excluded is the host's judgement (`docs/hint-architecture.md` § 6),
+/// no view. Which candidates are excluded is the host's judgement,
 /// and in heca that is `chrome::active_hint_targets` asking `route_interaction` about each one.
 pub fn hint_intent(root: &dyn Component, path: &[usize]) -> Option<heca_view::Intent> {
-    let mut node: &dyn Component = root;
-    for step in path {
-        node = node.base().children.get(*step)?.as_ref();
-    }
-    node.base().hint.as_ref()?.intent.clone()
+    crate::node_at(root, path)?
+        .base()
+        .hint
+        .as_ref()?
+        .intent
+        .clone()
 }

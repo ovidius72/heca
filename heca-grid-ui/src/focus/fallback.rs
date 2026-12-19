@@ -1,7 +1,7 @@
 //! The declared default when the shown tree has no keyboard owner.
 
 use crate::component::Component;
-use crate::reactive::SignalGet;
+use heca_reactive::SignalGet;
 
 pub(super) fn target(node: &dyn Component) -> Option<Vec<usize>> {
     if !node.is_shown() || node.base().disabled.get_untracked() {
@@ -29,6 +29,7 @@ pub(super) fn target(node: &dyn Component) -> Option<Vec<usize>> {
 
 #[cfg(test)]
 mod tests {
+    use crate::FrameWalk as _;
     use crate::builders::{LayoutExt, Parent, PlaceExt, PresenceExt};
     use crate::{
         CommandPalette, Component, Flex, Input, WidgetModel, keyboard_holder, settle_focus,
@@ -90,7 +91,7 @@ mod tests {
         let mut root = Flex::column()
             .child(Input::new().focus_fallback(true))
             .child(
-                FocusScope::new(Button::new("Dock row"))
+                FocusScope::new(Button::from("Dock row"))
                     .scope_key("dock")
                     .keeps_keyboard(true),
             );
@@ -99,7 +100,7 @@ mod tests {
 
         root.base_mut().children.push(WidgetModel::new(
             Dialog::new("Confirm")
-                .action(Button::new("Close"))
+                .action(Button::from("Close"))
                 .default_open(true),
         ));
         root.tick(0.0);

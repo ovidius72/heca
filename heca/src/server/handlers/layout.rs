@@ -36,7 +36,7 @@ pub(super) fn zoom_column(cx: &mut ServerCx<'_>, _action: &WmAction) -> Vec<Chan
 /// Give the asker's active pane `delta` more px of height (less when negative).
 fn resize_active_pane(cx: &mut ServerCx<'_>, delta: f64) -> Vec<Change> {
     cx.change_asker_content(|space, asker| {
-        let gaps = space.options.gaps;
+        let gaps = space.options.gap_between();
         if let Some(column) = space.columns.get_mut(asker.column) {
             let row = asker
                 .focused_pane
@@ -103,7 +103,7 @@ pub(super) fn resize(cx: &mut ServerCx<'_>, action: &WmAction) -> Vec<Change> {
             }
         }),
         ResizeTarget::Pane => cx.change_asker_content(|space, asker| {
-            let gaps = space.options.gaps;
+            let gaps = space.options.gap_between();
             if let Some(col) = space.columns.get_mut(asker.column) {
                 let row = asker
                     .focused_pane
@@ -143,7 +143,7 @@ pub(super) fn resize_to(cx: &mut ServerCx<'_>, action: &WmAction) -> Vec<Change>
                 .collect()
         }),
         ResizeTarget::Pane => cx.change_asker_content(|space, asker| {
-            let gaps = space.options.gaps;
+            let gaps = space.options.gap_between();
             if let Some(col) = space.columns.get_mut(asker.column) {
                 let row = asker
                     .focused_pane
@@ -181,7 +181,7 @@ pub(super) fn resize_pane_height_by(cx: &mut ServerCx<'_>, action: &WmAction) ->
         return Vec::new();
     };
     cx.change_asker_content(|space, asker| {
-        let gaps = space.options.gaps;
+        let gaps = space.options.gap_between();
         if let Some(col) = space.columns.get_mut(*col_idx) {
             col.resize_pane_height(*pane_idx, *delta, asker.area.size.h, gaps);
         }

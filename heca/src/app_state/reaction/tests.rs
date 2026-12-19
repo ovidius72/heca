@@ -41,7 +41,7 @@ fn a_zoom_elsewhere_shows_that_workspace_and_column() {
     let mut window = two_workspaces_of_two_columns();
     let mut tracked = Tracked::default();
     let reaction = window_reacts(
-        &mut window.m(),
+        || window.m(),
         &mut tracked.parts(),
         &Change::ColumnZoomed {
             workspace: 1,
@@ -63,7 +63,7 @@ fn a_zoom_here_does_not_record_a_visit() {
     let mut window = two_workspaces_of_two_columns();
     let mut tracked = Tracked::default();
     window_reacts(
-        &mut window.m(),
+        || window.m(),
         &mut tracked.parts(),
         &Change::ColumnZoomed {
             workspace: 0,
@@ -81,7 +81,7 @@ fn a_notification_is_not_the_layouts_business() {
     let mut window = two_workspaces_of_two_columns();
     let mut tracked = Tracked::default();
     let reaction = window_reacts(
-        &mut window.m(),
+        || window.m(),
         &mut tracked.parts(),
         &Change::NotificationsChanged,
         None,
@@ -96,7 +96,7 @@ fn react(
     change: &Change,
     asked: Option<&WmAction>,
 ) -> Reaction {
-    window_reacts(&mut window.m(), &mut tracked.parts(), change, asked, None)
+    window_reacts(|| window.m(), &mut tracked.parts(), change, asked, None)
 }
 
 fn landed_in_workspace_1() -> Change {
@@ -410,13 +410,7 @@ fn a_change_to_the_columns_keeps_each_window_on_its_column() {
             effects: vec![SpaceEffect::Column(effect)],
         };
         let picture = asked.then_some(&before);
-        let reaction = window_reacts(
-            &mut window.m(),
-            &mut tracked.parts(),
-            &change,
-            None,
-            picture,
-        );
+        let reaction = window_reacts(|| window.m(), &mut tracked.parts(), &change, None, picture);
         assert!(reaction.redraw);
         assert_eq!(
             window

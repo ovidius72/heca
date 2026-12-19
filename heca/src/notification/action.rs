@@ -68,12 +68,19 @@ pub fn register_notify_action(
                         .collect(),
                 },
                 ArgSpec {
+                    name: "tag".into(),
+                    kind: ArgKind::Text,
+                    required: false,
+                    description: "Replace the retained notification with the same tag. \
+                        Omit it to create a separate notification."
+                        .into(),
+                    values: Vec::new(),
+                },
+                ArgSpec {
                     name: "dedup_key".into(),
                     kind: ArgKind::Text,
                     required: false,
-                    description: "Optional key: a second `notify` with the same key updates the \
-                        existing notification in place instead of stacking a new one."
-                        .into(),
+                    description: "Deprecated spelling of tag. If both are supplied, tag wins.".into(),
                     values: Vec::new(),
                 },
             ],
@@ -93,8 +100,8 @@ pub fn register_notify_action(
             {
                 draft = draft.severity(severity);
             }
-            if let Some(heca_view::PropValue::Text(key)) = intent.args.get("dedup_key") {
-                draft = draft.dedup_key(key.clone());
+            if let Some(heca_view::PropValue::Text(tag)) = intent.args.get("tag").or_else(|| intent.args.get("dedup_key")) {
+                draft = draft.tag(tag.clone());
             }
             raise(state, draft);
         })),

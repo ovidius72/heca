@@ -10,6 +10,7 @@ use std::{
 /// Switching content must not turn a return visit into a new window.
 #[derive(Debug, Clone)]
 pub struct WindowViews {
+    revision: u64,
     current: WindowView,
     saved: HashMap<SessionId, SavedView>,
 }
@@ -63,6 +64,7 @@ impl WindowViews {
     /// Start with the view already used by this window.
     pub fn new(view: WindowView) -> Self {
         Self {
+            revision: 0,
             current: view,
             saved: HashMap::new(),
         }
@@ -71,6 +73,7 @@ impl WindowViews {
     /// Select content, restoring this window's view at its current size and display scale.
     /// Pane/workspace identities are resolved against the current content, not old row indices.
     pub fn replace_session(&mut self, session: &mut Session, replacement: Session, scale: f64) {
+        self.revision = self.revision.wrapping_add(1);
         let viewport = self.current.viewport();
         let previous = SavedView::capture(
             session,
@@ -105,14 +108,66 @@ impl WindowViews {
     /// list is reordered, which is how moving the first workspace down left the window, its focus
     /// and the dock's cursor on the workspace that took its place.
     pub fn update_session(&mut self, session: &mut Session, replacement: Session) {
+        if !Self::same_layout(session, &replacement) {
+            self.revision = self.revision.wrapping_add(1);
+        }
         if self.current.active_workspace.is_none() {
             self.current.active_workspace = session.workspace_id(0);
         }
         *session = replacement;
     }
 
+    // Compare constraints, not calculated pixels or names. A replacement from the server may
+    // contain only new titles. The window's own focus, viewport and motion are unchanged by it.
+    fn same_layout(a: &Session, b: &Session) -> bool {
+        let columns = |c: &super::Column| {
+            (
+                c.id,
+                c.width,
+                c.zoom_restore_width,
+                c.is_full_width,
+                c.is_pending_maximized,
+                c.is_pending_fullscreen,
+            )
+        };
+        let panes = |p: &super::Pane| (p.id, p.height_share);
+        a.id == b.id
+            && a.options == b.options
+            && a.workspaces.len() == b.workspaces.len()
+            && a.workspaces.iter().zip(&b.workspaces).all(|(a, b)| {
+                a.id == b.id
+                    && a.scrolling.options == b.scrolling.options
+                    && a.floating_panes
+                        .iter()
+                        .map(|f| f.pane.id)
+                        .eq(b.floating_panes.iter().map(|f| f.pane.id))
+                    && a.scrolling.columns.len() == b.scrolling.columns.len()
+                    && a.scrolling
+                        .columns
+                        .iter()
+                        .zip(&b.scrolling.columns)
+                        .all(|(a, b)| {
+                            columns(a) == columns(b)
+                                && a.panes.iter().map(panes).eq(b.panes.iter().map(panes))
+                        })
+            })
+    }
+
     pub fn retain_sessions(&mut self, keep: impl Fn(SessionId) -> bool) {
         self.saved.retain(|id, _| keep(*id));
+    }
+
+    /// Generation of the current content or mutable view, local to this window. A read,
+    /// or pruning saved views of other sessions, does not invalidate its projection.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// Settle finished animations even if the last slide expired between frames. The frame
+    /// samples geometry while moving and once when motion ends; an idle clock tick is not a
+    /// viewport mutation.
+    pub fn advance_animations(&mut self, session: &mut Session) {
+        session.through_mut(&mut self.current).advance_animations();
     }
 }
 
@@ -125,6 +180,7 @@ impl Deref for WindowViews {
 
 impl DerefMut for WindowViews {
     fn deref_mut(&mut self) -> &mut WindowView {
+        self.revision = self.revision.wrapping_add(1);
         &mut self.current
     }
 }
@@ -153,6 +209,22 @@ mod tests {
             .active_pane()
             .unwrap()
             .id
+    }
+
+    #[test]
+    fn replacing_titles_or_ticking_an_idle_clock_does_not_invalidate_geometry() {
+        let mut session = session(1);
+        let mut views = WindowViews::new(WindowView::new(Size::new(900.0, 600.0), 1.0));
+        let before = views.revision();
+        let mut newer = session.clone();
+        newer.workspaces[0].scrolling.columns[0].panes[0].custom_name = Some("renamed".into());
+        views.update_session(&mut session, newer);
+        views.advance_animations(&mut session);
+        assert_eq!(views.revision(), before);
+        let mut resized = session.clone();
+        resized.workspaces[0].scrolling.columns[0].width = super::super::ColumnWidth::Fixed(500.0);
+        views.update_session(&mut session, resized);
+        assert_ne!(views.revision(), before);
     }
 
     /// **A window that never chose a workspace keeps showing the one it showed** when newer

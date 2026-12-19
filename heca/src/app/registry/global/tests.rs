@@ -541,3 +541,24 @@ fn the_shipped_session_keys_are_a_sequence_after_the_prefix() {
         "shown as written"
     );
 }
+
+/// **The command palette opens with one key on every desktop** — `Super+p` (Cmd+P on macOS) and
+/// `Ctrl+Shift+p` (Linux/Windows), as every editor opens its own, beside `prefix+p`.
+#[test]
+fn the_command_palette_opens_with_the_editors_key_on_every_platform() {
+    let config = heca_config::theme::Config::default();
+    let keymap = build_keymap(&config, &mut Conflicts::default(), &mut BindingIndex::new());
+    let palette = WmAction::CommandPalette {
+        mode: None,
+        query: None,
+        ask: None,
+        arguments: None,
+    };
+    for key in ["Super+p", "Ctrl+Shift+p"] {
+        assert_eq!(
+            keymap.resolve_builtin(crate::keymap::DIRECT_LAYER, &KeyCombo::parse(key)),
+            Some(&palette),
+            "{key} opens the command palette",
+        );
+    }
+}

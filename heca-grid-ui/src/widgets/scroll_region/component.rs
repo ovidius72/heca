@@ -1,8 +1,22 @@
 //! Component lifecycle, painting and input.
 
 use super::*;
+use crate::layout::metrics;
 
 impl Component for ScrollRegion {
+    fn hand_to(&mut self, kept: &mut dyn Component) {
+        if let Some(old) = kept.as_any_mut().downcast_mut::<Self>() {
+            if !self.shared_y && !old.shared_y {
+                self.scroll_offset.set(old.scroll_offset.get_untracked());
+            }
+            if !self.shared_x && !old.shared_x {
+                self.scroll_offset_x
+                    .set(old.scroll_offset_x.get_untracked());
+            }
+            crate::reconcile::refresh_native(self, old);
+        }
+    }
+
     fn base(&self) -> &Base {
         &self.base
     }
@@ -34,12 +48,14 @@ impl Component for ScrollRegion {
         self.set_offset_x(x, None);
         self.reserve_scrollbar_gutters();
         self.follow_revealed();
+        if self.base.subtree_layout_changed
+            && let Some(attention) = self.attention
+        {
+            attention.reindex(self);
+        }
     }
 
     fn paint(&self, cx: &mut PaintCx) {
-        if !self.base.visible.get_untracked() {
-            return;
-        }
         let vp = self.base.bounds;
         // Styled-surface decoration (background/border/glow/radius from the theme
         // via `StyleExt`) painted in viewport space, before the clipped content — a
@@ -52,16 +68,22 @@ impl Component for ScrollRegion {
             cx.rect(
                 vp,
                 fill.unwrap_or(crate::color::Color::TRANSPARENT),
-                s.visual.border,
-                s.visual.radius,
-                cx.rest_glow(SURFACE_GLOW_RADIUS),
+                cx.style_border(&self.base),
+                self.base.corner(cx.theme()),
+                cx.rest_glow(
+                    metrics()
+                        .scroll_region
+                        .surface_glow_radius
+                        .resolve(self.base.font)
+                        * metrics().scroll_region.surface_glow,
+                ),
             );
         } else {
             cx.paint_base(&self.base);
         }
-        for child in &self.base.children {
-            paint_child(child.as_ref(), cx);
-        }
+    }
+
+    fn paint_over(&self, cx: &mut PaintCx) {
         // Scrollbar thumb on top, in viewport space (not scrolled with content).
         // Theme-driven hover affordance (mirrors MarkerGroup's grip bar): the
         // thumb is a dim accent at rest, brightens when its grab lane is hovered,
@@ -75,7 +97,7 @@ impl Component for ScrollRegion {
             };
             let theme = cx.theme();
             let color = cx.accent().with_alpha(alpha);
-            cx.rect(t, color, None, theme.colors.control_radius(), None);
+            cx.rect(t, color, None, theme.control_radius(), None);
         }
         // Horizontal scrollbar thumb (bottom edge), same theme-driven affordance.
         if let Some(t) = self.h_thumb_rect() {
@@ -86,30 +108,28 @@ impl Component for ScrollRegion {
             };
             let theme = cx.theme();
             let color = cx.accent().with_alpha(alpha);
-            cx.rect(t, color, None, theme.colors.control_radius(), None);
+            cx.rect(t, color, None, theme.control_radius(), None);
         }
-    }
-
-    /// The region **clips** its content, so a press or a move outside its bounds must not reach
-    /// content that has been scrolled out of sight. `dispatch` applies that; the widget only
-    /// declares it.
-    fn clips_children(&self) -> bool {
-        true
     }
 
     /// **What the content is cut to**: the viewport short of each scrollbar's lane, widened on an
     /// axis that does not scroll. The framework cuts every child to it as it draws it.
     fn children_clip(&self, _theme: &crate::theme::Theme) -> Option<crate::scene::Rounded> {
+        self.children_clip_rect()
+            .map(|rect| crate::scene::Rounded { rect, radius: 0. })
+    }
+
+    fn children_clip_rect(&self) -> Option<heca_core::layout::Rectangle> {
         // Reserve a gutter for each visible scrollbar so content is never drawn
         // *under* the thumb: clip the content short of the lane on the right (when
         // the vertical bar shows) and/or the bottom (horizontal bar). The thumbs are
         // then painted below in the full viewport rect, sitting in the clear gutter.
         let mut content_clip = self.base.bounds;
         if self.v_overflow() {
-            content_clip.size.w = (content_clip.size.w - SCROLLBAR_GUTTER).max(0.0);
+            content_clip.size.w = (content_clip.size.w - scrollbar_gutter(self.base.font)).max(0.0);
         }
         if self.h_overflow() {
-            content_clip.size.h = (content_clip.size.h - SCROLLBAR_GUTTER).max(0.0);
+            content_clip.size.h = (content_clip.size.h - scrollbar_gutter(self.base.font)).max(0.0);
         }
         // Widen the clip on an axis the region does NOT scroll, so a child's GLOW
         // (which paints outside its own bounds — every bordered surface carries a
@@ -124,18 +144,15 @@ impl Component for ScrollRegion {
         // scrollbar, so letting a halo bleed a few px costs nothing. It was not always so — when
         // the gutter existed only as a clip, this widening handed it straight back and content was
         // drawn under the bar.
-        if !self.axes.is_horizontal() {
-            content_clip.loc.x -= GLOW_BLEED;
-            content_clip.size.w += 2.0 * GLOW_BLEED;
+        if !self.scrolls_x() {
+            content_clip.loc.x -= glow_bleed(self.base.font);
+            content_clip.size.w += 2.0 * glow_bleed(self.base.font);
         }
-        if !self.axes.is_vertical() {
-            content_clip.loc.y -= GLOW_BLEED;
-            content_clip.size.h += 2.0 * GLOW_BLEED;
+        if !self.scrolls_y() {
+            content_clip.loc.y -= glow_bleed(self.base.font);
+            content_clip.size.h += 2.0 * glow_bleed(self.base.font);
         }
-        Some(crate::scene::Rounded {
-            rect: content_clip,
-            radius: 0.0,
-        })
+        Some(content_clip)
     }
 
     /// Before the children: the offset has to be baked into bounds so everything below hit-tests
@@ -190,19 +207,19 @@ impl Component for ScrollRegion {
                 let (step_x, step_y) = match p.delta_pixels {
                     Some((x, y)) => (f64::from(x), f64::from(y)),
                     None => (
-                        f64::from(p.delta_x) * WHEEL_STEP_FRAC * vp.size.w,
-                        f64::from(p.delta_y) * WHEEL_STEP_FRAC * vp.size.h,
+                        f64::from(p.delta_x) * metrics().scroll_region.wheel_step_frac * vp.size.w,
+                        f64::from(p.delta_y) * metrics().scroll_region.wheel_step_frac * vp.size.h,
                     ),
                 };
                 let mut handled = false;
                 let (min_y, max_y) = self.offset_bounds_y();
                 let (min_x, max_x) = self.offset_bounds_x();
-                if step_y != 0.0 && max_y > min_y {
+                if step_y != 0.0 && self.user_scrolls_y() && max_y > min_y {
                     let next = self.scroll_offset.get_untracked() as f64 + step_y;
                     self.set_offset_y(next as f32, Some(ev));
                     handled = true;
                 }
-                if step_x != 0.0 && max_x > min_x {
+                if step_x != 0.0 && self.user_scrolls_x() && max_x > min_x {
                     let next = self.scroll_offset_x.get_untracked() as f64 + step_x;
                     self.set_offset_x(next as f32, Some(ev));
                     handled = true;
@@ -230,126 +247,5 @@ impl Component for ScrollRegion {
             }
             _ => Handled::No,
         }
-    }
-    /// Children first (the default recursion), then the held-track-press repeat:
-    /// after `TRACK_REPEAT_DELAY` a held press in a scrollbar track keeps paging
-    /// toward the cursor every `TRACK_REPEAT_INTERVAL` until released. Returns
-    /// `true` while a press is held so the host keeps ticking.
-    fn tick(&mut self, dt: f32) -> bool {
-        let mut animating = false;
-        for child in self.base.children.iter_mut() {
-            animating |= child.tick(dt);
-        }
-        animating |= self.advance_eased(dt);
-        self.tell_pinned();
-        let mut fire: Option<(bool, Point)> = None;
-        if let Some(tr) = &mut self.track_repeat {
-            tr.next_in -= dt;
-            if tr.next_in <= 0.0 {
-                tr.next_in = TRACK_REPEAT_INTERVAL;
-                fire = Some((tr.horizontal, tr.pos));
-            }
-            animating = true;
-        }
-        if let Some((horizontal, pos)) = fire {
-            self.page_toward(horizontal, pos, None);
-        }
-        // A wheel gesture reports every movement and never reports stopping, so the end is a
-        // pause. Keep asking for frames while one is pending, or the timer would only advance when
-        // something else happened to redraw — and the end would land late, or never.
-        if let Some(left) = self.wheel_idle {
-            let left = left - dt;
-            if left <= 0.0 {
-                self.wheel_idle = None;
-                self.end_scroll(None);
-            } else {
-                self.wheel_idle = Some(left);
-                animating = true;
-            }
-        }
-        animating
-    }
-}
-
-impl ScrollRegion {
-    /// **Tell the pinned children what is out of sight, and do the reveal one asks for.** Rows that
-    /// want attention (a repeating flash) above the viewport or below it are counted, with the tone
-    /// the nearest on each side asks in; a reveal brings the nearest on that side into view and
-    /// picks it, as its letter would.
-    fn tell_pinned(&mut self) {
-        if self.pinned == 0 {
-            return;
-        }
-        let viewport = self.base.bounds;
-        let (top, bottom) = (viewport.loc.y, viewport.loc.y + viewport.size.h);
-        let mut above: Vec<Attention> = Vec::new();
-        let mut below: Vec<Attention> = Vec::new();
-        for (i, child) in self.content().iter().enumerate() {
-            collect_attention(child.as_ref(), &mut vec![i], &mut |found| {
-                if found.rect.loc.y + found.rect.size.h <= top {
-                    above.push(found);
-                } else if found.rect.loc.y >= bottom {
-                    below.push(found);
-                }
-            });
-        }
-        // Nearest first: the lowest of those above, the highest of those below.
-        above.sort_by(|a, b| b.rect.loc.y.total_cmp(&a.rect.loc.y));
-        below.sort_by(|a, b| a.rect.loc.y.total_cmp(&b.rect.loc.y));
-        let facts = crate::widgets::ScrollFacts {
-            attention_above: above.len(),
-            attention_below: below.len(),
-            tone_above: above.first().map(|found| found.tone),
-            tone_below: below.first().map(|found| found.tone),
-        };
-        let content = self.content_len();
-        let mut reveal = None;
-        for child in self.base.children[content..].iter_mut() {
-            child.scroll_facts(facts);
-            reveal = reveal.or(child.take_reveal());
-        }
-        let nearest = match reveal {
-            Some(crate::widgets::RevealEdge::Above) => above.into_iter().next(),
-            Some(crate::widgets::RevealEdge::Below) => below.into_iter().next(),
-            None => None,
-        };
-        if let Some(Attention { rect, path, .. }) = nearest {
-            self.ensure_visible(rect);
-            // **Activated as a pick is**: the keyboard goes where a press would, then the row's own
-            // declaration or click runs — the one path every pick and letter takes.
-            crate::hint::fire_hint(self, &path);
-        }
-    }
-}
-
-/// A descendant asking for attention: where it is on screen, its path from the region's content,
-/// and the tone it asks in.
-struct Attention {
-    rect: crate::Rectangle,
-    path: Vec<usize>,
-    tone: crate::Tone,
-}
-
-/// Every descendant of `node` that wants attention.
-fn collect_attention(
-    node: &dyn Component,
-    path: &mut Vec<usize>,
-    found: &mut dyn FnMut(Attention),
-) {
-    if !node.is_shown() {
-        return;
-    }
-    if let Some(tone) = crate::flash::attention(node.base()) {
-        found(Attention {
-            rect: node.base().bounds,
-            path: path.clone(),
-            tone,
-        });
-        return;
-    }
-    for (i, child) in node.base().children.iter().enumerate() {
-        path.push(i);
-        collect_attention(child.as_ref(), path, found);
-        path.pop();
     }
 }

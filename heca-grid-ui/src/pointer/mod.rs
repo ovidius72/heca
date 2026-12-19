@@ -56,8 +56,8 @@ use crate::drag::DropSide;
 use crate::event::{
     DragEvent, Event, EventKind, Handled, PointerButton, PointerEvent, RawPointer, RawPointerKind,
 };
-use crate::reactive::{Signal, SignalGet, SignalUpdate, signal};
 use heca_core::layout::Point;
+use heca_reactive::{Signal, SignalGet, SignalUpdate, signal};
 use std::cell::Cell;
 use std::time::Instant;
 
@@ -68,12 +68,13 @@ use deliver::{broadcast_outside, deliver_path, deliver_self, deliver_targeted, d
 use drag::{announce, clear_drag_over, drag_identity, dragging_path, drive_drag, finish_drag};
 pub use drag::{dragged_kind, dragging};
 
-/// Longest gap between two presses still counted as one click run (seconds).
-///
-/// The platform value on macOS and Windows alike is around 400–500 ms; the library picks one
-/// rather than asking the host, because a double click that means different things in two trees of
-/// the same app is not a setting anyone wants.
-const MULTI_CLICK_SECS: f32 = 0.4;
+/// **The longest gap between two presses still counted as one click run**, in seconds — the
+/// theme's `[pointer] multi_click`, one value for the whole window, so a double click means the
+/// same thing in every tree of the app.
+fn multi_click() -> f32 {
+    let metrics = crate::layout::metrics();
+    metrics.seconds(metrics.theme().pointer.multi_click)
+}
 
 /// How far the pointer may move between two presses and still continue a click run (logical px).
 /// Past it the user is pointing at something else, however fast they were.
@@ -277,7 +278,11 @@ fn route_move(root: &mut dyn Component, raw: &RawPointer) -> Handled {
     let target = retarget_hover(root, raw);
     let capture = capture_path(root);
     if let Some(path) = &capture {
-        node_at(root, path).base().pointer.held_at.set(Some(*raw));
+        crate::nearest_on_path(root, path)
+            .base()
+            .pointer
+            .held_at
+            .set(Some(*raw));
     }
     let mut handled = Handled::No;
     // A gesture in flight owns the pointer: it hears the move wherever the cursor went. Otherwise
@@ -320,36 +325,39 @@ fn route_press(root: &mut dyn Component, raw: &RawPointer) -> Handled {
         && raw.modifiers.shift
         && let Some(depth) = crate::menu::container_path(root, &path)
     {
-        let pane = node_at(root, &path[..depth]).base().focus_id();
+        let pane = crate::nearest_on_path(root, &path[..depth])
+            .base()
+            .focus_id();
         root.base().pointer.container_menu_press.set(Some(pane));
         return Handled::Yes;
     }
 
     // The click run belongs to the widget the press landed on, so two presses on two widgets are
     // never a double click however quickly they follow each other.
-    let count =
-        {
-            let node = node_at(root, &path);
-            let base = node.base();
-            let now = crate::clock::now();
-            let continues =
-                base.pointer.run.get().is_some_and(|(at, _)| {
-                    now.duration_since(at).as_secs_f32() <= MULTI_CLICK_SECS
-                }) && base
-                    .pointer
-                    .press
-                    .get()
-                    .map(|(p, _)| near(p, raw.pos))
-                    .unwrap_or(true);
-            let count = if continues {
-                base.pointer.run.get().map_or(1, |(_, c)| c + 1)
-            } else {
-                1
-            };
-            base.pointer.run.set(Some((now, count)));
-            base.pointer.press.set(Some((raw.pos, raw.button)));
-            count
+    let count = {
+        let node = crate::nearest_on_path(root, &path);
+        let base = node.base();
+        let now = crate::clock::now();
+        let continues = base
+            .pointer
+            .run
+            .get()
+            .is_some_and(|(at, _)| now.duration_since(at).as_secs_f32() <= multi_click())
+            && base
+                .pointer
+                .press
+                .get()
+                .map(|(p, _)| near(p, raw.pos))
+                .unwrap_or(true);
+        let count = if continues {
+            base.pointer.run.get().map_or(1, |(_, c)| c + 1)
+        } else {
+            1
         };
+        base.pointer.run.set(Some((now, count)));
+        base.pointer.press.set(Some((raw.pos, raw.button)));
+        count
+    };
 
     let handled = deliver_targeted(root, &path, Event::PointerDown(pointer_event(raw, count)));
     if handled == Handled::Yes {
@@ -358,7 +366,11 @@ fn route_press(root: &mut dyn Component, raw: &RawPointer) -> Handled {
     }
     // Taken, or held without taking it (`EventCx::capture_pointer`): remember where it began.
     if let Some(held) = capture_path(root) {
-        node_at(root, &held).base().pointer.held_at.set(Some(*raw));
+        crate::nearest_on_path(root, &held)
+            .base()
+            .pointer
+            .held_at
+            .set(Some(*raw));
     }
     handled
 }
@@ -372,12 +384,15 @@ fn route_release(root: &mut dyn Component, raw: &RawPointer) -> Handled {
     {
         if let Some(path) = target.as_deref()
             && let Some(depth) = crate::menu::container_path(root, path)
-            && node_at(root, &path[..depth]).base().focus_id() == pressed
+            && crate::nearest_on_path(root, &path[..depth])
+                .base()
+                .focus_id()
+                == pressed
         {
             let path = &path[..depth];
             deliver_targeted(root, path, Event::RightClick(pointer_event(raw, 1)));
             crate::menu::open_container_menu(
-                node_at(root, path),
+                crate::nearest_on_path(root, path),
                 crate::widgets::MenuAnchor::At(raw.pos),
             );
         }
@@ -402,7 +417,7 @@ fn route_release(root: &mut dyn Component, raw: &RawPointer) -> Handled {
         // stops being something each control has to arrange by taking events away from itself.
         let same = target.as_ref() == Some(&path);
         let path = capture.clone().unwrap_or(path);
-        let count = node_at(root, &path)
+        let count = crate::nearest_on_path(root, &path)
             .base()
             .pointer
             .run
@@ -498,7 +513,11 @@ fn cancel(root: &mut dyn Component, raw: &RawPointer) {
             });
             let _ = deliver_path(root, &path, &ev);
         }
-        node_at(root, &path).base().pointer.dragging.set(false);
+        crate::nearest_on_path(root, &path)
+            .base()
+            .pointer
+            .dragging
+            .set(false);
     }
     clear_press(root);
     clear_capture(root);
@@ -534,7 +553,7 @@ pub fn edge_scroll(root: &mut dyn Component, dt: f32, setting: EdgeScroll) -> bo
     let Some(path) = capture_path(root) else {
         return false;
     };
-    let node = node_at(root, &path);
+    let node = crate::nearest_on_path(root, &path);
     let Some(raw) = node.base().pointer.held_at.get() else {
         return false;
     };
@@ -583,7 +602,7 @@ pub fn edge_scroll(root: &mut dyn Component, dt: f32, setting: EdgeScroll) -> bo
 ///   after it in the child list still takes the click, because
 ///   [`overlay_occludes`](Component::overlay_occludes) says the panel owns that point;
 /// - **a clipping widget's children are unreachable outside it** — content scrolled out of sight
-///   stops being clickable, which is what [`clips_children`](Component::clips_children) means —
+///   stops being clickable, which is what [`cuts_children`](crate::Base::cuts_children) means —
 ///   **except an overlay**, which is drawn over the page out of the cut and stays clickable where it
 ///   is drawn.
 ///
@@ -594,9 +613,9 @@ pub fn hit_test(root: &dyn Component, pos: Point) -> Option<Path> {
     if skip(root) {
         return None;
     }
+    let pos = crate::component::PaintTransform::local_point(root, pos)?;
     let Some(rect) = root.hit_bounds() else {
-        // The widget declares it takes no input at all — a closed overlay, say. Its children are
-        // laid out and would hit-test perfectly well, which is exactly the problem.
+        // A closed overlay and its children take no input even when laid out.
         return None;
     };
     let children = &root.base().children;
@@ -604,7 +623,7 @@ pub fn hit_test(root: &dyn Component, pos: Point) -> Option<Path> {
     // **and wherever the point is**. An overlay is drawn over the page, out of its holder's cut, so
     // a select's list hanging below a scrolling dock's edge is still what is under the pointer
     // there. Asked before the cut below, which would otherwise make it unreachable.
-    for (i, child) in children.iter().enumerate().rev() {
+    for (i, child) in crate::component::stacking_order(children).rev() {
         if crate::component::overlay_occluded_at(child.as_ref(), pos)
             && let Some(mut sub) = hit_test(child.as_ref(), pos)
         {
@@ -613,10 +632,10 @@ pub fn hit_test(root: &dyn Component, pos: Point) -> Option<Path> {
         }
     }
     // Everything else inside a clipping widget is cut at its edge.
-    if root.clips_children() && !rect.contains(pos) {
+    if root.base().cuts_children() && !root.base().cut_open_where_uncut(rect, None).contains(pos) {
         return None;
     }
-    for (i, child) in children.iter().enumerate().rev() {
+    for (i, child) in crate::component::stacking_order(children).rev() {
         if let Some(mut sub) = hit_test(child.as_ref(), pos) {
             sub.insert(0, i);
             return Some(sub);
@@ -678,13 +697,11 @@ fn hover_walk(node: &mut dyn Component, target: Option<&[usize]>, e: &PointerEve
         deliver_self(node, &ev);
     }
     let next = target.and_then(|p| p.split_first());
-    let n = node.base().children.len();
-    for i in 0..n {
+    for (i, child) in node.base_mut().children.iter_mut().enumerate() {
         let sub = match next {
             Some((head, rest)) if *head == i => Some(rest),
             _ => None,
         };
-        let child = &mut node.base_mut().children[i];
         hover_walk(child.as_mut(), sub, e);
     }
 }
@@ -722,22 +739,12 @@ fn find(node: &dyn Component, f: &dyn Fn(&dyn Component) -> bool) -> Option<Path
     None
 }
 
-/// The node `path` leads to. The path came from a walk of this same tree, so a missing step can
-/// only mean the tree changed underneath it — in which case the nearest node standing is the
-/// honest answer.
-fn node_at<'a>(root: &'a dyn Component, path: &[usize]) -> &'a dyn Component {
-    let mut node = root;
-    for i in path {
-        match node.base().children.get(*i) {
-            Some(child) => node = child.as_ref(),
-            None => break,
-        }
-    }
-    node
-}
-
 fn set_capture(root: &dyn Component, path: &[usize]) {
-    node_at(root, path).base().pointer.capture.set(true);
+    crate::nearest_on_path(root, path)
+        .base()
+        .pointer
+        .capture
+        .set(true);
 }
 
 fn clear_capture(root: &dyn Component) {
@@ -789,31 +796,5 @@ fn or(a: Handled, b: Handled) -> Handled {
         Handled::Yes
     } else {
         Handled::No
-    }
-}
-
-/// Fire [`Event::Mount`] on every widget in `root` that has not had one yet, and mark it mounted.
-/// Called by the layout pass, which is the first moment a tree is live and laid out.
-pub(crate) fn fire_mounts(node: &mut dyn Component) {
-    // The root keeps the route it already had: a tree laid out on its own is still inside
-    // whatever routed it when the whole window was laid out.
-    let held = node.base().dispatch_to.clone();
-    mount_walk(node, held);
-}
-
-/// Fire mounts and hand each widget its intent route: its own, else the one above it.
-fn mount_walk(node: &mut dyn Component, above: Option<crate::intent::DispatchHandler>) {
-    let route = node.base().dispatch_handler.clone().or(above);
-    node.base_mut().dispatch_to = route.clone();
-    if !node.base().mounted.get() {
-        node.base().mounted.set(true);
-        let ev = Event::Mount;
-        let _ = node.base_mut().run_handlers(&ev);
-        let _ = crate::component::own_event(node, &ev);
-    }
-    let n = node.base().children.len();
-    for i in 0..n {
-        let child = &mut node.base_mut().children[i];
-        mount_walk(child.as_mut(), route.clone());
     }
 }

@@ -36,6 +36,7 @@ fn solid(x: f32, y: f32, w: f32, h: f32, fill: [f32; 4]) -> GlowRect {
         fill,
         border: NO_BORDER,
         border_width: 0.0,
+        border_inside: false,
         radius: 0.0,
         glow: NO_GLOW,
         glow_radius: 0.0,
@@ -164,9 +165,13 @@ pub fn enqueue_scene(
             DrawCommand::Line(line) => grid.draw_line(line),
             DrawCommand::Rect(r) => {
                 let (x, y, w, h) = xywh(&r.rect);
-                let (border, border_width) = match r.border {
-                    Some(b) => (b.color.to_f32x4(), b.width),
-                    None => (NO_BORDER, 0.0),
+                let (border, border_width, border_inside) = match r.border {
+                    Some(b) => (
+                        b.color.to_f32x4(),
+                        b.width,
+                        b.placement == heca_grid_ui::scene::BorderPlacement::Inside,
+                    ),
+                    None => (NO_BORDER, 0.0, false),
                 };
                 let (glow, mut glow_radius, glow_intensity) = match r.glow {
                     Some(g) => (g.color.to_f32x4(), g.radius, g.intensity),
@@ -187,6 +192,7 @@ pub fn enqueue_scene(
                     fill: r.fill.to_f32x4(),
                     border,
                     border_width,
+                    border_inside,
                     radius: r.radius,
                     glow,
                     glow_radius,
@@ -284,6 +290,7 @@ fn draw_brackets(grid: &mut GridRenderer, b: &BracketCmd, glow_alpha_scale: f32)
         fill: color,
         border: NO_BORDER,
         border_width: 0.0,
+        border_inside: false,
         radius: 0.0,
         glow: gc,
         glow_radius: gr,

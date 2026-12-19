@@ -27,7 +27,7 @@ use super::view_offset::ViewOffset;
 /// cannot switch to a tiled pane while a floating pane is focused. Use `prefix+f` (unfloat),
 /// closing the floating pane, or `prefix+i` (toggle) to return to `Tiled`.
 ///
-/// It is **per window** (F012, decision 463ccd07): one window can look at a workspace's floating
+/// It is **per window**: one window can look at a workspace's floating
 /// pane while another looks at the tiling, so it lives in the window's [`ScrollView`] and not in
 /// the shared [`Workspace`](super::workspace::Workspace).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
@@ -97,8 +97,7 @@ pub struct ScrollView {
     pub(crate) motion: Motion,
     /// **Which pane this window has focused in each column.** By id, not row, so adding, removing
     /// or reordering panes never renumbers it. A column with no entry — or one whose focused pane
-    /// is gone — falls back to its first pane. The focused pane is per window (F012, decision
-    /// 463ccd07), so it lives here and not in the shared [`Column`](super::column::Column).
+    /// is gone — falls back to its first pane. The focused pane is per window, so it lives here and not in the shared [`Column`](super::column::Column).
     pub(crate) active_pane: HashMap<ColumnId, PaneId>,
     /// Whether this window is focused on the tiling or on a floating pane in this workspace.
     pub(crate) focus_domain: FocusDomain,
@@ -107,7 +106,7 @@ pub struct ScrollView {
     /// longer has is dropped by [`retain_floats`](Self::retain_floats).
     pub(crate) active_float: Option<PaneId>,
     /// **Where this window draws each floating pane.** By id, so adding or removing floats never
-    /// renumbers it, and per window (F012, decision 463ccd07): two windows place the same float
+    /// renumbers it, and per window: two windows place the same float
     /// independently. A float with no entry falls back to the centred default
     /// ([`WorkspaceRef::default_float_rect`](super::workspace::WorkspaceRef::default_float_rect)),
     /// so a window that never placed one still draws it.
@@ -237,7 +236,7 @@ impl WindowView {
     }
 
     /// What this window is looking at, as data another window can mirror — the active workspace and
-    /// its scroll state, without this window's size or scale (follow, F012).
+    /// its scroll state, without this window's size or scale (follow).
     pub fn snapshot(&self) -> ViewSnapshot {
         let scroll = self.active_workspace.map(|ws| {
             let view = self.scroll(ws);

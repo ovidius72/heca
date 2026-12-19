@@ -23,11 +23,29 @@ pub(crate) fn hint_intent(node: &ViewNode) -> Option<Intent> {
 }
 
 /// The node's `"change"` intent as a carrier (value widgets — input/toggle/checkbox). Not a pick
-/// target: a value change isn't a gesture a letter can stand for. Carrying the new value in the intent is planned;
-/// today the change fires the bound intent as written.
+/// target: a value change isn't a gesture a letter can stand for. Carrying the new value in the
+/// intent is planned; today the change fires the bound intent as written.
 pub(crate) fn change_intent(node: &ViewNode) -> Option<Intent> {
     Some(node.intent(ViewEvent::Change)?.clone())
 }
+
+/// **What a described control does when the user changes its value**: send the node's `change`
+/// intent with the new value as `args["value"]` — the one way every described control reports, so a
+/// plugin that holds the value describes it again from what it receives. `None` when the node
+/// declares no `change`.
+pub(crate) fn send_change<T>(
+    node: &ViewNode,
+    emit: &crate::IntentEmitter,
+    value: impl Fn(T) -> PropValue + 'static,
+) -> Option<impl Fn(T) + 'static> {
+    let intent = change_intent(node)?;
+    let emit = emit.clone();
+    Some(move |changed: T| emit(intent.clone().arg("value", value(changed))))
+}
+
+/// The slot every kind has: a child in it is what the node shows on hover — natively
+/// `.tooltip(widget)` — rather than one of its children.
+pub(crate) const TOOLTIP_SLOT: &str = "tooltip";
 
 /// The child's **`"slot"`** prop — which named place in its parent it belongs to (`"header"`,
 /// `"leading"`, `"trailing"`).
@@ -36,17 +54,13 @@ pub(crate) fn change_intent(node: &ViewNode) -> Option<Intent> {
 /// `ViewNode`'s shape: `children` remains one flat `Vec`, and the *child* says where it goes. No
 /// `slots: Map<..>` on the node, no second child vector, and the JSON stays flat. It generalizes to
 /// every future slotted widget for free.
-/// The slot every kind has: a child in it is what the node shows on hover — natively
-/// `.tooltip(widget)` — rather than one of its children.
-pub(crate) const TOOLTIP_SLOT: &str = "tooltip";
-
 pub(crate) fn slot_of(node: &ViewNode) -> Option<&str> {
     node.props.get("slot").and_then(PropValue::as_text)
 }
 
-/// A child named a slot its parent doesn't have (or none, where the parent has no default). Debug-log
-/// it and move on: `realize` is total for untrusted input, so a plugin's typo costs it a misplaced
-/// child, never a panic.
+/// A child named a slot its parent doesn't have (or none, where the parent has no default).
+/// Debug-log it and move on: `realize` is total for untrusted input, so a plugin's typo costs it a
+/// misplaced child, never a panic.
 pub(crate) fn warn_unknown_slot(
     parent: &ViewNode,
     child: &ViewNode,
@@ -62,9 +76,9 @@ pub(crate) fn warn_unknown_slot(
     let _ = (parent, child, slot, known);
 }
 
-/// A node's intent for `event`, wrapped as the carrier a widget callback fires. (`press_intent` also
-/// registers a hint target; this is for events that aren't pick targets — `change`, `dismiss`, a
-/// toast's inline `action`.)
+/// A node's intent for `event`, wrapped as the carrier a widget callback fires. (`press_intent`
+/// also registers a hint target; this is for events that aren't pick targets — `change`, `dismiss`,
+/// a toast's inline `action`.)
 pub(crate) fn intent_carrier(node: &ViewNode, event: ViewEvent) -> Option<Intent> {
     node.intent(event).cloned()
 }

@@ -24,6 +24,32 @@ impl ImageSource {
     pub fn bytes(data: impl Into<Arc<[u8]>>) -> Self {
         Self::Bytes(data.into())
     }
+    /// An SVG written in place — its text is the picture's bytes.
+    pub fn svg(text: impl Into<String>) -> Self {
+        Self::Bytes(text.into().into_bytes().into())
+    }
+    /// **What a description's text says for a picture** — read as HTML's `src` is: a `data:` URL
+    /// (`data:image/svg+xml,<svg …>` percent-encoded, or `data:image/png;base64,…`) is the content
+    /// itself; any other text is a file path, so a path that starts with `data:` cannot be written
+    /// as text. `None`: a `data:` URL that cannot be read (no `,`, bad base64) — the description's
+    /// value is refused and reported, never shown as no picture. Rust code says which it means
+    /// with [`file`](Self::file) / [`svg`](Self::svg) and never goes through here.
+    pub fn from_text(text: &str) -> Option<Self> {
+        let Some(url) = text.strip_prefix("data:") else {
+            return Some(Self::file(text.to_owned()));
+        };
+        let (kind, content) = url.split_once(',')?;
+        let bytes = match kind.strip_suffix(";base64") {
+            Some(_) => {
+                use base64::Engine as _;
+                base64::engine::general_purpose::STANDARD
+                    .decode(content.trim())
+                    .ok()?
+            }
+            None => percent_decoded(content),
+        };
+        Some(Self::Bytes(bytes.into()))
+    }
     /// Resolve files against an explicit asset root, including a plugin package's directory.
     /// This performs no I/O. Absolute paths stay absolute.
     pub fn relative_to(&self, root: &Path) -> Self {
@@ -199,4 +225,29 @@ impl ImageData {
     pub fn is_vector(&self) -> bool {
         matches!(self.content, Content::Vector(_))
     }
+}
+
+/// `%XX` back to its byte; every other byte as it is.
+fn percent_decoded(text: &str) -> Vec<u8> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        let byte = bytes
+            .get(at + 1..at + 3)
+            .filter(|_| bytes[at] == b'%')
+            .and_then(|hex| std::str::from_utf8(hex).ok())
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+        match byte {
+            Some(byte) => {
+                out.push(byte);
+                at += 3;
+            }
+            None => {
+                out.push(bytes[at]);
+                at += 1;
+            }
+        }
+    }
+    out
 }

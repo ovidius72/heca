@@ -69,8 +69,8 @@ pub(crate) struct RowAction {
 #[derive(Clone)]
 pub(crate) struct OpenPalette {
     pub(crate) id: OverlayId,
-    pub(crate) query: heca_grid_ui::reactive::Signal<String>,
-    pub(crate) open: heca_grid_ui::reactive::Signal<bool>,
+    pub(crate) query: heca_reactive::Signal<String>,
+    pub(crate) open: heca_reactive::Signal<bool>,
 }
 
 /// What is known about the component owning an action, at the moment the palette opens.

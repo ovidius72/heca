@@ -1,7 +1,7 @@
 use super::*;
 
-/// **It settles in one pass, and that is the whole point.** Learning each width by rendering in that
-/// mode costs a frame per step — choose the words, find out what the icons measure, place what
+/// **It settles in one pass, and that is the whole point.** Learning each width by rendering in
+/// that mode costs a frame per step — choose the words, find out what the icons measure, place what
 /// survived, then measure the ⋮ — and every one of them is a frame the user watches. That is what
 /// made a pane header flicker while a divider was dragged.
 #[test]
@@ -73,22 +73,17 @@ fn the_group_adds_nothing_to_the_tree_after_the_first_layout() {
 /// frame: the app never went idle and sat at a full core with nothing happening.
 #[test]
 fn constructing_a_group_does_not_request_a_frame() {
-    let frames = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
-    let seen = frames.clone();
-    heca_grid_ui::install_frame_request(move || {
-        seen.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    });
+    let frames = heca_grid_ui::testing::Frames::count();
 
     let _g = ButtonGroup::new()
         .size(WidgetSize::Small)
-        .child(Button::new("Zoom").icon(Glyph::FrameCorners))
-        .child(Button::new("Close").icon(Glyph::Minus));
+        .child(Button::from("Zoom").icon(Glyph::FrameCorners))
+        .child(Button::from("Close").icon(Glyph::Minus));
 
+    let asked = frames.asked();
     assert_eq!(
-        frames.load(std::sync::atomic::Ordering::Relaxed),
-        0,
-        "building a group asked for {} frame(s); nothing is being changed, only made",
-        frames.load(std::sync::atomic::Ordering::Relaxed)
+        asked, 0,
+        "building a group asked for {asked} frame(s); nothing is being changed, only made"
     );
 }
 

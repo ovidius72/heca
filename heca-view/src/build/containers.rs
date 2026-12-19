@@ -1,6 +1,6 @@
 use super::{Parent, Style};
 use crate::{
-    PropValue, ViewAnimation, ViewMarker, ViewNode, ViewRevealAlign, ViewScrollAxes, WidgetId,
+    PropValue, ViewAnimation, ViewMarker, ViewNode, ViewOverflow, ViewRevealAlign, WidgetId,
 };
 
 builder!(
@@ -118,22 +118,6 @@ builder!(
     KeyHintGroup => KeyHintGroup
 );
 
-builder!(
-    /// **A thing, said in a line or a few** — status pip, icon, title, suffix, and lines under it.
-    ///
-    /// ```ignore
-    /// Row::new().on_press(Intent::new("docker.open")).child(
-    ///     Tile::new()
-    ///         .child(StatusDot::new().prop("slot", "status"))
-    ///         .child(Icon::new().glyph(ViewGlyph::Terminal).prop("slot", "icon"))
-    ///         .child(Label::new("nginx").font_weight(ViewFontWeight::Bold).prop("slot", "title"))
-    ///         .child(Label::new("(web)").prop("slot", "suffix"))
-    ///         .child(Label::new("up 3 days")),          // no slot: a line under the head
-    /// )
-    /// ```
-    Tile => Tile
-);
-
 impl Parent for VStack {}
 impl Parent for HStack {}
 impl Parent for Row {}
@@ -161,8 +145,8 @@ impl Surface {
         self.prop("outlined", outlined)
     }
 
-    /// **Wear the panel look** — a menu's material: the theme's surface fill, corner radius, edge and
-    /// a drop shadow as deep as `elevation` says. Mirrors grid-ui `Surface::elevation`.
+    /// **Wear the panel look** — a menu's material: the theme's surface fill, corner radius, edge
+    /// and a drop shadow as deep as `elevation` says. Mirrors grid-ui `Surface::elevation`.
     pub fn elevation(self, elevation: crate::ViewElevation) -> Self {
         self.prop("elevation", elevation)
     }
@@ -172,15 +156,16 @@ impl Parent for DockFrame {}
 impl Parent for Overlay {}
 impl Parent for MarkerGroup {}
 impl Parent for KeyHintGroup {}
-impl Parent for Tile {}
 
 impl Row {
     /// Show as the current one.
-    pub fn active(self, on: bool) -> Self {
-        self.prop("active", on)
+    pub fn current(self, on: bool) -> Self {
+        self.prop("current", on)
     }
     /// Mark as the one a **back-and-forth** binding would return to — the faintest of the
     /// selection weights, under every other state.
+    ///
+    /// No DOM counterpart: ARIA has no "where you were"; the name says it.
     pub fn previous(self, on: bool) -> Self {
         self.prop("previous", on)
     }
@@ -195,6 +180,11 @@ impl Row {
     /// Show the navigation cursor on this row.
     pub fn nav_selected(self, on: bool) -> Self {
         self.prop("nav_selected", on)
+    }
+    /// **The width of the outline the selected row draws** — mirrors grid-ui `Row::border_width`:
+    /// unset, the theme's glowing ring; set, a flat line of that width. CSS `outline-width`.
+    pub fn border_width(self, px: f32) -> Self {
+        self.prop("border_width", PropValue::Float(f64::from(px)))
     }
     /// Mark the cursor with a fill alone, no outline — mirrors grid-ui `Row::cursor_fill`.
     pub fn cursor_fill(self, on: bool) -> Self {
@@ -218,22 +208,25 @@ impl Row {
     pub fn previous_tint(self, colour: &str) -> Self {
         self.prop("previous_tint", PropValue::Color(colour.to_string()))
     }
-    /// The colour of the attention pulse.
-    pub fn attention_color(self, colour: &str) -> Self {
-        self.prop("attention_color", PropValue::Color(colour.to_string()))
-    }
 }
 
 impl ItemGroup {
-    /// Whether the group is open.
-    pub fn expanded(self, on: bool) -> Self {
-        self.prop("expanded", on)
+    /// Whether the group is open — yours: a fold sends `toggle` and the group folds when you
+    /// describe it again.
+    pub fn open(self, on: bool) -> Self {
+        self.prop("open", on)
+    }
+    /// Whether the group starts open; it then folds with the user's clicks on its own.
+    pub fn default_open(self, on: bool) -> Self {
+        self.prop("default_open", on)
     }
 }
 
 impl DockFrame {
     /// Mark as the one a **back-and-forth** binding would return to — the faintest of the
     /// selection weights, under every other state.
+    ///
+    /// No DOM counterpart: ARIA has no "where you were"; the name says it.
     pub fn previous(self, on: bool) -> Self {
         self.prop("previous", on)
     }
@@ -245,9 +238,14 @@ impl DockFrame {
         self.prop("fold_hint_tone", tone)
     }
 
-    /// Whether the frame is open.
-    pub fn expanded(self, on: bool) -> Self {
-        self.prop("expanded", on)
+    /// Whether the frame is open — yours: a fold sends `toggle` and the frame folds when you
+    /// describe it again.
+    pub fn open(self, on: bool) -> Self {
+        self.prop("open", on)
+    }
+    /// Whether the frame starts open; it then folds with the user's clicks on its own.
+    pub fn default_open(self, on: bool) -> Self {
+        self.prop("default_open", on)
     }
     /// Drop the frame's own border.
     pub fn frameless(self, on: bool) -> Self {
@@ -276,8 +274,8 @@ impl DockFrame {
         self.prop("title_size", size)
     }
     /// Show as the current one.
-    pub fn active(self, on: bool) -> Self {
-        self.prop("active", on)
+    pub fn current(self, on: bool) -> Self {
+        self.prop("current", on)
     }
     /// Show the navigation cursor.
     pub fn nav_selected(self, on: bool) -> Self {
@@ -295,8 +293,8 @@ impl MarkerGroup {
         self.prop("gutter", spacing)
     }
     /// Show as the current one.
-    pub fn active(self, on: bool) -> Self {
-        self.prop("active", on)
+    pub fn current(self, on: bool) -> Self {
+        self.prop("current", on)
     }
     /// Show the navigation cursor.
     pub fn nav_selected(self, on: bool) -> Self {
@@ -390,7 +388,7 @@ impl Overlay {
     /// `heca_grid_ui::Overlay::animation`, which is what a plugin writing its own curve uses —
     /// static data cannot carry a live object, so it names one instead.
     pub fn animation(self, animation: ViewAnimation) -> Self {
-        self.prop("animation", animation)
+        Style::animation(self, animation)
     }
     /// **Where the panel goes**: `"center"` (the default) or `"top"` — centred across, in the upper
     /// part of the window, so a list that grows downward has room (a command palette).
@@ -424,8 +422,8 @@ impl Overlay {
     pub fn blocking(self, on: bool) -> Self {
         self.prop("blocking", PropValue::Bool(on))
     }
-    /// **Whether opening takes the keyboard.** Default `true` (a dialog, a menu); `false` leaves the
-    /// keyboard in the control beside it — mirrors grid-ui `Overlay::keyboard`.
+    /// **Whether opening takes the keyboard.** Default `true` (a dialog, a menu); `false` leaves
+    /// the keyboard in the control beside it — mirrors grid-ui `Overlay::keyboard`.
     pub fn keyboard(self, takes: bool) -> Self {
         self.prop("keyboard", PropValue::Bool(takes))
     }
@@ -492,9 +490,15 @@ impl Scroll {
         self.prop("follow_bottom", follow)
     }
 
-    /// Which way it scrolls.
-    pub fn axes(self, axes: ViewScrollAxes) -> Self {
-        self.prop("axes", axes)
+    /// What it does past its edge across (CSS `overflow-x`): `scroll` the user moves it, `hidden`
+    /// only code does, `clip` it does not move. Unset: `clip`.
+    pub fn overflow_x(self, overflow: ViewOverflow) -> Self {
+        self.prop("overflow_x", overflow)
+    }
+    /// What it does past its edge down (CSS `overflow-y`) — see
+    /// [`overflow_x`](Self::overflow_x). Unset: `scroll`.
+    pub fn overflow_y(self, overflow: ViewOverflow) -> Self {
+        self.prop("overflow_y", overflow)
     }
     /// Where it puts the descendant it follows — minimally in view, or centred.
     pub fn reveal_align(self, align: ViewRevealAlign) -> Self {
@@ -509,9 +513,10 @@ impl Scroll {
     pub fn overscroll(self, on: bool) -> Self {
         self.prop("overscroll", PropValue::Bool(on))
     }
-    /// Ease the view to where it is going over this many seconds; `0` jumps.
-    pub fn smooth_scroll(self, seconds: f32) -> Self {
-        self.prop("smooth_scroll", PropValue::Float(seconds as f64))
+    /// Glide the view to where it is going instead of jumping (CSS `scroll-behavior: smooth`);
+    /// how quickly is the theme's `widgets.scroll_region.glide`.
+    pub fn smooth_scroll(self, on: bool) -> Self {
+        self.prop("smooth_scroll", PropValue::Bool(on))
     }
 }
 

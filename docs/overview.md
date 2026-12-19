@@ -1,5 +1,7 @@
 # What heca is
 
+**heca** is a native, GPU-accelerated tiling workspace compositor for developers. Think tmux meets NIRI meets Neovide — but rendered in a single GPU window via `wgpu` and `cosmic-text`, not in a terminal.
+
 heca is a **workspace compositor** — not a traditional terminal emulator or window manager. It hosts multiple content panes (terminals, Neovim, browsers) inside a single native window with a NIRI-inspired layout engine:
 
 - **Scrolling columns** — Panes are arranged in horizontal columns that scroll smoothly. Focus left/right animates the view to the active column.
@@ -28,3 +30,19 @@ heca is a **workspace compositor** — not a traditional terminal emulator or wi
 3. **Column widths are NOT normalized** — each column keeps its own width.
 4. **Only the active column's width changes on resize.**
 5. **Horizontal scrolling with animated snap** when switching focus.
+
+## Core Value
+
+A keyboard-native workspace where every tool lives in a tiled, floating, or scratchpad pane — all rendered in one GPU-accelerated window, fully restorable across sessions.
+
+## Key Differentiators
+
+| Feature | Why It Matters |
+| --------- | --------------- |
+| GPU-native text rendering | Sharp fonts, ligatures, smooth animations. Terminal emulators can't match this. |
+| Single-frame compositing | All panes + chrome render in one GPU pass. No window seams between panes. |
+| NIRI-inspired scrolling columns | Horizontal scrollable columns (not BSP tree). View offset animates when switching focus. |
+| tmux-style prefix bindings | `Ctrl+B → key` avoids conflicts with hosted terminal applications. |
+| Cross-platform from day one | Linux, macOS, Windows. All GPU via wgpu. |
+| Registry-based action dispatch | Every WM action goes through `ActionRegistry` — traceable, hookable, scriptable. |
+| Config reload at runtime | `prefix+Shift+r` reloads keymaps, themes, settings without restart. |

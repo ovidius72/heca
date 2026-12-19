@@ -108,8 +108,8 @@ fn named_pane(asked: Option<&WmAction>) -> Option<PaneId> {
 /// Do what a window does about one fact about the layout, `asked` being the action this window
 /// sent (none when the fact is not an answer to one). Another window that gets the same fact
 /// passes none of its own and follows nothing.
-pub(crate) fn window_reacts(
-    layout: &mut LayoutMut<'_>,
+pub(crate) fn window_reacts<'a>(
+    edit_layout: impl FnOnce() -> LayoutMut<'a>,
     tracking: &mut Tracking<'_>,
     change: &Change,
     asked: Option<&WmAction>,
@@ -121,11 +121,12 @@ pub(crate) fn window_reacts(
     };
     match *change {
         Change::LayoutChanged => {
+            let mut layout = edit_layout();
             // An action that named a pane focuses it even when nothing moved.
             if let Some(pane) = named_pane(asked)
                 && let Some((workspace, ..)) = layout.reader().session().pane_location(pane)
             {
-                show_workspace(layout, tracking.last_visited_ws, workspace);
+                show_workspace(&mut layout, tracking.last_visited_ws, workspace);
                 if let Some(mut ws) = layout.workspace_mut(workspace) {
                     ws.activate_pane(pane);
                 }
@@ -135,6 +136,7 @@ pub(crate) fn window_reacts(
             workspace,
             ref effects,
         } => {
+            let mut layout = edit_layout();
             // Shown from where this window had things when it asked. A window with no picture —
             // the change answers another window — still keeps its place: it has nothing to slide
             // from, so it shows the change from where things are now.
@@ -149,9 +151,10 @@ pub(crate) fn window_reacts(
             layout.show_change(workspace, effects, before);
         }
         Change::ColumnZoomed { workspace, column } => {
+            let mut layout = edit_layout();
             // The window shows what it zoomed: the workspace, and the column, which also brings
             // it into view.
-            show_workspace(layout, tracking.last_visited_ws, workspace);
+            show_workspace(&mut layout, tracking.last_visited_ws, workspace);
             if let Some(mut ws) = layout.workspace_mut(workspace) {
                 ws.scroll_mut().activate_column(column);
             }
@@ -161,7 +164,8 @@ pub(crate) fn window_reacts(
         } => {
             // A pane made for this window is shown and focused.
             if asked.is_some() {
-                show_workspace(layout, tracking.last_visited_ws, workspace);
+                let mut layout = edit_layout();
+                show_workspace(&mut layout, tracking.last_visited_ws, workspace);
                 if let Some(mut ws) = layout.workspace_mut(workspace) {
                     ws.activate_pane(pane);
                 }
@@ -175,7 +179,8 @@ pub(crate) fn window_reacts(
             // The window that asked places and focuses the float where it drew it; another window
             // gets only the float content and draws it at its own centred default.
             if asked.is_some() {
-                show_workspace(layout, tracking.last_visited_ws, workspace);
+                let mut layout = edit_layout();
+                show_workspace(&mut layout, tracking.last_visited_ws, workspace);
                 if let Some(mut ws) = layout.workspace_mut(workspace) {
                     ws.float_in_view(pane, rect);
                 }
@@ -186,14 +191,15 @@ pub(crate) fn window_reacts(
         Change::PaneRemoved { .. } => {
             // A closed float takes its per-window geometry with it; the window forgets it and
             // leaves the floating domain in a workspace with no float left.
-            layout.reconcile_floats();
+            edit_layout().reconcile_floats();
         }
         Change::PaneMoved {
             pane, workspace, ..
         } => {
+            let mut layout = edit_layout();
             // A pane moved by this window is shown where it landed, and focused there.
             if asked.is_some() {
-                show_workspace(layout, tracking.last_visited_ws, workspace);
+                show_workspace(&mut layout, tracking.last_visited_ws, workspace);
             }
             if asked.is_some()
                 && follows_pane(asked)
@@ -208,7 +214,8 @@ pub(crate) fn window_reacts(
         Change::ColumnMoved { workspace, column } => {
             // A column moved by this window is shown where it landed, and active there.
             if asked.is_some() && follows_column(asked) {
-                show_workspace(layout, tracking.last_visited_ws, workspace);
+                let mut layout = edit_layout();
+                show_workspace(&mut layout, tracking.last_visited_ws, workspace);
                 if let Some(mut ws) = layout.workspace_mut(workspace) {
                     ws.scroll_mut().activate_column(column);
                 }
@@ -217,6 +224,7 @@ pub(crate) fn window_reacts(
         // A new workspace has nothing remembered yet: a memory is made by identity when it is.
         Change::WorkspaceAdded { .. } => {}
         Change::WorkspaceRemoved { index } => {
+            let mut layout = edit_layout();
             layout.workspace_removed(index);
             let session = layout.reader().session();
             let alive: std::collections::HashSet<WorkspaceId> =

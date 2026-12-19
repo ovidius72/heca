@@ -8,26 +8,71 @@
 
 mod base;
 mod behavior;
+mod content_style;
+pub use content_style::ContentStyle;
 mod dispatch;
+pub(crate) mod followers;
+#[cfg(test)]
+mod followers_tests;
+#[doc(hidden)]
+pub mod intrinsic;
+pub(crate) mod lifecycle;
 mod model;
+mod mount_effects;
+pub use mount_effects::{Initial, MountEffects};
+pub(crate) mod observed_box;
+mod parentage;
+pub use parentage::{ComponentInstance, TreeEvent};
 mod paint_cx;
+mod paint_transform;
+pub(crate) use paint_transform::PaintTransform;
 mod paint_walk;
+pub(crate) mod reaction;
+pub(crate) mod retained_owner;
+pub use retained_owner::{OwnerPlacements, RetainedOwner};
+mod stacking;
+#[cfg(test)]
+mod stacking_tests;
+#[cfg(test)]
+mod state_layer_tests;
 #[cfg(test)]
 mod tests;
 mod tree;
+mod view;
+#[cfg(test)]
+mod view_tests;
+pub(crate) mod wrapped_surface;
 
-pub use base::Base;
-pub use behavior::Component;
+pub(crate) use base::AccessibleName;
+pub use base::{Base, BaseFields, PressStrength};
+pub use behavior::{Component, FrameWalk, is_one_click_target};
 pub use dispatch::*;
 pub use model::WidgetModel;
+pub(crate) mod outline;
+pub use outline::{Edge, Outline, frame_reach};
 pub use paint_cx::PaintCx;
 pub use paint_walk::*;
+pub use reaction::AsAny;
+pub(crate) use reaction::{Reaction, keep_due, run_before_measure};
+pub use stacking::{is_in_flow, is_positioned, stacking_order};
 pub use tree::*;
+pub(crate) use view::RenderScope;
+pub use view::{Mounted, ParentView, View};
+
+/// **The whole plane** — a rect past any window, for an answer that must not be bounded: a scrim
+/// before the window's size is known, an axis a widget leaves open.
+pub(crate) fn plane() -> heca_core::layout::Rectangle {
+    // syntax-ok: not a size anyone sees — a reach past any window
+    const REACH: f64 = 1.0e9;
+    heca_core::layout::Rectangle::new(
+        heca_core::layout::Point::new(-REACH, -REACH),
+        heca_core::layout::Size::new(2.0 * REACH, 2.0 * REACH),
+    )
+}
 
 use crate::color::Color;
 use crate::drag::DropSide;
 use crate::hint::DeclaredAction;
-use crate::reactive::{Signal, SignalGet, signal};
 use crate::scene::{
     Border, BracketCmd, DrawCommand, FontRole, Glow, HostCmd, HostDraw, RectCmd, ScanlineCmd,
     Scene, Shadow, TextAlign, TextCmd, TextStyle,
@@ -35,6 +80,7 @@ use crate::scene::{
 use crate::style::Style;
 use crate::theme::Theme;
 use heca_core::layout::{Point, Rectangle, Size};
+use heca_reactive::{Signal, SignalGet, signal};
 use std::cell::{Cell, RefCell};
 
 /// The event vocabulary lives in [`crate::event`]; it is re-exported here because every widget
@@ -46,5 +92,5 @@ pub use crate::event::{
 };
 
 mod frame;
-pub(crate) use frame::set_frame_waker;
 pub use frame::{FrameWake, frame_served, frame_waker, install_frame_request, request_frame};
+pub(crate) use frame::{observe_frame, set_frame_waker};

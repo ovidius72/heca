@@ -1,3 +1,4 @@
+use heca_reactive::SignalGet as _;
 mod common;
 
 use common::type_text;
@@ -105,16 +106,9 @@ fn dispatch_focuses_on_press_and_falls_through_when_unconsumed() {
     let b = ui.base().children[1].base().bounds;
     let center = Point::new(b.loc.x + b.size.w / 2.0, b.loc.y + b.size.h / 2.0);
 
-    let mut focus = FocusManager::new();
-    // No overlay open → nothing to offer.
-    assert_eq!(
-        focus.offer_to_overlay(&mut ui, &Event::wheel(center, 0.0, 1.0)),
-        Handled::No,
-        "no open overlay → nothing consumes the offer"
-    );
-
+    let focus = FocusManager::new();
     // A press dispatches with focus-on-press semantics: the clicked widget focuses.
-    focus.dispatch(
+    heca_grid_ui::dispatch(
         &mut ui,
         &Event::pointer_pressed(center, PointerButton::Left),
     );
@@ -125,7 +119,7 @@ fn dispatch_focuses_on_press_and_falls_through_when_unconsumed() {
     );
 
     // A press that misses every focusable keeps focus where it was.
-    focus.dispatch(
+    heca_grid_ui::dispatch(
         &mut ui,
         &Event::pointer_pressed(Point::new(9999.0, 9999.0), PointerButton::Left),
     );
@@ -137,7 +131,7 @@ fn dispatch_focuses_on_press_and_falls_through_when_unconsumed() {
 
     // No widget consumes a scroll → dispatch reports No so the host can page-scroll.
     assert_eq!(
-        focus.dispatch(&mut ui, &Event::wheel(center, 0.0, 1.0)),
+        heca_grid_ui::dispatch(&mut ui, &Event::wheel(center, 0.0, 1.0)),
         Handled::No,
         "unconsumed scroll falls through to the host"
     );
@@ -145,19 +139,19 @@ fn dispatch_focuses_on_press_and_falls_through_when_unconsumed() {
 
 #[test]
 fn dispatch_gives_an_open_overlay_first_dibs() {
-    use heca_grid_ui::FocusManager;
-
     // A Select is overlay-capable: while open it grabs input outside its bounds.
     let mut ui = Flex::row()
         .child(Button::primary("A"))
-        .child(Select::new(["LOW", "MEDIUM", "HIGH"]));
+        .child(Select::from(["LOW", "MEDIUM", "HIGH"]).area("select"));
     LayoutEngine::new().compute(&mut ui, Size::new(400.0, 200.0));
 
-    let mut focus = FocusManager::new();
-    let sb = ui.base().children[1].base().bounds;
+    let sb = heca_grid_ui::area(&ui, "select")
+        .expect("the select")
+        .base()
+        .bounds;
 
     // Press on the Select trigger opens its dropdown (no overlay yet → normal route).
-    focus.dispatch(
+    heca_grid_ui::dispatch(
         &mut ui,
         &Event::pointer_pressed(
             Point::new(sb.loc.x + 5.0, sb.loc.y + 5.0),
@@ -165,7 +159,9 @@ fn dispatch_gives_an_open_overlay_first_dibs() {
         ),
     );
     assert!(
-        focus.overlay_active(&mut ui),
+        heca_grid_ui::area(&ui, "select")
+            .expect("the select")
+            .overlay_active(),
         "pressing the trigger opens the dropdown overlay"
     );
 
@@ -173,10 +169,10 @@ fn dispatch_gives_an_open_overlay_first_dibs() {
     // is grabbed by the overlay first — it commits the selection and closes — rather
     // than being treated as a fresh focus/click on the tree behind it. The row is
     // found by its **bounds**: the options are real children, placed in the panel.
-    let row2 = common::select_rows(ui.base().children[1].as_ref())[2]
+    let row2 = common::select_rows(heca_grid_ui::area(&ui, "select").expect("the select"))[2]
         .base()
         .bounds;
-    let handled = focus.dispatch(
+    let handled = heca_grid_ui::dispatch(
         &mut ui,
         &Event::pointer_pressed(
             Point::new(row2.loc.x + 10.0, row2.loc.y + row2.size.h / 2.0),
@@ -185,7 +181,9 @@ fn dispatch_gives_an_open_overlay_first_dibs() {
     );
     assert_eq!(handled, Handled::Yes, "the open overlay consumes the press");
     assert!(
-        !focus.overlay_active(&mut ui),
+        !heca_grid_ui::area(&ui, "select")
+            .expect("the select")
+            .overlay_active(),
         "committing a row closes the dropdown"
     );
 }
@@ -200,10 +198,10 @@ fn focusable_is_driven_by_the_base_flag_and_disabled() {
 
     // Always-focusable controls opt in from their constructor…
     assert!(Input::new().focusable(), "an input is focusable");
-    assert!(Button::new("OK").focusable(), "a button is focusable");
+    assert!(Button::from("OK").focusable(), "a button is focusable");
     // …and the centralized default excludes disabled widgets.
     assert!(
-        !Button::new("OK").disabled(true).focusable(),
+        !Button::from("OK").disabled(true).focusable(),
         "a disabled button is not focusable",
     );
 
@@ -275,7 +273,7 @@ fn a_raw_char_key_is_a_shortcut_not_text() {
     // actually committed, whatever produced it — so a raw `Char` key is only ever a shortcut and
     // the field leaves it alone, modified or not. That is what the host's "deliver the real
     // character, not the lowercased combo key" fixup used to work around.
-    let mut inp = Input::new().value("hi");
+    let mut inp = Input::new().default_value("hi");
     inp.base().focus(false);
     heca_grid_ui::dispatch(
         &mut inp,
@@ -309,7 +307,7 @@ fn a_raw_char_key_is_a_shortcut_not_text() {
 /// did what you meant.
 #[test]
 fn a_click_does_not_ask_to_be_scrolled_into_view_but_the_keyboard_does() {
-    use heca_grid_ui::{Component, FocusManager, Label, Parent as _, PointerButton};
+    use heca_grid_ui::{Component, Label, Parent as _, PointerButton};
 
     let mut row = heca_grid_ui::Row::new()
         .child(Label::new("pane-1"))
@@ -318,20 +316,22 @@ fn a_click_does_not_ask_to_be_scrolled_into_view_but_the_keyboard_does() {
     LayoutEngine::new()
         .base_font(14.0)
         .compute(&mut row, Size::new(200.0, 40.0));
-    assert!(!row.wants_visible(), "an untouched row asks for nothing");
+    assert!(
+        !row.base().wants_visible(),
+        "an untouched row asks for nothing"
+    );
 
     // Clicking focuses it — but the mouse is already looking at it.
     let b = row.base().bounds;
     let at = Point::new(b.loc.x + b.size.w / 2.0, b.loc.y + b.size.h / 2.0);
-    let mut focus = FocusManager::new();
-    focus.dispatch(&mut row, &Event::pointer_pressed(at, PointerButton::Left));
-    focus.dispatch(&mut row, &Event::pointer_released(at, PointerButton::Left));
+    heca_grid_ui::dispatch(&mut row, &Event::pointer_pressed(at, PointerButton::Left));
+    heca_grid_ui::dispatch(&mut row, &Event::pointer_released(at, PointerButton::Left));
     assert!(
         row.base().focused.get_untracked(),
         "the click should still focus it"
     );
     assert!(
-        !row.wants_visible(),
+        !row.base().wants_visible(),
         "a clicked row asked to be scrolled into view — the region centres it and eats the click",
     );
 
@@ -339,7 +339,7 @@ fn a_click_does_not_ask_to_be_scrolled_into_view_but_the_keyboard_does() {
     // the hook `FocusManager::advance` calls — `visible: true` is what "the keyboard did it" means.
     row.on_focus(true);
     assert!(
-        row.wants_visible(),
+        row.base().wants_visible(),
         "keyboard focus must still bring the row into view"
     );
 }
@@ -360,7 +360,7 @@ fn focus_ring_shows_on_keyboard_focus_not_on_mouse_click() {
 
     let mut focus = FocusManager::new();
     // Click-focus: focused (activation works) but the ring must NOT draw.
-    focus.dispatch(
+    heca_grid_ui::dispatch(
         &mut ui,
         &Event::pointer_pressed(center, PointerButton::Left),
     );
@@ -379,5 +379,30 @@ fn focus_ring_shows_on_keyboard_focus_not_on_mouse_click() {
             .iter()
             .any(|c| c.base().shows_focus_ring()),
         "keyboard focus (advance) shows the ring"
+    );
+}
+
+/// **A reveal gate said once covers everything inside** — a list says `reveal_when` on itself, and
+/// a row deep inside it that its cursor is on asks to be kept in view only while the gate is open.
+#[test]
+fn a_reveal_gate_on_a_container_covers_the_rows_inside_it() {
+    use heca_reactive::{SignalUpdate as _, signal};
+    let (gate, cursor) = (signal(false), signal(true));
+    let row = Row::new().key("row").nav_selected(cursor);
+    let mut list = Flex::column()
+        .reveal_when(gate)
+        .child(Flex::column().child(row));
+    let wants = |list: &mut Flex| {
+        LayoutEngine::new().compute(list, Size::new(200.0, 100.0));
+        heca_grid_ui::node_with_key(&*list, "row")
+            .expect("the row")
+            .base()
+            .wants_visible()
+    };
+    assert!(!wants(&mut list), "the pointer moved the cursor: no reveal");
+    gate.set(true);
+    assert!(
+        wants(&mut list),
+        "the keyboard moved it: the row asks to be in view"
     );
 }

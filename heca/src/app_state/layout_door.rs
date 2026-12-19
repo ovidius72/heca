@@ -69,14 +69,13 @@ impl AppState {
                 self.needs_redraw = true;
                 continue;
             }
-            let mut layout = self.session.through_mut(&mut self.view);
             let mut tracking = super::reaction::Tracking {
                 last_visited_ws: &mut self.last_visited_ws,
                 last_visited_pane_per_ws: &mut self.last_visited_pane_per_ws,
                 expose_cursor_per_ws: &mut self.expose_cursor_per_ws,
             };
             let reaction = super::reaction::window_reacts(
-                &mut layout,
+                || self.session.through_mut(&mut self.view),
                 &mut tracking,
                 &change,
                 asked.map(|a| a.action),
@@ -113,7 +112,7 @@ impl AppState {
     /// ([`notifications`](Self::notifications)), if it changed. Each view becomes a `ToastSpec`
     /// through the one window-side builder, so the cut and action wiring live in one place.
     pub(crate) fn rebuild_toasts(&mut self) {
-        use heca_grid_ui::reactive::{SignalGet, SignalUpdate};
+        use heca_reactive::{SignalGet, SignalUpdate};
         let next = crate::notification::toasts_for(&self.notifications, self.focused_pane);
         if self.toasts.get_untracked() != next {
             self.toasts.set(next);

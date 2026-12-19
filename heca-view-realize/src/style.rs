@@ -22,7 +22,7 @@ use heca_view::{PropValue, ViewNode};
 /// **A property name a description may still be written with.**
 ///
 /// The described vocabulary IS the layout field list — there is no table of allowed names, which
-/// is what lets a new layout setting reach plugins with nothing to update (`plugins.md` §8). The
+/// is what lets a new layout setting reach plugins with nothing to update. The
 /// cost of that is a *renamed* field: the old spelling stops naming anything and is dropped in
 /// silence. Spacing was written as two settings — a px `gap` beside a `gap_spacing` step — and is
 /// now one that takes either, so the retired names are mapped onto the surviving one here rather
@@ -157,9 +157,16 @@ pub(crate) fn resolve_color(spec: &str, theme: &Theme) -> Option<String> {
 /// rather than going quietly missing.
 ///
 /// Call it **after** children are attached — properties are order-independent on that condition,
-/// which is what lets a builder that clamps against its children (`Select::selected`) see them.
+/// which is what lets a builder that reads its children see them.
 pub(crate) fn with_props<W: SetProp>(widget: W, node: &ViewNode, theme: &Theme) -> W {
-    widget.apply_props(|key| node.props.get(key).and_then(|v| prop_to_input(v, theme)))
+    widget.apply_props(|key| {
+        // Overlay and Toast retain their public SetProp builders; the common pass
+        // owns this property on a described tree, including those two widgets.
+        if key == crate::vocab::ANIMATION {
+            return None;
+        }
+        node.props.get(key).and_then(|v| prop_to_input(v, theme))
+    })
 }
 
 /// A [`PropValue`] as the library's neutral scalar. The library never sees the app's model; this

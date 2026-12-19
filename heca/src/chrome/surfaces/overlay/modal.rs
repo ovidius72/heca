@@ -1,8 +1,8 @@
 //! Opening a dialog, or a panel from a description, as a layer.
 
-use heca_grid_ui::builders::LayoutExt as _;
-use heca_grid_ui::reactive::SignalGet;
+use heca_grid_ui::builders::{LayoutExt as _, Parent as _};
 use heca_grid_ui::{Button, ButtonVariant, Dialog, EventExt as _};
+use heca_reactive::SignalGet;
 use heca_view::ViewNode;
 
 use super::spec::{ModalResult, ModalSpec, OverlayId};
@@ -52,7 +52,7 @@ pub(crate) fn open_modal(
         parent,
         LayerKind::OnDemand,
         root,
-        &mut state.window_root,
+        state.window_root.tree_mut(),
     );
     state.overlays.completions.insert(id, Box::new(completion));
     state.overlays.forms.insert(id, forms);
@@ -111,17 +111,17 @@ pub(crate) fn open_view_layer(
         kind,
         node,
         realized,
-        &mut state.window_root,
+        state.window_root.tree_mut(),
     );
     state.needs_redraw = true;
     Ok(id)
 }
 
-/// Build the realized `Dialog` tree for a modal. Each action becomes a real `Button` wired the
-/// SAME centralized way as every chrome button (AGENTS.md "Chrome buttons → action, tooltip,
-/// KeyHint — do NOT hand-roll"): its click and its `prefix+/` pick both carry `SubmitOverlay`, and
-/// the button is wrapped in [`action_tooltip`](crate::chrome::action_tooltip) so its tip + shortcut come
-/// from the action, never a hand-picked string. The `Dialog` itself owns focus/nav/activation.
+/// Build the realized `Dialog` tree for a modal. Each action becomes a real `Button` wired the SAME
+/// centralized way as every chrome button (action, tooltip and pick, never hand-rolled): its click
+/// and its `prefix+/` pick both carry `SubmitOverlay`, and the button is wrapped in
+/// [`action_tooltip`](crate::chrome::action_tooltip) so its tip + shortcut come from the action,
+/// never a hand-picked string. The `Dialog` itself owns focus/nav/activation.
 pub(super) fn build_modal_root(
     spec: &ModalSpec,
     id: OverlayId,
@@ -150,8 +150,8 @@ pub(super) fn build_modal_root(
         let required = action
             .disable_when_empty
             .as_ref()
-            .and_then(|field| forms.text_signal(field));
-        let button = Button::new(action.label.clone())
+            .and_then(|field| forms.text(field));
+        let button = Button::from(action.label.clone())
             .variant(variant)
             .disabled(move || required.is_some_and(|text| text.get().trim().is_empty()))
             .on_press(
@@ -159,8 +159,9 @@ pub(super) fn build_modal_root(
                     .arg("action", crate::chrome::PropValue::Text(action.id.clone())),
             );
         // Tooltip + live shortcut from the action id — the one centralized path. The pick
-        // declaration goes on the button itself, which is what `on_hint` is for (AGENTS §
-        // 5a): a `KeyHint` wrapper used to carry it, costing the button a second pick target.
+        // declaration goes on the button itself, which is what `on_hint` is for
+        //: a `KeyHint` wrapper used to carry it, costing the
+        // button a second pick target.
         dialog = dialog.action(crate::chrome::action_tooltip(
             button,
             &action.id,
@@ -181,6 +182,6 @@ pub(super) fn build_modal_root(
 /// Failed descriptions leave no mounted placeholder or pending confirmation behind.
 fn report_view_error(error: &heca_view_realize::RealizeError) {
     crate::notification::Notification::warning(format!("Could not render UI: {error}"))
-        .dedup_key(format!("view.realize:{error}"))
+        .tag(format!("view.realize:{error}"))
         .send();
 }

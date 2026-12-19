@@ -36,7 +36,6 @@
   "alert",
   "toast",
   "rail_cell",
-  "item",
   "separator",
   "line",
   "splitter",
@@ -44,6 +43,5 @@
   "spinner",
   "progress",
   "nf_icon",
-  "button_group",
-  "tile"
+  "button_group"
 ]

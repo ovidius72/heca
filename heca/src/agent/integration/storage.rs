@@ -1,4 +1,8 @@
 //! One recoverable batch for native settings, owned files and the installation receipt.
+//!
+//! Not read through `state_file::StateFile`: what it reads is the user's own programs' settings, to
+//! edit them and undo the edit, and its journal is read only to recover — a journal that cannot be
+//! read is an error the installer reports, never a silent fresh start.
 
 use std::{
     collections::BTreeMap,
@@ -8,7 +12,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use heca_config::state_file::{write_bytes, write_json};
+use heca_config::state_file::{write_atomically, write_json_atomically};
 
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Edit {
@@ -74,7 +78,7 @@ impl Files {
                 )));
             }
         }
-        write_json(journal, &edits)?;
+        write_json_atomically(journal, &edits)?;
         for edit in &edits {
             if read(&edit.path)? != edit.before {
                 recover(journal)?;
@@ -95,7 +99,7 @@ impl Files {
 
 fn replace(path: &Path, content: Option<&[u8]>) -> io::Result<()> {
     match content {
-        Some(bytes) => write_bytes(path, bytes),
+        Some(bytes) => write_atomically(path, bytes),
         None => match fs::remove_file(path) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
             result => result,

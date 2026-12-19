@@ -44,9 +44,15 @@ fn an_already_boxed_subtree_is_handed_through_rather_than_wrapped() {
 /// The named slots take it too — a header, a body, a leading icon. One builder each.
 #[test]
 fn a_named_slot_takes_a_boxed_subtree_through_its_own_builder() {
-    use crate::widgets::Item;
-    let it = Item::new("row")
-        .leading(subtree())
-        .trailing(Label::new("x"));
-    assert_eq!(it.base().children.len(), 3, "leading, label, trailing");
+    use crate::widgets::DockFrame;
+    let dock = DockFrame::new("unused")
+        .header(subtree())
+        .header_actions(Label::new("x"));
+    let held = |area: &str| {
+        crate::component::area(&dock, area)
+            .map(|part| part.base().children.len())
+            .unwrap_or_default()
+    };
+    assert_eq!(held("dock.title"), 1, "the header holds the subtree");
+    assert_eq!(held("header_actions"), 1, "the actions hold the label");
 }

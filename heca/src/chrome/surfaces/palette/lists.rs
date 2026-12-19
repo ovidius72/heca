@@ -31,6 +31,7 @@
 //! - **A plugin** writes the same calls with descriptions: `trailing_described` /
 //!   `custom_described` take a `ViewNode`, which heca realizes into the same widget.
 
+use heca_reactive::{Signal, SignalGet as _};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -339,43 +340,6 @@ impl PaletteList {
     }
 }
 
-/// **The deprecated door**: [`Extension::palette`](crate::Extension::palette) — a widget or a
-/// description at the end of a row. Both now go through [`PaletteList::render_item`].
-pub struct PaletteRows {
-    mode: String,
-}
-
-impl PaletteRows {
-    pub(crate) fn new(mode: &str) -> Self {
-        Self {
-            mode: mode.to_owned(),
-        }
-    }
-
-    /// Deprecated: `palette_list(mode).render_item(|item, row| row.trailing(..))`.
-    #[deprecated(note = "use `palette_list(mode).render_item(|item, row| row.trailing(..))`")]
-    pub fn to_raw<C: IntoComponent>(self, produce: impl Fn(&PaletteItem) -> Option<C> + 'static) {
-        PaletteList::new(&self.mode).render_item(move |item, row| match produce(item) {
-            Some(widget) => row.trailing(widget),
-            None => row,
-        });
-    }
-
-    /// Deprecated: `palette_list(mode).render_item(|item, row| row.trailing_described(..))`.
-    #[deprecated(
-        note = "use `palette_list(mode).render_item(|item, row| row.trailing_described(..))`"
-    )]
-    pub fn to_description(
-        self,
-        produce: impl Fn(&PaletteItem) -> Option<heca_view::ViewNode> + 'static,
-    ) {
-        PaletteList::new(&self.mode).render_item(move |item, row| match produce(item) {
-            Some(node) => row.trailing_described(node),
-            None => row,
-        });
-    }
-}
-
 /// What a row of `list` is made with, once `render_item` has had its say — `None` when nothing was
 /// added to the standard row.
 pub(super) struct Rendered {
@@ -422,7 +386,7 @@ pub(super) fn rendered(list: &str, item: PaletteItem, realize: Realize) -> Rende
             let run = run.clone();
             Rc::new(move || {
                 heca_grid_ui::widgets::Flex::row()
-                    .gap(heca_grid_ui::style::Spacing::Xs)
+                    .gap(heca_grid_ui::style::Spacing::S1)
                     .align("center")
                     .child(run().0)
                     .into()
@@ -478,10 +442,9 @@ mod tests {
     }
 
     /// **Every `render_item` on a list adds to the row the one before returned**, a widget and a
-    /// description alike, in the order registered — and the deprecated door goes the same way.
+    /// description alike, in the order registered.
     #[test]
-    #[allow(deprecated)]
-    fn render_items_add_up_in_order_and_the_old_door_goes_through_them() {
+    fn render_items_add_up_in_order() {
         clear_for_tests();
         assert!(
             rendered("session", session_item(), realize())
@@ -493,13 +456,13 @@ mod tests {
             Some(s) => row.trailing(heca_grid_ui::Label::new(format!("raw {}", s.name()))),
             None => row,
         });
-        PaletteRows::new("session").to_description(|item| {
-            item.session().map(|s| {
+        PaletteList::new("session").render_item(|item, row| match item.session() {
+            Some(s) => row.trailing_described(
                 heca_view::ViewNode::new(heca_view::WidgetId::Label)
-                    .text(format!("described {}", s.name()))
-            })
+                    .text(format!("described {}", s.name())),
+            ),
+            None => row,
         });
-        PaletteRows::new("session").to_raw(|_| None::<heca_grid_ui::Label>);
         PaletteList::new("pane")
             .render_item(|_, row| row.trailing(heca_grid_ui::Label::new("elsewhere")));
         let make = rendered("session", session_item(), realize())
@@ -545,7 +508,11 @@ mod tests {
         let owners = Default::default();
         let shortcuts = crate::chrome::ActionShortcuts::default();
         let programs = heca_config::programs::ProgramsConfig::default();
-        let panes = crate::chrome::SharedChromeState::new(280.0, 260.0).panes;
+        let panes = crate::chrome::SharedChromeState::new(
+            heca_grid_ui::Length::Px(280.0),
+            heca_grid_ui::Length::Px(260.0),
+        )
+        .panes;
         let sources = super::super::modes::RowSources {
             sessions: &[],
             servers: &[],
@@ -561,10 +528,13 @@ mod tests {
             last_focused: None,
             last_visited: None,
         };
-        let (palette, rows) =
-            super::super::modes::populate(CommandPalette::new(), &sources, &command, |_| {
-                Box::new(|| {})
-            });
+        let query = heca_reactive::signal(String::new());
+        let (palette, rows) = super::super::modes::populate(
+            CommandPalette::new().query(query),
+            &sources,
+            &command,
+            |_| Box::new(|| {}),
+        );
         let rows: Vec<_> = rows
             .into_iter()
             .filter(|r| r.id.starts_with("demo.rooms#"))
@@ -577,7 +547,7 @@ mod tests {
             matches!(&rows[0].intent, Some(InteractionIntent::View(intent)) if intent.action == "demo.join"),
             "choosing it sends its own intent"
         );
-        let mut palette = super::super::with_placeholders(palette).default_open(true);
+        let mut palette = super::super::with_placeholders(palette, query).default_open(true);
         let viewport = Size::new(1200.0, 800.0);
         for letter in "%kit".chars() {
             heca_grid_ui::dispatch(&mut palette, &Event::TextInput(letter.to_string()));

@@ -30,8 +30,11 @@ fn with_a_link() -> (Terminal, heca_grid_ui::WidgetModel, Said, Opened) {
     let (seams, said) = recording();
     let t = Terminal::unbound();
     t.bind(seams);
-    t.show(&scrolled(0));
-    t.show_links(&[span(3, 4, 9, "https://example.com")]);
+    t.show_screen(
+        &scrolled(0),
+        &[span(3, 4, 9, "https://example.com")],
+        &heca_core::backend::TerminalDamage::None,
+    );
     let mut root = laid_out_in(heca_grid_ui::WidgetModel::new(t.clone()), 300.0, 200.0);
     let _ = painted(root.as_ref());
     t.place(Some(Rectangle::new(
@@ -180,8 +183,6 @@ fn the_cursor_is_a_hand_over_a_link_only_while_the_window_key_is_held() {
 #[test]
 fn a_link_is_a_pick_target_over_its_cells_in_the_links_set_only() {
     let (_t, mut root, said, opened) = with_a_link();
-    root.tick(0.0);
-    heca_grid_ui::LayoutEngine::new().compute(root.as_mut(), Size::new(300.0, 200.0));
 
     let links =
         heca_grid_ui::collect_hints_scoped(root.as_ref(), Some(super::super::super::LINK_SCOPE));
@@ -217,4 +218,131 @@ fn a_link_is_a_pick_target_over_its_cells_in_the_links_set_only() {
         "the click went through the layer to the terminal"
     );
     assert!(pointer_input(&said).is_empty(), "{:?}", said.borrow());
+}
+
+#[test]
+fn target_identity_and_cell_geometry_follow_the_terminal_without_a_tick() {
+    let (terminal, mut root, _, opened) = with_a_link();
+    let targets = |root: &dyn heca_grid_ui::Component| {
+        heca_grid_ui::collect_hints_scoped(root, Some(super::super::super::LINK_SCOPE))
+            .into_iter()
+            .map(|(path, bounds)| {
+                let id = heca_grid_ui::node_at(root, &path)
+                    .expect("live link target")
+                    .base()
+                    .focus_id();
+                (id, bounds, path)
+            })
+            .collect::<Vec<_>>()
+    };
+    let layout = |root: &mut heca_grid_ui::WidgetModel| {
+        heca_grid_ui::LayoutEngine::new().compute(root.as_mut(), Size::new(300.0, 200.0));
+    };
+    let before = targets(root.as_ref())
+        .pop()
+        .expect("link present on the first layout")
+        .0;
+    let mut zoom = scrolled(0);
+    zoom.cell = (12.0, 22.0);
+    terminal.show(&zoom);
+    terminal.set_content_padding(7.0, 13.0, 11.0, 17.0);
+    terminal.show_links(&[
+        span(0, 0, 1, "https://other.example"),
+        span(3, 4, 9, "https://example.com"),
+    ]);
+    layout(&mut root);
+    let links = targets(root.as_ref());
+    assert_eq!(links.len(), 2);
+    assert!(
+        links.iter().any(|(_, rect, _)| *rect
+            == Rectangle::new(heca_grid_ui::Point::new(11.0, 7.0), Size::new(12.0, 22.0))),
+        "the first cell starts at the text inset"
+    );
+    let (_, bounds, path) = links
+        .iter()
+        .find(|(id, _, _)| *id == before)
+        .expect("an existing link survives a new neighbour, padding and zoom");
+    assert_eq!(
+        *bounds,
+        Rectangle::new(heca_grid_ui::Point::new(59.0, 73.0), Size::new(60.0, 22.0))
+    );
+    assert_eq!(
+        terminal.link_at((60.0, 74.0)).as_deref(),
+        Some("https://example.com")
+    );
+    assert!(heca_grid_ui::fire_hint(root.as_mut(), path));
+    assert_eq!(
+        *opened.borrow(),
+        ["open_link Some(Text(\"https://example.com\"))"]
+    );
+    let replaced = span(3, 4, 9, "https://new.example");
+    let row_damage =
+        heca_core::backend::TerminalDamage::Rows(vec![heca_core::backend::TerminalRowRange::new(
+            3, 4,
+        )]);
+    assert!(terminal.show_screen(&zoom, &[replaced], &row_damage));
+    layout(&mut root);
+    let (_, _, new_path) = targets(root.as_ref()).pop().expect("replacement link");
+    assert!(heca_grid_ui::fire_hint(root.as_mut(), &new_path));
+    assert_eq!(
+        opened.borrow().last().unwrap(),
+        "open_link Some(Text(\"https://new.example\"))"
+    );
+    terminal.show_screen(&zoom, &[], &row_damage);
+    layout(&mut root);
+    assert!(targets(root.as_ref()).is_empty());
+}
+
+#[test]
+fn idle_frames_and_unrelated_snapshots_do_not_project_links_again() {
+    use super::super::super::links::PROJECTED;
+    use heca_grid_ui::runtime::{WindowFrame, WindowTree};
+
+    let (terminal, root, ..) = with_a_link();
+    let size = Size::new(300.0, 200.0);
+    let mut window = WindowTree::new(root, Theme::default());
+    window.frame(size, 0.0);
+    PROJECTED.set(0);
+    assert!(!terminal.show_links(&[span(3, 4, 9, "https://example.com")]));
+    assert!(terminal.show_screen(
+        &scrolled(5),
+        &[span(3, 4, 9, "https://example.com")],
+        &heca_core::backend::TerminalDamage::None
+    ));
+    for _ in 0..5 {
+        window.invalidate_layout();
+        window.frame(size, 0.0);
+    }
+    assert_eq!(PROJECTED.get(), 0, "a stable span was projected again");
+    let mut zoom = scrolled(5);
+    zoom.cell = (12.5, 23.5);
+    terminal.show(&zoom);
+    window.frame(size, 0.0);
+    assert_eq!(
+        PROJECTED.get(),
+        1,
+        "only the cell change needs a new extent"
+    );
+}
+
+#[test]
+fn links_live_with_the_shared_terminal_not_the_view_that_created_it() {
+    use heca_reactive::{Scope, SignalGet, with_scope};
+    let view_scope = Scope::new();
+    let reference = with_scope(view_scope, || Terminal::unbound().reference());
+    view_scope.dispose();
+    let terminal = reference.node();
+    terminal.show(&scrolled(0));
+    terminal.show_links(&[span(0, 1, 3, "https://example.com")]);
+    let fields = terminal.shared.links.read_only();
+    drop(reference);
+    assert_eq!(
+        terminal.link_at_stable(0, 1).as_deref(),
+        Some("https://example.com")
+    );
+    drop(terminal);
+    assert!(
+        fields.try_get_untracked().is_none(),
+        "retired terminal retained its URLs"
+    );
 }

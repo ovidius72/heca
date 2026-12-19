@@ -19,10 +19,6 @@ const CULL_MARGIN: f64 = 96.0;
 /// measured from the corner (in addition to the rounded arc). The straight
 /// midsection between the two brackets on an edge is dimmed back to a line.
 const BRACKET_ARM_LEN: f32 = 12.0;
-/// Bright corner brackets are drawn a touch thicker than the subtle border for
-/// emphasis — an **additive** boost so they don't balloon at large border widths
-/// (a multiplier made them far too heavy at e.g. `border_width = 3`).
-const BRACKET_WIDTH_BOOST: f32 = 1.0;
 /// Alpha of the subtle continuous accent line that traces the whole perimeter of
 /// a [`PaintCx::bracket_frame`] — the dimmed "midsection" the bright corners sit
 /// on top of. ~0.31 leaves a faint accent line.
@@ -45,28 +41,15 @@ pub struct PaintCx<'a> {
     /// everywhere: a container has to say it wants the controls inside it to follow its hue.
     pub(super) published_accent: Option<Color>,
     pub(super) content_glow: Option<Glow>,
-    /// Translation applied to every draw emitted through this context — see
-    /// [`with_translate`](Self::with_translate). `(0, 0)` normally: a widget paints at its bounds.
-    pub(super) offset: (f64, f64),
+    transform: PaintTransform,
     /// Alpha multiplier applied to every draw emitted through this context — see
     /// [`with_opacity`](Self::with_opacity). `1.0` normally: a widget paints at its own colours.
     pub(super) opacity: f32,
     /// Whether what is painted is **a picture of something that lives elsewhere** — see
     /// [`with_echo`](Self::with_echo).
     pub(super) echo: bool,
-    /// The active [scale](PaintCx::with_scale) — multiplicative, like `opacity`.
-    pub(super) scale: f32,
-    /// The fixed point the scale shrinks toward, already in scene coordinates.
-    pub(super) scale_origin: Point,
-    /// The clip currently in force — every open [`with_clip`](Self::with_clip) intersected, in the
-    /// same space the callers passed (a widget's own layout coordinates, before
-    /// [`placed`](Self::placed)), so a value read off `Base::bounds` can be compared with it
-    /// directly. `None` is *"nothing clips this"*.
-    ///
-    /// Read by [`clip`](Self::clip) — a widget that draws into the **overlay band** needs it,
-    /// because that band starts unclipped and geometry alone would let a keycap land outside the
-    /// dock it belongs to.
-    pub(super) clip: Option<Rectangle>,
+    /// Intersection of the open clips, in scene coordinates even across nested transforms.
+    clip: Option<Rectangle>,
     /// The nearest clip with round corners, already placed and scaled into the scene — see
     /// [`with_rounded_clip`](Self::with_rounded_clip). `None` when nothing round clips this.
     pub(super) rounded: Option<crate::scene::Rounded>,
@@ -76,6 +59,7 @@ pub struct PaintCx<'a> {
     /// A hovered widget around this one carries a tooltip written by hand — so a label's own
     /// cut-text tooltip stays quiet and the one written by hand is the one shown.
     pub(crate) hand_tip_above: bool,
+    pub(crate) observe_visibility: bool,
 }
 
 impl<'a> PaintCx<'a> {
@@ -91,15 +75,27 @@ impl<'a> PaintCx<'a> {
             content_color: None,
             published_accent: None,
             content_glow: None,
-            offset: (0.0, 0.0),
+            transform: PaintTransform::IDENTITY,
             opacity: 1.0,
             echo: false,
-            scale: 1.0,
-            scale_origin: Point::new(0.0, 0.0),
             clip: None,
             rounded: None,
             children_clip: None,
             hand_tip_above: false,
+            observe_visibility: false,
+        }
+    }
+
+    pub(super) fn record_visibility(&self, base: &Base) {
+        if self.observe_visibility && !self.echo {
+            base.lifetime.observe_paint(|| {
+                self.opacity > 0.0
+                    && self
+                        .transform
+                        .rect(base.bounds)
+                        .intersection(Rectangle::from_size(self.viewport))
+                        .is_some_and(|rect| self.scene.inside_clips(rect))
+            });
         }
     }
 }

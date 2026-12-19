@@ -233,7 +233,7 @@ fn attached_views_fit_every_workspace_using_its_configured_layout_policy() {
     use crate::layout::types::CenterFocusedColumn;
     let source = Windowed::with_shape(&[&[&[1]], &[&[2]]]);
     let size = Size::new(1000.0, 800.0);
-    for gaps in [0.0, 8.0, 24.0] {
+    for pad in [0.0, 8.0, 24.0] {
         for center in [
             CenterFocusedColumn::Never,
             CenterFocusedColumn::OnOverflow,
@@ -241,7 +241,12 @@ fn attached_views_fit_every_workspace_using_its_configured_layout_policy() {
         ] {
             for single in [false, true] {
                 let options = LayoutOptions {
-                    gaps,
+                    padding: heca_theme::Padding {
+                        left: pad,
+                        right: pad,
+                        top: pad,
+                        bottom: pad,
+                    },
                     center_focused_column: center,
                     always_center_single_column: single,
                     ..Default::default()
@@ -257,10 +262,10 @@ fn attached_views_fit_every_workspace_using_its_configured_layout_policy() {
                         .panes_with_positions();
                     let rect = before[0].1;
                     assert!(
-                        rect.loc.x >= gaps,
-                        "initial border needs its configured margin"
+                        rect.loc.x >= pad,
+                        "initial border needs its configured padding"
                     );
-                    assert!(rect.loc.x + rect.size.w <= size.w - gaps);
+                    assert!(rect.loc.x + rect.size.w <= size.w - pad);
                     session
                         .through_mut(&mut view)
                         .workspace_mut(workspace)
@@ -274,7 +279,7 @@ fn attached_views_fit_every_workspace_using_its_configured_layout_policy() {
                         .panes_with_positions();
                     assert_eq!(
                         before, after,
-                        "gaps={gaps}, center={center:?}, single={single}"
+                        "padding={pad}, center={center:?}, single={single}"
                     );
                 }
             }

@@ -9,13 +9,14 @@
 use crate::builders::{EventExt, LayoutExt};
 use crate::color::Color;
 use crate::component::{Base, Component, PaintCx};
-use crate::reactive::{SignalGet, SignalUpdate};
-use crate::scene::{Border, TextAlign, TextStyle};
+use crate::component::{Edge, Outline};
+use crate::layout::metrics;
+use crate::scene::{TextAlign, TextStyle};
+use crate::style::SpaceExt as _;
 use crate::style::{Length, Space, Spacing};
 use heca_core::layout::{Point, Rectangle, Size};
+use heca_reactive::{SignalGet, SignalUpdate};
 
-/// How much bigger than the base font the letter is drawn.
-const LETTER_SCALE: f32 = 1.4;
 /// Alpha of the wash over an empty placeholder.
 const WASH: u8 = 28;
 
@@ -39,24 +40,23 @@ pub struct LandingSlot {
     /// How far an edge reacts past the line it draws, on each side.
     reach: Space,
     /// Where the line runs in the box; along the box's longer side, in its middle, when unset.
-    line: Option<EdgeLine>,
+    line: heca_reactive::Signal<Option<EdgeLine>>,
 }
 
 #[heca_grid_ui_macros::props]
 impl LandingSlot {
     /// An empty placeholder: a faint wash with an accent outline.
     pub fn new() -> Self {
-        let mut base = Base::new();
-        base.style.layout.width = Length::Percent(1.0);
-        base.style.layout.height = Length::Percent(1.0);
         Self {
-            base,
+            base: Base::new().outline(Outline::of(Edge::Measured(slot_edge_width))),
             label: None,
             filled: false,
             edge: false,
-            reach: Spacing::Xl.into(),
-            line: None,
+            reach: Spacing::S6.into(),
+            line: heca_reactive::signal(None),
         }
+        .width(Length::Percent(1.0))
+        .height(Length::Percent(1.0))
     }
 
     /// **Outline something that is already there** instead of marking an empty place: no wash, the
@@ -89,11 +89,14 @@ impl LandingSlot {
     }
 
     /// **Where the line runs inside the box** — for an edge whose box is the whole area a drop
-    /// counts in, with the line at one side of it. Unset, the line runs along the box's longer side,
-    /// in its middle, and the box is the line itself.
+    /// counts in, with the line at one side of it. Unset, the line runs along the box's longer
+    /// side, in its middle, and the box is the line itself. A live position moves the mark
+    /// inside the same drop target without losing a drag already over it.
     #[heca_grid_ui_macros::host_only("a position worked out by the host's layout each frame")]
-    pub fn line(mut self, line: EdgeLine) -> Self {
-        self.line = Some(line);
+    pub fn line(mut self, line: impl crate::builders::IntoLive<EdgeLine>) -> Self {
+        line.into_live()
+            .map(Some)
+            .paint_in(self.line, &mut self.base);
         self
     }
 
@@ -107,22 +110,19 @@ impl LandingSlot {
     /// **Take drops of `kind`**, for a place that is only there for the length of a drag — the
     /// owner seats it when places open, so it is shown from the start.
     #[heca_grid_ui_macros::prop]
-    pub fn accepting(mut self, kind: impl Into<String>) -> Self {
-        self.base.drop_target = true;
-        self.base.accepts = vec![kind.into()];
-        self
+    pub fn accepting(self, kind: impl Into<String>) -> Self {
+        crate::builders::DragExt::accepts(self, [kind.into()])
     }
 
-    /// **Exist only while a drag of `kind` is in flight.** It accepts that kind, is hidden until the
-    /// drag begins and hidden again when it ends — told by the framework, so nothing hands it a
+    /// **Exist only while a drag of `kind` is in flight.** It accepts that kind, is hidden until
+    /// the drag begins and hidden again when it ends — told by the framework, so nothing hands it a
     /// flag.
     #[heca_grid_ui_macros::prop]
-    pub fn while_dragging(mut self, kind: impl Into<String>) -> Self {
-        self.base.drop_target = true;
-        self.base.accepts = vec![kind.into()];
-        self.base.visible.set(false);
-        let visible = self.base.visible;
-        self.on_drag_in_flight(move |_| visible.set(true))
+    pub fn while_dragging(self, kind: impl Into<String>) -> Self {
+        let slot = self.accepting(kind);
+        slot.base.visible.set(false);
+        let visible = slot.base.visible;
+        slot.on_drag_in_flight(move |_| visible.set(true))
             .on_drag_settled(move |_| visible.set(false))
     }
 }
@@ -150,7 +150,7 @@ impl LandingSlot {
             cx.rect(line, color, None, (thickness / 2.0) as f32, None);
         });
         if let Some(letter) = &self.label {
-            let side = f64::from(self.base.font) * 1.6;
+            let side = f64::from(self.base.font * metrics().landing_slot.letter_box_em);
             let (cx_, cy_) = (
                 line.loc.x + line.size.w / 2.0,
                 line.loc.y + line.size.h / 2.0,
@@ -161,7 +161,7 @@ impl LandingSlot {
             );
             let bg = cx.theme().colors.background;
             cx.with_overlay(|cx| {
-                cx.rect(chip, color, None, cx.theme().colors.border_radius, None);
+                cx.rect(chip, color, None, cx.theme().border_radius(), None);
                 cx.text(
                     chip,
                     letter,
@@ -178,10 +178,12 @@ impl LandingSlot {
     /// its middle.
     fn resolved_line(&self) -> EdgeLine {
         let b = self.base.bounds;
-        self.line.unwrap_or(match b.size.h > b.size.w {
-            true => EdgeLine::Upright(0.5),
-            false => EdgeLine::Flat(0.5),
-        })
+        self.line
+            .get_untracked()
+            .unwrap_or(match b.size.h > b.size.w {
+                true => EdgeLine::Upright(0.5),
+                false => EdgeLine::Flat(0.5),
+            })
     }
 
     /// Where the line is drawn, `thickness` across: at the share [`line`](Self::line) names, or
@@ -212,6 +214,14 @@ impl Default for LandingSlot {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// **The width of the edge a landing slot draws round its box** — the theme's border, never
+/// thinner than the slot's own floor at its font. Its [`Edge::Measured`]: the paint and the room
+/// kept for it read it alike.
+fn slot_edge_width(theme: &heca_theme::Theme, font: f32) -> f32 {
+    crate::theme::edge_width(theme)
+        .max(metrics().landing_slot.edge_floor.resolve(font) * metrics().landing_slot.edge_share)
 }
 
 impl Component for LandingSlot {
@@ -273,16 +283,13 @@ impl Component for LandingSlot {
         cx.rect(
             bounds,
             wash,
-            Some(Border {
-                color: accent,
-                width: cx.theme().colors.border_width.max(1.5),
-            }),
-            cx.theme().colors.border_radius,
+            cx.edge(&self.base, Edge::Measured(slot_edge_width), accent),
+            cx.theme().border_radius(),
             None,
         );
         if let Some(letter) = &self.label {
-            let size = self.base.font * LETTER_SCALE;
-            let line = f64::from(size) * 1.4;
+            let size = metrics().landing_slot.letter_size.resolve(self.base.font);
+            let line = f64::from(size * metrics().landing_slot.letter_line_em);
             let rect = Rectangle::new(
                 Point::new(bounds.loc.x, bounds.loc.y + (bounds.size.h - line) / 2.0),
                 Size::new(bounds.size.w, line),
@@ -298,4 +305,3 @@ impl Component for LandingSlot {
         }
     }
 }
-impl LayoutExt for LandingSlot {}

@@ -40,15 +40,15 @@ impl ColumnGroup<'_> {
                 col: column.col_idx,
             },
         );
-        // **The column bar follows focus itself**: lit while it holds the active pane, read from the
-        // store's signal through the group's own builder, so nothing is written into it.
+        // **The column bar follows focus itself**: lit while it holds the active pane, read from
+        // the store's signal through the group's own builder, so nothing is written into it.
         let pane_ids = column.panes.iter().map(|p| p.pane_id).collect::<Vec<_>>();
         let mut col = MarkerGroup::new()
-            .active({
+            .current({
                 let store = seams.ws_state.clone();
                 move || store.active_pane().is_some_and(|a| pane_ids.contains(&a))
             })
-            .gap(Spacing::Xs)
+            .gap(Spacing::S1)
             .key(column_key(column.col_id))
             .context_menu({
                 let menu = crate::chrome::surfaces::context_menu::menu_from_items(
@@ -114,7 +114,7 @@ mod tests {
     #[test]
     fn a_sidebar_column_can_take_the_letter_its_own_key_is_offered() {
         use heca_grid_ui::Component as _;
-        use heca_grid_ui::reactive::SignalGet as _;
+        use heca_reactive::SignalGet as _;
         let mut fx = Fixture::default();
         let column = testing::column();
         let group = {
@@ -183,10 +183,9 @@ mod tests {
     /// column's half of the rule in [`PaneRow`](super::super::pane_row)'s module note.
     #[test]
     fn the_columns_bar_follows_focus_through_a_signal() {
-        use heca_grid_ui::reactive::SignalGet;
         let mut fx = Fixture::default();
         let column = testing::column();
-        let bar = {
+        let build = |fx: &mut Fixture| {
             let (seams, mut reg) = fx.split("left");
             ColumnGroup {
                 column: &column,
@@ -194,16 +193,18 @@ mod tests {
             }
             .build(&seams, &mut reg)
         };
+        let mut bar = build(&mut fx);
         let store = fx.store.workspaces.clone();
         store.set_active_pane(Some(PaneId(1)));
-        assert!(
-            bar.state().get_untracked(),
+        let lit = testing::look(&mut bar);
+        assert_eq!(
+            lit,
+            testing::look(&mut build(&mut fx)),
             "lit by whichever of its panes is active"
         );
         store.set_active_pane(Some(PaneId(99)));
-        assert!(
-            !bar.state().get_untracked(),
-            "and dark once focus leaves the column"
-        );
+        let dark = testing::look(&mut bar);
+        assert_ne!(dark, lit, "and dark once focus leaves the column");
+        assert_eq!(dark, testing::look(&mut build(&mut fx)));
     }
 }

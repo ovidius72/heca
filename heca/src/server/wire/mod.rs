@@ -1,12 +1,10 @@
-//! **The client ↔ server protocol** (F012, P099/T544 C2).
+//! **The client ↔ server protocol**.
 //!
 //! A client sends [`ClientMsg`]; the server sends [`ServerMsg`]. Both ends are written against this
 //! one vocabulary whatever carries it: in standalone an in-process channel pair ([`in_process_with_limits`])
 //! moves the values directly, with no serialization; over the socket the same values are
 //! framed bytes. The server and client code never know which is under them — that is what keeps
-//! standalone and an attached window one code path (decision d108b88c).
-//!
-//! What travels and how is described in `docs/server-client-architecture.md` → "The wire model".
+//! standalone and an attached window one code path.
 
 use std::io;
 #[cfg(test)]
@@ -61,7 +59,7 @@ pub(crate) enum ClientMsg {
     /// Detach — the window is going away; the session and its programs keep running.
     Detach,
     /// Run a server action, carrying this window's own view facts (the server holds no per-client
-    /// view, decision 2c249a29, so each request brings its own [`Asker`]).
+    /// view, so each request brings its own [`Asker`]).
     Act {
         action: WmAction,
         asker: Asker,
@@ -208,7 +206,7 @@ pub(crate) enum ServerMsg {
     /// The notifications on show, as plain serializable data — the window builds its own toasts
     /// from them. Sent on attach and whenever the visible set changes; a newer one replaces a
     /// still-queued older one (it is a whole snapshot).
-    Notifications(Vec<crate::notification::NotificationView>),
+    Notifications(Vec<crate::notification::WireNotification>),
     /// The notification history this window asked for ([`ClientMsg::NotificationHistory`]), newest
     /// first: what is still on screen and what was dismissed or expired, as plain data. The same
     /// list for every window, whenever it attached.

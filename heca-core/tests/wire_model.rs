@@ -1,4 +1,4 @@
-//! **The wire vocabulary round-trips through serde** (F012, P099/T543).
+//! **The wire vocabulary round-trips through serde**.
 //!
 //! Every value the server→client connection carries must survive a serialize →
 //! deserialize round-trip unchanged, and no decoded-image or wezterm type may

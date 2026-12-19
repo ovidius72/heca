@@ -19,8 +19,7 @@ fn ids(host: &ChromeHost, r: RegionId) -> Vec<String> {
 
 /// Apply the queue, against a store of its own — what startup does with the app's.
 fn mount(host: &mut ChromeHost) {
-    let store = crate::chrome::SharedChromeState::new(300.0, 300.0);
-    host.mount_pending(&ChromeCtx::new(&store), &[]);
+    host.mount_pending(&[]);
 }
 
 /// Start from an empty queue: build a host (which opens it) and apply whatever was left.
@@ -139,16 +138,9 @@ fn a_change_made_while_the_app_runs_is_applied() {
     mount(&mut host);
 
     regions("sidebar.left").append(ws("late"));
-    let store = crate::chrome::SharedChromeState::new(300.0, 300.0);
-    assert!(
-        host.apply_pending(&ChromeCtx::new(&store)),
-        "something was applied"
-    );
+    assert!(host.apply_pending(), "something was applied");
     assert_eq!(ids(&host, RegionId::LeftSidebar), ["early", "late"]);
-    assert!(
-        !host.apply_pending(&ChromeCtx::new(&store)),
-        "nothing queued, nothing done"
-    );
+    assert!(!host.apply_pending(), "nothing queued, nothing done");
 }
 
 /// **A region keeps the air it was given between its containers** — the one thing it says about
@@ -156,12 +148,12 @@ fn a_change_made_while_the_app_runs_is_applied() {
 #[test]
 fn a_region_holds_the_gap_it_was_given() {
     let mut host = fresh();
-    regions("sidebar.left").gap("md").append(ws("a"));
+    regions("sidebar.left").gap("3").append(ws("a"));
     mount(&mut host);
 
     assert_eq!(
         host.layout(RegionId::LeftSidebar).gap,
-        Some(heca_grid_ui::style::Space::from("md")),
+        Some(heca_grid_ui::style::Space::from("3")),
     );
     assert_eq!(
         host.layout(RegionId::TopBar).gap,
@@ -176,6 +168,7 @@ struct Listening {
     heard: std::rc::Rc<std::cell::Cell<usize>>,
 }
 
+#[crate::provider]
 impl Provider for Listening {
     fn id(&self) -> &str {
         self.id
@@ -189,15 +182,17 @@ impl Provider for Listening {
     fn build_contribution(&self, _ctx: &ChromeCtx<'_>) -> crate::chrome::Contribution {
         unimplemented!("only its start is asked about")
     }
-    fn on_activate(&mut self, ctx: &ChromeCtx<'_>) -> crate::providers::ProviderHandles {
+}
+
+#[heca_grid_ui::lifecycle]
+impl Listening {
+    fn on_mount(&self, cx: &crate::MountCx) -> crate::ChromeSubscription {
         let heard = self.heard.clone();
-        let mut handles = crate::providers::ProviderHandles::default();
-        handles.keep(ctx.app().on("*", move |_| heard.set(heard.get() + 1)));
-        handles
+        cx.on("*", move |_| heard.set(heard.get() + 1))
     }
 }
 
-/// **A placed dock is started, and stays listening while it is seated.** Its `on_activate` runs when
+/// **A placed dock is started, and stays listening while it is seated.** Its `on_mount` runs when
 /// the app applies the queue, and what it subscribed to is kept with the seating — so a dock that was
 /// added and then removed hears nothing.
 #[test]
@@ -215,9 +210,8 @@ fn a_placed_dock_is_started_and_hears_events_while_it_is_seated() {
     });
     regions("sidebar.left").remove("removed");
 
-    let store = crate::chrome::SharedChromeState::new(300.0, 300.0);
-    host.mount_pending(&ChromeCtx::new(&store), &[]);
-    store.events().emit(ChromeEvent::ContainerPlacementChanged {
+    host.mount_pending(&[]);
+    host.events.emit(ChromeEvent::ContainerPlacementChanged {
         container_id: "kept".to_string(),
         region: RegionId::LeftSidebar,
     });
@@ -246,8 +240,7 @@ fn entries(docks: &[(&str, &str)]) -> Vec<heca_config::docks::DockEntry> {
 
 /// Apply the queue with `[[docks]]`, as startup does with the user's config.
 fn mount_with(host: &mut ChromeHost, docks: &[(&str, &str)]) {
-    let store = crate::chrome::SharedChromeState::new(300.0, 300.0);
-    host.mount_pending(&ChromeCtx::new(&store), &entries(docks));
+    host.mount_pending(&entries(docks));
 }
 
 /// **The user's config says where a dock starts; the code's region is only the fallback.** An
@@ -288,8 +281,7 @@ fn an_unknown_region_in_the_config_keeps_the_codes_region() {
 
 /// Reload with new `[[docks]]`, as `prefix+Shift+r` does.
 fn reload_with(host: &mut ChromeHost, docks: &[(&str, &str)]) {
-    let store = crate::chrome::SharedChromeState::new(300.0, 300.0);
-    host.reload_docks(&ChromeCtx::new(&store), &entries(docks));
+    host.reload_docks(&entries(docks));
 }
 
 /// **`remove` finds a dock by its id wherever it is** — here the user's `[[docks]]` moved it to the
@@ -302,8 +294,7 @@ fn remove_finds_a_dock_by_id_wherever_it_is() {
     assert_eq!(ids(&host, RegionId::RightSidebar), ["rooms"]);
 
     regions("sidebar.left").remove("rooms");
-    let store = crate::chrome::SharedChromeState::new(300.0, 300.0);
-    host.apply_pending(&ChromeCtx::new(&store));
+    host.apply_pending();
     assert!(ids(&host, RegionId::RightSidebar).is_empty());
     assert_eq!(host.placement("rooms"), None);
 }
@@ -393,7 +384,6 @@ fn shown_order(host: &ChromeHost, r: RegionId) -> Vec<String> {
 fn the_config_order_puts_a_dock_first() {
     let mut host = fresh();
     regions("sidebar.left").append([ws("x"), ws("y")]);
-    let store = crate::chrome::SharedChromeState::new(300.0, 300.0);
     let docks = vec![heca_config::docks::DockEntry {
         name: "workspaces".into(),
         id: Some("y".into()),
@@ -401,11 +391,11 @@ fn the_config_order_puts_a_dock_first() {
         order: Some(-1),
         flex: None,
     }];
-    host.mount_pending(&ChromeCtx::new(&store), &docks);
+    host.mount_pending(&docks);
     assert_eq!(shown_order(&host, RegionId::LeftSidebar), ["y", "x"]);
 
     // A reload that drops the order gives the code's order back.
-    host.reload_docks(&ChromeCtx::new(&store), &[]);
+    host.reload_docks(&[]);
     assert_eq!(shown_order(&host, RegionId::LeftSidebar), ["x", "y"]);
 }
 
@@ -414,7 +404,6 @@ fn the_config_order_puts_a_dock_first() {
 fn an_entry_for_the_kind_places_every_dock_of_it_and_an_id_wins() {
     let mut host = fresh();
     regions("sidebar.left").append([ws("a"), ws("b")]);
-    let store = crate::chrome::SharedChromeState::new(300.0, 300.0);
     let docks = vec![
         heca_config::docks::DockEntry {
             name: "workspaces".into(),
@@ -431,7 +420,7 @@ fn an_entry_for_the_kind_places_every_dock_of_it_and_an_id_wins() {
             flex: None,
         },
     ];
-    host.mount_pending(&ChromeCtx::new(&store), &docks);
+    host.mount_pending(&docks);
     assert_eq!(ids(&host, RegionId::RightSidebar), ["a"]);
     assert_eq!(ids(&host, RegionId::LeftSidebar), ["b"]);
 }
@@ -442,7 +431,6 @@ fn an_entry_for_the_kind_places_every_dock_of_it_and_an_id_wins() {
 fn a_dock_entry_naming_a_bar_leaves_the_dock_where_its_program_put_it() {
     let mut host = fresh();
     regions("sidebar.left").append([ws("a")]);
-    let store = crate::chrome::SharedChromeState::new(300.0, 300.0);
     let docks = vec![heca_config::docks::DockEntry {
         name: "workspaces".into(),
         id: Some("a".into()),
@@ -450,7 +438,7 @@ fn a_dock_entry_naming_a_bar_leaves_the_dock_where_its_program_put_it() {
         order: None,
         flex: None,
     }];
-    host.mount_pending(&ChromeCtx::new(&store), &docks);
+    host.mount_pending(&docks);
     assert_eq!(ids(&host, RegionId::LeftSidebar), ["a"]);
     assert!(ids(&host, RegionId::TopBar).is_empty());
 }
@@ -460,7 +448,6 @@ fn a_dock_entry_naming_a_bar_leaves_the_dock_where_its_program_put_it() {
 fn an_entry_for_a_kind_that_cannot_make_another_does_nothing() {
     let mut host = fresh();
     regions("sidebar.left").append(ws("workspaces"));
-    let store = crate::chrome::SharedChromeState::new(300.0, 300.0);
     let docks = vec![heca_config::docks::DockEntry {
         name: "notes".into(),
         id: Some("notes.2".into()),
@@ -468,7 +455,7 @@ fn an_entry_for_a_kind_that_cannot_make_another_does_nothing() {
         order: None,
         flex: None,
     }];
-    host.mount_pending(&ChromeCtx::new(&store), &docks);
+    host.mount_pending(&docks);
     assert_eq!(ids(&host, RegionId::LeftSidebar), ["workspaces"]);
     assert!(ids(&host, RegionId::RightSidebar).is_empty());
 }
@@ -494,12 +481,11 @@ fn entry(
 fn the_config_adds_a_second_dock_of_a_kind_and_a_reload_takes_it_out_and_back() {
     let mut host = fresh();
     regions("sidebar.left").append(|| ws("workspaces"));
-    let store = crate::chrome::SharedChromeState::new(300.0, 300.0);
     let two = vec![
         entry("workspaces", "sidebar.left", Some(0), None),
         entry("workspaces.2", "sidebar.left", Some(1), Some(2.0)),
     ];
-    host.mount_pending(&ChromeCtx::new(&store), &two);
+    host.mount_pending(&two);
     assert_eq!(
         shown_order(&host, RegionId::LeftSidebar),
         ["workspaces", "workspaces.2"]
@@ -511,14 +497,14 @@ fn the_config_adds_a_second_dock_of_a_kind_and_a_reload_takes_it_out_and_back() 
         .unwrap();
     assert_eq!(second.placement().flex, Some(2.0), "flex from the entry");
 
-    host.reload_docks(&ChromeCtx::new(&store), &two[..1]);
+    host.reload_docks(&two[..1]);
     assert_eq!(
         ids(&host, RegionId::LeftSidebar),
         ["workspaces"],
         "its entry gone, the dock goes"
     );
 
-    host.reload_docks(&ChromeCtx::new(&store), &two);
+    host.reload_docks(&two);
     assert_eq!(
         shown_order(&host, RegionId::LeftSidebar),
         ["workspaces", "workspaces.2"],
@@ -531,12 +517,8 @@ fn the_config_adds_a_second_dock_of_a_kind_and_a_reload_takes_it_out_and_back() 
 fn a_reload_that_changes_flex_resizes_the_dock() {
     let mut host = fresh();
     regions("sidebar.left").append([ws("a"), ws("b")]);
-    let store = crate::chrome::SharedChromeState::new(300.0, 300.0);
-    host.mount_pending(&ChromeCtx::new(&store), &[]);
-    host.reload_docks(
-        &ChromeCtx::new(&store),
-        &[entry("b", "sidebar.left", None, Some(3.0))],
-    );
+    host.mount_pending(&[]);
+    host.reload_docks(&[entry("b", "sidebar.left", None, Some(3.0))]);
     let b = host
         .contributions(RegionId::LeftSidebar)
         .iter()

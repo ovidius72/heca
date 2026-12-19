@@ -40,7 +40,7 @@ pub fn integrations(
             hook_launcher,
         },
         home: dirs::home_dir().ok_or_else(missing)?,
-        directory: heca_config::state_file::data_path("integrations").ok_or_else(missing)?,
+        directory: heca_config::state_file::data_folder("integrations").ok_or_else(missing)?,
         environment: std::env::vars_os()
             .filter_map(|(key, value)| Some((key.into_string().ok()?, value.into_string().ok()?)))
             .collect(),

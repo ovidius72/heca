@@ -1,4 +1,4 @@
-//! **The shared content as plain data a window draws from** (F012, P099/T544 C3).
+//! **The shared content as plain data a window draws from**.
 //!
 //! A window attached to a session over the socket has no [`Session`] to read — it draws from this
 //! projection the server sends. It carries the *structure* a window needs to lay out and draw
@@ -9,7 +9,7 @@
 //! [`Session`] rebuilt from this plus the window's own view; runtime facts arrive separately and
 //! update what is drawn, not the geometry.
 //!
-//! Also the shape P105 saves and restores a session from.
+//! Also the shape a saved session is restored from.
 
 use super::column::{Column, Pane};
 use super::scrolling::ScrollingSpace;
@@ -69,7 +69,7 @@ pub struct FloatingContent {
 }
 
 impl Session {
-    /// This session's shared content as plain data a window draws from (F012). The per-window view
+    /// This session's shared content as plain data a window draws from. The per-window view
     /// and every pane's runtime are deliberately absent — they live in the client and in events.
     pub fn content(&self) -> SessionContent {
         SessionContent {

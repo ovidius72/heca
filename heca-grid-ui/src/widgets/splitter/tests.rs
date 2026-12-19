@@ -63,7 +63,7 @@ fn dragging_a_splitter_reports_each_distance_until_the_button_is_released() {
 }
 
 /// **The grab zone reaches past the box by a step of the spacing scale, and no further** — and a
-/// wider step reaches further. It is font-relative, so it is the same at any zoom.
+/// wider step reaches further.
 #[test]
 fn the_grab_zone_is_the_box_and_a_spacing_step_across_the_edge() {
     let grabbed = |splitter: Splitter, at: f64| {
@@ -84,7 +84,7 @@ fn the_grab_zone_is_the_box_and_a_spacing_step_across_the_edge() {
     );
     assert!(!grabbed(Splitter::vertical(), 90.0), "well outside");
     assert!(
-        grabbed(Splitter::vertical().grab(Spacing::Lg), 90.0),
+        grabbed(Splitter::vertical().grab(Spacing::S4), 90.0),
         "a wider step reaches it"
     );
 }

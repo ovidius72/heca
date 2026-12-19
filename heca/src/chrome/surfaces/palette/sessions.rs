@@ -142,15 +142,17 @@ pub(crate) fn open_session_folder(state: &mut AppState) {
         .unwrap_or_else(|| home.clone());
     let words = state.settings.session_text.clone();
     let emit = ChromeIntentEmitter::new(&state.event_proxy, InteractionSource::Keyboard);
-    let palette = CommandPalette::new()
-        .placeholder(&words.folder_placeholder)
-        .search(search_model(
-            state,
-            "session-folder",
-            state.settings.folder_search_case,
-        ))
-        .source(move |query| folder_commands(query, &base, &home, &words, &emit));
-    open_command_palette(state, None, None, Some(palette));
+    let search = search_model(state, "session-folder", state.settings.folder_search_case);
+    let prepared = move |query: heca_reactive::Signal<String>| {
+        CommandPalette::new()
+            .placeholder(&words.folder_placeholder)
+            .search(search)
+            .commands(move || {
+                use heca_reactive::SignalGet as _;
+                folder_commands(&query.get(), &base, &home, &words, &emit)
+            })
+    };
+    open_command_palette(state, None, None, Some(Box::new(prepared)));
 }
 
 fn folder_commands(
@@ -363,9 +365,12 @@ mod tests {
         });
         let words = heca_config::settings::SessionText::default();
         let palette_base = base.clone();
+        let query = heca_reactive::signal(String::new());
         let mut palette = CommandPalette::new()
-            .source(move |query| {
-                folder_commands(query, &palette_base, &palette_base, &words, &emit)
+            .query(query)
+            .commands(move || {
+                use heca_reactive::SignalGet as _;
+                folder_commands(&query.get(), &palette_base, &palette_base, &words, &emit)
             })
             .default_open(true);
         heca_grid_ui::dispatch(&mut palette, &Event::TextInput("new project/".into()));
@@ -398,10 +403,13 @@ mod tests {
             });
             let words = heca_config::settings::SessionText::default();
             let palette_base = base.clone();
+            let typed = heca_reactive::signal(String::new());
             let mut palette = CommandPalette::new()
+                .query(typed)
                 .search(SearchModel::detached("folder").case(MatchCase::Insensitive))
-                .source(move |query| {
-                    folder_commands(query, &palette_base, &palette_base, &words, &emit)
+                .commands(move || {
+                    use heca_reactive::SignalGet as _;
+                    folder_commands(&typed.get(), &palette_base, &palette_base, &words, &emit)
                 })
                 .default_open(true);
             heca_grid_ui::dispatch(&mut palette, &Event::TextInput(query.into()));

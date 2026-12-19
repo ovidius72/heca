@@ -20,7 +20,7 @@ fn every_row_kind_carries_a_key_the_hit_test_can_find() {
         let (seams, mut reg) = fx.split("left");
         DockView {
             tree: &tree,
-            scroll: heca_grid_ui::reactive::signal(0.0),
+            scroll: heca_reactive::signal(0.0),
         }
         .build(&seams, &mut reg)
     };

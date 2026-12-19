@@ -161,7 +161,7 @@ impl SessionRuntime {
                     .body(format!(
                         "{why}.{started_as} A new conversation was not started; this pane has your shell instead.{hint}"
                     ))
-                    .dedup_key(format!("session.resume:{}:{:?}", self.session.id.0, recorded.owner))
+                    .tag(format!("session.resume:{}:{:?}", self.session.id.0, recorded.owner))
                     .send();
                 spec.cwd = recorded
                     .launch

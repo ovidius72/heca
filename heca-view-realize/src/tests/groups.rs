@@ -6,8 +6,8 @@ use super::*;
 
 // ── Groups (ItemGroup / MarkerGroup) ──
 
-/// An `ItemGroup` node realizes its header from `text` and its rows from its children — the
-/// widget's own header is `children[0]`, so the rows follow it.
+/// An `ItemGroup` node realizes its header from `text` and its rows from its children, which fold
+/// away under the header while the group is closed.
 #[test]
 fn item_group_node_realizes_its_header_and_rows() {
     use heca_core::layout::Size;
@@ -15,9 +15,17 @@ fn item_group_node_realizes_its_header_and_rows() {
 
     let node = ViewNode::new(WidgetId::ItemGroup)
         .text("EXPLORER")
-        .prop("expanded", PropValue::Bool(false))
-        .child(ViewNode::new(WidgetId::Item).text("src"))
-        .child(ViewNode::new(WidgetId::Item).text("tests"));
+        .prop("open", PropValue::Bool(false))
+        .child(
+            ViewNode::new(WidgetId::Row)
+                .prop("variant", PropValue::Text("list".into()))
+                .child(ViewNode::new(WidgetId::Label).text("src")),
+        )
+        .child(
+            ViewNode::new(WidgetId::Row)
+                .prop("variant", PropValue::Text("list".into()))
+                .child(ViewNode::new(WidgetId::Label).text("tests")),
+        );
 
     let mut group = realize(
         &node,
@@ -28,22 +36,19 @@ fn item_group_node_realizes_its_header_and_rows() {
     .expect("valid described test widget");
     // The group applies its expanded state during layout (`remeasure`), like the native widget.
     LayoutEngine::new().compute(group.as_mut(), Size::new(300.0, 200.0));
-    assert_eq!(
-        group.base().children.len(),
-        3,
-        "the group's own header, then the two realized rows",
-    );
     // Collapsed: the rows leave layout (`display: none`), the header stays.
-    assert!(
-        !group.base().children[0].base().style.layout.hidden,
+    assert_eq!(
+        folded(group.as_ref(), "EXPLORER", false),
+        Some(false),
         "the header stays"
     );
-    assert!(
-        group.base().children[1..]
-            .iter()
-            .all(|row| row.base().style.layout.hidden),
-        "`expanded: false` folds the rows away",
-    );
+    for row in ["src", "tests"] {
+        assert_eq!(
+            folded(group.as_ref(), row, false),
+            Some(true),
+            "`open: false` folds {row}"
+        );
+    }
 }
 
 /// **`toggle`** — the third canonical event name, alongside `press` and `change`. A toggle is
@@ -62,7 +67,11 @@ fn the_toggle_intent_carries_the_new_expanded_state() {
     let node = ViewNode::new(WidgetId::ItemGroup)
         .text("EXPLORER")
         .on("toggle", Intent::new("fold_group"))
-        .child(ViewNode::new(WidgetId::Item).text("src"));
+        .child(
+            ViewNode::new(WidgetId::Row)
+                .prop("variant", PropValue::Text("list".into()))
+                .child(ViewNode::new(WidgetId::Label).text("src")),
+        );
     let mut group = realize(
         &node,
         &Theme::default(),
@@ -101,10 +110,18 @@ fn the_toggle_intent_carries_the_new_expanded_state() {
 #[test]
 fn marker_group_node_realizes_its_rows_and_flags() {
     let node = ViewNode::new(WidgetId::MarkerGroup)
-        .prop("active", PropValue::Bool(true))
+        .prop("current", PropValue::Bool(true))
         .prop("nav_selected", PropValue::Bool(true))
-        .child(ViewNode::new(WidgetId::Item).text("pane 1"))
-        .child(ViewNode::new(WidgetId::Item).text("pane 2"));
+        .child(
+            ViewNode::new(WidgetId::Row)
+                .prop("variant", PropValue::Text("list".into()))
+                .child(ViewNode::new(WidgetId::Label).text("pane 1")),
+        )
+        .child(
+            ViewNode::new(WidgetId::Row)
+                .prop("variant", PropValue::Text("list".into()))
+                .child(ViewNode::new(WidgetId::Label).text("pane 2")),
+        );
 
     let markers = realize(
         &node,
@@ -113,9 +130,66 @@ fn marker_group_node_realizes_its_rows_and_flags() {
         &mut FormBindings::default(),
     )
     .expect("valid described test widget");
-    assert_eq!(markers.base().children.len(), 2, "the two realized rows");
+    // The group's own grip comes first (its gutter, a child the library hovers), then the rows.
+    assert_eq!(
+        markers.base().children.len(),
+        3,
+        "the grip and the two realized rows"
+    );
     assert!(
         hints(markers.as_ref()).is_empty(),
         "an indicator is not a pick target"
     );
+}
+
+/// Whether the node showing `text` is under a part out of the layout — `None` when no node shows it.
+fn folded(node: &dyn heca_grid_ui::Component, text: &str, above: bool) -> Option<bool> {
+    let hidden = above || node.base().style.layout.hidden;
+    if node.text_summary().as_deref() == Some(text) {
+        return Some(hidden);
+    }
+    node.base()
+        .children
+        .iter()
+        .find_map(|child| folded(child.as_ref(), text, hidden))
+}
+
+/// **A described button with an icon has one icon** — its `icon` property reaches the button more
+/// than once while it is realized, and each must set the icon, never add another.
+#[test]
+fn a_described_button_has_one_icon() {
+    use heca_view::build::{self, Parent as _};
+    let node: ViewNode = build::ButtonGroup::new()
+        .display(heca_view::ViewDisplay::IconOnly)
+        .child(
+            build::Button::new()
+                .text("Close")
+                .icon(heca_view::ViewGlyph::Close),
+        )
+        .into();
+    let built = realize(
+        &node,
+        &Theme::default(),
+        &noop_emitter(),
+        &mut FormBindings::default(),
+    )
+    .unwrap();
+    // The button is the node that holds the "Close" label itself.
+    fn button(c: &dyn heca_grid_ui::Component) -> Option<&dyn heca_grid_ui::Component> {
+        let holds_label = c.base().children.iter().any(|ch| {
+            ch.base().children.is_empty() && ch.text_summary().as_deref() == Some("Close")
+        });
+        if holds_label {
+            return Some(c);
+        }
+        c.base().children.iter().find_map(|ch| button(ch.as_ref()))
+    }
+    let button = button(built.as_ref()).expect("the button is realized");
+    let icons = button
+        .base()
+        .children
+        .iter()
+        .filter(|c| c.text_summary().is_none())
+        .count();
+    assert_eq!(icons, 1, "one icon, however often its property was applied");
 }

@@ -16,7 +16,7 @@ fn dialog() -> Dialog {
                     .collect::<Vec<_>>(),
             ),
         )
-        .action(Button::new("Cancel"))
+        .action(Button::from("Cancel"))
         .default_open(true)
 }
 

@@ -29,6 +29,10 @@ pub(crate) struct ActionShortcuts {
     /// me**?"*. The exposé's cards need the second: their `x` is theirs, and a `close_pane_by_id`
     /// bound somewhere else is not the card's gesture.
     by_layer: std::collections::HashMap<(String, String), Vec<String>>,
+    /// The keys of [`by_action`](Self#structfield.by_action) that **work from the window itself**
+    /// ([`BoundKey::works_from_window`](crate::keymap::BoundKey::works_from_window)) — what the
+    /// command palette shows, since it is opened from the window and a mode's key is not one there.
+    from_window: std::collections::HashMap<(String, crate::keymap::BindingArgs), Vec<String>>,
     /// How [`get`](ActionShortcuts::get) spells a binding for a **text** surface.
     style: crate::shortcut::KeyStyle,
 }
@@ -64,33 +68,8 @@ impl ActionShortcuts {
                     .push(b);
             }
         }
-        let by_action = grouped
-            .into_iter()
-            .filter_map(|(action, mut bound)| {
-                // The keys pressed straight away first; a key inside a mode after them.
-                bound.sort_by_key(|b| b.after.is_some());
-                // **One entry per distinct key.** A config can bind the same physical key twice
-                // under two spellings — the shipped default did: `cursor_up = "k,Up,ArrowUp"`, and
-                // `Up` and `ArrowUp` both parse to `GridKey::ArrowUp` — and the index keeps both,
-                // correctly, because it records what was written. A surface showing them draws the
-                // same keycap twice. Deduped here rather than in the config, because a user's own
-                // file can do it too and their config is not ours to police.
-                let mut keys: Vec<String> = Vec::new();
-                let mut seen: Vec<Vec<heca_grid_ui::widgets::KeyCap>> = Vec::new();
-                for b in bound {
-                    // Compared as **caps**, not as text: the caps come from the one key table, which
-                    // maps `up` and `arrowup` (and `enter`/`return`) to a single glyph — so two
-                    // spellings of one key collapse in every display style, while two genuinely
-                    // different keys stay two.
-                    let caps = crate::shortcut::chord_caps(&b.sequence());
-                    if !seen.contains(&caps) {
-                        seen.push(caps);
-                        keys.push(b.sequence());
-                    }
-                }
-                (!keys.is_empty()).then_some((action, keys))
-            })
-            .collect();
+        let by_action = distinct_keys(&grouped, |_| true);
+        let from_window = distinct_keys(&grouped, |b| b.works_from_window());
         // The same index again, kept by the layer each binding was written in, so a surface can ask
         // for its own keys without a second reader of the config file.
         let mut by_layer: std::collections::HashMap<(String, String), Vec<String>> =
@@ -106,6 +85,7 @@ impl ActionShortcuts {
         Self {
             by_action,
             by_layer,
+            from_window,
             style,
         }
     }
@@ -159,6 +139,14 @@ impl ActionShortcuts {
             .map_or(&[], Vec::as_slice)
     }
 
+    /// The bindings of `action_name` (called with no arguments) that **work from the window
+    /// itself** — what a surface opened from the window lists, the command palette's rows.
+    pub(crate) fn chords_from_window(&self, action_name: &str) -> &[String] {
+        self.from_window
+            .get(&(action_name.to_string(), crate::keymap::BindingArgs::new()))
+            .map_or(&[], Vec::as_slice)
+    }
+
     /// The display shortcut for `action_name` (called with no arguments) as **one line** (several
     /// joined with ` / `), or `None` when unbound — what a tooltip, which has a single line, shows.
     pub(crate) fn get(&self, action_name: &str) -> Option<String> {
@@ -170,6 +158,43 @@ impl ActionShortcuts {
             .join(" / ");
         (!line.is_empty()).then_some(line)
     }
+}
+
+/// **One entry per distinct key** among the bindings `keep` accepts, each action's keys pressed
+/// straight away first. A config can bind the same physical key twice under two spellings — the
+/// shipped default did: `cursor_up = "k,Up,ArrowUp"`, and `Up` and `ArrowUp` both parse to
+/// `GridKey::ArrowUp` — and the index keeps both, correctly, because it records what was written. A
+/// surface showing them draws the same keycap twice. Deduped here rather than in the config,
+/// because a user's own file can do it too and their config is not ours to police.
+fn distinct_keys(
+    grouped: &std::collections::HashMap<
+        (String, crate::keymap::BindingArgs),
+        Vec<&crate::keymap::BoundKey>,
+    >,
+    keep: impl Fn(&crate::keymap::BoundKey) -> bool,
+) -> std::collections::HashMap<(String, crate::keymap::BindingArgs), Vec<String>> {
+    grouped
+        .iter()
+        .filter_map(|(action, bound)| {
+            let mut bound: Vec<_> = bound.iter().copied().filter(|b| keep(b)).collect();
+            // The keys pressed straight away first; a key inside a mode after them.
+            bound.sort_by_key(|b| b.after.is_some());
+            let mut keys: Vec<String> = Vec::new();
+            let mut seen: Vec<Vec<heca_grid_ui::widgets::KeyCap>> = Vec::new();
+            for b in bound {
+                // Compared as **caps**, not as text: the caps come from the one key table, which
+                // maps `up` and `arrowup` (and `enter`/`return`) to a single glyph — so two
+                // spellings of one key collapse in every display style, while two genuinely
+                // different keys stay two.
+                let caps = crate::shortcut::chord_caps(&b.sequence());
+                if !seen.contains(&caps) {
+                    seen.push(caps);
+                    keys.push(b.sequence());
+                }
+            }
+            (!keys.is_empty()).then(|| (action.clone(), keys))
+        })
+        .collect()
 }
 
 /// Wrap a clickable `child` in a tooltip = `label` + the action's current shortcut,
@@ -196,8 +221,7 @@ pub(crate) fn action_tooltip<C: Component + heca_grid_ui::TooltipExt + 'static>(
     //
     // Naming it here rather than at each button is the whole point of this function: it is the one
     // place a chrome button's action name is known, which is why the tooltip and its live keybinding
-    // are resolved here and not spelled at call sites (AGENTS § "Chrome buttons → action, tooltip,
-    // KeyHint"). Every button — this pane header's, the sidebar toggles, a modal's — is covered
+    // are resolved here and not spelled at call sites. Every button — this pane header's, the sidebar toggles, a modal's — is covered
     // without any of them saying anything new.
     let mut child = child;
     if let Some(hint) = child.base_mut().hint.as_mut()

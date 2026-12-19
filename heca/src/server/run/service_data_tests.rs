@@ -218,7 +218,7 @@ fn a_server_with_no_data_folder_reports_each_service_and_still_runs() {
             messages
                 .iter()
                 .any(|message| matches!(message, ServerMsg::Notifications(views)
-            if views.iter().any(|view| view.title.contains(service)
+            if views.iter().map(|n| &n.view).any(|view| view.title.contains(service)
                 && view.body.as_deref().is_some_and(|body| body.contains("no data folder"))))),
             "{service} is reported"
         );
@@ -263,7 +263,7 @@ fn a_table_that_does_not_fit_is_an_error_the_user_is_told_about() {
         messages
             .iter()
             .any(|message| matches!(message, ServerMsg::Notifications(views)
-        if views.iter().any(|view| view.title.contains("demo.strict")
+        if views.iter().map(|n| &n.view).any(|view| view.title.contains("demo.strict")
             && view.body.as_deref().is_some_and(|body| body.contains("[extensions.demo]"))))),
         "the user is told which table"
     );

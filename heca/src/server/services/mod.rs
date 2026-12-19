@@ -519,7 +519,7 @@ fn report(service: &str, what: &str, error: &dyn std::fmt::Display) {
     eprintln!("[heca] service {service}: {what}: {error}");
     crate::notification::Notification::danger(format!("Service {service}: {what}"))
         .body(error.to_string())
-        .dedup_key(format!("service:{service}:{what}"))
+        .tag(format!("service:{service}:{what}"))
         .send();
 }
 

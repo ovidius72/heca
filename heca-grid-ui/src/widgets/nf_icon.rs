@@ -16,11 +16,11 @@
 //! **Single-layer**, unlike the duotone [`Icon`](super::Icon): a Nerd Font glyph is one codepoint,
 //! not a `:before`/`:after` pair.
 
-use crate::builders::LayoutExt;
+use crate::builders::LayoutExt as _;
 use crate::color::Color;
 use crate::component::{Base, Component, PaintCx};
-use crate::reactive::{Signal, SignalGet, signal};
 use crate::style::Length;
+use heca_reactive::{Signal, SignalGet, signal};
 
 /// A curated set of Nerd Font glyphs, by name — **the keyboard set**, which is what the app needs
 /// from this font today.
@@ -141,7 +141,6 @@ impl NfGlyph {
 pub struct NfIcon {
     base: Base,
     glyph: Signal<NfGlyph>,
-    seen_glyph: NfGlyph,
     /// Explicit glyph size (px); otherwise the inherited font size.
     size: Option<f32>,
     color: Option<Color>,
@@ -154,25 +153,25 @@ impl NfIcon {
         let mut icon = Self {
             base: Base::new(),
             glyph: signal(glyph),
-            seen_glyph: glyph,
             size: None,
             color: None,
         };
-        icon.remeasure();
-        icon
-    }
-
-    /// Handle to the glyph signal so hosts can update it live.
-    pub fn glyph_signal(&self) -> Signal<NfGlyph> {
-        self.glyph
+        // A new glyph is drawn again (the library follows it); the box keeps its size.
+        let glyph = icon.glyph;
+        icon.base.repaint_on(glyph);
+        // A square as tall as the font it inherits, size variant included (CSS `1em`).
+        // Never gives way, as `Icon` does: a glyph has no narrower version.
+        icon.width(Length::Em(1.0))
+            .height(Length::Em(1.0))
+            .shrink(0.0)
     }
 
     /// Explicit glyph size in logical px (overrides the inherited font size).
     #[heca_grid_ui_macros::prop]
     pub fn size(mut self, px: f32) -> Self {
         self.size = Some(px);
-        self.remeasure();
-        self
+        // The box is the glyph's square, at the size given.
+        self.width(Length::Px(px)).height(Length::Px(px))
     }
 
     /// Glyph color (default: the enclosing control's content color, else the theme foreground).
@@ -184,7 +183,8 @@ impl NfIcon {
 
     fn glyph_size(&self) -> f32 {
         match self.size {
-            Some(px) => px * self.base.style.layout.size.font_scale(),
+            // Pixels are pixels; an icon with none takes the font, which follows the variant.
+            Some(px) => px,
             None => self.base.font,
         }
     }
@@ -196,13 +196,6 @@ impl Component for NfIcon {
     }
     fn base_mut(&mut self) -> &mut Base {
         &mut self.base
-    }
-
-    /// Lay out as a square of the glyph size (font-driven unless explicit).
-    fn remeasure(&mut self) {
-        let s = self.glyph_size();
-        self.base.style.layout.width = Length::Px(s);
-        self.base.style.layout.height = Length::Px(s);
     }
 
     fn paint(&self, cx: &mut PaintCx) {
@@ -218,27 +211,42 @@ impl Component for NfIcon {
             cx.nf_icon(self.base.bounds, &c.to_string(), color, size);
         }
     }
-
-    fn tick(&mut self, _dt: f32) -> bool {
-        let next = self.glyph.get_untracked();
-        if next != self.seen_glyph {
-            self.seen_glyph = next;
-            self.base.mark_needs_paint();
-        }
-        false
-    }
 }
-
-/// **An icon places and sizes itself like any other widget.**
-///
-/// It had no builder trait at all, so it could only be positioned by whatever held it — which was
-/// survivable while a grid placed its children, and stopped being so the moment placement became
-/// the child's own property, as CSS has it.
-impl LayoutExt for NfIcon {}
 
 #[cfg(test)]
 mod tests {
     use super::NfGlyph;
+
+    /// **A Nerd Font icon keeps its size in a squeezed row**, as an [`Icon`](super::super::Icon)
+    /// does — the label beside it is what gives way.
+    #[test]
+    fn an_nf_icon_in_a_squeezed_row_keeps_its_width() {
+        use crate::builders::{Parent as _, PlaceExt as _};
+        use crate::widgets::{Flex, Label};
+        use crate::{LayoutEngine, Size, Visibility};
+        let width = |room: f64| {
+            let row = Flex::row()
+                .child(super::NfIcon::new(NfGlyph::ALL[0]).area("icon"))
+                .child(Label::new("a label far too long for the row it sits in"));
+            // In a wrapper, as a `View`'s row is: there the row is held to its box and squeezed.
+            // Without one it overflows a column that has no set width, and nothing is squeezed.
+            let mut root = Flex::column().child(Visibility::new().visible(true).child(row));
+            LayoutEngine::new()
+                .base_font(15.0)
+                .compute(&mut root, Size::new(room, 40.0));
+            crate::area(&root, "icon")
+                .expect("the icon")
+                .base()
+                .bounds
+                .size
+                .w
+        };
+        assert_eq!(
+            width(60.0),
+            width(800.0),
+            "squeezed, the icon keeps its width"
+        );
+    }
 
     /// `ALL` must list every variant exactly once, and no two glyphs may share a codepoint — the
     /// hand-kept list the compiler cannot check. (That the codepoints *exist in the font* is checked

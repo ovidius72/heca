@@ -6,15 +6,18 @@
 //!
 //! It answers the shared navigation vocabulary rather than inventing keys:
 //! [`WidgetIntent::ItemPrevious`]/[`ItemNext`](WidgetIntent::ItemNext) are the horizontal axis,
-//! [`MenuUp`](WidgetIntent::MenuUp)/[`MenuDown`](WidgetIntent::MenuDown) the vertical one — the same
-//! split `[keys.widgets]` already configures, so a host binds nothing new.
+//! [`MenuUp`](WidgetIntent::MenuUp)/[`MenuDown`](WidgetIntent::MenuDown) the vertical one — the
+//! same split `[keys.widgets]` already configures, so a host binds nothing new.
 //!
 //! **The selection moves by writing a signal per card**, never by rebuilding: each card is handed a
-//! `Signal<bool>` it lights itself from, the way [`CommandPalette`](super::CommandPalette) moves its
-//! match marks.
+//! `Signal<bool>` it lights itself from, the way [`CommandPalette`](super::CommandPalette) moves
+//! its match marks.
 
+use crate::builders::FocusExt as _;
+use crate::builders::IntoChildren as _;
+use crate::builders::LayoutExt as _;
 use crate::component::{Base, Component, Event, Handled, WidgetIntent};
-use crate::reactive::{Signal, SignalGet, SignalUpdate, signal};
+use heca_reactive::{Signal, SignalGet, SignalUpdate, signal};
 
 /// One selectable cell: the caller's key for it, and the signal that lights it.
 ///
@@ -89,9 +92,9 @@ pub struct CardGrid {
     /// Told the key the cursor moved onto, every time it moves. See [`on_move`](CardGrid::on_move).
     on_move: Option<OnActivate>,
     on_dismiss: Option<Box<dyn Fn()>>,
-    /// **True while the KEYBOARD last moved the cursor**, false while the pointer did — handed to
-    /// each card through [`Row::reveal_when`](crate::widgets::Row::reveal_when) so pointing at a
-    /// card never scrolls it. See [`reveal_state`](CardGrid::reveal_state).
+    /// **True while the KEYBOARD last moved the cursor**, false while the pointer did — the grid's
+    /// own [`reveal_when`](crate::builders::FocusExt::reveal_when), which every card inside
+    /// inherits, so pointing at a card never scrolls it.
     ///
     /// Starts `true` so the card a surface opens on is revealed — the map opens on the pane you
     /// came from, which may be anywhere in a strip wider than the screen.
@@ -102,17 +105,14 @@ pub struct CardGrid {
 impl CardGrid {
     /// An empty grid.
     pub fn new() -> Self {
-        let mut base = Base::container();
-        // Rows stack **vertically** — they are rows. Without saying so the default direction lays
-        // them side by side, which turned a stack of workspaces into a line of them.
-        base.style.layout.direction = crate::style::Direction::Column;
-        // **It moves a cursor with the keyboard, so it takes the keyboard.** Keys go to the widget
-        // that holds focus, so a grid that answers nav intents has to be able to hold it — the same
-        // thing a `tabindex` says about a grid in a page. Its own declaration, in its own
-        // constructor: a surface that mounts one wires nothing.
-        base.focusable = true;
+        // Its keyboard cursor is the card it marks, not a ring round the whole grid.
+        // **It moves a cursor with the keyboard, so it takes the keyboard** — what a `tabindex`
+        // says about a grid in a page: keys go to the widget that holds focus, so a grid that
+        // answers nav intents has to be able to hold it. A surface that mounts one wires nothing.
+        let mut base = Base::container().focus_ring(false).tab_stop(true);
         // One thing to Tab to and one thing to click, whatever the cards hold.
         base.focus_barrier = true;
+        let reveal = signal(true);
         Self {
             base,
             rows: Vec::new(),
@@ -122,20 +122,13 @@ impl CardGrid {
             on_activate: None,
             on_move: None,
             on_dismiss: None,
-            reveal: signal(true),
+            reveal,
         }
-    }
-
-    /// **Whether a reveal is wanted right now** — `true` while the keyboard moved the cursor,
-    /// `false` while the mouse did.
-    ///
-    /// Pass it to every card the grid drives, with
-    /// [`Row::reveal_when`](crate::widgets::Row::reveal_when), so an enclosing `ScrollRegion`
-    /// follows the keyboard and never chases the pointer. It has to be given to the cards rather
-    /// than read off this widget, because the region that scrolls is *inside* the grid — the walk
-    /// that collects reveal requests starts at the region and never passes through here.
-    pub fn reveal_state(&self) -> Signal<bool> {
-        self.reveal
+        // A card asks to be kept in view only while the keyboard moved the cursor last.
+        .reveal_when(reveal)
+        // Rows stack **vertically** — they are rows. Without saying so the default direction lays
+        // them side by side, which turned a stack of workspaces into a line of them.
+        .direction(crate::style::Direction::Column)
     }
 
     /// Add a row of cards, laid out left to right by `layout`.
@@ -160,7 +153,7 @@ impl CardGrid {
                 })
                 .collect(),
         );
-        self.base.children.push(layout.into_component());
+        layout.into_component().attach(&mut self.base);
         self.row_marks.push((0, 0));
         self
     }
@@ -272,9 +265,9 @@ impl CardGrid {
     /// No wrap-around: a map you can fall off the end of is disorienting, and every list widget
     /// here stops at its ends for the same reason. Moving between rows or columns keeps the
     /// position on the other axes where the new place is long enough, which is what makes a grid
-    /// feel like a grid rather than a reset.
-    /// Move down (`1`) or up (`-1`) on whichever vertical axis has depth here: the cells of the
-    /// current column when it holds more than one, the rows otherwise.
+    /// feel like a grid rather than a reset. Move down (`1`) or up (`-1`) on whichever vertical
+    /// axis has depth here: the cells of the current column when it holds more than one, the rows
+    /// otherwise.
     pub fn step_vertical(&mut self, d: isize) {
         let cells = self
             .rows
@@ -333,8 +326,9 @@ impl CardGrid {
         });
         if let Some(at) = at.filter(|at| *at != self.cursor) {
             self.cursor = at;
-            // **The pointer moved it, so nothing is scrolled.** A card under the mouse is visible by
-            // definition; revealing it would slide it out from under the pointer that asked for it.
+            // **The pointer moved it, so nothing is scrolled.** A card under the mouse is visible
+            // by definition; revealing it would slide it out from under the pointer that asked for
+            // it.
             if self.reveal.get_untracked() {
                 self.reveal.set(false);
             }
@@ -347,9 +341,9 @@ impl CardGrid {
             return;
         }
         // **The keyboard moved it, so the region comes to it.** Set here rather than in each caller
-        // because `step_vertical` and the nav intents all arrive through this one door — and because
-        // it must be set even when the cursor ends up clamped at an end, where the card is still the
-        // one to look at.
+        // because `step_vertical` and the nav intents all arrive through this one door — and
+        // because it must be set even when the cursor ends up clamped at an end, where the card is
+        // still the one to look at.
         if !self.reveal.get_untracked() {
             self.reveal.set(true);
         }
@@ -386,10 +380,6 @@ impl CardGrid {
         self.sync();
     }
 }
-
-// A grid is a container: the caller sets its gap, padding and sizing like any other, rather than
-// the widget baking in spacing it cannot know the right value for.
-impl crate::builders::LayoutExt for CardGrid {}
 
 impl Default for CardGrid {
     fn default() -> Self {
@@ -458,7 +448,7 @@ impl Component for CardGrid {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::reactive::signal;
+    use heca_reactive::signal;
 
     /// Two rows: the first a split column of two panes, the second a single pane.
     fn grid() -> CardGrid {
@@ -490,7 +480,7 @@ mod tests {
                 crate::widgets::Flex::row(),
             )
             .selected("a");
-        let reveal = g.reveal_state();
+        let reveal = g.reveal;
         assert!(
             reveal.get_untracked(),
             "an untouched grid reveals its cursor"
@@ -509,6 +499,35 @@ mod tests {
         );
     }
 
+    /// **The cards inherit the grid's rule** — a card the caller built, holding nothing that says
+    /// so, does not ask to be scrolled to when the mouse moved the cursor onto it.
+    #[test]
+    fn a_card_the_mouse_moved_the_cursor_onto_does_not_ask_to_be_in_view() {
+        use crate::builders::{IdentityExt as _, Parent as _};
+        let (on_a, on_b, hov) = (signal(false), signal(false), signal(false));
+        let card = |key: &'static str, on| crate::widgets::Row::new().key(key).nav_selected(on);
+        let mut g = CardGrid::new()
+            .row(
+                vec![
+                    vec![GridCell::new("a", on_a)],
+                    vec![GridCell::new("b", on_b).hovered(hov)],
+                ],
+                crate::widgets::Flex::row().child([card("a", on_a), card("b", on_b)]),
+            )
+            .selected("a");
+        let size = crate::Size::new(400.0, 100.0);
+        crate::testing::frame(&mut g, size);
+        hov.set(true);
+        g.follow_hover();
+        crate::testing::frame(&mut g, size);
+        let b = crate::node_with_key(&g, "b").expect("card b");
+        assert!(on_b.get_untracked(), "the cursor is on b");
+        assert!(
+            !b.base().wants_visible(),
+            "and b does not ask to be scrolled to"
+        );
+    }
+
     /// The other half, so the rule above cannot be satisfied by never revealing anything: arrowing
     /// onto a card **does** bring it into view, because the keyboard can move the cursor somewhere
     /// off-screen. The keyboard also wins when it moves after a hover.
@@ -524,7 +543,7 @@ mod tests {
                 crate::widgets::Flex::row(),
             )
             .selected("a");
-        let reveal = g.reveal_state();
+        let reveal = g.reveal;
         hov.set(true);
         g.follow_hover();
         assert!(!reveal.get_untracked());

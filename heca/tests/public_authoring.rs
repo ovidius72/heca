@@ -1,5 +1,6 @@
 //! An external native consumer, including declarations, aliases and app-owned resources.
-use heca_grid_ui::{Component, LayoutExt, builders::Parent, reactive::signal, widgets::*};
+use heca_grid_ui::{Component, LayoutExt, builders::Parent, widgets::*};
+use heca_reactive::signal;
 use std::{collections::BTreeSet, path::Path};
 
 fn tokens(source: &str) -> Vec<&str> {
@@ -40,15 +41,15 @@ fn every_exported_component_has_a_plain_external_construction_and_composition_ex
         .child(widget!(BadgeButton, BadgeButton::new("Run")))
         .child(widget!(
             Button,
-            Button::new("Run").child(Label::new("Content"))
+            Button::from("Run").child(Label::new("Content"))
         ))
         .child(widget!(
             ButtonGroup,
-            ButtonGroup::new().child(Button::new("Run"))
+            ButtonGroup::new().child(Button::from("Run"))
         ))
         .child(widget!(
             Caption,
-            Caption::new("Build").text("Logs").gap("sm").padding_x("sm")
+            Caption::new("Build").text("Logs").gap("2").padding_x("2")
         ))
         .child(widget!(Card, Card::new("Card").child(Label::new("Body"))))
         .child(widget!(
@@ -63,7 +64,7 @@ fn every_exported_component_has_a_plain_external_construction_and_composition_ex
         ))
         .child(widget!(
             CommandPalette,
-            CommandPalette::new().command(Command::new("Run", || {}))
+            CommandPalette::new().commands(vec![Command::new("Run", || {})])
         ))
         .child(widget!(
             ContextMenu,
@@ -76,7 +77,7 @@ fn every_exported_component_has_a_plain_external_construction_and_composition_ex
                 .width("60%")
                 .height("70%")
                 .child(Label::new("Body"))
-                .action(Button::new("OK"))
+                .action(Button::from("OK"))
         ))
         .child(widget!(
             DockFrame,
@@ -88,16 +89,16 @@ fn every_exported_component_has_a_plain_external_construction_and_composition_ex
         ))
         .child(widget!(
             Flex,
-            Flex::row().child(Label::new("A")).child(Button::new("B"))
+            Flex::row().child(Label::new("A")).child(Button::from("B"))
         ))
-        .child(widget!(FocusScope, FocusScope::new(Button::new("Focus"))))
+        .child(widget!(FocusScope, FocusScope::new(Button::from("Focus"))))
         .child(widget!(Gauge, Gauge::new()))
         .child(widget!(
             Grid,
             Grid::new()
                 .template_column("1fr auto")
                 .child(Label::new("A"))
-                .child(Button::new("B"))
+                .child(Button::from("B"))
         ))
         .child(widget!(Icon, Icon::new(Glyph::Terminal)))
         .child(widget!(
@@ -106,20 +107,16 @@ fn every_exported_component_has_a_plain_external_construction_and_composition_ex
         ))
         .child(widget!(
             Image,
-            Image::new("<svg xmlns='http://www.w3.org/2000/svg'/>")
+            Image::from(heca_grid_ui::image::ImageSource::svg(
+                "<svg xmlns='http://www.w3.org/2000/svg'/>"
+            ))
         ))
         .child(widget!(Input, Input::new()))
-        .child(widget!(
-            Item,
-            Item::new("Item")
-                .leading(Icon::new(Glyph::Terminal))
-                .trailing(Button::new("Run"))
-        ))
         .child(widget!(
             ItemGroup,
             ItemGroup::new("Group").child(Label::new("Item"))
         ))
-        .child(widget!(KeyHint, KeyHint::new(Button::new("Pick"))))
+        .child(widget!(KeyHint, KeyHint::new(Button::from("Pick"))))
         .child(widget!(
             List,
             List::new(signal(vec!["lobby".to_string()]))
@@ -131,7 +128,7 @@ fn every_exported_component_has_a_plain_external_construction_and_composition_ex
         ))
         .child(widget!(
             KeyHintGroup,
-            KeyHintGroup::new(Button::new("Pick"))
+            KeyHintGroup::new(Button::from("Pick"))
         ))
         .child(widget!(Keyed, {
             let keyed = Keyed::new();
@@ -147,7 +144,7 @@ fn every_exported_component_has_a_plain_external_construction_and_composition_ex
         ))
         .child(widget!(
             MessageList,
-            MessageList::new().entry(Label::new("Message"))
+            MessageList::new().child(Label::new("Message"))
         ))
         .child(widget!(NfIcon, NfIcon::new(NfGlyph::Command)))
         .child(widget!(
@@ -160,7 +157,7 @@ fn every_exported_component_has_a_plain_external_construction_and_composition_ex
                 Grid::new()
                     .template_column("1fr auto")
                     .child(Label::new("A"))
-                    .child(Button::new("B"))
+                    .child(Button::from("B"))
             )
         ))
         .child(widget!(Panel, Panel::new().child(Label::new("Panel"))))
@@ -173,7 +170,7 @@ fn every_exported_component_has_a_plain_external_construction_and_composition_ex
             ScrollRegion,
             ScrollRegion::new().child([Label::new("A"), Label::new("B")])
         ))
-        .child(widget!(Select, Select::new(["A", "B"])))
+        .child(widget!(Select, Select::from(["A", "B"])))
         .child(widget!(Separator, Separator::horizontal()))
         .child(widget!(Spinner, Spinner::new()))
         .child(widget!(Splitter, Splitter::vertical()))
@@ -195,7 +192,7 @@ fn every_exported_component_has_a_plain_external_construction_and_composition_ex
             Surface,
             Surface::new().child(Label::new("Surface"))
         ))
-        .child(widget!(Tabs, Tabs::new(["A", "B"])))
+        .child(widget!(Tabs, Tabs::from(["A", "B"])))
         .child(widget!(
             Tag,
             Tag::new("Title").segment(
@@ -204,14 +201,21 @@ fn every_exported_component_has_a_plain_external_construction_and_composition_ex
                     .child(Label::new("Detail"))
             )
         ))
-        .child(widget!(Tile, Tile::new().title(Label::new("Tile"))))
+        .child(widget!(
+            TagSegment,
+            Tag::of(
+                TagSegment::new(Label::new("Branch"))
+                    .leading(Icon::new(Glyph::GitBranch))
+                    .shrink(0.0)
+            )
+        ))
         .child(widget!(
             Avatar,
-            Avatar::new("Avatar").ring(heca_grid_ui::Tone::Warning)
+            Avatar::new("Avatar").outline(heca_grid_ui::Tone::Warning)
         ))
         .child(widget!(
             Toast,
-            Toast::new("Message").action(Button::new("Retry"))
+            Toast::new("Message").action(Button::from("Retry"))
         ))
         .child(widget!(
             ToastStack,
@@ -220,7 +224,10 @@ fn every_exported_component_has_a_plain_external_construction_and_composition_ex
             ]))
         ))
         .child(widget!(Toggle, Toggle::new()))
-        .child(widget!(Tooltip, Tooltip::new(Button::new("Hover"), "Help")))
+        .child(widget!(
+            Tooltip,
+            Tooltip::new(Button::from("Hover"), "Help")
+        ))
         .child(widget!(
             TreeLayout,
             TreeLayout::new(Label::new("Parent")).branch(Label::new("Child"))
@@ -260,5 +267,7 @@ fn placement_aliases_and_custom_animations_need_no_storage_conversions() {
         heca_grid_ui::animation::Animation::of(heca_grid_ui::animation::Fade::new()).build(),
     );
     assert!(presence.is_animated());
-    let _ = Container::column().child(Svg::new("<svg xmlns='http://www.w3.org/2000/svg'/>"));
+    let _ = Flex::column().child(Svg::from(heca_grid_ui::image::ImageSource::svg(
+        "<svg xmlns='http://www.w3.org/2000/svg'/>",
+    )));
 }

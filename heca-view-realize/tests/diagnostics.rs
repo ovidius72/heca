@@ -16,7 +16,7 @@ fn invalid_properties_keep_native_defaults_and_valid_siblings_with_original_path
         .child(ViewNode::new(WidgetId::Label).text("Before"))
         .child(
             ViewNode::new(WidgetId::Scroll)
-                .prop("axes", "sideways".into())
+                .prop("overflow_x", "sideways".into())
                 .prop("overscroll", "enormous".into())
                 .prop("gap", 6.into())
                 .child(ViewNode::new(WidgetId::Label).text("Inside")),
@@ -55,10 +55,10 @@ fn invalid_properties_keep_native_defaults_and_valid_siblings_with_original_path
         diagnostics
             .iter()
             .any(|diagnostic| matches!(&diagnostic.kind,
-        RealizeErrorKind::InvalidProperty { property, .. } if property == "axes"))
+        RealizeErrorKind::InvalidProperty { property, .. } if property == "overflow_x"))
     );
     assert_eq!(
-        node.children[1].props["axes"].as_text(),
+        node.children[1].props["overflow_x"].as_text(),
         Some("sideways"),
         "reporting and realization must not modify the owner's description"
     );

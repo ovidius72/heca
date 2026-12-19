@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// The theme measure for the header's distance from the pane's frame.
+const HEADER_INSET: heca_grid_ui::MeasureName = heca_grid_ui::measure!(widgets.pane_header.inset);
+
 /// Per-pane context the header buttons need to build their (parameterized) actions
 /// and emit them through the app event loop.
 pub(crate) struct PaneHeaderCtx {
@@ -13,12 +16,8 @@ pub(crate) struct PaneHeaderCtx {
 /// What a pane header *renders* — the projection inputs shared by the rebuild key
 /// and the tree builder (groups args so neither fn explodes).
 pub(crate) struct PaneHeaderContent<'a> {
-    /// What is true of this pane right now — what every chip is worked out from.
-    pub(crate) facts: &'a crate::chrome::panes::pane_items::PaneFacts,
-    /// The chips to show, in order — resolved from the user's `title_segments` by name.
-    pub(crate) segments: &'a [&'a crate::chrome::panes::pane_items::PaneChipDef],
-    /// Where an added chip's answer is kept between frames.
-    pub(crate) chips: &'a crate::chrome::panes::pane_items::PaneChips,
+    /// Ordered, already-projected chips, shared by shape, labels and construction.
+    pub(crate) segments: std::rc::Rc<[HeaderSegment]>,
     /// The buttons to show, in order — resolved from the user's `title_actions` by name.
     pub(crate) actions: &'a [&'a crate::chrome::panes::pane_items::PaneButtonDef],
     /// The pane's workspace + column — baked into the split action and tracked in
@@ -40,10 +39,10 @@ pub(crate) struct PaneHeaderContent<'a> {
 /// One resolved pane-header action button — the generic unit the header renders, worked out for one
 /// pane from a [`PaneButtonDef`](crate::chrome::panes::pane_items::PaneButtonDef).
 ///
-/// The buttons come from the **named registry** in `chrome/pane_items`: heca's own six and the ones a
-/// program built on heca added (`demo.pane_button(..)`) are the same kind of entry, and the user's
-/// `[appearance.pane] title_actions` picks which show and in what order. The loop in
-/// [`build_pane_header`] reads only these fields — an icon, words, what a click sends, whether it
+/// The buttons come from the **named registry** in `chrome/pane_items`: heca's own six and the ones
+/// a program built on heca added (`demo.pane_button(..)`) are the same kind of entry, and the
+/// user's `[appearance.pane] title_actions` picks which show and in what order. The loop in
+/// [`header_with_words`] reads only these fields — an icon, words, what a click sends, whether it
 /// reads as held — and never names a button, so a new source of buttons needs no change here.
 pub(crate) struct PaneHeaderButton {
     glyph: Glyph,
@@ -118,16 +117,20 @@ pub(crate) fn pane_header_buttons(
 /// A content key identifying everything the header *renders* — used to decide when
 /// the retained tree must be rebuilt (vs. just re-laid-out). Cheap per-frame string
 /// build (≤20 panes); avoids deriving `Hash` on the projection enums.
-pub(crate) fn pane_header_key(content: &PaneHeaderContent, font: f32) -> String {
+pub(crate) fn pane_header_key(content: &PaneHeaderContent) -> String {
     // ⚠️ **The width is deliberately NOT part of this key.**
     //
     // A pane's width is a per-frame layout input, not part of what the header *is* — the same rule
     // the pane shell states for its own rect. It was bucketed in here so a resize would re-run the
     // bar's own width arithmetic; `Label` truncates itself (`Ellipsis::End` is its default), so
-    // there is nothing left that needs re-running. Keying on it meant every step of a drag threw the
-    // whole header away and built a new one — a burst of CPU and a visible flicker in the buttons
-    // A resize now re-lays out the retained tree instead.
-    // Tooltip hints for the configured actions (so a rebind rebuilds the tips).
+    // there is nothing left that needs re-running. Keying on it meant every step of a drag threw
+    // the whole header away and built a new one — a burst of CPU and a visible flicker in the
+    // buttons A resize now re-lays out the retained tree instead.
+    //
+    // **Nor is the font.** Nothing the header builds is sized from a number taken at build time:
+    // every space and text step is resolved at layout against the window's UI font, so a zoom
+    // re-lays the kept header out. Tooltip hints for the configured actions (so a rebind rebuilds
+    // the tips).
     let hints: Vec<String> = content
         .actions
         .iter()
@@ -136,8 +139,8 @@ pub(crate) fn pane_header_key(content: &PaneHeaderContent, font: f32) -> String 
     let button_names: Vec<&str> = content.actions.iter().map(|d| d.name.as_str()).collect();
     // **The words are NOT part of this key**. What a header *shows* — the
     // foreground program, the branch, the working directory — changes constantly and changes
-    // nothing about the header's shape, so it is written into the retained tree each frame
-    // (`refresh_pane_header_text`) instead. Keying on it rebuilt the whole bar twice per command,
+    // nothing about the header's shape, so the existing label follows it. Keying on it
+    // rebuilt the whole bar twice per command,
     // and a rebuilt widget paints nothing until the layout walk reaches it, so the buttons blinked
     // out and back both times.
     //
@@ -148,22 +151,19 @@ pub(crate) fn pane_header_key(content: &PaneHeaderContent, font: f32) -> String 
     // repository has no branch chip), and the icon, since a glyph is not text.
     // Which chips have data at all — the shape. `max_width` is passed as unbounded because
     // truncation changes a chip's *words*, never whether it exists, and the words are not here.
-    let present: Vec<_> = segment_items(content.chips, content.segments, content.facts)
-        .into_iter()
-        .map(|item| (item.name, item.chip.icon, item.chip.tone))
+    let present: Vec<_> = content
+        .segments
+        .iter()
+        .map(|item| (&item.name, item.chip.icon, item.chip.tone, item.fit))
         .collect();
-    let chip_names: Vec<&str> = content.segments.iter().map(|d| d.name.as_str()).collect();
     format!(
-        "{:?}|{:?}|{:?}|{:?}|{}|{}|{}|{}|{}|{:?}",
-        content.facts.icon,
+        "{:?}|{:?}|{}|{}|{}|{}|{:?}",
         present,
-        chip_names,
         button_names,
         content.ws_idx,
         content.col_idx,
         content.zoomed,
         content.floating,
-        font.to_bits(),
         hints,
     )
 }
@@ -172,9 +172,19 @@ pub(crate) fn pane_header_key(content: &PaneHeaderContent, font: f32) -> String 
 /// cluster (right), each button wrapped in a `Tooltip` and wired to emit its
 /// (parameterized) WM action through `app.on`-style `ChromeIntent`. Returns `None`
 /// when there are neither segments-with-data nor actions.
+#[cfg(test)]
 pub(crate) fn build_pane_header(
     content: &PaneHeaderContent,
     ctx: PaneHeaderCtx,
+) -> Option<Surface> {
+    header_with_words(content, ctx, |seg| {
+        heca_grid_ui::builders::LiveValue::fixed(seg.chip.text.clone())
+    })
+}
+pub(super) fn header_with_words(
+    content: &PaneHeaderContent,
+    ctx: PaneHeaderCtx,
+    words: impl Fn(&HeaderSegment) -> heca_grid_ui::builders::LiveValue<String>,
 ) -> Option<Surface> {
     // The button set is a dynamic vector of descriptors (config-driven today,
     // plugin-extensible later) — the loop below never matches on a concrete action.
@@ -220,10 +230,10 @@ pub(crate) fn build_pane_header(
             // readable with nothing extra written here.
             // `Primary` is the group's cue that this button named nothing of its own, so the
             // group's variant applies; `Destructive` is a button naming one, and it keeps it.
-            let button = Button::new(spec.label.clone())
+            let button = Button::from(spec.label.clone())
                 .icon(spec.glyph)
                 .variant(variant)
-                .active(spec.is_active)
+                .current(spec.is_active)
                 // **The button names its action.** An active-targeted one (zoom, float) acts on the
                 // focused pane, so it focuses this pane first — two named acts, delivered in order,
                 // so the action lands on this pane.
@@ -242,7 +252,7 @@ pub(crate) fn build_pane_header(
             // moves when the content does: zooming changes what the cluster renders, so a button's
             // name or its index among identically-named siblings shifts, and the picker can no
             // longer tell it is the same button — so its letter changes under you
-            // `docs/widgets.md` § Identity states the limit: derived identity is fine for a
+            // The limit of derived identity: it is fine for a
             // remembered letter until the label changes.
             //
             // **Nothing is declared about picking.** These buttons used to repeat their own click
@@ -270,16 +280,12 @@ pub(crate) fn build_pane_header(
     };
 
     // **Nothing measures the buttons to work out the title's budget any more.** That was a second
-    // layout pass whose only job was to feed an estimate — and the estimate then guessed the title's
-    // width from a character count and two font multiples, with the per-pane render clip as its
-    // stated backstop. That clip is gone (the bar is a child of its pane now), so the guess had
+    // layout pass whose only job was to feed an estimate — and the estimate then guessed the
+    // title's width from a character count and two font multiples, with the per-pane render clip as
+    // its stated backstop. That clip is gone (the bar is a child of its pane now), so the guess had
     // nothing catching it. The row divides the space instead: the group keeps its buttons at their
     // own size and gives them up when it must, and the title chip ellipses itself in what is left.
-    let bar = build_pane_info_bar(segment_items(
-        content.chips,
-        content.segments,
-        content.facts,
-    ));
+    let bar = segmented_bar(&content.segments, words);
 
     // **The bar carries no size of its own.** It fills the width and the height it is given and
     // centres its content in them — it is a child of the pane, so the pane's layout owns its box.
@@ -293,7 +299,7 @@ pub(crate) fn build_pane_header(
         .width(Length::FULL)
         // **Air between the title and the actions**, as a token — it resolves against the inherited
         // font, so it holds at every font size and UI zoom instead of being tuned for one.
-        .gap(heca_grid_ui::Spacing::Sm)
+        .gap(heca_grid_ui::Spacing::S2)
         // **The bar's own breathing room, which is what makes the strip the height it is.** The
         // host reserves `title_bar_reserve` at the pane top — the bar's content height plus this
         // margin twice over — so carrying the margin here is what makes the bar exactly fill the
@@ -317,16 +323,20 @@ pub(crate) fn build_pane_header(
             .background(heca_grid_ui::style::Fill::theme(
                 "top_bottom_pane_background",
             ))
-            .width(Length::FULL)
+            // **No width of its own**: in its cell it stretches across, less its own distance from
+            // the pane's frame — the theme's `widgets.pane_header.inset`, above and at the sides.
+            // A pane is only its frame and each thing in it holds its own space; the terminal
+            // below holds its own the same way (`widgets.terminal.padding`).
+            .margin_top(Length::theme(HEADER_INSET))
+            .margin_left(Length::theme(HEADER_INSET))
+            .margin_right(Length::theme(HEADER_INSET))
             // **The strip's own inset, on both axes.** It replaces a hand-subtracted 6px margin
             // that the host used to take off the pane width before handing the bar a budget — the
             // container holds its own padding, and nothing outside it has to know the number.
-            .padding_x(heca_grid_ui::Spacing::Xs)
-            // **A theme token, not a pixel count.** `Spacing` resolves against the inherited font
-            // at layout, so the bar's breathing room scales with the font, the size variant and UI
-            // zoom. A raw px value is tuned for one font size and wrong at every other
-            // (`docs/widgets.md` § Flex).
-            .padding_y(heca_grid_ui::Spacing::Xs)
+            .padding_x(heca_grid_ui::Spacing::S1)
+            // **A theme step, not a pixel count**: a theme retunes the bar's breathing room, and a
+            // raw px value nobody can.
+            .padding_y(heca_grid_ui::Spacing::S1)
             .child(row),
     )
 }

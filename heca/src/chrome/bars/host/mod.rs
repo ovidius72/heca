@@ -122,9 +122,9 @@ impl BarHost {
         true
     }
 
-    /// **The user changed `[[bar_items]]` and reloaded**: the file is re-read; where each item goes,
-    /// its part, order and flex follow it on the next build (`chrome_signature` sees the change).
-    /// An entry naming no item is said out loud once.
+    /// **The user changed `[[bar_items]]` and reloaded**: the file is re-read; where each item
+    /// goes, its part, order and flex follow it on the next build (`ChromeShape::signature` sees
+    /// the change). An entry naming no item is said out loud once.
     pub fn reload(&mut self, items: &[BarItemEntry]) {
         self.items = items.to_vec();
         self.report_unknown_entries();

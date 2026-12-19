@@ -33,7 +33,7 @@ use std::path::PathBuf;
 use crate::app_state::PendingPick;
 use heca_core::layout::PaneId;
 use heca_core::runtime::{ContentKind, GitInfo, PaneRuntime, ProcessStatus};
-use heca_grid_ui::reactive::{Signal, SignalGet, SignalUpdate, SignalWith, signal};
+use heca_reactive::{Signal, SignalGet, SignalUpdate, SignalWith, signal};
 
 use super::{ChromeEvent, ChromeEventBus, RegionId, RegionMap};
 

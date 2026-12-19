@@ -5,8 +5,8 @@ use super::*;
 /// A component's style: two peer halves, [`layout`](Self::layout) and [`visual`](Self::visual).
 ///
 /// The split says what a value **means**, not what may set it — a distinction the library lived by
-/// before plugins existed, since `AGENTS.md` requires every widget to read colours, fonts and radii
-/// from the [`Theme`](crate::theme::Theme) and hardcode nothing.
+/// before plugins existed: every widget reads colours, fonts and radii from the
+/// [`Theme`](crate::theme::Theme) and hardcodes nothing.
 ///
 /// - [`Layout`] — arrangement plus the semantic [`size`](Layout::size) variant.
 /// - [`Visual`] — appearance: what the theme decides unless someone says otherwise.
@@ -44,10 +44,10 @@ pub struct Layout {
     /// [`align`](Self::align) for it alone (CSS `align-self`). `None` ⇒ follow the parent.
     ///
     /// The reason it exists: the default [`Align::Stretch`] makes an `Auto`-sized node fill its
-    /// parent across the cross axis, so a content-hugging control (a [`Select`](crate::widgets::Select),
-    /// which sizes itself to its widest option) would silently go full-width inside a column. A
-    /// widget that must hug sets `Some(Align::Start)` and keeps its intrinsic size in either
-    /// direction of parent.
+    /// parent across the cross axis, so a content-hugging control (a
+    /// [`Select`](crate::widgets::Select), which sizes itself to its widest option) would silently
+    /// go full-width inside a column. A widget that must hug sets `Some(Align::Start)` and keeps
+    /// its intrinsic size in either direction of parent.
     pub align_self: Option<Align>,
     /// **Grid only** — how this container's items are placed **horizontally inside their cell**
     /// (CSS `justify-items`). `None` ⇒ taffy's default (`Stretch`: an item fills its cell).
@@ -59,9 +59,8 @@ pub struct Layout {
     /// **Grid only** — horizontal placement of **this** item inside its own cell, overriding the
     /// parent's [`justify_items`](Self::justify_items) for it alone (CSS `justify-self`).
     pub justify_self: Option<Align>,
-    /// Space between children — a number of pixels or a step of the theme's rhythm. **Prefer the
-    /// step**: it is resolved from the inherited font at layout, so it scales with the font, the
-    /// size variant and UI zoom.
+    /// Space between children — a number of pixels or a step of the theme's 4 px grid. **Name the
+    /// step**: a theme retunes it, and a number written in a widget nobody can.
     pub gap: Space,
     /// Uniform outer margin (all sides), unless overridden per side by
     /// [`margin_left`](Self::margin_left) / [`margin_right`](Self::margin_right)
@@ -82,7 +81,8 @@ pub struct Layout {
     pub margin_right: Option<Length>,
     /// Top margin override; `None` ⇒ [`margin_y`](Self::margin_y), then [`margin`](Self::margin).
     pub margin_top: Option<Length>,
-    /// Bottom margin override; `None` ⇒ [`margin_y`](Self::margin_y), then [`margin`](Self::margin).
+    /// Bottom margin override; `None` ⇒ [`margin_y`](Self::margin_y), then
+    /// [`margin`](Self::margin).
     pub margin_bottom: Option<Length>,
     /// Uniform inner padding (all sides), unless overridden per axis by
     /// [`padding_x`](Self::padding_x) / [`padding_y`](Self::padding_y).
@@ -94,15 +94,18 @@ pub struct Layout {
     /// Left padding override; `None` ⇒ use [`padding_x`](Self::padding_x), then
     /// [`padding`](Self::padding). Mirrors the per-side margins.
     pub padding_left: Option<Space>,
-    /// Right padding override; `None` ⇒ [`padding_x`](Self::padding_x), then [`padding`](Self::padding).
+    /// Right padding override; `None` ⇒ [`padding_x`](Self::padding_x), then
+    /// [`padding`](Self::padding).
     ///
     /// This is what lets a widget reserve space along one edge without moving the opposite one — a
     /// [`ScrollRegion`](crate::widgets::ScrollRegion) keeping its content clear of the scrollbar,
     /// for instance, where padding the whole axis would inset the far side for no reason.
     pub padding_right: Option<Space>,
-    /// Top padding override; `None` ⇒ [`padding_y`](Self::padding_y), then [`padding`](Self::padding).
+    /// Top padding override; `None` ⇒ [`padding_y`](Self::padding_y), then
+    /// [`padding`](Self::padding).
     pub padding_top: Option<Space>,
-    /// Bottom padding override; `None` ⇒ [`padding_y`](Self::padding_y), then [`padding`](Self::padding).
+    /// Bottom padding override; `None` ⇒ [`padding_y`](Self::padding_y), then
+    /// [`padding`](Self::padding).
     pub padding_bottom: Option<Space>,
     pub width: Length,
     pub height: Length,
@@ -123,6 +126,9 @@ pub struct Layout {
     pub max_height: Option<Length>,
     /// Preferred width / height. Used when a dimension is automatic; fixed dimensions win.
     pub aspect_ratio: Option<f32>,
+    /// **Never narrower than tall** — see
+    /// [`LayoutExt::min_width_to_height`](crate::builders::LayoutExt::min_width_to_height).
+    pub min_width_to_height: bool,
     pub flex_grow: f32,
 
     /// **CSS `flex: <n>`** — take `n` parts of the room the parent has to give. Set it with
@@ -130,7 +136,8 @@ pub struct Layout {
     ///
     /// | value | means |
     /// |---|---|
-    /// | `1.0` beside `3.0` beside `1.0` | a fifth, three fifths, a fifth — **whatever each holds** |
+    /// | `1.0` beside `3.0` beside `1.0` | a fifth, three fifths, a fifth — **whatever each holds**
+    /// |
     /// | `0.0` | as big as its content, no part of the rest (CSS `flex: none`) |
     ///
     /// What it does depends on the parent, which is the whole reason it is a property and not an
@@ -180,8 +187,7 @@ pub struct Layout {
     /// answer to anything that measures the container's content.
     pub flex_basis: Option<Length>,
 
-    /// Overall size variant — scales font + intrinsic padding together. Composes
-    /// with [`Visual::font_scale`] (both multiply the base font).
+    /// Overall size variant — scales font + intrinsic padding together.
     ///
     /// **Inherited down the tree** (like the base font): a node that never called
     /// [`LayoutExt::size`](crate::builders::LayoutExt::size) adopts its parent's variant during
@@ -219,9 +225,37 @@ pub struct Layout {
     /// the node out of its parent's flow, so it neither takes space from its siblings nor is moved
     /// by them.
     pub placement: Option<Placement>,
+    /// **Placed on the window, wherever it is written** (CSS `position: fixed`, the DOM's top
+    /// layer): the box is the window's, at the window's corner, whatever holds it — it takes no
+    /// room from its parent, is not cut by it, and does not move when an ancestor scrolls. What a
+    /// layer over everything is (an [`Overlay`](crate::widgets::Overlay), a
+    /// [`Dialog`](crate::widgets::Dialog), a [`CommandPalette`](crate::widgets::CommandPalette)),
+    /// so it is written where it belongs in the tree and no host has to move it to the root.
+    pub fixed: bool,
+    /// What it does with what it holds past its box across (CSS `overflow-x`) — see [`Overflow`].
+    pub overflow_x: Overflow,
+    /// What it does with what it holds past its box down (CSS `overflow-y`) — see [`Overflow`].
+    pub overflow_y: Overflow,
 }
 
 impl Layout {
+    /// Set both axes together so an automatic axis clears the previous measurement.
+    pub(crate) fn set_measured_size(&mut self, width: Length, height: Length) {
+        self.width = width;
+        self.height = height;
+    }
+
+    /// **Whether what it holds is cut on either axis** — the one question the walks ask before
+    /// asking where ([`Base::cut_open_where_uncut`](crate::Base::cut_open_where_uncut)).
+    pub fn cuts(&self) -> bool {
+        self.overflow_x.cuts() || self.overflow_y.cuts()
+    }
+
+    /// **Whether it is a scroll container on either axis** — its content keeps its own size.
+    pub fn keeps_content_size(&self) -> bool {
+        self.overflow_x.keeps_content_size() || self.overflow_y.keeps_content_size()
+    }
+
     /// Choose the [size variant](Self::size) **explicitly**, marking it as the caller's choice.
     ///
     /// This is the single place explicitness is recorded: layout then leaves this node's variant
@@ -238,7 +272,7 @@ impl Layout {
 
     /// **Say how many parts of its parent this child takes** — the one place
     /// [`flex`](Self::flex) is written, for [`LayoutExt::flex`](crate::builders::LayoutExt::flex)
-    /// on a widget and [`WidgetModel::flex`](crate::WidgetModel::flex) on one already built.
+    /// on a widget or on a [`WidgetModel`](crate::WidgetModel) already built.
     pub fn set_flex(&mut self, parts: f32) {
         self.flex = Some(parts);
     }
@@ -281,6 +315,7 @@ impl Default for Layout {
             max_width: None,
             max_height: None,
             aspect_ratio: None,
+            min_width_to_height: false,
             flex_grow: 0.0,
             flex: None,
             order: None,
@@ -293,6 +328,9 @@ impl Default for Layout {
             wrap: false,
             grid_cell: None,
             placement: None,
+            fixed: false,
+            overflow_x: Overflow::Visible,
+            overflow_y: Overflow::Visible,
         }
     }
 }
@@ -308,28 +346,28 @@ impl Layout {
     pub fn pad_left(&self, font_px: f32) -> f32 {
         self.padding_left
             .unwrap_or_else(|| self.padding_x.unwrap_or(self.padding))
-            .resolve(font_px)
+            .resolve_at(font_px, self.size)
     }
 
     /// Effective right padding in px — see [`pad_left`](Self::pad_left).
     pub fn pad_right(&self, font_px: f32) -> f32 {
         self.padding_right
             .unwrap_or_else(|| self.padding_x.unwrap_or(self.padding))
-            .resolve(font_px)
+            .resolve_at(font_px, self.size)
     }
 
     /// Effective top padding in px — see [`pad_left`](Self::pad_left).
     pub fn pad_top(&self, font_px: f32) -> f32 {
         self.padding_top
             .unwrap_or_else(|| self.padding_y.unwrap_or(self.padding))
-            .resolve(font_px)
+            .resolve_at(font_px, self.size)
     }
 
     /// Effective bottom padding in px — see [`pad_left`](Self::pad_left).
     pub fn pad_bottom(&self, font_px: f32) -> f32 {
         self.padding_bottom
             .unwrap_or_else(|| self.padding_y.unwrap_or(self.padding))
-            .resolve(font_px)
+            .resolve_at(font_px, self.size)
     }
 
     /// Map the layout fields onto a `taffy::Style` for the layout engine.
@@ -352,15 +390,19 @@ impl Layout {
             flex_direction: match self.direction {
                 Direction::Row => FlexDirection::Row,
                 Direction::Column => FlexDirection::Column,
+                Direction::RowReverse => FlexDirection::RowReverse,
+                Direction::ColumnReverse => FlexDirection::ColumnReverse,
             },
-            justify_content: Some(self.justify.to_taffy()),
-            align_items: Some(self.align.to_taffy()),
+            justify_content: self.justify.to_taffy(),
+            align_items: self.align.to_taffy(),
             align_self: self.align_self.map(|a| a.to_taffy()),
             // Grid-only (taffy ignores them on a flex container).
-            justify_items: self.justify_items.map(|a| a.to_taffy()),
+            justify_items: self
+                .justify_items
+                .map_or_else(taffy::AlignItems::default, |a| a.to_taffy()),
             justify_self: self.justify_self.map(|a| a.to_taffy()),
             gap: {
-                let g = self.gap.resolve(font_px);
+                let g = self.gap.resolve_at(font_px, self.size);
                 Size {
                     width: length(g),
                     height: length(g),
@@ -369,13 +411,19 @@ impl Layout {
             margin: {
                 // Most specific wins: a side, else its axis, else the uniform value — the same
                 // cascade padding has.
-                let mx = self.margin_x.unwrap_or(self.margin).resolve(font_px);
-                let my = self.margin_y.unwrap_or(self.margin).resolve(font_px);
+                let mx = self
+                    .margin_x
+                    .unwrap_or(self.margin)
+                    .resolve_at(font_px, self.size);
+                let my = self
+                    .margin_y
+                    .unwrap_or(self.margin)
+                    .resolve_at(font_px, self.size);
                 // A side may be a **percentage** of the parent, which is what lets a caller place
                 // a box at a proportional position — a floating pane in the exposé sits at
                 // `x / strip_width` of its row, with no pixel scale anywhere.
                 let side = |v: Option<Length>, axis: f32| {
-                    v.map_or_else(|| length(axis), |v| v.to_taffy_inset(font_px))
+                    v.map_or_else(|| length(axis), |v| v.to_taffy(font_px, self.size))
                 };
                 Rect {
                     left: side(self.margin_left, mx),
@@ -407,10 +455,23 @@ impl Layout {
             // clicked in both became the window.
             size: {
                 let axis = |placed: Length, own: Length| match placed {
-                    Length::Auto => own.to_taffy(font_px),
-                    other => other.to_taffy(font_px),
+                    Length::Auto => own.to_taffy(font_px, self.size),
+                    other => other.to_taffy(font_px, self.size),
                 };
+                let window = crate::layout::viewport();
                 match self.placement {
+                    // The window's box, wherever it is written; before a window is known, the
+                    // parent's, as an absolute box.
+                    Some(_)
+                        if self.fixed
+                            && (window.w as f32).is_finite()
+                            && (window.h as f32).is_finite() =>
+                    {
+                        Size {
+                            width: Dimension::length(window.w as f32),
+                            height: Dimension::length(window.h as f32),
+                        }
+                    }
                     Some(p) => Size {
                         width: axis(p.width, self.width),
                         height: axis(p.height, self.height),
@@ -418,25 +479,28 @@ impl Layout {
                     None => {
                         let constrained =
                             |value: Length, min: Option<Length>, max: Option<Length>| {
-                                let value = value.to_taffy(font_px);
+                                let value: Dimension = value.to_taffy(font_px, self.size);
                                 if self.aspect_ratio.is_none() {
                                     return value;
                                 }
-                                match value {
-                                    Dimension::Length(mut value) => {
-                                        if let Some(Dimension::Length(max)) =
-                                            max.map(|v| v.to_taffy(font_px))
-                                        {
+                                use taffy::ExpandedDimension;
+                                let px = |v: Option<Length>| match v
+                                    .map(|v| v.to_taffy::<Dimension>(font_px, self.size).expand())
+                                {
+                                    Some(ExpandedDimension::Length(px)) => Some(px),
+                                    _ => None,
+                                };
+                                match value.expand() {
+                                    ExpandedDimension::Length(mut value) => {
+                                        if let Some(max) = px(max) {
                                             value = value.min(max);
                                         }
-                                        if let Some(Dimension::Length(min)) =
-                                            min.map(|v| v.to_taffy(font_px))
-                                        {
+                                        if let Some(min) = px(min) {
                                             value = value.max(min);
                                         }
-                                        Dimension::Length(value)
+                                        Dimension::length(value)
                                     }
-                                    other => other,
+                                    _ => value,
                                 }
                             };
                         Size {
@@ -456,29 +520,37 @@ impl Layout {
             },
             inset: match self.placement {
                 Some(p) => Rect {
-                    left: p.left.to_taffy_inset(font_px),
-                    top: p.top.to_taffy_inset(font_px),
+                    left: p.left.to_taffy(font_px, self.size),
+                    top: p.top.to_taffy(font_px, self.size),
                     // The size is given, so the far edges must stay free: pinning all four would
                     // make taffy stretch the box between them and ignore the width and height.
-                    right: taffy::LengthPercentageAuto::Auto,
-                    bottom: taffy::LengthPercentageAuto::Auto,
+                    right: taffy::LengthPercentageAuto::auto(),
+                    bottom: taffy::LengthPercentageAuto::auto(),
                 },
                 None => Rect {
-                    left: taffy::LengthPercentageAuto::Auto,
-                    right: taffy::LengthPercentageAuto::Auto,
-                    top: taffy::LengthPercentageAuto::Auto,
-                    bottom: taffy::LengthPercentageAuto::Auto,
+                    left: taffy::LengthPercentageAuto::auto(),
+                    right: taffy::LengthPercentageAuto::auto(),
+                    top: taffy::LengthPercentageAuto::auto(),
+                    bottom: taffy::LengthPercentageAuto::auto(),
                 },
             },
             // `None` leaves taffy's default (`auto`), which for a flex item is its
             // content size — the reason an unset region refuses to shrink.
             min_size: Size {
-                width: self.min_width.map_or_else(auto, |v| v.to_taffy(font_px)),
-                height: self.min_height.map_or_else(auto, |v| v.to_taffy(font_px)),
+                width: self
+                    .min_width
+                    .map_or_else(auto, |v| v.to_taffy(font_px, self.size)),
+                height: self
+                    .min_height
+                    .map_or_else(auto, |v| v.to_taffy(font_px, self.size)),
             },
             max_size: Size {
-                width: self.max_width.map_or_else(auto, |v| v.to_taffy(font_px)),
-                height: self.max_height.map_or_else(auto, |v| v.to_taffy(font_px)),
+                width: self
+                    .max_width
+                    .map_or_else(auto, |v| v.to_taffy(font_px, self.size)),
+                height: self
+                    .max_height
+                    .map_or_else(auto, |v| v.to_taffy(font_px, self.size)),
             },
             flex_wrap: if self.wrap {
                 taffy::FlexWrap::Wrap
@@ -489,7 +561,9 @@ impl Layout {
             // `auto` unless the author said otherwise, exactly as flexbox has it.
             flex_basis: self
                 .flex_basis
-                .map_or(taffy::style::Dimension::Auto, |b| b.to_taffy(font_px)),
+                .map_or(taffy::style::Dimension::auto(), |b| {
+                    b.to_taffy(font_px, self.size)
+                }),
             // Widgets use explicit Px sizes; never let a flex container squish them
             // — unless the widget opts in (a scroll viewport must absorb the squeeze).
             flex_shrink: self.flex_shrink.unwrap_or(1.0),
@@ -511,8 +585,8 @@ impl Layout {
             return s;
         }
         s.display = taffy::Display::Grid;
-        s.grid_template_columns = columns.iter().map(|t| t.to_taffy()).collect();
-        s.grid_template_rows = rows.iter().map(|t| t.to_taffy()).collect();
+        s.grid_template_columns = columns.iter().map(|t| t.to_taffy().into()).collect();
+        s.grid_template_rows = rows.iter().map(|t| t.to_taffy().into()).collect();
         // **A track nobody wrote still fills the box.**
         //
         // Say only `template_row("auto 1fr")` and the COLUMN is implicit — and an implicit track is
@@ -536,7 +610,9 @@ impl Layout {
 }
 
 /// Map a 1-based `(start, span)` to a taffy grid line, or `Auto` when `None`.
-fn grid_line(cell: Option<(u16, u16)>) -> taffy::geometry::Line<taffy::style::GridPlacement> {
+pub(crate) fn grid_line(
+    cell: Option<(u16, u16)>,
+) -> taffy::geometry::Line<taffy::style::GridPlacement> {
     use taffy::prelude::{line, span};
     match cell {
         // `line(n)` → start at grid line n; `span(k)` → end as a k-track span.

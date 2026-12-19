@@ -119,7 +119,11 @@ impl ServerState {
                 self.notifications.dismiss_all(now);
                 true
             }
-            ServerAction::Hover(hovered) => self.notifications.set_hovered(hovered, now),
+            ServerAction::Hover(hovered) => {
+                let changed = self.notifications.is_hovered() != hovered;
+                self.notifications.set_hovered(hovered, now);
+                changed && self.notifications.next_expiry().is_some()
+            }
             ServerAction::Room(room) => self.notifications.set_room(room, now),
             ServerAction::Run(id, key) => {
                 if !self.notifications.run_action(id, &key) {
@@ -173,7 +177,7 @@ impl ServerState {
         let changes = match handlers::handler_for(action.kind()) {
             Some(handler) => handler(&mut cx, action),
             None => {
-                debug_assert!(false, "{action:?} is not a server action");
+                heca_grid_ui::defect(format_args!("{action:?} is not a server action"));
                 Vec::new()
             }
         };
@@ -271,8 +275,8 @@ impl ServerState {
     pub(crate) fn visible_notifications_for(
         &self,
         client: u64,
-    ) -> Vec<crate::notification::NotificationView> {
-        self.notifications.visible_views_for(client)
+    ) -> Vec<crate::notification::WireNotification> {
+        self.notifications.snapshot_for(client, Instant::now())
     }
 
     /// **The notification history** for the window on connection `client`, newest first — what

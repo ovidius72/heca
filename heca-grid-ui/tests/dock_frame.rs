@@ -1,3 +1,4 @@
+use heca_reactive::{SignalGet as _, SignalUpdate as _};
 mod common;
 
 #[test]
@@ -23,9 +24,9 @@ fn ordinary_parent_children_share_the_dock_body() {
     }
 }
 
-use common::{click_at, fixed_box};
+use common::{centre, click_at, fixed_box};
 use heca_grid_ui::prelude::*;
-use heca_grid_ui::{LayoutEngine, Point, Size, Theme};
+use heca_grid_ui::{DockFrame, DockFrameVariant, LayoutEngine, Point, Size, Theme};
 
 #[test]
 fn workspace_state_backgrounds_are_off_by_default() {
@@ -34,7 +35,7 @@ fn workspace_state_backgrounds_are_off_by_default() {
     for active in [true, false] {
         let mut dock = DockFrame::new("Workspace")
             .frameless(true)
-            .active(active)
+            .current(active)
             .previous(!active)
             .child(Label::new("Session"));
         LayoutEngine::new()
@@ -55,9 +56,11 @@ fn workspace_wash_opacity_affects_only_the_background() {
     let mut theme = Theme::default();
     theme.colors.active_wash_alpha = 0.25;
     theme.colors.workspace_active_background = Some(Color::new(11, 22, 33, 128));
+    let cursor = heca_reactive::signal(false);
     let mut dock = DockFrame::new("Workspace")
         .frameless(true)
-        .active(true)
+        .current(true)
+        .nav_selected(cursor)
         .child(Label::new("Session"));
     LayoutEngine::new()
         .theme(&theme)
@@ -70,7 +73,7 @@ fn workspace_wash_opacity_affects_only_the_background() {
         if text.text == "Session" && text.color == theme.colors.foreground)),
         "background opacity must not dim text"
     );
-    dock.nav_state().set(true);
+    cursor.set(true);
     let scene = common::paint(&dock, &theme);
     assert!(
         scene.iter().any(|cmd| matches!(cmd, DrawCommand::Rect(rect)
@@ -93,12 +96,15 @@ fn dock_frame_body_has_height_when_expanded() {
 #[test]
 fn dock_frame_collapse_folds_body_out_of_layout() {
     use heca_grid_ui::DockFrame;
-    let mut dock = DockFrame::new("FILES").child(fixed_box(120.0, 80.0));
+    let open = heca_reactive::signal(true);
+    let mut dock = DockFrame::new("FILES")
+        .open(open)
+        .child(fixed_box(120.0, 80.0));
     LayoutEngine::new().compute(&mut dock, Size::new(200.0, 400.0));
     let expanded_h = dock.base().bounds.size.h;
 
     // Collapse via the expanded signal, relayout: body folds away (display:none).
-    dock.state().set(false);
+    open.set(false);
     LayoutEngine::new().compute(&mut dock, Size::new(200.0, 400.0));
 
     let body_h = dock.base().children[1].base().bounds.size.h;
@@ -111,36 +117,6 @@ fn dock_frame_collapse_folds_body_out_of_layout() {
 }
 
 #[test]
-fn dock_frame_header_click_toggles_and_emits_dock_toggle() {
-    use heca_grid_ui::{Action, DockFrame, SignalData};
-    use std::cell::RefCell;
-    use std::rc::Rc;
-
-    let log: Rc<RefCell<Vec<Action>>> = Rc::new(RefCell::new(Vec::new()));
-    let sink = log.clone();
-    let mut dock = DockFrame::new("FILES").on_toggle(move |a| sink.borrow_mut().push(a));
-    LayoutEngine::new().compute(&mut dock, Size::new(220.0, 400.0));
-    assert!(dock.state().get_untracked(), "starts expanded");
-
-    // Click the toggle area of the title bar (header child 0): collapses + reports.
-    let toggle = dock.base().children[0].base().children[0].base().bounds;
-    let center = Point::new(
-        toggle.loc.x + toggle.size.w / 2.0,
-        toggle.loc.y + toggle.size.h / 2.0,
-    );
-    click_at(&mut dock, center, PointerButton::Left);
-
-    assert!(
-        !dock.state().get_untracked(),
-        "header click collapses the frame"
-    );
-    assert_eq!(
-        log.borrow().last(),
-        Some(&Action::value("dock-toggle", SignalData::Bool(false))),
-    );
-}
-
-#[test]
 fn dock_frame_header_control_receives_events_before_toggle() {
     use heca_grid_ui::DockFrame;
     use std::cell::Cell;
@@ -149,8 +125,12 @@ fn dock_frame_header_control_receives_events_before_toggle() {
     // A search-like interactive control living in the header-actions slot.
     let control_clicks = Rc::new(Cell::new(0u32));
     let sink = control_clicks.clone();
-    let control = Item::new("search").on_click(move |_| sink.set(sink.get() + 1));
-    let mut dock = DockFrame::new("FILES").header_actions(control);
+    let control = Row::new()
+        .variant(RowVariant::List)
+        .child(Label::new("search"))
+        .on_click(move |_| sink.set(sink.get() + 1));
+    let open = heca_reactive::signal(true);
+    let mut dock = DockFrame::new("FILES").open(open).header_actions(control);
     LayoutEngine::new().compute(&mut dock, Size::new(260.0, 400.0));
 
     // Click the control (header child 1): it consumes the event; frame must NOT toggle.
@@ -163,7 +143,7 @@ fn dock_frame_header_control_receives_events_before_toggle() {
 
     assert_eq!(control_clicks.get(), 1, "header control received the click");
     assert!(
-        dock.state().get_untracked(),
+        open.get_untracked(),
         "clicking the control did not toggle the frame"
     );
 }
@@ -173,7 +153,13 @@ fn dock_frame_collapsed_body_is_skipped_by_focus_traversal() {
     use heca_grid_ui::{DockFrame, FocusManager};
 
     // Header toggle + one interactive body row are both focusable when expanded.
-    let mut dock = DockFrame::new("FILES").child(Item::new("file.rs").on_click(|_| {}));
+    let open = heca_reactive::signal(true);
+    let mut dock = DockFrame::new("FILES").open(open).child(
+        Row::new()
+            .variant(RowVariant::List)
+            .child(Label::new("file.rs"))
+            .on_click(|_| {}),
+    );
     LayoutEngine::new().compute(&mut dock, Size::new(220.0, 400.0));
 
     let mut focus = FocusManager::new();
@@ -192,7 +178,7 @@ fn dock_frame_collapsed_body_is_skipped_by_focus_traversal() {
 
     // Collapse + relayout: the body subtree becomes display:none and drops out of
     // the tab order, so only the header toggle remains (forward Tab wraps to it).
-    dock.state().set(false);
+    open.set(false);
     LayoutEngine::new().compute(&mut dock, Size::new(220.0, 400.0));
 
     let mut focus = FocusManager::new();
@@ -230,12 +216,15 @@ fn chrome_region_expanded_uses_full_width() {
 #[test]
 fn chrome_region_collapses_to_rail_width() {
     use heca_grid_ui::{ChromeRegion, RegionMode};
+    let mode = heca_reactive::signal(RegionMode::Expanded);
     let mut region = ChromeRegion::vertical()
+        .mode(mode)
         .expanded_size(240.0)
         .rail_size(48.0)
         .dock(fixed_box(100.0, 60.0));
+    LayoutEngine::new().compute(&mut region, Size::new(400.0, 600.0));
 
-    region.mode_signal().set(RegionMode::CollapsedRail);
+    mode.set(RegionMode::CollapsedRail);
     LayoutEngine::new().compute(&mut region, Size::new(400.0, 600.0));
 
     assert_eq!(
@@ -248,9 +237,10 @@ fn chrome_region_collapses_to_rail_width() {
 #[test]
 fn chrome_region_hidden_folds_out_of_layout() {
     use heca_grid_ui::{ChromeRegion, RegionMode};
-    let mut region = ChromeRegion::vertical().dock(fixed_box(100.0, 60.0));
+    let mut region = ChromeRegion::vertical()
+        .mode(RegionMode::Hidden)
+        .dock(fixed_box(100.0, 60.0));
 
-    region.mode_signal().set(RegionMode::Hidden);
     LayoutEngine::new().compute(&mut region, Size::new(400.0, 600.0));
 
     assert_eq!(
@@ -264,37 +254,17 @@ fn chrome_region_hidden_folds_out_of_layout() {
 fn chrome_region_horizontal_bar_collapses_height() {
     use heca_grid_ui::{ChromeRegion, RegionMode};
     let mut bar = ChromeRegion::horizontal()
+        .mode(RegionMode::CollapsedRail)
         .expanded_size(200.0)
         .rail_size(40.0)
         .dock(fixed_box(60.0, 100.0));
 
-    bar.mode_signal().set(RegionMode::CollapsedRail);
     LayoutEngine::new().compute(&mut bar, Size::new(800.0, 300.0));
 
     assert_eq!(
         bar.base().bounds.size.h,
         40.0,
         "collapsed top/bottom bar shrinks to the rail height"
-    );
-}
-
-#[test]
-fn chrome_region_toggle_flips_expanded_and_rail() {
-    use heca_grid_ui::{ChromeRegion, RegionMode};
-    let region = ChromeRegion::vertical();
-    assert_eq!(region.mode_signal().get_untracked(), RegionMode::Expanded);
-
-    region.toggle();
-    assert_eq!(
-        region.mode_signal().get_untracked(),
-        RegionMode::CollapsedRail,
-        "toggle collapses to rail"
-    );
-    region.toggle();
-    assert_eq!(
-        region.mode_signal().get_untracked(),
-        RegionMode::Expanded,
-        "toggle expands again"
     );
 }
 
@@ -318,15 +288,21 @@ fn collapsed_dock_body_is_not_painted() {
             .collect()
     };
 
-    let mut open = DockFrame::new("FILES").child(Item::new("SECRET.rs"));
+    let mut open = DockFrame::new("FILES").child(
+        Row::new()
+            .variant(RowVariant::List)
+            .child(Label::new("SECRET.rs")),
+    );
     assert!(
         collect_labels(&mut open).iter().any(|t| t == "SECRET.rs"),
         "expanded dock paints its body row"
     );
 
-    let mut collapsed = DockFrame::new("FILES")
-        .expanded(false)
-        .child(Item::new("SECRET.rs"));
+    let mut collapsed = DockFrame::new("FILES").open(false).child(
+        Row::new()
+            .variant(RowVariant::List)
+            .child(Label::new("SECRET.rs")),
+    );
     assert!(
         collect_labels(&mut collapsed)
             .iter()
@@ -337,17 +313,19 @@ fn collapsed_dock_body_is_not_painted() {
 
 #[test]
 fn dock_frame_rail_mode_folds_header_and_body_to_icon() {
-    use heca_grid_ui::{ChromeRegion, DockFrame, Glyph, Item, RegionMode};
+    use heca_grid_ui::{ChromeRegion, DockFrame, Glyph, RegionMode};
 
-    // A rail-aware dock bound to its region's mode signal (obtained before the
-    // region is moved into `.dock(...)`).
+    // A rail-aware dock and its region follow the one mode signal the host keeps.
+    let mode = heca_reactive::signal(RegionMode::Expanded);
     let sidebar = ChromeRegion::vertical()
+        .mode(mode)
         .expanded_size(240.0)
         .rail_size(48.0);
-    let mode = sidebar.mode_signal();
-    let dock = DockFrame::new("FILES")
-        .rail(mode, Glyph::FolderOpen)
-        .child(Item::new("main.rs"));
+    let dock = DockFrame::new("FILES").rail(mode, Glyph::FolderOpen).child(
+        Row::new()
+            .variant(RowVariant::List)
+            .child(Label::new("main.rs")),
+    );
     let mut sidebar = sidebar.dock(dock);
 
     // Expanded: header + body are shown; the rail icon is hidden.
@@ -403,15 +381,18 @@ fn dock_frame_rail_mode_folds_header_and_body_to_icon() {
 
 #[test]
 fn dock_frame_rail_paints_icon_not_title() {
-    use heca_grid_ui::{ChromeRegion, DockFrame, DrawCommand, FontRole, Glyph, Item, RegionMode};
+    use heca_grid_ui::{ChromeRegion, DockFrame, DrawCommand, FontRole, Glyph, RegionMode};
 
+    let mode = heca_reactive::signal(RegionMode::Expanded);
     let sidebar = ChromeRegion::vertical()
+        .mode(mode)
         .expanded_size(240.0)
         .rail_size(48.0);
-    let mode = sidebar.mode_signal();
-    let dock = DockFrame::new("FILES")
-        .rail(mode, Glyph::FolderOpen)
-        .child(Item::new("main.rs"));
+    let dock = DockFrame::new("FILES").rail(mode, Glyph::FolderOpen).child(
+        Row::new()
+            .variant(RowVariant::List)
+            .child(Label::new("main.rs")),
+    );
     let mut sidebar = sidebar.dock(dock);
 
     let paint = |sidebar: &mut ChromeRegion| -> (Vec<String>, usize) {
@@ -462,14 +443,16 @@ fn dock_frame_rail_paints_icon_not_title() {
 
 #[test]
 fn nested_header_frames_do_not_claim_the_outer_frames_parts() {
-    use heca_grid_ui::reactive::signal;
     use heca_grid_ui::{DockFrame, Glyph, RegionMode};
+    use heca_reactive::signal;
 
     let mode = signal(RegionMode::Expanded);
     let inner = DockFrame::new("INNER")
         .child(Label::new("inner body"))
         .rail(mode, Glyph::FolderOpen);
+    let open = heca_reactive::signal(true);
     let mut outer = DockFrame::new("OUTER")
+        .open(open)
         .header_actions(inner)
         .child([Label::new("outer first"), Label::new("outer second")])
         .rail(mode, Glyph::FolderOpen);
@@ -492,7 +475,7 @@ fn nested_header_frames_do_not_claim_the_outer_frames_parts() {
         "the outer frame must own a rail distinct from the nested header frame"
     );
 
-    outer.state().set(false);
+    open.set(false);
     LayoutEngine::new().compute(&mut outer, Size::new(700.0, 600.0));
     let outer_body = outer
         .base()
@@ -538,43 +521,40 @@ fn texts(dock: &heca_grid_ui::DockFrame) -> Vec<String> {
         .collect()
 }
 
-fn centre(rect: heca_grid_ui::Rectangle) -> Point {
-    Point::new(
-        rect.loc.x + rect.size.w / 2.0,
-        rect.loc.y + rect.size.h / 2.0,
-    )
+fn text_boxes(mut dock: DockFrame) -> std::collections::HashMap<String, heca_grid_ui::Rectangle> {
+    LayoutEngine::new().compute(&mut dock, Size::new(300.0, 400.0));
+    common::texts(&common::paint(&dock, &Theme::default()))
+        .into_iter()
+        .map(|t| (t.text, t.rect))
+        .collect()
 }
 
 /// A `Section` changes only the title row: the leading part sits right before the title, centred
 /// on the row, and the body is laid out exactly as a `Dock`'s — indenting it is the caller's call.
 #[test]
 fn a_section_puts_its_leading_part_before_the_title_and_leaves_the_body_alone() {
-    use heca_grid_ui::{DockFrame, DockFrameVariant, DrawCommand};
-    let texts_at = |dock: DockFrame| {
-        let mut dock = dock;
-        LayoutEngine::new().compute(&mut dock, Size::new(300.0, 400.0));
-        common::paint(&dock, &Theme::default())
-            .iter()
-            .filter_map(|cmd| match cmd {
-                DrawCommand::Text(text) => Some((text.text.clone(), text.rect)),
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-    };
-    let find = |all: &[(String, heca_grid_ui::Rectangle)], what: &str| {
-        all.iter()
-            .find(|(text, _)| text == what)
-            .map(|(_, rect)| *rect)
-            .unwrap_or_else(|| panic!("{what} painted"))
-    };
-    let section = texts_at(
+    let section = text_boxes(
         DockFrame::new("Development")
             .variant(DockFrameVariant::Section)
-            .leading(Label::new("◆"))
-            .child(Item::new("alice")),
+            .header(
+                Flex::row()
+                    .gap(Spacing::S2)
+                    .child([Label::new("◆"), Label::new("Development")]),
+            )
+            .child(
+                Row::new()
+                    .variant(RowVariant::List)
+                    .child(Label::new("alice")),
+            ),
     );
-    let dock = texts_at(DockFrame::new("FILES").child(Item::new("alice")));
-    let (icon, title) = (find(&section, "◆"), find(&section, "Development"));
+    let dock = text_boxes(
+        DockFrame::new("FILES").child(
+            Row::new()
+                .variant(RowVariant::List)
+                .child(Label::new("alice")),
+        ),
+    );
+    let (icon, title) = (section["◆"], section["Development"]);
     let middle = |r: heca_grid_ui::Rectangle| r.loc.y + r.size.h / 2.0;
     assert!(
         icon.loc.x + icon.size.w < title.loc.x,
@@ -589,20 +569,18 @@ fn a_section_puts_its_leading_part_before_the_title_and_leaves_the_body_alone() 
         "the leading part is centred on the title row"
     );
     assert_eq!(
-        find(&section, "alice").loc.x,
-        find(&dock, "alice").loc.x,
+        section["alice"].loc.x, dock["alice"].loc.x,
         "the body starts where a Dock's does — the frame does not indent it"
     );
-    assert!(
-        !section.iter().any(|(text, _)| text == "⠿"),
-        "a section has no grip"
-    );
+    assert!(!section.contains_key("⠿"), "a section has no grip");
 }
 
 #[test]
 fn a_header_of_the_callers_own_still_folds_the_frame() {
     use heca_grid_ui::DockFrame;
+    let open = heca_reactive::signal(true);
     let mut dock = DockFrame::new("unused")
+        .open(open)
         .header(Flex::row().child([Label::new("Team"), Label::new("3")]))
         .child(fixed_box(100.0, 40.0));
     LayoutEngine::new().compute(&mut dock, Size::new(300.0, 400.0));
@@ -622,7 +600,7 @@ fn a_header_of_the_callers_own_still_folds_the_frame() {
         .bounds;
     click_at(&mut dock, centre(toggle), PointerButton::Left);
     assert!(
-        !dock.state().get_untracked(),
+        !open.get_untracked(),
         "a click on the caller's header folds the body"
     );
 }
@@ -633,7 +611,7 @@ fn a_header_survives_a_later_variant_and_is_wrapped_once() {
     let build = |dock: DockFrame| {
         let mut dock = dock;
         LayoutEngine::new().compute(&mut dock, Size::new(300.0, 400.0));
-        let custom = heca_grid_ui::component::area(&dock, "dock.header").unwrap();
+        let custom = heca_grid_ui::component::area(&dock, "dock.title").unwrap();
         (
             texts(&dock).iter().any(|t| t == "Team"),
             custom.base().children.len(),
@@ -657,14 +635,19 @@ fn a_header_survives_a_later_variant_and_is_wrapped_once() {
 fn a_frame_that_does_not_collapse_ignores_the_click_and_shows_no_chevron() {
     use heca_grid_ui::DockFrame;
     let mut dock = DockFrame::new("FILES")
-        .expanded(false)
+        .open(false)
         .collapsible(false)
         .child(fixed_box(100.0, 40.0));
     LayoutEngine::new().compute(&mut dock, Size::new(300.0, 400.0));
-    assert!(
-        dock.state().get_untracked(),
-        "a frame that cannot fold is open"
-    );
+    let body_shown = |dock: &DockFrame| {
+        !heca_grid_ui::component::area(dock, "body")
+            .unwrap()
+            .base()
+            .style
+            .layout
+            .hidden
+    };
+    assert!(body_shown(&dock), "a frame that cannot fold is open");
     assert!(
         !texts(&dock).iter().any(|t| t == "▾" || t == "▸"),
         "no chevron"
@@ -674,7 +657,8 @@ fn a_frame_that_does_not_collapse_ignores_the_click_and_shows_no_chevron() {
         .base()
         .bounds;
     click_at(&mut dock, centre(toggle), PointerButton::Left);
-    assert!(dock.state().get_untracked(), "the click folds nothing");
+    LayoutEngine::new().compute(&mut dock, Size::new(300.0, 400.0));
+    assert!(body_shown(&dock), "the click folds nothing");
 }
 
 #[test]
@@ -692,36 +676,38 @@ fn a_dock_without_grip_paints_none() {
 /// and a title row of the caller's own all begin where a row's content begins.
 #[test]
 fn every_kind_of_title_row_starts_at_the_same_left_edge() {
-    use heca_grid_ui::{DockFrame, DockFrameVariant, DrawCommand};
-    let first_x = |dock: DockFrame, what: &str| {
-        let mut dock = dock;
-        LayoutEngine::new().compute(&mut dock, Size::new(300.0, 400.0));
-        common::paint(&dock, &Theme::default())
-            .iter()
-            .find_map(|cmd| match cmd {
-                DrawCommand::Text(text) if text.text == what => Some(text.rect.loc.x),
-                _ => None,
-            })
-            .unwrap_or_else(|| panic!("{what} painted"))
-    };
+    let first_x = |dock, what: &str| text_boxes(dock)[what].loc.x;
     let grip = first_x(DockFrame::new("FILES"), "⠿");
     let leading = first_x(
         DockFrame::new("Team")
             .variant(DockFrameVariant::Section)
-            .leading(Label::new("◆")),
+            .header(
+                Flex::row()
+                    .gap(Spacing::S2)
+                    .child([Label::new("◆"), Label::new("Team")]),
+            ),
         "◆",
     );
-    let custom = first_x(DockFrame::new("x").header(Label::new("Team")), "Team");
-    let row = first_x(
+    let custom = first_x(
         DockFrame::new("x")
-            .header(Label::new("Team"))
-            .child(Item::new("row")),
+            .variant(DockFrameVariant::Section)
+            .header(Label::new("Team")),
+        "Team",
+    );
+    let row = first_x(
+        DockFrame::new("x").header(Label::new("Team")).child(
+            Row::new()
+                .variant(RowVariant::List)
+                .child(Label::new("row")),
+        ),
         "row",
     );
     assert!(
         (leading - grip).abs() < 1.0,
         "a Section's leading part starts at the grip: {leading} vs {grip}"
     );
+    // A caller's title row is a `Row`, whose attention ring is drawn outside its edge and takes
+    // no layout space, so its content starts where a Dock's own title does.
     assert!(
         (custom - grip).abs() < 1.0,
         "a caller's title row starts at the grip: {custom} vs {grip}"
@@ -736,24 +722,15 @@ fn every_kind_of_title_row_starts_at_the_same_left_edge() {
 /// body row starts at the same height in both.
 #[test]
 fn a_callers_title_row_is_as_tall_as_a_docks() {
-    use heca_grid_ui::{DockFrame, DrawCommand};
     let first_row_y = |dock: DockFrame| {
-        let mut dock = dock;
-        LayoutEngine::new().compute(&mut dock, Size::new(300.0, 400.0));
-        common::paint(&dock, &Theme::default())
-            .iter()
-            .find_map(|cmd| match cmd {
-                DrawCommand::Text(text) if text.text == "row" => Some(text.rect.loc.y),
-                _ => None,
-            })
-            .expect("the row is painted")
+        let row = Row::new()
+            .variant(RowVariant::List)
+            .child(Label::new("row"));
+        text_boxes(dock.child(row))["row"].loc.y
     };
-    let dock = first_row_y(DockFrame::new("FILES").child(Item::new("row")));
-    let custom = first_row_y(
-        DockFrame::new("x")
-            .header(Label::new("Team"))
-            .child(Item::new("row")),
-    );
+    let dock = first_row_y(DockFrame::new("FILES"));
+    let custom = first_row_y(DockFrame::new("x").header(Label::new("Team")));
+    // Its attention ring takes no layout space (see above).
     assert!(
         (dock - custom).abs() < 1.0,
         "the first row starts at the same height: {dock} vs {custom}"
@@ -763,22 +740,16 @@ fn a_callers_title_row_is_as_tall_as_a_docks() {
 /// **A count in the title row ends where the rows' badges end** — the caller adds no spacer.
 #[test]
 fn header_actions_end_where_a_rows_trailing_part_ends() {
-    use heca_grid_ui::{DockFrame, DrawCommand};
-    let mut dock = DockFrame::new("FILES")
+    let dock = DockFrame::new("FILES")
         .header_actions(Label::new("3"))
-        .child(Item::new("row").trailing(Label::new("M")));
-    LayoutEngine::new().compute(&mut dock, Size::new(300.0, 400.0));
-    let right = |what: &str| {
-        common::paint(&dock, &Theme::default())
-            .iter()
-            .find_map(|cmd| match cmd {
-                DrawCommand::Text(text) if text.text == what => {
-                    Some(text.rect.loc.x + text.rect.size.w)
-                }
-                _ => None,
-            })
-            .unwrap_or_else(|| panic!("{what} painted"))
-    };
+        .child(
+            Row::new()
+                .variant(RowVariant::List)
+                .child(Label::new("row").grow(1.0))
+                .child(Label::new("M")),
+        );
+    let boxes = text_boxes(dock);
+    let right = |what: &str| boxes[what].loc.x + boxes[what].size.w;
     assert!(
         (right("3") - right("M")).abs() < 1.0,
         "the title count and the row badge end together: {} vs {}",

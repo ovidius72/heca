@@ -15,8 +15,7 @@ use crate::layout::types::{ColumnId, PaneId, Rectangle};
 use crate::layout::window_view::{FocusDomain, ScrollView};
 
 /// A floating pane as one window sees it: the shared pane, where this window draws it, and whether
-/// it is this window's active float. The geometry is the window's own (per F012, decision
-/// 463ccd07) — a render or exposé pass asks for it this way so it never reads a window's rect off
+/// it is this window's active float. The geometry is the window's own — a render or exposé pass asks for it this way so it never reads a window's rect off
 /// the shared content.
 #[derive(Clone, Copy)]
 pub struct FloatPlacement<'a> {
@@ -211,7 +210,7 @@ impl WorkspaceMut<'_> {
         // + coverage when the working area changes (window resize, chrome toggle). Without this, a
         // float spawned at 95% keeps its absolute pixel size while the window grows/shrinks around
         // it — drifting off-screen or looking stranded. The geometry is this window's own (per
-        // window, decision 463ccd07), so it is the window's view that is rescaled; a float this
+        // window), so it is the window's view that is rescaled; a float this
         // window never placed has no stored rect and tracks the area through the centred default.
         // Position is stored relative to the working-area origin, so a pure scale by the size ratio
         // is correct (plus an origin shift in case `loc` ever moves).

@@ -8,27 +8,35 @@ mod common;
 use common::click_at;
 use heca_grid_ui::prelude::*;
 use heca_grid_ui::widgets::{Input, Row};
-use heca_grid_ui::{Base, Button, Component, LayoutEngine, PointerButton, Size};
+use heca_grid_ui::{Base, Button, Component, FrameWalk as _, LayoutEngine, PointerButton, Size};
 use std::cell::RefCell;
 use std::rc::Rc;
 
 type Log = Rc<RefCell<Vec<String>>>;
 
-/// A control that writes down when the framework says it was pressed.
+/// Long enough for any press flash to have faded, in seconds.
+const FADED: f32 = 10.0;
+
+/// A control, and nothing else: whether it shows a press is the framework's.
 struct Pressable {
     base: Base,
-    name: &'static str,
-    log: Log,
 }
 
 impl Pressable {
-    fn new(name: &'static str, log: &Log) -> Self {
+    fn new() -> Self {
         Self {
-            base: Base::new(),
-            name,
-            log: log.clone(),
+            base: Base::new().control(true),
         }
     }
+}
+
+/// Whether the framework lit this widget's press flash.
+fn pressed(root: &dyn Component, key: &str) -> bool {
+    heca_grid_ui::node_with_key(root, key)
+        .expect("keyed")
+        .base()
+        .press_amount()
+        > 0.0
 }
 
 impl Component for Pressable {
@@ -38,15 +46,8 @@ impl Component for Pressable {
     fn base_mut(&mut self) -> &mut Base {
         &mut self.base
     }
-    fn is_control(&self) -> bool {
-        true
-    }
-    fn show_press(&mut self) {
-        self.log.borrow_mut().push(format!("{} pressed", self.name));
-    }
 }
 
-impl LayoutExt for Pressable {}
 impl Parent for Pressable {}
 
 fn centre_of(root: &dyn Component, key: &str) -> heca_core::layout::Point {
@@ -75,7 +76,7 @@ fn heard(log: &Log, who: &'static str) -> impl FnMut(&mut heca_grid_ui::EventCx<
 fn a_double_click_is_used_by_the_button_not_also_by_the_row_around_it() {
     let log: Log = Rc::default();
     let mut row = Row::new().on_double_click(heard(&log, "row")).child(
-        Button::new("Go")
+        Button::from("Go")
             .key("btn")
             .on_double_click(heard(&log, "button")),
     );
@@ -88,7 +89,7 @@ fn a_double_click_is_used_by_the_button_not_also_by_the_row_around_it() {
 #[test]
 fn a_disabled_button_hears_no_double_click() {
     let log: Log = Rc::default();
-    let mut button = Button::new("Go")
+    let mut button = Button::from("Go")
         .key("btn")
         .disabled(true)
         .on_double_click(heard(&log, "button"));
@@ -117,9 +118,11 @@ fn a_field_keeps_its_double_click_from_the_row_around_it() {
 #[test]
 fn a_right_click_a_button_does_not_listen_to_reaches_the_row() {
     let log: Log = Rc::default();
-    let mut row = Row::new()
-        .on_right_click(heard(&log, "row"))
-        .child(Button::new("Go").key("btn").on_click(heard(&log, "button")));
+    let mut row = Row::new().on_right_click(heard(&log, "row")).child(
+        Button::from("Go")
+            .key("btn")
+            .on_click(heard(&log, "button")),
+    );
     lay(&mut row);
     let at = centre_of(&row, "btn");
     click_at(&mut row, at, PointerButton::Right);
@@ -150,12 +153,13 @@ fn a_click_in_a_field_inside_a_clickable_row_is_the_rows_and_focuses_the_field()
 #[test]
 fn only_the_control_that_used_the_event_shows_the_press() {
     let log: Log = Rc::default();
-    let mut outer = Pressable::new("outer", &log)
+    let mut outer = Pressable::new()
+        .key("outer")
         .width(200.0)
         .height(100.0)
         .on_double_click(heard(&log, "outer heard"))
         .child(
-            Pressable::new("inner", &log)
+            Pressable::new()
                 .key("inner")
                 .width(60.0)
                 .height(30.0)
@@ -164,21 +168,24 @@ fn only_the_control_that_used_the_event_shows_the_press() {
     lay(&mut outer);
     let at = centre_of(&outer, "inner");
     click_at(&mut outer, at, PointerButton::Left);
-    assert_eq!(
-        *log.borrow(),
-        ["inner pressed", "inner heard"],
-        "a single click"
-    );
+    assert_eq!(*log.borrow(), ["inner heard"], "a single click");
+    assert!(pressed(&outer, "inner"), "the inner control shows it");
+    assert!(!pressed(&outer, "outer"), "the outer one does not");
+    // Both flashes fade before the second click.
+    outer.tick(FADED);
     log.borrow_mut().clear();
     click_at(&mut outer, at, PointerButton::Left);
     assert_eq!(
         *log.borrow(),
-        [
-            "inner pressed",
-            "inner heard",
-            "outer pressed",
-            "outer heard"
-        ],
+        ["inner heard", "outer heard"],
         "the second click of a pair: the click is the inner one's, the double click the outer one's",
+    );
+    assert!(
+        pressed(&outer, "inner"),
+        "the click shows on the inner control"
+    );
+    assert!(
+        pressed(&outer, "outer"),
+        "the double click shows on the outer one"
     );
 }

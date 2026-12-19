@@ -9,28 +9,27 @@
 //! plugin's own tree — each is a child, and none of them has anything to do with the letter.
 
 use heca_core::layout::PaneId;
-use heca_grid_ui::reactive::SignalGet as _;
 use heca_grid_ui::widgets::{HintPlacement, Pane as UiPane};
 use heca_grid_ui::{
     DragExt, EventExt, HintExt, IdentityExt, LayoutExt, MenuExt, Parent, PlaceExt, PresenceExt,
     StyleExt,
 };
+use heca_reactive::SignalGet as _;
 
-use super::model::PaneShellModel;
+use super::model::{PanePresentation, PaneShellModel};
 
 /// The app seams the shell binds, travelling as **one group** rather than one argument at a time
-/// (AGENTS.md § 0b-bis rule 3) — so a test can hand it the app's edges and nothing else.
+/// — so a test can hand it the app's edges and nothing else.
 #[derive(Clone)]
 pub(crate) struct PaneCallbacks {
     /// What picking this pane does: focus it. Emitted as an `InteractionIntent`, never performed
     /// here — the pane asks, the core does.
     pub(crate) pick: std::rc::Rc<dyn Fn(PaneId)>,
     /// The pane with the keyboard, followed by each frame to light itself up.
-    pub(crate) active_pane: heca_grid_ui::reactive::Signal<Option<PaneId>>,
+    pub(crate) active_pane: heca_reactive::ReadSignal<Option<PaneId>>,
 }
 
-/// The pane shell component. Properties are struct fields and the constructor is a struct literal
-/// (AGENTS.md § 0b-bis rule 2), so a call site reads without counting arguments.
+/// The pane shell component. Properties are struct fields and the constructor is a struct literal, so a call site reads without counting arguments.
 pub(crate) struct PaneShell<'a, C> {
     pub(crate) model: &'a PaneShellModel,
     pub(crate) cb: &'a PaneCallbacks,
@@ -54,115 +53,28 @@ impl<C: heca_grid_ui::builders::IntoChildren> PaneShell<'_, C> {
     /// **The letter is drawn by the framework**, inside `heca_grid_ui::paint_child`, from
     /// `Base::hint_label`. Anything that paints this tree with a direct `.paint(cx)` will show no
     /// letter at all — which is exactly the defect this guards against.
+    #[cfg(test)]
     pub(crate) fn build(self) -> UiPane {
+        let look = heca_grid_ui::builders::LiveValue::fixed(self.model.presentation());
+        self.with_presentation(look)
+    }
+
+    pub(crate) fn with_presentation(
+        self,
+        look: impl heca_grid_ui::builders::IntoLive<PanePresentation>,
+    ) -> UiPane {
         let PaneShellModel {
             pane_id,
             frame,
-            border_color,
             active_border_color,
             border_width,
-            active_border_width,
             border_radius,
-            content_inset,
             active_glow,
             ..
         } = *self.model;
         let active_pane = self.cb.active_pane;
-
-        // **The pane fills whatever rect it is given — it never carries one.** A share, not a
-        // measure: the WM layout engine owns a pane's geometry, and `sync_panes` writes that rect
-        // onto this tree's root every frame. Baking `Px(w)` in here instead meant the tree kept
-        // the width it was first built at, so zooming or resizing left the frame at the old size
-        // while the content moved (found by tracing: asked 648 wide, got 380, forever).
-        let mut pane = UiPane::new()
-            .border_style(frame.into())
-            .width(heca_grid_ui::Length::Percent(1.0))
-            .height(heca_grid_ui::Length::Percent(1.0))
-            .padding(content_inset)
-            .border_color(border_color)
-            .border_width(border_width)
-            // **The pane with the keyboard lights itself up** — its own colour, width and glow,
-            // followed in place; focusing a pane rebuilds nothing.
-            .active_border_color(active_border_color)
-            .active_border_width(active_border_width)
-            .active_glow(active_glow.0, active_glow.1)
-            .active(move || active_pane.get() == Some(pane_id))
-            .radius(border_radius)
-            .hint_tone(heca_grid_ui::Tone::Accent)
-            // What it holds is cut to its round corners, wherever it is drawn — in its column, or
-            // as the picture carried under the pointer.
-            .clip_children(true);
-        // A floating pane covers what is under it, in its own paint: a fill, or a blur of what lies
-        // beneath — no host step has to draw either between the panes.
-        if let Some(float) = self.model.float {
-            pane = if float.frost > 0.0 {
-                pane.blur(float.frost)
-            } else {
-                pane.background(float.background)
-            };
-        }
-
-        // The pane's own identity, from the data — never a counter, never a position. A pane id is
-        // stable across every rebuild, which is what lets a letter stay with the same pane between
-        // openings of the picker.
-        // **One pane, seen in several places.** The sidebar row and the exposé card show this
-        // same pane and declare the same key, so the three of them wear one letter between them.
-        //
-        // **Pressing the pane — or picking its letter — types into what runs in it**, whatever that
-        // is: the pane hands its keyboard to its content part. So that content needs no letter of
-        // its own, and has none; a terminal placed in a dock, handed nothing, keeps its own.
-        let mut pane = pane
-            .key(crate::chrome::pane_key(pane_id))
-            .keyboard_to(PANE_CONTENT_AREA);
-        // **A tiled pane is carried by the window's key and lands beside another** — the framework
-        // runs the drag and paints what follows the pointer; a float is neither picked up nor
-        // dropped on, since it is over everything and moves where it was put.
-        if self.model.float.is_none() {
-            let key = self.model.move_modifier;
-            pane = pane
-                .draggable_as(crate::chrome::PANE_DRAG_KIND)
-                .draggable_when(move |held| crate::modifier::held(key, held))
-                .accepts_beside([crate::chrome::PANE_DRAG_KIND]);
-        }
-
-        // **What a click on a pane means, said in one place, in the order it happens.**
-        //
-        // It was two separate declarations twenty lines apart: a press handler that asked for
-        // focus, and a menu handed to the framework to open on right-click. Nothing ordered them —
-        // it worked only because a press arrives before a release — and reading either one told
-        // you nothing about the gesture. A sidebar row, a dock or a plugin's panel says exactly
-        // this about itself, and nothing outside knows any of them exist.
-        // **What a click on a pane means, and nothing host-private in sight.**
-        //
-        // Either click focuses the pane through the same action. The framework independently
-        // resolves the context menu from the declarations in the tree.
-        //
-        // This carried a struct of host callbacks until now, cloned twice at the call site. A
-        // plugin could build none of that, so a plugin's widget could not act at all.
-        // **Clicking a pane focuses it, whichever button.** The action named, not a function
-        // handed in — a plugin's widget writes the identical line.
-        //
-        // It does not claim the click: a declared menu opens only for a right-click nobody took
-        // (guarded by `a_widget_that_claims_its_own_right_click_beats_the_declaration`), so
-        // claiming it here would suppress menus declared by the pane's content.
-        let mut pane = pane
-            .on_click(move |ev| ev.dispatch(focus_pane(pane_id)))
-            .on_right_click(move |ev| ev.dispatch(focus_pane(pane_id)))
-            // Shift-right-click opens the pane menu. Its entries come from Heca and plugins
-            // that contribute to this menu path.
-            .container_context_menu(|_at| {
-                heca_grid_ui::widgets::ContextMenu::new("pane").child(
-                    heca_grid_ui::widgets::Menu::new("Pane", "What you can do with this pane")
-                        .name(crate::chrome::ContextPath::PANE),
-                )
-            });
-
-        let body = heca_grid_ui::widgets::Flex::column()
-            .area(PANE_CONTENT_AREA)
-            .width(heca_grid_ui::Length::Percent(1.0))
-            .height(heca_grid_ui::Length::Percent(1.0))
-            .child(self.content);
-        pane = pane.child(body);
+        let look = look.into_live();
+        let key = self.model.move_modifier;
 
         let pick = self.cb.pick.clone();
         // **Say what the pick IS, not only what it runs**. The closure emits
@@ -175,7 +87,78 @@ impl<C: heca_grid_ui::builders::IntoChildren> PaneShell<'_, C> {
         // It names the built-in `focus_pane` with the argument that action declares, so the letter,
         // a keybinding, a menu entry and RPC all resolve through one `build_action`.
         let picked = focus_pane(pane_id);
-        pane
+
+        UiPane::new()
+            .border_style(frame.into())
+            // The seat follows the layout engine's rect. The pane fills its current seat
+            // without baking in a size or rebuilding its content when it changes parents.
+            .width(heca_grid_ui::Length::FULL)
+            .height(heca_grid_ui::Length::FULL)
+            .border_color(look.clone().map(|p| p.border))
+            .border_width(border_width)
+            // **The pane with the keyboard lights itself up** — its own colour and glow at the
+            // same width, followed in place; focusing a pane rebuilds and moves nothing.
+            .active_border_color(active_border_color)
+            .active_glow(active_glow.0, active_glow.1)
+            .current(move || active_pane.get() == Some(pane_id))
+            .radius(border_radius)
+            // What it holds is cut to its round corners, wherever it is drawn — in its column, or
+            // as the picture carried under the pointer.
+            .overflow(heca_grid_ui::Overflow::Clip)
+            // A floating pane covers what is under it, in its own paint: a fill, or a blur of what
+            // lies beneath — no host step has to draw either between the panes. A tiled pane
+            // wears neither.
+            .background(
+                look.clone()
+                    .map(|p| p.float.and_then(super::model::FloatLook::fill)),
+            )
+            .blur(
+                look.clone()
+                    .map(|p| p.float.and_then(super::model::FloatLook::frost)),
+            )
+            // The pane's own identity, from the data — never a counter, never a position. A pane
+            // id is stable across every rebuild, which is what lets a letter stay with the same
+            // pane between openings of the picker. **One pane, seen in several places.** The
+            // sidebar row and the exposé card show this same pane and declare the same key, so the
+            // three of them wear one letter between them.
+            .key(crate::chrome::pane_key(pane_id))
+            // **Pressing the pane — or picking its letter — types into what runs in it**, whatever
+            // that is: the pane hands its keyboard to its content part. So that content needs no
+            // letter of its own, and has none; a terminal placed in a dock, handed nothing, keeps
+            // its own.
+            .keyboard_to(PANE_CONTENT_AREA)
+            // **A tiled pane is carried by the window's key and lands beside another** — the
+            // framework runs the drag and paints what follows the pointer.
+            .draggable_as(
+                look.clone()
+                    .map(|p| p.float.is_none().then_some(crate::chrome::PANE_DRAG_KIND)),
+            )
+            .draggable_when(move |held| crate::modifier::held(key, held))
+            .accepts_beside(
+                look.map(|p| p.float.is_none().then_some([crate::chrome::PANE_DRAG_KIND])),
+            )
+            // **Clicking a pane focuses it, whichever button.** The action named, not a function
+            // handed in — a plugin's widget writes the identical line. It does not claim the
+            // click: a declared menu opens only for a right-click nobody took (guarded by
+            // `a_widget_that_claims_its_own_right_click_beats_the_declaration`), so claiming it
+            // here would suppress menus declared by the pane's content.
+            .on_click(move |ev| ev.dispatch(focus_pane(pane_id)))
+            .on_right_click(move |ev| ev.dispatch(focus_pane(pane_id)))
+            // Shift-right-click opens the pane menu. Its entries come from Heca and plugins
+            // that contribute to this menu path.
+            .container_context_menu(|_at| {
+                heca_grid_ui::widgets::ContextMenu::new("pane").child(
+                    heca_grid_ui::widgets::Menu::new("Pane", "What you can do with this pane")
+                        .name(crate::chrome::ContextPath::PANE),
+                )
+            })
+            .child(
+                heca_grid_ui::widgets::Flex::column()
+                    .area(PANE_CONTENT_AREA)
+                    .width(heca_grid_ui::Length::FULL)
+                    .height(heca_grid_ui::Length::FULL)
+                    .child(self.content),
+            )
             // Centred over the pane, which is where the letter is today and what the maintainer
             // expects. `TopCenter` is for compact square targets; a pane is the large-target case.
             .hint_placement(HintPlacement::Center)
@@ -188,7 +171,7 @@ impl<C: heca_grid_ui::builders::IntoChildren> PaneShell<'_, C> {
 }
 
 /// **Focus this pane** — the catalogued action, named rather than performed here.
-fn focus_pane(pane_id: PaneId) -> heca_view::Intent {
+pub(crate) fn focus_pane(pane_id: PaneId) -> heca_view::Intent {
     heca_view::Intent::new("focus_pane").arg("pane_id", heca_view::PropValue::Int(pane_id.0 as i64))
 }
 

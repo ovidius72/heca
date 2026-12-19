@@ -1,3 +1,4 @@
+use heca_reactive::SignalGet as _;
 mod common;
 
 use common::click_at;
@@ -11,7 +12,7 @@ fn button_click_fires_within_bounds() {
 
     let clicked = Rc::new(Cell::new(false));
     let flag = clicked.clone();
-    let mut button = Button::new("DEREZ").on_click(move |_| flag.set(true));
+    let mut button = Button::from("DEREZ").on_click(move |_| flag.set(true));
     LayoutEngine::new().compute(&mut button, Size::new(200.0, 80.0));
 
     let b = button.base().bounds;
@@ -26,7 +27,7 @@ fn button_click_fires_within_bounds() {
 
 #[test]
 fn button_hover_tracks_pointer() {
-    let mut button = Button::new("HOVER");
+    let mut button = Button::from("HOVER");
     LayoutEngine::new().compute(&mut button, Size::new(200.0, 80.0));
     let hovered = button.hovered();
     let b = button.base().bounds;
@@ -73,7 +74,7 @@ fn disabled_button_ignores_clicks_and_focus() {
 
     let clicked = Rc::new(Cell::new(false));
     let flag = clicked.clone();
-    let mut button = Button::new("X")
+    let mut button = Button::from("X")
         .disabled(true)
         .on_click(move |_| flag.set(true));
     LayoutEngine::new().compute(&mut button, Size::new(200.0, 80.0));
@@ -112,10 +113,10 @@ fn disabled_button_label_is_muted_and_faded_on_every_variant() {
         ButtonVariant::Link,
     ] {
         let disabled = button_label_color(
-            &mut Button::new("OK").variant(variant).disabled(true),
+            &mut Button::from("OK").variant(variant).disabled(true),
             &theme,
         );
-        let enabled = button_label_color(&mut Button::new("OK").variant(variant), &theme);
+        let enabled = button_label_color(&mut Button::from("OK").variant(variant), &theme);
         // Disabled label is the theme `muted` hue (not the variant's vivid color)…
         assert_eq!(
             disabled.with_alpha(255),
@@ -185,22 +186,22 @@ fn icon_button_activates_on_click_and_enter_only_when_wired() {
 // ── Button: content is composed from children (viewnode-all-widgets) ────────────────────────
 
 /// The sugar builders are exactly that: they build **children**. There is no separate "simple
-/// mode" — `Button::new(..)` and `.icon(..)` produce the same child vector a caller (or the
+/// mode" — `Button::from(..)` and `.icon(..)` produce the same child vector a caller (or the
 /// `ViewNode` mapper) would compose by hand, so there is one layout and one paint path.
 #[test]
 fn button_sugar_desugars_into_children() {
     assert_eq!(
-        Button::empty().base().children.len(),
+        Button::new().base().children.len(),
         0,
         "empty button has no content"
     );
     assert_eq!(
-        Button::new("Delete").base().children.len(),
+        Button::from("Delete").base().children.len(),
         1,
         "label sugar → one Label child"
     );
 
-    let with_icon = Button::new("Delete").icon(Glyph::Trash);
+    let with_icon = Button::from("Delete").icon(Glyph::Trash);
     assert_eq!(
         with_icon.base().children.len(),
         2,
@@ -208,7 +209,7 @@ fn button_sugar_desugars_into_children() {
     );
 
     // Arbitrary content, any depth — the same vector, composed instead of sugared.
-    let composed = Button::empty().child(
+    let composed = Button::new().child(
         Flex::column()
             .child(
                 Flex::row()
@@ -228,20 +229,30 @@ fn button_sugar_desugars_into_children() {
 /// The button no longer computes its own width from a character count — it **hugs its content**
 /// and taffy measures it. The resulting box must still match the old hand-computed geometry
 /// exactly: label (`chars × font × advance`) + one character of breathing room per side + the
-/// size-scaled base padding.
+/// base padding of its size variant + its border.
 #[test]
 fn button_hugs_its_content_at_the_historical_size() {
     use heca_grid_ui::font::{MONO_ADVANCE_RATIO, MONO_LINE_RATIO};
-    const BASE_PAD: f32 = 10.0; // Button::BASE_PAD (private)
 
-    let mut b = Button::new("DELETE").size(WidgetSize::Large); // Large ⇒ pad_scale == 1.0
+    let mut b = Button::from("DELETE").size(WidgetSize::Large);
     LayoutEngine::new().compute(&mut b, Size::new(400.0, 200.0));
     let fs = b.base().font;
     let bounds = b.base().bounds;
+    // The theme's base padding for a large button.
+    let theme = heca_grid_ui::Theme::default();
+    let base_pad = theme
+        .colors
+        .widgets
+        .button
+        .base_padding
+        .large
+        .resolve_in(fs, &theme.colors);
 
+    // Its border is part of the box (`box-sizing: border-box`), round the padding.
+    let border = b.base().border_width(&theme.colors);
     let chars = "DELETE".chars().count() as f32;
-    let expected_w = (chars + 2.0) * fs * MONO_ADVANCE_RATIO + BASE_PAD * 2.0;
-    let expected_h = fs * MONO_LINE_RATIO + BASE_PAD * 2.0;
+    let expected_w = (chars + 2.0) * fs * MONO_ADVANCE_RATIO + base_pad * 2.0 + border * 2.0;
+    let expected_h = fs * MONO_LINE_RATIO + base_pad * 2.0 + border * 2.0;
     assert!(
         (bounds.size.w - expected_w as f64).abs() < 0.5,
         "width hugs content at the historical size: got {}, want {expected_w}",
@@ -262,10 +273,10 @@ fn button_grows_to_fit_composed_content() {
         LayoutEngine::new().compute(&mut b, Size::new(500.0, 200.0));
         b.base().bounds.size
     };
-    let plain = measure(Button::new("Delete"));
-    let with_icon = measure(Button::new("Delete").icon(Glyph::Trash));
+    let plain = measure(Button::from("Delete"));
+    let with_icon = measure(Button::from("Delete").icon(Glyph::Trash));
     let stacked = measure(
-        Button::empty().child(
+        Button::new().child(
             Flex::column()
                 .child(Label::new("Delete"))
                 .child(Label::new("Ctrl+D")),
@@ -285,7 +296,7 @@ fn button_grows_to_fit_composed_content() {
 #[test]
 fn button_size_variant_cascades_to_composed_content() {
     let label_font = |size: WidgetSize| {
-        let mut b = Button::new("SAVE").icon(Glyph::Check).size(size);
+        let mut b = Button::from("SAVE").icon(Glyph::Check).size(size);
         LayoutEngine::new().compute(&mut b, Size::new(400.0, 200.0));
         // children = [Icon, Label]; read the label's resolved font.
         b.base().children[1].base().font
@@ -296,7 +307,7 @@ fn button_size_variant_cascades_to_composed_content() {
     );
 
     // An explicit choice on the child wins over the inherited one.
-    let mut b = Button::new("SAVE").size(WidgetSize::Small);
+    let mut b = Button::from("SAVE").size(WidgetSize::Small);
     b.base_mut().children[0]
         .base_mut()
         .style
@@ -331,7 +342,7 @@ fn composed_content_inherits_the_buttons_state_color() {
 
     // An explicit child color opts out of inheritance entirely.
     let pinned = button_label_color(
-        &mut Button::empty().child(Label::new("OK").color(theme.colors.success)),
+        &mut Button::new().child(Label::new("OK").color(theme.colors.success)),
         &theme,
     );
     assert_eq!(
@@ -346,8 +357,8 @@ fn composed_content_inherits_the_buttons_state_color() {
 #[test]
 fn a_button_is_one_tab_stop_whatever_it_contains() {
     let mut ui = Flex::row()
-        .child(Button::new("A").child(Toggle::new())) // an interactive child, as decoration
-        .child(Button::new("B"));
+        .child(Button::from("A").child(Toggle::new())) // an interactive child, as decoration
+        .child(Button::from("B"));
 
     let mut focus = FocusManager::new();
     focus.advance(&mut ui, true);

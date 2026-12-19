@@ -2,9 +2,9 @@
 //! `Icon::glyph(..)`, with no rebuild.
 
 use heca_grid_ui::prelude::*;
-use heca_grid_ui::reactive::{SignalGet, SignalUpdate, signal};
 use heca_grid_ui::widgets::{Glyph, Visibility};
 use heca_grid_ui::{DrawCommand, LayoutEngine, PaintCx, Scene, Size, Theme};
+use heca_reactive::{SignalGet, SignalUpdate, signal};
 
 fn texts(widget: &dyn heca_grid_ui::Component) -> Vec<String> {
     let theme = Theme::default();

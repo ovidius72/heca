@@ -21,9 +21,9 @@
 
 use crate::builders::{LayoutExt, Parent, StyleExt};
 use crate::color::Color;
-use crate::component::{Base, Component, PaintCx, paint_child};
-use crate::reactive::{Signal, SignalGet};
+use crate::component::{Base, Component};
 use crate::style::{Direction, Length};
+use heca_reactive::Signal;
 
 mod keycap;
 mod placement;
@@ -37,7 +37,7 @@ pub use placement::{HintPlacement, HintStyle};
 /// A transparent wrapper that carries a hint letter on behalf of a **region** — a group of widgets,
 /// or something that is not a widget you can put a builder on.
 ///
-/// It no longer *draws* the letter: [`paint_child`] does that for
+/// It no longer *draws* the letter: [`paint_child`](crate::paint_child) does that for
 /// every widget carrying one, so a widget can be pickable on its own and this is a decorator you
 /// reach for when there is nothing to hang the declaration on.
 pub struct KeyHint {
@@ -64,19 +64,20 @@ impl KeyHint {
 
     fn wrap(child: crate::WidgetModel) -> Self {
         let mut base = Base::new();
-        // Hug the child so the wrapper's bounds match it (overlay positions off them).
-        base.style.layout.width = Length::Auto;
-        base.style.layout.height = Length::Auto;
-        // …and transparent to layout as well, or a child sized as a share resolves it against
-        // this wrapper and quietly becomes its content size instead.
+        // Transparent to layout, or a child sized as a share resolves it against this wrapper and
+        // quietly becomes its content size instead.
         crate::component::wrap_transparently(&mut base, child.as_ref());
+        Self {
+            base: base.child(child),
+        }
+        // Hug the child so the wrapper's bounds match it (overlay positions off them).
+        .width(Length::Auto)
+        .height(Length::Auto)
         // Column direction so the single child stretches to the wrapper's full width
         // (cross-axis, default `Align::Stretch`). This keeps the wrapper transparent
         // to a stretching parent: a wide list row fills its column instead of
         // shrinking to content width, while a hugged square target is unaffected.
-        base.style.layout.direction = Direction::Column;
-        base.children.push(child);
-        Self { base }
+        .direction(Direction::Column)
     }
 
     /// Bind the **host-owned** hint signal. The app sets `Some(letter)` when a
@@ -85,15 +86,6 @@ impl KeyHint {
     pub fn hint(mut self, hint: Signal<Option<String>>) -> Self {
         self.base.hint_label = hint;
         self
-    }
-
-    /// The hint signal (e.g. to set/clear it directly).
-    ///
-    /// It **is** [`Base::hint_label`], not a second signal beside it: the universal picker offers a
-    /// letter through the base slot and a host mode (pane-select, swap) sets the same one, so the
-    /// two cannot show different letters over one target.
-    pub fn hint_signal(&self) -> Signal<Option<String>> {
-        self.base.hint_label
     }
 
     // ── The four cap knobs ────────────────────────────────────────────────────────────────
@@ -125,12 +117,12 @@ impl KeyHint {
         crate::builders::HintExt::hint_color(self, c)
     }
 
-    /// Nudge the keycap down by `px` logical pixels after placement (positive = down).
-    /// Use it to drop a `TopCenter` cap from a tall target's top edge onto its header
-    /// row (e.g. align with a workspace dock's title).
+    /// Nudge the keycap down after placement (positive = down) — a step or a theme measure, as
+    /// [`HintExt::hint_offset_y`](crate::builders::HintExt::hint_offset_y). Use it to drop a
+    /// `TopCenter` cap from a tall target's top edge onto its header row.
     #[heca_grid_ui_macros::prop]
-    pub fn offset_y(self, px: f64) -> Self {
-        crate::builders::HintExt::hint_offset_y(self, px)
+    pub fn offset_y(self, offset: impl Into<crate::style::Space>) -> Self {
+        crate::builders::HintExt::hint_offset_y(self, offset)
     }
 }
 
@@ -141,20 +133,7 @@ impl Component for KeyHint {
     fn base_mut(&mut self) -> &mut Base {
         &mut self.base
     }
-
-    /// Just the wrapped, still-interactive child. **The letter is not drawn here** — `paint_child`
-    /// draws it for every widget that carries one, this wrapper included, so being pickable stopped
-    /// depending on being wrapped.
-    fn paint(&self, cx: &mut PaintCx) {
-        if !self.base.visible.get_untracked() {
-            return;
-        }
-        for child in &self.base.children {
-            paint_child(child.as_ref(), cx);
-        }
-    }
 }
 
-impl LayoutExt for KeyHint {}
 impl StyleExt for KeyHint {}
 impl Parent for KeyHint {}

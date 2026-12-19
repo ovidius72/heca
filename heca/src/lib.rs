@@ -36,46 +36,48 @@ pub use args::{ArgKind, ArgSpec};
 pub use chrome::panes::pane_items::{PANE_ARG, PaneChip, PaneFacts, PaneLine};
 pub use chrome::panes::terminal::Terminal;
 pub use chrome::{
-    BuildCx, ChromeEvent, ChromeIntentEmitter, ContainerContribution, ContextMenuContribution,
-    Contribution, PlaceDock, RegionId, RegionSet, fires, picks, regions,
+    BuildCx, ChromeEvent, ChromeIntentEmitter, ChromeSubscription, ContainerContribution,
+    ContextMenuContribution, Contribution, IntoEventNames, PlaceDock, RegionId, RegionSet, fires,
+    picks, regions,
 };
 // A bar item: `bars(..).start/center/end(..)`, the `BarItem` it takes, and the words that place one.
+pub use chrome::panes::workspace::{ColumnValues, WorkspaceRect, WorkspaceValues};
 pub use chrome::{
     BarHandle, BarId, BarItem, BarPlacement, BarSide, IntoBarItems, PlaceBarItem, PlacedBarItem,
     bars,
 };
-pub use chrome::{IntoPaletteItems, PaletteItem, PaletteList, PaletteRow, PaletteRows};
-pub use components::FolderLine;
+pub use chrome::{IntoPaletteItems, PaletteItem, PaletteList, PaletteRow};
+pub use components::{FolderLine, FolderLineProps};
 pub use entry::{
-    ActionCatalogSnapshot, ActionCx, ActionRequest, ActionResult, Extension, ExtensionConfigError,
-    ExternalRequest, LayerBuilder, LayerCx, Permit, ProjectCx, Projection, RequestOutcome,
-    RequestRef, Requester, SavedError, Scope, Sender, ServerEvent, Service, ServiceCx,
-    ServiceInbox, ServiceRegistration, ServiceResult, ServiceSendError, ServiceState,
-    ServiceTicket, SessionChange, SessionEntry, SessionEvent, SessionKey, SessionState, Sessions,
-    StartCx, StateEvent, Stop, SubmitError, Update, WorkspaceKey, extension, register_widget,
+    ActionCatalogSnapshot, ActionCx, ActionRequest, ActionResult, App, Extension,
+    ExtensionConfigError, ExternalRequest, LayerBuilder, LayerCx, MountCx, Permit, ProjectCx,
+    Projection, RequestOutcome, RequestRef, Requester, Root, RootConfig, SavedError, Scope, Sender,
+    ServerEvent, Service, ServiceCx, ServiceInbox, ServiceRegistration, ServiceResult,
+    ServiceSendError, ServiceState, ServiceTicket, SessionChange, SessionEntry, SessionEvent,
+    SessionKey, SessionState, Sessions, StartCx, StateEvent, Stop, SubmitError, Update,
+    WorkspaceApp, WorkspaceKey, extension, register_widget, run,
 };
+pub use heca_grid_ui::component::{ComponentInstance, Initial, TreeEvent};
+mod store;
+pub use heca_grid_ui::provider;
 pub use heca_view::{Intent, PropMap, PropValue};
 pub use heca_view_realize::WidgetDefinition;
 pub use notification::{Notification, NotificationAction};
 pub use providers::{ChromeCtx, Provider, ProviderCx, ProviderHandles};
 /// Talking to a running heca server from outside it — see [`socket::request`] and [`socket::Attached`].
 pub use server::socket::client as socket;
+pub use store::{AppStore, store};
 
-use app::events::handle_window_event;
-use app::events::{AppEvent, LoopEvent, WindowKey, WindowProxy};
+use app::events::{LoopEvent, WindowKey, WindowProxy};
 pub(crate) use app::focus::switch_workspace_tracked;
-use app::interaction::dispatch_intent;
 use app::registry::{build_keymaps, build_registry};
-pub(crate) use app::render::update_session_viewport;
 pub(crate) use app::selection::{collect_all_pane_candidates, find_pane_location};
 use app::startup::init_state as build_initial_state;
 use app::terminal_metrics::refresh_terminal_cell_size;
 use app_state::AppState;
 use heca_config::theme::AppConfig;
 pub use heca_core::layout::PaneId;
-use winit::application::ApplicationHandler;
-use winit::event::WindowEvent;
-use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
+use winit::event_loop::{ActiveEventLoop, EventLoopProxy};
 
 use winit::window::WindowId;
 
@@ -90,6 +92,7 @@ pub(crate) fn pane_name(_id: PaneId) -> String {
 /// **Which window `state` is**, and what it installed in the library and for notifications — put
 /// back in place whenever its turn comes (see [`HecaApp::activate`]).
 struct WindowSeat {
+    store: AppStore,
     key: WindowKey,
     library: heca_grid_ui::WindowContext,
     notifications: Option<crate::notification::NotificationSink>,
@@ -99,12 +102,14 @@ impl WindowSeat {
     /// What the window just built installed.
     fn capture(key: WindowKey) -> Self {
         Self {
+            store: store(),
             key,
             library: heca_grid_ui::WindowContext::capture(),
             notifications: crate::notification::notification_sink(),
         }
     }
     fn enter(&self) {
+        self.store.enter();
         self.library.enter();
         crate::notification::set_notification_sink(self.notifications.clone());
     }
@@ -127,6 +132,7 @@ struct ParkedWindow {
 /// are shared; each window has its own connection to the server, its own view and its own copy of
 /// the registry.
 struct HecaApp {
+    content: WorkspaceApp,
     launch_mode: crate::app::cli::LaunchMode,
     startup_error: Option<std::io::Error>,
     state: Option<Box<AppState>>,
@@ -258,6 +264,7 @@ impl HecaApp {
     fn new(
         event_proxy: EventLoopProxy<LoopEvent>,
         launch_mode: crate::app::cli::LaunchMode,
+        content: WorkspaceApp,
     ) -> Self {
         let app_config = AppConfig::load();
         let registry = build_registry();
@@ -270,6 +277,7 @@ impl HecaApp {
         crate::app::conflicts::settle_drag_modifiers(&app_config.config.settings, &mut conflicts);
 
         Self {
+            content,
             launch_mode,
             startup_error: None,
             state: None,
@@ -356,10 +364,7 @@ impl HecaApp {
             state.appearance = self.app_config.config.appearance.clone();
             crate::chrome::window::theme::apply_widget_settings(&state.appearance);
             state.settings = crate::app_state::WindowSettings::from_config(&self.app_config);
-            crate::app::startup::apply_window_min_size(
-                state.window.as_ref(),
-                &self.app_config.config.settings,
-            );
+            crate::app::startup::apply_window_min_size(state.window.as_ref(), &self.app_config);
             crate::chrome::panes::pane_items::report_pane_items(state);
             // The layout's own options, by the one mapping startup uses too.
             state
@@ -370,15 +375,14 @@ impl HecaApp {
             state.font_config = self.app_config.config.font.clone();
             // Sidebar width is config-driven; re-apply on reload (resets any runtime
             // drag-resize to the configured/clamped value).
-            let sidebar_width = self.app_config.config.appearance.effective_sidebar_width();
-            state.chrome_state.set_left_size(sidebar_width);
-            state.chrome_state.set_right_size(sidebar_width);
+            state
+                .chrome_state
+                .apply_sidebar_width(&self.app_config.config.appearance);
             // Where docks go follows `[[docks]]` like everything else: a dock whose entry changed
             // is moved, reordered, taken out or made again.
-            state.chrome_host.reload_docks(
-                &crate::providers::ChromeCtx::new(&state.chrome_state),
-                &self.app_config.config.docks,
-            );
+            state
+                .chrome_host
+                .reload_docks(&self.app_config.config.docks);
             // Where bar items go follows `[[bar_items]]` the same way.
             state.bars.reload(&self.app_config.config.bar_items);
             state
@@ -391,7 +395,7 @@ impl HecaApp {
             state.terminal_layers.clear();
             // The pane shells and the headers they hold bake the theme, fonts and shortcuts at
             // build, so a reload drops them all and the next frame rebuilds them.
-            crate::chrome::clear_workspace(state);
+            crate::app::frame::workspace::clear_workspace(state);
             state.prefix = crate::app_state::PrefixKey::from_config(&self.app_config.config.keys);
             state.widget_keymap =
                 crate::app::registry::build_widget_keymap(&self.app_config.config);
@@ -410,7 +414,7 @@ impl HecaApp {
             // itself (`ClientMsg::Reload`) — the window hands nothing over. How many lines a card
             // may show is a window-side presentation choice the mounted `ToastStack` reads, so it
             // stays here.
-            heca_grid_ui::reactive::SignalUpdate::set(
+            heca_reactive::SignalUpdate::set(
                 &state.notification_max_lines,
                 self.app_config
                     .config
@@ -419,18 +423,19 @@ impl HecaApp {
                     .max_lines
                     .max(1),
             );
-            // Layout options and chrome geometry changes must reflow the real viewport
-            // path so cached column widths, pane sizes, and working areas stay
-            // coherent after reload.
-            update_session_viewport(state);
+            // New layout options (gap, padding, centring) re-fit the view at the box the panes
+            // already have; a box that changes with the new chrome is handed over by the next
+            // frame, which lays the window grid out before it places a pane.
+            let panes = state.layout().viewport();
+            state.layout_mut().update_viewport(panes);
             // Force a full chrome rebuild so STRUCTURAL config (border style, pane
             // info bar, etc.) re-applies — the chrome is otherwise only rebuilt when
-            // `chrome_signature` changes, which can miss config edits.
+            // `ChromeShape::signature` changes, which can miss config edits.
             //
             // This drops the *build*, never the tree: the window root and every surface hanging
             // from it are untouched, so a reload while an overlay is open leaves the overlay
             // exactly where it was. That is the whole reason the chrome is a child of the root
-            // rather than the root itself (`docs/surface-compositor.md` § 0.8).
+            // rather than the root itself.
             state.chrome_tree = None;
             state.needs_redraw = true;
             // Reload runs in `about_to_wait`; request an explicit redraw so the
@@ -514,6 +519,7 @@ impl HecaApp {
             event_loop,
             proxy,
             launch,
+            &self.content,
         ))?;
         let mut registry = self.base_registry.clone();
         let mut later = crate::app::conflicts::Conflicts::default();
@@ -610,6 +616,7 @@ impl HecaApp {
     fn close_active(&mut self, event_loop: &ActiveEventLoop) {
         self.state = None;
         self.active = None;
+        AppStore::leave();
         self.registry = self.base_registry.clone();
         match self.parked.first().map(|w| w.seat.key) {
             Some(next) => {
@@ -625,7 +632,7 @@ impl HecaApp {
 /// Success: a plain "Configuration reloaded" that auto-dismisses. Failure: a **sticky**
 /// "Config reload failed" carrying the parse error and a **Retry** action; `dismiss_after` on
 /// Retry so clicking it clears the error and the retried reload raises a fresh card rather than
-/// mutating this one in place. Both share `dedup_key` so a fixed-then-reloaded config does not
+/// mutating this one in place. Both share `tag` so a fixed-then-reloaded config does not
 /// stack toasts.
 /// **Keys the user's files set that heca does not read**, as one card at start-up and after each
 /// reload — a retired name with the one that replaced it, a misspelling as unknown. The same list
@@ -644,7 +651,7 @@ fn notify_theme_problems(app: &heca_config::loader::AppConfig) {
         app.config.settings.theme
     ))
     .body(app.theme_problems.join("\n"))
-    .dedup_key("config-theme")
+    .tag("config-theme")
     .originator()
     .send();
 }
@@ -672,7 +679,7 @@ fn notify_unread_keys() {
         .join("\n");
     Notification::warning("Some configuration keys are not read")
         .body(body)
-        .dedup_key("config-unread")
+        .tag("config-unread")
         .originator()
         .send();
 }
@@ -682,14 +689,14 @@ fn notify_reload_outcome(outcome: Result<(), heca_config::loader::ConfigError>) 
     match outcome {
         Ok(()) => {
             Notification::success("Configuration reloaded")
-                .dedup_key("config-reload")
+                .tag("config-reload")
                 .originator()
                 .send();
         }
         Err(e) => {
             Notification::danger("Config reload failed")
                 .body(e.to_string())
-                .dedup_key("config-reload")
+                .tag("config-reload")
                 .action(
                     NotificationAction::new("Retry", heca_view::Intent::new("reload_config"))
                         .dismiss_after(true),
@@ -698,202 +705,6 @@ fn notify_reload_outcome(outcome: Result<(), heca_config::loader::ConfigError>) 
                 .originator()
                 .send();
         }
-    }
-}
-
-impl ApplicationHandler<LoopEvent> for HecaApp {
-    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        if self.state.is_none() && self.parked.is_empty() {
-            crate::entry::widgets::freeze();
-            if let Err(error) = self.open_window(event_loop, self.launch_mode.clone()) {
-                self.startup_error = Some(error);
-                event_loop.exit();
-            }
-        }
-    }
-
-    fn window_event(
-        &mut self,
-        _event_loop: &ActiveEventLoop,
-        window_id: WindowId,
-        event: WindowEvent,
-    ) {
-        let Some(key) = self.key_of(window_id) else {
-            return;
-        };
-        self.activate(key);
-        let state = match self.state.as_mut() {
-            Some(s) => s,
-            None => return,
-        };
-
-        let _slow = crate::slow_steps::step("client.window_event");
-        handle_window_event(&self.registry, &self.keymaps, state, event);
-    }
-
-    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        app::lifecycle::about_to_wait(self, event_loop);
-    }
-
-    fn user_event(&mut self, event_loop: &ActiveEventLoop, event: LoopEvent) {
-        match event {
-            LoopEvent::NewWindow { session } => self.open_another_window(event_loop, session),
-            LoopEvent::Window { window, event } => {
-                if self.activate(window) {
-                    self.window_event_from_loop(event_loop, event);
-                }
-            }
-        }
-    }
-}
-
-impl HecaApp {
-    /// One of the window being handled's own events.
-    fn window_event_from_loop(&mut self, event_loop: &ActiveEventLoop, event: AppEvent) {
-        self.receive_server();
-        if matches!(event, AppEvent::CloseWindow) {
-            self.close_active(event_loop);
-            return;
-        }
-        let Some(state) = self.state.as_mut() else {
-            return;
-        };
-        match event {
-            AppEvent::CloseWindow => {}
-            // **Only a wake.** The turn this event brings round ends in `about_to_wait`, which reads
-            // the terminals and mirrors the chrome once and asks for a frame if anything changed —
-            // doing it here as well read everything twice per wake. The wake latch is reset as the
-            // frame starts (or at the end of a turn that asks for none), so a terminal writing
-            // without pause wakes the loop at most once per frame.
-            AppEvent::BackendWake => {}
-            // **A widget asked for a frame** (`request_frame`): what it painted differently is found by
-            // comparing scenes, so it is not a mark that repaints the whole window.
-            AppEvent::RequestRedraw => {
-                crate::app::frame_reasons::report("event RequestRedraw");
-                state.window.request_redraw();
-            }
-            AppEvent::ChromeIntent { source, intent } => {
-                let _ = dispatch_intent(state, &self.registry, source, intent);
-                state.mark_full_redraw();
-                crate::app::frame_reasons::report("event ChromeIntent");
-                state.window.request_redraw();
-            }
-            AppEvent::TerminalInput { terminal, input } => {
-                let _slow = crate::slow_steps::step("client.terminal_input");
-                // **A frame only when the input changed something on screen** — each handler marks
-                // that itself (a selection grew, the history scrolled, the view snapped down). A
-                // key's echo and a program's answer to the mouse arrive as output, which asks for
-                // its own frame; redrawing the whole window on every key and every pointer move
-                // over a terminal was most of the frames drawn while typing.
-                let marked_before = std::mem::replace(&mut state.needs_redraw, false);
-                crate::app::terminal_host::on_terminal_input(
-                    state,
-                    &self.registry,
-                    terminal,
-                    input,
-                );
-                let changed = state.needs_redraw;
-                state.needs_redraw |= marked_before;
-                if changed {
-                    crate::app::frame_reasons::report("event TerminalInput");
-                    state.window.request_redraw();
-                }
-            }
-            AppEvent::RaiseNotification { draft } => {
-                // `notification::raise` is the host's clock, on the event loop's own turn, never
-                // the caller's — shared with the name-keyed `notify` action.
-                crate::notification::raise(state, draft);
-                crate::app::frame_reasons::report("event RaiseNotification");
-                state.window.request_redraw();
-            } // Answered before the state guard above (it must reply even while starting).
-        }
-    }
-}
-
-/// **The program heca runs as** — its name and, optionally, its icon — in THE SYNTAX:
-///
-/// ```ignore
-/// heca::App::new("Heca Pro").icon(include_bytes!("../assets/icon.png")).run();
-/// ```
-///
-/// `heca::run("heca")` is `App::new("heca").run()`. The icon is the window's (Windows, Linux) and
-/// the Dock's (macOS) while the program runs; without one, heca's own logo. A user's `icon.png`
-/// beside `config.toml` wins over both. The installed app's icon comes from its package.
-pub struct App {
-    name: String,
-    icon: Option<&'static [u8]>,
-}
-
-impl App {
-    /// A program called `name` — the window's title before a session, and the `{app}` of titles.
-    pub fn new(name: impl Into<String>) -> Self {
-        Self {
-            name: name.into(),
-            icon: None,
-        }
-    }
-
-    /// Its icon: an encoded image (PNG), shown for the window and the Dock while it runs.
-    pub fn icon(mut self, png: &'static [u8]) -> Self {
-        self.icon = Some(png);
-        self
-    }
-
-    /// Run it — [`run`] with this name and icon.
-    pub fn run(self) {
-        if let Some(icon) = self.icon {
-            crate::entry::app_icon::set(icon);
-        }
-        run(self.name);
-    }
-}
-
-/// Run heca: answer a command-line question and return, or open the window and run until it closes.
-///
-/// The whole of the `heca` program, and the last line of any program built on it — whatever a
-/// crate adds first is picked up here.
-///
-/// `app_name` is the program's own fixed name — `heca::run("heca")`, `heca::run("Heca Pro")`: the
-/// window's title before it attaches to a session, and the `{app}` of the title formats.
-pub fn run(app_name: impl Into<String>) {
-    crate::entry::app_name::set(app_name.into());
-    // Where this heca's config and data live is this heca's own setting: no program in a pane, and
-    // no heca started inside one, inherits it.
-    heca_core::backend::terminal::keep_from_panes(heca_config::state_file::HOST_ONLY_ENV);
-    if let Some(result) = heca_core::agent::launcher::run_if_requested() {
-        let code = result.unwrap_or_else(|error| {
-            // The private entry runs either an agent launch or one of its reports.
-            eprintln!("[heca] agent integration: {error}");
-            1
-        });
-        std::process::exit(code);
-    }
-    // Command-line questions — `--help`, `--show-keys`, `--list-actions`, `--describe-action` —
-    // are answered and exited before the window, so a script can ask heca anything without a GPU.
-    // One table dispatches and documents them; see `app::cli`.
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    if crate::app::cli::run_if_requested(&args) {
-        return;
-    }
-    // **The launcher the agents' integrations run now runs this heca** — so a hook installed from a
-    // build that has since gone works again the moment any heca opens. See `agent::launcher`.
-    if let Err(error) = crate::agent::launcher::refresh() {
-        eprintln!("[heca] could not point the agent launcher at this heca: {error}");
-    }
-    let event_loop = EventLoop::<LoopEvent>::with_user_event()
-        .build()
-        .expect("Failed to create event loop");
-    event_loop.set_control_flow(ControlFlow::Wait);
-    let event_proxy = event_loop.create_proxy();
-    // Ordinary windows connect to the shared daemon; only standalone hosts it in-process.
-    let mut app = HecaApp::new(event_proxy, crate::app::cli::launch_mode(&args));
-    event_loop
-        .run_app(&mut app)
-        .expect("Failed to run event loop");
-    if let Some(error) = app.startup_error {
-        // Said where it will be seen — also when heca was opened from the Dock, with no terminal.
-        crate::app::startup_notice::show("heca could not open", &error.to_string());
-        std::process::exit(1);
     }
 }
 
@@ -927,7 +738,7 @@ mod reload_notification_tests {
             n.severity,
             crate::notification::NotificationSeverity::Success
         );
-        assert_eq!(n.dedup_key.as_deref(), Some("config-reload"));
+        assert_eq!(n.tag.as_deref(), Some("config-reload"));
         assert!(n.actions.is_empty());
         assert!(n.lifecycle.expires(), "success auto-dismisses");
     }
@@ -947,7 +758,7 @@ mod reload_notification_tests {
         assert_eq!(n.title, "Config reload failed");
         assert_eq!(n.severity, crate::notification::NotificationSeverity::Error);
         assert!(n.body.as_deref().unwrap().contains("line 3"));
-        assert_eq!(n.dedup_key.as_deref(), Some("config-reload"));
+        assert_eq!(n.tag.as_deref(), Some("config-reload"));
         assert!(!n.lifecycle.expires(), "failure is sticky");
         assert_eq!(n.actions.len(), 1);
         assert_eq!(n.actions[0].intent.action, "reload_config");

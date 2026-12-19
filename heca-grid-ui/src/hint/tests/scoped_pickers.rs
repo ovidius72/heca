@@ -4,12 +4,13 @@
 //! their ⊠ icons mean *remove that*. One picker over both hands out twice the letters, and half of
 //! them delete what you meant to jump to.
 
+use crate::FrameWalk as _;
 use crate::builders::EventExt;
 
 use crate::builders::{HintExt, Parent};
 use crate::component::Component;
-use crate::reactive::{SignalGet, SignalUpdate};
 use crate::widgets::{Button, Flex, KeyHintGroup, Label};
+use heca_reactive::{SignalGet, SignalUpdate};
 
 /// Real bounds, because a target nobody can see is not a target — a zero-sized widget is
 /// dropped before it can be lettered, which would make every assertion below pass for the
@@ -41,8 +42,8 @@ fn walk(node: &dyn Component, out: &mut Vec<String>) {
 /// and a surface's picker silently ignoring an ordinary button is worth closing.
 fn card_and_close() -> Flex {
     Flex::column()
-        .child(Button::new("card").on_hint(|| {}))
-        .child(Button::new("close").on_hint(|| {}).hint_scope(["close"]))
+        .child(Button::from("card").on_hint(|| {}))
+        .child(Button::from("close").on_hint(|| {}).hint_scope(["close"]))
 }
 
 /// **Naming a scope takes a target out of the ordinary picker.** This is the property the
@@ -62,9 +63,12 @@ fn a_scoped_target_is_not_in_the_ordinary_picker() {
 /// …and the scoped picker letters its own set, and nothing else.
 #[test]
 fn a_scoped_picker_letters_only_what_named_it() {
-    let mut group = KeyHintGroup::new(card_and_close()).scope("close");
+    let open = heca_reactive::signal(false);
+    let mut group = KeyHintGroup::new(card_and_close())
+        .scope("close")
+        .open(open);
     lay_out(&mut group);
-    group.open_signal().set(true);
+    open.set(true);
     group.tick(0.0);
     let labelled = labels(&group);
     assert_eq!(labelled, vec!["close"], "only the ⊠, never the card");
@@ -73,9 +77,10 @@ fn a_scoped_picker_letters_only_what_named_it() {
 /// An unscoped picker keeps behaving exactly as every picker does today.
 #[test]
 fn an_unscoped_picker_letters_the_unscoped_targets() {
-    let mut group = KeyHintGroup::new(card_and_close());
+    let open = heca_reactive::signal(false);
+    let mut group = KeyHintGroup::new(card_and_close()).open(open);
     lay_out(&mut group);
-    group.open_signal().set(true);
+    open.set(true);
     group.tick(0.0);
     assert_eq!(
         labels(&group),
@@ -89,9 +94,12 @@ fn an_unscoped_picker_letters_the_unscoped_targets() {
 /// silently lettered every card would remove what you meant to go to.
 #[test]
 fn a_picker_that_matches_nothing_letters_nothing() {
-    let mut group = KeyHintGroup::new(card_and_close()).scope("nobody");
+    let open = heca_reactive::signal(false);
+    let mut group = KeyHintGroup::new(card_and_close())
+        .scope("nobody")
+        .open(open);
     lay_out(&mut group);
-    group.open_signal().set(true);
+    open.set(true);
     group.tick(0.0);
     assert!(labels(&group).is_empty(), "fail closed, never open");
 }
@@ -105,14 +113,16 @@ fn a_picker_that_matches_nothing_letters_nothing() {
 /// with the stop deleted, which is exactly what sabotaging it revealed.
 #[test]
 fn a_picker_stops_at_another_pickers_subtree() {
-    let inner = KeyHintGroup::new(Button::new("theirs").on_hint(|| {})).scope("other");
+    let inner = KeyHintGroup::new(Button::from("theirs").on_hint(|| {})).scope("other");
+    let open = heca_reactive::signal(false);
     let mut outer = KeyHintGroup::new(
         Flex::column()
-            .child(Button::new("mine").on_hint(|| {}))
+            .child(Button::from("mine").on_hint(|| {}))
             .child(inner),
-    );
+    )
+    .open(open);
     lay_out(&mut outer);
-    outer.open_signal().set(true);
+    open.set(true);
     outer.tick(0.0);
     assert_eq!(
         labels(&outer),
@@ -125,8 +135,8 @@ fn a_picker_stops_at_another_pickers_subtree() {
 #[test]
 fn the_ordinary_picker_stops_at_a_scoped_picker() {
     let mut tree = Flex::column()
-        .child(Button::new("mine").on_click(|_| {}))
-        .child(KeyHintGroup::new(Button::new("theirs").on_hint(|| {})).scope("other"));
+        .child(Button::from("mine").on_click(|_| {}))
+        .child(KeyHintGroup::new(Button::from("theirs").on_hint(|| {})).scope("other"));
     lay_out(&mut tree);
     assert_eq!(
         crate::collect_hints(&tree).len(),
@@ -144,13 +154,15 @@ fn the_ordinary_picker_stops_at_a_scoped_picker() {
 /// own verb and get no letters, with nothing to say why.
 #[test]
 fn a_surfaces_own_picker_letters_an_ordinary_button() {
+    let open = heca_reactive::signal(false);
     let mut group = KeyHintGroup::new(
         Flex::column()
-            .child(Button::new("act").on_click(|_| {}))
+            .child(Button::from("act").on_click(|_| {}))
             .child(Label::new("just text")),
-    );
+    )
+    .open(open);
     lay_out(&mut group);
-    group.open_signal().set(true);
+    open.set(true);
     group.tick(0.0);
     assert_eq!(
         labels(&group),
@@ -162,7 +174,7 @@ fn a_surfaces_own_picker_letters_an_ordinary_button() {
 /// A target may answer to several pickers.
 #[test]
 fn a_target_can_belong_to_more_than_one_picker() {
-    let button = Button::new("both")
+    let button = Button::from("both")
         .on_click(|_| {})
         .hint_scope(["close", "other"]);
     // Asked through what a picker actually calls, not the scope test underneath it.
@@ -184,7 +196,7 @@ fn a_target_collected_with_a_scope_is_run_by_its_path() {
     let ran = Rc::new(Cell::new(false));
     let seen = ran.clone();
     let mut root = Flex::column().child(
-        Button::new("link")
+        Button::from("link")
             .hint_scope(["links"])
             .on_hint(move || seen.set(true)),
     );

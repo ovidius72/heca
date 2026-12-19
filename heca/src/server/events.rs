@@ -1,5 +1,5 @@
 //! Fan server-side events — the same [`Change`]s a window reacts to — out to
-//! `heca rpc --events` subscribers (T546).
+//! `heca rpc --events` subscribers.
 //!
 //! A subscriber is a script connected over the control socket. The server holds the sending end of
 //! a bounded channel per subscriber (`[settings.connection] queue_capacity` lines); the socket's

@@ -89,7 +89,10 @@ fn session_with_panes() -> heca_core::layout::testing::Windowed {
 }
 
 fn mirrored_panes(session: &heca_core::layout::Session) -> crate::chrome::PaneRuntimeStore {
-    let state = crate::chrome::SharedChromeState::new(280.0, 260.0);
+    let state = crate::chrome::SharedChromeState::new(
+        heca_grid_ui::Length::Px(280.0),
+        heca_grid_ui::Length::Px(260.0),
+    );
     for pane in session
         .workspaces
         .iter()
@@ -153,7 +156,6 @@ fn adding_one_mode_declares_its_rows_and_both_ways_to_open_it() {
             |_| Box::new(|| {}),
         );
         assert!(rows.iter().any(|row| row.id == "custom:ws:0"));
-        assert_eq!(rows.len(), palette.label_signals().len());
         let mut palette = if named {
             palette.query_in(Some("custom"), "edit").default_open(true)
         } else {
@@ -534,7 +536,7 @@ fn a_column_row_is_named_by_its_panes_and_the_focused_one_is_current() {
 }
 
 /// **A pane row follows its pane while the palette is open** — start another program in it and
-/// the row renames itself, with the palette never rebuilt.
+/// the row renames itself, with the palette never rebuilt: it is found by its new name.
 #[test]
 fn a_pane_row_renames_itself_when_its_pane_changes() {
     let session = session_with_panes();
@@ -546,11 +548,18 @@ fn a_pane_row_renames_itself_when_its_pane_changes() {
         .iter()
         .position(|row| row.id == "pane:1")
         .expect("the zsh pane has a row");
-    let palette = rows.iter().fold(CommandPalette::new(), |palette, row| {
-        palette.command(Command::new(label_of(row), || {}))
-    });
-    let title = palette.label_signals()[at];
-    assert_eq!(title.get_untracked(), "zsh");
+    let ran = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let mut palette = CommandPalette::new()
+        .commands(
+            rows.iter()
+                .enumerate()
+                .map(|(i, row)| {
+                    let ran = ran.clone();
+                    Command::new(label_of(row), move || *ran.borrow_mut() = Some(i))
+                })
+                .collect::<Vec<_>>(),
+        )
+        .default_open(true);
     let mut runtime = session.session.workspaces[0]
         .panes()
         .find(|pane| pane.id == heca_core::layout::PaneId(1))
@@ -564,5 +573,47 @@ fn a_pane_row_renames_itself_when_its_pane_changes() {
     if let Some(due) = panes.next_name_update() {
         panes.advance_names(due);
     }
-    assert_eq!(title.get_untracked(), "Neovim", "the row follows the pane");
+    heca_grid_ui::dispatch(
+        &mut palette,
+        &heca_grid_ui::Event::TextInput("Neovim".into()),
+    );
+    heca_grid_ui::dispatch(
+        &mut palette,
+        &heca_grid_ui::Event::Widget(heca_grid_ui::WidgetIntent::Activate),
+    );
+    assert_eq!(*ran.borrow(), Some(at), "the row follows the pane");
+}
+
+/// **A row lists only the keys that work from the window**, where the palette was opened: resize
+/// mode's `prefix+r Ctrl+l` and a dock's own key are not keys the user can press there.
+#[test]
+fn an_action_row_lists_only_the_keys_that_work_from_the_window() {
+    use crate::keymap::{BindingIndex, BoundKey, index_binding};
+    let mut index = BindingIndex::new();
+    index_binding(
+        &mut index,
+        "focus_right",
+        BoundKey::new(crate::keymap::KEYS_LAYER, "prefix+l"),
+    );
+    index_binding(
+        &mut index,
+        "focus_right",
+        BoundKey::new("[[keys.mode]] resize", "Ctrl+l").after("prefix+r"),
+    );
+    index_binding(
+        &mut index,
+        "focus_right",
+        BoundKey::new("[[keys.mode]] focus", "Right"),
+    );
+    let shortcuts =
+        crate::chrome::ActionShortcuts::from_index(&index, crate::shortcut::KeyStyle::default());
+    let rows = entries(
+        &ActionCatalog::with_builtins(),
+        &Default::default(),
+        &shortcuts,
+    );
+    assert_eq!(
+        find(&rows, "focus_right").shortcuts,
+        vec!["prefix+l".to_string()]
+    );
 }

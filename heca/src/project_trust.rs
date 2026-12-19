@@ -63,7 +63,7 @@ fn notice_for(project: &heca_config::loader::ProjectFile) -> Option<Notification
                  check it first.",
                 project.path.display()
             ))
-            .dedup_key(key)
+            .tag(key)
             .action(NotificationAction::new("Trust", trust).dismiss_after(true))
             .sticky(),
     )

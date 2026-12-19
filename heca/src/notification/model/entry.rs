@@ -114,7 +114,7 @@ pub struct AppNotification {
     /// Optional dedup key. When set, the store treats two notifications with the
     /// same key as the same logical event (updates in place rather than
     /// stacking). Constructed from the source + a caller-supplied suffix.
-    pub dedup_key: Option<String>,
+    pub tag: Option<String>,
     /// Descriptive provenance (log/history/dedup).
     pub source: NotificationSource,
     pub severity: NotificationSeverity,
@@ -160,7 +160,7 @@ impl AppNotification {
     ) -> Self {
         Self {
             id,
-            dedup_key: None,
+            tag: None,
             source,
             severity,
             title: title.into(),
@@ -176,8 +176,8 @@ impl AppNotification {
     }
 
     /// Set an optional dedup key.
-    pub fn dedup_key(mut self, key: impl Into<String>) -> Self {
-        self.dedup_key = Some(key.into());
+    pub fn tag(mut self, key: impl Into<String>) -> Self {
+        self.tag = Some(key.into());
         self
     }
 

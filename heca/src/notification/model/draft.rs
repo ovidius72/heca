@@ -22,7 +22,8 @@ pub struct NotificationDraft {
     severity: NotificationSeverity,
     pub(in crate::notification) lifecycle: NotificationLifecycle,
     explicit_lifetime: bool,
-    pub(in crate::notification) dedup_key: Option<String>,
+    #[serde(rename = "dedup_key", alias = "tag")]
+    pub(in crate::notification) tag: Option<String>,
     actions: Vec<NotificationAction>,
     /// Who sees it. Default [`Audience::Session`]; `#[serde(default)]` so a draft from an older
     /// client without the field still deserializes as session-wide.
@@ -43,7 +44,7 @@ impl NotificationDraft {
             severity: NotificationSeverity::default(),
             lifecycle: NotificationLifecycle::default(),
             explicit_lifetime: false,
-            dedup_key: None,
+            tag: None,
             actions: Vec::new(),
             audience: Audience::Session,
             pane: None,
@@ -152,9 +153,9 @@ impl NotificationDraft {
         self
     }
 
-    /// Set an optional deduplication key.
-    pub fn dedup_key(mut self, key: impl Into<String>) -> Self {
-        self.dedup_key = Some(key.into());
+    /// Replace the retained notification with this tag on the next send.
+    pub fn tag(mut self, key: impl Into<String>) -> Self {
+        self.tag = Some(key.into());
         self
     }
 
@@ -175,7 +176,7 @@ impl NotificationDraft {
             AppNotification::new(id, self.source, self.severity, self.title, created_at)
                 .lifecycle(self.lifecycle);
         notification.body = self.body;
-        notification.dedup_key = self.dedup_key;
+        notification.tag = self.tag;
         notification.actions = self.actions;
         notification.audience = self.audience;
         notification.pane = self.pane;

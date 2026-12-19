@@ -3,6 +3,7 @@
 //! inside a page scrolled under it.
 
 use super::*;
+use heca_reactive::SignalUpdate as _;
 
 const WINDOW: Size = Size::new(800.0, 600.0);
 
@@ -14,14 +15,15 @@ fn open_at(top: f32) -> (Rectangle, Rectangle) {
         .height(Length::Px(WINDOW.h as f32))
         .padding_top(top)
         .padding_left(40.0)
-        .child(Select::new(["low", "medium", "high", "urgent"]));
+        .child(Select::from(["low", "medium", "high", "urgent"]));
     LayoutEngine::new().compute(&mut page, WINDOW);
     let trigger = page.base().children[0].base().bounds;
     let centre = Point::new(trigger.loc.x + 10.0, trigger.loc.y + trigger.size.h / 2.0);
     click_at(&mut page, centre, heca_grid_ui::PointerButton::Left);
     LayoutEngine::new().compute(&mut page, WINDOW);
     let trigger = page.base().children[0].base().bounds;
-    let list = heca_grid_ui::area(&page, "list")
+    // The list's panel — the framed box the layer places, its edge inside it.
+    let list = heca_grid_ui::area(&page, heca_grid_ui::widgets::Overlay::PANEL)
         .expect("the select's list")
         .base()
         .bounds;
@@ -59,12 +61,13 @@ fn the_open_list_flips_above_near_the_bottom_of_the_window() {
 /// content, so a scrolled page opened the list away from its control.
 #[test]
 fn inside_a_scrolled_page_the_list_hangs_from_the_trigger_on_screen() {
+    let offset = heca_reactive::signal(0.0_f32);
     let region = ScrollRegion::new()
+        .scroll_offset(offset)
         .grow(1.0)
         .child(Flex::column().height(Length::Px(300.0)))
-        .child(Select::new(["low", "medium", "high"]))
+        .child(Select::from(["low", "medium", "high"]))
         .child(Flex::column().height(Length::Px(900.0)));
-    let offset = region.scroll_offset();
     let mut page = Flex::column()
         .width(Length::Px(WINDOW.w as f32))
         .height(Length::Px(WINDOW.h as f32))
@@ -77,7 +80,10 @@ fn inside_a_scrolled_page_the_list_hangs_from_the_trigger_on_screen() {
     click_at(&mut page, centre, heca_grid_ui::PointerButton::Left);
     LayoutEngine::new().compute(&mut page, WINDOW);
     let trigger = page.base().children[0].base().children[1].base().bounds;
-    let list = heca_grid_ui::area(&page, "list").unwrap().base().bounds;
+    let list = heca_grid_ui::area(&page, heca_grid_ui::widgets::Overlay::PANEL)
+        .unwrap()
+        .base()
+        .bounds;
     assert!(
         trigger.loc.y < 300.0,
         "the page has moved the trigger up by its scroll: {trigger:?}"
@@ -93,7 +99,7 @@ fn inside_a_scrolled_page_the_list_hangs_from_the_trigger_on_screen() {
 /// page by its layer.
 #[test]
 fn the_open_list_wears_the_accent_edge_and_its_halo() {
-    let mut sel = Select::new(["low", "medium", "high"]);
+    let mut sel = Select::from(["low", "medium", "high"]);
     LayoutEngine::new().compute(&mut sel, WINDOW);
     let b = sel.base().bounds;
     click_at(
@@ -125,7 +131,7 @@ fn an_open_list_outside_a_clipping_holder_still_takes_the_press() {
     let region = ScrollRegion::new()
         .height(Length::Px(120.0))
         .child(Flex::column().height(Length::Px(70.0)))
-        .child(Select::new(["low", "medium", "high"]));
+        .child(Select::from(["low", "medium", "high"]));
     let mut page = Flex::column()
         .width(Length::Px(WINDOW.w as f32))
         .height(Length::Px(WINDOW.h as f32))
@@ -158,4 +164,71 @@ fn an_open_list_outside_a_clipping_holder_still_takes_the_press() {
         words.iter().any(|w| w == "high"),
         "choosing the option below the dock's edge chose it: {words:?}"
     );
+}
+
+#[test]
+fn a_scrolled_trigger_has_the_same_row_cap_as_its_unscrolled_peer() {
+    let height = |top: f32, scroll: f32| {
+        let offset = heca_reactive::signal(0.0_f32);
+        let room = Size::new(500., 300.);
+        let mut page = ScrollRegion::new()
+            .scroll_offset(offset)
+            .height(300.)
+            .width(500.)
+            .child(Flex::column().height(top))
+            .child(Select::from(["a", "b", "c", "d", "e", "f", "g"]).area("trigger"))
+            .child(Flex::column().height(900.));
+        let mut layout = LayoutEngine::new();
+        layout.compute(&mut page, room);
+        offset.set(scroll);
+        layout.compute(&mut page, room);
+        let trigger = heca_grid_ui::area(&page, "trigger").unwrap().base().bounds;
+        assert!((trigger.loc.y - 30.).abs() < 1., "{trigger:?}");
+        click_at(
+            &mut page,
+            Point::new(trigger.loc.x + 5., trigger.loc.y + 5.),
+            heca_grid_ui::PointerButton::Left,
+        );
+        layout.compute(&mut page, room);
+        heca_grid_ui::area(&page, "list")
+            .unwrap()
+            .base()
+            .bounds
+            .size
+            .h
+    };
+    assert_eq!(height(150., 140.), height(10., 0.));
+}
+
+#[test]
+fn visual_order_preserves_the_number_of_whole_rows_that_fit() {
+    let height = |order: i32, window: Size, hidden_separator: bool| {
+        let mut select = Select::new()
+            .child(hidden_separator.then(|| Separator::horizontal().hidden(true)))
+            .child(Choice::labeled("A", "A"))
+            .child(Choice::labeled("B", "B").order(order))
+            .child(Choice::labeled("C", "C"));
+        LayoutEngine::new().compute(&mut select, window);
+        let b = select.base().bounds;
+        let point = Point::new(b.loc.x + b.size.w / 2., b.loc.y + b.size.h / 2.);
+        click_at(&mut select, point, heca_grid_ui::PointerButton::Left);
+        LayoutEngine::new().compute(&mut select, window);
+        heca_grid_ui::area(&select, heca_grid_ui::widgets::Overlay::PANEL)
+            .unwrap()
+            .base()
+            .bounds
+            .size
+            .h
+    };
+    let full = height(0, WINDOW, false);
+    assert_eq!(full, height(1, WINDOW, false));
+    let mut partial = false;
+    for h in (60..200).step_by(5) {
+        let window = Size::new(WINDOW.w, f64::from(h));
+        let visible = height(0, window, false);
+        assert_eq!(visible, height(0, window, true), "hidden separator at {h}");
+        partial |= visible > full / 2. && visible < full;
+        assert_eq!(visible, height(1, window, false), "window height {h}");
+    }
+    assert!(partial, "exercise a panel that fits only some rows");
 }

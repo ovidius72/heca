@@ -2,9 +2,9 @@
 
 use std::rc::Rc;
 
-use heca_grid_ui::reactive::{SignalGet, SignalUpdate};
 use heca_grid_ui::widgets::{Caption, ContextMenu, Grid, Menu, MenuItem};
 use heca_grid_ui::{MenuExt, WidgetModel};
+use heca_reactive::{SignalGet, SignalUpdate};
 
 use super::{
     Terminal,
@@ -135,7 +135,7 @@ mod tests {
         testing,
     };
     use heca_grid_ui::widgets::Label;
-    use heca_grid_ui::{Component, LayoutEngine, LayoutExt, Size, WidgetSize};
+    use heca_grid_ui::{Component, LayoutExt, Size, WidgetSize};
 
     #[test]
     fn optional_header_owns_its_space_and_never_changes_the_terminal_identity() {
@@ -173,7 +173,11 @@ mod tests {
                 Some("Renamed logs"),
                 &crate::actions::ActionCatalog::with_builtins(),
             );
-            LayoutEngine::new().compute(root.as_mut(), Size::new(width, height));
+            heca_grid_ui::testing::scene(
+                root.as_mut(),
+                Size::new(width, height),
+                &Default::default(),
+            );
             assert_eq!(terminal.id(), Some(TerminalId(71)));
         }
     }
@@ -186,10 +190,8 @@ mod tests {
         terminal.show_title(Some("Tests"), &catalog);
         let _same = terminal.clone().title("Configured build");
         assert_eq!(terminal.shown_title().as_deref(), Some("Tests"));
-        LayoutEngine::new().compute(&mut root, Size::new(300.0, 180.0));
-        let theme = heca_grid_ui::Theme::default();
-        let mut scene = heca_grid_ui::Scene::new();
-        heca_grid_ui::paint_child(&root, &mut heca_grid_ui::PaintCx::new(&mut scene, &theme));
+        let scene =
+            heca_grid_ui::testing::scene(&mut root, Size::new(300.0, 180.0), &Default::default());
         assert!(scene.iter().any(|command| matches!(command, heca_grid_ui::DrawCommand::Text(text) if text.text == "Tests")));
         terminal.show_title(None, &catalog);
         assert_eq!(terminal.shown_title().as_deref(), Some("Configured build"));
@@ -213,11 +215,10 @@ mod tests {
                 300.0,
                 200.0,
             );
-            let mut scene = heca_grid_ui::Scene::new();
-            let theme = heca_grid_ui::Theme::default();
-            heca_grid_ui::paint_child(
-                root.as_ref(),
-                &mut heca_grid_ui::PaintCx::new(&mut scene, &theme),
+            heca_grid_ui::testing::scene(
+                root.as_mut(),
+                Size::new(300.0, 200.0),
+                &Default::default(),
             );
             let target =
                 heca_grid_ui::collect_hints(root.as_ref())
@@ -242,11 +243,10 @@ mod tests {
     #[test]
     fn the_name_is_a_small_caption_aligned_with_its_upper_edge() {
         let terminal = Terminal::new("plain_title").title("Build");
-        let root = testing::laid_out_in(WidgetModel::new(terminal.header(true)), 300.0, 200.0);
-        let header = heca_grid_ui::area(root.as_ref(), HEADER_AREA).unwrap();
+        let mut root = terminal.header(true);
         let theme = heca_grid_ui::Theme::default();
-        let mut scene = heca_grid_ui::Scene::new();
-        heca_grid_ui::paint_child(header, &mut heca_grid_ui::PaintCx::new(&mut scene, &theme));
+        let scene = heca_grid_ui::testing::scene(&mut root, Size::new(300.0, 200.0), &theme);
+        let header = heca_grid_ui::area(&root, HEADER_AREA).unwrap();
         let text = scene
             .iter()
             .find_map(|command| match command {
@@ -255,7 +255,7 @@ mod tests {
             })
             .unwrap();
         assert_eq!(text.align, heca_grid_ui::scene::TextAlign::Start);
-        assert_eq!(text.size, theme.font_size * WidgetSize::Small.font_scale());
+        assert_eq!(text.size, WidgetSize::Small.font(&theme.colors));
         assert_eq!(text.color, theme.colors.muted);
         let edge = scene
             .iter()
@@ -267,10 +267,12 @@ mod tests {
             })
             .expect("the caption interrupts one upper-edge line, not a field or a second frame");
         assert!(edge.rect.loc.x >= text.rect.loc.x + text.rect.size.w);
+        // Within half a pixel: a one-pixel line on whole pixels beside a caption of an even height
+        // sits half a pixel above its middle.
         assert!(
             (edge.rect.loc.y + edge.rect.size.h / 2.0 - (text.rect.loc.y + text.rect.size.h / 2.0))
                 .abs()
-                < 0.01,
+                <= 0.5,
             "edge={:?}, text={:?}",
             edge.rect,
             text.rect
@@ -298,7 +300,11 @@ mod tests {
         );
         for title in ["", "Build", "  ", "Tests"] {
             let _same = terminal.clone().title(title);
-            LayoutEngine::new().compute(root.as_mut(), Size::new(300.0, 200.0));
+            heca_grid_ui::testing::scene(
+                root.as_mut(),
+                Size::new(300.0, 200.0),
+                &Default::default(),
+            );
             let body = heca_grid_ui::area(root.as_ref(), BODY_AREA)
                 .unwrap()
                 .base()
@@ -321,8 +327,8 @@ mod tests {
                 let terminal = Terminal::new("caption_resize").title("Build");
                 terminal.attach(TerminalId(73));
                 let mut root = terminal.clone().header(true);
-                let mut layout = LayoutEngine::new().base_font(font);
-                layout.compute(&mut root, Size::new(width, 200.0));
+                let theme = heca_grid_ui::Theme::default().with_font_size(font);
+                heca_grid_ui::testing::scene(&mut root, Size::new(width, 200.0), &theme);
                 let before = heca_grid_ui::area(&root, BODY_AREA).unwrap().base().bounds;
                 for title in [
                     "Build",
@@ -330,17 +336,8 @@ mod tests {
                     "Logs",
                 ] {
                     let _same = terminal.clone().title(title);
-                    layout.compute(&mut root, Size::new(width, 200.0));
-                    let header = heca_grid_ui::area(&root, HEADER_AREA).unwrap();
-                    let mut scene = heca_grid_ui::Scene::new();
-                    let theme = heca_grid_ui::Theme {
-                        font_size: font,
-                        ..Default::default()
-                    };
-                    heca_grid_ui::paint_child(
-                        header,
-                        &mut heca_grid_ui::PaintCx::new(&mut scene, &theme),
-                    );
+                    let scene =
+                        heca_grid_ui::testing::scene(&mut root, Size::new(width, 200.0), &theme);
                     for command in scene.iter() {
                         let rect = match command {
                             heca_grid_ui::DrawCommand::Text(text) => text.rect,

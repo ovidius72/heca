@@ -40,26 +40,14 @@ impl GpuState {
         text.set_scale_factor(scale_factor);
         text.set_target_size(config.width, config.height);
         text.set_font_family(&theme.font_family);
-        let ctl = ThemeCtl {
-            glow: signal(theme.colors.glow_size),
-            radius: signal(theme.colors.border_radius),
-            border: signal(theme.colors.border_width),
-            font: signal(theme.font_size),
-            intensity: signal(theme.colors.intensity),
-            overlay_frame: signal(theme.colors.overlay_frame),
-            size: signal(WidgetSize::Normal),
-            zoom: signal(ZOOM_DEFAULT),
-            theme_idx: signal(0),
-        };
+        let ctl = ThemeCtl::for_theme(&theme);
         let built = build_ui(&theme, ctl);
         let BuiltUi {
             ui,
-            overlays,
+            scroll,
             sidebar_mode,
-            rail_hints,
-            rail_states,
-            rail_letters,
-            attention_req,
+            rail,
+            attention,
             palette_open,
             menu_open,
             menu_anchor,
@@ -79,14 +67,12 @@ impl GpuState {
             scale_factor,
             theme,
             ui,
-            overlays,
+            scroll,
             sidebar_mode,
-            rail_hints,
-            rail_states,
-            rail_letters,
+            rail,
             rail_pick: false,
             clip_demo: false,
-            attention_req,
+            attention,
             palette_open,
             menu_open,
             menu_anchor,
@@ -101,12 +87,10 @@ impl GpuState {
             cursor: Point::new(-1.0, -1.0),
             last_frame: Instant::now(),
             next_frame_in: None,
+            deferred_frame: false,
             force_full: true, // first frame paints everything
-            layout_dirty: true,
-            applied_size: WidgetSize::Normal,
             applied_zoom: ZOOM_DEFAULT,
             focus: FocusManager::new(),
-            focus_ov: FocusManager::new(),
             shift: false,
             keymap: Keymap::with_defaults(),
         }

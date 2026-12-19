@@ -68,8 +68,11 @@ fn a_wheel_turn_fills_lines_and_pixels_in_one_convention() {
             RawPointerKind::Wheel,
             heca_core::layout::Point::new(0.0, 0.0),
         )
-        .with_wheel(turn, 20.0, shift)
+        .with_wheel(turn, shift)
     };
+    // One line of the UI text the window is laid out with — what a trackpad's pixels are counted
+    // in.
+    let line = crate::layout::base_font() * crate::font::MONO_LINE_RATIO;
     let wheel = raw(WheelTurn::Lines(0.0, 3.0), false);
     assert_eq!(
         (wheel.delta_x, wheel.delta_y, wheel.delta_pixels),
@@ -78,8 +81,8 @@ fn a_wheel_turn_fills_lines_and_pixels_in_one_convention() {
     let pad = raw(WheelTurn::Pixels(0.0, 30.0), false);
     assert_eq!(
         (pad.delta_x, pad.delta_y, pad.delta_pixels),
-        (0.0, 1.5, Some((0.0, 30.0))),
-        "30 px of 20-px lines"
+        (0.0, 30.0 / line, Some((0.0, 30.0))),
+        "30 px counted in lines of the UI text"
     );
     let sideways = raw(WheelTurn::Lines(0.0, 2.0), true);
     assert_eq!(
@@ -90,7 +93,7 @@ fn a_wheel_turn_fills_lines_and_pixels_in_one_convention() {
     let pad_sideways = raw(WheelTurn::Pixels(10.0, 4.0), true);
     assert_eq!(
         (pad_sideways.delta_x, pad_sideways.delta_y),
-        (0.5, 0.2),
+        (10.0 / line, 4.0 / line),
         "a trackpad already moving sideways is left alone"
     );
 }

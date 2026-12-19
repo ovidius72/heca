@@ -2,19 +2,119 @@
 
 use super::*;
 
-mod methods;
+mod appearance;
+mod children;
+mod geometry;
+mod init;
+mod interaction;
+mod motion;
+mod observation;
+mod presence;
+#[cfg(test)]
+mod tests;
 
-/// Which carried sources a drop target takes, by their identity ([`Base::accepts_from`]).
+/// A literal name can suppress fallback by being empty. A text leaf always reports its
+/// current value, including an empty string.
+pub(crate) enum AccessibleName {
+    Literal(std::borrow::Cow<'static, str>),
+    Text(Signal<String>),
+}
+
+/// Which carried sources a drop target takes, by their identity ([`BaseFields::accepts_from`](crate::component::BaseFields::accepts_from)).
 pub type SourceRule = std::rc::Rc<dyn Fn(&str) -> bool>;
 
+/// **How strong a widget's press flash is drawn, read from the theme** — a function of the theme,
+/// not a number taken from it, so a theme reload re-weighs a widget already on screen.
+pub type PressStrength = fn(&crate::theme::Theme) -> f32;
+
+/// The controls' press flash strength — what a widget that declares none of its own shows.
+pub(crate) fn control_press(theme: &crate::theme::Theme) -> f32 {
+    theme.colors.widgets.control.flash
+}
+
 /// State shared by every component. Concrete widgets embed this.
-pub struct Base {
+///
+/// **One pointer wide.** Its fields live in their own allocation ([`BaseFields`]) and are read
+/// and written through it as `base.style`, `base.children`…, so a widget stays small however much
+/// a widget learns, and a builder chain moves a pointer, not the whole state: a page written as one
+/// long expression never runs out of stack.
+pub struct Base(Box<BaseFields>);
+
+impl std::ops::Deref for Base {
+    type Target = BaseFields;
+    fn deref(&self) -> &BaseFields {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for Base {
+    fn deref_mut(&mut self) -> &mut BaseFields {
+        &mut self.0
+    }
+}
+
+/// **The fields of a [`Base`]**, kept behind its pointer. Read them as `base.style`,
+/// `base.children`…; nothing names this type.
+pub struct BaseFields {
     /// Layout + visual style.
     pub style: Style,
+    /// **What it draws round its box** — the edges it may paint, read by its paint for their width
+    /// and by the layout for the room they take ([`Outline`]). Default:
+    /// the border its style carries.
+    pub outline: crate::component::Outline,
     /// Optional semantic flash, drawn by the shared paint walk over this widget.
     pub flash: Option<crate::FlashHandle>,
-    /// Optional live inherited text/icon tone, resolved against the current theme at paint.
-    pub content_tone: Option<Signal<Option<crate::Tone>>>,
+    /// **Its press flash** — lit by the framework when this control is the one that uses an event,
+    /// faded by the frame walk, and drawn by the framework over it. No widget triggers, advances
+    /// or draws it; one that shows its press its own way reads [`Base::press_amount`].
+    pub(crate) press: crate::effects::Flash,
+    /// **How strong its press flash is drawn** — a reading of the theme, so a reload re-weighs it.
+    /// The controls' own strength unless the widget declares another with
+    /// `BaseFields::press_strength`; `None` draws no flash (a link).
+    pub(crate) press_strength: Option<PressStrength>,
+    /// **Whether it is drawn dimmed while disabled** — the form controls' look (the browser's
+    /// own `:disabled` style for a control). Off unless the widget declares it with
+    /// `BaseFields::dims_when_disabled`.
+    pub(crate) dims_when_disabled: bool,
+    /// **Whether it is ringed while the keyboard has it** — CSS `:focus-visible`'s outline. On by
+    /// default, so every focusable widget shows it; `BaseFields::focus_ring``(false)` is CSS
+    /// `outline: none`, for a surface that shows focus its own way (a dialog, a terminal).
+    pub(crate) focus_ring: bool,
+    /// **A control** — a button, a row, a switch: one keyboard stop and one click target as soon as
+    /// something listens to its click, and the state layer of one. Declared by the control in its
+    /// constructor (`Base::new().control(true)`); a container that listens to clicks (to focus
+    /// itself) stays a container.
+    pub(crate) control: bool,
+    /// **Whether the control takes the press for its whole box**, so its content never sees it.
+    /// `true` by default; a control holding controls of its own — a notification card with its
+    /// buttons — says `false`, so those still take their own press.
+    pub(crate) whole_press: bool,
+    /// **Kept in view while this is true**, as well as while the keyboard has it — the cursor a
+    /// list moves onto a row, the focus of the field a caret is in. Set with
+    /// `Base::reveal_while`.
+    pub(crate) reveal_while: Option<Signal<bool>>,
+    /// **Kept in view only while this is true** — `false` while the mouse moved the cursor (what
+    /// the pointer is on is in view already). Set with `FocusExt::reveal_when`.
+    pub(crate) reveal_allowed: Option<Signal<bool>>,
+    /// **The reveal gate in force** — its own [`reveal_allowed`](Self::reveal_allowed), else the
+    /// nearest ancestor's, resolved by the layout pass (CSS-style inheritance).
+    pub(crate) reveal_gate: Option<Signal<bool>>,
+    /// **The tone of its focus ring** — CSS `outline-color`, set with `BaseFields::focus_ring_tone`.
+    /// `None` takes the theme's ring.
+    pub(crate) focus_ring_tone: Option<crate::Tone>,
+    /// **The colour of the text inside this widget, by meaning** — CSS's inherited `color`, the
+    /// one place it is held. Set only by [`content_tone`](crate::builders::ToneExt::content_tone),
+    /// fixed or followed; `None` (or a value of `None`) keeps the surrounding content colour.
+    ///
+    /// Everything inside that paints text or a glyph without a colour of its own — a `Label`, an
+    /// `Icon` — uses it; a control that colours its own content (a `Button`, a selected `Choice`)
+    /// keeps its own. Named as a [`Tone`](crate::Tone) rather than a colour because a widget has no
+    /// theme until paint. Applied to the subtree by `paint_child`, so nothing inside opts in.
+    pub(crate) content_tone: Option<Signal<Option<crate::Tone>>>,
+    /// The accent when its source is live; fixed accents stay in the serializable visual style.
+    pub(crate) live_accent: Option<crate::builders::LiveValue<crate::Color>>,
+    pub(in crate::component) content_style: Option<super::content_style::Resolve>,
+    pub(crate) accessible_name: Option<AccessibleName>,
     /// What runs when this widget closes — see [`PresenceExt::on_close`](crate::builders::PresenceExt::on_close).
     /// Wired to [`open`](Self::open) on the first tick, once every builder has run.
     pub(crate) on_close: Option<std::rc::Rc<dyn Fn()>>,
@@ -29,6 +129,10 @@ pub struct Base {
     pub(crate) layout_cache: RefCell<Option<Box<crate::layout::RetainedLayout>>>,
     /// Absolute bounds in logical pixels, filled in after layout.
     pub bounds: Rectangle,
+    pub(crate) observed_box: std::cell::OnceCell<Signal<Option<Rectangle>>>,
+    pub(crate) subtree_layout_changed: bool,
+    /// The region of a pin constructed before placement. A factory receives the same value directly.
+    pub(crate) pinned_to: Option<Signal<Option<crate::widgets::PinnedScroll>>>,
     /// Whether this component is rendered.
     pub visible: Signal<bool>,
     /// Whether this component is disabled — dimmed, non-interactive, and skipped
@@ -68,19 +172,6 @@ pub struct Base {
     /// [`Layout::hidden`](crate::style::Layout::hidden), which removes a subtree from layout *and*
     /// focus; a barrier keeps the subtree visible and laid out, and only stops focus descent.
     pub focus_barrier: bool,
-    /// Whether this widget is **one click target**: the primary (left) press lands on *it*, not on
-    /// the content it composes, and the click that press turns into is its own.
-    ///
-    /// The pointer twin of [`focus_barrier`](Self::focus_barrier), and set by the same widgets for
-    /// the same reason — a control is one thing to click and one thing to Tab to, whatever it
-    /// holds. The router applies it during capture, so a control declares it instead of writing
-    /// the claim out: nine widgets had written `PointerDown => Handled::Yes` by hand, and every
-    /// one of them claimed **any** button, which is how a right-click died on a sidebar row
-    /// instead of reaching the menu behind it.
-    ///
-    /// Only the primary button, and only while enabled. Other buttons pass straight through to
-    /// whatever wants them.
-    pub one_click_target: bool,
     /// **The pointer passes straight through this widget** (CSS `pointer-events: none`).
     ///
     /// For content that is *decoration standing in for something else*: a `Select`'s chosen option
@@ -109,6 +200,7 @@ pub struct Base {
     /// our source, so it could never be dragged. A widget with no `key` is not a drag source,
     /// because there would be nothing to name what was picked up.
     pub draggable: bool,
+    pub(crate) drag_without_kind: bool,
     /// **When a press may pick this widget up** — `None` is always. Set with
     /// [`DragExt::draggable_when`](crate::builders::DragExt::draggable_when). Asked when
     /// a drag would *start* only: one already in flight is never cancelled by the rule going false.
@@ -127,8 +219,8 @@ pub struct Base {
     pub drag_chip: bool,
     /// **Picked up only by its handle.** A press elsewhere in it does not start a drag of it; a
     /// press on a widget marked [`drag_handle`](Self::drag_handle) inside it does. Set with
-    /// [`DragExt::drag_by_handle`](crate::builders::DragExt::drag_by_handle).
-    pub drag_by_handle: bool,
+    /// [`DragExt::drag_by_handle`](crate::builders::DragExt::drag_by_handle), fixed or followed.
+    pub drag_by_handle: heca_reactive::Signal<bool>,
     /// **This widget is a handle** — a press on it picks up the nearest enclosing widget that is
     /// [`drag_by_handle`](Self::drag_by_handle). Set with
     /// [`DragExt::drag_handle`](crate::builders::DragExt::drag_handle).
@@ -138,6 +230,7 @@ pub struct Base {
     /// [`DragExt::drop_target`](crate::builders::DragExt::drop_target); resolved
     /// generically by [`drag::resolve_at`](crate::drag::resolve_at).
     pub drop_target: bool,
+    pub(crate) drop_without_beside: bool,
     /// **What this widget takes onto itself**, by the same words — with a real middle: before it,
     /// onto it, after it. With [`accepts_beside`](Self::accepts_beside) also empty it takes
     /// anything, which is what a target that says nothing gets. Set with
@@ -205,7 +298,7 @@ pub struct Base {
 
     /// **How this component arrives and leaves** — every component, not only the panel-shaped ones.
     ///
-    /// [`visible`](Base::visible) says whether it is on screen. This says whether it is *coming or
+    /// [`visible`](crate::component::BaseFields::visible) says whether it is on screen. This says whether it is *coming or
     /// going*, and it is the pair that makes [`show`](Component::show) /
     /// [`close`](Component::close) / [`toggle`](Component::toggle) mean something on a `Select`, a
     /// `Button`, a pane, a dock — anything — rather than only on the two widgets that happened to
@@ -215,7 +308,7 @@ pub struct Base {
     /// *surface* capability: a `Dialog` had to hand-write five methods forwarding to the overlay it
     /// composed, a `ContextMenu` and a `CommandPalette` could not forward at all because they are
     /// their own panels, and anything anyone composed later had to discover the same thing and copy
-    /// the same code. A rule a caller has to remember is the bug (AGENTS.md § 0 rule 2), so it is
+    /// the same code. A rule a caller has to remember is the bug (AGENTS.md, pre-flight rule 2), so it is
     /// here, once, and nobody forwards anything.
     ///
     /// A component that declares no animation cuts — costing nothing and needing no special case.
@@ -224,7 +317,7 @@ pub struct Base {
     /// **Is this component up?** — the flag [`show`](Component::show) and
     /// [`close`](Component::close) raise and lower, on every component.
     ///
-    /// Distinct from [`visible`](Base::visible), and the two are not interchangeable: `visible` is
+    /// Distinct from [`visible`](crate::component::BaseFields::visible), and the two are not interchangeable: `visible` is
     /// "render me if my parent renders", while this is "this thing is up". An `Overlay` that is
     /// closed must stay **laid out** — its panel keeps its box so it can be measured, hit-tested
     /// and shown again without a reflow — so it cannot express being closed by not being visible.
@@ -233,19 +326,26 @@ pub struct Base {
     /// overlay-shaped widgets had. Here, a `Select`, a `Button`, a pane and a dock are shown and
     /// closed by the same call, and a widget that composes another hands this one flag down instead
     /// of keeping a second copy in step.
-    pub open: crate::reactive::Signal<bool>,
+    pub open: heca_reactive::Signal<bool>,
 
-    /// **The seat's own name for this node**, written by a host when it places a surface and never
-    /// by an author.
-    ///
-    /// It exists so that seating a surface stops destroying the author's [`key`](Base::key). The
-    /// two are different things that were being kept in one field: `key` is what the *component*
-    /// chose to call itself and survives a rebuild, while this is the slot the host puts it in so
-    /// it can find it again. Stamping the slot over the key meant a surface that named itself
-    /// — `Dialog::new("..").key("confirm.close")` — arrived on screen with that name erased, so
-    /// nothing could point at it afterwards and `key` was a lie for exactly the widgets a plugin
-    /// most needs to address.
-    pub surface_slot: Option<String>,
+    /// **A surface seated above the page under this name** — a dialog, a menu, a palette — written
+    /// only by [`seat_surface`](Base::seat_surface) and read through
+    /// [`surface_seat`](Base::surface_seat). The keyboard walks read it on the node: a key, a
+    /// right-click menu or an action in a surface is the surface's, and closing it hands the
+    /// keyboard back to what opened it.
+    pub(crate) seat: Option<String>,
+    /// **Where a caller's children go** — HTML `<slot>` and `<slot name="..">`: for each slot, the
+    /// area of one of this widget's own parts. `None` is the default slot, the one
+    /// [`Parent::child`](crate::builders::Parent::child) fills; a name is a slot
+    /// [`Parent::child_in_slot`](crate::builders::Parent::child_in_slot) fills. Empty, children
+    /// are this widget's own. Set by [`content_area`](Base::content_area),
+    /// [`named_content_area`](Base::named_content_area) and
+    /// [`single_content_area`](Base::single_content_area).
+    pub(crate) content_areas: Vec<ContentArea>,
+    /// **Out of the layout while it holds no children** — CSS `:empty { display: none }`. Set by
+    /// [`hidden_while_empty`](crate::builders::PresenceExt::hidden_while_empty), applied by the
+    /// layout pass with the rest of `hidden`.
+    pub(crate) hidden_while_empty: bool,
     /// **Is what is behind this surface still reachable?** — `true` locks it.
     ///
     /// While a surface is locked, actions on whatever it stands in front of are refused. A dialog
@@ -313,6 +413,11 @@ pub struct Base {
     /// own `style.font_size` if it set one (> 0), otherwise the theme's base font.
     /// Widgets read **this** for text + size, so a global font flows in for free.
     pub font: f32,
+    /// **Resolved weight of its text**, written by the layout pass as CSS inherits `font-weight`:
+    /// its own when it declares one (`weight_value`), else its parent's.
+    /// Text reads **this**, so a row that publishes bold makes every text inside it bold — and is
+    /// measured bold, so nothing is cut.
+    pub font_weight: crate::style::FontWeight,
     /// Text-field metrics inherited from the layout theme.
     pub input_style: heca_theme::InputStyle,
     /// Dialog sizing supplied by the shared theme/layout path.
@@ -323,7 +428,8 @@ pub struct Base {
     /// [`font`](Self::font) is what this widget draws its *content* at, and a size variant is meant
     /// to scale that. What a widget floats *beside* itself is different: a tooltip bubble is a
     /// small panel belonging to the surface, not a part of the control, so an emphasized button was
-    /// getting an emphasized bubble — 1.25× the text of an identical tip on the button next to it
+    /// getting an emphasized bubble — the header step's text instead of an identical tip's on the
+    /// button next to it
     pub root_font: f32,
     /// The **viewport the tree was laid out against**, written by the layout pass.
     ///
@@ -347,9 +453,6 @@ pub struct Base {
     /// What this widget does with the props its owner hands it — see
     /// [`crate::props`](mod@crate::props). `None` for a widget that takes none.
     pub props: Option<crate::props::PropsSlot>,
-    /// Whether this widget **clips what it holds** to its own box — CSS `overflow: hidden`. A
-    /// child that is placed or grows past the edge is not drawn there and cannot be hit there.
-    pub clip_children: bool,
     /// Whether this widget **only arranges its children** — see [`Base::container`]. A layout-only
     /// widget claims the pointer on its own box only where it declares or paints something.
     pub layout_only: bool,
@@ -530,33 +633,110 @@ pub struct Base {
     /// trees, exactly as it finds a hint. Nothing is registered, so nothing has to be
     /// un-registered when a tree is rebuilt.
     pub actions: Vec<DeclaredAction>,
-    /// Whether [`Event::Mount`] has been delivered. Set by the first layout pass that sees this
-    /// widget — the first moment it is both in a live tree and laid out.
-    pub(crate) mounted: Cell<bool>,
+    /// Membership and observed visibility of this instance.
+    pub(crate) lifetime: super::lifecycle::Lifetime,
+    pub(crate) presented_owners: Vec<std::rc::Weak<dyn super::retained_owner::Presented>>,
     /// Repaint flag for the retained renderer: set when this widget's visuals
     /// changed and cleared once it's repainted. Starts `true` (everything paints
     /// on the first frame). The renderer repaints only widgets whose flag is set,
     /// and unions their bounds into the frame's damage region.
-    needs_paint: Cell<bool>,
+    needs_paint: std::rc::Rc<Cell<bool>>,
+    /// Bounds reported on the preceding damage pass, in window coordinates.
+    pub(super) last_footprint: Cell<Option<super::tree::Footprint>>,
+    /// The identity assigned by a bound collection.
+    pub(crate) item_key: Option<crate::reconcile::ItemKey>,
+    /// The render that created this instance, including values its handlers may still read.
+    pub(crate) render_scope: Option<std::rc::Rc<super::RenderScope>>,
     /// **Relayout flag: this widget's TREE changed, not just its pixels.**
     ///
     /// A widget that adds or removes children between frames — one that reconciles a host-owned
     /// list, like [`ToastStack`](crate::widgets::ToastStack) — has changed the shape of the tree,
     /// and a repaint cannot fix that: the siblings around it are still laid out where they were.
-    /// The host reads this through [`needs_layout`] and re-runs the layout pass.
+    /// The host takes this through [`take_needs_layout`] and re-runs the layout pass.
     ///
     /// It is separate from [`needs_paint`](Base::needs_paint) because they cost different things:
     /// a repaint is per-frame and cheap, a layout pass walks and re-measures the whole tree. A
     /// widget that merely changed colour must not trigger one.
-    needs_layout: Cell<bool>,
+    needs_layout: std::rc::Rc<Cell<bool>>,
+    /// What the widget declared it shows ([`relayout_on`](Base::relayout_on),
+    /// [`repaint_on`](Base::repaint_on)), not followed yet: the layout pass starts following it
+    /// the first time it measures the widget.
+    watches: Vec<Watch>,
+    /// What its builders follow, one per key — a builder called again replaces its follower.
+    followers: crate::component::followers::Followers,
+    /// Raised by background work this widget shows when it finishes ([`Base::layout_wake`]).
+    arrived: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    /// The actions it runs after a value changes ([`Base::on_change`]).
+    pub(crate) reactions: super::reaction::Reactions,
+    /// **Where everything that follows a value for this widget lives** — what it shows, what it
+    /// reacts to, what it moves. Freed when the widget is dropped, so nothing it followed goes on
+    /// listening after it is gone.
+    scope: heca_reactive::Scope,
+    /// The values it moves ([`Base::animate`], [`Base::cycle`]), stepped by the frame walk.
+    pub(crate) runs: Vec<Box<dyn crate::animation::run::Run>>,
+    /// Runs materialized after the frame tick need an initial turn.
+    pub(crate) runs_stepped: bool,
+    /// What the runs follow, not followed yet: started with [`watches`](Self::watches), the first
+    /// time the layout pass measures the widget.
+    run_starts: Vec<Box<dyn FnOnce()>>,
+    /// What [`open`](Self::open) said since the last frame, once it is followed (from the first
+    /// layout, when every builder that may hand it a caller's signal has run). `None` before then.
+    open_due: Option<std::rc::Rc<std::cell::Cell<Option<bool>>>>,
+    /// Hovered and enabled, made when first asked for — see [`hover_lit`](Self::hover_lit).
+    hover_lit: std::cell::OnceCell<heca_reactive::Memo<bool>>,
+    /// Its box relative to its parent's, as the last layout left it — see
+    /// [`offset_box`](Self::offset_box). Written by the layout pass before this widget's
+    /// `on_layout`.
+    pub(crate) offset_box: Rectangle,
+    /// How far its in-flow content reaches, as the last layout left it, not floored at its own
+    /// size — see [`Base::content_size`]; [`Base::scroll_size`] is this
+    /// floored. Written with [`offset_box`](Self::offset_box).
+    pub(crate) content_size: Size,
+    /// [`offset_box`](Self::offset_box) as a value to follow — see
+    /// [`offset_box_signal`](Self::offset_box_signal). Made when first asked for, so a widget
+    /// nobody follows costs nothing.
+    offset_box_signal: std::cell::OnceCell<heca_reactive::Signal<Rectangle>>,
+    /// [`Base::scroll_size`] as a value to follow — see [`Base::scroll_size_signal`].
+    scroll_size_signal: std::cell::OnceCell<heca_reactive::Signal<Size>>,
+    /// [`content_size`](Self::content_size) as a value to follow — see
+    /// [`content_size_signal`](Self::content_size_signal).
+    content_size_signal: std::cell::OnceCell<heca_reactive::Signal<Size>>,
     /// Ranges of the children that follow a value (`.child(items.map(..))`).
     pub(crate) bound: Vec<crate::builders::Bound>,
     /// The changing value [`hidden`](crate::builders::PresenceExt::hidden) follows, if it was given
     /// one: applied by the layout pass, because `display: none` is a layout property.
-    pub(crate) hidden_value: Option<crate::builders::BoolValue>,
-    /// Sizes that follow a value (`width(move || …)`), applied by every layout pass.
-    pub(crate) size_values: Vec<(
-        crate::builders::SizeField,
-        crate::builders::LiveValue<crate::style::Length>,
-    )>,
+    pub(crate) hidden_value: Option<crate::builders::LiveValue<bool>>,
+    /// The weight its text declares — fixed or followed — if it declares one; `None` inherits.
+    pub(crate) weight_value: Option<crate::builders::LiveValue<crate::style::FontWeight>>,
+    /// **The layout fields that follow a value** — `width(move || …)`, `gap(move || …)`,
+    /// `overflow_y(move || …)` — each with how it is written, applied by every layout pass: the one
+    /// mechanism every followed layout field goes through.
+    pub(crate) layout_values: Vec<crate::builders::LayoutValue>,
+    /// The size variant, when it follows a value (`size(move || …)`), applied by every layout pass
+    /// before the variant is passed down; `None` from the value means "take the parent's".
+    pub(crate) size_variant_value:
+        Option<crate::builders::LiveValue<Option<crate::style::WidgetSize>>>,
+}
+
+/// **What a widget said it shows**, waiting for its first layout to be followed.
+pub(crate) struct Watch {
+    /// Reads what it shows, so whoever runs it follows it.
+    pub(crate) read: Box<dyn Fn()>,
+    /// A change re-measures the widget, not only draws it again.
+    pub(crate) relayout: bool,
+    /// What it is followed for: said again for the same key, it replaces that follower.
+    pub(crate) key: Option<Box<dyn crate::component::followers::FollowKey>>,
+}
+
+/// **One slot of a widget** — which slot (`None` the default one), the area of the part its
+/// children go in, and whether a fill replaces what it holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ContentArea {
+    pub(crate) slot: Option<&'static str>,
+    pub(crate) area: &'static str,
+    /// It holds one thing: a fill replaces it, rather than adding beside it.
+    pub(crate) single: bool,
+    /// The children go **into this widget, before its own part in `area`** rather than into that
+    /// part ([`Base::content_before`]).
+    pub(crate) before: bool,
 }

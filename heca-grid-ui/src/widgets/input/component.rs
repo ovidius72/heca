@@ -1,6 +1,19 @@
 use super::*;
+use crate::component::Edge;
 
 impl Component for Input {
+    fn hand_to(&mut self, kept: &mut dyn Component) {
+        if let Some(old) = kept.as_any_mut().downcast_mut::<Self>() {
+            self.value.inherit(&old.value);
+            if self.value.current() == old.caret_text {
+                self.caret_text.clone_from(&old.caret_text);
+                self.cursor.set(old.cursor.get_untracked());
+                self.anchor.set(old.anchor.get_untracked());
+            }
+            crate::reconcile::refresh_native(self, old);
+        }
+    }
+
     fn base(&self) -> &Base {
         &self.base
     }
@@ -15,9 +28,13 @@ impl Component for Input {
         if layout.padding == crate::style::Space::default() {
             layout.padding = crate::style::Space::Px(self.pad() as f32);
         }
+        // One readable line inside the padding and the border — a minimum is of the whole box
+        // (`box-sizing: border-box`), and the border is part of it.
+        let border = self.base.border_width(&crate::layout::laid_out().1);
         let minimum = self.base.font * MONO_LINE_RATIO
             + layout.pad_top(self.base.font)
-            + layout.pad_bottom(self.base.font);
+            + layout.pad_bottom(self.base.font)
+            + 2.0 * border;
         layout.min_height = match layout.min_height {
             None | Some(Length::Auto) => Some(Length::Px(minimum)),
             Some(Length::Px(height)) => Some(Length::Px(height.max(minimum))),
@@ -26,41 +43,22 @@ impl Component for Input {
         layout.to_taffy(self.base.font)
     }
     fn remeasure(&mut self) {
-        let text = self.text.get_untracked();
-        if text != self.seen_text {
-            self.cursor = text.chars().count();
-            self.anchor = None;
-            self.seen_text = text;
-            self.blink_origin = crate::clock::now();
-        }
-        self.cursor = self.cursor.min(self.char_count());
-        let focused = self.base.focused.get_untracked();
         let mut view = self.view.borrow_mut();
-        view.cursor = self.cursor;
-        view.selection = self.selection();
-        view.focused = focused;
-        view.caret = self.caret_visible();
-        view.multiline = self.multiline;
-        view.placeholder_on_focus = self.placeholder_on_focus;
+        view.multiline = self.multiline.get_untracked();
         view.font = self.base.font;
         view.caret_width = self.base.input_style.caret_width.max(0.0);
-        let lines = if self.multiline {
+        let lines = if self.multiline.get_untracked() {
             self.max_lines
                 .unwrap_or(self.base.input_style.max_lines)
                 .max(1)
         } else {
             1
         };
-        let automatic_height = self.base.style.layout.height == Length::Auto;
-        let max_height = Length::Px(self.base.font * MONO_LINE_RATIO * lines as f32);
-        let Some(region) = self.base.child_in_area(super::builders::REGION_AREA) else {
-            return;
+        view.region_max_height = if self.base.style.layout.height == Length::Auto {
+            Length::Px(self.base.font * MONO_LINE_RATIO * lines as f32)
+        } else {
+            Length::Auto
         };
-        let region = region.base_mut();
-        region.style.layout.max_height = automatic_height.then_some(max_height);
-        region.style.layout.flex_grow = 1.0;
-        region.style.layout.width = Length::Percent(1.0);
-        drop(view);
     }
 
     fn on_placed(&mut self) {
@@ -68,45 +66,28 @@ impl Component for Input {
     }
     fn paint(&self, cx: &mut PaintCx) {
         let focused = self.base.focused.get_untracked();
-        {
-            let mut view = self.view.borrow_mut();
-            view.focused = focused;
-            view.caret = self.caret_visible();
-            view.cursor = self.cursor;
-            view.selection = self.selection();
-        }
+        let radius = self.base.corner(cx.theme());
         let colors = &cx.theme().colors;
-        let border = Border {
-            color: if focused {
+        let border = cx.edge(
+            &self.base,
+            Edge::Theme,
+            if focused {
                 cx.accent()
             } else {
                 colors
                     .muted
                     .with_alpha(colors.interaction.control_rest_border)
             },
-            width: colors.border_width,
-        };
+        );
         cx.rect(
             self.base.bounds,
             colors.surface,
-            Some(border),
-            colors.control_radius(),
+            border,
+            radius,
             cx.rest_glow(self.base.input_style.glow_radius),
         );
-        for child in &self.base.children {
-            crate::component::paint_child(child.as_ref(), cx);
-        }
-        if !self.base.disabled.get_untracked()
-            && self.base.shows_focus_ring()
-            && cx.theme().colors.show_focus_border
-        {
-            cx.focus_ring(
-                self.base.bounds,
-                cx.theme().colors.effective_focus_ring(),
-                cx.theme().colors.control_radius(),
-            );
-        }
     }
+
     /// The scrolling child takes its thumb and track gestures first. Text presses and editing
     /// bubble here; the field remains the keyboard owner.
     ///
@@ -126,8 +107,11 @@ impl Component for Input {
             return Handled::Yes;
         }
         // A suggestion row was clicked: its click bubbles here, and its item goes in.
-        if let Some(insert) = self.suggest.as_ref().and_then(|s| s.picked.get_untracked()) {
-            let suggest = self.suggest.as_ref().expect("picked from it");
+        let picked = self
+            .suggest
+            .as_ref()
+            .and_then(|suggest| Some((suggest.picked.get_untracked()?, suggest)));
+        if let Some((insert, suggest)) = picked {
             suggest.picked.set(None);
             if let Some(index) = suggest.index_of(&insert) {
                 self.choose_suggestion(index);
@@ -146,10 +130,7 @@ impl Component for Input {
             }
             Event::Widget(WidgetIntent::EditSubmit) => {
                 if let Some(submit) = &self.on_submit {
-                    submit(Action::value(
-                        "input-submit",
-                        SignalData::String(self.value_str()),
-                    ));
+                    submit(self.value_str());
                     Handled::Yes
                 } else {
                     Handled::No
@@ -163,9 +144,10 @@ impl Component for Input {
             // and the selection cycle reads `click_count`: 1 = caret, 2 = word, 3 = all,
             // 4 = deselect and start again.
             Event::PointerDown(p) => {
-                self.blink_origin = crate::clock::now();
-                self.anchor = None;
-                self.cursor = self.view.borrow().index_at(p.pos, self.text_origin(), true);
+                self.caret.restart();
+                self.anchor.set(None);
+                self.cursor
+                    .set(self.view.borrow().index_at(p.pos, self.text_origin(), true));
                 Handled::Yes
             }
             Event::DoubleClick(p) => {
@@ -176,20 +158,21 @@ impl Component for Input {
                     .index_at(p.pos, self.text_origin(), false)
                     .min(chars.len().saturating_sub(1));
                 let (s, e) = word_bounds(&chars, idx);
-                self.anchor = (e > s).then_some(s);
-                self.cursor = e;
+                self.anchor.set((e > s).then_some(s));
+                self.cursor.set(e);
                 Handled::Yes
             }
             Event::TripleClick(p) if p.click_count == 3 => {
                 let n = self.char_count();
-                self.anchor = (n > 0).then_some(0);
-                self.cursor = n;
+                self.anchor.set((n > 0).then_some(0));
+                self.cursor.set(n);
                 Handled::Yes
             }
             Event::TripleClick(p) => {
                 // The fourth click and beyond: deselect, caret where the pointer is.
-                self.anchor = None;
-                self.cursor = self.view.borrow().index_at(p.pos, self.text_origin(), true);
+                self.anchor.set(None);
+                self.cursor
+                    .set(self.view.borrow().index_at(p.pos, self.text_origin(), true));
                 Handled::Yes
             }
             // Typed text, IME commits and pastes: one event, whatever produced them. The field no
@@ -199,7 +182,7 @@ impl Component for Input {
                 let text = text.replace("\r\n", "\n").replace('\r', "\n");
                 let text: String = text
                     .chars()
-                    .filter(|ch| self.multiline || *ch != '\n')
+                    .filter(|ch| self.multiline.get_untracked() || *ch != '\n')
                     .collect();
                 self.insert_text(&text);
                 Handled::Yes
@@ -232,48 +215,6 @@ impl Component for Input {
         }
         handled
     }
-
-    // The caret is driven by real time (`blink_origin`), not the frame `dt`. `tick`
-    // does no continuous animation; it only damages the field when the caret actually
-    // toggles, so a blink repaints just the input's rect (not the whole scene). The
-    // wake at the next toggle is scheduled via `next_redraw`.
-    fn tick(&mut self, dt: f32) -> bool {
-        let mut moving = self.base.tick_presence(dt);
-        for child in &mut self.base.children {
-            moving |= child.tick(dt);
-        }
-        if self.base.focused.get_untracked() {
-            let vis = self.caret_visible();
-            if vis != self.last_caret.get() {
-                self.last_caret.set(vis);
-                self.base.mark_needs_paint();
-            }
-        }
-        moving
-    }
-
-    fn next_redraw(&self) -> Option<f32> {
-        // Its own tooltip is still pending whether or not the caret is blinking — an unfocused
-        // field with a tip would otherwise never wake to show it.
-        let tip = crate::widgets::tooltip::wake(&self.base);
-        if !self.base.focused.get_untracked() {
-            return tip;
-        }
-        if self.base.input_style.blink_period <= 0.0 {
-            return tip;
-        }
-        // Time until the caret flips: the next half-`self.base.input_style.blink_period.max(f32::MIN_POSITIVE)` boundary.
-        let phase = crate::clock::since(self.blink_origin)
-            .as_secs_f32()
-            .rem_euclid(self.base.input_style.blink_period.max(f32::MIN_POSITIVE));
-        let half = self.base.input_style.blink_period.max(f32::MIN_POSITIVE) / 2.0;
-        let caret = if phase < half {
-            half - phase
-        } else {
-            self.base.input_style.blink_period.max(f32::MIN_POSITIVE) - phase
-        };
-        crate::component::soonest_redraw(tip, Some(caret))
-    }
 }
 
 impl Input {
@@ -287,7 +228,7 @@ impl Input {
         };
         let caret = {
             let view = self.view.borrow();
-            let (row, column) = view.position(self.cursor);
+            let (row, column) = view.position(self.cursor.get_untracked());
             let cell = f64::from(view.font * MONO_ADVANCE_RATIO);
             let line = f64::from(view.font * MONO_LINE_RATIO);
             let origin = self.text_origin();
@@ -359,14 +300,14 @@ impl Input {
         let Some((range, text)) = self
             .suggest
             .as_ref()
-            .and_then(|suggest| suggest.replacement(index, self.cursor))
+            .and_then(|suggest| suggest.replacement(index, self.cursor.get_untracked()))
         else {
             return;
         };
         let mut chars = self.chars_vec();
         let range = range.start.min(chars.len())..range.end.min(chars.len());
-        self.anchor = None;
-        self.cursor = range.start + text.chars().count();
+        self.anchor.set(None);
+        self.cursor.set(range.start + text.chars().count());
         chars.splice(range, text.chars());
         self.commit(chars.into_iter().collect());
     }
@@ -375,7 +316,7 @@ impl Input {
     fn follow_suggestions(&mut self) {
         let chars = self.chars_vec();
         let selecting = self.selection().is_some();
-        let caret = self.cursor;
+        let caret = self.cursor.get_untracked();
         if let Some(suggest) = self.suggest.as_mut() {
             suggest.follow(&chars, caret, selecting);
         }

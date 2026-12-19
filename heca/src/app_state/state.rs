@@ -164,7 +164,7 @@ pub struct AppState {
     pub status_note: Option<String>,
     pub focused_pane: Option<PaneId>,
     pub input_mode: InputMode,
-    /// **The window root — the one retained tree** (`docs/surface-compositor.md` § 0.8).
+    /// **The window root — the one retained tree**.
     ///
     /// Everything on screen hangs from here: the chrome subtree is child 0, and a surface — an
     /// overlay, a modal, a toast stack, a plugin's panel — is a positioned child beside it. One root
@@ -178,7 +178,10 @@ pub struct AppState {
     /// destroyed by a resize, a sidebar toggle or a theme reload, losing its open state, its
     /// half-played arrival and its focus. Here it survives all of them, and a surface can be placed
     /// before the first chrome has ever been built.
-    pub window_root: heca_grid_ui::Flex,
+    pub window_root: heca_grid_ui::runtime::WindowTree<heca_grid_ui::Flex>,
+    pub(crate) workspace_surface: crate::app::frame::workspace::Controller,
+    /// Only the standard workspace projects terminal panes and chrome into their measured slots.
+    pub(crate) workspace_ui: bool,
     /// What the last chrome **build** produced — its signature and the handles that came with it.
     /// The tree it built lives in [`window_root`](Self::window_root) as child 0; this is the
     /// bookkeeping about it, so dropping it forces a rebuild without taking any surface with it.
@@ -200,7 +203,7 @@ pub struct AppState {
     /// Dynamically registered overlay/panel layers (an on-demand exposé, a plugin panel).
     /// The built-in surfaces (panes, sidebar, current overlays) are derived from their own
     /// trees; this holds runtime-added layers that join the same surface stack. See
-    /// [`crate::chrome::LayerRegistry`] and `docs/surface-compositor.md` §9.
+    /// [`crate::chrome::LayerRegistry`].
     pub layers: crate::chrome::LayerRegistry,
     /// How to build each layer another crate added with an extension's `.layer(..)`, kept so it is built afresh
     /// each time it is asked for. Client state: it is about what a window draws.
@@ -215,8 +218,7 @@ pub struct AppState {
     /// Host-owned overlay stack: pending modal completions + action metadata keyed by
     /// [`OverlayId`](crate::chrome::OverlayId). The overlays' *visual* trees live in
     /// [`layers`](AppState::layers) (Modal band); this holds only the result callbacks the
-    /// overlay-control actions (`SubmitOverlay`/`CloseOverlay`) resolve. See `chrome::surfaces::overlay`
-    /// and `pluggable-chrome-plugin-plan.md` §2.7.1/§2.7.2.
+    /// overlay-control actions (`SubmitOverlay`/`CloseOverlay`) resolve. See `chrome::surfaces::overlay`.
     pub overlays: crate::chrome::OverlayHost,
     /// Display shortcuts for every bound action, keyed by config name, resolved from
     /// config at load/reload (so tooltips/hints show the user's real, rebindable
@@ -236,7 +238,7 @@ pub struct AppState {
     /// Owns region visibility/width (migrated from the old `SidebarState`); collapse,
     /// selection, targeting candidates, and scroll migrate onto it next.
     pub chrome_state: crate::chrome::SharedChromeState,
-    /// Host runtime for pluggable chrome regions (contract §3.1.1): owns container
+    /// Host runtime for pluggable chrome regions: owns container
     /// placement/ordering per region and host-level moves.
     pub chrome_host: crate::chrome::ChromeHost,
     /// The items the top and bottom bars hold, and where each one sits. Docks and bar items are
@@ -251,7 +253,7 @@ pub struct AppState {
     ///
     /// Some behaviour is due at a *time*: a tooltip revealing once the pointer has rested, a caret
     /// blinking. A resting pointer produces no events, so the frame that would draw it never
-    /// happens on its own. The widget says how long it needs (`Component::next_redraw`, folded down
+    /// happens on its own. The widget says how long it needs (`FrameWalk::next_redraw`, folded down
     /// a whole tree), the loop sleeps until then, and **this is what makes the loop actually draw
     /// when it gets there** — without it, waking finds every reason-to-draw false and goes straight
     /// back to sleep, which is a tooltip that appears only when you nudge the mouse.
@@ -364,39 +366,40 @@ pub struct AppState {
     /// very often). See `mouse::update_cursor`.
     pub current_cursor: winit::window::CursorIcon,
     /// **Is the pointer resting on a toast card**, written by
-    /// [`ToastStack::hovered_signal`](heca_grid_ui::widgets::ToastStack::hovered_signal).
+    /// [`ToastStack::hovered`](heca_grid_ui::widgets::ToastStack::hovered).
     ///
     /// A signal rather than a callback because it is a *state*: true for as long as the pointer
     /// stays. The stack reports the fact and nothing more — it has no clock and does not know what
     /// a card's lifetime is; `NotificationRuntime::set_hovered` decides what it costs, which is
     /// that a card being read must not retire under the cursor reaching for its button.
-    pub notification_hovered: heca_grid_ui::reactive::Signal<bool>,
+    pub notification_hovered: heca_reactive::Signal<bool>,
     /// **The notifications the server last said are on show** — the projection this window received
     /// ([`crate::notification::NotificationView`]). The source of truth the toast signal is built
     /// from, and what the action relay resolves a pressed key back to its `Intent` through (the
     /// `ToastSpec` keeps no intent). The server owns the real queue, timers and dedup.
-    pub(crate) notifications: Vec<crate::notification::NotificationView>,
+    pub(crate) notifications: Vec<crate::notification::ReceivedNotification>,
     /// The hover state last sent to the server, so the window reports a change once rather than
     /// every frame. See [`crate::app::lifecycle`].
     pub(crate) notification_hover_sent: bool,
     /// **How many cards fit the window**, as the stack measured it (`0` until it has), and the
     /// number last sent to the server, which decides how many show.
-    pub(crate) notification_room: heca_grid_ui::reactive::Signal<usize>,
+    pub(crate) notification_room: heca_reactive::Signal<usize>,
     pub(crate) notification_room_sent: usize,
     /// **The cards the toast stack draws** — this window's signal, built from the notification
     /// projection the server sent ([`notifications`](Self::notifications)) by
     /// [`rebuild_toasts`](Self::rebuild_toasts) whenever a fresh projection arrives.
-    pub toasts: heca_grid_ui::reactive::Signal<Vec<heca_grid_ui::widgets::ToastSpec>>,
+    pub(crate) toasts:
+        heca_reactive::Signal<Vec<(heca_grid_ui::ToastSpec, Option<heca_grid_ui::ToastClock>)>>,
     /// The command palette that was opened last, while it is still open — so a fresher palette can
     /// replace it and keep what was typed (`chrome::open_command_palette`).
     pub(crate) open_palette: Option<crate::chrome::OpenPalette>,
     /// **The most lines a notification card's title and body may each take** —
     /// `[settings.notification_system] max_lines`, re-applied on reload. Read by the mounted
     /// `ToastStack` when it builds each card.
-    pub notification_max_lines: heca_grid_ui::reactive::Signal<usize>,
+    pub notification_max_lines: heca_reactive::Signal<usize>,
     /// Whether the scoped `notification.pick` picker is open. `KeyHintGroup::open` on the
     /// toast surface reads this directly. In addition to global `prefix+/`, not instead.
-    pub notification_pick_open: heca_grid_ui::reactive::Signal<bool>,
+    pub notification_pick_open: heca_reactive::Signal<bool>,
 }
 
 impl AppState {

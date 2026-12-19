@@ -49,13 +49,9 @@ impl TerminalDamage {
     }
 }
 
-/// A run of consecutive cells on one visible row that share an OSC 8 hyperlink.
-///
-/// Capture-only extension point: the snapshot carries the link spans so a later
-/// phase can underline them and open them on click. An empty `hyperlinks` list
-/// means the renderer has nothing to do (links are opt-in; the renderer ignores
-/// this until the hyperlink-open feature lands).
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+/// A run of visible cells with the same destination, explicit (OSC 8) or detected in the text.
+/// The renderer, pointer and terminal link picker all use these same spans.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct HyperlinkSpan {
     /// Visible row (`0` = top of the viewport).
     pub row: usize,
@@ -217,8 +213,7 @@ pub struct TerminalSnapshot {
     /// scroll); rendering and extraction convert via `visible = stable -
     /// viewport_top_stable_row`.
     pub viewport_top_stable_row: isize,
-    /// OSC 8 hyperlink spans over the visible grid (empty = none). Capture-only
-    /// extension point; the renderer ignores it until hyperlink opening lands.
+    /// Hyperlinks over the visible grid; empty when none are present.
     pub hyperlinks: Vec<HyperlinkSpan>,
     /// Inline image/graphic placements over the visible grid (empty = none).
     /// Each entry references a decoded image in `images` by `image_id`.
@@ -297,7 +292,7 @@ impl TerminalSnapshot {
     }
 }
 
-/// **The serializable form of [`TerminalSnapshot`] for the connection** (F012, P099/T543).
+/// **The serializable form of [`TerminalSnapshot`] for the connection**.
 ///
 /// Identical to the in-memory snapshot except it drops `images`: a [`TerminalImage`]
 /// holds decoded RGBA pixels (`Arc<[u8]>`), which must never travel inline on the

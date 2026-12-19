@@ -1,4 +1,5 @@
 use super::*;
+use heca_reactive::SignalUpdate as _;
 
 /// The **keyboard** trigger: the same declaration, found from focus rather than from a position,
 /// and anchored on the widget instead of on the pointer.
@@ -35,7 +36,7 @@ fn the_keyboard_trigger_finds_the_same_declaration_from_focus() {
 fn a_menu_can_be_opened_by_any_trigger_the_author_invents() {
     let opened = recording_sink();
     let mut root = Flex::row().child(
-        Button::new("More")
+        Button::from("More")
             .width(Length::Px(100.0))
             .height(Length::Px(40.0))
             .on_click(|_| {
@@ -105,9 +106,9 @@ fn an_open_menu_mounted_as_a_layer_root_answers_dismiss_and_a_quick_pick() {
     assert!(dismissed.get(), "Dismiss reached the menu");
 }
 
-/// **`on_hint` is one line on the wrapper you were already using**, and the framework does the rest: it finds the widgets
-/// that declared one, and running a pick runs the closure the author wrote — no id, no registry,
-/// no host type at the call site.
+/// **`on_hint` is one line on the wrapper you were already using**, and the framework does the
+/// rest: it finds the widgets that declared one, and running a pick runs the closure the author
+/// wrote — no id, no registry, no host type at the call site.
 #[test]
 fn a_hint_is_declared_on_the_wrapper_and_the_framework_finds_and_runs_it() {
     let picked = Rc::new(RefCell::new(Vec::<&'static str>::new()));
@@ -161,7 +162,7 @@ fn a_hint_is_declared_on_the_wrapper_and_the_framework_finds_and_runs_it() {
 /// whatever is behind the field.
 #[test]
 fn the_keyboard_trigger_opens_the_menu_of_the_item_the_focused_widget_names() {
-    use heca_grid_ui::reactive::{SignalGet as _, SignalUpdate as _, signal};
+    use heca_reactive::{SignalGet as _, SignalUpdate as _, signal};
     let opened = recording_sink();
     let selected = signal(Some(1usize));
     let row = |name: &str| {

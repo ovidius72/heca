@@ -1,4 +1,4 @@
-//! Shared fixtures for this dock's component tests (AGENTS.md § 0b-bis step 7).
+//! Shared fixtures for this dock's component tests.
 //!
 //! They exist so each test reads as its **assertion** rather than its setup. The important one is
 //! [`seams`]: it hands back the app edges a component binds and nothing else, which is what makes
@@ -29,7 +29,9 @@ pub(crate) struct Fixture {
 
 impl Default for Fixture {
     fn default() -> Self {
-        let store = SharedChromeState::new(300.0, 300.0);
+        let store = SharedChromeState::from_appearance(
+            &heca_config::appearance::AppearanceConfig::default(),
+        );
         store.workspaces.set_active_pane(Some(PaneId(1)));
         Self {
             theme: GuiTheme::default(),
@@ -122,4 +124,14 @@ pub(crate) fn declared_keys(root: &dyn heca_grid_ui::Component) -> Vec<String> {
     let mut out = Vec::new();
     walk(root, &mut out);
     out
+}
+
+/// **What a built component draws**, laid out in a dock-wide box — so a test can say a component
+/// looks as it should without reaching into it: the same look as one built fresh in that state.
+pub(crate) fn look(widget: &mut dyn heca_grid_ui::Component) -> Vec<heca_grid_ui::DrawCommand> {
+    heca_grid_ui::LayoutEngine::new().compute(widget, heca_core::layout::Size::new(300.0, 200.0));
+    let mut scene = heca_grid_ui::Scene::new();
+    let theme = GuiTheme::default();
+    heca_grid_ui::paint_widget(widget, &mut heca_grid_ui::PaintCx::new(&mut scene, &theme));
+    scene.iter().cloned().collect()
 }

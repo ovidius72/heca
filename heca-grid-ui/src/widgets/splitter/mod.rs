@@ -10,19 +10,19 @@
 //! floating panel above an edge is not grabbed through, and the cursor over that panel is the
 //! panel's.
 
-use crate::builders::LayoutExt;
 use crate::component::{Base, Component};
 use crate::cursor::Cursor;
 use crate::event::{Event, Handled, PointerButton};
-use crate::reactive::SignalGet;
 use crate::style::Space;
+use crate::style::SpaceExt as _;
 use crate::style::Spacing;
 use crate::widgets::Orientation;
 use heca_core::layout::{Point, Rectangle, Size};
+use heca_reactive::SignalGet;
 
 /// How far past its own box the grab zone reaches on each side unless [`grab`](Splitter::grab) says
-/// otherwise — a font-relative step, so a thin gap stays a reachable target at any zoom.
-const GRAB: Spacing = Spacing::Xs;
+/// otherwise — a spacing step, so a thin gap stays a reachable target and a theme can retune it.
+const GRAB: Spacing = Spacing::S1;
 
 /// What is told how far the edge moved, in logical px along the drag axis.
 type Moved = dyn FnMut(f32);
@@ -101,7 +101,7 @@ impl Splitter {
     }
 
     /// **How far the grab zone reaches past the box** on each side — a step of the theme's spacing
-    /// (or pixels), so it scales with the font like every other space.
+    /// (or pixels), retuned by a theme like every other space.
     #[heca_grid_ui_macros::host_only(
         "a spacing step or pixels, not a scalar a description carries"
     )]
@@ -159,7 +159,7 @@ impl Component for Splitter {
             ),
         };
         let color = cx.theme().colors.border;
-        cx.rect(rule, color, None, 0.0, None);
+        cx.fill(rule, color);
     }
 
     /// A press takes the edge and consumes it, which captures the pointer: every move and the
@@ -189,8 +189,6 @@ impl Component for Splitter {
         }
     }
 }
-
-impl LayoutExt for Splitter {}
 
 #[cfg(test)]
 mod tests;

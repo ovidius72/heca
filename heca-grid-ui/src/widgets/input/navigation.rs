@@ -15,15 +15,15 @@ impl Input {
             // key" fixup existed to paper over.
             GridKey::Char(_) | GridKey::Space => return Handled::No,
             GridKey::Enter
-                if self.multiline
+                if self.multiline.get_untracked()
                     && !crate::event::modifiers().ctrl
                     && !crate::event::modifiers().meta
                     && !crate::event::modifiers().alt =>
             {
                 self.insert('\n')
             }
-            GridKey::ArrowUp if self.multiline => self.move_vertical(true),
-            GridKey::ArrowDown if self.multiline => self.move_vertical(false),
+            GridKey::ArrowUp if self.multiline.get_untracked() => self.move_vertical(true),
+            GridKey::ArrowDown if self.multiline.get_untracked() => self.move_vertical(false),
             GridKey::Backspace => self.backspace(self.delete_granularity()),
             GridKey::Delete => self.delete(self.delete_granularity()),
             GridKey::ArrowLeft => self.move_caret(true, self.granularity()),
@@ -38,9 +38,9 @@ impl Input {
     /// Select the entire text (caret at the end).
     pub(super) fn select_all(&mut self) {
         let n = self.char_count();
-        self.anchor = (n > 0).then_some(0);
-        self.cursor = n;
-        self.blink_origin = crate::clock::now();
+        self.anchor.set((n > 0).then_some(0));
+        self.cursor.set(n);
+        self.caret.restart();
     }
 
     /// Movement granularity from the current modifiers: Ctrl/Cmd → to start/end,
@@ -59,42 +59,44 @@ impl Input {
     /// **extends/shrinks** the selection (anchoring at the start position);
     /// without Shift it collapses any selection and moves the caret.
     pub(super) fn move_caret(&mut self, left: bool, gran: Granularity) {
-        self.blink_origin = crate::clock::now();
+        self.caret.restart();
 
         if crate::event::modifiers().shift {
             // Begin anchoring at the caret if no selection is active yet.
-            if self.anchor.is_none() {
-                self.anchor = Some(self.cursor);
+            if self.anchor.get_untracked().is_none() {
+                self.anchor.set(Some(self.cursor.get_untracked()));
             }
         } else if let Some((s, e)) = self.selection() {
             // Plain arrow with a selection: collapse to the near edge, no move.
-            self.cursor = if left { s } else { e };
-            self.anchor = None;
+            self.cursor.set(if left { s } else { e });
+            self.anchor.set(None);
             return;
         } else {
-            self.anchor = None;
+            self.anchor.set(None);
         }
 
         let chars = self.chars_vec();
         let n = chars.len();
-        self.cursor = match (left, gran) {
-            (true, Granularity::Char) => self.cursor.saturating_sub(1),
-            (false, Granularity::Char) => (self.cursor + 1).min(n),
-            (true, Granularity::Word) => prev_word_boundary(&chars, self.cursor),
-            (false, Granularity::Word) => next_word_boundary(&chars, self.cursor),
+        let cursor = self.cursor.get_untracked();
+        let next = match (left, gran) {
+            (true, Granularity::Char) => cursor.saturating_sub(1),
+            (false, Granularity::Char) => (cursor + 1).min(n),
+            (true, Granularity::Word) => prev_word_boundary(&chars, cursor),
+            (false, Granularity::Word) => next_word_boundary(&chars, cursor),
             (true, Granularity::Line) => self.line_start(),
             (false, Granularity::Line) => self.line_end(),
         };
+        self.cursor.set(next);
 
         // Shrinking back onto the anchor clears the selection ("deselect").
-        if self.anchor == Some(self.cursor) {
-            self.anchor = None;
+        if self.anchor.get_untracked() == Some(self.cursor.get_untracked()) {
+            self.anchor.set(None);
         }
     }
     pub(super) fn line_start(&self) -> usize {
         self.chars_vec()
             .iter()
-            .take(self.cursor)
+            .take(self.cursor.get_untracked())
             .rposition(|ch| *ch == '\n')
             .map_or(0, |index| index + 1)
     }
@@ -102,14 +104,14 @@ impl Input {
         let chars = self.chars_vec();
         chars
             .iter()
-            .skip(self.cursor)
+            .skip(self.cursor.get_untracked())
             .position(|ch| *ch == '\n')
-            .map_or(chars.len(), |index| self.cursor + index)
+            .map_or(chars.len(), |index| self.cursor.get_untracked() + index)
     }
     fn move_vertical(&mut self, up: bool) {
         let view = self.view.borrow();
         let rows = view.rows();
-        let (row, col) = view.position(self.cursor);
+        let (row, col) = view.position(self.cursor.get_untracked());
         let row = if up {
             row.saturating_sub(1)
         } else {
@@ -118,12 +120,14 @@ impl Input {
         let next = rows[row].start + col.min(rows[row].len());
         drop(view);
         if crate::event::modifiers().shift {
-            self.anchor.get_or_insert(self.cursor);
+            if self.anchor.get_untracked().is_none() {
+                self.anchor.set(Some(self.cursor.get_untracked()));
+            }
         } else {
-            self.anchor = None;
+            self.anchor.set(None);
         }
-        self.cursor = next;
-        self.blink_origin = crate::clock::now();
+        self.cursor.set(next);
+        self.caret.restart();
     }
 }
 

@@ -1,25 +1,24 @@
 use super::*;
+use heca_grid_ui::FrameWalk as _;
 
 #[test]
 fn a_collapsed_group_keeps_the_parent_gap_clear_beside_a_segmented_title() {
-    use heca_grid_ui::{Spacing, Tag};
+    use heca_grid_ui::{Label, Spacing, Tag, TagSegment};
     let group = ButtonGroup::new()
         .size(WidgetSize::Header)
         .display(Display::IconOnly)
-        .child(Button::new("Split").icon(Glyph::Plus))
-        .child(Button::new("Zoom").icon(Glyph::FrameCorners))
-        .child(Button::new("Close").icon(Glyph::Minus));
+        .child(Button::from("Split").icon(Glyph::Plus))
+        .child(Button::from("Zoom").icon(Glyph::FrameCorners))
+        .child(Button::from("Close").icon(Glyph::Minus));
     let mut parent = Flex::row()
         .width("100%")
-        .gap(Spacing::Sm)
+        .gap(Spacing::S2)
         .align("center")
         .child(
             Tag::new("/a/very/long/path")
-                .segment_text("zsh")
-                .segment_shrink(false)
+                .segment(TagSegment::new(Label::new("zsh")).shrink(0.0))
                 .segment_text("feature/a-long-branch")
-                .segment_text("+8 ~87")
-                .segment_shrink(false),
+                .segment(TagSegment::new(Label::new("+8 ~87")).shrink(0.0)),
         )
         .child(group);
     for font in [15.0, 24.0, 12.0] {
@@ -28,7 +27,14 @@ fn a_collapsed_group_keeps_the_parent_gap_clear_beside_a_segmented_title() {
             layout.compute(&mut parent, Size::new(f64::from(width), 60.0));
             let tag = parent.base().children[0].base().bounds;
             let actions = parent.base().children[1].as_ref();
-            let gap = parent.base().style.layout.gap.resolve(parent.base().font);
+            // The parent's gap at the UI font this pass laid out at.
+            let theme = heca_theme::Theme::default().with_root_font(font);
+            let gap = parent
+                .base()
+                .style
+                .layout
+                .gap
+                .resolve_in(parent.base().font, &theme);
             for action in actions
                 .base()
                 .children
@@ -87,9 +93,9 @@ fn the_group_never_exceeds_the_box_it_is_given() {
 fn a_pinned_display_still_gives_way_when_there_is_no_room() {
     let g = ButtonGroup::new()
         .display(Display::Full)
-        .child(Button::new("Split").icon(Glyph::Plus))
-        .child(Button::new("Zoom").icon(Glyph::FrameCorners))
-        .child(Button::new("Close").icon(Glyph::Minus));
+        .child(Button::from("Split").icon(Glyph::Plus))
+        .child(Button::from("Zoom").icon(Glyph::FrameCorners))
+        .child(Button::from("Close").icon(Glyph::Minus));
     let parent = lay(g, 40.0);
     assert!(visible(&parent) < 3, "Full still gives way when it must");
 }
@@ -98,7 +104,7 @@ fn a_pinned_display_still_gives_way_when_there_is_no_room() {
 /// box.
 #[test]
 fn a_wordless_button_is_refused_rather_than_emptied() {
-    let mut b = Button::new("Rename").icon_only(true);
+    let mut b = Button::from("Rename").icon_only(true);
     LayoutEngine::new()
         .base_font(13.0)
         .compute(&mut b, Size::new(400.0, 60.0));
@@ -116,13 +122,19 @@ fn a_wordless_button_is_refused_rather_than_emptied() {
 /// It used to have to declare a pick of its own, because the picker switched off letters for
 /// anything inside something that had declared one — and a pane's shell declares. That made a
 /// button's letter depend on where it had been put, which is the one thing a widget must never care
-/// about, and it left this control — the only one the widget builds for itself, so with no author to
-/// write the declaration — silently unpickable.
+/// about, and it left this control — the only one the widget builds for itself, so with no author
+/// to write the declaration — silently unpickable.
 #[test]
 fn the_overflow_trigger_says_what_picking_it_does() {
     let parent = lay(group(), 40.0);
     let targets = heca_grid_ui::collect_hints(row(&parent));
-    let trigger = row(&parent).base().children.len() - 1;
+    // The ⋮ is found by its name, wherever it sits among the children.
+    let trigger = row(&parent)
+        .base()
+        .children
+        .iter()
+        .position(|c| c.base().grid_area.as_deref() == Some("overflow"))
+        .expect("the ⋮");
     assert!(
         targets.iter().any(|(path, _)| path == &vec![trigger]),
         "the ⋮ is offered a letter, with nothing declared on it: {targets:?}"
@@ -184,9 +196,9 @@ fn the_overflow_trigger_is_never_squeezed_by_a_title_beside_it() {
         let g = ButtonGroup::new()
             .size(WidgetSize::Header)
             .display(Display::IconOnly)
-            .child(Button::new("Split").icon(Glyph::Plus))
-            .child(Button::new("Zoom").icon(Glyph::FrameCorners))
-            .child(Button::new("Close").icon(Glyph::Minus));
+            .child(Button::from("Split").icon(Glyph::Plus))
+            .child(Button::from("Zoom").icon(Glyph::FrameCorners))
+            .child(Button::from("Close").icon(Glyph::Minus));
         let mut parent = Flex::row()
             .justify(Justify::SpaceBetween)
             .align(Align::Center)
@@ -226,10 +238,11 @@ fn the_overflow_trigger_is_never_squeezed_by_a_title_beside_it() {
 /// revealing it does not undo that. Most of a widget draws from its bounds and so draws nothing —
 /// but an icon is a glyph at the font's size, painted wherever its box says it is. So a revealed
 /// button dropped its icon at the window's top-left corner for the frame before the next layout
-/// reached it: continuous while a divider is dragged, and red when the button is the destructive one
+/// reached it: continuous while a divider is dragged, and red when the button is the destructive
+/// one
 ///
-/// The assertion is on the painted scene rather than on the bounds, because it is the *drawing* that
-/// was wrong — the bounds were honestly reporting that nothing had placed the widget yet.
+/// The assertion is on the painted scene rather than on the bounds, because it is the *drawing*
+/// that was wrong — the bounds were honestly reporting that nothing had placed the widget yet.
 #[test]
 fn a_button_the_room_brings_back_paints_nothing_until_it_has_a_box() {
     use heca_grid_ui::Theme;
@@ -254,18 +267,24 @@ fn a_button_the_room_brings_back_paints_nothing_until_it_has_a_box() {
 
     // The three buttons that were squeezed out at 40px — check each got its own new box painted,
     // not just that nothing landed at the corner.
-    let painted_in_own_box = row(&parent).base().children.iter().take(3).all(|c| {
-        let b = c.base().bounds;
-        scene.iter().any(|d| match d {
-            DrawCommand::Text(t) => {
-                t.rect.loc.x >= b.loc.x - 0.5
-                    && t.rect.loc.x <= b.loc.x + b.size.w + 0.5
-                    && t.rect.loc.y >= b.loc.y - 0.5
-                    && t.rect.loc.y <= b.loc.y + b.size.h + 0.5
-            }
-            _ => false,
-        })
-    });
+    let painted_in_own_box = row(&parent)
+        .base()
+        .children
+        .iter()
+        .filter(|c| c.base().grid_area.as_deref() != Some("overflow"))
+        .take(3)
+        .all(|c| {
+            let b = c.base().bounds;
+            scene.iter().any(|d| match d {
+                DrawCommand::Text(t) => {
+                    t.rect.loc.x >= b.loc.x - 0.5
+                        && t.rect.loc.x <= b.loc.x + b.size.w + 0.5
+                        && t.rect.loc.y >= b.loc.y - 0.5
+                        && t.rect.loc.y <= b.loc.y + b.size.h + 0.5
+                }
+                _ => false,
+            })
+        });
     assert!(
         painted_in_own_box,
         "a returning button must paint inside its own new box, not just avoid the corner"
@@ -290,7 +309,6 @@ fn a_button_the_room_brings_back_paints_nothing_until_it_has_a_box() {
 /// Enter deliver, so a button that did not fit does exactly what it does on screen.
 #[test]
 fn a_menu_row_presses_the_collapsed_button() {
-    use heca_grid_ui::reactive::SignalGet;
     use std::cell::{Cell, RefCell};
     use std::rc::Rc;
 
@@ -298,34 +316,15 @@ fn a_menu_row_presses_the_collapsed_button() {
     let count = closed.clone();
     let g = ButtonGroup::new()
         .size(WidgetSize::Small)
-        .child(Button::new("Split").icon(Glyph::Plus))
-        .child(Button::new("Zoom").icon(Glyph::FrameCorners))
+        .child(Button::from("Split").icon(Glyph::Plus))
+        .child(Button::from("Zoom").icon(Glyph::FrameCorners))
         .child(
-            Button::new("Close")
+            Button::from("Close")
                 .icon(Glyph::Minus)
                 .on_click(move |_| count.set(count.get() + 1)),
         );
     let mut parent = lay(g, 40.0);
 
-    // The ⋮ is found by what it says, never by where it sits.
-    fn path_to_tip(node: &dyn Component, words: &str, at: &mut Vec<usize>) -> bool {
-        if node
-            .base()
-            .tooltip
-            .as_ref()
-            .is_some_and(|t| t.text.get_untracked() == words)
-        {
-            return true;
-        }
-        for (i, child) in node.base().children.iter().enumerate() {
-            at.push(i);
-            if path_to_tip(child.as_ref(), words, at) {
-                return true;
-            }
-            at.pop();
-        }
-        false
-    }
     let mut trigger = Vec::new();
     assert!(
         path_to_tip(&parent, "More actions", &mut trigger),
@@ -336,6 +335,7 @@ fn a_menu_row_presses_the_collapsed_button() {
     let sink = opened.clone();
     heca_grid_ui::install_menu_sink(move |menu, _, _| *sink.borrow_mut() = Some(menu));
     let _ = heca_grid_ui::click(&mut parent, &trigger);
+    parent.tick(0.0);
     let menu = opened.borrow_mut().take().expect("the ⋮ opened its menu");
     let items = menu.menu().clone().into_items();
     let close = items
@@ -362,7 +362,10 @@ fn the_overflow_button_takes_the_groups_variant() {
     let drawn_in_the_overflow = |variant: ButtonVariant| {
         let parent = lay(group().variant(variant), 40.0);
         let group = row(&parent);
-        let trigger = group.base().children.last().unwrap().base().bounds;
+        let trigger = heca_grid_ui::area(group, "overflow")
+            .expect("the ⋮")
+            .base()
+            .bounds;
         assert!(trigger.size.w > 0.0, "the ⋮ is shown");
         let inside = |r: &heca_grid_ui::Rectangle| {
             let (x, y) = (r.loc.x + r.size.w / 2.0, r.loc.y + r.size.h / 2.0);
@@ -384,5 +387,133 @@ fn the_overflow_button_takes_the_groups_variant() {
         drawn_in_the_overflow(ButtonVariant::Primary),
         drawn_in_the_overflow(ButtonVariant::Ghost),
         "the ⋮ is drawn in the variant the group was given"
+    );
+}
+
+/// **A menu row says its button's words as they are when the ⋮ opens** — read from the button
+/// itself (`text_summary`), so words that follow a value are never shown stale.
+#[test]
+fn a_menu_row_says_its_buttons_words_as_they_are_when_the_menu_opens() {
+    use heca_reactive::{SignalGet, SignalUpdate, signal};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    let words = signal(String::from("Close"));
+    let g = ButtonGroup::new()
+        .size(WidgetSize::Small)
+        .child(Button::from("Split").icon(Glyph::Plus))
+        .child(Button::from("Zoom").icon(Glyph::FrameCorners))
+        .child(Button::from(move || words.get()).icon(Glyph::Minus));
+    let mut parent = lay(g, 40.0);
+    words.set("Close the pane".into());
+    LayoutEngine::new().compute(&mut parent, Size::new(40.0, 100.0));
+
+    let opened: Rc<RefCell<Option<heca_grid_ui::widgets::ContextMenu>>> = Rc::default();
+    let sink = opened.clone();
+    heca_grid_ui::install_menu_sink(move |menu, _, _| *sink.borrow_mut() = Some(menu));
+    let mut trigger = Vec::new();
+    assert!(
+        path_to_tip(&parent, "More actions", &mut trigger),
+        "the ⋮ is shown"
+    );
+    let _ = heca_grid_ui::click(&mut parent, &trigger);
+    parent.tick(0.0);
+    let menu = opened.borrow_mut().take().expect("the ⋮ opened its menu");
+    let items = menu.menu().clone().into_items();
+    assert!(
+        items
+            .iter()
+            .any(|item| item.label_text() == Some("Close the pane")),
+        "the row says the words of now"
+    );
+}
+
+/// **The path to the widget whose tooltip says `words`** — the ⋮ is found by what it says, never
+/// by where it sits.
+fn path_to_tip(node: &dyn Component, words: &str, at: &mut Vec<usize>) -> bool {
+    use heca_reactive::SignalGet;
+    if node
+        .base()
+        .tooltip
+        .as_ref()
+        .is_some_and(|t| t.text.get_untracked() == words)
+    {
+        return true;
+    }
+    for (i, child) in node.base().children.iter().enumerate() {
+        at.push(i);
+        if path_to_tip(child.as_ref(), words, at) {
+            return true;
+        }
+        at.pop();
+    }
+    false
+}
+
+/// **The ⋮ comes after every button the row still shows**, whatever order they were added in — it
+/// says so itself (CSS `order`), so a button added after it is never laid out past it.
+#[test]
+fn the_overflow_trigger_is_laid_out_after_every_shown_button() {
+    let mut seen_with_buttons = false;
+    for width in (40..=200).step_by(4) {
+        let parent = lay(group(), f64::from(width));
+        let group = row(&parent);
+        let trigger = heca_grid_ui::area(group, "overflow").expect("the ⋮").base();
+        if trigger.style.layout.hidden {
+            continue;
+        }
+        for button in group
+            .base()
+            .children
+            .iter()
+            .map(|c| c.base())
+            .filter(|b| b.grid_area.as_deref() != Some("overflow") && !b.style.layout.hidden)
+        {
+            seen_with_buttons = true;
+            assert!(
+                button.bounds.loc.x < trigger.bounds.loc.x,
+                "width {width}: a button at {} is past the ⋮ at {}",
+                button.bounds.loc.x,
+                trigger.bounds.loc.x
+            );
+        }
+    }
+    assert!(seen_with_buttons, "some width shows the ⋮ beside a button");
+}
+
+/// **A button that takes the group's variant takes its whole look** — the frame a `Link` has none
+/// of — and one that named its own keeps it, frame included.
+#[test]
+fn a_button_takes_the_groups_variant_look_and_all_unless_it_named_its_own() {
+    use heca_grid_ui::ButtonVariant;
+    let parent = lay(
+        ButtonGroup::new()
+            .variant(ButtonVariant::Link)
+            .child(Button::from("Split").icon(Glyph::Plus))
+            .child(
+                Button::from("Close")
+                    .icon(Glyph::Minus)
+                    .variant(ButtonVariant::Destructive),
+            ),
+        400.0,
+    );
+    let outline = |c: &dyn Component| format!("{:?}", c.base().outline);
+    let group = row(&parent);
+    let link = Button::from("x").variant(ButtonVariant::Link);
+    let danger = Button::from("x").variant(ButtonVariant::Destructive);
+    assert_ne!(
+        outline(group.base().children[0].as_ref()),
+        outline(&Button::from("x")),
+        "not the look of the default it started from"
+    );
+    assert_eq!(
+        outline(group.base().children[0].as_ref()),
+        outline(&link),
+        "a button left at the default wears the group's look"
+    );
+    assert_eq!(
+        outline(group.base().children[1].as_ref()),
+        outline(&danger),
+        "a button that named its own keeps it"
     );
 }

@@ -24,6 +24,7 @@ impl GridRenderer {
                 fill: line.color.to_f32x4(),
                 border: [0.0; 4],
                 border_width: 0.0,
+                border_inside: false,
                 radius: line.width / 2.0,
                 glow: [0.0; 4],
                 glow_radius: 0.0,

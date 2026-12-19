@@ -19,18 +19,20 @@ carries the same event. **Never** a signal, a polling loop, a dedicated trait me
 per-consumer callback in its place; a change nobody can listen to is not done. (Project decision
 f639e662; the contract is P054(F006)'s "Pane runtime state", section 0.1.)
 
+In a window, one subscription can also listen to
+[several names with `cx.on(["session.changed", "pane.status.changed"], handler)`](components.md#listening-to-named-window-events).
+
 ---
 
 `heca` is a library plus a one-line program. Plain heca is:
 
 ```rust
-fn main() { heca::run("heca"); }
+fn main() { heca::Root::new("heca").render(heca::WorkspaceApp::new()); }
 ```
 
 A program built on heca says who it is, adds what it wants through heca's **existing doors**, and
-calls the same `heca::run(..)` with its own fixed name — `heca::run("Heca Pro")` — which titles its
-windows (`Heca Pro - ~/projects/x`). Its own icon, optional, goes with the name —
-`heca::App::new("Heca Pro").icon(include_bytes!("../assets/icon.png")).run()` — and is the window's
+renders the standard workspace with its own fixed program name, distinct from the extension id.
+Its own icon, optional, goes with the name in `RootConfig::icon(include_bytes!(…))` and is the window's
 and the Dock's while it runs (a user's `icon.png` beside the config still wins); the installed icon is
 the program's own package's. Nothing here is a second mechanism: each door fills the one heca's own
 parts use, so what is added is reachable from a key, a menu, the palette and RPC with nothing written
@@ -40,15 +42,91 @@ for any of them. A worked, runnable example: `heca/examples/extend_heca.rs`
 ```rust
 fn main() {
     let demo = heca::extension("demo");
-    // Add actions, layers and pane decorations through `demo`.
-    heca::run("heca");
+    let root = heca::Root::new("My Workspace").config(heca::RootConfig::new().extension_defaults(
+        &demo,
+        include_str!("../config/config.default.toml"),
+        include_str!("../config/keybindings.default.toml"),
+    ));
+    // Register services, actions, docks and pane decorations through `demo`.
+    root.render(heca::WorkspaceApp::new());
 }
 ```
+
+`RootConfig::extension_defaults` uses the existing extension loader; do not also register the
+same files with `demo.defaults(..)`. `heca::run(name)` and `heca::App::run` remain compatible ways
+to launch the standard workspace. For a program with its own top-level view, see
+[`root_view/main.rs`](../heca/examples/root_view/main.rs): `root.render(App::new())` is the last line.
+
+**When updating a native extension's pin:** a `View` declares its properties with `#[heca_grid_ui::view]`
+(`view(root)` for application properties). If an extension previously implemented `View` on a plain
+struct without the attribute, add it; it generates the lifecycle bridge. Existing annotated views
+need no change. Native widgets without intrinsic hooks can keep their existing `impl Component`.
+Write `fn render(&self) -> impl Component`. The older explicit `+ 'static` is still accepted.
+A retained widget must own its data or live handles; it cannot borrow a temporary from `render()`.
+See [Lifecycle](lifecycle.md) for a mount-owned `heca::ChromeSubscription` and `heca::MountCx`.
+
+**Presence animations:** declare `.animation(Animation::Fade)` on the widget returned by `render()`.
+The paint walk transforms its chrome and children together. If your widget applied its own
+`base.presence.frame()` in `paint` or `around_children`, remove that application or the gesture
+will play twice. Existing `Overlay::animation` and `Toast::animation` calls need no change.
+A described widget names the same built-in with `.animation(ViewAnimation::Fade)`.
+Keep `.flash(handle)` for event-driven attention. Binding the handle does not trigger it;
+clearing it does not cancel an in-flight presence animation. Native extensions need no migration.
+
+**Notification actions:** updating the actions of an existing `ToastSpec` updates the displayed
+buttons in place. Keep an action's `key` when changing its label or variant so it keeps its
+identity. Removing the last action collapses the row; the toast itself is not rebuilt.
+
+**Pane-header chips:** the label follows its chip's words directly; no `hdr.seg:*` key is
+required to update it. Native extensions should likewise use `Label::new(value)`. The existing
+`Keyed::texts` API and its described `texts` map still work on explicitly named content.
+
+**Dock migration for heca-pro:** `Provider::on_activate` was removed, without an alias.
+For a dock with lifecycle work, mark `impl Provider for MyDock` with `#[heca::provider]`.
+Declare the hooks in a separate `#[heca_grid_ui::lifecycle] impl MyDock`. Return the
+subscription from `on_mount(&self, cx: &heca::MountCx)`. A provider without hooks needs no
+attribute, and `regions(..).append(..)` does not change.
+
+**Custom scroll indicators:** `Component::scroll_facts` and `Component::take_reveal` were
+removed. In a `.pinned(|pin: PinnedScroll| …)` factory, hand `pin.facts()` to live builders
+and call `pin.reveal(RevealEdge::Below)` or `Above` when activated. A reusable indicator can take
+`PinnedScroll` as a constructor argument: `.pinned(MyIndicator::new)`. The native and described
+`EdgeHint` placements are unchanged. See [ScrollRegion](widgets.md#scrollregion).
 
 **Docks are contributed through Providers.** The canonical
 [Provider and startup region reference](widgets.md#providers-and-regions) documents adding,
 removing and ordering them from native Heca/library code, plus the sandbox-plugin startup parity
 requirement and current availability.
+
+## Reading the current window's workspace
+
+On the UI thread, a controller takes `heca::store().workspace()` and passes it to its view.
+It is a read-only handle to **that window**, not whichever window happens to be active later.
+Two windows on the same session can scroll independently. The older `StateView` APIs remain available.
+
+```rust
+use heca_grid_ui::{Flex, Label, Parent, builders::BoundChildren};
+use heca_reactive::SignalGet;
+
+fn pane_names(ws: heca::WorkspaceValues) -> Flex {
+    let columns = ws.column_ids();
+    Flex::row().child(BoundChildren::new(move || columns.get(), move |id| {
+        let panes = ws.column(*id).expect("listed column").pane_ids();
+        let ws = ws.clone();
+        Flex::column().child(BoundChildren::new(move || panes.get(), move |pane| {
+            Label::new(ws.pane_title(*pane).expect("listed pane"))
+        }))
+    }))
+}
+```
+
+`rect()` is the workspace's box. `column(id)` exposes its live `rect()` and `pane_ids()`;
+`floating_ids()` follows the floating stacking order. `pane_rect(id)` follows a visible pane's
+box **relative to its current parent**, even on a tiled/floating transfer. Lookups return `None`
+for a missing ID. A geometry handle is valid while its object is visible in the projection;
+the title follows the pane while it exists in the session. `store()` requires an active UI
+window; it is not a server API. The window's own surface places each pane into a seat, so
+moving the pane transfers its retained content rather than mounting a second copy.
 
 ## Extension identity, registrations and shared terminals
 
@@ -167,7 +245,7 @@ its `Notes` provider contributes a dock containing a label and a Terminal to `si
 | a list of the palette, or something added to one of heca's lists | `demo.palette_list("containers").sigil('%').items(..).render_item(..)` | client | items are `PaletteItem`s (title, description, icon, keys, `on_choose(Intent)`); `render_item(\|item, row\| row.trailing(..))` adds to the row (a widget, or a description from a plugin); heca's lists are `command`, `pane`, `workspace`, `session`, `follow`, `notification`; see [The palette's lists](#the-palettes-lists) |
 | a service | `demo.service("s", factory)` | server | something that lives inside the server, once; see [A service inside the server](#a-service-inside-the-server) |
 | a listener | `service.on("session.changed", \|svc, cx, ev\| …)` | server | THE EVENTS on a service; see [Sessions and their projects](#sessions-and-their-projects) |
-| a folder line | `heca::FolderLine::new().path(p)` | client | the line heca shows a pane's directory with — see [Sessions and their projects](#sessions-and-their-projects) |
+| a folder line | `heca::FolderLine::new(p)` | client | the line heca shows a pane's directory with — see [Sessions and their projects](#sessions-and-their-projects) |
 | a client of a running server (a test, a probe, a tool) | `heca::socket::request(path, line, &limits)`; `heca::socket::Attached::open(path, &limits)` then `.send(..)` / `.receive()` | outside | the same code heca's window and `heca rpc` run, so it moves with the protocol version; never write the attach preface or the frames by hand |
 | a terminal agent driver | `demo.agent_driver(MyDriver::new())` | terminal owner | implements `heca::agent::AgentDriver`; scoped as `demo.<driver id>` and used by the same launch/report path as built-in drivers |
 
@@ -334,16 +412,15 @@ reads a window event through its accessors, not by matching it: `ev.pane()` (the
 granted status, for `pane.feedback`):
 
 ```rust
-fn on_activate(&mut self, ctx: &heca::ChromeCtx<'_>) -> heca::ProviderHandles {
-    // The dock's own store of the latest report per pane, read by its rows.
-    let reports = self.reports.clone();
-    heca::ProviderHandles {
-        subscriptions: vec![ctx.on("pane.agent.changed", move |ev| {
+#[heca_grid_ui::lifecycle]
+impl AgentDock {
+    fn on_mount(&self, cx: &heca::MountCx) -> heca::ChromeSubscription {
+        let reports = self.reports.clone();
+        cx.on("pane.agent.changed", move |ev| {
             if let Some(pane) = ev.pane() {
                 reports.record(pane, ev.agent().cloned());
             }
-        })],
-        ..Default::default()
+        })
     }
 }
 ```
@@ -467,7 +544,7 @@ let shown = rooms.client(RoomsView::default(), |view, update| view.apply(update)
 // In a component: a list in it is children that follow it — the rows of the rooms still there are
 // kept, new ones made, gone ones dropped. A single fact is a widget bound to it. Reading it once while
 // a dock is built shows what it was then, and nothing rebuilds that dock when it changes.
-Flex::column().gap(Spacing::Sm).child(shown.map(|view| &view.rooms, RoomRow::new))
+Flex::column().gap(Spacing::S2).child(shown.map(|view| &view.rooms, RoomRow::new))
 ```
 
 `Rooms` implements `Service`:
@@ -536,7 +613,7 @@ fn create_room(rooms: &mut Rooms, cx: &mut ActionCx<'_, Msg>, intent: &Intent) -
 ```
 
 A dock reads the same key for the workspace **its window** shows, as a value to follow:
-`cx.state().active_workspace()` (a signal, so a binding on it follows workspace switches with nothing
+`cx.state().active_workspace()` (a read-only signal, so a binding on it follows workspace switches with nothing
 rebuilt), and the event `workspace.focused` is raised when it changes (THE EVENTS):
 
 ```rust
@@ -724,7 +801,7 @@ cx.forget(Scope::Session, "room-color", &room_id)?;           // one entry per r
       .grip(true)
       .child(
           Flex::column()
-              .gap(Spacing::Sm)
+              .gap(Spacing::S2)
               .child(shown.map(|view| &view.rooms, |room| {         // the order the projection read
                   RoomRow::new(room)
                       .draggable()
@@ -738,6 +815,19 @@ cx.forget(Scope::Session, "room-color", &room_id)?;           // one entry per r
   stream (`heca rpc --events`) carries the same event.
 
 ### Notifications with a button of their own
+
+Use `.tag(...)` when two sends should refer to the **same** notification. For example:
+
+```rust
+heca::Notification::info("Building").tag("build:editor").send();
+heca::Notification::success("Build complete").tag("build:editor").send();
+```
+
+The tag is not a widget key or a notification ID: the server assigns the ID and keeps it
+when the tagged notification is replaced. Without a tag, the two sends are separate.
+The Rust builder `.dedup_key(...)` was removed. Replace it with `.tag(...)` when
+updating your heca dependency. The wire format still uses `dedup_key` so older
+servers honour the tag.
 
 A service raises a notification with `heca::Notification`, and a button on it can run a closure — no
 public action to declare for a one-off "Open pane" or "Retry":
@@ -817,12 +907,13 @@ A name heca has no event for is refused out loud at start-up. `heca rpc --events
 event to scripts, as `{"SessionChanged":{"kind":"created","session":{…}}}`.
 
 **Showing a folder the way heca does** is `heca::FolderLine` — a folder glyph and the path, cut from
-the front so the end survives, the whole path on hover. Place it like any widget; its path follows a
-signal, and an empty path hides the line and its gap:
+the front so the end survives, the whole path on hover. Place it like any widget, sized with the
+`.size(..)` every widget has; its path follows a signal, and an empty path hides the line and its gap:
 
 ```rust
-let line = heca::FolderLine::new().path("~/projects/heca").size(WidgetSize::Caption).indent(Spacing::Sm);
-let path = line.path_signal();
+use heca::FolderLineProps as _;                     // its own builders: `.indent(..)`
+let path = signal("~/projects/heca".to_string());   // yours, kept to follow a `cd`
+let line = heca::FolderLine::new(path).indent(Spacing::S2).size(WidgetSize::Caption);
 let card = Flex::column().child(Label::new(member)).child(line);
 path.set(new_folder);           // in place, no rebuild
 ```
@@ -876,7 +967,3 @@ demo.palette_list("demo.containers")
 **A plugin** writes the same calls with data: its items are `PaletteItem`s and its choices
 `Intent`s already; what it adds to a row is a description — `row.trailing_described(node)`,
 `PaletteRow::custom_described(node)` — realized by heca into the same widget.
-
-`palette(mode).to_raw(..)` / `.to_description(..)` are the earlier spelling of
-`palette_list(mode).render_item(|item, row| row.trailing(..))` and still work, deprecated.
-

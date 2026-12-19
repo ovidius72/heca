@@ -229,8 +229,8 @@ fn nothing_sets_hidden_without_asking_for_the_layout_it_needs() {
             if path.extension().is_none_or(|e| e != "rs") {
                 continue;
             }
-            // `style.rs` defines the field; `Base`'s methods hold the one setter that may write it.
-            if path.ends_with("style.rs") || path.ends_with("component/base/methods.rs") {
+            // `style.rs` defines the field; Base's visibility setters own its writes.
+            if path.ends_with("style.rs") || path.ends_with("component/base/presence.rs") {
                 continue;
             }
             let src = std::fs::read_to_string(&path).expect("utf-8");

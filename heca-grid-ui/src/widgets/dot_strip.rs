@@ -1,28 +1,24 @@
 //! [`DotStrip`] — a row of dots with a window over it: a map of a long strip of things, and of how
 //! much of the strip is in view.
 //!
-//! The window is **still**; the dots move through it. Each dot is one item of the strip, lit or not;
-//! the window says which stretch of the strip is in view, in dot units and **not** in whole dots —
-//! `1.5..3.0` is half of the second item and all of the third — so a dot half in view sits half in
-//! the frame. The strip is shifted so the middle of the window is always the middle of the widget.
+//! The window is **still**; the dots move through it. Each dot is one item of the strip, lit or
+//! not; the window says which stretch of the strip is in view, in dot units and **not** in whole
+//! dots — `1.5..3.0` is half of the second item and all of the third — so a dot half in view sits
+//! half in the frame. The strip is shifted so the middle of the window is always the middle of the
+//! widget.
 //!
 //! Display only: the host writes the state ([`DotStripState`]) and the widget follows it.
 
 use crate::builders::LayoutExt;
 use crate::component::{Base, Component, PaintCx};
-use crate::reactive::{Signal, SignalGet, signal};
+use crate::layout::metrics;
 use crate::style::Spacing;
+use crate::style::{Space, SpaceExt as _};
 use heca_core::layout::{Point, Rectangle, Size};
+use heca_reactive::{Signal, SignalGet, signal};
 
 use super::status_dot::{DotStatus, paint_dot};
 use super::surface::paint_outline;
-
-/// A dot's diameter, as a share of the font — a little more than a [`StatusDot`](super::StatusDot)'s,
-/// since a strip's dots are the whole of what it says.
-const DOT_EM: f32 = 0.8;
-/// How many dots fit across the widget. A strip longer than that shows its middle and cuts the
-/// ends, which are the items furthest from what is in view.
-const CAPACITY: f32 = 9.0;
 
 /// **What a [`DotStrip`] shows**: the items, and which stretch of them is in view.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -44,13 +40,12 @@ pub struct DotStrip {
 impl DotStrip {
     /// An empty strip: no dots, no window.
     pub fn new() -> Self {
-        let mut base = Base::new();
-        // Like a dot, it never gives way: squeezing it would shift every dot off the frame.
-        base.style.layout.flex_shrink = Some(0.0);
         Self {
-            base,
+            base: Base::new().outline(crate::component::Outline::of(crate::component::Edge::Theme)),
             state: signal(DotStripState::default()),
         }
+        // Like a dot, it never gives way: squeezing it would shift every dot off the frame.
+        .shrink(0.0)
     }
 
     /// **Show this state** — a value, or one that changes (a `Signal`, a `Memo`, a function reading
@@ -60,16 +55,17 @@ impl DotStrip {
     /// ```ignore
     /// DotStrip::new().state(cx.state().column_dots())
     /// ```
+    ///
+    /// No DOM, Flutter or SwiftUI word for it.
+    ///
+    /// No DOM counterpart: the name says it.
     #[heca_grid_ui_macros::host_only("a value that changes, which static data cannot drive")]
-    pub fn state(self, state: impl crate::builders::IntoDotStripValue) -> Self {
-        state.into_dot_strip_value().show_in(self.state);
+    pub fn state(
+        mut self,
+        state: impl crate::builders::IntoLive<crate::widgets::DotStripState>,
+    ) -> Self {
+        state.into_live().layout_in(self.state, &mut self.base);
         self
-    }
-
-    /// The state signal, to write from the host.
-    #[heca_grid_ui_macros::host_only("a live host signal, which static data cannot drive")]
-    pub fn state_signal(&self) -> Signal<DotStripState> {
-        self.state
     }
 }
 
@@ -80,15 +76,15 @@ impl Default for DotStrip {
 }
 
 impl DotStrip {
-    /// **The strip's measures, in px**: a dot's diameter, the distance between two dots' centres and
-    /// the air above and below them. The dot is a share of the font; the air between dots and above
-    /// them is the theme's own steps (`Sm` and `Xs`), so a theme that spaces things more spaces this
-    /// more. Read by the widget's size and by its painting, so the two cannot disagree.
+    /// **The strip's measures, in px**: a dot's diameter, the distance between two dots' centres
+    /// and the air above and below them. The dot is a share of the font; the air between dots and
+    /// above them is the theme's own steps (`Sm` and `Xs`), so a theme that spaces things more
+    /// spaces this more. Read by the widget's size and by its painting, so the two cannot disagree.
     fn metrics(&self) -> (f64, f64, f64) {
         let font = self.base.font;
-        let dot = f64::from(font * DOT_EM);
-        let gap = f64::from(font * Spacing::Sm.scale());
-        let pad = f64::from(font * Spacing::Xs.scale());
+        let dot = f64::from(font * metrics().dot_strip.dot_em);
+        let gap = f64::from(Space::Step(Spacing::S2).resolve(font));
+        let pad = f64::from(Space::Step(Spacing::S1).resolve(font));
         (dot, dot + gap, pad)
     }
 }
@@ -101,10 +97,13 @@ impl Component for DotStrip {
         &mut self.base
     }
 
-    /// Room for `CAPACITY` dots and the air above and below them.
+    /// Room for `widgets.dot_strip.capacity` dots and the air above and below them.
     fn intrinsic_size(&self) -> Option<Size> {
         let (dot, pitch, pad) = self.metrics();
-        Some(Size::new(f64::from(CAPACITY) * pitch, dot + 2.0 * pad))
+        Some(Size::new(
+            f64::from(metrics().dot_strip.capacity) * pitch,
+            dot + 2.0 * pad,
+        ))
     }
 
     fn paint(&self, cx: &mut PaintCx) {
@@ -145,9 +144,14 @@ impl Component for DotStrip {
             // In the muted colour rather than the border's: a frame that has to be found among
             // dots needs more than the hairline a panel's edge is.
             let color = cx.theme().colors.muted;
-            paint_outline(cx, frame, color, crate::color::Color::TRANSPARENT, None);
+            paint_outline(
+                cx,
+                &self.base,
+                frame,
+                color,
+                crate::color::Color::TRANSPARENT,
+                None,
+            );
         }
     }
 }
-
-impl LayoutExt for DotStrip {}

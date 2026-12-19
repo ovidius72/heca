@@ -7,6 +7,31 @@ fn layout_toast(t: &mut heca_grid_ui::Toast) -> f64 {
     t.base().bounds.size.h
 }
 
+#[test]
+fn the_toast_title_fades_once_with_its_card() {
+    let theme = Theme::default();
+    let mut toast = Toast::info("Saved").animation(Animation::Fade);
+    layout_toast(&mut toast);
+    let title_alpha = |toast: &Toast| {
+        common::paint(toast, &theme)
+            .iter()
+            .find_map(|cmd| match cmd {
+                DrawCommand::Text(text) if text.text == "Saved" => Some(text.color.a),
+                _ => None,
+            })
+            .expect("visible toast title")
+    };
+    let full = title_alpha(&toast);
+    toast.close();
+    toast.tick(heca_grid_ui::testing::FRAME_SECONDS);
+    let opacity = toast.presence().unwrap().frame().opacity;
+    assert!(opacity > 0.0 && opacity < 1.0);
+    assert_eq!(
+        title_alpha(&toast),
+        (f32::from(full) * opacity).round() as u8
+    );
+}
+
 /// **A timed toast paints a thin countdown bar at its bottom edge** — only with `progress` on.
 #[test]
 fn a_timed_toast_paints_a_countdown_bar_only_with_progress() {
@@ -58,7 +83,7 @@ fn toast_height_grows_with_body_then_action() {
 #[test]
 fn toast_body_wraps_instead_of_cutting_and_stops_at_the_line_cap() {
     use heca_grid_ui::Toast;
-    let path = "/Users/antonio/projects/gleam/tutorial/gleam.toml is ignored until you trust it";
+    let path = "/opt/example/projects/gleam/tutorial/gleam.toml is ignored until you trust it";
     let short = layout_toast(&mut Toast::info("Saved").body_text("ok"));
 
     let mut whole = Toast::info("Project settings not trusted").body_text(path);
@@ -76,7 +101,7 @@ fn toast_body_wraps_instead_of_cutting_and_stops_at_the_line_cap() {
         .collect::<Vec<_>>()
         .join("");
     assert!(
-        drawn.contains("/Users/") && drawn.contains("gleam.toml") && !drawn.contains('…'),
+        drawn.contains("/opt/") && drawn.contains("gleam.toml") && !drawn.contains('…'),
         "the path is shown whole, none of it cut: {drawn:?}"
     );
 
@@ -93,6 +118,25 @@ fn toast_body_wraps_instead_of_cutting_and_stops_at_the_line_cap() {
         .iter()
         .any(|c| matches!(c, DrawCommand::Text(t) if t.text.ends_with('…')));
     assert!(marked, "text over the cap ends with an ellipsis");
+}
+
+/// **The title keeps to the same cap as the body** — one cap for the card, a long title included.
+#[test]
+fn a_long_title_stops_at_the_cards_line_cap() {
+    use heca_grid_ui::Toast;
+    let title = "Project settings not trusted: /opt/example/projects/gleam/tutorial/gleam.toml is \
+                 ignored until you trust it, and so is every file it names";
+    let tall = layout_toast(&mut Toast::info(title));
+    let mut capped = Toast::info(title).max_lines(1);
+    let capped_h = layout_toast(&mut capped);
+    assert!(
+        capped_h < tall,
+        "the cap stops the title growing: {capped_h} vs {tall}"
+    );
+    let marked = common::paint(&capped, &Theme::default())
+        .iter()
+        .any(|c| matches!(c, DrawCommand::Text(t) if t.text.ends_with('…')));
+    assert!(marked, "a title over the cap ends with an ellipsis");
 }
 
 #[test]
@@ -230,11 +274,17 @@ fn toast_body_takes_a_component_and_lays_it_out() {
     );
     LayoutEngine::new().compute(&mut t, Size::new(400.0, 300.0));
 
-    let body = t.base().children[1].base().children[1].base();
+    // The body slot carries the card's muted colour and holds what was composed, whole.
+    let column = heca_grid_ui::testing::part(t.base(), "column").expect("the card's text column");
+    let slot = heca_grid_ui::testing::part(column.base(), "body").expect("the body slot");
+    let [composed] = slot.base().children.as_slice() else {
+        panic!("the slot holds the composed body alone");
+    };
+    let body = composed.base();
     assert_eq!(
         body.children.len(),
         2,
-        "the composed body is the card's body slot"
+        "the composed body is laid out whole"
     );
     assert!(
         body.bounds.size.w > 0.0 && body.bounds.size.h > 0.0,
@@ -373,4 +423,22 @@ fn a_card_draws_its_icon_and_its_dismiss() {
         drawn.contains(&glyph(Glyph::Close)),
         "the × is drawn: {drawn:?}"
     );
+}
+
+/// **A card that cannot be dismissed shows no ×**, and one that can shows it — the part is the
+/// card's from the start, shown or not as the card says.
+#[test]
+fn the_close_button_is_there_only_on_a_dismissible_card() {
+    let width_of_close = |dismissible: bool| {
+        let mut t = heca_grid_ui::Toast::info("Saved").dismissible(dismissible);
+        layout_toast(&mut t);
+        heca_grid_ui::area(&t, "dismiss")
+            .expect("the card's close part")
+            .base()
+            .bounds
+            .size
+            .w
+    };
+    assert!(width_of_close(true) > 0.0, "a dismissible card shows its ×");
+    assert_eq!(width_of_close(false), 0.0, "one that is not shows none");
 }

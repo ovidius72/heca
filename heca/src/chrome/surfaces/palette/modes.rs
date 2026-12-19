@@ -97,6 +97,7 @@ pub(super) fn populate(
     enter: impl Fn(WmAction) -> Box<dyn Fn()>,
 ) -> (CommandPalette, Vec<PaletteEntry>) {
     let mut rows = Vec::new();
+    let mut commands = Vec::new();
     for list in super::lists::declared() {
         let Some(sigil) = list.sigil else {
             continue;
@@ -113,10 +114,11 @@ pub(super) fn populate(
                 .collect(),
             (None, None) => continue,
         };
-        palette = palette.mode_with_commands(
-            sigil,
-            list.name.clone(),
-            batch.iter().map(|row| command(row, &list.name)),
+        palette = palette.mode(sigil, list.name.clone());
+        commands.extend(
+            batch
+                .iter()
+                .map(|row| command(row, &list.name).mode(list.name.clone())),
         );
         if list.search_descriptions {
             palette = palette.match_description_in(list.name.clone());
@@ -126,5 +128,5 @@ pub(super) fn populate(
         }
         rows.extend(batch);
     }
-    (palette, rows)
+    (palette.commands(commands), rows)
 }

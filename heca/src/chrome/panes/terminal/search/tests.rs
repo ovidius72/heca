@@ -4,6 +4,7 @@ use super::super::testing::{laid_out_in, recording};
 use super::super::viewport::Viewport;
 use super::*;
 use heca_config::appearance::ScrollbarVisibility;
+use heca_grid_ui::FrameWalk as _;
 use heca_grid_ui::component::{Event, GridKey, Handled, WidgetIntent};
 use heca_grid_ui::event::PointerButton;
 use heca_grid_ui::scene::{DrawCommand, Scene};
@@ -98,9 +99,8 @@ fn the_counter_says_no_matches_or_where_you_are() {
 fn a_match_is_drawn_on_its_cells_from_the_terminals_corner() {
     let slot = SearchSlot::default();
     slot.set_result(vec![found(103, 4, 9)], Some(0));
-    slot.set_view(100, 24);
 
-    let at = slot.highlights(Point::new(50.0, 70.0), (10.0, 20.0));
+    let at = slot.highlights(Point::new(50.0, 70.0), &viewport());
 
     assert_eq!(at.len(), 1);
     let (rect, current) = &at[0];
@@ -125,10 +125,9 @@ fn matches_above_and_below_the_screen_are_not_drawn() {
         ],
         None,
     );
-    slot.set_view(100, 24);
 
     let rows: Vec<f64> = slot
-        .highlights(Point::new(0.0, 0.0), (10.0, 20.0))
+        .highlights(Point::new(0.0, 0.0), &viewport())
         .iter()
         .map(|(r, _)| r.loc.y)
         .collect();
@@ -174,22 +173,6 @@ fn showing_the_same_result_twice_asks_for_no_frame() {
         "another current match is"
     );
     assert!(t.show_matches(vec![], None), "so is no matches at all");
-}
-
-/// With nothing highlighted, scrolling moves nothing that is drawn: no frame for it.
-#[test]
-fn scrolling_asks_for_a_frame_only_when_a_highlight_moves() {
-    let slot = SearchSlot::default();
-    assert!(!slot.set_view(10, 24), "no matches: nothing to move");
-    assert!(!slot.set_view(11, 24));
-
-    slot.set_result(vec![found(12, 0, 2)], Some(0));
-    assert!(
-        slot.set_view(5, 24),
-        "matches shown: the screen moved under them"
-    );
-    assert!(!slot.set_view(5, 24), "and the same screen is quiet");
-    assert!(slot.set_view(5, 30), "a taller screen moves them too");
 }
 
 // ── The bar ──────────────────────────────────────────────────────────────────────────────
@@ -464,23 +447,6 @@ fn matches_are_drawn_at_the_strengths_the_owner_said() {
 
     assert!(alphas.contains(&30), "the other match: {alphas:?}");
     assert!(alphas.contains(&200), "the current match: {alphas:?}");
-}
-
-/// A new strength is a frame only while something is highlighted to show it.
-#[test]
-fn a_new_strength_asks_for_a_frame_only_while_matches_are_shown() {
-    let slot = SearchSlot::default();
-    assert!(
-        !slot.set_look(10, 20),
-        "nothing highlighted: nothing to see"
-    );
-
-    slot.set_result(vec![found(1, 0, 2)], Some(0));
-    assert!(!slot.set_look(10, 20), "the same strengths again");
-    assert!(
-        slot.set_look(11, 20),
-        "a changed one, with a match on screen"
-    );
 }
 
 // ── Stepping: the terminal holds the matches, so it is the one that steps ────────────────

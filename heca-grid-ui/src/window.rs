@@ -14,7 +14,9 @@
 //! two.enter();   /* window two handles its event */   two.leave();
 //! ```
 //!
-//! A program with one window needs none of this: what it installed stays installed.
+//! A live UI observer requests redraws from the window in which it was registered, not from
+//! whichever window changes the value. A shared value can therefore wake several windows.
+//! A program with one window needs no context switching: what it installed stays installed.
 
 use crate::component::{FrameWake, frame_waker};
 use heca_core::layout::Size;
@@ -23,20 +25,33 @@ use std::rc::Rc;
 /// What one window installed in the library, and what its last layout left behind.
 #[derive(Clone)]
 pub struct WindowContext {
+    mount: crate::component::intrinsic::WindowMountContext,
     frame: FrameWake,
     menu: Option<crate::menu::MenuSink>,
     intent: Option<crate::intent::IntentSink>,
     drop: Option<crate::drag::sink::DropSink>,
     viewport: Size,
+    /// The theme its last layout used — carrying the window's own UI font, so two windows never
+    /// share one.
     theme: Rc<heca_theme::Theme>,
 }
 
 impl WindowContext {
+    /// Supply the concrete context borrowed by `on_mount(&self, cx: &C)` for this window.
+    /// Native hosts install it once, before mounting their first tree.
+    pub fn install_mount_context<C: crate::runtime::MountContext>(context: C) {
+        crate::component::intrinsic::set_context(crate::component::intrinsic::WindowMountContext {
+            host: Some(Rc::new(context)),
+            ..Default::default()
+        });
+    }
+
     /// **What is installed now** — call it right after building a window, while its hooks are the
     /// ones in place.
     pub fn capture() -> Self {
         let (viewport, theme) = crate::layout::laid_out();
         Self {
+            mount: crate::component::intrinsic::context(),
             frame: frame_waker(),
             menu: crate::menu::menu_sink(),
             intent: crate::intent::intent_sink(),
@@ -48,6 +63,7 @@ impl WindowContext {
 
     /// **This window's turn**: put its hooks and its last layout back in place.
     pub fn enter(&self) {
+        crate::component::intrinsic::set_context(self.mount.clone());
         crate::component::set_frame_waker(self.frame.clone());
         crate::menu::set_menu_sink(self.menu.clone());
         crate::intent::set_intent_sink(self.intent.clone());
@@ -69,6 +85,30 @@ mod tests {
     use std::cell::RefCell;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    /// **Each window keeps its own UI font** — a window laid out at 14 and one at 20 each read
+    /// their own on their turn, through the theme their last layout used, so one never takes the
+    /// other's stale value.
+    #[test]
+    fn each_window_reads_its_own_ui_font_on_its_turn() {
+        let mut windows: Vec<WindowContext> = [14.0, 20.0]
+            .into_iter()
+            .map(|font| {
+                let mut root = crate::widgets::Flex::column();
+                crate::LayoutEngine::new()
+                    .theme(&crate::Theme::default().with_font_size(font))
+                    .compute(&mut root, Size::new(100.0, 100.0));
+                WindowContext::capture()
+            })
+            .collect();
+        for _ in 0..2 {
+            for (window, font) in windows.iter_mut().zip([14.0, 20.0]) {
+                window.enter();
+                assert_eq!(crate::layout::base_font(), font, "its own font");
+                window.leave();
+            }
+        }
+    }
 
     /// **Each window's requests reach that window** — a frame asked for, a menu shown and an action
     /// sent while window two has its turn go to window two's hooks, and window one's again on its

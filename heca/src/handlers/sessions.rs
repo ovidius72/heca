@@ -30,8 +30,8 @@ fn running_server(name: &str) -> Result<crate::server::socket::registry::Running
         .ok_or_else(|| format!("no running heca server is called {name}"))
 }
 
-/// **`stop_server`** — stop the running server with this name. This window's own server goes
-/// the way `kill_server` sends it, so it is judged and confirmed the same; another one is stopped by
+/// **`stop_server`** — stop the running server with this name. This window's own server goes the
+/// way `kill_server` sends it, so it is judged and confirmed the same; another one is stopped by
 /// heca pointed at it (`heca --kill-server`), and the server list is asked again.
 pub(crate) fn handle_stop_server(
     state: &mut AppState,
@@ -133,7 +133,7 @@ pub(crate) fn handle_switch_session(
 /// before the change is held on screen while the new session loads, and must not hold a surface
 /// already closed. A covered window draws nothing to wait for.
 fn settle_before_leaving(state: &mut AppState) {
-    state.layers.cut_exits(&mut state.window_root);
+    state.layers.cut_exits(state.window_root.tree_mut());
     if !state.window_occluded {
         // The frame the selection waits for is always drawn: asked for, and marked as needed.
         state.client.hold_selection_for_a_frame();
@@ -189,7 +189,7 @@ pub(crate) fn handle_rename_session(
             .into(),
         body: heca_view::build::Input::new()
             .name("name")
-            .value(current)
+            .default_value(current)
             .into(),
         actions: vec![
             ModalAction::new("ok", &words.accept).disabled_when_empty("name"),

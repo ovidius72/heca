@@ -69,7 +69,7 @@ pub(crate) fn notify_exited(name: Option<&str>, pane: PaneId, code: Option<i32>)
     };
     notification
         .about_pane(pane)
-        .dedup_key(format!("pane.exited:{}", pane.0))
+        .tag(format!("pane.exited:{}", pane.0))
         .action(focus)
         .send();
 }

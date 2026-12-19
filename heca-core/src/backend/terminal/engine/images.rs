@@ -201,6 +201,8 @@ pub(super) struct GraphicsGroup {
 }
 
 impl GraphicsCollector {
+    // One image cell as the terminal engine reports it: every argument is a field of that report,
+    // and bundling them into a struct only for this call would copy them twice.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn add_cell(
         &mut self,

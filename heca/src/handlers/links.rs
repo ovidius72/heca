@@ -105,7 +105,7 @@ mod open_link_tests {
         for url in [
             "https://example.com",
             "http://example.com/path",
-            "file:///Users/me/x.txt",
+            "file:///opt/example/x.txt",
             "mailto:a@b.com",
             "ftp://host/f",
             "FTPS://host/f",

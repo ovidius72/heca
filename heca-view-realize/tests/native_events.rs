@@ -143,3 +143,22 @@ fn an_unknown_event_name_is_ignored() {
         "nothing is bound, nothing is sent"
     );
 }
+
+#[test]
+fn a_description_cannot_attach_lifecycle_intents_to_a_widget() {
+    let emit: IntentEmitter = Rc::new(|_| panic!("a rejected binding must not send an intent"));
+    for phase in ["on_mount", "on_appear", "on_disappear", "on_unmount"] {
+        let child = ViewNode::from(view::Label::new("Preview")).on(phase, Intent::new("preview"));
+        let tree = ViewNode::new(heca_view::WidgetId::VStack).child(child);
+        let error = realize(
+            &tree,
+            &Theme::default(),
+            &emit,
+            &mut FormBindings::default(),
+        )
+        .err()
+        .expect("a parent cannot install a child's lifecycle handler");
+        assert_eq!(error.path, [0]);
+        assert!(error.to_string().contains(&format!("events.{phase}")));
+    }
+}

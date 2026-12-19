@@ -2,12 +2,9 @@
 
 use std::time::{Duration, Instant};
 
-use crate::{
-    Base, PaintCx, Tone,
-    effects::Flash,
-    reactive::{Signal, SignalGet, SignalUpdate, signal},
-    scene::{Border, Glow},
-};
+use heca_reactive::{Signal, SignalGet, SignalUpdate, signal};
+
+use crate::{Base, PaintCx, Tone, effects::Flash, scene::Glow};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Playback {
@@ -47,7 +44,7 @@ struct Booked {
 /// flash.repeat(Tone::Warning); // Until the operation is acknowledged.
 /// flash.clear();
 /// ```
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FlashHandle {
     request: Signal<Option<Request>>,
     next_frame: Signal<Option<Booked>>,
@@ -123,19 +120,19 @@ impl FlashHandle {
     }
 }
 
-/// **The tone this widget asks for attention in** — a repeating flash that has not run out, the
-/// pulse a row keeps until someone looks; `None` when it is not asking. What
-/// [`ScrollRegion`](crate::widgets::ScrollRegion) counts for the widgets pinned in it.
-pub(crate) fn attention(base: &Base) -> Option<Tone> {
-    let request = base.flash.and_then(|flash| flash.request.get_untracked())?;
-    let asking = match request.playback {
-        Playback::Repeat { duration: None } => true,
-        Playback::Repeat {
-            duration: Some(limit),
-        } => crate::clock::since(request.started) < limit,
-        _ => false,
-    };
-    asking.then_some(request.tone)
+impl FlashHandle {
+    /// Reactive semantic attention, independent of the paint cadence and of whether the theme
+    /// draws flashes. An unrepresentably distant deadline cannot expire on this clock.
+    pub(crate) fn repeating(self) -> Option<(Tone, Option<Instant>)> {
+        let request = self.request.try_get()??;
+        match request.playback {
+            Playback::Repeat { duration } => Some((
+                request.tone,
+                duration.and_then(|d| request.started.checked_add(d)),
+            )),
+            _ => None,
+        }
+    }
 }
 
 /// Use the existing widget deadline walk, including when a custom widget owns `tick`.
@@ -156,12 +153,37 @@ impl Default for FlashHandle {
     }
 }
 
+pub(crate) fn attention(base: &Base) -> Option<Tone> {
+    let (tone, expires) = base.flash?.repeating()?;
+    expires
+        .is_none_or(|at| crate::clock::now() < at)
+        .then_some(tone)
+}
+
+/// **How long a pulse is lit and how long it stays dark**, in seconds, in the window's theme.
+struct Cadence {
+    lit: f64,
+    dark: f64,
+}
+
+impl Cadence {
+    fn of(style: heca_theme::FlashStyle) -> Self {
+        let metrics = crate::layout::metrics();
+        Self {
+            lit: f64::from(metrics.seconds(style.duration)),
+            dark: f64::from(metrics.seconds(style.pause)),
+        }
+    }
+
+    fn cycle(&self) -> f64 {
+        self.lit + self.dark
+    }
+}
+
 fn amount(request: Request, style: heca_theme::FlashStyle, now: Instant) -> Option<f32> {
+    let cadence = Cadence::of(style);
     if !style.enabled
-        || !style.duration_s.is_finite()
-        || style.duration_s <= 0.0
-        || !style.pause_s.is_finite()
-        || style.pause_s < 0.0
+        || cadence.lit <= 0.0
         || !style.border_width_em.is_finite()
         || style.border_width_em <= 0.0
         || style.border_alpha == 0
@@ -169,32 +191,28 @@ fn amount(request: Request, style: heca_theme::FlashStyle, now: Instant) -> Opti
         return None;
     }
     let elapsed = now.saturating_duration_since(request.started).as_secs_f64();
-    let cycle = f64::from(style.duration_s) + f64::from(style.pause_s);
     if elapsed >= lifetime(request, style) {
         return None;
     }
-    let phase = elapsed % cycle;
+    let phase = elapsed % cadence.cycle();
     if matches!(request.playback, Playback::Repeat { .. }) {
-        return Some(if phase >= f64::from(style.duration_s) {
+        return Some(if phase >= cadence.lit {
             0.0
         } else {
-            ((1.0 - (std::f64::consts::TAU * phase / f64::from(style.duration_s)).cos()) * 0.5)
-                as f32
+            ((1.0 - (std::f64::consts::TAU * phase / cadence.lit).cos()) * 0.5) as f32
         });
     }
-    let mut effect = Flash::with_duration(style.duration_s);
+    let mut effect = Flash::with_duration(cadence.lit as f32);
     effect.trigger();
     effect.tick(phase as f32);
     Some(effect.amount())
 }
 
 fn lifetime(request: Request, style: heca_theme::FlashStyle) -> f64 {
+    let cadence = Cadence::of(style);
     match request.playback {
-        Playback::Once => f64::from(style.duration_s),
-        Playback::Burst => {
-            (f64::from(style.duration_s) + f64::from(style.pause_s))
-                * f64::from(style.pulses.max(1))
-        }
+        Playback::Once => cadence.lit,
+        Playback::Burst => cadence.cycle() * f64::from(style.pulses.max(1)),
         Playback::Repeat { duration } => {
             duration.map_or(f64::INFINITY, |duration| duration.as_secs_f64())
         }
@@ -233,30 +251,28 @@ pub(crate) fn paint(base: &Base, cx: &mut PaintCx) {
             });
         // The renderer places strokes outside the shape. Keep the parent's clip,
         // just like the surface itself, rather than cutting the stroke to its own box.
-        cx.rect(
+        cx.outlined(
             base.bounds,
             fill,
-            Some(Border {
-                color: border,
-                width: base.font * style.border_width_em,
-            }),
-            base.style.visual.radius,
+            border,
+            base.font * style.border_width_em,
+            base.corner(cx.theme()),
             glow,
         );
     }
     // Schedule through the same deadline path as caret/tooltip updates. Asking
     // for an immediate frame from paint would create a busy redraw loop.
-    let cycle = f64::from(style.duration_s) + f64::from(style.pause_s);
-    let phase = now.saturating_duration_since(request.started).as_secs_f64() % cycle;
+    let cadence = Cadence::of(style);
+    let phase = now.saturating_duration_since(request.started).as_secs_f64() % cadence.cycle();
     // **On the shared beat**, not counted from this flash's own start: every flash on screen then
     // steps at the same instants and one frame draws them all (`clock::until_beat`).
-    let delay = if phase < f64::from(style.duration_s) {
+    let delay = if phase < cadence.lit {
         let step = Duration::from_secs_f64(1.0 / f64::from(style.frames_per_second.max(1)));
         crate::clock::until_beat(step)
             .as_secs_f64()
-            .min(f64::from(style.duration_s) - phase)
+            .min(cadence.lit - phase)
     } else {
-        cycle - phase
+        cadence.cycle() - phase
     };
     let remaining =
         lifetime(request, style) - now.saturating_duration_since(request.started).as_secs_f64();
@@ -268,7 +284,8 @@ pub(crate) fn paint(base: &Base, cx: &mut PaintCx) {
                     let at = now.checked_add(delay)?;
                     Some(Booked {
                         at,
-                        until: at.checked_add(Duration::try_from_secs_f64(cycle).ok()?)?,
+                        until: at
+                            .checked_add(Duration::try_from_secs_f64(cadence.cycle()).ok()?)?,
                     })
                 }),
         );

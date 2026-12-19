@@ -1,5 +1,6 @@
 //! A whole composed surface, not one kind at a time.
 
+use heca_grid_ui::FrameWalk as _;
 use heca_view::{ViewEvent, WidgetId};
 
 use super::*;
@@ -30,13 +31,13 @@ fn described_confirm() -> ViewNode {
         .default_focus("cancel")
         .child(
             build::Surface::new()
-                .padding(ViewSpacing::Lg)
-                .gap(ViewSpacing::Md)
+                .padding(ViewSpacing::S4)
+                .gap(ViewSpacing::S3)
                 .child(build::Label::new("Delete pane?"))
                 .child(build::Label::new("This cannot be undone."))
                 .child(
                     build::HStack::new()
-                        .gap(ViewSpacing::Sm)
+                        .gap(ViewSpacing::S2)
                         .justify(ViewJustify::End)
                         .child(
                             build::Button::new()
@@ -177,7 +178,7 @@ fn a_described_dialog_is_spaced_by_the_same_recipe_a_native_one_is() {
 /// has to know this test is here.
 #[test]
 fn every_widget_kind_can_be_shown_and_closed() {
-    use heca_grid_ui::reactive::SignalGet;
+    use heca_reactive::SignalGet;
 
     let theme = Theme::default();
     let mut deaf: Vec<String> = Vec::new();
@@ -210,7 +211,7 @@ fn every_widget_kind_can_be_shown_and_closed() {
         // reason the sweep ticks here instead of asserting straight through.
         let mut frames = 0;
         while w.presence().is_some_and(|p| p.is_leaving()) && frames < 600 {
-            w.tick(1.0 / 60.0);
+            w.tick(heca_grid_ui::testing::FRAME_SECONDS);
             frames += 1;
         }
 
@@ -358,7 +359,7 @@ fn a_described_list_builds_what_is_on_screen_and_reports_moves_and_choices() {
     w.base_mut().style.layout.height = Length::FULL;
     w.base().focus(false);
     let frame = |w: &mut heca_grid_ui::WidgetModel| {
-        w.tick(0.016);
+        w.tick(heca_grid_ui::testing::FRAME_SECONDS);
         LayoutEngine::new().compute(w.as_mut(), viewport);
     };
     for _ in 0..3 {

@@ -1,8 +1,9 @@
-//! What each pane's header needs to know, gathered from the session once a frame.
+//! A pane's session metadata, combined with the live runtime facts of that same pane.
 
 use super::*;
 
 /// What one pane's header needs to know, as plain data gathered from the session.
+#[derive(Clone, PartialEq)]
 pub(crate) struct PaneHeaderInput {
     pub(super) pane_id: PaneId,
     pub(super) ws_idx: usize,
@@ -14,24 +15,32 @@ pub(crate) struct PaneHeaderInput {
     pub(super) floating: bool,
 }
 
-#[cfg(test)]
 impl PaneHeaderInput {
-    /// Facts for pane `pane_id` and nothing else — what a test hands a pane.
-    pub(crate) fn for_test(pane_id: PaneId) -> Self {
+    /// Session facts only. Runtime facts are attached by this pane's own live reader.
+    pub(crate) fn from_session(
+        pane: &heca_core::layout::Pane,
+        ws_idx: usize,
+        col_idx: usize,
+        zoomed: bool,
+        floating: bool,
+    ) -> Self {
         Self {
-            pane_id,
-            ws_idx: 0,
-            col_idx: 0,
-            name: String::new(),
-            custom_name: None,
+            pane_id: pane.id,
+            ws_idx,
+            col_idx,
+            name: pane.title.clone(),
+            custom_name: pane.custom_name.clone(),
             runtime: None,
-            zoomed: false,
-            floating: false,
+            zoomed,
+            floating,
         }
     }
 
-    /// Which pane these facts are about.
-    pub(crate) fn pane(&self) -> PaneId {
-        self.pane_id
+    pub(crate) fn displayed_name(&self) -> String {
+        self.custom_name
+            .as_ref()
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&self.name)
+            .clone()
     }
 }

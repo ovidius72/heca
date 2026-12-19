@@ -20,8 +20,8 @@ fn a_described_tree_spaces_itself_from_the_theme() {
 
     let (emit, _fired) = recording_emitter();
     let node: ViewNode = build::Surface::new()
-        .padding(ViewSpacing::Md)
-        .gap(ViewSpacing::Xs)
+        .padding(ViewSpacing::S3)
+        .gap(ViewSpacing::S1)
         .into();
     let w = realize(
         &node,
@@ -34,10 +34,10 @@ fn a_described_tree_spaces_itself_from_the_theme() {
     use heca_grid_ui::style::Space;
     assert_eq!(
         layout.padding,
-        Space::Step(Spacing::Md),
+        Space::Step(Spacing::S3),
         "padding is a step"
     );
-    assert_eq!(layout.gap, Space::Step(Spacing::Xs), "and so is the gap");
+    assert_eq!(layout.gap, Space::Step(Spacing::S1), "and so is the gap");
 }
 
 /// **A tree written against the old property names still works.**
@@ -52,9 +52,9 @@ fn the_retired_spacing_names_still_reach_the_setting_that_replaced_them() {
     use heca_grid_ui::style::{Space, Spacing};
 
     let node = ViewNode::new(WidgetId::VStack)
-        .prop("gap_spacing", PropValue::Text("xs".into()))
-        .prop("pad_spacing_x", PropValue::Text("md".into()))
-        .prop("pad_spacing_y", PropValue::Text("lg".into()));
+        .prop("gap_spacing", PropValue::Text("1".into()))
+        .prop("pad_spacing_x", PropValue::Text("3".into()))
+        .prop("pad_spacing_y", PropValue::Text("4".into()));
 
     let w = realize(
         &node,
@@ -66,11 +66,11 @@ fn the_retired_spacing_names_still_reach_the_setting_that_replaced_them() {
     let l = w.base().style.layout;
     assert_eq!(
         l.gap,
-        Space::Step(Spacing::Xs),
+        Space::Step(Spacing::S1),
         "gap_spacing still means the gap"
     );
-    assert_eq!(l.padding_x, Some(Space::Step(Spacing::Md)));
-    assert_eq!(l.padding_y, Some(Space::Step(Spacing::Lg)));
+    assert_eq!(l.padding_x, Some(Space::Step(Spacing::S3)));
+    assert_eq!(l.padding_y, Some(Space::Step(Spacing::S4)));
 }
 
 /// **The surviving name takes either spelling** — which is the whole point of merging them.
@@ -94,8 +94,8 @@ fn one_described_name_reads_a_number_and_a_step() {
     };
     assert_eq!(of(PropValue::Int(8)), Space::Px(8.0), "a number is pixels");
     assert_eq!(
-        of(PropValue::Text("sm".into())),
-        Space::Step(Spacing::Sm),
+        of(PropValue::Text("2".into())),
+        Space::Step(Spacing::S2),
         "and a step name is a step — the thing the wire could not say before",
     );
     assert_eq!(
@@ -153,7 +153,10 @@ fn a_tooltip_declared_on_any_kind_lands_on_the_node_itself() {
         let node = sample_node(kind.clone())
             .prop("tooltip", PropValue::Text("Close the pane".into()))
             .prop("tooltip_side", PropValue::Text("bottom".into()))
-            .prop("tooltip_delay", PropValue::Int(2));
+            .prop(
+                "tooltip_delay",
+                PropValue::from(heca_view::ViewTime::millis(2000)),
+            );
         let widget = realize(
             &node,
             &Theme::default(),
@@ -167,8 +170,6 @@ fn a_tooltip_declared_on_any_kind_lands_on_the_node_itself() {
                 if tip.side != heca_grid_ui::TooltipSide::Bottom {
                     missing.push(format!("{kind:?} (declared side ignored)"));
                 }
-                // An integer delay is the same number of seconds as a float one to whoever
-                // wrote it, and JSON does not keep them apart.
                 if (tip.delay() - 2.0).abs() > f32::EPSILON {
                     missing.push(format!(
                         "{kind:?} (declared delay ignored: {})",
@@ -241,11 +242,116 @@ fn a_quick_tooltip_declared_on_any_kind_takes_the_librarys_quick_delay() {
         .expect("valid described test widget");
         match &widget.base().tooltip {
             Some(tip)
-                if (tip.delay() - heca_grid_ui::widgets::tooltip::QUICK_DELAY).abs()
+                if (tip.delay()
+                    - heca_grid_ui::widgets::tooltip::default_delay()
+                        * heca_grid_ui::widgets::tooltip::QUICK_SHARE)
+                    .abs()
                     < f32::EPSILON => {}
             Some(tip) => wrong.push(format!("{kind:?} (delay {})", tip.delay())),
             None => wrong.push(format!("{kind:?} (no tooltip)")),
         }
     }
     assert!(wrong.is_empty(), "tooltip_quick was ignored on: {wrong:#?}");
+}
+
+/// **The SDK's steps are the library's, name for name** — a step a plugin can write is one the
+/// widgets read, and a step added to the theme is one a plugin can write.
+#[test]
+fn the_sdk_names_every_spacing_and_text_step_the_theme_has() {
+    use heca_grid_ui::style::{Scale, Spacing, TextSize};
+    fn names<S: Scale>() -> Vec<&'static str> {
+        S::NAMES.iter().map(|(name, _)| *name).collect()
+    }
+    let spacing: Vec<_> = heca_view::ViewSpacing::ALL
+        .iter()
+        .map(|s| s.name())
+        .collect();
+    let text: Vec<_> = heca_view::ViewTextSize::ALL
+        .iter()
+        .map(|s| s.name())
+        .collect();
+    assert_eq!(spacing, names::<Spacing>());
+    assert_eq!(text, names::<TextSize>());
+}
+
+/// **A described font size is a text step**: it reaches the label as the step, so the label
+/// follows the user's UI font.
+#[test]
+fn a_described_font_size_arrives_as_a_text_step() {
+    use heca_view::build::{self, Style as _};
+    let (emit, _fired) = recording_emitter();
+    let node: ViewNode = build::Label::new("caption")
+        .font_size(heca_view::ViewTextSize::Sm)
+        .into();
+    let w = realize(
+        &node,
+        &Theme::default(),
+        &emit,
+        &mut FormBindings::default(),
+    )
+    .expect("a described label");
+    use heca_grid_ui::style::{TextSize, TextToken};
+    assert_eq!(
+        w.base().style.visual.text_size,
+        Some(TextToken::Step(TextSize::Sm))
+    );
+}
+
+/// **A tooltip delay that does not read is said, and the default applies** — never a silent
+/// nothing, never a guess at its unit.
+#[test]
+fn an_unreadable_tooltip_delay_is_reported() {
+    for written in [
+        PropValue::Text("2".into()),
+        PropValue::Text("soon".into()),
+        PropValue::Int(2),
+    ] {
+        let node = sample_node(WidgetId::new("label"))
+            .prop("tooltip", PropValue::Text("Close the pane".into()))
+            .prop("tooltip_delay", written.clone());
+        let reported = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let sink = reported.clone();
+        let registry = crate::WidgetRegistry::builtins()
+            .expect("the built-ins")
+            .on_diagnostic(move |error| sink.borrow_mut().push(error.to_string()));
+        let (emit, _fired) = recording_emitter();
+        let widget = registry
+            .realize(
+                &node,
+                &Theme::default(),
+                &emit,
+                &mut FormBindings::default(),
+            )
+            .expect("a valid widget otherwise");
+        assert!(
+            reported
+                .borrow()
+                .iter()
+                .any(|line| line.contains("tooltip_delay")),
+            "{written:?} was not reported: {:?}",
+            reported.borrow()
+        );
+        assert_eq!(
+            widget.base().tooltip.as_ref().map(|tip| tip.delay()),
+            Some(heca_grid_ui::widgets::tooltip::default_delay()),
+            "the default applies"
+        );
+    }
+}
+
+/// **A description's motion steps are the theme's**, name for name — the two lists cannot drift.
+#[test]
+fn a_descriptions_motion_steps_are_the_themes() {
+    let described: Vec<&str> = heca_view::ViewSpeed::ALL
+        .iter()
+        .map(|(name, _)| *name)
+        .collect();
+    let theme: Vec<&str> = heca_theme::Speed::ALL
+        .iter()
+        .map(|(name, _)| *name)
+        .collect();
+    assert_eq!(described, theme);
+    for (name, _) in heca_view::ViewSpeed::ALL {
+        assert!(name.parse::<heca_theme::Motion>().is_ok(), "{name}");
+    }
 }

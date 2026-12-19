@@ -5,10 +5,12 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+heca-defect = { path = "../heca-defect" }
 heca-core = { path = "../heca-core" }
 heca-renderer = { path = "../heca-renderer" }
 heca-config = { path = "../heca-config" }
 heca-grid-ui = { path = "../heca-grid-ui" }
+heca-reactive = { path = "../heca-reactive" }
 heca-view = { path = "../heca-view" }
 heca-view-realize = { path = "../heca-view-realize" }
 winit.workspace = true
@@ -31,6 +33,7 @@ rodio = { version = "0.23", default-features = false, features = ["playback", "w
 [dev-dependencies]
 heca-renderer = { path = "../heca-renderer", features = ["testing"] }
 heca-core = { path = "../heca-core", features = ["testing"] }
+heca-grid-ui = { path = "../heca-grid-ui", features = ["testing"] }
 tempfile = "3"
 toml = "0.8"
 
@@ -45,7 +48,8 @@ objc2-foundation = { version = "0.2.2", default-features = false, features = ["s
 objc2-app-kit = { version = "0.2.2", default-features = false, features = ["std", "NSResponder", "NSView", "NSWindow", "NSVisualEffectView", "NSAlert", "NSApplication", "NSImage"] }
 
 [target.'cfg(unix)'.dependencies]
-# The background server sends its own messages to its log file (`server/runtime/log.rs`).
+# The background server sends its own messages to its log file (`server/runtime/log.rs`), and a
+# local socket waits in `poll` before it reads (`server/socket/local/unix.rs`).
 libc = "0.2"
 
 [target.'cfg(target_os = "windows")'.dependencies]

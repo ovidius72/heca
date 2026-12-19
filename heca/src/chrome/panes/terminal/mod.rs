@@ -16,14 +16,14 @@
 //!   ends it.
 //! - **A pane's terminal** is started by the **server** when the pane is made, from the pane's own
 //!   description, and the pane's `Terminal` component then shows it. Deliberately not the
-//!   component: the server holds the panes (F012), so a pane's shell has to run with no window
+//!   component: the server holds the panes, so a pane's shell has to run with no window
 //!   drawing it — a pane made by `heca rpc` with no window open, a restored session, an agent in a
 //!   pane on a workspace nobody is looking at.
 //!
 //! Either way it is the same door and the same description, so RPC, plugins and restore start a
 //! terminal the same way.
 //!
-//! This file is the only one in the folder that may touch `AppState` (AGENTS.md § 0b-bis rule 4);
+//! This file is the only one in the folder that may touch `AppState`;
 //! everything below it takes plain data and is testable headless.
 
 mod component;
@@ -64,7 +64,7 @@ use crate::app_state::AppState;
 pub(crate) fn view_of(state: &mut AppState, pane_id: PaneId) -> TerminalRef {
     let id = state.client.backends.id_for(pane_id);
     let proxy = state.event_proxy.clone();
-    let p = state.appearance.terminal.effective_terminal_padding();
+    let p = state.terminal_padding();
     kept(
         &mut state.terminals,
         id,
@@ -114,13 +114,13 @@ pub(crate) fn start_declared(state: &mut AppState) {
             crate::notification::Notification::warning(format!(
                 "Could not start the terminal {name}: {err}"
             ))
-            .dedup_key(format!("terminal.start:{name}"))
+            .tag(format!("terminal.start:{name}"))
             .send();
             continue;
         }
         terminal.attach(id);
         terminal.bind(seams(state.event_proxy.clone(), None, id));
-        let p = state.appearance.terminal.effective_terminal_padding();
+        let p = state.terminal_padding();
         terminal.set_content_padding(p.top, p.bottom, p.left, p.right);
         state.terminals.insert(id, terminal);
     }
@@ -254,39 +254,43 @@ pub(crate) fn full_box_of(
 /// extension's) and, on `prefix+Shift+r`, every running one, so a reload looks the same as a
 /// restart. Reads `[appearance.terminal] padding*` once; the components apply it at layout.
 pub(crate) fn apply_configured_padding(state: &mut AppState) {
-    let p = state.appearance.terminal.effective_terminal_padding();
+    let p = state.terminal_padding();
     for terminal in state.terminals.values() {
         terminal.set_content_padding(p.top, p.bottom, p.left, p.right);
     }
 }
 
 /// **Show each terminal how its viewport looks**, from the snapshots this frame prepared. Returns
-/// whether any chip or scrollbar changed, so the caller can ask for a frame — they were painted
-/// before the snapshot was read, so a change shows one frame late unless one is asked for.
+/// whether its controls or link targets changed. They were laid out before the snapshot
+/// was read, so a change must request the next frame.
 pub(crate) fn show_viewports<'a>(
     state: &AppState,
-    snapshots: impl Iterator<Item = (TerminalId, &'a heca_core::backend::TerminalSnapshot)>,
+    mounts: impl Iterator<Item = (TerminalId, &'a crate::app::terminal_host::TerminalMount)>,
 ) -> bool {
     let appearance = &state.appearance.terminal;
     let mut changed = false;
-    for (id, snapshot) in snapshots {
+    for (id, mount) in mounts {
         let Some(terminal) = state.terminals.get(&id) else {
             continue;
         };
-        changed |= terminal.show(&Viewport {
-            rows: snapshot.rows,
-            scrollback_rows: snapshot.scrollback_rows,
-            offset: snapshot.viewport_offset,
-            scrollbar: appearance.show_scrollbar,
-            badge: appearance.show_scrolled_up_badge,
-            cell: (snapshot.cell_w, snapshot.cell_h),
-            top_stable_row: snapshot.viewport_top_stable_row,
-            match_alpha: appearance.search_match_alpha,
-            current_match_alpha: appearance.search_current_match_alpha,
-            nominal_cell: state.terminal_base_cell_size(id),
-            open_link_modifier: state.settings.interactive_move_modifier,
-        });
-        terminal.show_links(&snapshot.hyperlinks);
+        let snapshot = &mount.snapshot;
+        changed |= terminal.show_screen(
+            &Viewport {
+                rows: snapshot.rows,
+                scrollback_rows: snapshot.scrollback_rows,
+                offset: snapshot.viewport_offset,
+                scrollbar: appearance.show_scrollbar,
+                badge: appearance.show_scrolled_up_badge,
+                cell: (snapshot.cell_w, snapshot.cell_h),
+                top_stable_row: snapshot.viewport_top_stable_row,
+                match_alpha: appearance.search_match_alpha,
+                current_match_alpha: appearance.search_current_match_alpha,
+                nominal_cell: state.terminal_base_cell_size(id),
+                open_link_modifier: state.settings.interactive_move_modifier,
+            },
+            &snapshot.hyperlinks,
+            &mount.damage,
+        );
         terminal.set_mouse_grabbed(
             state
                 .client

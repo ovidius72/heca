@@ -180,7 +180,10 @@ fn headless_session_confirmations_fail_closed_and_have_independent_overrides() {
     let mut allow = super::server::AllowLocal;
     let catalog = super::ActionCatalog::with_builtins();
     let registry = super::ActionRegistry::new();
-    let store = crate::chrome::SharedChromeState::new(0.0, 0.0);
+    let store = crate::chrome::SharedChromeState::new(
+        heca_grid_ui::Length::ZERO,
+        heca_grid_ui::Length::ZERO,
+    );
     for (terminate, delete) in [(true, true), (false, true), (true, false), (false, false)] {
         let config = heca_config::loader::config_from_layers(&format!(
             "[confirm]\nterminate_session={terminate}\ndelete_session={delete}\n"
@@ -235,7 +238,10 @@ fn headless_action_refusals_are_errors_not_successful_rpc_answers() {
     use crate::server::{Change, Refusal};
     let catalog = ActionCatalog::with_builtins();
     let registry = ActionRegistry::new();
-    let store = crate::chrome::SharedChromeState::new(0.0, 0.0);
+    let store = crate::chrome::SharedChromeState::new(
+        heca_grid_ui::Length::ZERO,
+        heca_grid_ui::Length::ZERO,
+    );
     let intent = crate::chrome::Intent::new("terminal_rename_to")
         .arg(
             "terminal",
@@ -271,7 +277,10 @@ fn a_wrong_argument_is_named_in_the_refusal() {
     let mut allow = super::server::AllowLocal;
     let catalog = ActionCatalog::with_builtins();
     let registry = ActionRegistry::new();
-    let store = crate::chrome::SharedChromeState::new(0.0, 0.0);
+    let store = crate::chrome::SharedChromeState::new(
+        heca_grid_ui::Length::ZERO,
+        heca_grid_ui::Length::ZERO,
+    );
     let text = |value: &str| crate::chrome::PropValue::Text(value.into());
     let intent = crate::chrome::Intent::new("terminal_rename_to")
         .arg("terminal", text("demo.shell"))
@@ -329,7 +338,10 @@ fn a_service_action_receives_its_arguments_in_the_declared_types() {
         crate::actions::ActionMeta::new("demo.place").arg(count),
     )
     .expect("a new service action");
-    let store = crate::chrome::SharedChromeState::new(0.0, 0.0);
+    let store = crate::chrome::SharedChromeState::new(
+        heca_grid_ui::Length::ZERO,
+        heca_grid_ui::Length::ZERO,
+    );
     let intent = crate::chrome::Intent::new("demo.place").arg("count", PropValue::Text("3".into()));
     let mut received = None;
     registry

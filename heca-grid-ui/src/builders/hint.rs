@@ -11,7 +11,7 @@ pub trait HintExt: Component + Sized {
     /// ```
     /// use heca_grid_ui::prelude::*;
     /// use heca_grid_ui::widgets::{KeyHintGroup, Flex};
-    /// use heca_grid_ui::reactive::{signal, SignalUpdate};
+    /// use heca_reactive::{signal, SignalUpdate};
     ///
     /// let open = signal(false);
     /// let picker = KeyHintGroup::new(Flex::column())
@@ -29,12 +29,11 @@ pub trait HintExt: Component + Sized {
     /// ```
     ///
     /// **The widget names the action; config names the key.** A key written into a widget would be
-    /// unrebindable, absent from the palette and unreachable over RPC — the thing AGENTS § 2
-    /// forbids.
+    /// unrebindable, absent from the palette and unreachable over RPC.
     ///
     /// This is what lets a **layer** own a verb. A dock declares its actions through `Provider`;
     /// an overlay had no such seam, so it could only bind verbs the app had already compiled in.
-    /// See [`Base::actions`](crate::component::Base::actions).
+    /// See [`BaseFields::actions`](crate::component::BaseFields::actions).
     /// **Keep this widget out of the picker**, however actionable it is.
     ///
     /// ```
@@ -42,7 +41,7 @@ pub trait HintExt: Component + Sized {
     /// use heca_grid_ui::widgets::Button;
     ///
     /// // A close button on every row would eat a letter each, for the one gesture nobody picks.
-    /// let b = Button::new("×").hintable(false);
+    /// let b = Button::from("×").hintable(false);
     /// ```
     ///
     /// **The opt-out exists because being pickable is not opt-in.** Anything you can act on — a
@@ -131,20 +130,29 @@ pub trait HintExt: Component + Sized {
     ///
     /// ```ignore
     /// Row::new().hint_placement(HintPlacement::CenterRight)
+    /// Item::new(title).hint_placement(move || if beside() { TopLeft } else { TopRight })
     /// ```
     ///
-    /// [`Base::hint_style`](crate::Base::hint_style) has always been universal — every widget that
-    /// wears a letter has one — but the only way to *set* it was to wrap the widget in a
-    /// [`KeyHint`](crate::widgets::KeyHint). That is the wrapper rule again: it puts the knowledge
-    /// in every caller's discipline, and it cannot be done at all to a widget a typed container
-    /// holds, because wrapping it changes what it is — the same defect that made the tooltip a
-    /// property. One builder, on the widget.
+    /// **The place may change** — a `Signal`, a `Memo` or a function reading values is followed,
+    /// and the letter is drawn at the new place from the next frame.
+    ///
+    /// [`BaseFields::hint_style`](crate::component::BaseFields::hint_style) has always been
+    /// universal — every widget that wears a letter has one — but the only way to *set* it was to
+    /// wrap the widget in a [`KeyHint`](crate::widgets::KeyHint). That is the wrapper rule again:
+    /// it puts the knowledge in every caller's discipline, and it cannot be done at all to a widget
+    /// a typed container holds, because wrapping it changes what it is — the same defect that made
+    /// the tooltip a property. One builder, on the widget.
     ///
     /// The wrapper writes these same four fields, so there is one slot and one rule rather than two
     /// that can drift.
     #[heca_grid_ui_macros::prop]
-    fn hint_placement(mut self, placement: crate::widgets::HintPlacement) -> Self {
-        self.base_mut().hint_style.placement = placement;
+    fn hint_placement(
+        mut self,
+        placement: impl crate::builders::IntoLive<crate::widgets::HintPlacement>,
+    ) -> Self {
+        let base = self.base_mut();
+        let target = base.hint_style.placement;
+        placement.into_live().show_in(target, base);
         self
     }
 
@@ -175,16 +183,41 @@ pub trait HintExt: Component + Sized {
     /// widget composing itself has no theme to take a literal from — which is why a meaning is the
     /// thing it can say.
     #[heca_grid_ui_macros::prop]
-    fn hint_tone(mut self, tone: crate::Tone) -> Self {
-        self.base_mut().hint_style.tone = Some(tone);
+    fn hint_tone(mut self, tone: impl crate::builders::IntoLive<Option<crate::Tone>>) -> Self {
+        let base = self.base_mut();
+        let target = base.hint_style.tone;
+        tone.into_live().show_in(target, base);
         self
     }
 
     /// A vertical nudge applied **after** placement — positive moves the cap down. What drops a
     /// [`TopRight`](crate::widgets::HintPlacement::TopRight) cap onto a dock's header line.
+    ///
+    /// A space like any other — a step or a theme measure, resolved at every layout against the
+    /// UI font, so a zoom moves the cap with everything else and rebuilds nothing:
+    ///
+    /// ```ignore
+    /// dock.hint_placement(HintPlacement::TopRight).hint_offset_y(Spacing::S2)
+    /// ```
     #[heca_grid_ui_macros::prop]
-    fn hint_offset_y(mut self, px: f64) -> Self {
-        self.base_mut().hint_style.offset_y = px;
+    fn hint_offset_y(mut self, offset: impl Into<crate::style::Space>) -> Self {
+        self.base_mut().hint_style.offset_y = offset.into();
+        self
+    }
+
+    /// **Place the letter against a named part of this widget**, not the whole of it — CSS anchor
+    /// positioning. The part is the one that named itself `area`; the placement
+    /// ([`hint_placement`](Self::hint_placement)) then applies to that part's box, so a tall
+    /// target wears its letter on its header row, aligned by the layout:
+    ///
+    /// ```ignore
+    /// DockFrame::new("work")
+    ///     .hint_placement(HintPlacement::TopRight)
+    ///     .hint_anchor(DockFrame::HEADER)
+    /// ```
+    #[heca_grid_ui_macros::prop]
+    fn hint_anchor(mut self, area: impl Into<String>) -> Self {
+        self.base_mut().hint_style.anchor = Some(area.into().into());
         self
     }
 
@@ -192,9 +225,10 @@ pub trait HintExt: Component + Sized {
     /// `false` keeps it over the widget whatever its size. Unset, the size decides: a widget too
     /// small to cover (an icon) gets its letter beside it, anything larger over itself.
     ///
-    /// Where beside depends on the placement: a [`TopLeftCorner`](crate::widgets::HintPlacement::TopLeftCorner)
-    /// letter sits above the start, else to its left, else below — wherever there is room; any
-    /// other is a caption centred below, flipped above near the bottom edge.
+    /// Where beside depends on the placement: a
+    /// [`TopLeftCorner`](crate::widgets::HintPlacement::TopLeftCorner) letter sits above the start,
+    /// else to its left, else below — wherever there is room; any other is a caption centred below,
+    /// flipped above near the bottom edge.
     ///
     /// ```ignore
     /// Flex::row()                                   // a link in a terminal

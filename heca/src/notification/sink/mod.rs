@@ -160,8 +160,17 @@ impl Notification {
         self
     }
 
-    pub fn dedup_key(mut self, key: impl Into<String>) -> Self {
-        self.draft = self.draft.dedup_key(key);
+    /// Identify successive sends as the same notification, like a Web Notification's `tag`.
+    /// The new content replaces the old and a visible timed card gets a fresh lifetime.
+    /// Omit the tag to send a separate notification each time.
+    ///
+    /// ```
+    /// use heca::Notification;
+    /// Notification::info("Building").tag("build:editor").send();
+    /// Notification::success("Build complete").tag("build:editor").send();
+    /// ```
+    pub fn tag(mut self, tag: impl Into<String>) -> Self {
+        self.draft = self.draft.tag(tag);
         self
     }
 

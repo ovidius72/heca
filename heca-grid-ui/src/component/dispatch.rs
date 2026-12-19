@@ -13,14 +13,23 @@ pub fn soonest_redraw(a: Option<f32>, b: Option<f32>) -> Option<f32> {
 }
 
 /// **The timed redraws a widget's own feedback and its children ask for** — its tooltip, its press
-/// flash, and each child's [`next_redraw`](crate::Component::next_redraw). What
-/// [`Component::next_redraw`](crate::Component::next_redraw) does by default; a widget that has a
+/// flash, and each child's [`next_redraw`](crate::FrameWalk::next_redraw). What
+/// [`FrameWalk::next_redraw`] does by default; a widget that has a
 /// timed redraw of its own adds it to this instead of walking the children again.
 pub fn subtree_next_redraw(base: &crate::Base) -> Option<f32> {
+    if !base.runs_stepped
+        && (base.presence.is_animated() || base.runs.iter().any(|run| run.starts_on_mount()))
+    {
+        return Some(0.);
+    }
     let mut soonest = soonest_redraw(
         crate::widgets::tooltip::wake(base),
         crate::flash::wake(base),
     );
+    // Its timed values: a stepped cycle's next jump, a timer's next tick.
+    for run in &base.runs {
+        soonest = soonest_redraw(soonest, run.wake());
+    }
     for child in base.children.iter() {
         // Framework feedback also applies to a child that overrides its own deadline hook.
         soonest = soonest_redraw(
@@ -46,10 +55,18 @@ pub fn subtree_next_redraw(base: &crate::Base) -> Option<f32> {
 /// wheel or a release. That is not a mistake anyone makes on purpose; it is what a hand-written
 /// list does over time. Now there is no list.
 pub fn dispatch(node: &mut dyn Component, ev: &Event) -> Handled {
+    let _window = super::intrinsic::enter_tree(node);
     new_click();
     // Children that follow a value are put in step first, as the layout pass does, so an event
     // reaches the tree its values describe — not the one from the last frame.
     crate::builders::apply_bound_tree(node);
+    if super::intrinsic::context().effects.flush() {
+        crate::builders::apply_bound_tree(node);
+    }
+    // An action after a value changed (`on_change`) that is still waiting runs before the event, as
+    // a browser has run the last `input` listener before the next key: what the event meets is the
+    // tree its values describe.
+    super::reaction::run_due_tree(node);
     // **What is held down is remembered here, once.** It is an announcement about the device, so it
     // is recorded before it is passed on and everything else reads it from
     // [`event::modifiers`](crate::event::modifiers) — instead of each widget keeping a private copy
@@ -111,10 +128,10 @@ pub fn deliver(node: &mut dyn Component, ev: &Event) -> Handled {
     broadcast(node, ev)
 }
 
-/// Whether `node` is a control a press can use: it listens to clicks and is not disabled.
+/// Whether `node` is a control a press can use: it listens to clicks and a use reaches it.
 fn is_pressable(node: &dyn Component) -> bool {
     let base = node.base();
-    node.is_control() && base.activatable && !base.disabled.get_untracked()
+    node.base().is_control() && base.activatable && base.usable()
 }
 
 /// Press `node`: a real click at its centre, through the same rules a mouse click goes through.
@@ -141,11 +158,11 @@ pub fn click(root: &mut dyn Component, path: &[usize]) -> Handled {
 
 fn click_at(root: &mut dyn Component, path: &[usize]) -> Handled {
     new_click();
-    let Some(target) = node_at(root, path) else {
+    let Some(target) = super::node_at(root, path) else {
         return Handled::No;
     };
     let base = target.base();
-    if !base.activatable || base.disabled.get_untracked() {
+    if !base.activatable || !base.usable() {
         return Handled::No;
     }
     let b = base.bounds;
@@ -155,12 +172,6 @@ fn click_at(root: &mut dyn Component, path: &[usize]) -> Handled {
     // click does, but the key that became it is spent — it must not also reach a dialog's primary.
     let _ = deliver_to_path(root, path, &ev);
     Handled::Yes
-}
-
-fn node_at<'a>(root: &'a dyn Component, path: &[usize]) -> Option<&'a dyn Component> {
-    path.iter().try_fold(root, |node, step| {
-        node.base().children.get(*step).map(AsRef::as_ref)
-    })
 }
 
 /// Events that follow keyboard focus rather than the whole tree.
@@ -199,8 +210,8 @@ pub(crate) fn focus_path(node: &dyn Component) -> Option<Vec<usize>> {
 ///
 /// An empty path means `node` **is** the target, and the walk turns around there. **A key and typed
 /// text never visit its children**: the target is the widget that answers, exactly as it is for the
-/// pointer, and the event bubbles back up from it. The difference is only in how each one is found —
-/// hit-testing walks to the deepest widget under the cursor, and focus is asserted by the deepest
+/// pointer, and the event bubbles back up from it. The difference is only in how each one is found
+/// — hit-testing walks to the deepest widget under the cursor, and focus is asserted by the deepest
 /// widget that holds it.
 ///
 /// **A [`Event::Widget`] intent is the one exception**: at the target it is offered to the target's
@@ -230,8 +241,8 @@ pub(crate) fn deliver_to_path(node: &mut dyn Component, path: &[usize], ev: &Eve
         // keyboard leaves `activate` to its own keys.
         return press(node);
     } else if matches!(ev, Event::Widget(_)) {
-        // **An intent enters the focused region.** It is not a key — it is what a key *resolved to*,
-        // a capability named out loud (`ScrollPageDown`, `Dismiss`), so it is addressed to the
+        // **An intent enters the focused region.** It is not a key — it is what a key *resolved
+        // to*, a capability named out loud (`ScrollPageDown`, `Dismiss`), so it is addressed to the
         // focused region and whichever widget in there owns that capability answers. A raw key
         // stops at the owner, which is what keeps the first row in a list from eating an Enter
         // meant for the cursor.
@@ -252,11 +263,11 @@ pub(crate) fn deliver_to_path(node: &mut dyn Component, path: &[usize], ev: &Eve
         // up the chain is the *event*, which is the delegation seam.
         //
         // The divergence from a click is deliberate: clicking a child of a clickable box **is**
-        // clicking the box, because the pointer is over both, while picking a row is **not** picking
-        // the pane that holds it. A pick is nominal, not spatial. Without this, a pickable pane
-        // holding pickable rows fires both and you land on the pane — and every such container would
-        // hand-write the DOM's `e.target !== e.currentTarget` guard, which is N copies of a rule
-        // that belongs here.
+        // clicking the box, because the pointer is over both, while picking a row is **not**
+        // picking the pane that holds it. A pick is nominal, not spatial. Without this, a pickable
+        // pane holding pickable rows fires both and you land on the pane — and every such container
+        // would hand-write the DOM's `e.target !== e.currentTarget` guard, which is N copies of a
+        // rule that belongs here.
         run_pick(node);
     }
     react(node, ev)
@@ -264,7 +275,7 @@ pub(crate) fn deliver_to_path(node: &mut dyn Component, path: &[usize], ev: &Eve
 
 /// **Do to `node` what picking it means**, in two cases and in this order:
 ///
-/// 1. it **declared** what a pick does ([`Base::hint`]) — run that. The override, for a region that
+/// 1. it **declared** what a pick does ([`BaseFields::hint`](crate::component::BaseFields::hint)) — run that. The override, for a region that
 ///    answers a pick differently from a click: heca's sidebar row activates the pane and leaves on
 ///    a click, and stays in the sidebar on a pick.
 /// 2. otherwise **act on it as a click would**, because that is what a letter over an ordinary
@@ -275,8 +286,8 @@ pub(crate) fn run_pick(node: &mut dyn Component) {
     if let Some(hint) = &node.base().hint {
         crate::intent::dispatching_to(node.base().dispatch_to.clone(), || hint.run());
         // A picked control shows it was pressed, as a click on it does.
-        if node.is_control() {
-            node.show_press();
+        if node.base().is_control() {
+            node.base_mut().press.trigger();
         }
         return;
     }
@@ -295,6 +306,25 @@ thread_local! {
     /// kind, not a yes/no: the second click of a pair arrives as a `Click` and then a
     /// `DoubleClick` in one dispatch, and each is used once.
     static CLICK_TAKEN: std::cell::Cell<Option<crate::event::EventKind>> = const { std::cell::Cell::new(None) };
+    /// Whether a part is being clicked for a widget that asked to — see [`click_part`]. A click it
+    /// forwards that rises back into a widget asking again is refused, never forwarded twice.
+    static FORWARDING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// While alive, a forwarded click is under way; it ends when this drops, however the click ended.
+struct Forwarding;
+
+impl Forwarding {
+    fn start() -> Self {
+        FORWARDING.with(|f| f.set(true));
+        Self
+    }
+}
+
+impl Drop for Forwarding {
+    fn drop(&mut self) {
+        FORWARDING.with(|f| f.set(false));
+    }
 }
 
 /// A new click is about to be delivered: nothing has used it yet.
@@ -313,20 +343,61 @@ pub(crate) fn new_click() {
 pub(crate) fn react(node: &mut dyn Component, ev: &Event) -> Handled {
     let kind = ev.kind();
     let used = kind.uses_widget()
-        && node.is_control()
-        && !node.base().disabled.get_untracked()
+        && node.base().is_control()
+        && node.base().usable()
         && node.base().handlers.as_ref().is_some_and(|h| h.has(kind));
     if used {
         if CLICK_TAKEN.with(std::cell::Cell::get) == Some(kind) {
             return Handled::No;
         }
         CLICK_TAKEN.with(|c| c.set(Some(kind)));
-        node.show_press();
+        node.base_mut().press.trigger();
     }
-    if node.base_mut().run_handlers(ev).handled == Handled::Yes {
+    let said = node.base_mut().run_handlers(ev);
+    if let Some(part) = said.clicks_part {
+        click_part(node, part);
+    }
+    if said.handled == Handled::Yes {
         return Handled::Yes;
     }
     own_event(node, ev)
+}
+
+/// **Click `node`'s part `name`**, as [`EventCx::click_part`](crate::event::EventCx::click_part)
+/// asked: found by its area, clicked through the one programmatic click, given the keyboard —
+/// unless a control already used this click.
+fn click_part(node: &mut dyn Component, name: &str) {
+    if CLICK_TAKEN.with(std::cell::Cell::get).is_some() {
+        return;
+    }
+    // The click being forwarded came back up to a widget forwarding again: the used-click rule
+    // above should have stopped it, so it is a defect — said, and refused, never a loop.
+    if FORWARDING.with(std::cell::Cell::get) {
+        let key = node.base().key.clone().unwrap_or_default();
+        crate::defect(format_args!(
+            "a forwarded click came back to a widget (key `{key}`) asking to click its part `{name}`"
+        ));
+        return;
+    }
+    let Some(at) = node
+        .base()
+        .children
+        .iter()
+        .position(|child| child.base().grid_area.as_deref() == Some(name))
+    else {
+        let key = node.base().key.clone().unwrap_or_default();
+        crate::defect(format_args!(
+            "a widget (key `{key}`) has no part in the area `{name}` to click"
+        ));
+        return;
+    };
+    if let Some(part) = node.base().children.get(at)
+        && part.focusable()
+    {
+        part.base().focus(false);
+    }
+    let _forwarding = Forwarding::start();
+    let _ = click(node, &[at]);
 }
 
 /// **What the widget makes of its subtree's answer, as that widget** — a container reporting
@@ -338,8 +409,8 @@ pub(crate) fn after_subtree(node: &mut dyn Component, ev: &Event, handled: Handl
 }
 
 /// **The widget's own event code, as that widget** — a dispatch it makes there takes its route
-/// (`Base::dispatch_to`). Every walk calls a widget through this, so no widget, and no walk, has
-/// to remember it.
+/// (`BaseFields::dispatch_to`). Every walk calls a widget through this, so no widget, and no walk,
+/// has to remember it.
 pub(crate) fn own_event(node: &mut dyn Component, ev: &Event) -> Handled {
     let route = node.base().dispatch_to.clone();
     crate::intent::dispatching_to(route, || node.on_event(ev))
@@ -375,32 +446,31 @@ fn broadcast(node: &mut dyn Component, ev: &Event) -> Handled {
     react(node, ev)
 }
 
-/// The bounds of the first descendant (or `node` itself) asking to be kept in view, in tree order.
+/// The first request in [`reveal_requests_in`] — the one a scroll region brings into view.
+pub(crate) fn reveal_target_in<'a>(
+    children: impl IntoIterator<Item = &'a crate::WidgetModel>,
+) -> Option<Rectangle> {
+    reveal_requests_in(children).first().map(|(_, rect)| *rect)
+}
+
+/// All outstanding requests to be kept in view, deepest first, in tree order: a focused row inside
+/// a marked group is the thing to reveal, not the group. A lower-priority request remains the same
+/// request when the one before it lets go, so a scroll region must remember it too.
 ///
-/// Depth-first so the innermost claim wins: a focused row inside a marked group is the thing to
-/// reveal, not the group.
-pub(crate) fn reveal_target(node: &dyn Component) -> Option<Rectangle> {
-    for child in &node.base().children {
-        if let Some(found) = reveal_target(child.as_ref()) {
-            return Some(found);
-        }
-    }
-    node.wants_visible().then(|| node.base().bounds)
-}
-
-/// [`reveal_target`] over a child list — what a container scans, since it never reveals *itself*.
-pub(crate) fn reveal_target_in(children: &[crate::WidgetModel]) -> Option<Rectangle> {
-    children.iter().find_map(|c| reveal_target(c.as_ref()))
-}
-
-/// All outstanding requests, deepest first. A lower-priority request remains the same request
-/// when the one before it lets go, so a scroll region must remember it too.
-pub(crate) fn reveal_requests_in(children: &[crate::WidgetModel]) -> Vec<(u64, Rectangle)> {
+/// **An open layer is not looked into.** A `Select`'s list, a dialog, a menu draw over the page,
+/// so the row chosen inside one is brought into view by the layer's own scrolling — the page under
+/// it does not move to it (`position: fixed` content does not scroll the page in a browser either).
+pub(crate) fn reveal_requests_in<'a>(
+    children: impl IntoIterator<Item = &'a crate::WidgetModel>,
+) -> Vec<(u64, Rectangle)> {
     fn collect(node: &dyn Component, requests: &mut Vec<(u64, Rectangle)>) {
+        if node.overlay_active() {
+            return;
+        }
         for child in &node.base().children {
             collect(child.as_ref(), requests);
         }
-        if node.wants_visible() {
+        if node.base().wants_visible() {
             requests.push((node.base().focus_id(), node.base().bounds));
         }
     }

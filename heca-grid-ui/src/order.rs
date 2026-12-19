@@ -30,6 +30,22 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+/// The same stable permutation for layout and consumers measuring visual prefixes.
+/// Keep the original child index for paths and leave the common unordered case allocation-free.
+pub(crate) fn ordered_children(
+    children: &[crate::WidgetModel],
+) -> Option<Vec<(usize, &crate::WidgetModel)>> {
+    if !children
+        .iter()
+        .any(|child| child.base().style.layout.order.is_some())
+    {
+        return None;
+    }
+    let mut ordered: Vec<_> = children.iter().enumerate().collect();
+    ordered.sort_by_key(|(_, child)| child.base().style.layout.order.unwrap_or_default());
+    Some(ordered)
+}
+
 /// How many places a list may have. Four is far more than any real case needs — one level
 /// separates built-ins, a second slots a plugin between two of them — and a fixed size keeps
 /// [`Layout`](crate::style::Layout) `Copy`.

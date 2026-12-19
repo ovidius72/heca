@@ -8,24 +8,12 @@ use crate::app_state::AppState;
 
 /// The workspace node in the window tree, if it has been seated.
 pub(crate) fn workspace_node(state: &AppState) -> Option<&dyn Component> {
-    state
-        .window_root
-        .base()
-        .children
-        .iter()
-        .find(|c| c.base().key.as_deref() == Some(WORKSPACE_KEY))
-        .map(|c| c.as_ref())
+    heca_grid_ui::node_with_key(state.window_root.tree(), WORKSPACE_KEY)
 }
 
 /// [`workspace_node`], to write to.
 pub(crate) fn workspace_node_mut(state: &mut AppState) -> Option<&mut (dyn Component + 'static)> {
-    state
-        .window_root
-        .base_mut()
-        .children
-        .iter_mut()
-        .find(|c| c.base().key.as_deref() == Some(WORKSPACE_KEY))
-        .map(|c| c.as_mut())
+    heca_grid_ui::node_with_key_mut(state.window_root.tree_mut(), WORKSPACE_KEY)
 }
 
 /// The node of pane `pane`, wherever it is held — in a column or floating.
@@ -55,18 +43,15 @@ pub(crate) fn offer_to_columns(
         return false;
     };
     let mut offered = false;
-    for column in workspace.base().children.iter().filter(|c| {
-        c.base()
-            .key
-            .as_deref()
-            .is_some_and(|k| k.starts_with("col:"))
-    }) {
-        let panes: Vec<PaneId> = column
-            .base()
-            .children
-            .iter()
-            .filter_map(|c| crate::chrome::pane_id_of_key(c.base().key.as_deref()?))
-            .collect();
+    use heca_reactive::SignalGet;
+    let values = &state.chrome_state.workspace;
+    for id in values.column_ids().get_untracked() {
+        let col = values.column(id).expect("listed workspace column");
+        let Some(column) = heca_grid_ui::node_with_key(workspace, &crate::chrome::column_key(id))
+        else {
+            continue;
+        };
+        let panes = col.pane_ids().get_untracked();
         let label = if column_view_seen(&panes, key, &seen) {
             label.clone()
         } else {
@@ -76,7 +61,7 @@ pub(crate) fn offer_to_columns(
         };
         // **By key, into the tree** — the column names itself, and the offer of a new column beside
         // it is a child. Matching only the root meant a target had to BE the tree it lived in.
-        offered |= heca_grid_ui::offer_hint_by_key(column.as_ref(), key, label);
+        offered |= heca_grid_ui::offer_hint_by_key(column, key, label);
     }
     offered
 }

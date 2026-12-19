@@ -27,7 +27,7 @@ pub(super) fn target_overlay(
     named.or_else(|| {
         state
             .layers
-            .top_modal_id(&state.window_root)
+            .top_modal_id(state.window_root.tree())
             .map(crate::chrome::OverlayId)
     })
 }
@@ -83,7 +83,7 @@ fn settle_closed_palette(state: &mut AppState, registry: &ActionRegistry) {
     let Some(up) = state.open_palette.as_ref() else {
         return;
     };
-    if heca_grid_ui::reactive::SignalGet::get_untracked(&up.open) {
+    if heca_reactive::SignalGet::get_untracked(&up.open) {
         return;
     }
     let id = up.id;
@@ -101,7 +101,7 @@ pub(crate) fn dispatch_intent(
     // through — a config binding and the palette carry text, code carries numbers. Once, here,
     // where every window dispatch passes, so no door can forget it.
     let intent = typed(&state.action_catalog, intent);
-    // Overlay control (§2.7.2): `SubmitOverlay`/`CloseOverlay` are resolved here — not via the
+    // Overlay control: `SubmitOverlay`/`CloseOverlay` are resolved here — not via the
     // `ActionRegistry` — because resolving an overlay runs its completion, which needs the
     // registry to dispatch a follow-up action (a handler gets no registry). Intercepted before
     // routing, like the container composite below. Always allowed (overlay control

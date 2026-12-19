@@ -1,14 +1,14 @@
 use super::*;
 use crate::builders::{IdentityExt, Parent};
 use crate::layout::LayoutEngine;
-use crate::reactive::{Signal, SignalGet};
 use crate::widgets::{Flex, Label};
 use heca_core::layout::Size;
+use heca_reactive::{Signal, SignalGet};
 
 /// Content the way a caller builds it: a strip holding a label addressed by its `key`.
 fn content() -> (crate::WidgetModel, Signal<String>) {
-    let label = Label::new("old").key("word");
-    let text = label.text_signal();
+    let text = heca_reactive::signal("old".to_string());
+    let label = Label::new(text).key("word");
     (crate::WidgetModel::new(Flex::row().child(label)), text)
 }
 
@@ -151,4 +151,34 @@ fn a_build_that_makes_nothing_is_not_asked_again() {
         });
     }
     assert_eq!(asked.get(), 1);
+}
+
+#[test]
+fn an_empty_key_replaces_the_previous_content() {
+    let keyed = Keyed::new();
+    let mut root = placed(&keyed);
+    keyed.show("present", || Some(Label::new("Previous")));
+    lay_out(&mut root);
+    assert_eq!(root.text_summary().as_deref(), Some("Previous"));
+    keyed.show("empty", || None::<Label>);
+    lay_out(&mut root);
+    assert_eq!(root.text_summary(), None);
+}
+
+#[test]
+fn changing_the_key_wakes_an_idle_window_without_a_host_relayout() {
+    use crate::runtime::{WindowFrame, WindowTree};
+    let keyed = Keyed::new();
+    let mut window = WindowTree::new(placed(&keyed), crate::Theme::default());
+    let size = Size::new(300.0, 100.0);
+    keyed.show("a", || Some(Label::new("First")));
+    window.frame(size, 0.0);
+    window.frame(size, 0.0);
+    keyed.show("b", || Some(Label::new("Second")));
+    let scene = window.frame(size, 0.0);
+    assert!(
+        scene
+            .iter()
+            .any(|c| matches!(c, crate::DrawCommand::Text(t) if t.text == "Second"))
+    );
 }

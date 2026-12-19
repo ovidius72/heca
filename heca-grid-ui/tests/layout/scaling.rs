@@ -5,7 +5,7 @@ fn widget_size_scales_font_and_box_proportionally() {
     // Big is the reference look; Normal (the default) and Small scale down — font
     // and the whole box shrink together so the control stays balanced.
     let measure = |size: WidgetSize| -> (f32, Rectangle) {
-        let mut b = Button::new("RUN").size(size);
+        let mut b = Button::from("RUN").size(size);
         LayoutEngine::new().compute(&mut b, Size::new(400.0, 100.0));
         (b.base().font, b.base().bounds)
     };
@@ -27,7 +27,7 @@ fn widget_size_scales_font_and_box_proportionally() {
     );
 
     // The default is Normal.
-    let mut default_btn = Button::new("RUN");
+    let mut default_btn = Button::from("RUN");
     LayoutEngine::new().compute(&mut default_btn, Size::new(400.0, 100.0));
     assert_eq!(default_btn.base().font, normal_f, "default size is Normal");
 }
@@ -68,10 +68,10 @@ fn a_scaled_subtree_shrinks_its_text_radius_and_border_with_its_box() {
                 cx.rect(
                     Rectangle::new(Point::new(100.0, 100.0), Size::new(200.0, 80.0)),
                     Color::rgb(10, 20, 30),
-                    Some(heca_grid_ui::scene::Border {
-                        color: Color::rgb(1, 2, 3),
-                        width: 2.0,
-                    }),
+                    Some(heca_grid_ui::scene::Border::inside(
+                        Color::rgb(1, 2, 3),
+                        2.0,
+                    )),
                     8.0,
                     None,
                 );

@@ -5,7 +5,7 @@ use super::*;
 /// front of an earlier one, and a child is in front of its parent.
 ///
 /// This replaced `band_orders_front_to_back`, which asserted a five-variant enum's ranking —
-/// a stored z one step removed, and the thing §6 of the surface-compositor model forbids.
+/// a stored z one step removed, and the thing the surface model forbids: no stored z.
 #[test]
 fn z_is_a_path_so_a_child_is_in_front_of_its_parent_and_a_later_sibling_of_an_earlier() {
     let mut reg = LayerRegistry::default();

@@ -1,49 +1,63 @@
 //! Geometry for ScrollRegion.
 
 use super::*;
+use crate::layout::metrics;
+
+/// **Whether a child of a region is content** — what scrolls — rather than a layer over it: every
+/// child not placed over the region (a [pinned](ScrollRegion::pinned) one is placed), hidden ones
+/// included. The one rule every walk of the region's children asks.
+pub(super) fn is_content(child: &dyn Component) -> bool {
+    !crate::component::is_positioned(child)
+}
 
 impl ScrollRegion {
-    /// Total content extent along the scroll axis (max child **natural** bottom
-    /// relative to this region's top, never less than the viewport height).
-    /// Uses `+ applied_offset` to recover natural positions from the shifted
-    /// bounds.
-    /// How many children are content — everything before the [pinned](Self::pinned) ones.
-    pub(super) fn content_len(&self) -> usize {
-        self.base.children.len().saturating_sub(self.pinned)
+    /// Each content child's tree index, count and cumulative height in visual order.
+    /// Hidden and positioned children take no space in the flow.
+    pub(crate) fn content_extents(base: &Base) -> impl Iterator<Item = (usize, usize, f64)> + '_ {
+        let ordered = crate::order::ordered_children(&base.children);
+        let plain = base.children.iter().enumerate().take(if ordered.is_some() {
+            0
+        } else {
+            base.children.len()
+        });
+        // Offset boxes include the first margin but never the current scroll shift.
+        let top = base.content_rect().loc.y - base.bounds.loc.y;
+        let mut bottom = top;
+        ordered
+            .into_iter()
+            .flatten()
+            .chain(plain)
+            .filter(|(_, child)| crate::component::is_in_flow(child.as_ref()))
+            .enumerate()
+            .map(move |(n, (index, child))| {
+                let bounds = child.base().offset_box();
+                bottom = bottom.max(bounds.loc.y + bounds.size.h);
+                (index, n + 1, bottom - top)
+            })
     }
 
-    /// The content children — what scrolls.
-    pub(super) fn content(&self) -> &[crate::WidgetModel] {
-        &self.base.children[..self.content_len()]
+    /// The content children — what scrolls: every child that [is content](is_content).
+    pub(super) fn content(&self) -> impl Iterator<Item = &crate::WidgetModel> {
+        self.base
+            .children
+            .iter()
+            .filter(|child| is_content(child.as_ref()))
     }
 
+    /// Total content extent along the scroll axis — the region's
+    /// [`scroll_size`](crate::component::Base::scroll_size), never less than the viewport height.
+    /// Read now, so it is this layout's even inside the region's own `on_layout`.
     pub(super) fn content_extent(&self) -> f64 {
-        let vp = self.base.bounds;
-        let off = self.applied_offset;
-        let mut max_bottom = vp.loc.y + vp.size.h;
-        for c in self.content() {
-            let b = c.base().bounds;
-            // natural bottom = shifted bottom + applied shift.
-            let bottom = b.loc.y + b.size.h + off;
-            if bottom > max_bottom {
-                max_bottom = bottom;
-            }
-        }
-        (max_bottom - vp.loc.y).max(vp.size.h)
+        self.base.scroll_size().h
     }
-    /// The **raw** content extent along each axis — what the children actually occupy, with no
-    /// floor at the viewport. [`content_extent`](Self::content_extent) clamps to the viewport
-    /// because that is what the scroll maths wants; centring needs the unclamped truth, since the
-    /// whole question is *how much smaller than the viewport the content is*.
+    /// The **raw** content extent along each axis — how far the content reaches, with no floor at
+    /// the viewport: the region's `content_size`, the one
+    /// measure the layout pass publishes. [`content_extent`](Self::content_extent) clamps to the
+    /// viewport because that is what the scroll maths wants; centring and an anchor need the
+    /// unclamped truth.
     pub(super) fn raw_extent(&self) -> (f64, f64) {
-        let vp = self.base.bounds;
-        let (mut right, mut bottom) = (vp.loc.x, vp.loc.y);
-        for c in self.content() {
-            let b = c.base().bounds;
-            right = right.max(b.loc.x + b.size.w + self.applied_offset_x);
-            bottom = bottom.max(b.loc.y + b.size.h + self.applied_offset);
-        }
-        (right - vp.loc.x, bottom - vp.loc.y)
+        let reach = self.base.content_size();
+        (reach.w, reach.h)
     }
     /// How far to push the content down and right so it sits in the **middle of a region it does
     /// not fill** — `(0, 0)` unless [`reveal_align`](Self::reveal_align) is
@@ -127,14 +141,14 @@ impl ScrollRegion {
         }
         (
             pad(
-                self.axes.is_horizontal(),
+                self.scrolls_x(),
                 vp.loc.x,
                 vp.size.w,
                 content_w,
                 target.map(|r| (r.loc.x, r.size.w)),
             ),
             pad(
-                self.axes.is_vertical(),
+                self.scrolls_y(),
                 vp.loc.y,
                 vp.size.h,
                 content_h,
@@ -155,7 +169,7 @@ impl ScrollRegion {
         // unconditionally it handed a full viewport of travel in each direction to a map with
         // nothing off screen, so the wheel carried the whole picture out of the window and there
         // was no way back but the keyboard.
-        match self.overscroll && self.axes.is_vertical() && max > 0.0 {
+        match self.overscroll && self.scrolls_y() && max > 0.0 {
             true => (-self.base.bounds.size.h, max + self.base.bounds.size.h),
             false => (0.0, max),
         }
@@ -163,7 +177,7 @@ impl ScrollRegion {
     /// The horizontal counterpart of [`offset_bounds_y`](Self::offset_bounds_y).
     pub(super) fn offset_bounds_x(&self) -> (f64, f64) {
         let max = self.max_offset_x();
-        match self.overscroll && self.axes.is_horizontal() && max > 0.0 {
+        match self.overscroll && self.scrolls_x() && max > 0.0 {
             true => (-self.base.bounds.size.w, max + self.base.bounds.size.w),
             false => (0.0, max),
         }
@@ -173,41 +187,30 @@ impl ScrollRegion {
     /// user can scroll the last row fully **above** the bar instead of leaving it
     /// half-hidden in the gutter — the effective viewport is `viewport_h − gutter`.
     pub(super) fn max_offset(&self) -> f64 {
-        if !self.axes.is_vertical() {
+        if !self.scrolls_y() {
             return 0.0;
         }
         let reserve = if self.scrollbars && self.h_overflow() {
-            SCROLLBAR_GUTTER
+            scrollbar_gutter(self.base.font)
         } else {
             0.0
         };
         (self.content_extent() + reserve - self.base.bounds.size.h).max(0.0)
     }
-    /// Total content extent along the **horizontal** axis (max child natural right
-    /// relative to this region's left, never less than the viewport width). Uses
-    /// `+ applied_offset_x` to recover natural positions from the shifted bounds.
+    /// Total content extent along the **horizontal** axis — the region's
+    /// [`scroll_size`](crate::component::Base::scroll_size), never less than the viewport width.
     pub(super) fn content_extent_x(&self) -> f64 {
-        let vp = self.base.bounds;
-        let off = self.applied_offset_x;
-        let mut max_right = vp.loc.x + vp.size.w;
-        for c in self.content() {
-            let b = c.base().bounds;
-            let right = b.loc.x + b.size.w + off;
-            if right > max_right {
-                max_right = right;
-            }
-        }
-        (max_right - vp.loc.x).max(vp.size.w)
+        self.base.scroll_size().w
     }
     /// Largest valid horizontal offset (≥ 0). Always 0 when the horizontal axis is
     /// disabled. Reserves the vertical bar's gutter (when it shows) so the last
     /// column can clear the bar.
     pub(super) fn max_offset_x(&self) -> f64 {
-        if !self.axes.is_horizontal() {
+        if !self.scrolls_x() {
             return 0.0;
         }
         let reserve = if self.scrollbars && self.v_overflow() {
-            SCROLLBAR_GUTTER
+            scrollbar_gutter(self.base.font)
         } else {
             0.0
         };
@@ -217,11 +220,11 @@ impl ScrollRegion {
     /// Independent of the horizontal bar, so each bar can size the other's track
     /// (leaving the corner empty) without recursing through `thumb_rect`.
     pub(super) fn v_overflow(&self) -> bool {
-        self.axes.is_vertical() && self.content_extent() > self.base.bounds.size.h + 0.5
+        self.user_scrolls_y() && self.content_extent() > self.base.bounds.size.h + 0.5
     }
     /// Whether the horizontal axis currently overflows (→ a horizontal scrollbar shows).
     pub(super) fn h_overflow(&self) -> bool {
-        self.axes.is_horizontal() && self.content_extent_x() > self.base.bounds.size.w + 0.5
+        self.user_scrolls_x() && self.content_extent_x() > self.base.bounds.size.w + 0.5
     }
     /// The vertical scrollbar thumb rect (in viewport space), or `None` when the
     /// content fits. The track stops short of the horizontal bar's gutter when both
@@ -236,12 +239,14 @@ impl ScrollRegion {
         let content_h = self.content_extent();
         let track_h = vp.size.h
             - if self.h_overflow() {
-                SCROLLBAR_GUTTER
+                scrollbar_gutter(self.base.font)
             } else {
                 0.0
             };
         let thumb_h = ((vp.size.h / content_h) * track_h)
-            .max(MIN_THUMB)
+            .max(f64::from(
+                metrics().scroll_region.min_thumb.resolve(self.base.font),
+            ))
             .min(track_h);
         let max_off = self.max_offset();
         let frac = if max_off > 0.0 {
@@ -250,23 +255,52 @@ impl ScrollRegion {
             0.0
         };
         let thumb_y = vp.loc.y + (track_h - thumb_h) * frac;
-        let thumb_x = vp.loc.x + vp.size.w - SCROLLBAR_W - SCROLLBAR_EDGE_INSET;
+        let thumb_x = vp.loc.x + vp.size.w
+            - f64::from(
+                metrics()
+                    .scroll_region
+                    .scrollbar_width
+                    .resolve(self.base.font),
+            )
+            - SCROLLBAR_EDGE_INSET;
         Some(Rectangle::new(
             Point::new(thumb_x, thumb_y),
-            Size::new(SCROLLBAR_W, thumb_h),
+            Size::new(
+                f64::from(
+                    metrics()
+                        .scroll_region
+                        .scrollbar_width
+                        .resolve(self.base.font),
+                ),
+                thumb_h,
+            ),
         ))
     }
     /// The thumb's **grab lane** — the visible 8px thumb centered inside a wider
-    /// `THUMB_HIT_W` click/hover target at the right edge (at the thumb's y), so a
+    /// `widgets.scroll_region.thumb_hit_width` click/hover target at the right edge (at the thumb's y), so a
     /// thin thumb is still easy to grab. `None` when not scrollable. Used for
     /// press/hover hit-testing; [`thumb_rect`](Self::thumb_rect) is the painted
     /// (thin) thumb.
     pub(super) fn thumb_hit_rect(&self) -> Option<Rectangle> {
         let t = self.thumb_rect()?;
-        let lane_x = self.base.bounds.loc.x + self.base.bounds.size.w - THUMB_HIT_W;
+        let lane_x = self.base.bounds.loc.x + self.base.bounds.size.w
+            - f64::from(
+                metrics()
+                    .scroll_region
+                    .thumb_hit_width
+                    .resolve(self.base.font),
+            );
         Some(Rectangle::new(
             Point::new(lane_x, t.loc.y),
-            Size::new(THUMB_HIT_W, t.size.h),
+            Size::new(
+                f64::from(
+                    metrics()
+                        .scroll_region
+                        .thumb_hit_width
+                        .resolve(self.base.font),
+                ),
+                t.size.h,
+            ),
         ))
     }
     /// The **horizontal** scrollbar thumb rect (bottom edge, viewport space), or
@@ -279,12 +313,14 @@ impl ScrollRegion {
         let content_w = self.content_extent_x();
         let track_w = vp.size.w
             - if self.v_overflow() {
-                SCROLLBAR_GUTTER
+                scrollbar_gutter(self.base.font)
             } else {
                 0.0
             };
         let thumb_w = ((vp.size.w / content_w) * track_w)
-            .max(MIN_THUMB)
+            .max(f64::from(
+                metrics().scroll_region.min_thumb.resolve(self.base.font),
+            ))
             .min(track_w);
         let max_off = self.max_offset_x();
         let frac = if max_off > 0.0 {
@@ -293,20 +329,49 @@ impl ScrollRegion {
             0.0
         };
         let thumb_x = vp.loc.x + (track_w - thumb_w) * frac;
-        let thumb_y = vp.loc.y + vp.size.h - SCROLLBAR_W - SCROLLBAR_EDGE_INSET;
+        let thumb_y = vp.loc.y + vp.size.h
+            - f64::from(
+                metrics()
+                    .scroll_region
+                    .scrollbar_width
+                    .resolve(self.base.font),
+            )
+            - SCROLLBAR_EDGE_INSET;
         Some(Rectangle::new(
             Point::new(thumb_x, thumb_y),
-            Size::new(thumb_w, SCROLLBAR_W),
+            Size::new(
+                thumb_w,
+                f64::from(
+                    metrics()
+                        .scroll_region
+                        .scrollbar_width
+                        .resolve(self.base.font),
+                ),
+            ),
         ))
     }
-    /// The horizontal thumb's **grab lane** (a wider `THUMB_HIT_W`-tall target at
+    /// The horizontal thumb's **grab lane** (a wider `widgets.scroll_region.thumb_hit_width`-tall target at
     /// the bottom edge). `None` when not scrollable horizontally.
     pub(super) fn h_thumb_hit_rect(&self) -> Option<Rectangle> {
         let t = self.h_thumb_rect()?;
-        let lane_y = self.base.bounds.loc.y + self.base.bounds.size.h - THUMB_HIT_W;
+        let lane_y = self.base.bounds.loc.y + self.base.bounds.size.h
+            - f64::from(
+                metrics()
+                    .scroll_region
+                    .thumb_hit_width
+                    .resolve(self.base.font),
+            );
         Some(Rectangle::new(
             Point::new(t.loc.x, lane_y),
-            Size::new(t.size.w, THUMB_HIT_W),
+            Size::new(
+                t.size.w,
+                f64::from(
+                    metrics()
+                        .scroll_region
+                        .thumb_hit_width
+                        .resolve(self.base.font),
+                ),
+            ),
         ))
     }
     /// Is `pos` over a scrollbar lane — thumb or track — of an axis that actually scrolls?
@@ -317,9 +382,24 @@ impl ScrollRegion {
         if !vp.contains(pos) {
             return false;
         }
-        let vertical = self.thumb_rect().is_some() && pos.x >= vp.loc.x + vp.size.w - THUMB_HIT_W;
-        let horizontal =
-            self.h_thumb_rect().is_some() && pos.y >= vp.loc.y + vp.size.h - THUMB_HIT_W;
+        let vertical = self.thumb_rect().is_some()
+            && pos.x
+                >= vp.loc.x + vp.size.w
+                    - f64::from(
+                        metrics()
+                            .scroll_region
+                            .thumb_hit_width
+                            .resolve(self.base.font),
+                    );
+        let horizontal = self.h_thumb_rect().is_some()
+            && pos.y
+                >= vp.loc.y + vp.size.h
+                    - f64::from(
+                        metrics()
+                            .scroll_region
+                            .thumb_hit_width
+                            .resolve(self.base.font),
+                    );
         vertical || horizontal
     }
     /// A press, before the children: end any stale gesture, then try the scrollbar lanes.
@@ -364,31 +444,43 @@ impl ScrollRegion {
             // above already returned for a hit on the thumb itself, so reaching
             // here means the empty track.
             if self.thumb_rect().is_some() {
-                let lane_x = vp.loc.x + vp.size.w - THUMB_HIT_W;
+                let lane_x = vp.loc.x + vp.size.w
+                    - f64::from(
+                        metrics()
+                            .scroll_region
+                            .thumb_hit_width
+                            .resolve(self.base.font),
+                    );
                 if pos.x >= lane_x && vp.contains(*pos) {
                     self.page_toward(false, *pos, Some(cause));
-                    self.track_repeat = Some(TrackRepeat {
+                    self.track_repeat.set(Some(TrackRepeat {
                         horizontal: false,
                         pos: *pos,
-                        next_in: TRACK_REPEAT_DELAY,
-                    });
+                        since: crate::clock::now(),
+                    }));
                     return Handled::Yes;
                 }
             }
             if self.h_thumb_rect().is_some() {
-                let lane_y = vp.loc.y + vp.size.h - THUMB_HIT_W;
+                let lane_y = vp.loc.y + vp.size.h
+                    - f64::from(
+                        metrics()
+                            .scroll_region
+                            .thumb_hit_width
+                            .resolve(self.base.font),
+                    );
                 if pos.y >= lane_y && vp.contains(*pos) {
                     self.page_toward(true, *pos, Some(cause));
-                    self.track_repeat = Some(TrackRepeat {
+                    self.track_repeat.set(Some(TrackRepeat {
                         horizontal: true,
                         pos: *pos,
-                        next_in: TRACK_REPEAT_DELAY,
-                    });
+                        since: crate::clock::now(),
+                    }));
                     return Handled::Yes;
                 }
             }
             // Not a scrollbar gesture: let it through. The children are walked by `dispatch`,
-            // and `clips_children` already stops a press outside the viewport reaching content
+            // and the region's `Overflow::Scroll` already stops a press outside the viewport reaching content
             // that has been scrolled out of sight.
             Handled::No
         }
@@ -413,7 +505,9 @@ impl ScrollRegion {
                 let content_h = self.content_extent();
                 let max_off = (content_h - vp.size.h).max(0.0);
                 let track_h = vp.size.h;
-                let thumb_h = ((vp.size.h / content_h) * track_h).max(MIN_THUMB);
+                let thumb_h = ((vp.size.h / content_h) * track_h).max(f64::from(
+                    metrics().scroll_region.min_thumb.resolve(self.base.font),
+                ));
                 let thumb_top = pos.y - grab;
                 let frac = if track_h - thumb_h > 0.0 {
                     ((thumb_top - vp.loc.y) / (track_h - thumb_h)).clamp(0.0, 1.0)
@@ -426,7 +520,9 @@ impl ScrollRegion {
                 let content_w = self.content_extent_x();
                 let max_off = (content_w - vp.size.w).max(0.0);
                 let track_w = vp.size.w;
-                let thumb_w = ((vp.size.w / content_w) * track_w).max(MIN_THUMB);
+                let thumb_w = ((vp.size.w / content_w) * track_w).max(f64::from(
+                    metrics().scroll_region.min_thumb.resolve(self.base.font),
+                ));
                 let thumb_left = pos.x - grab;
                 let frac = if track_w - thumb_w > 0.0 {
                     ((thumb_left - vp.loc.x) / (track_w - thumb_w)).clamp(0.0, 1.0)
@@ -435,10 +531,11 @@ impl ScrollRegion {
                 };
                 self.set_offset_x((frac * max_off) as f32, Some(cause));
                 Handled::Yes
-            } else if let Some(tr) = &mut self.track_repeat {
+            } else if let Some(held) = self.track_repeat.get_untracked() {
                 // A held track press is a grab: track the cursor (the repeat
                 // pages toward wherever it is now) and consume the move.
-                tr.pos = *pos;
+                self.track_repeat
+                    .set(Some(TrackRepeat { pos: *pos, ..held }));
                 Handled::Yes
             } else if self.in_scrollbar_lane(*pos, vp) {
                 // The cursor is over a scrollbar lane, so the lane owns it: without this the
@@ -449,7 +546,7 @@ impl ScrollRegion {
                 Handled::Yes
             } else {
                 // No drag in flight: the children get it (walked by `dispatch`, and skipped
-                // entirely when the cursor is outside this region — see `clips_children`).
+                // entirely when the cursor is outside this region — see `Overflow::Scroll`).
                 Handled::No
             }
         }
@@ -462,11 +559,8 @@ impl ScrollRegion {
         let Some(count) = self.visible_children.as_ref().map(|n| n.now_untracked()) else {
             return;
         };
-        let content = self.content();
-        let (Some(first), Some(last)) = (
-            content.first(),
-            content.get(count.min(content.len()).saturating_sub(1)),
-        ) else {
+        let (Some(first), Some(last)) = (self.content().next(), self.content().take(count).last())
+        else {
             return;
         };
         let (first, last, own) = (first.base().bounds, last.base().bounds, self.base.bounds);

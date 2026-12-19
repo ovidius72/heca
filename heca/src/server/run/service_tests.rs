@@ -378,7 +378,7 @@ fn a_windows_call_reaches_the_service_and_a_refusal_is_shown() {
         drain(&window)
             .iter()
             .any(|message| matches!(message, ServerMsg::Notifications(views)
-        if views.iter().any(|view| view.title.contains("demo.refuse")))),
+        if views.iter().map(|n| &n.view).any(|view| view.title.contains("demo.refuse")))),
         "the refusal is visible"
     );
 }
@@ -418,7 +418,7 @@ fn a_failing_factory_is_reported_and_the_rest_still_runs() {
         messages
             .iter()
             .any(|message| matches!(message, ServerMsg::Notifications(views)
-        if views.iter().any(|view| view.title.contains("demo.broken")))),
+        if views.iter().map(|n| &n.view).any(|view| view.title.contains("demo.broken")))),
         "the failure is shown"
     );
     assert!(

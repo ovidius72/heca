@@ -1,6 +1,21 @@
 //! **Who a widget is**: its name, the scope it names, and the props it takes.
 
-use crate::component::Component;
+use crate::component::{Base, Component};
+
+impl Base {
+    /// Declare the widget's intrinsic accessible name instead of deriving it from the children.
+    /// An empty name makes decorative content unnamed, including any loading/error placeholder.
+    pub fn accessible_name(mut self, name: impl Into<std::borrow::Cow<'static, str>>) -> Self {
+        self.accessible_name = Some(crate::component::AccessibleName::Literal(name.into()));
+        self
+    }
+
+    /// Use the same signal for drawing and naming this text leaf.
+    pub(crate) fn accessible_text(mut self, text: heca_reactive::Signal<String>) -> Self {
+        self.accessible_name = Some(crate::component::AccessibleName::Text(text));
+        self
+    }
+}
 
 /// **Who a widget is**: the name it is found by, the scope it gives the names inside it, and the
 /// props its owner hands it.
@@ -30,7 +45,7 @@ pub trait IdentityExt: Component + Sized {
 
     /// **Take new props of type `T`** from whoever owns this widget: `f` runs with each value
     /// [`set_props`](crate::component::Component::set_props) hands over, and with the widget's own
-    /// [`Base`](crate::component::Base) — so it can place and reconcile its own children. The facts
+    /// [`Base`] — so it can place and reconcile its own children. The facts
     /// a widget shows arrive here, so its owner never reaches inside it.
     fn on_props<T: std::any::Any>(
         mut self,

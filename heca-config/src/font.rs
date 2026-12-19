@@ -47,7 +47,7 @@ const DEFAULT_UI_FAMILY: &str = "Geist Mono";
 const DEFAULT_TERMINAL_FAMILY: &str = "Maple Mono Normal NF";
 
 fn default_ui_size() -> f32 {
-    15.0
+    heca_theme::DEFAULT_UI_FONT
 }
 
 fn default_terminal_size() -> f32 {
@@ -299,7 +299,7 @@ mod tests {
         let fc = FontConfig::default();
         assert_eq!(fc.family.ui_normal(), "Geist Mono");
         assert_eq!(fc.family.terminal_normal(), "Maple Mono Normal NF");
-        assert_eq!(fc.size.ui, 15.0);
+        assert_eq!(fc.size.ui, heca_theme::DEFAULT_UI_FONT);
         assert_eq!(fc.size.terminal, 14.0);
         // No per-style overrides by default → renderer uses weight/style within
         // the normal family.
@@ -427,7 +427,7 @@ normal = "JetBrains Mono"
         let cfg: FontConfig = toml::from_str(toml).unwrap();
         assert_eq!(cfg.family.terminal_normal(), "JetBrains Mono");
         assert_eq!(cfg.family.ui_normal(), "Geist Mono");
-        assert_eq!(cfg.size.ui, 15.0);
+        assert_eq!(cfg.size.ui, heca_theme::DEFAULT_UI_FONT);
         assert_eq!(cfg.size.terminal, 14.0);
     }
 

@@ -4,6 +4,67 @@ use heca_view::WidgetId;
 
 use super::*;
 
+#[test]
+fn an_invalid_animation_on_a_registered_widget_is_diagnosed() {
+    let registry = WidgetRegistry::builtins().unwrap();
+    let label = registry.get(&WidgetId::Label).unwrap();
+    assert!(
+        label
+            .metadata()
+            .properties
+            .iter()
+            .any(|key| key == "animation")
+    );
+    let node = ViewNode::new(WidgetId::Label).prop("animation", PropValue::Text("missing".into()));
+    let error = registry
+        .validate_factory(&node.kind, &node.props, &Theme::default())
+        .unwrap_err();
+    assert!(error.to_string().contains("animation"), "{error}");
+}
+
+#[test]
+fn a_described_label_and_its_native_twin_play_the_same_exit() {
+    use heca_grid_ui::{Component as _, FrameWalk as _, PresenceExt as _};
+    use heca_view::{ViewAnimation, build::Style as _};
+
+    let node = heca_view::build::Label::new("Updated").animation(ViewAnimation::Slide);
+    let (emit, _) = recording_emitter();
+    let mut described = realize(
+        &node,
+        &Theme::default(),
+        &emit,
+        &mut FormBindings::default(),
+    )
+    .expect("valid described animation");
+    let mut native = heca_grid_ui::Label::new("Updated").animation(heca_grid_ui::Animation::Slide);
+    for label in [described.as_mut(), &mut native] {
+        let viewport = heca_grid_ui::Size::new(320.0, 100.0);
+        let title_rect = |label: &mut dyn heca_grid_ui::Component| {
+            heca_grid_ui::testing::scene(label, viewport, &Theme::default())
+                .iter()
+                .find_map(|cmd| match cmd {
+                    heca_grid_ui::DrawCommand::Text(text) if text.text == "Updated" => {
+                        Some(text.rect)
+                    }
+                    _ => None,
+                })
+                .expect("visible label")
+        };
+        label.show();
+        heca_grid_ui::testing::settle(|| label.tick(heca_grid_ui::testing::FRAME_SECONDS));
+        let rest = title_rect(label);
+        label.close();
+        let leaving = title_rect(label);
+        assert!(label.presence().unwrap().is_leaving());
+        assert_ne!(rest.loc, leaving.loc, "the paint walk slides a plain label");
+        assert_eq!(rest.size, leaving.size);
+    }
+    assert_eq!(
+        native.presence().unwrap().frame(),
+        described.presence().unwrap().frame()
+    );
+}
+
 /// **Every universal capability is reachable from the typed SDK**.
 ///
 /// [`every_widget_property_is_reachable_from_the_sdk`] walks each *kind's* generated
@@ -104,7 +165,7 @@ fn every_universal_capability_is_reachable_from_the_sdk() {
 /// So this asks both, on every kind, and asks that each leaves the *other* alone.
 #[test]
 fn hiding_the_ink_and_collapsing_the_box_are_separately_declarable_on_any_kind() {
-    use heca_grid_ui::reactive::SignalGet as _;
+    use heca_reactive::SignalGet as _;
 
     let mut wrong: Vec<String> = Vec::new();
     for kind in registered_ids() {
@@ -190,9 +251,9 @@ fn a_described_action_row_carries_its_actions_into_the_overflow_menu() {
     let targets = hints(group.as_ref());
     assert_eq!(
         targets.len(),
-        3,
-        "each described action is pickable in its own right, plus the ⋮ that reaches the ones \
-         that did not fit — and the label, which is not an action, is not among them",
+        2,
+        "each described action is pickable in its own right; the ⋮ is not, while nothing is in \
+         its menu — and the label, which is not an action, is not among them",
     );
     assert!(heca_grid_ui::fire_hint(group.as_mut(), &targets[0]));
     assert_eq!(
@@ -222,13 +283,14 @@ fn where_a_letter_sits_is_declarable_on_any_kind() {
         let node = sample_node(kind.clone())
             .prop("hint_placement", PropValue::Text("center_right".into()))
             .prop("hint_size", PropValue::Int(18))
-            .prop("hint_offset_y", PropValue::Float(4.0))
+            .prop("hint_offset_y", PropValue::Text("1".into()))
             .prop("hint_outside", PropValue::Bool(true))
+            .prop("hint_anchor", PropValue::Text("header".into()))
             .prop("hint_color", PropValue::Color("danger".into()));
         let theme = Theme::default();
         let widget = realize(&node, &theme, &emit, &mut FormBindings::default())
             .expect("valid described test widget");
-        let style = widget.base().hint_style;
+        let style = widget.base().hint_style.clone();
         if style.placement != heca_grid_ui::widgets::HintPlacement::CenterRight {
             missing.push(format!("{kind:?} (placement ignored)"));
         }
@@ -236,8 +298,11 @@ fn where_a_letter_sits_is_declarable_on_any_kind() {
         if style.size != Some(18.0) {
             missing.push(format!("{kind:?} (size ignored: {:?})", style.size));
         }
-        if (style.offset_y - 4.0).abs() > f64::EPSILON {
-            missing.push(format!("{kind:?} (offset ignored: {})", style.offset_y));
+        if style.offset_y != heca_grid_ui::style::Space::Step(heca_grid_ui::style::Spacing::S1) {
+            missing.push(format!("{kind:?} (offset ignored: {:?})", style.offset_y));
+        }
+        if style.anchor.as_deref() != Some("header") {
+            missing.push(format!("{kind:?} (anchor ignored: {:?})", style.anchor));
         }
         if style.outside != Some(true) {
             missing.push(format!("{kind:?} (outside ignored: {:?})", style.outside));

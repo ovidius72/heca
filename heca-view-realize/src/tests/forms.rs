@@ -63,8 +63,8 @@ fn change_binding_declares_no_hint_but_press_does() {
     );
 
     let item = realize(
-        &ViewNode::new(WidgetId::Item)
-            .text("Row")
+        &ViewNode::new(WidgetId::Row)
+            .child(ViewNode::new(WidgetId::Label).text("Row"))
             .on_press(Intent::new("row_activated")),
         &Theme::default(),
         &noop_emitter(),
@@ -91,7 +91,7 @@ fn named_value_widgets_are_collected() {
         )
         .child(
             ViewNode::new(WidgetId::Checkbox)
-                .prop("checked", PropValue::Bool(true))
+                .prop("value", PropValue::Bool(true))
                 .prop("name", PropValue::Text("agree".into())),
         )
         // Unnamed → not collected.
@@ -105,8 +105,7 @@ fn named_value_widgets_are_collected() {
     assert_eq!(data.get("agree").and_then(PropValue::as_bool), Some(true));
 }
 
-/// A named `Select` is a form field: `collect()` returns the **value** of the chosen option
-/// (not its index), mapped through the options' `value` props at the live selection.
+/// A named `Select` is a form field: `collect()` returns the **value** of the chosen option.
 #[test]
 fn named_select_is_collected_as_its_chosen_value() {
     let option = |value: &str, label: &str| {
@@ -117,7 +116,7 @@ fn named_select_is_collected_as_its_chosen_value() {
     let mut forms = FormBindings::default();
     let node = ViewNode::new(WidgetId::Select)
         .prop("name", PropValue::Text("priority".into()))
-        .prop("selected", PropValue::Int(2))
+        .prop("value", PropValue::Text("high".into()))
         .child(option("low", "Low"))
         .child(option("medium", "Medium"))
         .child(option("high", "High"));
@@ -144,18 +143,18 @@ fn rich_modal_body_marshals_every_named_field() {
         )
         .child(
             ViewNode::new(WidgetId::Toggle)
-                .prop("on", PropValue::Bool(true))
+                .prop("value", PropValue::Bool(true))
                 .prop("name", PropValue::Text("tls".into())),
         )
         .child(
             ViewNode::new(WidgetId::Checkbox)
-                .prop("checked", PropValue::Bool(false))
+                .prop("value", PropValue::Bool(false))
                 .prop("name", PropValue::Text("force".into())),
         )
         .child(
             ViewNode::new(WidgetId::Select)
                 .prop("name", PropValue::Text("region".into()))
-                .prop("selected", PropValue::Int(1))
+                .prop("value", PropValue::Text("us".into()))
                 .child(
                     ViewNode::new(WidgetId::Choice)
                         .prop("value", PropValue::Text("eu".into()))
@@ -182,8 +181,7 @@ fn rich_modal_body_marshals_every_named_field() {
 /// disable a submit button while empty). Only text inputs register; other kinds / unnamed
 /// inputs do not.
 #[test]
-fn named_input_exposes_live_text_signal() {
-    use heca_grid_ui::reactive::SignalUpdate;
+fn named_input_exposes_what_it_holds_to_follow() {
     let mut forms = FormBindings::default();
     let node = ViewNode::new(WidgetId::Input)
         .text("term")
@@ -191,19 +189,71 @@ fn named_input_exposes_live_text_signal() {
     let _ = realize(&node, &Theme::default(), &noop_emitter(), &mut forms)
         .expect("valid described test widget");
 
-    let sig = forms
-        .text_signal("name")
-        .expect("named input exposes its signal");
-    assert_eq!(
-        sig.get_untracked(),
-        "term",
-        "signal reflects the initial value"
-    );
-    // The signal is live: updating it is what `collect()` / validation later read.
-    sig.set("renamed".to_string());
+    let text = forms
+        .text("name")
+        .expect("a named input says what it holds");
+    assert_eq!(text.get_untracked(), "term", "its first value");
     assert_eq!(
         forms.collect().get("name").and_then(PropValue::as_text),
-        Some("renamed"),
+        Some("term"),
+        "the same value the form collects",
     );
-    assert!(forms.text_signal("missing").is_none());
+    assert!(forms.text("missing").is_none());
+}
+
+/// **A described control's value, as React has it.** Under `value` it is the plugin's: a flip only
+/// sends `change` with the new value, and the control — and the form — stay where the plugin put
+/// them until it describes them again. Under `default_value` it is where the control starts: a flip
+/// moves it, and the form reads what the user left.
+#[test]
+fn a_described_value_is_the_plugins_and_a_default_is_where_the_control_starts() {
+    use heca_grid_ui::{Event, WidgetIntent};
+    for (kind, key, controlled) in [
+        (WidgetId::Toggle, "value", true),
+        (WidgetId::Checkbox, "value", true),
+        (WidgetId::Toggle, "default_value", false),
+        (WidgetId::Checkbox, "default_value", false),
+    ] {
+        let (emit, fired) = recording_emitter();
+        let mut forms = FormBindings::default();
+        let node = ViewNode::new(kind)
+            .prop(key, PropValue::Bool(true))
+            .prop("name", PropValue::Text("field".into()))
+            .on("change", Intent::new("changed"));
+        let mut control =
+            realize(&node, &Theme::default(), &emit, &mut forms).expect("valid described widget");
+        assert_eq!(
+            forms.collect().get("field").and_then(PropValue::as_bool),
+            Some(true),
+            "{key}: it starts where the plugin put it"
+        );
+        heca_grid_ui::FocusManager::new().advance(control.as_mut(), true);
+        heca_grid_ui::dispatch(control.as_mut(), &Event::Widget(WidgetIntent::Activate));
+        assert_eq!(
+            forms.collect().get("field").and_then(PropValue::as_bool),
+            Some(controlled),
+            "{key}: the plugin's value stays until it describes it again; a default one moves"
+        );
+        let sent = fired.borrow();
+        assert_eq!(sent.len(), 1, "{key}: the plugin hears it once");
+        assert_eq!(
+            sent[0].args.get("value").and_then(PropValue::as_bool),
+            Some(false),
+            "{key}: with the new value"
+        );
+    }
+}
+
+/// **A described tag says what its `label` says** — the words of its first segment.
+#[test]
+fn a_described_tag_shows_its_label() {
+    let node = ViewNode::new(WidgetId::Tag).prop("label", PropValue::Text("main".into()));
+    let tag = realize(
+        &node,
+        &Theme::default(),
+        &noop_emitter(),
+        &mut FormBindings::default(),
+    )
+    .expect("valid described widget");
+    assert_eq!(tag.text_summary().as_deref(), Some("main"));
 }

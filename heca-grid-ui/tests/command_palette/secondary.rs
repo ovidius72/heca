@@ -9,22 +9,19 @@ type Ran = Rc<RefCell<Vec<&'static str>>>;
 fn palette(ran: Ran, describe: bool) -> CommandPalette {
     let (a, b, c) = (ran.clone(), ran.clone(), ran);
     let p = CommandPalette::new()
-        .mode_with_commands(
-            ':',
-            "command",
-            [Command::new("Close", move || a.borrow_mut().push("close"))
-                .description("hide the pane")],
-        )
-        .mode_with_commands(
-            '#',
-            "session",
-            [
-                Command::new("api", move || b.borrow_mut().push("api"))
-                    .description("~/work/billing"),
-                Command::new("billing", move || c.borrow_mut().push("billing"))
-                    .description("~/work/other"),
-            ],
-        );
+        .mode(':', "command")
+        .mode('#', "session")
+        .commands(vec![
+            Command::new("Close", move || a.borrow_mut().push("close"))
+                .description("hide the pane")
+                .mode("command"),
+            Command::new("api", move || b.borrow_mut().push("api"))
+                .description("~/work/billing")
+                .mode("session"),
+            Command::new("billing", move || c.borrow_mut().push("billing"))
+                .description("~/work/other")
+                .mode("session"),
+        ]);
     (if describe {
         p.match_description_in("session")
     } else {
@@ -87,12 +84,16 @@ fn entering_a_mode_is_announced_once_by_typing_and_again_after_leaving_it() {
     let heard = Rc::new(Cell::new(0));
     let hear = heard.clone();
     let mut p = CommandPalette::new()
-        .mode_with_commands(':', "command", [Command::new("Close", || {})])
-        .mode_with_commands('!', "notification", [Command::new("Saved", || {})])
+        .mode(':', "command")
+        .mode('!', "notification")
+        .commands(vec![
+            Command::new("Close", || {}).mode("command"),
+            Command::new("Saved", || {}).mode("notification"),
+        ])
         .on_mode_enter("notification", move || hear.set(hear.get() + 1))
         .default_open(true);
-    // A typed edit is picked up by the next layout, as in a running window.
-    let settle = |p: &mut CommandPalette| LayoutEngine::new().compute(p, Size::new(1200.0, 800.0));
+    // A typed edit is picked up by the next frame, as in a running window.
+    let settle = |p: &mut CommandPalette| frame(p, Size::new(1200.0, 800.0));
     settle(&mut p);
     assert_eq!(heard.get(), 0, "opened in the default mode");
     type_text(&mut p, "!");
@@ -114,11 +115,9 @@ fn opening_in_the_mode_announces_it_whichever_order_the_builders_ran_in() {
     for callback_first in [true, false] {
         let heard = Rc::new(Cell::new(0));
         let hear = heard.clone();
-        let base = CommandPalette::new().mode_with_commands(
-            '!',
-            "notification",
-            [Command::new("Saved", || {})],
-        );
+        let base = CommandPalette::new()
+            .mode('!', "notification")
+            .commands(vec![Command::new("Saved", || {}).mode("notification")]);
         let p = if callback_first {
             base.on_mode_enter("notification", move || hear.set(hear.get() + 1))
                 .query_in(Some("notification"), "")
@@ -143,16 +142,14 @@ fn every_rows_secondary_text_stays_muted_selected_or_not() {
     theme.colors.muted = heca_grid_ui::Color::rgb(10, 20, 30);
     theme.colors.foreground = heca_grid_ui::Color::rgb(200, 210, 220);
     let mut p = CommandPalette::new()
-        .command(
+        .commands(vec![
             Command::new("First", || {})
                 .description("first description")
                 .detail("first detail"),
-        )
-        .command(
             Command::new("Second", || {})
                 .description("second description")
                 .detail("second detail"),
-        )
+        ])
         .default_open(true);
     let viewport = Size::new(1200.0, 800.0);
     let colours = |p: &mut CommandPalette| {
@@ -192,11 +189,11 @@ fn a_rows_trailing_content_sits_after_its_title_on_the_same_line() {
     use heca_grid_ui::{Command, CommandPalette, Label};
     let theme = Theme::default();
     let mut p = CommandPalette::new()
-        .command(
+        .commands(vec![
             Command::new("work session with a long name that needs room", || {})
                 .trailing(|| Label::new("pro")),
-        )
-        .command(Command::new("plain", || {}))
+            Command::new("plain", || {}),
+        ])
         .default_open(true);
     for width in [1200.0, 420.0] {
         // A new window width settles on the next frame (the rows are measured at the width they

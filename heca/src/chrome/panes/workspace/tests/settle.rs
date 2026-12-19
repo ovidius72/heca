@@ -77,14 +77,12 @@ fn a_carry_has_one_layout_whatever_the_pointer_does() {
 
     let session = session();
     let mut window = crate::chrome::new_window_root();
-    window
-        .base_mut()
-        .children
-        .push(heca_grid_ui::WidgetModel::new(workspace(seams())));
+    let (surface, body) = workspace(seams());
+    seat_ws(&mut window, body.into());
     let mut frames = Vec::new();
     let render = |window: &mut Flex, open: bool| {
         let model = model_of(&session, open);
-        assert!(window.base_mut().children[0].set_props(&model));
+        surface.publish(&model, window.base_mut().children[0].base_mut());
         LayoutEngine::new().compute(window, heca_grid_ui::Size::new(1000.0, 800.0));
         frame(window.base().children[0].as_ref())
     };

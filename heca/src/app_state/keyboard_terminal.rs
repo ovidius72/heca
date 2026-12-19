@@ -13,7 +13,7 @@ impl AppState {
     pub(crate) fn input_focused_pane(&self) -> Option<heca_core::layout::PaneId> {
         effective_pane(
             self.window_focused,
-            self.layers.top_modal_id(&self.window_root).is_some(),
+            self.layers.top_modal_id(self.window_root.tree()).is_some(),
             self.keyboard_terminal()
                 .and_then(|id| self.client.backends.pane_of(id)),
         )
@@ -47,6 +47,9 @@ impl AppState {
             crate::app::input::focused_surface(self),
             crate::app::input::FocusedSurface::Panes
         );
+        if !self.workspace_ui {
+            return self.window_keyboard_terminal();
+        }
         let focused = || self.client.backends.identity_of(self.focused_pane?);
         if with_panes {
             return (!self.pane_keyboard_pending()).then(focused).flatten();
@@ -58,7 +61,7 @@ impl AppState {
     /// the one record of where the keyboard is. `None` when the keyboard is on something else, or
     /// on nothing.
     pub fn window_keyboard_terminal(&self) -> Option<crate::chrome::panes::terminal::TerminalId> {
-        let holder = heca_grid_ui::keyboard_holder(&self.window_root)?;
+        let holder = heca_grid_ui::keyboard_holder(self.window_root.tree())?;
         self.terminals
             .values()
             .find(|t| t.node() == Some(holder))

@@ -178,7 +178,7 @@ swap_down       = "prefix+Ctrl+j"
 
 ```toml
 [keys]
-command_palette = "prefix+p"        # Open command palette (backend ready)
+command_palette = ["Super+p", "Ctrl+Shift+p", "prefix+p"]  # Open command palette (Cmd+P on macOS)
 reload_config   = "prefix+Shift+r"  # Reload config at runtime
 ```
 

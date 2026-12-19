@@ -2,13 +2,13 @@
 
 use super::*;
 use crate::chrome::panes::pane::shell::PANE_CONTENT_AREA;
+use heca_grid_ui::FrameWalk as _;
 use heca_grid_ui::builders::Parent;
-use heca_grid_ui::reactive::SignalGet;
+use heca_reactive::SignalGet;
 
-/// The node at `path` below `root`.
+/// The node at `path` below `root` — a path the picker just took from this tree.
 fn node_at<'a>(root: &'a dyn Component, path: &[usize]) -> &'a dyn Component {
-    path.iter()
-        .fold(root, |node, step| node.base().children[*step].as_ref())
+    heca_grid_ui::node_at(root, path).expect("a picked path leads into the tree")
 }
 
 /// The pane `id`'s path, and the ordinary picker's targets inside it.
@@ -40,6 +40,50 @@ fn content_of(root: &dyn Component, id: u64) -> u64 {
         .expect("the content contains the terminal")
         .base()
         .focus_id()
+}
+
+#[test]
+fn floating_and_retiling_moves_the_same_pane_and_focused_terminal() {
+    use heca_grid_ui::runtime::{WindowFrame, WindowTree};
+
+    let mut model = two_columns();
+    let (surface, root) = workspace(seams());
+    let mut window = WindowTree::new(root, heca_grid_ui::Theme::default());
+    let size = Size::new(800.0, 600.0);
+    let project = |window: &mut WindowTree<Flex>, model: &WorkspaceModel| {
+        surface.publish(model, window.tree_mut().base_mut());
+        window.frame(size, 0.0);
+        let pane = heca_grid_ui::node_with_key(window.tree(), "pane:20").unwrap();
+        (pane.base().focus_id(), content_of(window.tree(), 20))
+    };
+    let original = project(&mut window, &model);
+    assert!(heca_grid_ui::focus_widget_by_id(
+        window.tree_mut(),
+        original.1
+    ));
+
+    let mut column = model.columns.pop().expect("the terminal's column");
+    let mut pane = column.panes.pop().unwrap();
+    pane.float = Some(crate::chrome::panes::pane::FloatLook::Solid(
+        pane.border_color,
+    ));
+    model.floats.push(pane);
+    let floating = project(&mut window, &model);
+    let float_focus = heca_grid_ui::keyboard_holder(window.tree());
+    let mut pane = model.floats.pop().unwrap();
+    pane.float = None;
+    column.panes.push(pane);
+    model.columns.push(column);
+    let tiled = project(&mut window, &model);
+    assert_eq!(
+        [floating, tiled],
+        [original; 2],
+        "(pane, terminal) instance ids"
+    );
+    assert_eq!(
+        [float_focus, heca_grid_ui::keyboard_holder(window.tree())],
+        [Some(original.1); 2]
+    );
 }
 
 /// **One letter per pane, on the pane, shared with its sidebar row.**
@@ -74,8 +118,8 @@ fn each_pane_wears_one_letter_shared_with_its_sidebar_row() {
 }
 
 /// **A column is somewhere a pane is moved to, not somewhere `prefix+/` sends you** — the same rule
-/// its sidebar view already follows. Lettered in the ordinary picker, it was a second letter for its
-/// first pane.
+/// its sidebar view already follows. Lettered in the ordinary picker, it was a second letter for
+/// its first pane.
 #[test]
 fn a_column_is_not_lettered_by_the_ordinary_picker() {
     let (_window, ws) = laid_out(&two_columns());
@@ -100,7 +144,7 @@ fn picking_a_pane_gives_what_runs_in_it_the_keyboard() {
     let (pane_cb, picked) = recording_callbacks();
     let (_window, mut ws) = laid_out_with(
         &two_columns(),
-        WorkspaceSeams {
+        PaneMount {
             pane: pane_cb,
             ..seams()
         },
@@ -129,7 +173,7 @@ fn a_panes_letter_takes_the_keyboard_out_of_a_dock() {
         .push(heca_grid_ui::WidgetModel::new(
             Flex::column().child(Terminal::unbound()),
         ));
-    window.base_mut().children.push(ws);
+    window = heca_grid_ui::builders::Parent::child(window, ws);
     let docked = vec![0, 0];
     assert!(
         heca_grid_ui::collect_hints(&window)
@@ -183,11 +227,9 @@ fn a_terminal_is_named_for_what_it_is() {
 
 #[test]
 fn the_keyboard_menu_targets_the_selected_pane_without_a_focusable_child() {
-    use heca_grid_ui::reactive::SignalUpdate as _;
     use heca_grid_ui::widgets::Label;
     let mut model = two_columns();
-    let seams = seams();
-    seams.pane.active_pane.set(Some(PaneId(10)));
+    let seams = seams_following(heca_reactive::signal(Some(PaneId(10))));
     model.panes.insert(
         PaneId(20),
         PaneEntry::new(|_| heca_grid_ui::WidgetModel::new(Label::new("Readout"))),
@@ -224,7 +266,7 @@ fn the_keyboard_menu_includes_the_contents_primary_action() {
         PaneId(20),
         PaneEntry::new(|_| {
             WidgetModel::new(
-                Button::new("Content")
+                Button::from("Content")
                     .container_actions([MenuItem::new().label("Refresh readout").on_click(|| {})])
                     .context_menu(|_| {
                         ContextMenu::new("readout.actions").child(

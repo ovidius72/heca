@@ -97,14 +97,11 @@ fn push_reuses_known_dedup_id_without_creating_a_duplicate() {
     let now = Instant::now();
     let mut store = NotificationStore::new(100);
     let first = store
-        .push(
-            NotificationDraft::new("Connecting").dedup_key("network"),
-            now,
-        )
+        .push(NotificationDraft::new("Connecting").tag("network"), now)
         .unwrap();
     let duplicate = store
         .push(
-            NotificationDraft::new("Still connecting").dedup_key("network"),
+            NotificationDraft::new("Still connecting").tag("network"),
             now,
         )
         .unwrap();
@@ -207,7 +204,7 @@ fn extending_deadlines_leaves_a_sticky_card_alone() {
         )
         .unwrap()
         .notification_id();
-    assert!(!store.extend_visible_deadlines(std::time::Duration::from_secs(3)));
+    assert!(!store.release_hold(now, now + std::time::Duration::from_secs(3)));
     assert!(store.notifications[&id].expires_at().is_none());
 }
 

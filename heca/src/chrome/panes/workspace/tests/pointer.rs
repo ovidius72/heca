@@ -1,5 +1,29 @@
 use super::*;
 
+fn record_resizes() -> Rc<std::cell::RefCell<Vec<String>>> {
+    let posted = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let out = posted.clone();
+    heca_grid_ui::intent::install_intent_sink(move |intent| {
+        let num = |key: &str| {
+            intent.args[key]
+                .as_float()
+                .expect("numeric resize argument")
+        };
+        let message = match intent.action.as_str() {
+            "resize_column_by" => format!("col {} {:.4}", num("col_idx"), num("delta")),
+            "resize_pane_height_by" => format!(
+                "pane {}/{} {}",
+                num("col_idx"),
+                num("pane_idx"),
+                num("delta")
+            ),
+            other => panic!("unexpected action {other}"),
+        };
+        out.borrow_mut().push(message);
+    });
+    posted
+}
+
 /// **The edges between columns and between stacked panes are the workspace's children**: after the
 /// columns and before the floats, so a float is over them — and dragging one tells the owner which
 /// column or pane to resize and by how much.
@@ -8,20 +32,10 @@ fn dragging_an_edge_resizes_the_neighbours_it_sits_between() {
     use heca_grid_ui::component::dispatch;
     use heca_grid_ui::event::{Event, PointerButton};
 
-    let posted = Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
-    let mut seams = seams();
-    seams.resize_column = {
-        let posted = posted.clone();
-        Rc::new(move |col, share| posted.borrow_mut().push(format!("col {col} {share:.4}")))
-    };
-    seams.resize_pane = {
-        let posted = posted.clone();
-        Rc::new(move |col, pane, px| posted.borrow_mut().push(format!("pane {col}/{pane} {px}")))
-    };
-    let mut ws: heca_grid_ui::WidgetModel = heca_grid_ui::WidgetModel::new(workspace(seams));
-    assert!(ws.set_props(&two_columns()));
+    let posted = record_resizes();
+    let ws = widget(seams(), &two_columns());
     let mut window = Flex::column().width(800.0).height(600.0);
-    window.base_mut().children.push(ws);
+    window = heca_grid_ui::builders::Parent::child(window, ws);
     LayoutEngine::new().compute(&mut window, heca_grid_ui::Size::new(800.0, 600.0));
 
     // Order: columns, then the edges, then the float.
@@ -75,16 +89,10 @@ fn the_outer_edges_resize_the_first_and_last_column() {
     use heca_grid_ui::component::dispatch;
     use heca_grid_ui::event::{Event, PointerButton};
 
-    let posted = Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
-    let mut seams = seams();
-    seams.resize_column = {
-        let posted = posted.clone();
-        Rc::new(move |col, share| posted.borrow_mut().push(format!("col {col} {share:.4}")))
-    };
-    let mut ws: heca_grid_ui::WidgetModel = heca_grid_ui::WidgetModel::new(workspace(seams));
-    assert!(ws.set_props(&two_columns()));
+    let posted = record_resizes();
+    let ws = widget(seams(), &two_columns());
     let mut window = Flex::column().width(800.0).height(600.0);
-    window.base_mut().children.push(ws);
+    window = heca_grid_ui::builders::Parent::child(window, ws);
     LayoutEngine::new().compute(&mut window, heca_grid_ui::Size::new(800.0, 600.0));
 
     let drag = |window: &mut Flex, from: f64, to: f64| {
@@ -133,9 +141,8 @@ fn a_press_on_a_pane_reaches_the_pane_under_the_chrome() {
     });
 
     let mut window = crate::chrome::new_window_root();
-    let mut ws: heca_grid_ui::WidgetModel = heca_grid_ui::WidgetModel::new(workspace(seams()));
-    assert!(ws.set_props(&two_columns_and_a_float()));
-    window.base_mut().children.push(ws);
+    let ws = widget(seams(), &two_columns_and_a_float());
+    seat_ws(&mut window, ws);
     crate::chrome::seat_chrome(
         &mut window,
         Flex::column()
@@ -179,9 +186,8 @@ fn a_plugin_widget_in_a_dock_or_an_overlay_and_a_pane_each_get_their_own_press()
     let overlay_clicks = clicks.clone();
 
     let mut window = crate::chrome::new_window_root();
-    let mut ws: heca_grid_ui::WidgetModel = heca_grid_ui::WidgetModel::new(workspace(seams()));
-    assert!(ws.set_props(&two_columns_and_a_float()));
-    window.base_mut().children.push(ws);
+    let ws = widget(seams(), &two_columns_and_a_float());
+    seat_ws(&mut window, ws);
 
     let mut dock = Flex::column().width(100.0).height(Length::FULL).child(
         Flex::row()
@@ -274,9 +280,8 @@ fn every_layout_container_over_the_panes_leaves_them_their_presses() {
         let item_clicks = clicks.clone();
 
         let mut window = crate::chrome::new_window_root();
-        let mut ws: heca_grid_ui::WidgetModel = heca_grid_ui::WidgetModel::new(workspace(seams()));
-        assert!(ws.set_props(&two_columns_and_a_float()));
-        window.base_mut().children.push(ws);
+        let ws = widget(seams(), &two_columns_and_a_float());
+        seat_ws(&mut window, ws);
         let inner = Flex::row().width(Length::FULL).height(Length::FULL).child(
             Flex::row()
                 .at_rect(680.0, 300.0, 100.0, 40.0)
@@ -325,15 +330,9 @@ fn a_float_answers_its_press_and_the_edges_beside_it_do_nothing() {
             intent.args.get("pane_id").cloned()
         ))
     });
-    let mut seams = seams();
-    seams.resize_column = {
-        let seen = seen.clone();
-        Rc::new(move |col, _| seen.borrow_mut().push(format!("resize col {col}")))
-    };
     let mut window = crate::chrome::new_window_root();
-    let mut ws: heca_grid_ui::WidgetModel = heca_grid_ui::WidgetModel::new(workspace(seams));
-    assert!(ws.set_props(&two_columns_and_a_float()));
-    window.base_mut().children.push(ws);
+    let ws = widget(seams(), &two_columns_and_a_float());
+    seat_ws(&mut window, ws);
     crate::chrome::seat_chrome(
         &mut window,
         Flex::column()

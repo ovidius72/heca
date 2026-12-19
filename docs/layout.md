@@ -89,6 +89,7 @@ A track is spelled as CSS spells it:
 | `"200px"`, `"200"` | fixed logical pixels |
 | `"min-content"` / `"min"` | as small as the content allows |
 | `"max-content"` / `"max"` | as large as the content wants |
+| `"minmax(32px, auto)"` | at least 32 px, and as large as the content past that — a bar's row (`Track::MinMax`) |
 | `"repeat(3, 1fr)"` | three equal tracks — expands as CSS expands it |
 | `"auto repeat(2, 1fr) auto"` | a repeat among ordinary tracks |
 
@@ -139,7 +140,7 @@ Grid::new()
     .template_row("auto auto")
     .template_area(["dot title tag",
                     ".   sub   ."])
-    .gap("xs")
+    .gap("1")
     .child([
         Icon::new(Glyph::Terminal).area("dot"),
         Label::new("nvim").area("title"),
@@ -191,8 +192,8 @@ A row or a column of **like things**. Reach for it when the children are interch
 buttons, a column of rows — and for anything else reach for [`Grid`](#grid).
 
 ```rust
-Flex::row().gap("sm").align("center").child(icon).child(Label::new("nvim"))
-Flex::column().gap("xs").child(rows)
+Flex::row().gap("2").align("center").child(icon).child(Label::new("nvim"))
+Flex::column().gap("1").child(rows)
 ```
 
 - `Flex::row()` / `Flex::column()` — the direction, chosen at construction.
@@ -217,7 +218,7 @@ Surface::new()
     .background(theme.colors.panel)
     .border(theme.colors.border, 1.0)
     .radius(6.0)
-    .padding("sm")
+    .padding("2")
     .child(Grid::new().template_row("auto 1fr").child([header, body]))
 ```
 
@@ -244,6 +245,11 @@ declarative side matches — `ViewNode::child(..)` takes one node or a list of t
 
 ## Sizes
 
+When an external layout engine supplies the box, bind the coordinates once:
+`pane.at_rect(rect.left(), rect.top(), rect.width(), rect.height())`. Each input may be
+a fixed length or a live length. In `render()` pass the readers, not their current samples.
+The same pane moves and resizes on layout; no effect or mount hook is required.
+
 `width`, `height`, `min_width`, `max_width`, `min_height`, `max_height` all take any spelling:
 
 ```rust
@@ -265,6 +271,11 @@ declarative side matches — `ViewNode::child(..)` takes one node or a list of t
 nothing; deleting such a call is a judgement about its parent, not a mechanical sweep.
 
 Named fractions: `Length::FULL`, `HALF`, `THIRD`, `QUARTER`.
+`Length::LINE` is `"1lh"`: a text line at the widget's own font, not a fraction of its parent.
+
+In a horizontal flex row, an unset minimum lets a child shrink below its content.
+An explicit `.min_width("auto")` instead asks Flexbox for its automatic minimum: for a
+non-scrolling item this is content-based. `ButtonGroup` uses it when only its menu button remains.
 
 **A size that changes is followed, not rebuilt.** `width`, `height`, `max_width` and `max_height`
 also take a `Signal<Length>`, a `Memo<Length>` or a function reading signals; the next layout lays
@@ -290,26 +301,80 @@ the box must still shrink below its baseline.
 One property, every spelling:
 
 ```rust
-.gap("sm")      .gap(8)      .gap("8px")
-.padding("md")  .padding_x("sm")  .padding_top("xs")
-.margin("lg")   .margin_y("sm")
+.gap("2")      .gap(8)      .gap("8px")
+.padding("3")  .padding_x("2")  .padding_top("1")
+.margin("4")   .margin_y("2")
 ```
 
 | spelling | means |
 | --- | --- |
-| `"none"` `"xs"` `"sm"` `"md"` `"lg"` | a step of the theme's rhythm |
-| `8`, `"8"`, `"8px"` | fixed logical pixels |
+| `Spacing::S2`, `"2"`, `"0.5"`, `"px"` | a step of the theme's spacing scale (Tailwind's: `"2"` is 8 px) |
+| `8`, `"8px"` | fixed logical pixels |
+| `"widgets.panel.padding"` | one of the theme's own measures, by name |
 
-**Prefer the step.** It is a fraction of the inherited font, resolved when the tree is laid out, so
-the arrangement breathes with a font, theme or zoom change and follows one with nothing rewritten. A
-pixel count is tuned for one font size and wrong at every other. Use steps to group — a tight `"xs"`
-inside a label-and-control couple, a roomier `"md"` between couples.
+**Prefer the step.** A theme retunes every step at once; a pixel count nobody can. Use steps to
+group — a tight `"1"` inside a label-and-control couple, a roomier `"3"` between couples. In Rust
+name the typed step (`Spacing::S2`): a typo does not compile.
 
-⚠️ **An unreadable space is none**, never a panic.
+⚠️ **An unreadable spelling is told, never a silent zero**: written in code it stops a debug build
+and every test, naming it; from a theme, a config or a description, the reader reports the key.
 ⚠️ **A gap is added OUTSIDE a percentage.** Siblings whose widths are percentages summing to 100%
 overflow by exactly their gaps, so air between percentage-sized siblings belongs in their **padding**
 (inside the border box). Between `grow` siblings a gap is exact, because grow divides what is left
 after gaps.
+
+### A border is inside the box; an outline is outside it
+
+heca follows the CSS box model with `box-sizing: border-box`, one rule, nothing written at a call
+site:
+
+- **A border** (`border`) is drawn **inside** the box and takes layout space: what the widget holds
+  is laid out inside it, and a size the author gives — a width, a minimum, a share — is the whole
+  box, border included. The content box (`Base::content_rect`) is the box less its border and its
+  padding. A pane's frame, a button's, a field's, `.border(..)` and a panel's edge are borders.
+- **An outline** (`outline`) is drawn **outside** the box and takes no layout space: the focus ring,
+  a selection edge, an attention edge, a drag mark. Space round it is the author's `gap` and
+  `padding`; at gap 0 two outlines may meet.
+
+**A gap is only between items; at the edges there is only padding**, both measured from the box's
+outer edge. At padding 0 a pane's frame lies against its container's edge, and at gap 0 two panes'
+frames touch.
+
+**What a widget draws round its box is declared once, on its `Base`** — its
+[`Outline`](widgets.md): the edges it may draw (the theme's border, the selection edge, its own
+width, a measure of its own) and the frame style they are drawn in. The edge says which it is
+(`Edge::is_border`). Its paint builds every line round its box with `PaintCx::edge(base, edge,
+colour)`, which reads the width from that declaration and draws a border inside and an outline
+outside; the layout reads the border from the same declaration (`Base::border_width`), and how far
+an outline reaches past the box is `Base::outline_reach`. A line round a mark the widget paints
+inside its box (a selected row's pill) is `PaintCx::mark`, drawn inside the mark; no widget places
+a line inside or outside by hand. An edge a widget did not declare is 0
+wide, so it cannot be drawn: the space taken and the line drawn never drift apart, and no widget
+writes a width of its own.
+
+```rust
+Flex::row()                                   // padding 0, gap 0
+    .child([Pane::new().flex(1.0), Pane::new().flex(1.0)])
+// each pane's frame is inside its box: the frames touch the row's edges and each other
+
+Flex::row()
+    .child([Label::new("title"), Flex::row().flex(1.0), Button::from("Close")])
+// the title at the start, the button's box — its border included — against the end
+```
+
+The glow, the shadow and the focus ring are given no room: they may overflow.
+
+### A box that fills its parent with a margin says stretch
+
+As in CSS, `width: 100%` with a margin is the whole parent **plus** the margin, and the layout
+keeps what the author wrote — it never rewrites a size. A child that fills its parent less its
+margins says so the CSS way: across a column or a row, and in a grid cell, it names no width and
+stretches (the default); along a row or a column it takes a share (`.flex(1.0)`). The pane header
+names no width: in its cell it stretches across, less its distance from the pane's frame.
+
+```rust
+Flex::column().child(Flex::row().margin_x(Spacing::S1_5))   // stretches, 6 px in from each side
+```
 
 ---
 
@@ -391,11 +456,25 @@ its content instead of splitting the box.
 `.flex(n)` is the three parts that make "n parts" true, applied for you against the real parent:
 
 - **grow by `n`** — the weight;
-- **start from zero** (`flex-basis: 0`) — so the ratio is of the whole box, not of the leftover;
+- **start from zero of the parent** (`flex-basis: 0%`) — so the ratio is of the whole box, not of
+  the leftover. In a parent as big as its content there is nothing to divide, and the part starts
+  from its content instead (a zero in pixels collapsed it to nothing there);
 - **allowed to shrink**, with its minimum size along the parent's direction at zero — so content
   larger than the part cannot hold it open.
 
 Reach for `grow` only when you mean the leftover — a spacer that pushes its siblings to the ends.
+
+**A growing child whose content scrolls is held by its parent, however it grows.** The layout pass
+reads the grow a child is laid out with, so a `grow` child and a `flex` part get the same minimum of
+zero when what they hold scrolls. A window grid that grew with `grow` alone once took its sidebar's
+whole height and pushed the bottom bar out of the window.
+
+**So is any flex item that is a scroll container, growing or not** — CSS gives
+`overflow: hidden` and `overflow: scroll` no automatic minimum (`Overflow::Hidden`,
+`Overflow::Scroll`). `Overflow::Clip` is not a scroll container and keeps its content as its
+minimum, so text inside it is never squeezed under the line below. A dialog's body is `Hidden`: in
+a panel too short for it, it takes what is left and cuts the rest, and the action row stays inside
+the panel.
 
 ⚠️ **Do not write the three by hand** (`.grow(n).basis(0.0).shrink(1.0)`). In a grid cell a zero
 base size is a *definite zero height*, so a hand-written trio drew each dock as its title row and

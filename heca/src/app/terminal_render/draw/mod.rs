@@ -87,14 +87,15 @@ fn draw_terminal(
         return;
     };
     let surface_physical_size = state.window.inner_size();
-    // The grid's size is what the layout gave it (minus its padding); its place is
-    // where the scene drew it, held in by the padding the terminal keeps:
-    // content_rect's location is that padding. The surface keeps the whole box the
-    // scene asked for — the padding is inside the terminal, its background fills it.
-    let rect = Rectangle::new(
-        heca_core::layout::Point::new(at.rect.loc.x + room.loc.x, at.rect.loc.y + room.loc.y),
-        room.size,
-    );
+    // **Nothing of it on screen, nothing drawn** — not its texture, and not its caret.
+    let Some(Shown {
+        rect,
+        content_clip,
+        scissor,
+    }) = shown(at, room, state.scale_factor, surface_physical_size)
+    else {
+        return;
+    };
     let blitted = blit_retained_terminal_layer(
         state,
         terminal.id,
@@ -111,15 +112,6 @@ fn draw_terminal(
         return;
     }
     let selection_overlay = selection_overlay_for_terminal(state, terminal.id, &mount.snapshot);
-    let content_clip = at.clip.unwrap_or(rect);
-    let scissor = pane_scissor_rect(
-        content_clip.loc.x as f32,
-        content_clip.loc.y as f32,
-        content_clip.size.w as f32,
-        content_clip.size.h as f32,
-        state.scale_factor,
-        surface_physical_size,
-    );
     if blitted {
         queue_terminal_dynamic_overlays(
             &mut state.text_renderer,
@@ -133,7 +125,7 @@ fn draw_terminal(
             &state.device,
             target.view,
             encoder,
-            scissor,
+            Some(scissor),
             target.stencil,
         );
     } else {
@@ -172,6 +164,44 @@ fn draw_terminal(
             selection_overlay,
         );
     }
+}
+
+/// **What of a terminal shows**: where its grid is drawn, the clip in force there, and the part of
+/// the window that clip leaves, in physical px.
+#[derive(Debug, PartialEq)]
+struct Shown {
+    rect: Rectangle,
+    content_clip: Rectangle,
+    scissor: (u32, u32, u32, u32),
+}
+
+/// **What of the terminal the scene put at `at` is on screen** — `None` when none of it is: a
+/// clip with no room left, or one past the window's edge. Its grid's size is what the layout gave
+/// it (minus its padding, `room`); its place is where the scene drew it, held in by that padding.
+fn shown(
+    at: &heca_grid_ui::SurfaceAt,
+    room: Rectangle,
+    scale_factor: f64,
+    window: winit::dpi::PhysicalSize<u32>,
+) -> Option<Shown> {
+    let rect = Rectangle::new(
+        heca_core::layout::Point::new(at.rect.loc.x + room.loc.x, at.rect.loc.y + room.loc.y),
+        room.size,
+    );
+    let content_clip = at.clip.unwrap_or(rect);
+    let scissor = pane_scissor_rect(
+        content_clip.loc.x as f32,
+        content_clip.loc.y as f32,
+        content_clip.size.w as f32,
+        content_clip.size.h as f32,
+        scale_factor,
+        window,
+    )?;
+    Some(Shown {
+        rect,
+        content_clip,
+        scissor,
+    })
 }
 
 pub(crate) struct TerminalRenderPassContext<'a> {
@@ -235,6 +265,19 @@ pub(crate) fn render_terminal_mount(
         (surface_box.x + surface_box.w).min((content_clip.loc.x + content_clip.size.w) as f32);
     let scissor_bottom =
         (surface_box.y + surface_box.h).min((content_clip.loc.y + content_clip.size.h) as f32);
+    // Nothing of it on screen: nothing queued, nothing drawn (`None` is not "unclipped" — see
+    // `pane_scissor_rect`).
+    let Some(clip_rect) = pane_scissor_rect(
+        scissor_x,
+        scissor_y,
+        (scissor_right - scissor_x).max(0.0),
+        (scissor_bottom - scissor_y).max(0.0),
+        scale_factor,
+        surface_physical_size,
+    ) else {
+        return;
+    };
+    let clip_rect = Some(clip_rect);
     {
         text_renderer.set_clip(Some([clip_x, clip_y, clip_w, clip_h]));
         let mut terminal_renderer = TerminalRenderer::new(text_renderer, primitive_renderer);
@@ -255,14 +298,6 @@ pub(crate) fn render_terminal_mount(
         text_renderer.set_clip(None);
     }
 
-    let clip_rect = pane_scissor_rect(
-        scissor_x,
-        scissor_y,
-        (scissor_right - scissor_x).max(0.0),
-        (scissor_bottom - scissor_y).max(0.0),
-        scale_factor,
-        surface_physical_size,
-    );
     primitive_renderer.render_clipped(device, view, encoder, clip_rect, stencil);
     text_renderer.render(queue, view, encoder, stencil);
     {
@@ -270,4 +305,72 @@ pub(crate) fn render_terminal_mount(
         terminal_renderer.render_cursor_overlay(&snapshot, content_box);
     }
     primitive_renderer.render_clipped(device, view, encoder, clip_rect, stencil);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Shown, shown};
+    use heca_core::layout::{Point, Rectangle, Size};
+
+    const WINDOW: winit::dpi::PhysicalSize<u32> = winit::dpi::PhysicalSize::new(800, 600);
+
+    fn at(rect: Rectangle, clip: Option<Rectangle>) -> heca_grid_ui::SurfaceAt {
+        heca_grid_ui::SurfaceAt {
+            id: 1,
+            rect,
+            alpha: 1.0,
+            clip,
+            echo: false,
+            rounded: None,
+        }
+    }
+
+    fn rect(x: f64, y: f64, w: f64, h: f64) -> Rectangle {
+        Rectangle::new(Point::new(x, y), Size::new(w, h))
+    }
+
+    /// **A terminal its clip hides entirely shows nothing** — so neither its texture nor its caret
+    /// is drawn. A clip with no room left (a column scrolled out of its workspace, under the
+    /// sidebar) gave no scissor, which the renderer took as "no clip", and the caret was drawn
+    /// over the sidebar.
+    #[test]
+    fn a_terminal_its_clip_hides_shows_nothing() {
+        let room = rect(4.0, 4.0, 300.0, 200.0);
+        assert_eq!(
+            shown(&at(rect(900.0, 0.0, 308.0, 208.0), None), room, 1.0, WINDOW),
+            None
+        );
+        assert_eq!(
+            shown(
+                &at(
+                    rect(100.0, 0.0, 308.0, 208.0),
+                    Some(rect(100.0, 0.0, 0.0, 208.0))
+                ),
+                room,
+                1.0,
+                WINDOW,
+            ),
+            None,
+        );
+    }
+
+    /// A terminal on screen is drawn inside its padding and cut to its clip.
+    #[test]
+    fn a_terminal_on_screen_is_cut_to_its_clip() {
+        let room = rect(4.0, 4.0, 300.0, 200.0);
+        let clip = rect(100.0, 0.0, 150.0, 208.0);
+        assert_eq!(
+            shown(
+                &at(rect(100.0, 0.0, 308.0, 208.0), Some(clip)),
+                room,
+                1.0,
+                WINDOW
+            ),
+            Some(Shown {
+                rect: rect(104.0, 4.0, 300.0, 200.0),
+                content_clip: clip,
+                scissor: (100, 0, 150, 208),
+            }),
+        );
+    }
 }

@@ -31,6 +31,17 @@ pub trait Style: Sized {
         self
     }
 
+    /// Animate this widget and its children when shown or closed. Omit to keep the
+    /// native widget's default, or use `ViewAnimation::None` for an immediate cut.
+    ///
+    /// ```
+    /// use heca_view::{ViewAnimation, build::*};
+    /// let notice = Label::new("Updated").animation(ViewAnimation::Fade);
+    /// ```
+    fn animation(self, animation: crate::ViewAnimation) -> Self {
+        self.prop("animation", animation)
+    }
+
     /// Declare the component's own context menu entries.
     fn menu(mut self, items: impl IntoIterator<Item = crate::DropdownItem>) -> Self {
         self.node_mut().menu = items.into_iter().collect();
@@ -53,8 +64,8 @@ pub trait Style: Sized {
     ///
     /// ```ignore
     /// VStack::new().gap(8)                 // eight pixels
-    /// VStack::new().gap(ViewSpacing::Sm)   // a step of the rhythm
-    /// VStack::new().gap("sm")              // the same step, said as JSON would
+    /// VStack::new().gap(ViewSpacing::S2)   // a step of the rhythm
+    /// VStack::new().gap("2")              // the same step, said as JSON would
     /// ```
     ///
     /// **Prefer the step.** It is resolved from the inherited font at layout, so a described tree
@@ -223,6 +234,10 @@ pub trait Style: Sized {
     fn hidden(self, hidden: bool) -> Self {
         self.prop("hidden", hidden)
     }
+    /// Out of layout and paint while the node holds no children — CSS `:empty { display: none }`.
+    fn hidden_while_empty(self, on: bool) -> Self {
+        self.prop("hidden_while_empty", on)
+    }
 
     // ── Identity ──
     /// **This node's identity, when it is one of a collection you are iterating** — React's `key`,
@@ -289,11 +304,12 @@ pub trait Style: Sized {
         self.prop("tooltip_side", side)
     }
 
-    /// Seconds the pointer must rest before the tooltip appears (default `0.5`).
+    /// How long the pointer rests before the tooltip appears: a step of the host's motion scale
+    /// or a time of its own ([`ViewTime`](crate::ViewTime)); by default, the user's setting.
     ///
     /// Says nothing on a node that declared no [`tooltip`](Style::tooltip).
-    fn tooltip_delay(self, seconds: f32) -> Self {
-        self.prop("tooltip_delay", seconds)
+    fn tooltip_delay(self, delay: impl Into<crate::ViewTime>) -> Self {
+        self.prop("tooltip_delay", delay.into())
     }
 
     /// Show the tooltip after the library's shorter rest instead of the default — a name instead of
@@ -400,9 +416,16 @@ pub trait Style: Sized {
     }
 
     /// A vertical nudge applied **after** placement — positive moves the cap down. What drops a
-    /// [`TopRight`](crate::ViewHintPlacement::TopRight) cap onto a dock's header line.
-    fn hint_offset_y(self, px: f64) -> Self {
-        self.prop("hint_offset_y", px)
+    /// [`TopRight`](crate::ViewHintPlacement::TopRight) cap onto a dock's header line. A step or
+    /// pixels, exactly as [`gap`](Style::gap); prefer the step, which follows the UI font.
+    fn hint_offset_y(self, v: impl Into<crate::ViewSpace>) -> Self {
+        self.prop("hint_offset_y", v.into())
+    }
+
+    /// **Place the letter against the part of this node that named itself `area`**, not the whole
+    /// node — CSS anchor positioning. See `HintExt::hint_anchor` in the widget library.
+    fn hint_anchor(self, area: &str) -> Self {
+        self.prop("hint_anchor", PropValue::Text(area.to_string()))
     }
 
     /// Put the letter **beside** this node, never over it (`true`), or over it whatever its size
@@ -600,13 +623,10 @@ pub trait Style: Sized {
     fn radius(self, px: f32) -> Self {
         self.prop("radius", px)
     }
-    /// Font size in px, overriding the theme's.
-    fn font_size(self, px: f32) -> Self {
-        self.prop("font_size", px)
-    }
-    /// Font size as a multiple of the inherited one.
-    fn font_scale(self, factor: f32) -> Self {
-        self.prop("font_scale", factor)
+    /// **The font size** — a text step (`ViewTextSize::Sm`), which follows the user's UI font, or
+    /// pixels.
+    fn font_size(self, size: impl Into<crate::ViewFontSize>) -> Self {
+        self.prop("font_size", size.into())
     }
 }
 

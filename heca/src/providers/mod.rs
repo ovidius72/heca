@@ -1,7 +1,7 @@
 //! Chrome **providers** — the built-in (later WASM-backed) contributors of chrome
-//! content, per contract §3.4.1.
+//! content.
 //!
-//! A provider never mutates app state directly (§2.3): it reads through
+//! A provider never mutates app state directly: it reads through
 //! [`ChromeCtx`] selectors, reacts to events, and dispatches actions. It declares placement metadata and builds a
 //! [`Contribution`] model; the
 //! [`ChromeHost`](crate::chrome::ChromeHost) owns mounting, ordering, and moves.
@@ -10,8 +10,7 @@
 //! does**, not what it looks like:
 //! - an identity: [`id`](Provider::id) (this dock, unique) and [`kind`](Provider::kind) (its type —
 //!   the namespace of its config and actions);
-//! - a life: [`on_activate`](Provider::on_activate) runs once when the host starts it and returns
-//!   its event subscriptions and actions, which live exactly as long as the dock stays mounted;
+//! - a life: the runtime keeps its `on_mount` result as long as this placement exists;
 //! - what the host needs to place it: its title, the regions it accepts, whether it moves or folds,
 //!   and whether the user may add more of its kind from the config ([`spawn`](Provider::spawn));
 //! - and its look — [`build_contribution`](Provider::build_contribution), which returns the widgets
@@ -26,16 +25,15 @@
 //! **How it works.**
 //! 1. Write a type and implement [`Provider`] for it; build its content in `build_contribution`.
 //! 2. Add it with [`regions`](crate::chrome::regions)`("sidebar.left").append(|| MyDock::new("id"))`.
-//! 3. The host seats it where the user's `[[docks]]` says (else where the call said) and calls
-//!    `on_activate` once.
-//! 4. Each time the region is drawn anew, the host calls `build_contribution` and wraps the widgets
-//!    it returns with what is the host's: keyboard focus, the `prefix+/` letters, its share and
-//!    place in the region.
+//! 3. The host seats it where the user's `[[docks]]` says (else where the call said).
+//! 4. On mount or content invalidation the host calls `build_contribution` and wraps its body
+//!    with keyboard focus, pick letters and its share. Moving or reordering the dock alone
+//!    transfers those widgets rather than calling the provider to build them again.
 //! 5. Taken out (`remove`, `"none"` on a reload), the dock is dropped and its subscriptions with it.
 //!
 //! Acting on a dock from elsewhere goes through its id — the `chrome.container.*` actions, the
 //! actions it declared, `regions(..).remove(id)` — or through a signal its author kept. A handle to
-//! an added dock is planned (F013).
+//! an added dock is planned.
 
 // The provider trait and facade are the seam first-party providers and the planned plugin bridge
 // implement; parts have no caller in the app yet.
@@ -57,7 +55,9 @@ use heca_grid_ui::theme::Theme as GuiTheme;
 
 pub use workspaces::WorkspacesContainerProvider;
 
-/// A built-in (later WASM-backed) contributor of chrome content.
+/// A contributor of chrome content. A dock with lifecycle work marks this implementation
+/// `#[heca::provider]` and declares `#[heca_grid_ui::lifecycle] impl MyDock` separately.
+/// Without hooks, implement only the provider trait. A parent only places the provider.
 pub trait Provider {
     /// Stable identity of this **placement** — also the `ContainerId` when it contributes a
     /// container.
@@ -114,7 +114,7 @@ pub trait Provider {
     /// Collapsible within its region shell?
     ///
     /// (How much of its region a container takes is not asked here. The container says it on the
-    /// body it builds, with `.flex(n)` like any widget — see `docs/layout.md` → Shares.)
+    /// body it builds, with `.flex(n)` like any widget.)
     fn collapsible(&self) -> bool {
         true
     }
@@ -149,11 +149,10 @@ pub trait Provider {
         Vec::new()
     }
 
-    /// **Start listening** — run once, when the app seats this dock as it starts. Subscribe to events
-    /// here (`ctx.app().on(..)`); the returned [`ProviderHandles`] are held by the host while the
-    /// dock stays seated and dropped (unsubscribing) when it goes. Default: no subscriptions.
-    fn on_activate(&mut self, _ctx: &ChromeCtx<'_>) -> ProviderHandles {
-        ProviderHandles::default()
+    /// Opaque macro declaration, not a lifecycle callback.
+    #[doc(hidden)]
+    fn intrinsic_hooks(&self) -> heca_grid_ui::component::intrinsic::Declaration<'_> {
+        Default::default()
     }
 
     /// What this component **declares** — and nothing more.
@@ -217,7 +216,7 @@ pub trait Provider {
     /// - `&self` is available, because the host is calling **into** the component; a closure
     ///   registered at mount outlives `actions()` and has to hoist everything it needs into `Rc`s;
     /// - a raw `DynHandler` is `Fn(&mut AppState, …)` — full mutable
-    ///   app state, which §2.3 forbids a provider. [`ProviderCx`] is read + emit, so the contract is
+    ///   app state, which a provider must never do. [`ProviderCx`] is read + emit, so the contract is
     ///   enforced by the type rather than by discipline;
     /// - "which placement?" is answered once, by the host, instead of captured per closure.
     ///
@@ -233,9 +232,14 @@ pub trait Provider {
     }
 }
 
-/// RAII bundle a provider returns from [`Provider::on_activate`]: the host keeps
-/// it alive for the provider's mounted lifetime and drops it on unmount, which
-/// unsubscribes every held event subscription.
+impl heca_grid_ui::component::intrinsic::Definition for Box<dyn Provider> {
+    fn intrinsic_hooks(&self) -> heca_grid_ui::component::intrinsic::Declaration<'_> {
+        Provider::intrinsic_hooks(self.as_ref())
+    }
+}
+
+/// A bundle of resources for one placement. An intrinsic hook may also return its
+/// subscription directly, or a tuple of resources belonging to its mount.
 #[derive(Default)]
 pub struct ProviderHandles {
     pub subscriptions: Vec<ChromeSubscription>,
@@ -264,7 +268,7 @@ impl ProviderHandles {
 /// The context a component gets while its [`perform`](Provider::perform) runs: **read the store,
 /// emit intents** — and nothing else.
 ///
-/// This is §2.3 written as a type. A provider must not mutate app state directly, so it never sees
+/// This is that rule written as a type. A provider must not mutate app state directly, so it never sees
 /// `&mut AppState`; what it can do instead is ask the store questions and *ask the host* to do
 /// things, which the host applies after `perform` returns.
 ///
@@ -307,7 +311,7 @@ impl<'a> ProviderCx<'a> {
     /// have two cursors, so "the selection" is only ever a question about *one* seating. `None`
     /// means nothing is selected, which is the ordinary reason a `perform` declines.
     pub fn selected(&self) -> Option<String> {
-        use heca_grid_ui::reactive::SignalGet as _;
+        use heca_reactive::SignalGet as _;
         self.store.container_cursor(self.mount).get()
     }
 
@@ -319,7 +323,7 @@ impl<'a> ProviderCx<'a> {
     /// `key`": that would impose one notion of next on components it means nothing to.
     ///
     /// Writing goes to the **store**, not to app state — read-via-signals / write-via-actions, so
-    /// the row outlines follow with no rebuild and §2.3 still holds.
+    /// the row outlines follow with no rebuild and the provider still mutates nothing.
     pub fn set_selected(&self, key: Option<String>) {
         self.store.set_container_cursor(self.mount, key);
     }
@@ -350,7 +354,7 @@ impl<'a> ProviderCx<'a> {
 
 /// The read-only host inputs a container body is projected from. Present only on a
 /// context built for a render pass ([`ChromeCtx::for_build`]); a context built to
-/// merely observe ([`ChromeCtx::new`], e.g. at [`Provider::on_activate`]) has none,
+/// merely observe ([`ChromeCtx::new`]) has none,
 /// because there is no frame in flight to read a theme from.
 ///
 /// **Everything here must be true for ANY component**. The frame's theme and the
@@ -383,7 +387,7 @@ struct RenderInputs<'a> {
 /// Everything reachable here is **read-only**: a provider projects app state into
 /// widgets and reports user actions as
 /// `InteractionIntent`s through
-/// [`emit_intent`](ChromeCtx::emit_intent) — it never mutates app state (§2.3). The
+/// [`emit_intent`](ChromeCtx::emit_intent) — it never mutates app state. The
 /// registries a build *does* mutate are the separate, explicit
 /// [`BuildCx`](crate::chrome::BuildCx).
 pub struct ChromeCtx<'a> {
@@ -394,7 +398,7 @@ pub struct ChromeCtx<'a> {
 
 impl<'a> ChromeCtx<'a> {
     /// An **observe-only** context over the app's host facade: state selectors and
-    /// event subscriptions, no render inputs. Used outside a frame (activation).
+    /// event subscriptions, no render inputs.
     pub fn new(store: &SharedChromeState) -> Self {
         Self {
             app: App::new(store),
@@ -468,13 +472,13 @@ impl<'a> ChromeCtx<'a> {
         &self.app
     }
 
-    /// Subscribe to a typed event by name (or `"*"`). Passthrough to `app.on`.
-    pub fn on(
+    /// Subscribe by name, by an array of names, or by `"*"`, as in [`crate::MountCx::on`].
+    pub fn on<Shape>(
         &self,
-        event: impl Into<String>,
+        names: impl crate::IntoEventNames<Shape>,
         handler: impl FnMut(&ChromeEvent) + 'static,
     ) -> ChromeSubscription {
-        self.app.on(event, handler)
+        self.app.on(names, handler)
     }
 
     /// Read-only state selectors (`app.state.*`).
@@ -602,7 +606,10 @@ mod tests {
     }
 
     fn store() -> SharedChromeState {
-        SharedChromeState::new(240.0, 240.0)
+        SharedChromeState::new(
+            heca_grid_ui::Length::Px(240.0),
+            heca_grid_ui::Length::Px(240.0),
+        )
     }
 
     #[test]
