@@ -178,16 +178,33 @@ fn mip_clip_uses_physical_pixels_even_when_projection_differs_from_display_scale
 }
 
 #[test]
+fn scaled_mips_match_known_targets_after_a_native_run() {
+    let (device, queue) = crate::gpu::headless_device_or_skip!();
+    let mut implicit = TextRenderer::new(&device, FORMAT);
+    let mut explicit = TextRenderer::new(&device, FORMAT);
+    for renderer in [&mut implicit, &mut explicit] {
+        renderer.set_screen_size(&queue, 64., 64.);
+    }
+    for (width, level) in [(64, 0), (128, 1), (13, 0), (96, 0), (64, 1)] {
+        explicit.set_target_size(width, 64);
+        let reference = render(&device, &queue, &mut explicit, width, Some(level));
+        let actual = render(&device, &queue, &mut implicit, width, Some(level));
+        assert!(reference == actual, "width {width}, mip {level}");
+    }
+}
+
+#[test]
 fn scaling_the_attachment_preserves_logical_terminal_glyph_geometry() {
     let (device, queue) = crate::gpu::headless_device_or_skip!();
     let mut renderer = TextRenderer::new(&device, FORMAT);
     renderer.set_screen_size(&queue, 64., 64.);
     let widths = [64, 13, 128].map(|width| {
+        renderer.emit_cache.clear();
         render(&device, &queue, &mut renderer, width, None);
         let run = renderer
             .emit_cache
             .iter()
-            .find(|(k, _)| k.run_scale_x_bits[0] == (width as f32 / 64.).to_bits())
+            .find(|(k, _)| k.start_col.is_some())
             .unwrap()
             .1;
         let first = run.verts[0].position[0];

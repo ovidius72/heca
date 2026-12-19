@@ -19,7 +19,7 @@ impl TextRenderer {
         cmd: &TextCommand,
         scaled_size: f32,
         scale: f32,
-        [scale_x, bitmap_x]: [f32; 2],
+        snap_scale: Option<f32>,
     ) -> Emitted {
         let run = cmd
             .run
@@ -107,14 +107,14 @@ impl TextRenderer {
         let mut ink = Ink::with_capacity(layout.glyphs.len());
         // Snap only when one bitmap texel maps to one target pixel. With
         // intentional scaling, rounding can move a thin stroke off its sample.
-        let snap = scale_x == bitmap_x;
+        let bitmap_x = snap_scale.unwrap_or(scale);
         for g in &layout.glyphs {
             // Snap the absolute cell origin once. A fractional quad filters the atlas
             // across texels and can drop its last ink column at a half-pixel edge.
             // Rounding the advance instead would accumulate error along the row.
             let column = run.start_col + usize::from(g.col);
             let mut cell_x = cmd.x + column as f32 * run.cell_w;
-            if snap {
+            if let Some(scale_x) = snap_scale {
                 cell_x = (cell_x * scale_x).round() / scale_x;
             }
             let rect = TextBox {

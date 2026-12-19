@@ -49,6 +49,27 @@ impl Projection {
         (self.smallest == self.largest).then_some(self.largest)
     }
 
+    /// Snap only when a texel can map to a target pixel. Allocation can
+    /// round the native width either way. For an implicit mip, retain the
+    /// display scale only if one of the actual levels can be native.
+    pub(super) fn terminal_snap_scale(&self) -> Option<f32> {
+        let native = self.screen[0] * self.scale;
+        let rounded = native.floor()..=native.ceil();
+        if let Some([width, _]) = self.size() {
+            return rounded
+                .contains(&(width as f32))
+                .then(|| width as f32 / self.screen[0]);
+        }
+        let mut width = self.largest[0];
+        while width >= self.smallest[0] {
+            if rounded.contains(&(width as f32)) {
+                return Some(self.scale);
+            }
+            width /= 2;
+        }
+        None
+    }
+
     /// Convert a physical scissor back to the logical region it can cover.
     /// For an unknown mip, conservatively enclose all possible projections.
     fn logical_bounds(&self, edges: [f32; 4]) -> [(f32, f32); 2] {
