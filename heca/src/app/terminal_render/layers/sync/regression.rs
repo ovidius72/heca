@@ -1,9 +1,11 @@
 //! Pixel comparisons through the terminal layer's own rendering path.
 use super::{TerminalCopyBand, TerminalMount, queue_terminal_bands, tests::style};
-use crate::app_state::RetainedTerminalScratch;
+use crate::app_state::{RetainedTerminalLayer, RetainedTerminalScratch};
 use heca_core::backend::{FakeBackend, PaneBackend, TerminalDamage, TerminalRowRange};
 use heca_core::layout::{Point, Rectangle, Size};
 use heca_renderer::{
+    backdrop::Backdrop,
+    gpu::{headless_device, rgba8_pixels},
     primitive::PrimitiveRenderer,
     terminal::{TerminalRenderer, TerminalStyle},
     text::TextRenderer,
@@ -14,39 +16,6 @@ const STRIDE: u32 = SIDE * 4;
 const SCALE: f64 = 2.0;
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
-fn pixels(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    scratch: &RetainedTerminalScratch,
-    mut encoder: wgpu::CommandEncoder,
-) -> Vec<u8> {
-    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("terminal band readback"),
-        size: u64::from(STRIDE * SIDE),
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
-    encoder.copy_texture_to_buffer(
-        scratch.texture().as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &buffer,
-            layout: wgpu::TexelCopyBufferLayout {
-                bytes_per_row: Some(STRIDE),
-                ..Default::default()
-            },
-        },
-        scratch.texture().size(),
-    );
-    queue.submit([encoder.finish()]);
-    let (tx, rx) = std::sync::mpsc::channel();
-    buffer
-        .slice(..)
-        .map_async(wgpu::MapMode::Read, move |result| tx.send(result).unwrap());
-    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-    rx.recv().unwrap().unwrap();
-    buffer.slice(..).get_mapped_range().unwrap().to_vec()
-}
-
 struct TerminalFrame {
     device: wgpu::Device,
     queue: wgpu::Queue,
@@ -56,13 +25,7 @@ struct TerminalFrame {
 
 impl TerminalFrame {
     fn new() -> Option<Self> {
-        let instance = wgpu::Instance::default();
-        let Ok(adapter) = pollster::block_on(instance.request_adapter(&Default::default())) else {
-            eprintln!("SKIPPED: no GPU adapter for terminal readback");
-            return None;
-        };
-        let (device, queue) =
-            pollster::block_on(adapter.request_device(&Default::default())).unwrap();
+        let (device, queue) = headless_device()?;
         Some(Self {
             primitives: PrimitiveRenderer::new(&device, FORMAT),
             text: TextRenderer::new(&device, FORMAT),
@@ -77,7 +40,7 @@ impl TerminalFrame {
         damage: &TerminalDamage,
         style: TerminalStyle<'_>,
         scale: f64,
-    ) -> (Vec<TerminalCopyBand>, Vec<u8>) {
+    ) -> (Vec<TerminalCopyBand>, RetainedTerminalScratch) {
         let size = mount.surface_rect.size;
         self.primitives
             .set_screen_size(&self.queue, size.w as f32, size.h as f32);
@@ -101,7 +64,36 @@ impl TerminalFrame {
             .render(&self.device, scratch.view(), &mut encoder);
         self.text
             .render(&self.queue, scratch.view(), &mut encoder, None);
-        (bands, pixels(&self.device, &self.queue, &scratch, encoder))
+        self.queue.submit([encoder.finish()]);
+        (bands, scratch)
+    }
+
+    fn composite(
+        &self,
+        layer: &RetainedTerminalLayer,
+        backdrop: &Backdrop,
+        scratch: &RetainedTerminalScratch,
+        bands: &[TerminalCopyBand],
+    ) -> Vec<u8> {
+        let output = RetainedTerminalScratch::new(&self.device, FORMAT, SIDE, SIDE);
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        super::copy_terminal_bands(&mut encoder, scratch.texture(), layer.texture(), bands);
+        let side = SIDE as f32;
+        backdrop.draw(
+            &self.device,
+            &self.queue,
+            &mut encoder,
+            output.view(),
+            layer.view(),
+            (side, side),
+            (0.0, 0.0, side, side),
+            None,
+            1.0,
+            0.0,
+            None,
+        );
+        self.queue.submit([encoder.finish()]);
+        rgba8_pixels(&self.device, &self.queue, output.texture())
     }
 }
 
@@ -117,31 +109,46 @@ fn compare_bands(cases: &[(usize, u32, u32)]) {
     for (row, line) in snapshot.lines.iter_mut().enumerate() {
         line.cells[0].bg = [0.2 * (row + 1) as f32, 0.4, 0.6, 1.0];
     }
-    let mount = TerminalMount {
+    let mut mount = TerminalMount {
         content_rect: Rectangle::new(Point::new(4.0, 1.875), Size::new(24.0, 28.25)),
         surface_rect: Rectangle::from_size(Size::new(32.0, 32.0)),
         snapshot,
         damage: TerminalDamage::None,
     };
+    let layer = RetainedTerminalLayer::new(&frame.device, FORMAT, SIDE, SIDE, 0);
+    let backdrop = Backdrop::new(&frame.device, FORMAT);
     for alpha in [0.6, 1.0] {
-        let mut draw = |damage| frame.draw(&mount, &damage, style(7.0, alpha), SCALE);
-        let (_, full) = draw(TerminalDamage::Full);
-        assert!(full.as_chunks::<4>().0.iter().all(|pixel| pixel[3] > 0));
+        let style = style(7.0, alpha);
+        let (bands, scratch) = frame.draw(&mount, &TerminalDamage::Full, style, SCALE);
+        let mut previous = frame.composite(&layer, &backdrop, &scratch, &bands);
+        assert!(previous.as_chunks::<4>().0.iter().all(|pixel| pixel[3] > 0));
         for &(row, top, bottom) in cases {
-            let (bands, partial) = draw(TerminalDamage::Rows(vec![TerminalRowRange::new(
-                row,
-                row + 1,
-            )]));
-            assert_eq!(bands.len(), 1);
-            assert_eq!((bands[0].y, bands[0].height), (top, bottom - top));
-            for y in top..bottom {
-                let line = (y * STRIDE) as usize..((y + 1) * STRIDE) as usize;
-                assert_eq!(
-                    &partial[line.clone()],
-                    &full[line],
-                    "row {row}, y {y}, alpha {alpha}"
-                );
+            // Change the damaged row so skipping the copy cannot pass the comparison.
+            let cell = &mut mount.snapshot.lines[row].cells[0];
+            cell.bg[1] = 1.0 - cell.bg[1];
+            let damage = TerminalDamage::Rows(vec![TerminalRowRange::new(row, row + 1)]);
+            let (bands, scratch) = frame.draw(&mount, &damage, style, SCALE);
+            assert_eq!(
+                bands,
+                [TerminalCopyBand {
+                    y: top,
+                    height: bottom - top
+                }]
+            );
+            let partial = frame.composite(&layer, &backdrop, &scratch, &bands);
+            let (bands, scratch) = frame.draw(&mount, &TerminalDamage::Full, style, SCALE);
+            let full = frame.composite(&layer, &backdrop, &scratch, &bands);
+            assert!(full != previous, "row {row} must change");
+            for (y, (actual, expected)) in partial
+                .as_chunks::<{ STRIDE as usize }>()
+                .0
+                .iter()
+                .zip(full.as_chunks::<{ STRIDE as usize }>().0)
+                .enumerate()
+            {
+                assert_eq!(actual, expected, "row {row}, y {y}, alpha {alpha}");
             }
+            previous = full;
         }
     }
 }
@@ -178,7 +185,8 @@ fn repeated_run(letter: &str, cols: usize, advance: f32, scale: f64) -> Terminal
 fn check_ink(frame: &mut TerminalFrame, mount: &TerminalMount, scale: f64, font: f32) -> Vec<u8> {
     let advance = mount.snapshot.cell_w * (SIDE as f32 / mount.surface_rect.size.w as f32);
     let letter = &mount.snapshot.lines[0].cells[0].text;
-    let (_, rgba) = frame.draw(mount, &mount.damage, style(font, 0.0), scale);
+    let (_, scratch) = frame.draw(mount, &mount.damage, style(font, 0.0), scale);
+    let rgba = rgba8_pixels(&frame.device, &frame.queue, scratch.texture());
     let (rows, _) = rgba.as_chunks::<{ STRIDE as usize }>();
     let ink = |x: usize| rows.iter().any(|row| row[x * 4 + 3] != 0);
     let columns = 0..advance as usize;

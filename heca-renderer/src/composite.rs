@@ -398,34 +398,9 @@ mod clear_region_tests {
             1.0,
             wgpu::Color::TRANSPARENT,
         );
-        let row = 256u32;
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: None,
-            size: u64::from(row * 8),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        encoder.copy_texture_to_buffer(
-            compositor.scene_tex.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buffer,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(row),
-                    rows_per_image: Some(8),
-                },
-            },
-            wgpu::Extent3d {
-                width: 8,
-                height: 8,
-                depth_or_array_layers: 1,
-            },
-        );
         queue.submit([encoder.finish()]);
-        let slice = buffer.slice(..);
-        slice.map_async(wgpu::MapMode::Read, |_| {});
-        let _ = device.poll(wgpu::PollType::wait_indefinitely());
-        let bytes = slice.get_mapped_range().expect("the read-back is mapped");
+        let bytes = crate::gpu::rgba8_pixels(&device, &queue, &compositor.scene_tex);
+        let row = compositor.scene_tex.width() * 4;
         let pixel = |x: u32, y: u32| {
             let at = (y * row + x * 4) as usize;
             [bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]

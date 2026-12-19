@@ -290,35 +290,12 @@ fn render_terminal_layer_update(
         .get(&terminal)
         .expect("terminal layer must exist before updating")
         .texture();
-    for band in copy_bands {
-        encoder.copy_texture_to_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture: state.terminal_layer_scratch.texture(),
-                mip_level: 0,
-                origin: wgpu::Origin3d {
-                    x: 0,
-                    y: band.y,
-                    z: 0,
-                },
-                aspect: wgpu::TextureAspect::All,
-            },
-            wgpu::TexelCopyTextureInfo {
-                texture: layer_texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d {
-                    x: 0,
-                    y: band.y,
-                    z: 0,
-                },
-                aspect: wgpu::TextureAspect::All,
-            },
-            wgpu::Extent3d {
-                width: physical_size.width,
-                height: band.height,
-                depth_or_array_layers: 1,
-            },
-        );
-    }
+    copy_terminal_bands(
+        &mut encoder,
+        state.terminal_layer_scratch.texture(),
+        layer_texture,
+        &copy_bands,
+    );
 
     state.queue.submit(std::iter::once(encoder.finish()));
     state.primitive_renderer.set_screen_size(
@@ -332,6 +309,35 @@ fn render_terminal_layer_update(
     state
         .text_renderer
         .set_target_size(window_physical_size.width, window_physical_size.height);
+}
+
+/// Replace each dirty band at the same physical offset in the retained layer.
+fn copy_terminal_bands(
+    encoder: &mut wgpu::CommandEncoder,
+    scratch: &wgpu::Texture,
+    layer: &wgpu::Texture,
+    bands: &[TerminalCopyBand],
+) {
+    for band in bands {
+        let origin = wgpu::Origin3d {
+            y: band.y,
+            ..Default::default()
+        };
+        encoder.copy_texture_to_texture(
+            wgpu::TexelCopyTextureInfo {
+                origin,
+                ..scratch.as_image_copy()
+            },
+            wgpu::TexelCopyTextureInfo {
+                origin,
+                ..layer.as_image_copy()
+            },
+            wgpu::Extent3d {
+                height: band.height,
+                ..layer.size()
+            },
+        );
+    }
 }
 
 /// Draw neighbouring rows into scratch, but replace only the original damage in the layer.
