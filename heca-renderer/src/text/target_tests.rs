@@ -185,7 +185,15 @@ fn scaled_mips_match_known_targets_after_a_native_run() {
     for renderer in [&mut implicit, &mut explicit] {
         renderer.set_screen_size(&queue, 64., 64.);
     }
-    for (width, level) in [(64, 0), (128, 1), (13, 0), (96, 0), (64, 1)] {
+    for (width, level) in [
+        (64, 0),
+        (128, 0),
+        (32, 1),
+        (128, 1),
+        (13, 0),
+        (96, 0),
+        (64, 1),
+    ] {
         explicit.set_target_size(width, 64);
         let reference = render(&device, &queue, &mut explicit, width, Some(level));
         let actual = render(&device, &queue, &mut implicit, width, Some(level));

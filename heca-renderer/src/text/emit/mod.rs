@@ -220,12 +220,21 @@ impl TextRenderer {
         }
 
         let scale = self.scale_factor as f32;
-        let snap_scale = projection.terminal_snap_scale();
+        let placements = projection.terminal_placements();
         let mut vertices: Vec<TextVertex> = Vec::new();
         let mut draws: Vec<DrawRange> = Vec::new();
         let frame = self.frame;
 
-        for cmd in &commands {
+        let commands_by_placement = commands.iter().flat_map(|cmd| {
+            let terminal = cmd.run.is_some();
+            placements
+                .clone()
+                .filter(move |_| terminal)
+                .chain((!terminal).then_some(super::target::Placement::default()))
+                .map(move |placement| (cmd, placement))
+        });
+        for (cmd, placement) in commands_by_placement {
+            let snap_scale = placement.snap_scale;
             let scaled_size = cmd.font_size * scale;
             let emit_key = EmitKey {
                 glow_bits: glow_bits(cmd.glow),
@@ -249,7 +258,7 @@ impl TextRenderer {
                 line_box: cmd.line_box,
                 font_family: cmd.font_family.clone(),
                 scale_bits: scale.to_bits(),
-                snap_scale_bits: cmd.run.as_ref().and(snap_scale).map(f32::to_bits),
+                snap_scale_bits: snap_scale.map(f32::to_bits),
                 start_col: cmd.run.as_ref().map(|r| r.start_col),
                 cell_w_bits: cmd.run.as_ref().map_or(0, |r| r.cell_w.to_bits()),
                 run_colors_hash: cmd.run.as_ref().map_or(0, |r| hash_colors(&r.col_colors)),
@@ -283,6 +292,7 @@ impl TextRenderer {
             debug_assert!(emitted.verts.len().is_multiple_of(4));
             vertices.extend_from_slice(&emitted.verts);
             draws.push(DrawRange {
+                widths: placement.widths,
                 clip,
                 quads: first..vertices.len() / 4,
             });

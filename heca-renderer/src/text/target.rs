@@ -29,12 +29,20 @@ impl TextRenderer {
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub(super) struct MipVertex {
     vertex: TextVertex,
+    widths: [f32; 3],
     edges: [f32; 4],
 }
 
 impl MipVertex {
     pub(super) const ATTRIBUTES: [wgpu::VertexAttribute; 4] =
-        wgpu::vertex_attr_array![0=>Float32x4,1=>Float32x4,2=>Float32,3=>Float32x4];
+        wgpu::vertex_attr_array![0=>Float32x4,1=>Float32x4,2=>Float32x4,3=>Float32x4];
+}
+
+#[derive(Clone, Copy, Default)]
+pub(super) struct Placement {
+    pub(super) snap_scale: Option<f32>,
+    // Native mip widths followed by this placement's width (zero for scaled).
+    pub(super) widths: [f32; 3],
 }
 
 pub(super) struct Projection {
@@ -49,25 +57,34 @@ impl Projection {
         (self.smallest == self.largest).then_some(self.largest)
     }
 
-    /// Snap only when a texel can map to a target pixel. Allocation can
-    /// round the native width either way. For an implicit mip, retain the
-    /// display scale only if one of the actual levels can be native.
-    pub(super) fn terminal_snap_scale(&self) -> Option<f32> {
+    /// Only the two neighbours of the nominal pixel width can be native.
+    /// A view with ambiguous mip selection needs both geometries. The fragment
+    /// stage can identify the selected level from the projected pixel step.
+    pub(super) fn terminal_placements(&self) -> impl Iterator<Item = Placement> + Clone + use<> {
         let native = self.screen[0] * self.scale;
-        let rounded = native.floor()..=native.ceil();
-        if let Some([width, _]) = self.size() {
-            return rounded
-                .contains(&(width as f32))
-                .then(|| width as f32 / self.screen[0]);
-        }
+        let mut candidates = [0.; 2];
+        let mut count = 0;
+        let mut scaled = false;
         let mut width = self.largest[0];
         while width >= self.smallest[0] {
-            if rounded.contains(&(width as f32)) {
-                return Some(self.scale);
+            if (native.floor()..=native.ceil()).contains(&(width as f32)) {
+                candidates[count] = width as f32;
+                count += 1;
+            } else {
+                scaled = true;
             }
             width /= 2;
         }
-        None
+        let screen = self.screen[0];
+        let [a, b] = candidates;
+        candidates
+            .into_iter()
+            .take(count)
+            .chain(scaled.then_some(0.))
+            .map(move |w| Placement {
+                snap_scale: (w > 0.).then_some(w / screen),
+                widths: [a, b, w],
+            })
     }
 
     /// Convert a physical scissor back to the logical region it can cover.
@@ -97,6 +114,7 @@ impl Projection {
         &self,
         vertices: &'a [TextVertex],
         clip: Option<[f32; 4]>,
+        widths: [f32; 3],
     ) -> impl Iterator<Item = [MipVertex; 4]> + 'a {
         let edges = clip.map_or([0., 0., f32::MAX, f32::MAX], |c| pixel_edges(c, self.scale));
         let bounds = self.logical_bounds(edges);
@@ -110,7 +128,13 @@ impl Projection {
                         && quad.iter().any(|v| v.position[i] <= hi)
                 })
             })
-            .map(move |quad| quad.map(|vertex| MipVertex { vertex, edges }))
+            .map(move |quad| {
+                quad.map(|vertex| MipVertex {
+                    vertex,
+                    widths,
+                    edges,
+                })
+            })
     }
 }
 
@@ -132,7 +156,7 @@ mod tests {
             }; 4]
         });
         let visible: Vec<_> = view
-            .visible(vertices.as_flattened(), Some([0., 0., 8., 8.]))
+            .visible(vertices.as_flattened(), Some([0., 0., 8., 8.]), [0.; 3])
             .map(|q| q[0].vertex.position[0])
             .collect();
         assert_eq!(visible, [4., 12.]);

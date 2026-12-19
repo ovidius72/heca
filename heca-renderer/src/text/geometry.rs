@@ -13,6 +13,7 @@ const INDICES_PER_QUAD: u32 = 6;
 const PAGE_BYTES: u64 = 4 * 1024 * 1024;
 
 pub(super) struct DrawRange {
+    pub(super) widths: [f32; 3],
     pub(super) quads: Range<usize>,
     pub(super) clip: Option<[f32; 4]>,
 }
@@ -116,6 +117,7 @@ impl Geometry {
             projection.visible(
                 &vertices[draw.quads.start * 4..draw.quads.end * 4],
                 draw.clip,
+                draw.widths,
             )
         });
         let mut page = Vec::new();

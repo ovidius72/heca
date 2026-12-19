@@ -106,8 +106,8 @@ impl TextRenderer {
 
     /// Physical framebuffer size in pixels; scissor rects are clamped to it.
     /// Single-mip attachments supply this automatically. For a multi-mip
-    /// texture, pass the selected mip size for exact terminal pixel snapping.
-    /// Without it, runs use the display scale and the shader clips in physical pixels.
+    /// texture, specifying the selected mip avoids preparing both native
+    /// and scaled terminal geometry when only the shader can tell them apart.
     pub fn set_target_size(&mut self, width: u32, height: u32) {
         self.target_size = Some([width.max(1), height.max(1)]);
     }

@@ -24,6 +24,8 @@ struct VertexOutput {
     @location(1) color: vec4<f32>,
     @location(2) additive: f32,
     @location(3) @interpolate(flat) edges: vec4<f32>,
+    @location(4) @interpolate(flat) widths: vec3<f32>,
+    @location(5) screen_x: f32,
 };
 
 fn srgb_to_linear_channel(v: f32) -> f32 {
@@ -50,6 +52,8 @@ fn project(in: VertexInput, edges: vec4<f32>) -> VertexOutput {
     out.color = in.color;
     out.additive = in.additive;
     out.edges = edges;
+    out.screen_x = in.position.x / uniforms.screen_size.x;
+    out.widths = vec3<f32>(0.0);
     return out;
 }
 
@@ -60,8 +64,10 @@ fn vs_main(in: VertexInput) -> VertexOutput {
 
 @vertex
 fn vs_mip(@location(0) pos_uv: vec4<f32>, @location(1) color: vec4<f32>,
-          @location(2) additive: f32, @location(3) edges: vec4<f32>) -> VertexOutput {
-    return project(VertexInput(pos_uv.xy, pos_uv.zw, color, additive), edges);
+          @location(2) params: vec4<f32>, @location(3) edges: vec4<f32>) -> VertexOutput {
+    var out = project(VertexInput(pos_uv.xy, pos_uv.zw, color, params.x), edges);
+    out.widths = params.yzw;
+    return out;
 }
 
 fn shade(in: VertexOutput) -> vec4<f32> {
@@ -86,6 +92,14 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 @fragment
 fn fs_mip(in: VertexOutput) -> @location(0) vec4<f32> {
     let color = shade(in);
+    // A native level advances one texel per fragment. Adjacent mip widths
+    // differ by at least a factor of two, leaving room for derivative error.
+    let step_x = dpdx(in.screen_x);
+    let native = abs(step_x * in.widths.xy - vec2<f32>(1.0)) < vec2<f32>(0.25);
+    let selected = select(0.0, in.widths.x, native.x) + select(0.0, in.widths.y, native.y);
+    if selected != in.widths.z {
+        discard;
+    }
     let p = in.clip_position.xy;
     if any(p < in.edges.xy) || any(p >= in.edges.zw) {
         discard;
