@@ -7,8 +7,9 @@ fn render(
     queue: &wgpu::Queue,
     renderer: &mut TextRenderer,
     width: u32,
-    level: u32,
+    mip: Option<u32>,
 ) -> Vec<u8> {
+    let level = mip.unwrap_or(0);
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("text projection"),
         size: wgpu::Extent3d {
@@ -16,7 +17,7 @@ fn render(
             height: 64 << level,
             depth_or_array_layers: 1,
         },
-        mip_level_count: level + 1,
+        mip_level_count: if mip.is_some() { 2 } else { 1 },
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format: FORMAT,
@@ -52,8 +53,8 @@ fn render(
         &[[1.; 4]; 5],
         true,
     );
-    renderer.set_clip(Some([0., 24., 16., 24.]));
-    renderer.queue_text("MMMM", 0., 24., 16., [1.; 4]);
+    renderer.set_clip(Some([0., 24., 16.25, 24.]));
+    renderer.queue_text("████", 0., 24., 16., [1.; 4]);
     renderer.set_clip(None);
     renderer.queue_text("B", 32., 24., 16., [1.; 4]);
     renderer.render(queue, &view, &mut encoder, None);
@@ -72,10 +73,10 @@ fn implicit_projection_follows_each_attachment_even_with_cached_runs() {
     }
     for width in [63, 64, 63] {
         explicit.set_target_size(width, 64);
-        let reference = render(&device, &queue, &mut explicit, width, 0);
+        let reference = render(&device, &queue, &mut explicit, width, None);
         assert!(reference[..width as usize * 24 * 4].iter().any(|&v| v != 0));
         assert!(
-            reference == render(&device, &queue, &mut implicit, width, 0),
+            reference == render(&device, &queue, &mut implicit, width, None),
             "width {width}"
         );
     }
@@ -86,9 +87,9 @@ fn implicit_mip_view_preserves_clipped_and_unclipped_text() {
     let (device, queue) = crate::gpu::headless_device_or_skip!();
     let mut renderer = TextRenderer::new(&device, FORMAT);
     renderer.set_screen_size(&queue, 64., 64.);
-    let reference = render(&device, &queue, &mut renderer, 64, 0);
+    let reference = render(&device, &queue, &mut renderer, 64, None);
     let rows = reference.as_chunks::<256>().0;
-    for columns in [0..16, 32..64] {
+    for columns in [16..17, 32..64] {
         assert!(rows[24..].iter().any(|row| {
             row[columns.start * 4..columns.end * 4]
                 .iter()
@@ -98,7 +99,12 @@ fn implicit_mip_view_preserves_clipped_and_unclipped_text() {
     assert!(
         rows[24..]
             .iter()
-            .all(|row| row[16 * 4..32 * 4].iter().all(|&v| v == 0))
+            .all(|row| row[17 * 4..32 * 4].iter().all(|&v| v == 0))
     );
-    assert!(reference == render(&device, &queue, &mut renderer, 64, 1));
+    for level in [0, 1] {
+        assert!(
+            reference == render(&device, &queue, &mut renderer, 64, Some(level)),
+            "mip {level}"
+        );
+    }
 }

@@ -281,7 +281,7 @@ impl TextRenderer {
             let first = vertices.len() / 4;
             debug_assert!(emitted.verts.len().is_multiple_of(4));
             if let (None, Some(rect)) = (target, clip) {
-                super::target::append_clipped(&mut vertices, &emitted.verts, rect);
+                super::target::append_clipped(&mut vertices, &emitted.verts, rect, scale);
                 if vertices.len() / 4 == first {
                     continue;
                 }

@@ -18,8 +18,10 @@ impl TextRenderer {
 pub(super) fn append_clipped(
     output: &mut Vec<TextVertex>,
     vertices: &[TextVertex],
-    [x, y, w, h]: [f32; 4],
+    rect: [f32; 4],
+    scale: f32,
 ) {
+    let [x, y, right, bottom] = crate::clip::pixel_edges(rect, scale).map(|px| px / scale);
     let mut polygon = Vec::with_capacity(8);
     let mut next = Vec::with_capacity(8);
     for quad in vertices.as_chunks::<4>().0 {
@@ -27,9 +29,9 @@ pub(super) fn append_clipped(
         polygon.extend_from_slice(quad);
         for (axis, edge, lower) in [
             (0, x, true),
-            (0, x + w, false),
+            (0, right, false),
             (1, y, true),
-            (1, y + h, false),
+            (1, bottom, false),
         ] {
             let Some(mut prev) = polygon.last().copied() else {
                 break;
