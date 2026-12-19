@@ -189,6 +189,23 @@ fn geometry_buffer(
     })
 }
 
+/// Earlier passes retain their original buffer through the command encoder.
+/// Only the current pass needs to be written into a replacement.
+fn write_geometry(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    buffer: &mut wgpu::Buffer,
+    offset: u64,
+    data: &[u8],
+) {
+    let end = offset + data.len() as u64;
+    if end > buffer.size() {
+        let capacity = end.next_power_of_two().min(device.limits().max_buffer_size);
+        *buffer = geometry_buffer(device, "text geometry", capacity, buffer.usage());
+    }
+    queue.write_buffer(buffer, offset, data);
+}
+
 impl TextRenderer {
     pub fn new(device: &wgpu::Device, target_format: wgpu::TextureFormat) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -223,6 +240,7 @@ impl TextRenderer {
             atlas_bind_group(device, &bind_group_layout, &uniform_buffer, &atlas);
 
         Self {
+            device: device.clone(),
             glow_alpha_scale: 0.0,
             font_system: font::embedded_font_system(),
             swash_cache: SwashCache::new(),
@@ -295,8 +313,20 @@ impl TextRenderer {
         // later pass (an overlay) doesn't clobber an earlier one (the base text).
         let v_off = self.frame_vtx as u64 * std::mem::size_of::<TextVertex>() as u64;
         let i_off = self.frame_idx as u64 * std::mem::size_of::<u32>() as u64;
-        queue.write_buffer(&self.vertex_buffer, v_off, vertex_data);
-        queue.write_buffer(&self.index_buffer, i_off, index_data);
+        write_geometry(
+            &self.device,
+            queue,
+            &mut self.vertex_buffer,
+            v_off,
+            vertex_data,
+        );
+        write_geometry(
+            &self.device,
+            queue,
+            &mut self.index_buffer,
+            i_off,
+            index_data,
+        );
 
         self.passes += 1;
         let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -363,5 +393,26 @@ impl TextRenderer {
         self.frame_vtx += vertices.len() as u32;
         self.frame_idx += indices.len() as u32;
         self.commands.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{geometry_buffer, write_geometry};
+
+    #[test]
+    fn text_geometry_grows_when_a_later_pass_exceeds_capacity() {
+        let (device, queue) = crate::gpu::headless_device_or_skip!();
+        for usage in [wgpu::BufferUsages::VERTEX, wgpu::BufferUsages::INDEX] {
+            let mut buffer = geometry_buffer(&device, "small text pass", 8, usage);
+            write_geometry(&device, &queue, &mut buffer, 0, &[0; 8]);
+            let first = buffer.clone();
+            write_geometry(&device, &queue, &mut buffer, 8, &[1; 8]);
+            assert_eq!(first.size(), 8);
+            assert!(buffer.size() >= 16);
+            assert!(buffer.usage().contains(usage));
+        }
+        queue.submit([]);
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
     }
 }

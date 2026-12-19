@@ -33,6 +33,7 @@ pub(crate) use queue::TerminalRun;
 use queue::TextCommand;
 
 pub struct TextRenderer {
+    device: wgpu::Device,
     /// Glyph-halo compositing mode for the current scene (see
     /// [`set_glow_alpha_scale`](TextRenderer::set_glow_alpha_scale)).
     glow_alpha_scale: f32,
