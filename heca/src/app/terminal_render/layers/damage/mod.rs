@@ -155,7 +155,6 @@ pub(super) fn terminal_damage_copy_bands(
     snapshot: &TerminalSnapshot,
     logical_height: f32,
     grid_top: f32,
-    scale_factor: f64,
     texture_height: u32,
 ) -> Vec<TerminalCopyBand> {
     match damage {
@@ -165,7 +164,9 @@ pub(super) fn terminal_damage_copy_bands(
             height: texture_height.max(1),
         }],
         TerminalDamage::Rows(ranges) => {
-            let scale = scale_factor as f32;
+            // Match the projection of the scratch texture, including the
+            // fraction of a pixel added by rounding its height up.
+            let scale = texture_height as f32 / logical_height;
             // The rows' bottom limit is the grid's own height: the padding below
             // it holds background, never rows.
             let max_height = (logical_height - grid_top).max(0.0);

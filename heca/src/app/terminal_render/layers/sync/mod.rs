@@ -256,7 +256,6 @@ fn render_terminal_layer_update(
         mount,
         damage,
         terminal_style,
-        state.scale_factor,
         physical_size.height,
     );
     state.primitive_renderer.render(
@@ -346,7 +345,6 @@ fn queue_terminal_bands(
     mount: &TerminalMount,
     damage: &TerminalDamage,
     style: TerminalStyle<'_>,
-    scale_factor: f64,
     texture_height: u32,
 ) -> Vec<TerminalCopyBand> {
     let surface = Rectangle::new(Point::new(0.0, 0.0), mount.surface_rect.size);
@@ -362,7 +360,6 @@ fn queue_terminal_bands(
         &mount.snapshot,
         surface.size.h as f32,
         mount.content_rect.loc.y as f32,
-        scale_factor,
         texture_height,
     )
 }

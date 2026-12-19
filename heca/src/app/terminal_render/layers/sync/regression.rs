@@ -59,7 +59,6 @@ impl TerminalFrame {
             mount,
             damage,
             style,
-            scale,
             SIDE,
         );
         self.primitives
@@ -107,11 +106,14 @@ impl TerminalFrame {
 }
 
 fn compare_bands(cases: &[(usize, u32, u32)]) {
+    compare_surface(cases, 1.875, 32.0);
+}
+
+fn compare_surface(cases: &[(usize, u32, u32)], inset: f64, height: f64) {
     let Some(mut frame) = TerminalFrame::new() else {
         return;
     };
-    // At 2x the four rows span physical y = 3.75 .. 60.25. Distinct opaque
-    // cell fills expose a missing neighbour even over a non-empty base.
+    // Distinct opaque cell fills expose a missing neighbour over a non-empty base.
     let mut snapshot = FakeBackend::with_cell_size(3, 4, 8.0, 7.0625)
         .terminal_snapshot()
         .unwrap();
@@ -119,8 +121,8 @@ fn compare_bands(cases: &[(usize, u32, u32)]) {
         line.cells[0].bg = [0.2 * (row + 1) as f32, 0.4, 0.6, 1.0];
     }
     let mut mount = TerminalMount {
-        content_rect: Rectangle::new(Point::new(4.0, 1.875), Size::new(24.0, 28.25)),
-        surface_rect: Rectangle::from_size(Size::new(32.0, 32.0)),
+        content_rect: Rectangle::new(Point::new(4.0, inset), Size::new(24.0, 28.25)),
+        surface_rect: Rectangle::from_size(Size::new(32.0, height)),
         snapshot,
         damage: TerminalDamage::None,
     };
@@ -189,6 +191,13 @@ fn terminal_band_copies_disjoint_rows_in_one_frame() {
     compare_bands(&[(0, 3, 18), (3, 46, 61)]);
 }
 
+#[test]
+fn terminal_band_follows_the_rounded_texture_height() {
+    // The dirty row ends at logical y=23. On a 64-pixel target the
+    // projection covers pixel 46 even though the nominal scale stops at 46.
+    compare_surface(&[(2, 32, 47)], 1.8125, 31.6);
+}
+
 fn repeated_run(letter: &str, cols: usize, advance: f32, scale: f64) -> TerminalMount {
     let side = SIDE as f64 / scale;
     let mut snapshot = FakeBackend::with_cell_size(cols, 1, advance / scale as f32, side as f32)
@@ -213,19 +222,35 @@ fn check_ink(frame: &mut TerminalFrame, mount: &TerminalMount, scale: f64, font:
     let letter = &mount.snapshot.lines[0].cells[0].text;
     let (_, scratch) = frame.draw(mount, &mount.damage, style(font, 0.0), scale);
     let rgba = rgba8_pixels(&frame.device, &frame.queue, scratch.texture());
-    let (rows, _) = rgba.as_chunks::<{ STRIDE as usize }>();
-    let ink = |x: usize| rows.iter().any(|row| row[x * 4 + 3] != 0);
-    let columns = 0..advance as usize;
-    assert!(columns.clone().any(ink), "reference glyph is blank");
-    for col in 1..mount.snapshot.cols {
-        let origin = (col as f32 * advance).round() as usize;
-        for x in columns.clone().filter(|&x| ink(x)) {
-            assert!(
-                ink(origin + x),
-                "missing ink for {letter}, font {font} at scale {scale}, cell {col}, column {x}"
-            );
+    // Isolate one glyph away from the texture edges. Include ink extending
+    // beyond either side of its cell and ignore only pixels outside the target.
+    let mut reference = mount.clone();
+    reference.snapshot.cols = 1;
+    reference.snapshot.lines[0].cells.truncate(1);
+    let center = SIDE / 2;
+    reference.content_rect.loc.x = f64::from(center) * mount.surface_rect.size.w / f64::from(SIDE);
+    reference.content_rect.size.w = f64::from(mount.snapshot.cell_w);
+    let (_, single) = frame.draw(&reference, &TerminalDamage::Full, style(font, 0.0), scale);
+    let mask = rgba8_pixels(&frame.device, &frame.queue, single.texture());
+    let mut visible = false;
+    for (index, pixel) in mask.as_chunks::<4>().0.iter().enumerate() {
+        if pixel[3] == 0 {
+            continue;
+        }
+        visible = true;
+        let y = index / SIDE as usize;
+        let dx = (index % SIDE as usize) as i32 - center as i32;
+        for col in 0..mount.snapshot.cols {
+            let x = (col as f32 * advance).round() as i32 + dx;
+            if (0..SIDE as i32).contains(&x) {
+                assert!(
+                    rgba[y * STRIDE as usize + x as usize * 4 + 3] != 0,
+                    "missing ink for {letter}, font {font} at scale {scale}, cell {col}, offset {dx}, y {y}"
+                );
+            }
         }
     }
+    assert!(visible, "reference glyph is blank");
     rgba
 }
 
