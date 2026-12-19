@@ -305,10 +305,15 @@ mod tests {
     use crate::signal;
 
     #[test]
-    #[should_panic(expected = "Card::render() read a live value at heca-reactive/src/read.rs")]
     fn a_followed_read_in_a_render_is_an_error_at_the_read() {
-        let value = signal(1);
-        rendering("Card", || value.get());
+        let panic = std::panic::catch_unwind(|| {
+            let value = signal(1);
+            rendering("Card", || value.get());
+        })
+        .expect_err("render must reject a followed read");
+        let message = panic.downcast::<String>().expect("render diagnostic");
+        let prefix = concat!("Card::render() read a live value at ", file!(), ":");
+        assert!(message.starts_with(prefix), "{message}");
     }
 
     #[test]

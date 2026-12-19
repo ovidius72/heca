@@ -120,11 +120,14 @@ impl View for Reads {
 }
 
 #[test]
-#[should_panic(
-    expected = "Reads::render() read a live value at heca-grid-ui/src/component/view_tests.rs"
-)]
 fn a_value_read_in_render_is_an_error_naming_the_component_and_the_line() {
-    let _ = laid_out_any(Reads::new(signal(String::from("a"))));
+    let panic = std::panic::catch_unwind(|| {
+        let _ = laid_out_any(Reads::new(signal(String::from("a"))));
+    })
+    .expect_err("render must reject a followed read");
+    let message = panic.downcast::<String>().expect("render diagnostic");
+    let prefix = concat!("Reads::render() read a live value at ", file!(), ":");
+    assert!(message.starts_with(prefix), "{message}");
 }
 
 /// A card that reads once, without following, and hands the rest to a builder.
