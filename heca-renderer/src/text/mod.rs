@@ -8,17 +8,23 @@
 //! | `layout` | the cached layouts of shaped labels and runs |
 //! | `emit` | turning queued text into glyph quads, and the cache of finished quads |
 //! | `pipeline` | the GPU setup and drawing a frame |
+//! | `geometry` | bounded vertex pages and the shared quad index buffer |
 
 mod emit;
+mod geometry;
 mod layout;
 mod pipeline;
 mod presentation;
 mod queue;
 mod shape;
 mod style;
+mod target;
+#[cfg(test)]
+mod target_tests;
 #[cfg(test)]
 mod tests;
 
+pub use geometry::PageTrim;
 pub use style::{TextBox, TextGlow, TextStyle};
 
 /// A monospace cell's width as a share of its font size, used only when the font does not say its
@@ -29,6 +35,7 @@ use cosmic_text::{FontSystem, SwashCache, Weight};
 
 use emit::{EmitKey, Emitted};
 use layout::{LabelKey, LabelLayout, RunLayout};
+pub(crate) use queue::TerminalRun;
 use queue::TextCommand;
 
 pub struct TextRenderer {
@@ -37,28 +44,18 @@ pub struct TextRenderer {
     glow_alpha_scale: f32,
     font_system: FontSystem,
     swash_cache: SwashCache,
-    pipeline: wgpu::RenderPipeline,
-    /// Stencil-test variant: same as `pipeline` but tests `Equal` against the
-    /// rounded content-clip mask. Used when `render` is given a stencil view.
-    stencil_pipeline: wgpu::RenderPipeline,
-    vertex_buffer: wgpu::Buffer,
-    index_buffer: wgpu::Buffer,
+    pipelines: pipeline::Pipelines,
+    geometry: geometry::Geometry,
     uniform_buffer: wgpu::Buffer,
     scale_factor: f64,
+    /// Logical size uploaded to the text vertex shader.
+    screen_size: [f32; 2],
     /// Physical framebuffer size `[w, h]` for clamping scissor rects.
-    target_size: [u32; 2],
+    target_size: Option<[u32; 2]>,
     /// Clip rect (logical px) applied to subsequently queued text; `None` = unclipped.
     current_clip: Option<[f32; 4]>,
-    /// Frame-level damage region (logical px); each label is also scissored to it
-    /// for damage-region redraw. `None` = full frame.
-
-    /// Vertices/indices already written to the persistent buffers this frame. Each
-    /// pass appends at its own offset (via `queue.write_buffer`) rather than
-    /// allocating a staging buffer per frame. Reset by `begin_frame`.
-    frame_vtx: u32,
     /// Render passes begun since [`begin_frame`](Self::begin_frame): what the frame-time log reports.
     passes: u32,
-    frame_idx: u32,
     commands: Vec<TextCommand>,
     font_family: String,
     icon_family: String,
@@ -109,13 +106,21 @@ impl TextRenderer {
     }
 
     /// Physical framebuffer size in pixels; scissor rects are clamped to it.
+    /// Single-mip attachments supply this automatically. For a multi-mip
+    /// texture, specifying the selected mip avoids preparing both native
+    /// and scaled terminal geometry when only the shader can tell them apart.
     pub fn set_target_size(&mut self, width: u32, height: u32) {
-        self.target_size = [width.max(1), height.max(1)];
+        self.target_size = Some([width.max(1), height.max(1)]);
     }
 
     /// How many render passes this renderer has begun since [`begin_frame`](Self::begin_frame).
     pub fn passes(&self) -> u32 {
         self.passes
+    }
+
+    /// Release transient vertex storage between frames while a window is hidden.
+    pub fn suspend(&mut self) {
+        self.geometry.suspend();
     }
 
     /// Reset the per-frame buffer write offsets and advance the frame counter. Call
@@ -124,9 +129,23 @@ impl TextRenderer {
     /// render passes within a frame.
     pub fn begin_frame(&mut self) {
         self.passes = 0;
-        self.frame_vtx = 0;
-        self.frame_idx = 0;
+        self.geometry.begin_frame();
         self.frame += 1;
+    }
+
+    /// Release unused geometry after the final pass, even if the window
+    /// stops drawing. Otherwise the next begin_frame handles this.
+    /// Returns true if pages were dropped, so the host can poll the device
+    /// after releasing the renderer borrow.
+    pub fn end_frame(&mut self) -> bool {
+        self.geometry.end_frame()
+    }
+
+    /// Between frames, release extra pages after the reuse interval.
+    /// Schedule the returned deadline without drawing, and poll the device
+    /// after a release so completed work can retire while the window is idle.
+    pub fn trim_idle_pages(&mut self, now: std::time::Instant) -> PageTrim {
+        self.geometry.trim_idle_pages(now)
     }
 
     /// Set the clip rect (logical px, `[x, y, w, h]`) applied to subsequently

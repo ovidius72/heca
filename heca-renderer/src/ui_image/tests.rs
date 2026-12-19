@@ -68,52 +68,7 @@ fn fitting_and_clipping_keep_destination_and_source_in_step() {
 
 #[test]
 fn partial_and_idle_redraws_do_not_accumulate_image_alpha() {
-    fn pixels(device: &wgpu::Device, queue: &wgpu::Queue, target: &wgpu::Texture) -> Vec<u8> {
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("image regression readback"),
-            size: 64 * 256,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        let mut encoder = device.create_command_encoder(&Default::default());
-        encoder.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo {
-                texture: target,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buffer,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(256),
-                    rows_per_image: Some(64),
-                },
-            },
-            wgpu::Extent3d {
-                width: 64,
-                height: 64,
-                depth_or_array_layers: 1,
-            },
-        );
-        queue.submit([encoder.finish()]);
-        let (tx, rx) = mpsc::channel();
-        buffer
-            .slice(..)
-            .map_async(wgpu::MapMode::Read, move |result| {
-                tx.send(result).unwrap();
-            });
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-        rx.recv_timeout(Duration::from_secs(5)).unwrap().unwrap();
-        let result = buffer
-            .slice(..)
-            .get_mapped_range()
-            .expect("mapped")
-            .to_vec();
-        buffer.unmap();
-        result
-    }
+    use crate::gpu::rgba8_pixels as pixels;
     let (device, queue) = crate::gpu::headless_device_or_skip!();
     let format = wgpu::TextureFormat::Rgba8Unorm;
     let target = device.create_texture(&wgpu::TextureDescriptor {

@@ -7,9 +7,10 @@ mod runs;
 use heca_grid_ui::scene::TextAlign;
 
 use super::TextRenderer;
-use super::pipeline::{DrawRange, TextVertex};
+use super::geometry::DrawRange;
+use super::pipeline::TextVertex;
 use super::{TextBox, TextGlow};
-use crate::clip::{combine_clip, intersect};
+use crate::clip::combine_clip;
 
 /// **One glyph's quad**: its four corners over `rect` (logical px), leaning by `slant` — the top
 /// moves right by half of it and the bottom left by half — sampling `uv` and tinted `color`.
@@ -45,37 +46,46 @@ pub(super) fn glyph_quad(
     ]
 }
 
-/// **The box a set of glyph quads covers**, grown as each is added — what damage and clip culling
-/// test an emitted label against.
+/// Keep the bounds and the submitted quads together. A blurred glyph's
+/// padding comes from the atlas and can exceed its logical halo radius.
 pub(super) struct Ink {
+    verts: Vec<TextVertex>,
     min: [f32; 2],
     max: [f32; 2],
 }
 
 impl Ink {
-    pub(super) fn new() -> Self {
+    pub(super) fn with_capacity(quads: usize) -> Self {
         Self {
+            verts: Vec::with_capacity(quads * 4),
             min: [f32::MAX; 2],
             max: [f32::MIN; 2],
         }
     }
 
-    /// Take in one glyph over `rect`, leaning by `slant` as [`glyph_quad`] draws it.
-    pub(super) fn add(&mut self, rect: TextBox, slant: f32) {
-        self.min[0] = self.min[0].min(rect.x - slant * 0.5);
-        self.min[1] = self.min[1].min(rect.y);
-        self.max[0] = self.max[0].max(rect.x + slant * 0.5 + rect.w);
-        self.max[1] = self.max[1].max(rect.y + rect.h);
+    pub(super) fn push(&mut self, quad: [TextVertex; 4]) {
+        for vertex in &quad {
+            let [x, y] = vertex.position;
+            self.min[0] = self.min[0].min(x);
+            self.min[1] = self.min[1].min(y);
+            self.max[0] = self.max[0].max(x);
+            self.max[1] = self.max[1].max(y);
+        }
+        self.verts.extend(quad);
     }
 
-    /// The covered box `[x, y, w, h]`, grown by `reach` on every side (a halo's).
-    pub(super) fn bbox(&self, reach: f32) -> [f32; 4] {
-        [
-            self.min[0] - reach,
-            self.min[1] - reach,
-            (self.max[0] - self.min[0]) + reach * 2.0,
-            (self.max[1] - self.min[1]) + reach * 2.0,
-        ]
+    pub(super) fn finish(self, last_used: u64) -> Emitted {
+        let [x, y] = self.min;
+        let bbox = if self.verts.is_empty() {
+            [0.; 4]
+        } else {
+            [x, y, self.max[0] - x, self.max[1] - y]
+        };
+        Emitted {
+            verts: self.verts,
+            bbox,
+            last_used,
+        }
     }
 }
 
@@ -109,8 +119,10 @@ pub(super) struct EmitKey {
     pub(super) font_family: Option<String>,
     /// Scale factor in `f32::to_bits()` form.
     pub(super) scale_bits: u32,
-    /// True for terminal row-runs (cell-snapped emission path).
-    pub(super) run: bool,
+    /// Only snapped terminal quads depend on the target projection.
+    pub(super) snap_scale_bits: Option<u32>,
+    /// First grid column for terminal runs, absent for labels.
+    pub(super) start_col: Option<usize>,
     /// Cell width in `f32::to_bits()` form for terminal runs (`0` otherwise);
     /// it drives per-glyph cell snapping, so it must be part of the identity.
     pub(super) cell_w_bits: u32,
@@ -189,10 +201,10 @@ const LABEL_EVICT_AFTER: u64 = 240;
 /// Drop emitted geometry unused for this many frames. Position-keyed, so an animating
 /// (moving) label churns entries every frame — evict promptly to keep the cache to
 /// roughly the set of on-screen labels.
-const EMIT_EVICT_AFTER: u64 = 4;
+pub(super) const EMIT_EVICT_AFTER: u64 = 4;
 
 impl TextRenderer {
-    /// Render all queued text. Returns (vertices, indices, labels) for drawing.
+    /// Render all queued text. Returns glyph vertices and the ranges that share a clip.
     /// Shape every queued label and emit per-glyph quads, pulling glyph bitmaps from
     /// the shared atlas. A label's layout (its placed glyphs) is cached so static
     /// text isn't re-shaped; the glyphs themselves are cached in the atlas, so *new*
@@ -200,19 +212,29 @@ impl TextRenderer {
     pub(super) fn build_labels(
         &mut self,
         queue: &wgpu::Queue,
-    ) -> (Vec<TextVertex>, Vec<u32>, Vec<DrawRange>) {
+        projection: &super::target::Projection,
+    ) -> (Vec<TextVertex>, Vec<DrawRange>) {
         let commands = std::mem::take(&mut self.commands);
         if commands.is_empty() {
-            return (Vec::new(), Vec::new(), Vec::new());
+            return (Vec::new(), Vec::new());
         }
 
         let scale = self.scale_factor as f32;
+        let placements = projection.terminal_placements();
         let mut vertices: Vec<TextVertex> = Vec::new();
-        let mut indices: Vec<u32> = Vec::new();
         let mut draws: Vec<DrawRange> = Vec::new();
         let frame = self.frame;
 
-        for cmd in &commands {
+        let commands_by_placement = commands.iter().flat_map(|cmd| {
+            let terminal = cmd.run.is_some();
+            placements
+                .clone()
+                .filter(move |_| terminal)
+                .chain((!terminal).then_some(super::target::Placement::default()))
+                .map(move |placement| (cmd, placement))
+        });
+        for (cmd, placement) in commands_by_placement {
+            let snap_scale = placement.snap_scale;
             let scaled_size = cmd.font_size * scale;
             let emit_key = EmitKey {
                 glow_bits: glow_bits(cmd.glow),
@@ -236,7 +258,8 @@ impl TextRenderer {
                 line_box: cmd.line_box,
                 font_family: cmd.font_family.clone(),
                 scale_bits: scale.to_bits(),
-                run: cmd.run.is_some(),
+                snap_scale_bits: snap_scale.map(f32::to_bits),
+                start_col: cmd.run.as_ref().map(|r| r.start_col),
                 cell_w_bits: cmd.run.as_ref().map_or(0, |r| r.cell_w.to_bits()),
                 run_colors_hash: cmd.run.as_ref().map_or(0, |r| hash_colors(&r.col_colors)),
                 ligatures: cmd.run.as_ref().is_none_or(|r| r.ligatures),
@@ -246,7 +269,11 @@ impl TextRenderer {
             // `label_cache`, glyph bitmaps in the atlas) and stash the final quads. A
             // hit skips straight to the append below — no per-glyph work.
             if !self.emit_cache.contains_key(&emit_key) {
-                let emitted = self.build_emission(queue, cmd, scaled_size, scale);
+                let emitted = if cmd.run.is_some() {
+                    self.build_run_emission(queue, cmd, scaled_size, scale, snap_scale)
+                } else {
+                    self.build_label_emission(queue, cmd, scaled_size, scale)
+                };
                 self.emit_cache.insert(emit_key.clone(), emitted);
             }
 
@@ -256,33 +283,18 @@ impl TextRenderer {
                 continue; // nothing to draw (whitespace/empty)
             }
 
-            // Cull: a label entirely outside this frame's damage∩clip region needs no
-            // geometry at all (the per-draw scissor in `render` would clip it away
-            // anyway, but emitting + uploading it is wasted work — the whole point on a
-            // small-damage frame like a caret blink). Skip only when *provably* outside.
-            if let Some(c) = combine_clip(crate::clip::frame_damage(), cmd.clip) {
-                let i = intersect(c, emitted.bbox);
-                if i[2] <= 0.0 || i[3] <= 0.0 {
-                    continue;
-                }
+            let clip = combine_clip(crate::clip::frame_damage(), cmd.clip);
+            if clip.is_some_and(|c| projection.outside_clip(emitted.bbox, c)) {
+                continue;
             }
 
-            let first_index = indices.len() as u32;
-            let mut base = vertices.len() as u32;
-            let (quads, rest) = emitted.verts.as_chunks::<4>();
-            debug_assert!(
-                rest.is_empty(),
-                "emitted terminal/text geometry must contain 4 vertices per glyph quad"
-            );
-            for quad in quads {
-                vertices.extend_from_slice(quad);
-                indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
-                base += 4;
-            }
+            let first = vertices.len() / 4;
+            debug_assert!(emitted.verts.len().is_multiple_of(4));
+            vertices.extend_from_slice(&emitted.verts);
             draws.push(DrawRange {
-                clip: cmd.clip,
-                first_index,
-                index_count: indices.len() as u32 - first_index,
+                widths: placement.widths,
+                clip,
+                quads: first..vertices.len() / 4,
             });
         }
 
@@ -295,6 +307,6 @@ impl TextRenderer {
         self.run_layout_cache
             .retain(|_, l| frame.saturating_sub(l.last_used) <= LABEL_EVICT_AFTER);
 
-        (vertices, indices, draws)
+        (vertices, draws)
     }
 }

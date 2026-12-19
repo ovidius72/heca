@@ -32,14 +32,8 @@ fn snapshot(rows: usize, cell_h: f32) -> TerminalSnapshot {
 
 #[test]
 fn terminal_damage_copy_bands_full_covers_entire_texture() {
-    let bands = terminal_damage_copy_bands(
-        &TerminalDamage::Full,
-        &snapshot(3, 12.0),
-        36.0,
-        0.0,
-        2.0,
-        72,
-    );
+    let bands =
+        terminal_damage_copy_bands(&TerminalDamage::Full, &snapshot(3, 12.0), 36.0, 0.0, 72);
     assert_eq!(bands, vec![TerminalCopyBand { y: 0, height: 72 }]);
 }
 
@@ -49,7 +43,7 @@ fn terminal_damage_copy_bands_rows_convert_row_ranges_to_pixel_bands() {
         heca_core::backend::TerminalRowRange::new(1, 3),
         heca_core::backend::TerminalRowRange::new(4, 5),
     ]);
-    let bands = terminal_damage_copy_bands(&damage, &snapshot(5, 10.0), 50.0, 0.0, 2.0, 100);
+    let bands = terminal_damage_copy_bands(&damage, &snapshot(5, 10.0), 50.0, 0.0, 100);
     assert_eq!(
         bands,
         vec![
@@ -62,7 +56,7 @@ fn terminal_damage_copy_bands_rows_convert_row_ranges_to_pixel_bands() {
 #[test]
 fn terminal_damage_copy_bands_clamps_rows_to_visible_height() {
     let damage = TerminalDamage::Rows(vec![TerminalRowRange::new(2, 8)]);
-    let bands = terminal_damage_copy_bands(&damage, &snapshot(4, 12.0), 48.0, 0.0, 1.0, 48);
+    let bands = terminal_damage_copy_bands(&damage, &snapshot(4, 12.0), 48.0, 0.0, 48);
     assert_eq!(bands, vec![TerminalCopyBand { y: 24, height: 24 }]);
 }
 
@@ -72,7 +66,7 @@ fn terminal_damage_copy_bands_clamps_rows_to_visible_height() {
 fn terminal_damage_copy_bands_rows_sit_below_the_grid_top() {
     let damage = TerminalDamage::Rows(vec![TerminalRowRange::new(1, 2)]);
     // Grid 10px/row, top inset 8px (padding), scale 2 — texture is the whole surface.
-    let bands = terminal_damage_copy_bands(&damage, &snapshot(5, 10.0), 58.0, 8.0, 2.0, 116);
+    let bands = terminal_damage_copy_bands(&damage, &snapshot(5, 10.0), 58.0, 8.0, 116);
     assert_eq!(bands, vec![TerminalCopyBand { y: 36, height: 20 }]);
 }
 

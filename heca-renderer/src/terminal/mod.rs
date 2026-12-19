@@ -1,9 +1,11 @@
 //! GPU rendering of a terminal snapshot: the render types, the colour helpers,
 //! the [`TerminalRenderer`] itself, and the glyph-cell decorations.
 
+mod bands;
 mod decorations;
 mod render;
 
+pub use bands::merge_row_ranges;
 pub use render::TerminalRenderer;
 
 /// Hyperlink decoration the renderer applies to OSC 8 link spans. Renderer-side

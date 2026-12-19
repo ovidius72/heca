@@ -1,7 +1,8 @@
 //! Keeping every terminal's retained texture up to date.
 
 use super::damage::{
-    graphics_signature, image_row_ranges, retained_damage_to_apply, terminal_damage_copy_bands,
+    TerminalCopyBand, graphics_signature, image_row_ranges, retained_damage_to_apply,
+    terminal_damage_copy_bands,
 };
 use crate::app::terminal_host::TerminalMount;
 use crate::app::terminal_render::{TerminalRenderState, rect_to_text_box};
@@ -41,7 +42,7 @@ pub(crate) fn sync_retained_terminal_layers(
         let mut pane_style = terminal_style;
         pane_style.font_size = state.terminal_font_size(pane.id);
         pane_style.surface_alpha = pane.opacity;
-        let render_key = terminal_layer_render_key(&pane_style);
+        let render_key = terminal_layer_render_key(&pane_style, mount.surface_rect.size);
 
         let physical_size = retained_terminal_texture_size(mount.surface_rect, state.scale_factor);
         // The offscreen scratch must match the pane's exact physical size. A
@@ -72,8 +73,8 @@ pub(crate) fn sync_retained_terminal_layers(
             physical_size.width,
             physical_size.height,
         );
-        let style_changed = layer.render_key != render_key;
-        if style_changed {
+        let render_key_changed = layer.render_key != render_key;
+        if render_key_changed {
             layer.render_key = render_key;
         }
         // A layer created this frame is transparent, so its first update paints
@@ -101,11 +102,11 @@ pub(crate) fn sync_retained_terminal_layers(
         // when there is nothing to do we skip the update entirely so unchanged
         // rows stay visible; otherwise only the dirty rows — text damage plus the
         // rows the inline images cover (`terminal-task-23`) — are re-rendered. A
-        // resize or style change still forces a full repaint. An image placement
+        // resize, projection or style change still forces a full repaint. An image placement
         // change or animation frame advance damages the image rows (old ∪ new).
         let Some(damage) = retained_damage_to_apply(
             resized || created,
-            style_changed,
+            render_key_changed,
             graphics_changed || anim_advanced,
             &mount.damage,
             &image_rows_now,
@@ -151,8 +152,12 @@ fn retain_live_terminal_layers(state: &mut AppState) {
     state.terminal_zoom.retain(|id| backends.is_issued(id));
 }
 
-fn terminal_layer_render_key(style: &TerminalStyle<'_>) -> u64 {
+fn terminal_layer_render_key(style: &TerminalStyle<'_>, size: Size) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    // The shader sees the logical dimensions as f32. Distinct projections can
+    // share one rounded physical texture, even when the PTY grid is unchanged.
+    (size.w as f32).to_bits().hash(&mut hasher);
+    (size.h as f32).to_bits().hash(&mut hasher);
     style.font_size.to_bits().hash(&mut hasher);
     style.surface_alpha.to_bits().hash(&mut hasher);
     style.families.normal.hash(&mut hasher);
@@ -246,23 +251,13 @@ fn render_terminal_layer_update(
         timestamp_writes: None,
     });
 
-    // The texture is the surface's whole box; the grid sits at the content inset
-    // (the padding) inside it and the background fills the whole of it.
-    let local_surface = Rectangle::new(
-        Point::new(0.0, 0.0),
-        Size::new(logical_size.0 as f64, logical_size.1 as f64),
+    let copy_bands = queue_terminal_bands(
+        &mut TerminalRenderer::new(&mut state.text_renderer, &mut state.primitive_renderer),
+        mount,
+        damage,
+        terminal_style,
+        physical_size.height,
     );
-    {
-        let mut terminal_renderer =
-            TerminalRenderer::new(&mut state.text_renderer, &mut state.primitive_renderer);
-        terminal_renderer.render_snapshot_damage(
-            &mount.snapshot,
-            rect_to_text_box(mount.content_rect),
-            terminal_style,
-            Some(rect_to_text_box(local_surface)),
-            damage,
-        );
-    }
     state.primitive_renderer.render(
         &state.device,
         state.terminal_layer_scratch.view(),
@@ -289,48 +284,17 @@ fn render_terminal_layer_update(
         ImageLayer::OverText,
     );
 
-    let copy_bands = terminal_damage_copy_bands(
-        damage,
-        &mount.snapshot,
-        logical_size.1,
-        mount.content_rect.loc.y as f32,
-        state.scale_factor,
-        physical_size.height,
-    );
     let layer_texture = state
         .terminal_layers
         .get(&terminal)
         .expect("terminal layer must exist before updating")
         .texture();
-    for band in copy_bands {
-        encoder.copy_texture_to_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture: state.terminal_layer_scratch.texture(),
-                mip_level: 0,
-                origin: wgpu::Origin3d {
-                    x: 0,
-                    y: band.y,
-                    z: 0,
-                },
-                aspect: wgpu::TextureAspect::All,
-            },
-            wgpu::TexelCopyTextureInfo {
-                texture: layer_texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d {
-                    x: 0,
-                    y: band.y,
-                    z: 0,
-                },
-                aspect: wgpu::TextureAspect::All,
-            },
-            wgpu::Extent3d {
-                width: physical_size.width,
-                height: band.height,
-                depth_or_array_layers: 1,
-            },
-        );
-    }
+    copy_terminal_bands(
+        &mut encoder,
+        state.terminal_layer_scratch.texture(),
+        layer_texture,
+        &copy_bands,
+    );
 
     state.queue.submit(std::iter::once(encoder.finish()));
     state.primitive_renderer.set_screen_size(
@@ -345,6 +309,63 @@ fn render_terminal_layer_update(
         .text_renderer
         .set_target_size(window_physical_size.width, window_physical_size.height);
 }
+
+/// Replace each dirty band at the same physical offset in the retained layer.
+fn copy_terminal_bands(
+    encoder: &mut wgpu::CommandEncoder,
+    scratch: &wgpu::Texture,
+    layer: &wgpu::Texture,
+    bands: &[TerminalCopyBand],
+) {
+    for band in bands {
+        let origin = wgpu::Origin3d {
+            y: band.y,
+            ..Default::default()
+        };
+        encoder.copy_texture_to_texture(
+            wgpu::TexelCopyTextureInfo {
+                origin,
+                ..scratch.as_image_copy()
+            },
+            wgpu::TexelCopyTextureInfo {
+                origin,
+                ..layer.as_image_copy()
+            },
+            wgpu::Extent3d {
+                height: band.height,
+                ..layer.size()
+            },
+        );
+    }
+}
+
+/// Draw neighbouring rows into scratch, but replace only the original damage in the layer.
+fn queue_terminal_bands(
+    renderer: &mut TerminalRenderer<'_>,
+    mount: &TerminalMount,
+    damage: &TerminalDamage,
+    style: TerminalStyle<'_>,
+    texture_height: u32,
+) -> Vec<TerminalCopyBand> {
+    let surface = Rectangle::new(Point::new(0.0, 0.0), mount.surface_rect.size);
+    renderer.render_snapshot_bands(
+        &mount.snapshot,
+        rect_to_text_box(mount.content_rect),
+        style,
+        Some(rect_to_text_box(surface)),
+        damage,
+    );
+    terminal_damage_copy_bands(
+        damage,
+        &mount.snapshot,
+        surface.size.h as f32,
+        mount.content_rect.loc.y as f32,
+        texture_height,
+    )
+}
+
+#[cfg(test)]
+mod regression;
 
 #[cfg(test)]
 mod tests;

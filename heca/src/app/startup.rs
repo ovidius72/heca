@@ -486,6 +486,7 @@ pub(crate) async fn init_state(
         pending_reload: Some(crate::app_state::ReloadReason::Session),
         window_focused,
         window_occluded: false,
+        gpu_retirement: Default::default(),
         system_title: crate::entry::app_name::get().to_owned(),
         current_cursor: winit::window::CursorIcon::Default,
         notification_pick_open: heca_grid_ui::reactive::signal(false),

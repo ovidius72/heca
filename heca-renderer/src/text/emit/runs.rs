@@ -5,7 +5,6 @@ use super::{Emitted, Ink, glyph_quad};
 use crate::text::TextBox;
 use crate::text::TextRenderer;
 use crate::text::layout::{LabelKey, RunGlyph, RunLayout};
-use crate::text::pipeline::TextVertex;
 use crate::text::queue::TextCommand;
 use crate::text::shape;
 
@@ -20,6 +19,7 @@ impl TextRenderer {
         cmd: &TextCommand,
         scaled_size: f32,
         scale: f32,
+        snap_scale: Option<f32>,
     ) -> Emitted {
         let run = cmd
             .run
@@ -47,21 +47,20 @@ impl TextRenderer {
             };
             let buffer = shape::shape(&mut self.font_system, &cmd.text, scaled_size, &face);
 
-            // First pass: collect raw placements (cell column, pen x, bearing, top).
-            // `glyph.start` is a byte offset into the run text; `byte_cols` maps it to
-            // the cell column the glyph anchors to (a ligature anchors to its first
-            // cell). We keep cosmic's natural pen x only to recover the glyph's offset
-            // *within* its cell — the absolute pen is discarded for the grid snap.
+            // The shaper places a whole run. Rebase each cell's pen once,
+            // preserving the offsets of all glyphs within that cell.
             let last_col = run.byte_cols.last().copied().unwrap_or(0);
             let mut line_top = 0.0f32;
             let mut line_height = 0.0f32;
-            // (col, pen_x, left, top, atlas glyph)
-            let mut raw: Vec<(u16, i32, i32, i32, crate::atlas::AtlasGlyph)> = Vec::new();
+            let column = |start: usize| run.byte_cols.get(start).copied().unwrap_or(last_col);
+            let mut glyphs = Vec::new();
             for layout_run in buffer.layout_runs() {
                 line_top = layout_run.line_top;
                 line_height = layout_run.line_height;
+                let pens = CellPens::new(layout_run.glyphs.iter().map(|g| (column(g.start), g.x)));
                 for glyph in layout_run.glyphs {
-                    let physical = glyph.physical((0.0, layout_run.line_y), 1.0);
+                    let col = column(glyph.start);
+                    let physical = glyph.physical((pens.shift(col), layout_run.line_y), 1.0);
                     let Some(ag) = self.atlas.glyph(
                         queue,
                         &mut self.font_system,
@@ -70,38 +69,17 @@ impl TextRenderer {
                     ) else {
                         continue; // whitespace / no bitmap
                     };
-                    let col = run.byte_cols.get(glyph.start).copied().unwrap_or(last_col);
-                    let top = physical.y - ag.top;
-                    raw.push((col, physical.x, ag.left, top, ag));
-                }
-            }
-
-            // Per-cell anchor pen: the smallest pen x among glyphs in that cell, so a
-            // glyph's intra-cell offset is `pen_x - anchor + bearing`. For the common
-            // one-glyph-per-cell case this is just the side bearing.
-            let mut anchor: std::collections::HashMap<u16, i32> = std::collections::HashMap::new();
-            for &(col, pen_x, _, _, _) in &raw {
-                anchor
-                    .entry(col)
-                    .and_modify(|a| *a = (*a).min(pen_x))
-                    .or_insert(pen_x);
-            }
-
-            let glyphs = raw
-                .into_iter()
-                .map(|(col, pen_x, left, top, ag)| {
-                    let off_x = (pen_x - anchor.get(&col).copied().unwrap_or(pen_x) + left) as f32;
-                    RunGlyph {
+                    glyphs.push(RunGlyph {
                         col,
-                        off_x,
-                        top: top as f32,
+                        off_x: (physical.x + ag.left) as f32,
+                        top: (physical.y - ag.top) as f32,
                         w: ag.width as f32,
                         h: ag.height as f32,
                         uv: ag.uv,
                         own_colours: ag.own_colours,
-                    }
-                })
-                .collect();
+                    });
+                }
+            }
 
             self.run_layout_cache.insert(
                 key.clone(),
@@ -117,28 +95,32 @@ impl TextRenderer {
         let layout = self.run_layout_cache.get_mut(&key).expect("just inserted");
         layout.last_used = self.frame;
         if layout.glyphs.is_empty() {
-            return Emitted {
-                verts: Vec::new(),
-                bbox: [0.0; 4],
-                last_used: self.frame,
-            };
+            return Ink::with_capacity(0).finish(self.frame);
         }
 
         // Vertical: center the stable line box within the cell height, then place each
         // glyph by its top relative to the line top (matches the generic line-box path,
         // so baselines don't jump with ascenders/descenders).
         let line_box_top = cmd.y + (cmd.h - layout.line_height / scale) * 0.5;
-        let cell_w = run.cell_w;
         let slant = shape::faux_italic_slant(layout.line_height, scale, cmd.faux_italic);
 
-        let mut verts: Vec<TextVertex> = Vec::with_capacity(layout.glyphs.len() * 4);
-        let mut ink = Ink::new();
+        let mut ink = Ink::with_capacity(layout.glyphs.len());
+        // Snap only when one bitmap texel maps to one target pixel. With
+        // intentional scaling, rounding can move a thin stroke off its sample.
+        let bitmap_x = snap_scale.unwrap_or(scale);
         for g in &layout.glyphs {
-            // Grid snap: cell column → exact x, plus the glyph's intra-cell offset.
+            // Snap the absolute cell origin once. A fractional quad filters the atlas
+            // across texels and can drop its last ink column at a half-pixel edge.
+            // Rounding the advance instead would accumulate error along the row.
+            let column = run.start_col + usize::from(g.col);
+            let mut cell_x = cmd.x + column as f32 * run.cell_w;
+            if let Some(scale_x) = snap_scale {
+                cell_x = (cell_x * scale_x).round() / scale_x;
+            }
             let rect = TextBox {
-                x: cmd.x + g.col as f32 * cell_w + g.off_x / scale,
+                x: cell_x + g.off_x / bitmap_x,
                 y: line_box_top + (g.top - layout.line_top) / scale,
-                w: g.w / scale,
+                w: g.w / bitmap_x,
                 h: g.h / scale,
             };
             // Color each glyph by its own cell, so a ligature crossing a color
@@ -148,13 +130,47 @@ impl TextRenderer {
                 .get(g.col as usize)
                 .copied()
                 .unwrap_or(cmd.color);
-            verts.extend(glyph_quad(rect, slant, g.uv, color, 0.0, g.own_colours));
-            ink.add(rect, slant);
+            ink.push(glyph_quad(rect, slant, g.uv, color, 0.0, g.own_colours));
         }
-        Emitted {
-            verts,
-            bbox: ink.bbox(0.0),
-            last_used: self.frame,
+        ink.finish(self.frame)
+    }
+}
+
+/// A cell's leftmost pen can arrive last in right-to-left text. Resolve the
+/// whole line before applying a single translation to each cell's glyphs.
+struct CellPens(std::collections::HashMap<u16, f32>);
+
+impl CellPens {
+    fn new(glyphs: impl Iterator<Item = (u16, f32)>) -> Self {
+        let mut pens = std::collections::HashMap::<u16, f32>::new();
+        for (col, pen) in glyphs {
+            pens.entry(col)
+                .and_modify(|x| *x = x.min(pen))
+                .or_insert(pen);
+        }
+        Self(pens)
+    }
+
+    fn shift(&self, col: u16) -> f32 {
+        -self.0[&col]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::CellPens;
+
+    #[test]
+    fn glyphs_in_one_cell_keep_their_shaped_distance_in_both_directions() {
+        let left = (1, 7.75_f32);
+        let right = (1, 11.25_f32);
+        let next = (2, 16.5_f32);
+        for order in [[left, right, next], [next, right, left]] {
+            let pens = CellPens::new(order.into_iter());
+            let placed = |(col, pen): (u16, f32)| pen + pens.shift(col);
+            assert_eq!(placed(left), 0.0);
+            assert_eq!(placed(right), 3.5);
+            assert_eq!(placed(next), 0.0);
         }
     }
 }
