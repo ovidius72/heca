@@ -1,7 +1,6 @@
 //! Text geometry in whole quads. Passes in one frame may share a command
 //! encoder, so their vertex data must remain distinct until submission.
 
-use super::emit::EMIT_EVICT_AFTER;
 use super::pipeline::TextVertex;
 use crate::clip::{combine_clip, frame_damage, scissor_px};
 use std::ops::Range;
@@ -23,7 +22,7 @@ pub(super) struct Geometry {
     indices: wgpu::Buffer,
     capacity: usize,
     used: usize,
-    recent_pages: [usize; EMIT_EVICT_AFTER as usize],
+    previous_pages: usize,
 }
 
 impl Geometry {
@@ -46,17 +45,16 @@ impl Geometry {
             indices,
             capacity,
             used: 0,
-            recent_pages: [0; EMIT_EVICT_AFTER as usize],
+            previous_pages: 0,
         }
     }
 
     pub(super) fn begin_frame(&mut self) {
-        // Full and partial repaints can alternate. Keep the high-water mark
-        // over the same short window as the emitted glyphs, plus one base page.
-        self.recent_pages.rotate_right(1);
-        self.recent_pages[0] = self.used.div_ceil(self.capacity);
-        self.pages
-            .truncate(self.recent_pages.into_iter().max().unwrap_or(0).max(1));
+        // Bridge one partial repaint between full frames. Two light frames
+        // release the peak, even if rendering then stops while hidden.
+        let pages = self.used.div_ceil(self.capacity);
+        self.pages.truncate(pages.max(self.previous_pages).max(1));
+        self.previous_pages = pages;
         self.used = 0;
     }
 
@@ -182,9 +180,9 @@ mod tests {
         draw(&mut renderer, false);
         assert!(expected == draw(&mut renderer, true));
         assert_eq!(renderer.geometry.pages[1], second);
-        for _ in 0..=EMIT_EVICT_AFTER {
-            renderer.begin_frame();
-        }
+        draw(&mut renderer, false);
+        draw(&mut renderer, false);
+        renderer.begin_frame();
         assert_eq!(renderer.geometry.pages.len(), 1);
         for capacity in [1, 2, 3, 5, 9] {
             renderer.geometry = Geometry::with_budget(&device, QUAD_BYTES * capacity);
