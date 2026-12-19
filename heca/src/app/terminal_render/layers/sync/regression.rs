@@ -1,5 +1,7 @@
 //! Pixel comparisons through the terminal layer's own rendering path.
+use super::super::blit::TerminalBlit;
 use super::{TerminalCopyBand, TerminalMount, queue_terminal_bands, tests::style};
+use crate::app::terminal_render::TerminalTarget;
 use crate::app_state::{RetainedTerminalLayer, RetainedTerminalScratch};
 use heca_core::backend::{FakeBackend, PaneBackend, TerminalDamage, TerminalRowRange};
 use heca_core::layout::{Point, Rectangle, Size};
@@ -74,23 +76,30 @@ impl TerminalFrame {
         backdrop: &Backdrop,
         scratch: &RetainedTerminalScratch,
         bands: &[TerminalCopyBand],
+        clip: Option<Rectangle>,
     ) -> Vec<u8> {
         let output = RetainedTerminalScratch::new(&self.device, FORMAT, SIDE, SIDE);
         let mut encoder = self.device.create_command_encoder(&Default::default());
         super::copy_terminal_bands(&mut encoder, scratch.texture(), layer.texture(), bands);
         let side = SIDE as f32;
-        backdrop.draw(
-            &self.device,
-            &self.queue,
+        let logical = f64::from(side) / SCALE;
+        TerminalBlit {
+            device: &self.device,
+            queue: &self.queue,
+            backdrop,
+            target: &TerminalTarget {
+                view: output.view(),
+                stencil: None,
+            },
+            viewport_px: (side, side),
+            scale: SCALE as f32,
+        }
+        .draw(
             &mut encoder,
-            output.view(),
             layer.view(),
-            (side, side),
-            (0.0, 0.0, side, side),
-            None,
+            Rectangle::from_size(Size::new(logical, logical)),
+            clip,
             1.0,
-            0.0,
-            None,
         );
         self.queue.submit([encoder.finish()]);
         rgba8_pixels(&self.device, &self.queue, output.texture())
@@ -120,46 +129,63 @@ fn compare_bands(cases: &[(usize, u32, u32)]) {
     for alpha in [0.6, 1.0] {
         let style = style(7.0, alpha);
         let (bands, scratch) = frame.draw(&mount, &TerminalDamage::Full, style, SCALE);
-        let mut previous = frame.composite(&layer, &backdrop, &scratch, &bands);
+        let previous = frame.composite(&layer, &backdrop, &scratch, &bands, None);
         assert!(previous.as_chunks::<4>().0.iter().all(|pixel| pixel[3] > 0));
+        let mut ranges = Vec::new();
+        let mut expected_bands = Vec::new();
         for &(row, top, bottom) in cases {
-            // Change the damaged row so skipping the copy cannot pass the comparison.
+            // Each band must change so a missing second copy is observable.
             let cell = &mut mount.snapshot.lines[row].cells[0];
             cell.bg[1] = 1.0 - cell.bg[1];
-            let damage = TerminalDamage::Rows(vec![TerminalRowRange::new(row, row + 1)]);
-            let (bands, scratch) = frame.draw(&mount, &damage, style, SCALE);
+            ranges.push(TerminalRowRange::new(row, row + 1));
+            expected_bands.push(TerminalCopyBand {
+                y: top,
+                height: bottom - top,
+            });
+        }
+        let (bands, scratch) = frame.draw(&mount, &TerminalDamage::Rows(ranges), style, SCALE);
+        assert_eq!(bands, expected_bands);
+        let partial = frame.composite(&layer, &backdrop, &scratch, &bands, None);
+        // Crop the left edge through the changed cells. Pixels inside must
+        // match the full scene at their original coordinates, not stretch.
+        let clip = Rectangle::new(Point::new(6.0, 0.0), Size::new(26.0, 32.0));
+        let cropped = frame.composite(&layer, &backdrop, &scratch, &[], Some(clip));
+        let (bands, scratch) = frame.draw(&mount, &TerminalDamage::Full, style, SCALE);
+        let full = frame.composite(&layer, &backdrop, &scratch, &bands, None);
+        for band in expected_bands {
+            let start = (band.y * STRIDE) as usize;
+            let end = ((band.y + band.height) * STRIDE) as usize;
+            assert!(previous[start..end] != full[start..end]);
+        }
+        let edge = (clip.loc.x * SCALE) as usize * 4;
+        for (y, expected) in full.as_chunks::<{ STRIDE as usize }>().0.iter().enumerate() {
+            let offset = y * STRIDE as usize;
+            let end = offset + STRIDE as usize;
+            assert_eq!(&partial[offset..end], expected, "y {y}, alpha {alpha}");
+            assert!(cropped[offset..offset + edge].iter().all(|&b| b == 0));
             assert_eq!(
-                bands,
-                [TerminalCopyBand {
-                    y: top,
-                    height: bottom - top
-                }]
+                &cropped[offset + edge..end],
+                &expected[edge..],
+                "crop at y {y}"
             );
-            let partial = frame.composite(&layer, &backdrop, &scratch, &bands);
-            let (bands, scratch) = frame.draw(&mount, &TerminalDamage::Full, style, SCALE);
-            let full = frame.composite(&layer, &backdrop, &scratch, &bands);
-            assert!(full != previous, "row {row} must change");
-            for (y, (actual, expected)) in partial
-                .as_chunks::<{ STRIDE as usize }>()
-                .0
-                .iter()
-                .zip(full.as_chunks::<{ STRIDE as usize }>().0)
-                .enumerate()
-            {
-                assert_eq!(actual, expected, "row {row}, y {y}, alpha {alpha}");
-            }
-            previous = full;
         }
     }
 }
 
 #[test]
 fn terminal_band_interior_preserves_neighbouring_pixels() {
-    compare_bands(&[(1, 17, 32), (2, 32, 47)]);
+    compare_bands(&[(1, 17, 32)]);
+    compare_bands(&[(2, 32, 47)]);
 }
 
 #[test]
 fn terminal_band_edges_preserve_surface_padding() {
+    compare_bands(&[(0, 3, 18)]);
+    compare_bands(&[(3, 46, 61)]);
+}
+
+#[test]
+fn terminal_band_copies_disjoint_rows_in_one_frame() {
     compare_bands(&[(0, 3, 18), (3, 46, 61)]);
 }
 
