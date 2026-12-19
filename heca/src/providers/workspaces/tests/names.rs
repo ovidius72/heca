@@ -19,7 +19,7 @@ fn a_retained_sidebar_filters_short_names_and_publishes_a_quiet_program_without_
         let (seams, mut reg) = fx.split("left");
         DockView {
             tree: &tree,
-            scroll: heca_grid_ui::reactive::signal(0.0),
+            scroll: heca_reactive::signal(0.0),
         }
         .build(&seams, &mut reg)
     };
@@ -75,7 +75,7 @@ fn a_cards_pip_follows_the_panes_process_without_rebuilding() {
         let (seams, mut reg) = fx.split("left");
         DockView {
             tree: &tree,
-            scroll: heca_grid_ui::reactive::signal(0.0),
+            scroll: heca_reactive::signal(0.0),
         }
         .build(&seams, &mut reg)
     };
@@ -93,4 +93,45 @@ fn a_cards_pip_follows_the_panes_process_without_rebuilding() {
     runtime.status = ProcessStatus::Success;
     fx.store.panes.set_runtime(pane, &runtime, None);
     assert!(!lit(&mut root), "the next success turns it back");
+}
+
+/// **A card's lines read the pane themselves** — the line for the folder is kept while the pane
+/// moves to another folder, and shows the new one: what a line says comes from the pane, never
+/// from a copy taken when the line was made.
+#[test]
+fn a_kept_card_line_shows_the_panes_new_folder() {
+    let tree = testing::tree();
+    let mut fx = testing::Fixture::default();
+    let pane = PaneId(1);
+    let mut runtime = PaneRuntime {
+        program: Some("zsh".into()),
+        cwd: Some("/work/first-folder".into()),
+        ..Default::default()
+    };
+    fx.store.panes.set_runtime(pane, &runtime, None);
+    let root = {
+        let (seams, mut reg) = fx.split("left");
+        DockView {
+            tree: &tree,
+            scroll: heca_reactive::signal(0.0),
+        }
+        .build(&seams, &mut reg)
+    };
+    let mut root = Flex::column().child(root);
+    let says = |root: &mut Flex, folder: &str| {
+        crate::chrome::paint_chrome_root(root, 340.0, 800.0, &fx.theme)
+            .iter()
+            .any(|command| matches!(command, DrawCommand::Text(text) if text.text.contains(folder)))
+    };
+    assert!(says(&mut root, "first-folder"), "the folder it starts in");
+    runtime.cwd = Some("/work/second-folder".into());
+    fx.store.panes.set_runtime(pane, &runtime, None);
+    assert_eq!(
+        (
+            says(&mut root, "second-folder"),
+            says(&mut root, "first-folder")
+        ),
+        (true, false),
+        "the same card, the new folder"
+    );
 }

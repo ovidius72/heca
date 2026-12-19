@@ -11,12 +11,12 @@
 use crate::app::scene_flush::{ChromePassOpts, Flushed, flush_scene};
 use crate::app::terminal_render::TerminalRenderState;
 use crate::app_state::AppState;
-use crate::chrome::ChromeConfig;
 
 mod damage;
 mod draw;
 mod host_work;
 mod panes;
+pub(crate) mod workspace;
 
 pub(crate) use damage::Repaint;
 
@@ -26,7 +26,6 @@ pub(super) use panes::{collect_panes, paint_window, sync_terminal_layers};
 
 /// What every phase of a frame reads, worked out once at the top.
 pub(super) struct FrameValues {
-    chrome: ChromeConfig,
     /// The window in physical pixels.
     phys_size: winit::dpi::PhysicalSize<u32>,
     scale: f32,
@@ -88,21 +87,10 @@ pub(super) fn begin(state: &mut AppState) -> Option<FrameValues> {
     }
     state.needs_redraw = false;
     let _ = crate::chrome::sync_chrome_state(state);
-    // Tell the workspace what the columns and the floats are this frame: it keeps the panes that
-    // are still there, builds the ones that arrived and places each itself.
-    crate::app::places::sync(state);
-    crate::chrome::seat_workspace(state);
-    crate::app::tree_focus::give_focused_pane_the_keyboard(state);
-    // A terminal is kept only while something owns it: a pane that is shown, or a named terminal.
-    crate::chrome::panes::terminal::retain_owned(state);
-    // The terminals extensions declared since the last frame are started now, so the scenes
-    // painted next already place them.
-    crate::chrome::panes::terminal::start_declared(state);
-    crate::chrome::panes::terminal::sync_titles(state);
+    panes::prepare_chrome(state);
 
     let phys_size = state.window.inner_size();
     let scale = state.scale_factor as f32;
-    let chrome = ChromeConfig::of(state);
     state.text_renderer.begin_frame();
     state.text_renderer.set_clip(None);
     // Reset the grid renderer's persistent vertex/index buffer offsets once per frame so each flush
@@ -113,7 +101,6 @@ pub(super) fn begin(state: &mut AppState) -> Option<FrameValues> {
     // written onto the pane by the workspace, which is also where it becomes the hue the pane
     // publishes to its contents. Reading them here meant the host decided how a widget looked.
     Some(FrameValues {
-        chrome,
         phys_size,
         scale,
         w: phys_size.width as f32 / scale,

@@ -7,7 +7,9 @@ impl<'a> PaintCx<'a> {
     /// Run `f` with draws routed to the scene's **overlay layer** (painted on
     /// top of everything). Used by popovers/dropdowns for correct z-order.
     pub fn with_overlay(&mut self, f: impl FnOnce(&mut PaintCx<'a>)) {
-        // The overlay band starts unclipped, so no corner from below reaches into it.
+        // Scene::begin_overlay leaves the page clip behind. Placement (notably hint
+        // keycaps) must see the same window and any clips opened inside this band.
+        let clip = self.clip.replace(Rectangle::from_size(self.viewport));
         let rounded = self.rounded.take();
         // **And in the theme's accent, not its container's.** An overlay is a surface of the
         // window, drawn above everything: a tooltip or a menu opened from a pane that is not the
@@ -17,6 +19,7 @@ impl<'a> PaintCx<'a> {
         f(self);
         self.scene.end_overlay();
         self.published_accent = accent;
+        self.clip = clip;
         self.rounded = rounded;
     }
 
@@ -26,6 +29,19 @@ impl<'a> PaintCx<'a> {
     /// called inside, and paints in place inside an overlay.
     pub fn outline(&mut self, f: impl FnOnce(&mut PaintCx<'a>)) {
         self.scene.begin_outline();
+        f(self);
+        self.scene.end_outline();
+    }
+
+    /// **[`outline`](Self::outline) for a widget's own frame** — a border drawn outside `around`
+    /// (its box), a glow — reaching `reach` logical px past it. No container that holds the widget
+    /// cuts the frame there, on any side where the box lies inside the container: a pane resting
+    /// against the edge of the area that clips it keeps its whole border. A side where the box
+    /// already crosses the container's edge (scrolled half out of view) is cut as its content is.
+    pub fn frame(&mut self, around: Rectangle, reach: f32, f: impl FnOnce(&mut PaintCx<'a>)) {
+        let around = self.transform.rect(around);
+        self.scene
+            .begin_frame(Some((around, reach * self.transform.scale)));
         f(self);
         self.scene.end_outline();
     }
@@ -50,12 +66,13 @@ impl<'a> PaintCx<'a> {
     ) {
         // Through the one door, so the clip follows the picture's translation and scale like
         // everything it cuts.
-        self.emit(DrawCommand::PushClip(self.placed(rect)));
+        self.emit(DrawCommand::PushClip(rect));
+        let rect = self.transform.rect(rect);
         let rounded = self.rounded;
         if radius > 0.0 {
             self.rounded = Some(crate::scene::Rounded {
-                rect: self.scaled_rect(self.placed(rect)),
-                radius: radius * self.scale,
+                rect,
+                radius: radius * self.transform.scale,
             });
         }
         // Remembered as well as emitted: the renderer's scissor cannot help a draw that goes into
@@ -80,7 +97,13 @@ impl<'a> PaintCx<'a> {
     /// see `paint_hint_label`, which keeps a keycap inside the
     /// dock its row lives in rather than letting it fall on the frame.
     pub fn clip(&self) -> Option<Rectangle> {
-        self.clip
+        self.clip.map(|rect| self.transform.local_rect(rect))
+    }
+
+    /// Resolve the layer boundary in window coordinates before returning to layout space.
+    pub(crate) fn layer_clip(&self, base: &crate::Base) -> Option<Rectangle> {
+        base.layer_clip(self.clip)
+            .map(|rect| self.transform.local_rect(rect))
     }
 
     /// The active theme.
@@ -93,18 +116,8 @@ impl<'a> PaintCx<'a> {
     /// use when the caller gave them none. This is `color` inheritance in the CSS sense, and it is
     /// how a control tints the content it *composes* rather than draws.
     ///
-    /// A control (e.g. [`Button`](crate::widgets::Button)) cannot set its children's colors
-    /// directly: children are `impl Component`, so it doesn't know their types, and the
-    /// [`Theme`] its state color derives from is only reachable here, in `paint`. So instead of
-    /// pushing color *into* the children, it publishes one value they *pull*:
-    ///
-    /// ```ignore
-    /// // In the control's `paint`, after its own chrome:
-    /// let tint = accent.lerp(on_accent, hover_progress);          // state-derived, per frame
-    /// cx.with_content_color(tint, |cx| {
-    ///     for child in &self.base.children { child.paint(cx); }   // children just paint themselves
-    /// });
-    /// ```
+    /// A control declares that value with [`content_style`](crate::builders::ToneExt::content_style).
+    /// The paint walk, not the control, draws the children in it.
     ///
     /// The control repaints every frame while its hover/press animation runs, so the value changes
     /// each frame and **the children animate without knowing anything about hover, or the parent,
@@ -115,9 +128,9 @@ impl<'a> PaintCx<'a> {
     /// (`Badge::danger`, `StatusDot::online`) ignores it entirely — exactly as a `.badge-danger`
     /// stays red inside a colored parent on the web. Nesting restores the outer value on exit.
     pub fn with_content_color(&mut self, color: Color, f: impl FnOnce(&mut PaintCx<'a>)) {
-        let previous = self.content_color.replace(color);
-        f(self);
-        self.content_color = previous;
+        crate::component::ContentStyle::new()
+            .color(color)
+            .apply(self, f);
     }
 
     /// The inherited content color, if a parent published one via
@@ -137,7 +150,7 @@ impl<'a> PaintCx<'a> {
     /// accent and nothing else. A composition that has a hue of its own needs both: a
     /// notification card is severity-toned, and a `Retry` inside a *danger* card cannot be blue.
     ///
-    /// **Why a second channel rather than widening the first**: `Item`, `Row`, `Choice`,
+    /// **Why a second channel rather than widening the first**: `Row`, `Choice`,
     /// `ContextMenu`, `CommandPalette` and `Select` all publish a content colour today, and every
     /// button composed inside one would have silently restyled. This one starts empty — nothing
     /// publishes it — so a control looks exactly as it did unless a container asks otherwise.
@@ -146,9 +159,9 @@ impl<'a> PaintCx<'a> {
     /// build time, so a theme reload re-tones what is already on screen. Nesting restores the
     /// outer value on exit.
     pub fn with_accent(&mut self, tone: Color, f: impl FnOnce(&mut PaintCx<'a>)) {
-        let previous = self.published_accent.replace(tone);
-        f(self);
-        self.published_accent = previous;
+        crate::component::ContentStyle::new()
+            .accent(tone)
+            .apply(self, f);
     }
 
     /// The inherited control tone, if a container published one via
@@ -200,9 +213,9 @@ impl<'a> PaintCx<'a> {
     /// ([`icon_glowing`](Self::icon_glowing), [`rect`](Self::rect)), never by the
     /// publisher. Scaling before publishing would apply the setting twice.
     pub fn with_content_glow(&mut self, glow: Option<Glow>, f: impl FnOnce(&mut PaintCx<'a>)) {
-        let previous = std::mem::replace(&mut self.content_glow, glow);
-        f(self);
-        self.content_glow = previous;
+        crate::component::ContentStyle::new()
+            .glow(glow)
+            .apply(self, f);
     }
 
     /// The inherited content glow, if a parent published one via

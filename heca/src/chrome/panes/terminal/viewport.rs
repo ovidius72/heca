@@ -6,16 +6,15 @@
 //! ([`Viewport`]) and what a click means ([`ScrollTarget`]).
 
 use std::cell::RefCell;
-use std::rc::{Rc, Weak};
+use std::rc::Rc;
 
 use super::input::Seams;
 use heca_config::appearance::ScrollbarVisibility;
 use heca_config::theme::ModifierKey;
-use heca_grid_ui::builders::{EventExt, LayoutExt};
-use heca_grid_ui::reactive::{Signal, SignalGet, SignalUpdate};
+use heca_grid_ui::builders::{EventExt, LayoutExt, PresenceExt};
 use heca_grid_ui::style::Length;
 use heca_grid_ui::widgets::{BadgeButton, ScrollBar};
-use heca_grid_ui::{Component, SignalData};
+use heca_reactive::{Signal, SignalGet};
 
 /// **What a terminal's viewport looks like right now**, as plain data: how many rows it shows, how
 /// many the backend keeps, how far up it is scrolled — and which of the two controls the user
@@ -134,122 +133,65 @@ pub(super) fn rows_above(content: f32, viewport: f32, offset_from_top: f64) -> u
     (max - offset_from_top).round().clamp(0.0, max) as usize
 }
 
-/// **The handles a built set of controls is driven through** — the signals the two widgets read.
-/// They are `Copy` handles, so keeping them costs nothing and the widgets stay in the tree.
-pub(super) struct Controls {
-    content: Signal<f32>,
-    viewport: Signal<f32>,
-    offset: Signal<f32>,
-    bar_visible: Signal<bool>,
-    badge_visible: Signal<bool>,
-    badge_label: Signal<String>,
-}
-
-impl Controls {
-    /// Build the two widgets and the handles that drive them.
-    ///
-    /// Returns the widgets to put under the terminal, which lays them out: the bar flows to its
-    /// right edge at its full height, and the chip is taken out of the flow and left at the
-    /// container's own top-right corner — a layout, not a measurement.
-    pub(super) fn build(intents: &IntentSlot) -> (Self, [heca_grid_ui::WidgetModel; 2]) {
-        let to_bottom = intents.clone();
-        let mut badge = BadgeButton::accent("0 lines above").on_click(move |ev| {
-            if let Some(i) = to_bottom.borrow().as_ref() {
-                for intent in i.scroll.to_bottom() {
-                    ev.dispatch(intent);
-                }
+/// **The scrollback controls** — the scrollbar and the "N lines above" chip — following the
+/// terminal's `viewport`, the one value every node placed for the terminal reads. Nothing is pushed
+/// into them: they show what the viewport says, and a drag or a click sends the terminal's scroll
+/// intents; the terminal scrolls, and the viewport it then shows moves them.
+///
+/// Returned to sit under the terminal, which lays them out: the bar flows to its right edge at its
+/// full height, and the chip is taken out of the flow and left at the container's own top-right
+/// corner — a layout, not a measurement.
+pub(super) fn controls(
+    intents: &IntentSlot,
+    viewport: Signal<Option<Viewport>>,
+) -> [heca_grid_ui::WidgetModel; 2] {
+    let shown = move |read: fn(&Viewport) -> bool| move || viewport.get().is_some_and(|v| read(&v));
+    let rows = move |read: fn(&Viewport) -> f32| move || viewport.get().map_or(0.0, |v| read(&v));
+    let to_bottom = intents.clone();
+    // A small chip over the text: its text takes the caption step, not the terminal's font.
+    let badge = BadgeButton::accent(move || {
+        viewport
+            .get()
+            .map_or_else(String::new, |v| lines_above(v.offset))
+    })
+    .visible(shown(Viewport::badge_shown))
+    .size(heca_grid_ui::style::WidgetSize::Caption)
+    .on_click(move |ev| {
+        if let Some(i) = to_bottom.borrow().as_ref() {
+            for intent in i.scroll.to_bottom() {
+                ev.dispatch(intent);
             }
-        });
-        badge.base_mut().visible.set(false);
+        }
+    })
+    // Out of the flow, with every edge left to the container: it lands where a lone child would,
+    // which for a row that ends at the right is the right edge, at the top.
+    .at_rect(Length::Auto, Length::Auto, Length::Auto, Length::Auto);
 
-        let to_offset = intents.clone();
-        let mut bar = ScrollBar::new();
-        let content = bar.content_extent_signal();
-        let viewport = bar.viewport_extent_signal();
-        bar = bar.on_change(move |action| {
-            if let SignalData::Float(top) = action.data
-                && let Some(i) = to_offset.borrow().as_ref()
-            {
+    let to_offset = intents.clone();
+    let bar = ScrollBar::new()
+        .visible(shown(Viewport::scrollbar_shown))
+        .scroll_height(rows(|v| v.scrollback_rows as f32))
+        .client_height(rows(|v| v.rows as f32))
+        // The terminal's offset, shown: a drag asks the terminal to scroll, and the thumb follows
+        // the viewport the terminal then shows.
+        .value(rows(Viewport::offset_from_top))
+        .on_change(move |top: f32| {
+            let Some(v) = viewport.get_untracked() else {
+                return;
+            };
+            if let Some(i) = to_offset.borrow().as_ref() {
                 // Handed the thumb's position, not the event, so it sends — to the same place.
-                let rows = rows_above(content.get_untracked(), viewport.get_untracked(), top);
+                let rows = rows_above(v.scrollback_rows as f32, v.rows as f32, f64::from(top));
                 for intent in i.scroll.to_offset(rows) {
                     heca_grid_ui::intent::send(intent);
                 }
             }
-        });
-        bar.base_mut().visible.set(false);
-
-        let controls = Self {
-            content,
-            viewport,
-            offset: bar.offset_signal(),
-            bar_visible: bar.base().visible,
-            badge_visible: badge.base().visible,
-            badge_label: badge.label_signal(),
-        };
-        let bar = bar.height(Length::Percent(1.0));
-        // Out of the flow, with every edge left to the container: it lands where a lone child
-        // would, which for a row that ends at the right is the right edge, at the top.
-        let badge = badge.at_rect(Length::Auto, Length::Auto, Length::Auto, Length::Auto);
-        let layers: [heca_grid_ui::WidgetModel; 2] = [
-            heca_grid_ui::WidgetModel::new(bar),
-            heca_grid_ui::WidgetModel::new(badge),
-        ];
-        (controls, layers)
-    }
-
-    /// Show `viewport`. Returns whether anything the user can see changed.
-    pub(super) fn show(&self, viewport: &Viewport) -> bool {
-        let before = (
-            self.content.get_untracked(),
-            self.viewport.get_untracked(),
-            self.offset.get_untracked(),
-            self.bar_visible.get_untracked(),
-            self.badge_visible.get_untracked(),
-            self.badge_label.get_untracked(),
-        );
-        self.content.set(viewport.scrollback_rows as f32);
-        self.viewport.set(viewport.rows as f32);
-        self.offset.set(viewport.offset_from_top());
-        self.bar_visible.set(viewport.scrollbar_shown());
-        self.badge_visible.set(viewport.badge_shown());
-        if viewport.badge_shown() {
-            self.badge_label.set(lines_above(viewport.offset));
-        }
-        before.0 != self.content.get_untracked()
-            || before.1 != self.viewport.get_untracked()
-            || before.2 != self.offset.get_untracked()
-            || before.3 != self.bar_visible.get_untracked()
-            || before.4 != self.badge_visible.get_untracked()
-            || before.5 != self.badge_label.get_untracked()
-    }
-}
-
-/// Every set of controls built for one terminal — one per node placed in a tree. The terminal
-/// shows a viewport on all that are still alive, forgets the rest, and gives a node placed later
-/// the viewport it last showed — so a rebuilt tree agrees with the one it replaced.
-#[derive(Default)]
-pub(super) struct Placed {
-    nodes: Vec<Weak<Controls>>,
-    last: Option<Viewport>,
-}
-
-impl Placed {
-    pub(super) fn add(&mut self, controls: &Rc<Controls>) {
-        self.nodes.retain(|c| c.strong_count() > 0);
-        if let Some(viewport) = &self.last {
-            controls.show(viewport);
-        }
-        self.nodes.push(Rc::downgrade(controls));
-    }
-
-    pub(super) fn show(&mut self, viewport: &Viewport) -> bool {
-        self.last = Some(*viewport);
-        self.nodes
-            .iter()
-            .filter_map(Weak::upgrade)
-            .fold(false, |changed, c| c.show(viewport) | changed)
-    }
+        })
+        .height(Length::FULL);
+    [
+        heca_grid_ui::WidgetModel::new(bar),
+        heca_grid_ui::WidgetModel::new(badge),
+    ]
 }
 
 #[cfg(test)]

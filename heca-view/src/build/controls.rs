@@ -1,5 +1,5 @@
 use super::{Parent, Style};
-use crate::{PropValue, ViewGlyph, ViewLabelSide, ViewMarker, ViewNode, ViewVariant, WidgetId};
+use crate::{PropValue, ViewGlyph, ViewLabelSide, ViewNode, ViewVariant, WidgetId};
 
 builder!(
     /// A theme-driven segment, optionally with arrowheads.
@@ -58,14 +58,22 @@ builder!(
 );
 
 impl ScrollBar {
-    pub fn content_extent(self, value: f32) -> Self {
-        self.prop("content_extent", value)
+    /// How long the content is, in any unit. DOM `scrollHeight`.
+    pub fn scroll_height(self, value: f32) -> Self {
+        self.prop("scroll_height", value)
     }
-    pub fn viewport_extent(self, value: f32) -> Self {
-        self.prop("viewport_extent", value)
+    /// How much of the content is in view, in the same unit. DOM `clientHeight`.
+    pub fn client_height(self, value: f32) -> Self {
+        self.prop("client_height", value)
     }
-    pub fn offset(self, value: f32) -> Self {
-        self.prop("offset", value)
+    /// How far down the view is, from the top of the content (DOM `scrollTop`) — yours: a drag
+    /// sends `change` with the new offset and the bar moves when you describe it again.
+    pub fn value(self, value: f32) -> Self {
+        self.prop("value", value)
+    }
+    /// Where the view starts; the bar then moves with the user's drags on its own.
+    pub fn default_value(self, value: f32) -> Self {
+        self.prop("default_value", value)
     }
 }
 
@@ -74,8 +82,8 @@ builder!(
     ///
     /// As the room runs out it shows icons instead of words, and whatever still does not fit
     /// collapses into a ⋮ menu running the same actions — none of which you write. Give each button
-    /// **both** `text` and `icon`: the text is its menu row and its words on hover, the icon is what
-    /// it shows once there is no room for words.
+    /// **both** `text` and `icon`: the text is its menu row and its words on hover, the icon is
+    /// what it shows once there is no room for words.
     ButtonGroup => ButtonGroup
 );
 
@@ -84,17 +92,11 @@ builder!(
     RailCell => RailCell
 );
 
-builder!(
-    /// A single selectable list row.
-    Item => Item
-);
-
 impl Parent for Tabs {}
 impl Parent for Choice {}
 impl Parent for Button {}
 impl Parent for Select {}
 impl Parent for ButtonGroup {}
-impl Parent for Item {}
 
 impl Button {
     /// A leading icon.
@@ -116,8 +118,8 @@ impl Button {
     /// **Held on** — a toggled status rather than a transient hover, painted as a persistent
     /// tone-tinted wash and a firm border under whatever the variant draws. The same state, and the
     /// same look, as an icon button's.
-    pub fn active(self, on: bool) -> Self {
-        self.prop("active", on)
+    pub fn current(self, on: bool) -> Self {
+        self.prop("current", on)
     }
     /// **Show only the icon, keeping the words** — the label is not drawn and takes no space, and
     /// the button becomes square, since the horizontal room a button reserves exists for text. The
@@ -138,8 +140,8 @@ impl IconButton {
         self.prop("glow", on)
     }
     /// Show as the current one.
-    pub fn active(self, on: bool) -> Self {
-        self.prop("active", on)
+    pub fn current(self, on: bool) -> Self {
+        self.prop("current", on)
     }
 }
 
@@ -174,9 +176,14 @@ impl Input {
     pub fn placeholder(self, text: impl Into<String>) -> Self {
         self.prop("placeholder", PropValue::Text(text.into()))
     }
-    /// The current value.
+    /// The text — yours (React's controlled `value`): an edit sends `change` and the field shows
+    /// the new text when you describe it again.
     pub fn value(self, text: impl Into<String>) -> Self {
         self.prop("value", PropValue::Text(text.into()))
+    }
+    /// Where the text starts (React's `defaultValue`); the field then keeps what is typed.
+    pub fn default_value(self, text: impl Into<String>) -> Self {
+        self.prop("default_value", PropValue::Text(text.into()))
     }
     /// The name this field reports under when the form is submitted.
     pub fn name(self, name: impl Into<String>) -> Self {
@@ -185,16 +192,26 @@ impl Input {
 }
 
 impl Select {
-    /// Which option is chosen, by position.
-    pub fn selected(self, index: usize) -> Self {
-        self.prop("selected", index)
+    /// Which option is chosen, by its `value` — yours: a pick sends `change` with the option's
+    /// value and the select shows it when you describe it again.
+    pub fn value(self, value: impl Into<String>) -> Self {
+        self.prop("value", PropValue::Text(value.into()))
+    }
+    /// Which option it starts on, by its `value`; the select then keeps the user's pick.
+    pub fn default_value(self, value: impl Into<String>) -> Self {
+        self.prop("default_value", PropValue::Text(value.into()))
     }
 }
 
 impl Tabs {
-    /// Which tab is chosen, by position.
-    pub fn selected(self, index: usize) -> Self {
-        self.prop("selected", index)
+    /// Which tab is chosen, by its `value` — yours: a click sends `change` with the tab's value and
+    /// the tab shows when you describe it again.
+    pub fn value(self, value: impl Into<String>) -> Self {
+        self.prop("value", PropValue::Text(value.into()))
+    }
+    /// Which tab it starts on, by its `value`; the strip then keeps the user's click.
+    pub fn default_value(self, value: impl Into<String>) -> Self {
+        self.prop("default_value", PropValue::Text(value.into()))
     }
 }
 
@@ -207,19 +224,33 @@ impl Choice {
     pub fn selected(self, on: bool) -> Self {
         self.prop("selected", on)
     }
+    /// Show the keyboard's cursor on this option — as a row's `nav_selected`.
+    pub fn nav_selected(self, on: bool) -> Self {
+        self.prop("nav_selected", on)
+    }
 }
 
 impl Toggle {
-    /// Whether it is on.
-    pub fn on(self, on: bool) -> Self {
-        self.prop("on", on)
+    /// Whether it is on — yours: a flip sends `change` and the toggle moves when you describe it
+    /// again.
+    pub fn value(self, on: bool) -> Self {
+        self.prop("value", on)
+    }
+    /// Whether it starts on; the toggle then keeps the user's flips.
+    pub fn default_value(self, on: bool) -> Self {
+        self.prop("default_value", on)
     }
 }
 
 impl Checkbox {
-    /// Whether it is ticked.
-    pub fn checked(self, on: bool) -> Self {
-        self.prop("checked", on)
+    /// Whether it is ticked — yours: a flip sends `change` and the box changes when you describe it
+    /// again.
+    pub fn value(self, on: bool) -> Self {
+        self.prop("value", on)
+    }
+    /// Whether it starts ticked; the box then keeps the user's flips.
+    pub fn default_value(self, on: bool) -> Self {
+        self.prop("default_value", on)
     }
     /// The label beside the box.
     pub fn label(self, text: impl Into<String>) -> Self {
@@ -243,37 +274,14 @@ impl ButtonGroup {
     }
 }
 
-impl Item {
-    /// Show as the current one.
-    pub fn active(self, on: bool) -> Self {
-        self.prop("active", on)
-    }
-    /// How the active state is shown.
-    pub fn marker(self, m: ViewMarker) -> Self {
-        self.prop("marker", m)
-    }
-    /// Dim the row.
-    pub fn muted(self, on: bool) -> Self {
-        self.prop("muted", on)
-    }
-    /// Draw a border around the leading slot.
-    pub fn leading_bordered(self, on: bool) -> Self {
-        self.prop("leading_bordered", on)
-    }
-    /// Draw a border around the trailing slot.
-    pub fn trailing_bordered(self, on: bool) -> Self {
-        self.prop("trailing_bordered", on)
-    }
-}
-
 impl RailCell {
     /// The cell's square size in px.
     pub fn cell_size(self, px: f32) -> Self {
         self.prop("cell_size", px)
     }
     /// Show as the current one.
-    pub fn active(self, on: bool) -> Self {
-        self.prop("active", on)
+    pub fn current(self, on: bool) -> Self {
+        self.prop("current", on)
     }
 }
 

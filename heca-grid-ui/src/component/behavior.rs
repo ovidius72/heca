@@ -3,12 +3,25 @@
 use super::*;
 
 /// Behavior shared by all components. Implementors provide access to their
-/// [`Base`]; `paint`/`event` have sensible container defaults.
-pub trait Component {
+/// [`Base`]; `paint`/`event` have sensible container defaults. A retained component cannot
+/// borrow a temporary or its view's properties: the tree owns it until removal, not forever.
+pub trait Component: AsAny + 'static {
     /// Borrow this component's base.
     fn base(&self) -> &Base;
     /// Mutably borrow this component's base.
     fn base_mut(&mut self) -> &mut Base;
+
+    /// Materialize a deferred layout before projecting or matching its authored children.
+    #[doc(hidden)]
+    fn projected_container(&mut self, _required: bool) -> &mut Base {
+        self.base_mut()
+    }
+
+    /// Macro bridge for the concrete owner. A component without intrinsic hooks needs no bridge.
+    #[doc(hidden)]
+    fn intrinsic_hooks(&self) -> super::intrinsic::Declaration<'_> {
+        Default::default()
+    }
 
     /// Style addressed by ordinary builders and described properties. Composed surfaces
     /// can expose their visible panel while keeping a viewport-sized runtime/input root.
@@ -23,8 +36,8 @@ pub trait Component {
 
     /// **Say how many parts of its parent this node takes** — `.flex(n)` for a node that is already
     /// built and, it may be, already in a tree (`&mut dyn Component`, which a builder cannot take).
-    /// The one place a share is written: [`LayoutExt::flex`](crate::builders::LayoutExt::flex) and
-    /// [`WidgetModel::flex`](crate::WidgetModel::flex) call it too.
+    /// The one place a share is written: [`LayoutExt::flex`](crate::builders::LayoutExt::flex) calls
+    /// it, on a widget and on a [`WidgetModel`] alike.
     fn set_flex(&mut self, parts: f32) {
         self.authored_style_mut().layout.set_flex(parts);
     }
@@ -44,9 +57,9 @@ pub trait Component {
     }
 
     /// Whether this component participates in keyboard focus traversal
-    /// (Tab/Shift+Tab). The default reads the declared [`Base::focusable`] flag and
-    /// excludes disabled widgets — so an interactive widget just sets
-    /// `base.focusable = true` (in its constructor, or when a callback is wired)
+    /// (Tab/Shift+Tab). The default reads the declared [`BaseFields::focusable`](crate::component::BaseFields::focusable) flag and
+    /// excludes disabled widgets — so an interactive widget declares
+    /// [`Base::tab_stop`] (or listens to a click, which makes a control one)
     /// rather than re-implementing this. Override only for genuinely dynamic
     /// focusability (e.g. an overlay focusable only while open).
     fn focusable(&self) -> bool {
@@ -79,38 +92,96 @@ pub trait Component {
     /// It is deliberately **not** recursive: a surface is the root of what was mounted, not
     /// something to be hunted for in a subtree.
     ///
-    /// **Every component answers**, because it lives on [`Base`](Base::presence) — so nothing
+    /// **Every component answers**, because it lives on [`Base`](crate::component::BaseFields::presence) — so nothing
     /// forwards this, and a widget that composes another is not a special case.
     fn presence(&self) -> Option<&crate::animation::Presence> {
+        if self.wraps_surface() {
+            return super::wrapped_surface::presence(self.base());
+        }
         Some(&self.base().presence)
+    }
+
+    /// **Whether this widget's arrival and exit are the surface it wraps** — a dialog or a palette
+    /// holding an overlay. Saying `true` is the whole declaration: its presence is that surface's,
+    /// and showing or closing it shows or closes that surface now. Default: `false`.
+    fn wraps_surface(&self) -> bool {
+        false
     }
 
     /// The mutable half of [`presence`](Self::presence) — see there. Both, for the same reason
     /// [`base`](Self::base) and [`base_mut`](Self::base_mut) are both there.
     fn presence_mut(&mut self) -> Option<&mut crate::animation::Presence> {
+        if self.wraps_surface() {
+            return super::wrapped_surface::presence_mut(self.base_mut());
+        }
         Some(&mut self.base_mut().presence)
+    }
+
+    /// Set the animation on the same presence that `show` and `close` drive. The native
+    /// builder and the described-widget bridge both come through this door.
+    fn set_animation(&mut self, animation: crate::Animation) {
+        if let Some(presence) = self.presence_mut() {
+            presence.set_animation(animation.build());
+        } else {
+            crate::defect("an animation was declared on a component that provides no presence");
+        }
+    }
+
+    /// **Hand over what this surface is doing** — whether it is up and any arrival or exit in
+    /// flight — when its tree is about to be replaced by a fresh one. It is left closed and at rest.
+    /// The other half is [`carry_presence`](Self::carry_presence); the two are the only way a
+    /// presence moves between trees.
+    fn take_presence(&mut self) -> Option<crate::animation::Presence> {
+        self.presence_mut().map(std::mem::take)
+    }
+
+    /// **Carry on what the tree this one replaces was doing** — a rebuilt surface that was up stays
+    /// up, one on its way out keeps leaving, one mid-arrival keeps arriving. Nothing is played: the
+    /// open flag is set to what the presence says, so the widget's own open rule sees agreement,
+    /// and the surface is shown while it is up or leaving. Showing it instead would turn a leaving
+    /// surface back.
+    ///
+    /// ```ignore
+    /// let carried = old.take_presence();
+    /// // …the fresh tree is built and seated…
+    /// if let Some(carried) = carried { fresh.carry_presence(carried) }
+    /// ```
+    fn carry_presence(&mut self, carried: crate::animation::Presence) {
+        let on_screen = carried.is_open() || carried.is_leaving();
+        let open = carried.is_open();
+        let fresh = self.presence_mut();
+        match fresh {
+            Some(fresh) => *fresh = carried,
+            None => crate::defect("a presence carried into a widget that has none is lost"),
+        }
+        let base = self.base_mut();
+        heca_reactive::SignalUpdate::set(&base.open, open);
+        if on_screen {
+            heca_reactive::SignalUpdate::set(&base.visible, true);
+        }
     }
 
     /// **Put this surface on screen.**
     ///
-    /// Safe to call at any time: a surface already up is not re-arrived, and one already on its way
-    /// out is not resurrected. Both rules live in [`Presence`](crate::animation::Presence), so no
-    /// caller repeats them. With no animation declared it is simply up.
+    /// Safe to call at any time: a surface already up is not re-arrived, and one on its way out
+    /// turns back from where it is. Both rules live in [`Presence`](crate::animation::Presence), so
+    /// no caller repeats them. A host replacing a surface's tree hands it over with
+    /// [`carry_presence`](Self::carry_presence) instead — showing it would turn a leaving one back. With no animation declared it is simply up.
     ///
-    /// **Works on any component**, because the gesture lives on [`Base`](Base::presence): a
+    /// **Works on any component**, because the gesture lives on [`Base`](crate::component::BaseFields::presence): a
     /// `Select`, a `Button`, a pane and a dock are shown the same way a dialog is. A widget with
     /// something extra to do on the way up — an `Overlay` places the keyboard where the surface
     /// said — overrides this and does that as well, never instead.
     fn show(&mut self) {
-        let base = self.base_mut();
-        // Still going away: refuse, rather than resurrect something mid-exit. The rule lives in
-        // `Presence`, so no caller repeats it.
-        if base.presence.is_leaving() {
+        if self.wraps_surface() {
+            super::wrapped_surface::set_open(self.base_mut(), true);
             return;
         }
+        let base = self.base_mut();
+        // On its way out, this turns it back from where it is — the rule lives in `Presence`.
         base.presence.enter();
-        crate::reactive::SignalUpdate::set(&base.open, true);
-        crate::reactive::SignalUpdate::set(&base.visible, true);
+        heca_reactive::SignalUpdate::set(&base.open, true);
+        heca_reactive::SignalUpdate::set(&base.visible, true);
     }
 
     /// **Put this surface's keyboard on the control named `key`**, if it holds one.
@@ -120,16 +191,6 @@ pub trait Component {
     /// instead of each carrying its own. A trait method rather than a downcast, exactly as
     /// [`show`](Component::show) already is.
     fn set_default_focus(&mut self, _key: &str) {}
-
-    /// **What a [`ScrollRegion`](crate::widgets::ScrollRegion) tells a widget pinned in it**, each
-    /// frame — how many rows wanting attention are out of sight above and below. Default: nothing.
-    /// [`EdgeHint`](crate::widgets::EdgeHint) shows them.
-    fn scroll_facts(&mut self, _facts: crate::widgets::ScrollFacts) {}
-
-    /// **A reveal a widget pinned in a region asks of it**, taken once. Default: none.
-    fn take_reveal(&mut self) -> Option<crate::widgets::RevealEdge> {
-        None
-    }
 
     /// **Move this surface's keyboard to the next or previous control.**
     ///
@@ -144,7 +205,7 @@ pub trait Component {
     /// [`Overlay`](crate::widgets::Overlay) implements it, so anything composed from one hands the
     /// caller's own state down to the widget that actually holds it, rather than keeping a second
     /// copy that has to be kept in step.
-    fn follow_open(&mut self, _open: crate::reactive::Signal<bool>) {}
+    fn follow_open(&mut self, _open: heca_reactive::Signal<bool>) {}
 
     /// **Put the keyboard on this surface's first control, without showing a ring.**
     ///
@@ -164,11 +225,15 @@ pub trait Component {
     /// out; one with none is gone now. The two are the same call — which is the point, because a
     /// caller must never have to know which kind it is holding.
     fn close(&mut self) {
+        if self.wraps_surface() {
+            super::wrapped_surface::set_open(self.base_mut(), false);
+            return;
+        }
         let base = self.base_mut();
         base.presence.leave();
-        crate::reactive::SignalUpdate::set(&base.open, false);
+        heca_reactive::SignalUpdate::set(&base.open, false);
         if !base.presence.is_leaving() {
-            crate::reactive::SignalUpdate::set(&base.visible, false);
+            heca_reactive::SignalUpdate::set(&base.visible, false);
         }
     }
 
@@ -188,7 +253,7 @@ pub trait Component {
     /// pointer, row navigation, drag targets, the keyboard — so none of them can see a widget the
     /// others treat as gone.
     ///
-    /// The default is [`visible`](Base::visible) and not [`hidden`](crate::style::Style). A surface
+    /// The default is [`visible`](crate::component::BaseFields::visible) and not [`hidden`](crate::style::Style). A surface
     /// that stays laid out while closed (an [`Overlay`](crate::widgets::Overlay) keeps its box so it
     /// can be shown again without a reflow) answers `false` while it is closed and not leaving —
     /// otherwise its contents keep being lettered and hit under everything you can see.
@@ -246,11 +311,15 @@ pub trait Component {
 
     /// The **plain-text form of this component's content** — its accessible name.
     ///
+    /// ⭐ **The one way to know what any widget says** — the DOM's accessible name, Flutter's
+    /// `Semantics` label, SwiftUI's `accessibilityLabel`. Never add a reader of its own to a widget
+    /// (`label()`, `words()`, …): override this one instead, when the widget renders text it owns.
+    ///
     /// A control whose content is *composed* cannot read that content's text: children are
     /// `impl Component`, so their types are erased. But a container sometimes needs that text — to
-    /// **report** its value as a string, the way
-    /// [`Select::selected_label`](crate::widgets::Select::selected_label) reports the chosen
-    /// option. This is the one value it can pull out of an otherwise opaque subtree.
+    /// **say** what it holds as a string. This is the one text it can pull out of an otherwise
+    /// opaque subtree. It is the widget's **name**, never its value — a `Select`'s value is which
+    /// option is chosen, as in the DOM, where a `<select>`'s name and value are two things.
     ///
     /// The default computes the name **from the contents**, like the web's accessible-name
     /// algorithm: the first child that has one wins. So a
@@ -259,18 +328,59 @@ pub trait Component {
     /// [`Label`](crate::widgets::Label) is the leaf that supplies it; widgets that render text
     /// they own (not via a child) should override this too.
     fn text_summary(&self) -> Option<String> {
-        self.base().children.iter().find_map(|c| c.text_summary())
+        let base = self.base();
+        match &base.accessible_name {
+            Some(AccessibleName::Literal(name)) => (!name.is_empty()).then(|| name.to_string()),
+            Some(AccessibleName::Text(text)) => Some(heca_reactive::SignalGet::get_untracked(text)),
+            None => base.children.iter().find_map(|c| c.text_summary()),
+        }
     }
 
-    /// Emit draw commands. Default: paint the base chrome, then children.
+    /// **The glyph this widget shows** — its icon, the way [`text_summary`](Self::text_summary) is
+    /// its words, and computed the same way: the first child that has one, unless the widget draws
+    /// a glyph it owns ([`Icon`](crate::widgets::Icon) does). The one way to ask any widget what
+    /// icon it carries; never a reader of a widget's own.
+    fn glyph_summary(&self) -> Option<crate::widgets::Glyph> {
+        self.base().children.iter().find_map(|c| c.glyph_summary())
+    }
+
+    /// **Draw the widget itself**, under its children — its background, its frame, its own marks.
+    /// Default: the base chrome its style asks for.
+    ///
+    /// Its children are drawn by the framework after it, in stacking order, as a browser draws an
+    /// element's content: a widget never paints them. What it draws on top of them goes in
+    /// [`paint_over`](Self::paint_over); what it draws them inside of (a colour, an opacity, a
+    /// move) goes in [`around_children`](Self::around_children). A widget that is not shown is not
+    /// asked at all.
     fn paint(&self, cx: &mut PaintCx) {
-        if !self.base().visible.get_untracked() {
-            return;
-        }
         cx.paint_base(self.base());
-        for child in &self.base().children {
-            paint_child(child.as_ref(), cx);
-        }
+    }
+
+    /// **Draw over the widget's children** — a focus ring, a dimming veil, an indicator that sits
+    /// on the content. Default: nothing.
+    fn paint_over(&self, _cx: &mut PaintCx) {}
+
+    /// **Run `children` — the framework drawing this widget's children — inside what this widget
+    /// draws them in**: a text colour they inherit, an opacity, a move. Default: as they are.
+    ///
+    /// ```ignore
+    /// fn around_children(&self, cx: &mut PaintCx, children: &mut dyn FnMut(&mut PaintCx)) {
+    ///     cx.with_opacity(self.fade.get(), children);
+    /// }
+    /// ```
+    fn around_children(&self, cx: &mut PaintCx, children: &mut dyn FnMut(&mut PaintCx)) {
+        children(cx);
+    }
+
+    /// What this surface samples from behind its layout box. The paint walk fades this
+    /// pass with the surface, before transforming the surface's own picture. Most widgets
+    /// have no backdrop.
+    fn paint_backdrop(&self, _cx: &mut PaintCx) {}
+
+    /// Fixed point of this widget's presence transform, in layout coordinates. The
+    /// default is its top-left; an anchored panel zooms about the panel it actually shows.
+    fn animation_origin(&self) -> Point {
+        self.base().bounds.loc
     }
 
     /// Handle an event **before** this widget's children see it. Default: ignore it.
@@ -314,47 +424,6 @@ pub trait Component {
         let _ = (ev, handled);
     }
 
-    /// **Whether this widget is a control** — a button, a row — that becomes one keyboard stop
-    /// and one click target as soon as something listens to its click. `false` by default: a
-    /// container that listens to clicks (to focus itself) stays a container.
-    fn is_control(&self) -> bool {
-        false
-    }
-
-    /// **Show that this control was used** — its press flash. Called by the framework when this
-    /// control is the one that uses an event, so a row never flashes for a click a button inside
-    /// it took. Nothing by default.
-    fn show_press(&mut self) {}
-
-    /// **Whether this control takes the press for its whole box** (one click target), so its
-    /// composed content never sees it. `true` for a control by default; a control built from other
-    /// controls — a notification card with its own buttons — says `false`, so those still take
-    /// their own press.
-    fn takes_whole_press(&self) -> bool {
-        self.is_control()
-    }
-
-    /// **Show only your icon, keeping your words** — or go back to showing both.
-    ///
-    /// A question a container asks a child it is short of room for, answered by whatever the child
-    /// happens to be. `false` by default: a widget with nothing to shorten simply ignores it, and a
-    /// widget with no icon must ignore it, since hiding its words would leave an empty box.
-    ///
-    /// It is a trait method because a container holds
-    /// `dyn Component`, so without one the only way to ask would be to know the child's concrete
-    /// type — which is exactly the coupling a container must not have. The container decides *what*
-    /// is shown; the widget owns *how it looks* when it is, including that a button with no words
-    /// is square and one with words is not.
-    fn set_icon_only(&mut self, _on: bool) {}
-
-    /// **Take this variant**, if you are the kind of widget that has one.
-    ///
-    /// A container asks a child it is styling as a group — a
-    /// [`ButtonGroup`](crate::widgets::ButtonGroup) does, so its own affordance reads the same as
-    /// the buttons beside it. `false` by default: a widget with no variant ignores it, and one that
-    /// was given its own keeps it (that is the widget's judgement, not the container's).
-    fn set_variant(&mut self, _variant: crate::widgets::ButtonVariant) {}
-
     /// **The cursor is on you** — if you are the kind of widget that shows that.
     ///
     /// `false` by default: a widget with no such state ignores it. A container that moves a cursor
@@ -376,20 +445,15 @@ pub trait Component {
     /// Takes `&self` because the text is a signal, so this is a write to reactive state and not a
     /// structural change: nothing above it has to be rebuilt, re-laid-out or re-keyed.
     ///
-    /// It is a trait method for the same reason [`set_icon_only`](Self::set_icon_only) is: a
-    /// container holds `dyn Component`, so without one the only way to ask would be to know the
-    /// child's concrete type.
+    /// It is a trait method because a container holds `dyn Component`, so without one the only way
+    /// to ask would be to know the child's concrete type.
     fn set_text(&self, _text: String) -> bool {
         false
     }
 
-    fn wants_visible(&self) -> bool {
-        self.base().focused_by_keyboard()
-    }
-
     /// The rect this widget occupies **for input**, or `None` when it takes none at all.
     ///
-    /// The default is [`bounds`](Base::bounds), which is right for every widget drawn where it is
+    /// The default is [`bounds`](crate::component::BaseFields::bounds), which is right for every widget drawn where it is
     /// laid out. Two kinds are not: one that paints a **floating panel** (a menu, a palette)
     /// reports the panel, and one that is **inert right now** (a closed
     /// [`Overlay`](crate::widgets::Overlay)) reports `None`, which takes its whole subtree out of
@@ -406,40 +470,27 @@ pub trait Component {
         crate::widgets::tooltip::damage(self.base())
     }
 
-    /// `true` when this widget **clips** its children to its own bounds, so a press or a move
-    /// outside those bounds must not reach them.
-    ///
-    /// Without it, content scrolled out of a [`ScrollRegion`](crate::widgets::ScrollRegion) stays
-    /// clickable where it *would* have been: its bounds are real, it simply isn't drawn. Paint
-    /// already honours the clip; this is the same rule for input, in the one place that walks the
-    /// tree rather than in each clipping widget's own gate.
-    ///
-    /// **Three walks ask it now**, and each one that forgets shows the same defect from a different
-    /// angle: paint (the clip itself), input ([`hit_test`](crate::pointer::hit_test) — a row past
-    /// the fold is not clickable) and the **picker** ([`hint`](crate::hint) — a row past the fold
-    /// gets no letter). The picker was the one that did not, and its symptom was keycaps for
-    /// scrolled-away sidebar rows painted over the top bar and the status bar, because a cap goes
-    /// into the overlay band and an overlay segment starts unclipped on purpose.
-    ///
-    /// If you are adding a fourth walk over the tree, it asks this too.
-    fn clips_children(&self) -> bool {
-        self.base().clip_children
-    }
-
-    /// **The shape what this widget holds is cut to** when it [clips](Self::clips_children) — its
-    /// box and its corner radius by default (CSS `overflow: hidden` with `border-radius`).
+    /// **The shape what this widget holds is cut to** when it [cuts](Base::cuts_children) — its
+    /// box and its corner radius by default (CSS `overflow: clip` with `border-radius`).
     ///
     /// The framework applies it to each child as it draws it ([`paint_child`]), so it holds
     /// however the widget draws its children — under a colour, translated, in the top layer, only
     /// some of them — and no widget writes the cut itself. A widget whose cut is not its box (a
     /// scroll area keeping its scrollbar lane clear) or whose corners come from elsewhere says so
     /// here.
-    fn children_clip(&self, _theme: &Theme) -> Option<crate::scene::Rounded> {
-        let b = self.base();
-        self.clips_children().then_some(crate::scene::Rounded {
-            rect: b.bounds,
-            radius: b.style.visual.radius,
+    fn children_clip(&self, theme: &Theme) -> Option<crate::scene::Rounded> {
+        self.children_clip_rect().map(|rect| crate::scene::Rounded {
+            rect,
+            radius: self.base().corner(theme),
         })
+    }
+
+    /// The content clip shared by painting and partial redraws. Override the
+    /// rectangle here when the content and layout boxes differ. The corner
+    /// radius in [`Self::children_clip`] affects paint only.
+    fn children_clip_rect(&self) -> Option<Rectangle> {
+        let base = self.base();
+        base.cuts_children().then_some(base.bounds)
     }
 
     /// **This component arranges its children as a grid** — its column and row tracks, and its
@@ -475,11 +526,21 @@ pub trait Component {
         self.base().style.layout.to_taffy(self.base().font)
     }
 
-    /// Recompute size from the resolved font ([`Base::font`]). Widgets whose
+    /// Recompute size from the resolved font ([`BaseFields::font`](crate::component::BaseFields::font)). Widgets whose
     /// dimensions depend on font size override this; the layout pass calls it on
     /// every node after resolving the font, so a global font reflows the tree
     /// without per-widget wiring. Default: no-op.
     fn remeasure(&mut self) {}
+
+    /// **What this node, newly built, hands the node kept in its place** — the one that declared
+    /// the same `key` at the same keyed place before its holder rendered again, and stays with its
+    /// values, focus, scroll and animation. Native widgets receive the new definition. A
+    /// [`View`]'s mount hands its properties, and the kept one renders again if they differ.
+    ///
+    /// [`View`]: crate::component::View
+    fn hand_to(&mut self, kept: &mut dyn Component) {
+        crate::reconcile::refresh_native(self, kept);
+    }
 
     /// Natural content size, independent of the caller's layout dimensions. The layout engine
     /// resolves proportions against final constraints rather than overwriting the authored style.
@@ -501,7 +562,7 @@ pub trait Component {
     }
 
     /// Called by the layout engine **after** this node's bounds (and all its
-    /// descendants' bounds) have been (re)computed and written to `Base::bounds`.
+    /// descendants' bounds) have been (re)computed and written to `BaseFields::bounds`.
     /// Post-order: children fire before the parent. Default: no-op. Override to
     /// react to a fresh layout — e.g. a scroll viewport resets any shift it had
     /// baked into its children's bounds (they are now back at their natural
@@ -540,39 +601,28 @@ pub trait Component {
     /// Do not change sizes here: layout is over, and a size changed now waits for the next one.
     fn on_placed(&mut self) {}
 
-    /// Advance time-based animations by `dt` seconds. Returns `true` if a
-    /// **continuous** animation is still running (eases, slides, spinners), so the
-    /// host schedules another frame at its frame cap. Default: recurse.
+    /// **This widget's own step for one frame**, by `dt` seconds — never its children's, never its
+    /// presence: [`FrameWalk::tick`] does those for every widget, so no widget can leave them out.
+    /// Returns `true` while something of its own is still moving. Default: nothing.
     ///
-    /// A widget whose visual changes only at sparse, known moments (e.g. a blinking
-    /// caret toggling ~twice a second) should return `false` here and instead report
-    /// the time to its next change via [`next_redraw`](Self::next_redraw), so the
-    /// host can sleep until then rather than redrawing every frame.
-    fn tick(&mut self, dt: f32) -> bool {
-        // **Presence is advanced here, for every widget.** It used to be advanced only by the two
-        // widgets that override this, so a surface shown through `Component::show`/`close` without
-        // being one of those two never finished its exit — see [`Base::tick_presence`].
-        let mut animating = self.base_mut().tick_presence(dt);
-        for child in self.base_mut().children.iter_mut() {
-            animating |= child.tick(dt);
-        }
-        animating
+    /// Being emptied: a value a widget follows is read where it is drawn or measured, and an
+    /// animation is the library's, so nothing is left to step here.
+    fn advance(&mut self, _dt: f32) -> bool {
+        false
     }
 
-    /// Seconds until this subtree next needs a **timed** redraw (independent of the
-    /// continuous-animation signal from [`tick`](Self::tick)) — e.g. a focused
-    /// `Input`'s caret returns the time to its next blink toggle. The host wakes at
-    /// the soonest such time across the tree instead of redrawing continuously.
-    /// `None` = no timed redraw pending. Default: the soonest across children.
-    fn next_redraw(&self) -> Option<f32> {
-        subtree_next_redraw(self.base())
+    /// **Seconds until this widget itself next changes on its own** (a caret's next blink, a
+    /// clock's next minute) — never its children's: [`FrameWalk::next_redraw`] asks every widget.
+    /// `None`: nothing timed of its own. Default: nothing.
+    fn own_redraw(&self) -> Option<f32> {
+        None
     }
 
-    /// **Can this widget be dragged?** Default reads [`draggable`](Base::draggable); a widget whose
+    /// **Can this widget be dragged?** Default reads [`draggable`](crate::component::BaseFields::draggable); a widget whose
     /// draggability changes may override.
     ///
     /// It answers only *whether*, never *what*: what gets dragged is the widget's identity, and an
-    /// identity is [`key`](Base::key) **when it declared one and derived from its content when it
+    /// identity is [`key`](crate::component::BaseFields::key) **when it declared one and derived from its content when it
     /// did not** — the same string the keyboard cursor, the right-click target and a remembered
     /// hint letter are filed under ([`nav::identity_of`](crate::nav::identity_of)). Asking for the
     /// key here instead would make `.draggable()` silently do nothing on every widget that never
@@ -593,14 +643,14 @@ pub trait Component {
     }
 
     /// **Does this widget accept drops?** The same shape, reading
-    /// [`drop_target`](Base::drop_target). Walked by
+    /// [`drop_target`](crate::component::BaseFields::drop_target). Walked by
     /// [`drag::resolve_at`](crate::drag::resolve_at).
     fn is_drop_target(&self) -> bool {
         self.base().drop_target
     }
 
     /// **Would this widget take what is being dragged?** A target that declared no
-    /// [`accepts`](Base::accepts) takes anything; one that did takes only what it named, and a
+    /// [`accepts`](crate::component::BaseFields::accepts) takes anything; one that did takes only what it named, and a
     /// dragged widget that named nothing is taken by anyone.
     ///
     /// Asked during resolution, so a target that would refuse is never offered and never drawn on.
@@ -614,7 +664,7 @@ pub trait Component {
     }
 
     /// **Does a drop of `kind` have a middle here?** `false` for a kind this widget takes only
-    /// [`beside`](Base::accepts_beside) itself — two halves, never "onto" — and `true` otherwise.
+    /// [`beside`](crate::component::BaseFields::accepts_beside) itself — two halves, never "onto" — and `true` otherwise.
     fn lands_onto(&self, kind: Option<&str>) -> bool {
         let beside = &self.base().accepts_beside;
         match kind {
@@ -622,4 +672,101 @@ pub trait Component {
             None => beside.is_empty() || !self.base().accepts.is_empty(),
         }
     }
+}
+
+/// **The walk the library does every frame, for every widget — one, and nobody else's.**
+///
+/// Implemented once for every [`Component`], so a widget cannot write its own: a widget that once
+/// replaced the walk to follow a value of its own forgot to pass the frame on, and everything it
+/// held stopped moving (a sidebar's rows stayed lit). What a widget adds is its own step,
+/// [`Component::advance`], and its own wake, [`Component::own_redraw`].
+///
+/// **Only the code that runs a window calls it** (the host's frame loop, and a test standing in for
+/// it, through `heca_grid_ui::FrameWalk`). It is not in the prelude: a widget or component author
+/// never steps a frame.
+pub trait FrameWalk {
+    /// Advance the whole subtree by `dt` seconds: the widget's presence, every child, then its own
+    /// step — last, so it sees what its children did this frame (a card whose exit just ended is
+    /// dropped now, not on a frame nobody asks for). `true` while anything in it is still moving,
+    /// so the host draws another frame.
+    fn tick(&mut self, dt: f32) -> bool {
+        self.tick_shown(dt, true)
+    }
+
+    /// [`tick`](Self::tick), knowing whether every ancestor is shown: the values a widget moves
+    /// ([`Base::animate`], [`Base::cycle`]) step only where they can be seen, so a value inside a
+    /// hidden parent asks for no frame. The walk passes it down; a host calls `tick`.
+    #[doc(hidden)]
+    fn tick_shown(&mut self, dt: f32, shown: bool) -> bool;
+
+    /// Seconds until anything in the subtree next needs a timed redraw — a tooltip due, a flash's
+    /// next pulse, a widget's own wake — or `None`. The host sleeps until the soonest.
+    fn next_redraw(&self) -> Option<f32>;
+}
+
+impl<C: Component + ?Sized> FrameWalk for C {
+    fn tick_shown(&mut self, dt: f32, shown: bool) -> bool {
+        // Children that follow a value are put in step before anything steps, as the layout pass
+        // and the event router do — so a widget opened and stepped before any layout (a dialog
+        // raised by its handle) already has the parts its opening acts on.
+        crate::builders::apply_bound(self.base_mut());
+        // An action after a value changed (`on_change`) runs before anything steps.
+        super::reaction::run_due(self);
+        // The open flag and the presence it drives agree again: the widget's own show / close, so
+        // a surface that does more on the way up (an overlay placing the keyboard) does it here too.
+        if let Some(open) = self.base().take_open_due()
+            && self
+                .presence()
+                .is_some_and(crate::animation::Presence::is_open)
+                != open
+        {
+            if open {
+                self.show();
+            } else {
+                self.close();
+            }
+        }
+        let shown = shown && self.is_shown();
+        let mut animating = self.base_mut().tick_presence_shown(dt, shown);
+        // Its press flash fades whatever it shows: the framework lit it, the framework fades it, and
+        // only its own box is drawn again while it does.
+        if self.base_mut().press.tick(dt) {
+            self.base_mut().mark_needs_paint();
+            animating = true;
+        }
+        // The values it moves, after presence: an exit that just ended hides them this frame.
+        let shown = shown && self.base().visible.get_untracked() && !self.base().is_hidden();
+        animating |= self.base_mut().step_runs(dt, shown);
+        // And what the values it moves set off, in the same frame: an action following a moving
+        // value acts on this frame's value, before anything is laid out or drawn.
+        super::reaction::run_due(self);
+        for child in self.base_mut().children.iter_mut() {
+            animating |= child.tick_shown(dt, shown);
+        }
+        // And once they have stepped: a child whose exit ended this frame goes in this frame, not a
+        // frame later — so the frame it vanishes is the frame what is around it moves up.
+        crate::builders::apply_bound(self.base_mut());
+        animating | self.advance(dt)
+    }
+
+    fn next_redraw(&self) -> Option<f32> {
+        crate::component::soonest_redraw(subtree_next_redraw(self.base()), self.own_redraw())
+    }
+}
+
+/// **Whether `widget` is one click target**: the primary press lands on *it*, not on the content
+/// it composes, and the click that press turns into is its own.
+///
+/// The pointer twin of the keyboard stop, read rather than written: a control that
+/// [takes its whole press](Base::takes_whole_press) and is a Tab stop is one, so a `Button`
+/// with nothing wired yet owns its press as a `<button>` does, while a row with no listener (no
+/// stop) lets its children take theirs. The router applies it during capture, primary button
+/// only and only while enabled; no widget writes the claim out.
+///
+/// ```ignore
+/// assert!(heca_grid_ui::is_one_click_target(&Button::primary("Go")));
+/// assert!(!heca_grid_ui::is_one_click_target(&Row::new()));
+/// ```
+pub fn is_one_click_target(widget: &dyn Component) -> bool {
+    widget.base().takes_whole_press() && widget.base().focusable
 }

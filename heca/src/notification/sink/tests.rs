@@ -18,7 +18,7 @@ fn notification_send_hands_the_exact_draft_through_the_installed_sink() {
 
     Notification::success("Build finished")
         .body("3 warnings in heca-grid-ui")
-        .dedup_key("build")
+        .tag("build")
         .action(
             NotificationAction::new("View log", Intent::new("open_pane_log"))
                 .variant(heca_grid_ui::widgets::ButtonVariant::Ghost),
@@ -34,7 +34,7 @@ fn notification_send_hands_the_exact_draft_through_the_installed_sink() {
     assert_eq!(built.title, "Build finished");
     assert_eq!(built.severity, NotificationSeverity::Success);
     assert_eq!(built.body.as_deref(), Some("3 warnings in heca-grid-ui"));
-    assert_eq!(built.dedup_key.as_deref(), Some("build"));
+    assert_eq!(built.tag.as_deref(), Some("build"));
     assert_eq!(built.actions.len(), 1);
     assert_eq!(built.actions[0].intent.action, "open_pane_log");
     assert_eq!(
@@ -64,7 +64,7 @@ fn public_builder_preserves_optional_durations_through_send_and_acceptance() {
             Notification::info("Explicit")
                 .auto_dismiss(explicit)
                 .body("Done")
-                .dedup_key("build"),
+                .tag("build"),
             Some(explicit),
         ),
         (
@@ -124,7 +124,7 @@ fn retry_dismisses_the_failure_toast_then_a_deduped_success_comes_back_fresh() {
 
     let fail = Notification::danger("Config reload failed")
         .body("bad line 3")
-        .dedup_key("config-reload")
+        .tag("config-reload")
         .sticky()
         .draft;
     let fail_id = runtime.push(fail, now).unwrap().notification_id();
@@ -141,7 +141,7 @@ fn retry_dismisses_the_failure_toast_then_a_deduped_success_comes_back_fresh() {
 
     // The reload succeeded — success with the same dedup key.
     let ok = Notification::success("Configuration reloaded")
-        .dedup_key("config-reload")
+        .tag("config-reload")
         .draft;
     runtime.push(ok, now).unwrap();
     let v = runtime.visible_views();

@@ -2,7 +2,7 @@
 //! context menus, the exposé and the notification stack.
 
 pub(crate) mod context_menu;
-pub(super) mod expose;
+pub(crate) mod expose;
 pub(super) mod glue;
 pub(super) mod layers;
 pub(super) mod notifications;

@@ -3,9 +3,7 @@
 
 use heca_grid_ui::builders::EventExt;
 use heca_grid_ui::widgets::{CardGrid, GridCell};
-use heca_grid_ui::{
-    Action, Button, Choice, Component, Flex, Grid, LayoutExt, Row as GridRow, SignalData, Track,
-};
+use heca_grid_ui::{Button, Choice, Component, Flex, Grid, LayoutExt, Row as GridRow, Track};
 use heca_view::{PropValue, ViewEvent, ViewNode, WidgetId};
 
 use crate::intents::press_intent;
@@ -25,7 +23,7 @@ pub(crate) fn realize_flex(
     for index in 0..node.children.len() {
         // `child()` takes an `impl Component` and boxes it; a `heca_grid_ui::WidgetModel` isn't
         // `Component`, so push the already-boxed child directly.
-        flex.base_mut().children.push(cx.child(node, index)?);
+        flex.base_mut().fill_content(None, cx.child(node, index)?);
     }
     Ok(heca_grid_ui::WidgetModel::new(flex))
 }
@@ -51,9 +49,9 @@ pub(crate) fn realize_button(
 
 /// The same button, **typed** — what a container holding `Button`s needs.
 ///
-/// [`ButtonGroup::child`](heca_grid_ui::widgets::ButtonGroup::child) takes a `Button`, not a boxed component,
-/// because it reads the button's label, glyph and click out of it to build the overflow menu — a
-/// box would have erased all three. Same reason [`realize_choice`] is typed.
+/// [`ButtonGroup::child`](heca_grid_ui::widgets::ButtonGroup::child) takes a `Button`, not a boxed
+/// component, because it reads the button's label, glyph and click out of it to build the overflow
+/// menu — a box would have erased all three. Same reason [`realize_choice`] is typed.
 ///
 /// Split out rather than written twice: a second button-building path is exactly the drift this
 /// project forbids, and the group's buttons must be the buttons a description asked for, down to
@@ -62,14 +60,14 @@ pub(crate) fn button_of(node: &ViewNode, cx: &mut RealizeCx<'_>) -> Result<Butto
     let emit = cx.emit;
     let mut button = if node.children.is_empty() {
         // Sugar: the scalar props describe the content.
-        let mut b = Button::new(text_of(node));
+        let mut b = Button::from(text_of(node));
         if let Some(glyph) = glyph_prop(node) {
             b = b.icon(glyph);
         }
         b
     } else {
         // Composed: the children are the content.
-        Button::empty()
+        Button::new()
     };
     if let Some(variant) = variant_prop(node) {
         button = button.variant(variant);
@@ -81,22 +79,22 @@ pub(crate) fn button_of(node: &ViewNode, cx: &mut RealizeCx<'_>) -> Result<Butto
         let emit = emit.clone();
         button = button.on_click(move |_| emit(carrier.clone()));
     }
-    // Attach the composed content. (`heca_grid_ui::WidgetModel` isn't `Component`, so it can't go through
-    // `Parent::child`; push it the way every other container here does.)
+    // Attach the composed content. (`heca_grid_ui::WidgetModel` isn't `Component`, so it can't go
+    // through `Parent::child`; push it the way every other container here does.)
     for index in 0..node.children.len() {
-        button.base_mut().children.push(cx.child(node, index)?);
+        button.base_mut().fill_content(None, cx.child(node, index)?);
     }
     Ok(button)
 }
 
 /// Realize one [`Choice`] — an option: a **value** plus composed content.
 ///
-/// Typed to `Choice` (not `heca_grid_ui::WidgetModel`) because that is what `Select::option` / `Tabs::tab`
-/// take: those containers keep the option's state signals to drive selection in place, which a
-/// boxed component would have erased.
+/// Typed to `Choice` (not `heca_grid_ui::WidgetModel`) because that is what `Select::option` /
+/// `Tabs::tab` take: those containers keep the option's state signals to drive selection in place,
+/// which a boxed component would have erased.
 ///
-/// Precedence mirrors [`Button`](realize_button): **children win**; a *childless* node falls back to
-/// the `text` sugar (→ one `Label` child, exactly the child the explicit form would build). The
+/// Precedence mirrors [`Button`](realize_button): **children win**; a *childless* node falls back
+/// to the `text` sugar (→ one `Label` child, exactly the child the explicit form would build). The
 /// `value` prop is what the option *means*, independently of what it shows; with no `value`, the
 /// text stands in for it, so `Choice { text: "HIGH" }` behaves like the native `Choice::labeled`.
 pub(crate) fn realize_choice(
@@ -113,15 +111,15 @@ pub(crate) fn realize_choice(
         Choice::new(value)
     };
     for index in 0..node.children.len() {
-        choice.base_mut().children.push(cx.child(node, index)?);
+        choice.base_mut().fill_content(None, cx.child(node, index)?);
     }
     Ok(choice)
 }
 
 /// Realize the `Choice` children of a `Select`/`Tabs`, in order.
 ///
-/// A child of another kind is **ignored** (with a debug log): `realize` is total for untrusted
-/// input, and the options of an option-picker are options.
+/// A child of another kind is an [`InvalidChild`](RealizeErrorKind::InvalidChild) error naming
+/// it: the registry reports it and leaves it out, and the valid options stay, in order.
 pub(crate) fn realize_options(
     node: &ViewNode,
     cx: &mut RealizeCx<'_>,
@@ -140,38 +138,41 @@ pub(crate) fn realize_options(
     Ok(options)
 }
 
-/// The change handler for an option picker (`Select`/`Tabs`) — **this is where the chosen value
-/// reaches the author**.
-///
-/// The widgets track a selected *index* (they are indexable lists; that is their business). But an
-/// index is meaningless to a plugin, and it silently breaks the moment the options are reordered. So
-/// `realize` captures the options' `value` props here, and maps the index back through them when the
-/// change fires: the bound intent is dispatched with `args["value"]` set to the chosen option's
-/// value — `{"value": "high"}`, not an opaque `1`.
-///
-/// An option with no `value` falls back to `args["index"]`, so a value-less picker still reports
-/// *something* rather than dispatching a bare intent.
-pub(crate) fn option_change(
-    node: &ViewNode,
-    emit: &IntentEmitter,
-) -> Option<impl Fn(Action) + 'static> {
-    let intent = node.intent(ViewEvent::Change)?.clone();
-    let values: Vec<Option<PropValue>> = node
+/// **An option picker's value as the plugin wrote it** — what a `Select`/`Tabs` node's chosen value
+/// (the text the widget holds) is worth to the author: the chosen `Choice`'s `value` prop in its own
+/// type (`"high"`, or a number), its text when it has none. A value naming no option is the first
+/// option's, as the widget shows the first — a form submits what the user sees. The one mapping
+/// both the `change` intent and a form field read, so the two never disagree.
+pub(crate) fn option_value(node: &ViewNode) -> impl Fn(&str) -> PropValue + Clone + 'static {
+    let values: std::rc::Rc<[PropValue]> = node
         .children
         .iter()
         .filter(|child| child.kind == WidgetId::Choice)
-        .map(value_prop)
+        .map(|child| value_prop(child).unwrap_or_else(|| PropValue::Text(text_of(child))))
         .collect();
+    move |chosen: &str| {
+        values
+            .iter()
+            .find(|value| value_string(value) == chosen)
+            .or_else(|| values.first())
+            .cloned()
+            .unwrap_or_else(|| PropValue::Text(chosen.to_owned()))
+    }
+}
+
+/// The change handler for an option picker (`Select`/`Tabs`) — **this is where the chosen value
+/// reaches the author**: the bound intent is dispatched with `args["value"]` set to the chosen
+/// option's [`option_value`].
+pub(crate) fn option_change(
+    node: &ViewNode,
+    emit: &IntentEmitter,
+) -> Option<impl Fn(String) + 'static> {
+    let intent = node.intent(ViewEvent::Change)?.clone();
+    let worth = option_value(node);
     let emit = emit.clone();
-    Some(move |action: Action| {
-        let SignalData::Usize(i) = action.data else {
-            return;
-        };
+    Some(move |picked: String| {
         let mut intent = intent.clone();
-        match values.get(i).cloned().flatten() {
-            Some(value) => intent.args.insert("value".into(), value),
-            None => intent.args.insert("index".into(), PropValue::Int(i as i64)),
-        };
+        intent.args.insert("value".into(), worth(&picked));
         emit(intent);
     })
 }
@@ -184,18 +185,19 @@ pub(crate) fn option_change(
 /// row, exactly as `grid-template-areas` writes them.
 ///
 /// **Placement is a prop on the child**, not a structure in the parent: a child carries `area` (a
-/// name from the template) *or* `col`/`row` (+ optional `col_span`/`row_span`); a child with neither
-/// gets taffy's auto-placement. This keeps `ViewNode`'s shape flat — no second child vector, no
-/// placement table to keep in sync with the children.
-/// **A grid of cards with a cursor**, described.
+/// name from the template) *or* `col`/`row` (+ optional `col_span`/`row_span`); a child with
+/// neither gets taffy's auto-placement. This keeps `ViewNode`'s shape flat — no second child
+/// vector, no placement table to keep in sync with the children. **A grid of cards with a cursor**,
+/// described.
 ///
 /// Each child is one card, and its own `key` is what activation hands back — the same key the
 /// caller reads in `on_activate`, so a plugin's grid answers in its own vocabulary.
 ///
-/// ⚠️ **The realizer makes the connection a description cannot.** Natively a caller hands the grid
-/// each card's own state signal (`GridCell::new(key, card.nav_state())`), which a description has
-/// no way to express: it cannot name another node's signal. This side *builds both halves*, so it
-/// takes each card's signal itself and wires the cell. That is the whole reason a `CardGrid` can be
+/// ⚠️ **The realizer makes the connection a description cannot.** Natively a caller gives each card
+/// a cursor signal of its own and hands the same signal to the grid
+/// (`GridCell::new(key, nav)` beside `Row::new().nav_selected(nav)`), which a description has no
+/// way to express: it cannot name another node's signal. This side *builds both halves*, so it
+/// makes each card's signal itself and wires the cell. That is the whole reason a `CardGrid` can be
 /// described while a `ScrollBar` cannot — there, the signal genuinely comes from outside.
 ///
 /// Every card is wrapped in a `Row`, which is what holds the cursor state and the hover a grid
@@ -218,7 +220,7 @@ pub(crate) fn realize_card_grid(
         // **A card never has to be named** — `key` is optional everywhere in this library, so it is
         // optional here. Gating on it is the mistake `.draggable()` made: silently dead on every
         // widget nobody had reason to name, and an internal rule an author had to learn before
-        // anything worked (AGENTS.md § 0a).
+        // anything worked.
         //
         // The fallback is not a rule this file invents. `Component::text_summary` IS the library's
         // accessible-name algorithm — the same one [`nav::identity_of`] reads at its second level —
@@ -238,15 +240,15 @@ pub(crate) fn realize_card_grid(
                 if n == 0 { name } else { format!("{name}[{n}]") }
             }
         };
-        let card = GridRow::new().child(body);
+        // The card's cursor: the grid writes it, the card shows it.
+        let nav = heca_reactive::signal(false);
+        let card = GridRow::new().nav_selected(nav).child(body);
         // **One column per card, because the layout draws them side by side.** `CardGrid::row`
         // takes columns and states the contract itself: the cards must be in the same left-to-right
         // order the layout draws them. Putting them all in ONE column instead left arrow-right
         // doing nothing while arrow-down walked a visual row — the cursor and the picture
         // disagreeing, which is the one thing that doc warns about and which nothing fails on.
-        columns.push(vec![
-            GridCell::new(key, card.nav_state()).hovered(card.hovered()),
-        ]);
+        columns.push(vec![GridCell::new(key, nav).hovered(card.hovered())]);
         layout = layout.child(card);
     }
     grid = grid.row(columns, layout);
@@ -295,7 +297,7 @@ pub(crate) fn realize_grid(
     // ends up holding the child.
     for (index, child) in node.children.iter().enumerate() {
         let realized = placed(cx.child(node, index)?, child);
-        grid.base_mut().children.push(realized);
+        grid.base_mut().fill_content(None, realized);
     }
     Ok(heca_grid_ui::WidgetModel::new(grid))
 }
@@ -382,26 +384,7 @@ pub(crate) fn parse_track(value: &PropValue) -> Track {
     }
 }
 
-/// The handler for a **`"toggle"`** binding (a collapsible group) — the third canonical event name,
-/// alongside `press` and `change`.
-///
-/// A toggle is only meaningful with its **new state**, so the bound intent is dispatched with
-/// `args["expanded"]` set: an author binds one action and learns which way it went, instead of
-/// having to track the group's state on their side.
-pub(crate) fn toggle_change(
-    node: &ViewNode,
-    emit: &IntentEmitter,
-) -> Option<impl Fn(Action) + 'static> {
-    let intent = node.intent(ViewEvent::Toggle)?.clone();
-    let emit = emit.clone();
-    Some(move |action: Action| {
-        let SignalData::Bool(expanded) = action.data else {
-            return;
-        };
-        let mut intent = intent.clone();
-        intent
-            .args
-            .insert("expanded".into(), PropValue::Bool(expanded));
-        emit(intent);
-    })
+/// The node's `"toggle"` intent — what a fold sends; the widget adds `expanded`, the new state.
+pub(crate) fn toggle_intent(node: &ViewNode) -> Option<heca_view::Intent> {
+    node.intent(ViewEvent::Toggle).cloned()
 }

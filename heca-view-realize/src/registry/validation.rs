@@ -78,6 +78,28 @@ impl WidgetRegistry {
                 path: path.clone(),
             });
         }
+        for name in node.events.keys() {
+            if matches!(
+                name.as_str(),
+                "on_mount" | "on_unmount" | "on_appear" | "on_disappear"
+            ) {
+                let mut error = RealizeError::invalid_property(
+                    node.kind.clone(),
+                    format!("events.{name}"),
+                    "lifecycle hooks belong to the component; they cannot be bound at placement",
+                );
+                error.path = path.clone();
+                return Err(error);
+            }
+        }
+        // A property every kind takes: a time that does not read is said, never dropped in silence.
+        if let Some(Err(detail)) = node.props.get("tooltip_delay").map(crate::vocab::motion) {
+            let mut error =
+                RealizeError::invalid_property(node.kind.clone(), "tooltip_delay", detail);
+            error.path = path.clone();
+            node.props.remove("tooltip_delay");
+            diagnostics.push(error);
+        }
         for validate in &definition.validators {
             loop {
                 match validate(node, theme) {

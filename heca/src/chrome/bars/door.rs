@@ -35,15 +35,16 @@
 //! | who | says |
 //! |---|---|
 //! | the bar | which items it holds, in what order they were added |
-//! | each item | how wide it is — `.flex(n)` — and, if it must, where it sits: `.order(..)` |
-//! | whoever adds it | the same two, on the item as it is added — `.start(Clock::new("c").flex(0.0))` — and they win over the item's |
+//! | each item | its width (its content, or `.width(..)`), its share `.flex(n)`, its `.order(..)` |
+//! | whoever adds it | share and place, when adding: `.start(Clock::new("c").flex(0.0))`; it wins |
+//!
+//! **The bar never sizes an item**: one with no `flex` is as wide as its content, and `flex` only
+//! shares out what the part has left once every item took its own width.
 //!
 //! No method takes an index: an item inserted by a plugin would shift everyone after it with
 //! nothing failing. The ends are stable, and an item that needs a particular place says so with
 //! `.order`.
 
-use crate::chrome::WidgetModel;
-use crate::providers::ChromeCtx;
 use heca_grid_ui::order::Order;
 
 use super::item::{BarId, BarItem, BarPlacement, BarSide};
@@ -327,10 +328,4 @@ impl<M, D: IntoBarItems<M>, const N: usize> IntoBarItems<M> for [D; N] {
             .flat_map(IntoBarItems::into_bar_items)
             .collect()
     }
-}
-
-/// **Build one item** — the one place a [`BarItem`] becomes a widget, so the shell and a test take
-/// the identical path.
-pub(crate) fn build_item(item: &dyn BarItem, cx: &ChromeCtx<'_>) -> WidgetModel {
-    item.build(cx)
 }

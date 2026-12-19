@@ -192,17 +192,22 @@ fn a_card_about_the_focused_pane_is_held_back() {
             visible_since: Instant::now(),
             expires_at: None,
         };
-        notification_view(&notification).expect("visible")
+        countdown::WireNotification::sample(&notification, Instant::now(), None)
     };
-    let views = [
-        view(1, Some(PaneId(7))),
-        view(2, Some(PaneId(8))),
-        view(3, None),
-    ];
+    let mut views = Vec::new();
+    countdown::ReceivedNotification::update(
+        &mut views,
+        vec![
+            view(1, Some(PaneId(7))),
+            view(2, Some(PaneId(8))),
+            view(3, None),
+        ],
+        Instant::now(),
+    );
     let titles = |focused| -> Vec<String> {
         toasts_for(&views, focused)
             .into_iter()
-            .map(|toast| toast.title)
+            .map(|(toast, _)| toast.title)
             .collect()
     };
     assert_eq!(

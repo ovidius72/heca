@@ -120,7 +120,7 @@ pub(crate) fn way_out_action(
 /// are the popup's even when a dock opened it, and a widget outside every area answers its own.
 /// The panes are in front when the keyboard is with a pane's terminal, or with nothing.
 pub(crate) fn focused_surface(state: &AppState) -> FocusedSurface {
-    if let Some(id) = state.layers.top_modal_id(&state.window_root) {
+    if let Some(id) = state.layers.top_modal_id(state.window_root.tree()) {
         return FocusedSurface::Layer {
             name: state.layers.name_of(id),
         };
@@ -129,15 +129,15 @@ pub(crate) fn focused_surface(state: &AppState) -> FocusedSurface {
         && crate::chrome::panes::workspace::workspace_node(state)
             .is_some_and(heca_grid_ui::contains_keyboard);
     let with_panes = awaiting_pane
-        || heca_grid_ui::keyboard_holder(&state.window_root).is_none()
+        || heca_grid_ui::keyboard_holder(state.window_root.tree()).is_none()
         || state
             .window_keyboard_terminal()
             .is_some_and(|id| state.client.backends.pane_of(id).is_some());
-    if with_panes {
+    if state.workspace_ui && with_panes {
         return FocusedSurface::Panes;
     }
     surface_of_area(
-        heca_grid_ui::keyboard_area(&state.window_root),
+        heca_grid_ui::keyboard_area(state.window_root.tree()),
         |slot| state.layers.name_of_slot(slot),
         |mount| {
             state

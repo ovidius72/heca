@@ -118,7 +118,7 @@ pub(crate) fn git_deleted(info: &heca_core::runtime::GitInfo) -> Option<String> 
     (info.deleted > 0).then(|| format!("-{}", info.deleted))
 }
 
-/// A path shown home-relative (`/Users/x/proj` → `~/proj`). The shown path always uses `/`,
+/// A path shown home-relative (`$HOME/proj` → `~/proj`). The shown path always uses `/`,
 /// whatever the platform's separator is.
 pub(crate) fn home_relative_path(path: &std::path::Path) -> String {
     if let Some(home) = dirs::home_dir()

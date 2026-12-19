@@ -1,22 +1,24 @@
 //! [`Choice`] — a **selectable container that carries a value and composes arbitrary content**.
 //!
 //! It is the option primitive: one `Choice` = one alternative the user can pick.
-//! [`Select`](crate::widgets::Select) mounts them as its dropdown rows and [`Tabs`](crate::widgets::Tabs) as
-//! its segments (and, later, `ContextMenu` / `CommandPalette` as their entries) — so the *look* of an option
-//! is written once, here, and its *content* is whatever the caller composes.
+//! [`Select`](crate::widgets::Select) mounts them as its dropdown rows and
+//! [`Tabs`](crate::widgets::Tabs) as its segments (and, later, `ContextMenu` / `CommandPalette` as
+//! their entries) — so the *look* of an option is written once, here, and its *content* is whatever
+//! the caller composes.
 //!
-//! # `Choice` vs [`Item`](super::Item)
+//! # `Choice` vs a list [`Row`](super::Row)
 //! Both are selectable, both compose their content, both are a single Tab stop. They differ in
 //! shape and purpose:
 //!
-//! | | [`Item`](super::Item) | [`Choice`] |
+//! | | [`Row`](super::Row) (`RowVariant::List`) | [`Choice`] |
 //! |---|---|---|
-//! | Shape | a **row**: leading slot · label · trailing slot, fixed row height | **any content**, hugging it |
+//! | Shape | a **row** of its own children | **any content**, hugging it |
 //! | Carries | a label | a **value** — the thing chosen |
-//! | Use for | sidebar / menu lists that look like rows | choosing among **alternatives** (`Select`, `Tabs`) |
+//! | Use for | sidebar / menu lists that look like rows | choosing among **alternatives**
+//! (`Select`, `Tabs`) |
 //!
-//! Rule of thumb: if you're building a list of rows, use `Item`; if the user is **picking one of
-//! several**, use `Choice`.
+//! Rule of thumb: if you're building a list of rows, use a list `Row`; if the user is **picking one
+//! of several**, use `Choice`.
 //!
 //! # Content is children
 //! `Choice` paints only its own chrome — the selected pill, the hover tint, the press flash, the
@@ -26,22 +28,12 @@
 //! inside tints with the selection and hover automatically, while a child with its own color (a
 //! `Badge::danger`) keeps it.
 
-use crate::builders::{LayoutExt, Parent};
+use crate::builders::{LayoutExt, Parent, ToneExt};
 use crate::component::{Base, Component, PaintCx};
-use crate::effects::Flash;
-use crate::reactive::{Signal, SignalGet, signal};
-use crate::style::{Align, Direction, Justify, Length};
+use crate::style::{Align, Direction, Justify, Space};
 use crate::widgets::Label;
-use heca_core::layout::Point;
-
-/// Reference inner padding (logical px) at [`WidgetSize::Large`](crate::style::WidgetSize); smaller
-/// size variants scale it down via `pad_scale`, so an option in a compact `Select` is tighter than
-/// one in a roomy tab strip without either caller computing pixels.
-pub(crate) const BASE_PAD: f32 = 8.0;
-/// Gap between composed content items (icon ↔ label …), as a fraction of the resolved font — the
-/// same half-character rhythm [`Button`](super::Button) uses, so an icon+label option and an
-/// icon+label button read identically.
-const GAP_RATIO: f32 = 0.5;
+use crate::widgets::options::{OptionGroup, OptionLook};
+use heca_reactive::{Signal, SignalGet, SignalUpdate as _, signal};
 
 /// A selectable option: **a value plus composed content**.
 ///
@@ -62,8 +54,8 @@ const GAP_RATIO: f32 = 0.5;
 ///
 /// The **value** is what the choice *means* (`"high"`), independent of what it *shows* (an icon and
 /// the word `HIGH`). Its consumers report the chosen option by index; the host maps that index back
-/// to this value — which is what lets a declarative author receive `{"value": "high"}` instead of an
-/// opaque `1`.
+/// to this value — which is what lets a declarative author receive `{"value": "high"}` instead of
+/// an opaque `1`.
 pub struct Choice {
     base: Base,
     /// The value this option stands for. A plain `String` on purpose: `heca-grid-ui` never depends
@@ -76,11 +68,10 @@ pub struct Choice {
     /// `Select`), which moves one cursor over many options. The option draws it, so it is clipped
     /// and scrolled with the option, and asks an enclosing scroll region to keep it in view.
     cursor: Signal<bool>,
-    /// Whether the cursor here should be brought into view: `true` while the keyboard moved it,
-    /// `false` while the pointer did — what you point at is already visible, and scrolling it would
-    /// move it out from under the mouse (the same rule as [`Row::reveal_when`](super::Row)).
-    reveal: Signal<bool>,
-    flash: Flash,
+    /// How it sits in the set holding it — what its padding follows.
+    look: Signal<OptionLook>,
+    /// Whether it has joined a set ([`join`](Self::join)) — it joins one once.
+    joined: bool,
 }
 
 #[heca_grid_ui_macros::props]
@@ -88,31 +79,63 @@ impl Choice {
     /// A new option standing for `value`, with **no content** — compose it with
     /// [`child`](Parent::child).
     pub fn new(value: impl Into<String>) -> Self {
-        let mut base = Base::new();
-        // Content is laid out as a centered row; padding/gap derive from the size variant in
-        // `remeasure`, and the variant itself cascades to the content during layout.
-        base.style.layout.direction = Direction::Row;
-        base.style.layout.align = Align::Center;
-        base.style.layout.justify = Justify::Start;
+        let cursor = signal(false);
+        let selected = signal(false);
+        let look = signal(OptionLook::Own);
+        let mut base = Base::new()
+            .control(true)
+            .reveal_while(cursor)
+            .radius(heca_theme::RadiusToken::CONTROL)
+            .dims_when_disabled(true);
         // One option = one Tab stop: focus never descends into the composed content.
         base.focus_barrier = true;
-        let mut choice = Self {
+        // Content is laid out as a centered row. Padding and gap are the theme's, read at the
+        // option's own size and font at every layout; the size cascades to the content.
+        Self {
             base,
             value: value.into(),
-            selected: signal(false),
-            cursor: signal(false),
-            reveal: signal(true),
-            flash: Flash::new(),
-        };
-        choice.remeasure();
-        choice
+            selected,
+            cursor,
+            look,
+            joined: false,
+        }
+        .direction(Direction::Row)
+        .content_style(move |_, cx| {
+            crate::component::ContentStyle::new().color(if selected.get_untracked() {
+                cx.accent()
+            } else {
+                cx.theme().colors.foreground
+            })
+        })
+        .align(Align::Center)
+        .justify(Justify::Start)
+        .padding(Space::Theme(crate::measure!(widgets.choice.base_padding)))
+        // A row of a dropdown list starts its content on the trigger's inset and stops short of the
+        // chevron and the scrollbar lane; any other option keeps its own padding.
+        .padding_left(move || match look.get() {
+            OptionLook::Own => Space::Theme(crate::measure!(widgets.choice.base_padding)),
+            OptionLook::ListRow => Space::theme(crate::measure!(widgets.select.padding_x)),
+        })
+        .padding_right(move || match look.get() {
+            OptionLook::Own => Space::Theme(crate::measure!(widgets.choice.base_padding)),
+            OptionLook::ListRow => Space::Calc(heca_theme::Calc::add(
+                heca_theme::Term::Theme(crate::measure!(widgets.select.gutter)),
+                heca_theme::Term::Theme(crate::measure!(widgets.choice.base_padding)),
+            )),
+        })
+        .gap(Space::Theme(crate::measure!(widgets.choice.gap)))
     }
 
     /// Sugar for the common case: an option standing for `value`, showing `label`.
     ///
-    /// Builds exactly the child a caller would compose by hand (`Choice::new(v).child(Label::new(l))`)
-    /// — there is one content model, not a "simple mode".
-    pub fn labeled(value: impl Into<String>, label: impl Into<String>) -> Self {
+    /// Builds exactly the child a caller would compose by hand
+    /// (`Choice::new(v).child(Label::new(l))`) — there is one content model, not a "simple mode".
+    /// The text is fixed or one that changes — the values
+    /// [`Label::new`](crate::widgets::Label::new) takes.
+    pub fn labeled(
+        value: impl Into<String>,
+        label: impl crate::builders::IntoLive<String>,
+    ) -> Self {
         Self::new(value).child(Label::new(label))
     }
 
@@ -122,40 +145,62 @@ impl Choice {
     }
 
     /// Set the selected (chosen) state.
+    ///
+    /// HTML `<option selected>`.
     #[heca_grid_ui_macros::prop]
-    pub fn selected(self, selected: impl crate::builders::IntoBoolValue) -> Self {
-        selected.into_bool_value().show_in(self.selected);
+    pub fn selected(mut self, selected: impl crate::builders::IntoLive<bool>) -> Self {
+        selected.into_live().paint_in(self.selected, &mut self.base);
         self
     }
 
-    /// The selected-state signal — bind it so a container can flip the selection **in place**,
-    /// without rebuilding the tree.
-    pub fn state(&self) -> Signal<bool> {
+    /// **The keyboard's cursor is on this option** — a list whose cursor moves hands each option
+    /// `move || cursor.get() == index`, and the option draws the cursor and asks to be kept in
+    /// view. The same builder a [`Row`](super::Row) takes.
+    #[heca_grid_ui_macros::prop]
+    pub fn nav_selected(mut self, on: impl crate::builders::IntoLive<bool>) -> Self {
+        on.into_live().paint_in(self.cursor, &mut self.base);
+        self
+    }
+
+    /// **Join a set of options** ([`Tabs`](super::Tabs), [`Select`](super::Select)) — once, the
+    /// first layout that finds it there: it shows chosen and under the cursor from the set's value,
+    /// its click picks its value, and it sits the way the set lays its options. Nothing is written
+    /// into it afterwards.
+    pub(crate) fn join(&mut self, group: &OptionGroup) {
+        if self.joined {
+            return;
+        }
+        self.joined = true;
+        let group = group.clone();
+        let value = self.value.clone();
+        let chosen = group.chosen.clone();
+        crate::builders::LiveValue::live({
+            let value = value.clone();
+            move || chosen(&value)
+        })
+        .paint_in(self.selected, &mut self.base);
+        if let Some(cursor) = group.cursor {
+            let node = self.base.focus_id();
+            crate::builders::LiveValue::live(move || cursor(node))
+                .paint_in(self.cursor, &mut self.base);
+        }
+        if let Some(pick) = group.pick {
+            crate::builders::listen(self, crate::event::EventKind::Click, move |_| pick(&value));
+        }
+        if group.look != OptionLook::Own {
+            self.look.set(group.look);
+        }
+    }
+
+    /// Whether it shows itself chosen — what a test of the strip or list holding it reads.
+    #[cfg(test)]
+    pub(crate) fn state(&self) -> Signal<bool> {
         self.selected
     }
 
     /// The hover-state signal.
     pub fn hovered(&self) -> Signal<bool> {
         self.base.pointer.hovered
-    }
-
-    fn interactive(&self) -> bool {
-        self.base.activatable
-    }
-}
-
-/// What the list holding an option drives: its keyboard cursor.
-impl Choice {
-    /// The cursor-state signal — the list holding this option sets it to show its keyboard cursor
-    /// here.
-    pub(crate) fn cursor_state(&self) -> Signal<bool> {
-        self.cursor
-    }
-
-    /// Bring the cursor into view only while `allowed` is `true` (see the field).
-    pub(crate) fn reveal_when(mut self, allowed: Signal<bool>) -> Self {
-        self.reveal = allowed;
-        self
     }
 }
 
@@ -167,31 +212,12 @@ impl Component for Choice {
         &mut self.base
     }
 
-    /// The option **hugs its content**: `Auto` in both axes, so the engine measures whatever tree it
-    /// holds (a label, an icon + label, a two-line column). Only padding and gap are its own, and
-    /// both derive from the resolved font + size variant, so the whole affordance scales together.
-    fn remeasure(&mut self) {
-        let pad = BASE_PAD * self.base.size_scale();
-        self.base.style.layout.padding = (pad).into();
-        self.base.style.layout.gap = (self.base.font * GAP_RATIO).into();
-        self.base.style.layout.width = Length::Auto;
-        self.base.style.layout.height = Length::Auto;
-    }
-
     fn paint(&self, cx: &mut PaintCx) {
-        if !self.base.visible.get_untracked() {
-            return;
-        }
-        let disabled = self.base.disabled.get_untracked();
         let selected = self.selected.get_untracked();
-        let (accent, foreground, radius, ia) = {
+        let radius = self.base.corner(cx.theme());
+        let (accent, foreground, ia) = {
             let t = cx.theme();
-            (
-                cx.accent(),
-                t.colors.foreground,
-                t.colors.control_radius(),
-                t.colors.interaction,
-            )
+            (cx.accent(), t.colors.foreground, t.colors.interaction)
         };
         let b = self.base.bounds;
 
@@ -201,7 +227,7 @@ impl Component for Choice {
             cx.rect(b, accent.with_alpha(ia.hilite), None, radius, None);
         }
         // Chrome: a tinted pill when chosen, a faint one on hover. Same interaction tokens as
-        // `Item`, so an option and a list row read as the same family.
+        // a list `Row`, so an option and a list row read as the same family.
         if selected {
             cx.rect(b, accent.with_alpha(ia.row_active_fill), None, radius, None);
         } else if self.base.hovered() {
@@ -213,74 +239,9 @@ impl Component for Choice {
                 None,
             );
         }
-
-        // The composed content paints itself, under the option's state color: chosen → accent,
-        // otherwise the foreground. Unstyled `Label`/`Icon` children inherit it (a child with its
-        // own color keeps that), which is what makes an icon+label option tint as one thing.
-        let content_color = if selected { accent } else { foreground };
-        cx.with_content_color(content_color, |cx| {
-            for child in &self.base.children {
-                crate::component::paint_child(child.as_ref(), cx);
-            }
-        });
-
-        if self.interactive() && !disabled {
-            cx.flash(b, self.flash.amount() * 0.5, radius);
-        }
-        if disabled {
-            cx.dim(b, radius);
-        }
-        if self.interactive()
-            && !disabled
-            && self.base.shows_focus_ring()
-            && cx.theme().colors.show_focus_border
-        {
-            let ring = cx.theme().colors.effective_focus_ring();
-            cx.focus_ring(b, ring, radius);
-        }
-    }
-
-    /// Used: the press flash, shown only when this control is the one that used the event.
-    fn show_press(&mut self) {
-        self.flash.trigger();
-    }
-
-    fn is_control(&self) -> bool {
-        true
-    }
-
-    /// The list's cursor is here: an enclosing scroll region keeps it in view — unless the pointer
-    /// put it here.
-    fn wants_visible(&self) -> bool {
-        let cursor = self.cursor.get_untracked() || self.base.focused_by_keyboard();
-        cursor && self.reveal.get_untracked()
-    }
-
-    fn tick(&mut self, dt: f32) -> bool {
-        let mut animating = self.flash.tick(dt);
-        // Composed content animates itself (e.g. a Spinner child).
-        for child in self.base.children.iter_mut() {
-            animating |= child.tick(dt);
-        }
-        if animating {
-            self.base.mark_needs_paint();
-        }
-        animating
     }
 }
 
-impl LayoutExt for Choice {}
 /// Content is children: `.child(..)` appends any component (the [`labeled`](Choice::labeled) sugar
 /// builds the same child).
 impl Parent for Choice {}
-
-/// Hit-test helper used by containers that lay their options out themselves (a `Select` panel):
-/// the index of the option whose **bounds** contain `pos`.
-///
-/// Containers must resolve picks from the children's real bounds — never from row arithmetic — so
-/// that what is drawn and what is clickable can never disagree.
-pub fn choice_at(children: &[crate::WidgetModel], pos: Point) -> Option<usize> {
-    children
-        .iter()
-        .position(|c| c.base().bounds.contains(pos) && c.base().visible.get_untracked())
-}

@@ -93,6 +93,42 @@ fn a_fractional_rect_resolves_each_percentage_against_its_own_axis() {
     assert_eq!(placed.size, Size::new(400.0, 200.0));
 }
 
+#[test]
+fn a_placed_child_follows_its_rect_without_being_rebuilt_and_fill_replaces_the_binding() {
+    use heca_reactive::{SignalGet, SignalUpdate, signal};
+    struct Legacy(f32);
+    impl From<Legacy> for Length {
+        fn from(v: Legacy) -> Self {
+            Length::Px(v.0)
+        }
+    }
+    let left = signal(Length::Px(10.0));
+    let width = signal(Length::Percent(0.5));
+    let size = Size::new(200.0, 100.0);
+    let tile = Flex::column().at_rect(left, Legacy(4.0), move || width.get(), "100%");
+    let id = tile.base().focus_id();
+    let mut row = Flex::row().width(size.w).height(size.h).child(tile);
+    let measure = |row: &mut Flex| {
+        LayoutEngine::new().compute(row, size);
+        let tile = row.base().children[0].base();
+        assert_eq!(tile.focus_id(), id);
+        tile.bounds
+    };
+    assert_eq!(
+        measure(&mut row),
+        Rectangle::new(Point::new(10.0, 4.0), Size::new(100.0, 100.0))
+    );
+    left.set(Length::Px(25.0));
+    width.set(Length::Percent(0.25));
+    assert_eq!(
+        measure(&mut row),
+        Rectangle::new(Point::new(25.0, 4.0), Size::new(50.0, 100.0))
+    );
+    let tile = row.base_mut().children.pop().unwrap();
+    row = row.child(tile.fill_parent());
+    left.set(Length::Px(90.0));
+    assert_eq!(measure(&mut row), Rectangle::new(Point::default(), size));
+}
 /// **Placing something is not resizing it.** An axis left `Auto` in a placement is a question
 /// the caller did not answer, so the widget's own size stands there — which is what lets a
 /// host seat a surface at the window origin without also deciding how big it is.
@@ -248,10 +284,10 @@ fn laying_out_an_unchanged_tree_again_changes_no_node() {
 /// row's, its column's or its siblings'.
 #[test]
 fn changing_one_text_updates_only_that_node() {
-    use crate::reactive::SignalUpdate;
     use crate::widgets::Label;
-    let label = Label::new("one");
-    let text = label.text_signal();
+    use heca_reactive::SignalUpdate;
+    let text = heca_reactive::signal("one".to_string());
+    let label = Label::new(text);
     let mut root = Flex::column()
         .width(300.0)
         .height(200.0)
@@ -269,10 +305,10 @@ fn changing_one_text_updates_only_that_node() {
 /// it, because taffy dirtied the path and re-solved it.
 #[test]
 fn a_changed_node_is_solved_again_and_what_follows_it_moves() {
-    use crate::reactive::SignalUpdate;
     use crate::widgets::Label;
-    let first = Label::new("one");
-    let text = first.text_signal();
+    use heca_reactive::SignalUpdate;
+    let text = heca_reactive::signal("one".to_string());
+    let first = Label::new(text);
     let mut root = Flex::row()
         .width(400.0)
         .height(50.0)
@@ -459,4 +495,134 @@ fn a_wrapper_takes_the_size_its_child_measures_in_the_layout_pass() {
     let bare = root.base().children[0].base().bounds.size;
     let wrapped = root.base().children[1].base().bounds.size;
     assert_eq!(wrapped, bare);
+}
+
+/// **A child that fills its parent with a margin says stretch, as CSS does, and ends inside** —
+/// the layout never rewrites what an author wrote: across a column and in a grid cell a child with
+/// no width stretches to what the margins leave, along a row it grows into the free room. A width
+/// of 100% with a margin is CSS's 100% plus the margin, written by the author and kept.
+#[test]
+fn a_stretching_child_with_side_margins_ends_inside_its_parent() {
+    use crate::builders::PlaceExt;
+    use crate::widgets::Grid;
+    let child = || {
+        Flex::row()
+            .height(20.0)
+            .margin_left(6.0)
+            .margin_right(6.0)
+            .area("cell")
+    };
+    let edges = |mut root: crate::WidgetModel| {
+        LayoutEngine::new().compute(root.as_mut(), Size::new(200.0, 100.0));
+        let b = crate::area(root.as_ref(), "cell").unwrap().base().bounds;
+        (b.loc.x, b.loc.x + b.size.w)
+    };
+    let grid = Grid::new()
+        .width(200.0)
+        .template_area(["cell"])
+        .child(child());
+    let column = Flex::column().width(200.0).child(child());
+    let row = Flex::row().width(200.0).child(child().grow(1.0));
+    for (name, root) in [
+        ("grid", crate::WidgetModel::new(grid)),
+        ("column", crate::WidgetModel::new(column)),
+        ("row", crate::WidgetModel::new(row)),
+    ] {
+        assert_eq!(edges(root), (6.0, 194.0), "{name}");
+    }
+    let full = Flex::column()
+        .width(200.0)
+        .child(child().width(crate::Length::FULL));
+    assert_eq!(
+        edges(crate::WidgetModel::new(full)),
+        (6.0, 206.0),
+        "the author's 100% is kept"
+    );
+}
+
+/// **A button's border is inside its box and its outline takes no layout space** — CSS
+/// `box-sizing: border-box` and `outline`: at gap 0 two buttons' boxes touch, the last box ends at
+/// the row's end and starts at its top. Space round a box is the author's `gap` and `padding`.
+#[test]
+fn a_frame_takes_no_layout_space() {
+    use crate::builders::PlaceExt;
+    use crate::widgets::{Button, Label};
+    let theme = heca_theme::Theme::default();
+    let mut row = Flex::row()
+        .width(300.0)
+        .child(Label::new("title").area("title"))
+        .child(Flex::row().flex(1.0))
+        .child(Button::from("Split").area("split"))
+        .child(Button::from("Close").area("close"));
+    LayoutEngine::new().compute(&mut row, Size::new(300.0, 60.0));
+    let title = crate::area(&row, "title").unwrap().base().bounds;
+    let split = crate::area(&row, "split").unwrap();
+    let close = crate::area(&row, "close").unwrap();
+    assert!(
+        split.base().border_width(&theme) > 0.0 && close.base().outline_reach(&theme) > 0.0,
+        "a button wears a border and an outline"
+    );
+    assert_eq!(title.loc.x, 0.0, "the title is at the row's start");
+    let (s, c) = (split.base().bounds, close.base().bounds);
+    assert_eq!(c.loc.x, s.loc.x + s.size.w, "the two boxes touch");
+    assert_eq!(
+        c.loc.x + c.size.w,
+        300.0,
+        "the last box ends at the row's end"
+    );
+    assert_eq!(c.loc.y, 0.0, "and starts at its top");
+}
+
+/// **A cell's margin counts in a fraction track sized to its content** — in a grid that hugs its
+/// content, a `1fr` column is as wide as its cell plus the cell's margin, so the label inside keeps
+/// its whole width instead of losing the margin from it.
+#[test]
+fn a_margin_on_a_cell_in_a_fraction_track_sized_to_its_content_keeps_the_label_whole() {
+    use crate::builders::PlaceExt;
+    use crate::widgets::{Grid, Label};
+    let measure = |margin: f32| {
+        let mut root = Flex::row().child(
+            Grid::new()
+                .template_column("1fr")
+                .child(Label::new("Team").margin(margin).area("label")),
+        );
+        LayoutEngine::new().compute(&mut root, Size::new(400.0, 100.0));
+        crate::area(&root, "label").unwrap().base().bounds.size.w
+    };
+    assert_eq!(
+        measure(5.0),
+        measure(0.0),
+        "the label keeps its width beside its margin"
+    );
+}
+
+/// **A widget centred with `margin: auto` keeps its outline inside its parent while there is
+/// room** — an `auto` margin is left as the author wrote it, and it already holds the free space
+/// round the widget, outline included.
+#[test]
+fn an_auto_centred_framed_child_keeps_its_frame_inside_while_there_is_room() {
+    use crate::builders::PlaceExt;
+    use crate::widgets::Button;
+    let theme = heca_theme::Theme::default();
+    let mut row = Flex::row().width(200.0).child(
+        Button::from("Go")
+            .margin_left(crate::Length::Auto)
+            .margin_right(crate::Length::Auto)
+            .area("button"),
+    );
+    LayoutEngine::new().compute(&mut row, Size::new(200.0, 60.0));
+    let button = crate::area(&row, "button").unwrap();
+    let (b, reach) = (
+        button.base().bounds,
+        f64::from(button.base().outline_reach(&theme)),
+    );
+    assert!(reach > 0.0, "a button wears an outline");
+    assert!(
+        b.loc.x - reach >= 0.0 && b.loc.x + b.size.w + reach <= 200.0,
+        "centred, its outline inside the row: {b:?}, reach {reach}"
+    );
+    assert!(
+        ((b.loc.x) - (200.0 - b.loc.x - b.size.w)).abs() < 1.0,
+        "and centred: {b:?}"
+    );
 }

@@ -3,7 +3,6 @@
 use super::pick::begin_pick;
 use crate::app_state::{AppState, InputMode};
 use crate::input::WmAction;
-use crate::update_session_viewport;
 
 /// **The one way a region is shown or hidden** — `set_region_visible`, `sidebar_left`,
 /// `sidebar_right` and revealing a dock's region all end here, so a region has exactly one
@@ -22,7 +21,7 @@ fn set_region_visibility(
     if !state.chrome_state.set_visible(region, visible) {
         return;
     }
-    update_session_viewport(state);
+    // The next frame lays the window out again, and the panes are given the box that is left.
     state.chrome_tree = None;
 }
 
@@ -52,7 +51,7 @@ pub fn handle_sidebar_right(
 
 /// Make `region` visible if it is currently hidden, so something seated in it can be seen.
 ///
-/// A region is shown or hidden (no icon rail — see `docs/chrome-and-ui.md` § 2.5). A region that
+/// A region is shown or hidden (there is no icon rail). A region that
 /// is already shown keeps its (possibly user-resized) width, and revealing it again is free.
 fn reveal_region(state: &mut AppState, region: crate::chrome::RegionId) {
     set_region_visibility(state, region, crate::input::RegionVisibility::Show);
@@ -263,7 +262,7 @@ pub fn handle_reorder_container_after(
 
 /// Fold a placed dock to its header, or open it again — the header's chevron, a key, a script.
 /// Unnamed, it is the dock that holds the keyboard. The region is rebuilt with the dock's new share
-/// (`chrome_signature` reads the fold).
+/// (`ChromeShape::signature` reads the fold).
 pub fn handle_toggle_container_collapsed(
     state: &mut AppState,
     action: &WmAction,
@@ -315,7 +314,8 @@ pub fn handle_resize_container(
         return Err(format!("no dock '{container_id}' is placed"));
     };
     let height = |id: &str| {
-        heca_grid_ui::node_with_key(&state.window_root, id).map(|seat| seat.base().bounds.size.h)
+        heca_grid_ui::node_with_key(state.window_root.tree(), id)
+            .map(|seat| seat.base().bounds.size.h)
     };
     // The open docks of the region, as shown, with their heights on screen.
     let open: Vec<(String, f64)> = state
@@ -347,7 +347,7 @@ pub fn handle_resize_container(
     // rebuilt and a drag of the edge goes on under the pointer.
     for ((id, _), share) in open.iter().zip(shares) {
         state.chrome_host.set_share(id, share);
-        if let Some(seat) = heca_grid_ui::node_with_key_mut(&mut state.window_root, id) {
+        if let Some(seat) = heca_grid_ui::node_with_key_mut(state.window_root.tree_mut(), id) {
             seat.set_flex(share);
         }
     }
@@ -464,11 +464,13 @@ pub fn handle_layer_visibility(
     let Some(id) = state.layers.by_name(name) else {
         return Ok(());
     };
-    let visible = state.layers.is_visible_named(&state.window_root, name);
+    let visible = state
+        .layers
+        .is_visible_named(state.window_root.tree(), name);
     let show = layer_shows(show, arguments, &shown_with, visible);
     match show {
-        true => state.layers.show(&mut state.window_root, id),
-        false => state.layers.hide(&mut state.window_root, id),
+        true => state.layers.show(state.window_root.tree_mut(), id),
+        false => state.layers.hide(state.window_root.tree_mut(), id),
     }
     Ok(())
 }

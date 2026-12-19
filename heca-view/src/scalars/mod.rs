@@ -82,9 +82,11 @@ mod glyph;
 mod layout;
 mod look;
 mod text;
+mod time;
 
 pub use event::*;
 pub use glyph::*;
 pub use layout::*;
 pub use look::*;
 pub use text::*;
+pub use time::*;

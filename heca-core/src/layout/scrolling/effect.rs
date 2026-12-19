@@ -83,10 +83,11 @@ impl ScrollingSpace {
         working_width: f64,
     ) -> Option<(ColumnWidth, ColumnWidth)> {
         let col = self.columns.get(idx)?;
-        let gaps = self.options.gaps;
-        let available_width = (working_width - gaps * 2.0).max(MIN_COLUMN_WIDTH);
+        let gap = self.options.gap_between();
+        let available_width = working_width.max(MIN_COLUMN_WIDTH);
         // The proportion that resolves to MIN_COLUMN_WIDTH (see `Column::resolve_width`).
-        let min_prop = ((MIN_COLUMN_WIDTH + gaps) / (working_width - gaps)).clamp(0.01, 1.0);
+        let min_prop =
+            ((MIN_COLUMN_WIDTH + gap) / (working_width + gap)).clamp(MIN_COLUMN_SHARE, 1.0);
         let base = match col.is_zoomed() {
             true => ColumnWidth::Fixed(available_width),
             false => col.width,

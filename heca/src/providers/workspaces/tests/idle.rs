@@ -2,8 +2,7 @@
 
 use super::*;
 use heca_grid_ui::Component;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use heca_grid_ui::FrameWalk as _;
 
 fn two_columns() -> WorkspaceTree {
     let mut tree = testing::tree();
@@ -29,34 +28,26 @@ fn two_columns() -> WorkspaceTree {
 
 #[test]
 fn moving_focus_between_dock_rows_does_not_keep_asking_for_frames() {
-    let asked = Arc::new(AtomicUsize::new(0));
-    let count = asked.clone();
-    heca_grid_ui::install_frame_request(move || {
-        count.fetch_add(1, Ordering::SeqCst);
-    });
+    let frames = heca_grid_ui::testing::Frames::count();
     let tree = two_columns();
     let mut fx = testing::Fixture::default();
     let mut root = {
         let (seams, mut reg) = fx.split("left");
         DockView {
             tree: &tree,
-            scroll: heca_grid_ui::reactive::signal(0.0),
+            scroll: heca_reactive::signal(0.0),
         }
         .build(&seams, &mut reg)
     };
     let frame = |root: &mut heca_grid_ui::widgets::ScrollRegion| {
         heca_grid_ui::frame_served();
         // Rows, columns and workspace frames follow the store's focus themselves.
-        let animating = root.tick(0.016);
+        let animating = root.tick(heca_grid_ui::testing::FRAME_SECONDS);
         heca_grid_ui::LayoutEngine::new().compute(root, heca_grid_ui::Size::new(300.0, 600.0));
         let theme = heca_grid_ui::Theme::default();
         let mut scene = heca_grid_ui::Scene::new();
         heca_grid_ui::paint_child(root, &mut heca_grid_ui::PaintCx::new(&mut scene, &theme));
-        (
-            asked.swap(0, Ordering::SeqCst),
-            animating,
-            root.next_redraw(),
-        )
+        (frames.asked(), animating, root.next_redraw())
     };
     for _ in 0..5 {
         frame(&mut root);
@@ -93,16 +84,12 @@ fn a_flash_on_a_row_that_is_not_on_screen_does_not_keep_the_loop_awake() {
         let (seams, mut reg) = fx.split("left");
         DockView {
             tree: &tree,
-            scroll: heca_grid_ui::reactive::signal(0.0),
+            scroll: heca_reactive::signal(0.0),
         }
         .build(&seams, &mut reg)
     };
     root.base_mut().set_hidden(true);
-    let asked = Arc::new(AtomicUsize::new(0));
-    let count = asked.clone();
-    heca_grid_ui::install_frame_request(move || {
-        count.fetch_add(1, Ordering::SeqCst);
-    });
+    let _frames = heca_grid_ui::testing::Frames::count();
     fx.store
         .panes
         .signals(PaneId(2))
@@ -117,7 +104,7 @@ fn a_flash_on_a_row_that_is_not_on_screen_does_not_keep_the_loop_awake() {
     }
     for i in 0..6 {
         heca_grid_ui::frame_served();
-        let animating = root.tick(0.016);
+        let animating = root.tick(heca_grid_ui::testing::FRAME_SECONDS);
         heca_grid_ui::LayoutEngine::new().compute(&mut root, heca_grid_ui::Size::new(300.0, 600.0));
         let theme = heca_grid_ui::Theme::default();
         let mut scene = heca_grid_ui::Scene::new();
@@ -144,13 +131,13 @@ fn a_visible_rows_flash_pulses_for_its_whole_time_on_an_idle_window() {
         let (seams, mut reg) = fx.split("left");
         DockView {
             tree: &tree,
-            scroll: heca_grid_ui::reactive::signal(0.0),
+            scroll: heca_reactive::signal(0.0),
         }
         .build(&seams, &mut reg)
     };
     let mut theme = heca_grid_ui::Theme::default();
-    theme.colors.flash.duration_s = 0.2;
-    theme.colors.flash.pause_s = 0.1;
+    theme.colors.flash.duration = heca_grid_ui::Motion::Time(std::time::Duration::from_millis(200));
+    theme.colors.flash.pause = heca_grid_ui::Motion::Time(std::time::Duration::from_millis(100));
     let warning = theme.colors.warning.with_alpha(255);
     // Time moves only when the test moves it, so every pulse is seen on any machine, however busy.
     heca_grid_ui::clock::hold();
@@ -163,7 +150,7 @@ fn a_visible_rows_flash_pulses_for_its_whole_time_on_an_idle_window() {
     let (mut pulses, mut lit_before, mut last_lit) = (0, false, Duration::ZERO);
     loop {
         heca_grid_ui::frame_served();
-        root.tick(0.016);
+        root.tick(heca_grid_ui::testing::FRAME_SECONDS);
         heca_grid_ui::LayoutEngine::new().compute(&mut root, heca_grid_ui::Size::new(300.0, 600.0));
         let mut scene = heca_grid_ui::Scene::new();
         heca_grid_ui::paint_child(&root, &mut heca_grid_ui::PaintCx::new(&mut scene, &theme));

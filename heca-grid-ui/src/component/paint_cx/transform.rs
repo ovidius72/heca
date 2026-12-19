@@ -2,6 +2,7 @@
 //! draw goes through so none can skip them.
 
 use super::*;
+use crate::animation::AnimationFrame;
 
 /// Scale one command: its geometry through `place`, and **everything measured in pixels with it** —
 /// the font size, the corner radius, the border width, the glow and shadow falloff and offsets.
@@ -153,10 +154,7 @@ impl<'a> PaintCx<'a> {
     /// only for such an echo, never to move a widget: shifting where a component *lives* is
     /// [`shift_subtree`] + [`Component::on_layout`], which keeps its bounds honest.
     pub fn with_translate(&mut self, dx: f64, dy: f64, f: impl FnOnce(&mut PaintCx<'a>)) {
-        let previous = self.offset;
-        self.offset = (previous.0 + dx, previous.1 + dy);
-        f(self);
-        self.offset = previous;
+        self.with_geometry(AnimationFrame::offset(dx, dy), Point::default(), f);
     }
 
     /// Paint `f`'s subtree at `alpha` (`0.0..=1.0`) — a whole surface fading, not a colour choice.
@@ -204,60 +202,33 @@ impl<'a> PaintCx<'a> {
     /// the shadow. Scaling geometry while leaving those alone is what makes a naive zoom look
     /// wrong: text that stays huge in a shrinking box, hairlines that turn into slabs.
     pub fn with_scale(&mut self, factor: f32, origin: Point, f: impl FnOnce(&mut PaintCx<'a>)) {
-        let previous = (self.scale, self.scale_origin);
-        // Compose about the outer transform's own frame, so nesting behaves.
-        self.scale_origin = self.scaled_point(origin);
-        self.scale = previous.0 * factor.max(0.0);
+        self.with_geometry(AnimationFrame::scale(factor), origin, f);
+    }
+
+    pub(crate) fn with_geometry(
+        &mut self,
+        frame: AnimationFrame,
+        origin: Point,
+        f: impl FnOnce(&mut PaintCx<'a>),
+    ) {
+        let previous = self.transform;
+        self.transform = previous.nested(frame, origin);
         f(self);
-        (self.scale, self.scale_origin) = previous;
-    }
-
-    /// A point under the active scale.
-    pub(super) fn scaled_point(&self, p: Point) -> Point {
-        if self.scale == 1.0 {
-            return p;
-        }
-        let o = self.scale_origin;
-        Point::new(
-            o.x + (p.x - o.x) * self.scale as f64,
-            o.y + (p.y - o.y) * self.scale as f64,
-        )
-    }
-
-    /// A rect under the active scale: its position moves toward the origin and its size shrinks.
-    pub(super) fn scaled_rect(&self, r: Rectangle) -> Rectangle {
-        if self.scale == 1.0 {
-            return r;
-        }
-        Rectangle::new(
-            self.scaled_point(r.loc),
-            Size::new(r.size.w * self.scale as f64, r.size.h * self.scale as f64),
-        )
+        self.transform = previous;
     }
 
     /// Emit a command, scaled by the active [opacity](Self::with_opacity) and
     /// [scale](Self::with_scale). The one door to the scene, so a new draw helper cannot forget to
     /// honour either one — it never hears about them.
     pub(super) fn emit(&mut self, cmd: DrawCommand) {
-        let cmd = if self.scale == 1.0 {
+        let cmd = if self.transform == PaintTransform::IDENTITY {
             cmd
         } else {
-            scale_command(cmd, self.scale, |r| self.scaled_rect(r))
+            scale_command(cmd, self.transform.scale, |r| self.transform.rect(r))
         };
         let a = self.opacity;
         self.scene
             .push(if a >= 1.0 { cmd } else { fade_command(cmd, a) });
-    }
-
-    /// Apply the active [translation](Self::with_translate) to a rect on its way to the scene.
-    pub(super) fn placed(&self, r: Rectangle) -> Rectangle {
-        if self.offset == (0.0, 0.0) {
-            return r;
-        }
-        Rectangle::new(
-            Point::new(r.loc.x + self.offset.0, r.loc.y + self.offset.1),
-            r.size,
-        )
     }
 
     /// Set the visible viewport size (the host passes the window size).
@@ -283,12 +254,15 @@ impl<'a> PaintCx<'a> {
     /// every step. When it comes back into sight, the frame that brings it (a scroll) paints it,
     /// and it books again.
     pub fn out_of_sight(&self, r: Rectangle) -> bool {
-        self.culled(r) || self.clip.is_some_and(|clip| r.intersection(clip).is_none())
+        self.culled(r)
+            || self
+                .clip
+                .is_some_and(|clip| self.transform.rect(r).intersection(clip).is_none())
     }
 
     pub(super) fn culled(&self, r: Rectangle) -> bool {
         let vp = self.viewport;
-        let r = self.placed(r);
+        let r = self.transform.rect(r);
         r.loc.y + r.size.h < -CULL_MARGIN
             || r.loc.y > vp.h + CULL_MARGIN
             || r.loc.x + r.size.w < -CULL_MARGIN

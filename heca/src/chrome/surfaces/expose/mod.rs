@@ -18,11 +18,11 @@
 //! | [`ColumnCard`](column_card::ColumnCard) | a column: the panes' **vertical** shares |
 //! | [`WorkspaceRow`](workspace_row::WorkspaceRow) | a row: the columns' **horizontal** shares, and the floats' rects |
 //! | [`ExposeGrid`] | the rows' shares of the map, and the cursor |
-//! | this module | [`map`] assembles the layer from plain data |
-//! | [`wiring`](mod@wiring) | the host side — [`register`] gathers `AppState`, [`callbacks`] turns the map's acts into intents |
+//! | [`wiring`](mod@wiring) | [`callbacks`] turns the map's acts into intents; where the cursor opens |
+//! | this module | [`map`] assembles the layer from data gathered by [`crate::app::expose::register`] |
 //!
 //! They live **here, beside the surface**, and move up to `crate::components` the day a second
-//! surface wants one (§ 0b).
+//! surface wants one.
 //!
 //! # ⚠️ Every size is a share; nothing is a pixel
 //!
@@ -61,7 +61,7 @@ mod tests;
 
 use heca_core::layout::PaneId;
 use heca_grid_ui::animation::Animation;
-use heca_grid_ui::builders::{LayoutExt, Parent, StyleExt};
+use heca_grid_ui::builders::{LayoutExt, Parent, PresenceExt as _, StyleExt};
 use heca_grid_ui::style::{Fill, Length, Spacing};
 use heca_grid_ui::widgets::{KeyHintGroup, Overlay, Surface};
 
@@ -69,7 +69,8 @@ pub(crate) use expose_grid::ExposeGrid;
 pub(crate) use model::{ExposeWorkspace, model};
 pub(crate) use pane_card::{DispatchAction, ExposeCallbacks, ExposeDeleteKeys};
 use wiring::callbacks;
-pub(crate) use wiring::{register, register_cursor_action};
+pub(crate) use wiring::open_on;
+pub(crate) use wiring::register_cursor_action;
 
 /// The surface name the map registers under, and the one a `[[keys.surface]]` entry addresses. One
 /// constant so the layer, the config entry and the key lookup cannot drift apart.
@@ -86,7 +87,7 @@ pub(crate) const PICK_ACTION: &str = "heca.expose.pick";
 /// Build the overview layer — **a composition, not a widget**: it binds `PaneId` to a `FocusPane`
 /// intent and the `close_overlay` action, which is the only reason it is not in `heca-grid-ui`.
 ///
-/// Plain data in, a `Component` out, and **never `&AppState`** (§ 0b): the session is already
+/// Plain data in, a `Component` out, and **never `&AppState`**: the session is already
 /// reduced to [`ExposeWorkspace`]s by [`model`](fn@model), so the whole map is testable without a window.
 ///
 /// What is drawn, and what is not:
@@ -127,6 +128,8 @@ pub(crate) fn map(
     heca_grid_ui::WidgetModel::new(
         Overlay::new()
             .blocking(true)
+            // It takes the keyboard but does not cover the content — see `register`.
+            .lock(false)
             // **The session stays there underneath, legibly out of focus.** A flat fill made the
             // map a different screen; the blur makes it a lens. One builder on the widget — the
             // surface asks and the host performs it, so this travels with the tree instead of
@@ -155,7 +158,7 @@ pub(crate) fn map(
             .panel(
                 Surface::column()
                     .background(Fill::theme("background").alpha("scrim"))
-                    .padding(Spacing::Md)
+                    .padding(Spacing::S3)
                     .child(grid),
             )
             // **Closed until the stack shows it**, which is what plays the arrival: `ShowLayer`

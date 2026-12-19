@@ -8,7 +8,7 @@ drift. They had already: `lock` was honoured by the action router and ignored by
 walk, which blanked every `prefix+/` letter in the app for as long as a toast stack was mounted. Two
 descriptions of one mechanism is the same defect as two implementations of it.
 
-`surface-compositor.md` is what AGENTS.md already flags as **required reading before adding any
+`surface-compositor.md` is what AGENTS.md's table of pages already flags as **required reading before adding any
 layer, surface, overlay, modal, exposé, or a button on a new surface** — so it is where someone about
 to make this mistake is already looking.
 

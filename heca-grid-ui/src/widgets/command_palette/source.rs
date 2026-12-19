@@ -1,11 +1,9 @@
-//! Query-driven rows reuse the palette's input, matcher, layout and activation.
+//! Completing the query from the selected row, and rows that follow the query.
 use super::*;
-pub(super) type CandidateSource = Box<dyn Fn(&str) -> Vec<Command>>;
 
 impl CommandPalette {
     /// Replace the query with the selected suggestion, keeping the palette open.
     pub fn complete_selected(&mut self) -> Handled {
-        self.sync_query();
         let Some(text) = self
             .results()
             .get(self.selected)
@@ -14,35 +12,7 @@ impl CommandPalette {
             return Handled::No;
         };
         self.query.set(text);
-        self.on_query_changed();
-        self.base.mark_needs_layout();
         Handled::Yes
-    }
-
-    /// Supply live candidates for the current query, for example directory completions.
-    /// Only row children are replaced; the query field keeps its focus and editing state.
-    #[heca_grid_ui_macros::host_only("a live candidate callback, not a scalar")]
-    pub fn source(mut self, source: impl Fn(&str) -> Vec<Command> + 'static) -> Self {
-        self.source = Some(Box::new(source));
-        self.refresh_source();
-        self
-    }
-
-    pub(super) fn refresh_source(&mut self) {
-        let Some(source) = &self.source else {
-            return;
-        };
-        let rows = source(&self.query_text());
-        self.commands.clear();
-        self.rows.borrow_mut().clear();
-        self.title_marks.clear();
-        self.title_text.clear();
-        self.desc_marks.clear();
-        // New commands under the same indices: the rows are made again, not kept.
-        self.generation += 1;
-        for row in rows {
-            self.push_command(row);
-        }
     }
 }
 
@@ -56,14 +26,14 @@ mod tests {
     #[test]
     fn marks_follow_whichever_text_matched() {
         let build = |describe: bool| {
-            let p = CommandPalette::new().mode_with_commands(
-                '#',
-                "session",
-                [
-                    Command::new("billing", || {}).description("~/work/billing"),
-                    Command::new("api", || {}).description("~/work/billing"),
-                ],
-            );
+            let p = CommandPalette::new().mode('#', "session").commands(vec![
+                Command::new("billing", || {})
+                    .description("~/work/billing")
+                    .mode("session"),
+                Command::new("api", || {})
+                    .description("~/work/billing")
+                    .mode("session"),
+            ]);
             let p = if describe {
                 p.match_description_in("session")
             } else {
@@ -106,19 +76,44 @@ mod tests {
     fn live_rows_follow_query_edits_and_activate_the_new_candidate() {
         let chosen = Rc::new(RefCell::new(String::new()));
         let result = chosen.clone();
+        let query = heca_reactive::signal(String::new());
         let mut palette = CommandPalette::new()
-            .source(move |query| {
+            .query(query)
+            .commands(move || {
                 let result = result.clone();
-                let query = query.to_owned();
+                let query = query.get();
                 vec![Command::new(format!("path/{query}"), move || {
                     *result.borrow_mut() = query.clone()
                 })]
             })
             .default_open(true);
         crate::dispatch(&mut palette, &Event::TextInput("new".into()));
-        palette.sync_query();
+        // The next frame: what typing set off has run.
+        crate::FrameWalk::tick(&mut palette, crate::testing::FRAME_SECONDS);
         assert_eq!(palette.query_text(), "new");
-        assert_eq!(palette.label_signals()[0].get_untracked(), "path/new");
+        assert_eq!(palette.title_text[0].get_untracked(), "path/new");
+        crate::dispatch(&mut palette, &Event::Widget(WidgetIntent::Activate));
+        assert_eq!(*chosen.borrow(), "new");
+    }
+
+    /// **Typing and choosing in one frame** — the row chosen is the one the typed query found: the
+    /// palette heard the query change before the key that chooses arrived, with no frame between.
+    #[test]
+    fn a_choice_typed_in_the_same_frame_runs_the_row_the_query_found() {
+        let chosen = Rc::new(RefCell::new(String::new()));
+        let result = chosen.clone();
+        let query = heca_reactive::signal(String::new());
+        let mut palette = CommandPalette::new()
+            .query(query)
+            .commands(move || {
+                let result = result.clone();
+                let query = query.get();
+                vec![Command::new(format!("path/{query}"), move || {
+                    *result.borrow_mut() = query.clone()
+                })]
+            })
+            .default_open(true);
+        crate::dispatch(&mut palette, &Event::TextInput("new".into()));
         crate::dispatch(&mut palette, &Event::Widget(WidgetIntent::Activate));
         assert_eq!(*chosen.borrow(), "new");
     }
@@ -129,15 +124,12 @@ mod tests {
         let chosen = Rc::new(RefCell::new(false));
         let result = chosen.clone();
         let mut palette = CommandPalette::new()
-            .source(move |_| {
-                let result = result.clone();
-                vec![
-                    Command::new("Create folder: project", move || {
-                        *result.borrow_mut() = true
-                    })
-                    .completion("project/"),
-                ]
-            })
+            .commands(vec![
+                Command::new("Create folder: project", move || {
+                    *result.borrow_mut() = true
+                })
+                .completion("project/"),
+            ])
             .default_open(true);
         crate::dispatch(&mut palette, &Event::TextInput("pro".into()));
         assert_eq!(
@@ -161,7 +153,7 @@ mod tests {
     #[test]
     fn completion_does_not_intercept_an_ordinary_palettes_focus_traversal() {
         let mut palette = CommandPalette::new()
-            .command(Command::new("Run", || {}))
+            .commands(vec![Command::new("Run", || {})])
             .default_open(true);
         assert_eq!(
             crate::dispatch(&mut palette, &Event::Widget(WidgetIntent::Complete)),
@@ -174,7 +166,7 @@ mod tests {
     fn generic_component_close_updates_the_palettes_one_open_state() {
         let mut palette = CommandPalette::new().default_open(true);
         Component::close(&mut palette);
-        assert!(!palette.open_signal().get_untracked());
+        assert!(!palette.is_open());
         assert!(!palette.overlay_active());
     }
 }

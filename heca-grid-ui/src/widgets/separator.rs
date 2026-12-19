@@ -4,13 +4,9 @@
 //! stretched itself, so it spans whether or not the container stretches its
 //! children. Use [`length`](Separator::length) to cut it shorter than that.
 
-use crate::builders::LayoutExt;
 use crate::component::{Base, Component, PaintCx};
-use crate::reactive::SignalGet;
 use crate::style::Length;
-
-/// Line thickness (logical px).
-const THICKNESS: f32 = 1.0;
+use heca_reactive::SignalGet;
 
 /// Orientation of a [`Separator`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, heca_grid_ui_macros::PropName)]
@@ -76,7 +72,7 @@ impl Separator {
         self
     }
 
-    /// Write both axes from orientation + length: [`THICKNESS`] across the line, and along it
+    /// Write both axes from orientation + length: `widgets.separator.thickness` across the line, and along it
     /// either the requested span or the whole container. Both axes every time, so flipping the
     /// orientation clears the thickness the other axis was carrying.
     ///
@@ -92,11 +88,16 @@ impl Separator {
             None => Length::Auto,
         };
         let (width, height) = match self.orientation {
-            Orientation::Horizontal => (span, Length::Px(THICKNESS)),
-            Orientation::Vertical => (Length::Px(THICKNESS), span),
+            Orientation::Horizontal => (
+                span,
+                Length::theme(crate::measure!(widgets.separator.thickness)),
+            ),
+            Orientation::Vertical => (
+                Length::theme(crate::measure!(widgets.separator.thickness)),
+                span,
+            ),
         };
-        self.base.style.layout.width = width;
-        self.base.style.layout.height = height;
+        self.base.style.layout.set_measured_size(width, height);
         // An explicit length is a definite size, so it wins on its own and the container's own
         // alignment places the line; asking to stretch as well would be noise.
         self.base.style.layout.align_self = match self.length {
@@ -119,8 +120,6 @@ impl Component for Separator {
             return;
         }
         let color = cx.theme().colors.border;
-        cx.rect(self.base.bounds, color, None, 0.0, None);
+        cx.fill(self.base.bounds, color);
     }
 }
-
-impl LayoutExt for Separator {}

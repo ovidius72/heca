@@ -30,24 +30,26 @@ builder_text!(
     /// optional ring. Mirrors grid-ui `Avatar`.
     ///
     /// ```ignore
-    /// Avatar::new("bob").tone("muted").ring("warning")
-    /// Avatar::new("claude").picture("icons/claude.svg")
+    /// Avatar::new("bob").tint("muted").outline("warning")
+    /// Avatar::new("claude").src("icons/claude.svg")
     /// ```
     Avatar => Avatar
 );
 
 impl Avatar {
     /// The fill's tone: `accent`, `muted`, `warning`, `success` or `danger`. Default: `accent`.
-    pub fn tone(self, tone: &str) -> Self {
-        self.prop("tone", PropValue::Text(tone.to_string()))
+    pub fn tint(self, tone: &str) -> Self {
+        self.prop("tint", PropValue::Text(tone.to_string()))
     }
     /// A ring round the tile, in a tone (the same names). Default: none.
-    pub fn ring(self, tone: &str) -> Self {
-        self.prop("ring", PropValue::Text(tone.to_string()))
+    pub fn outline(self, tone: &str) -> Self {
+        self.prop("outline", PropValue::Text(tone.to_string()))
     }
-    /// A picture instead of the letter: an image file. Default: the letter.
-    pub fn picture(self, path: &str) -> Self {
-        self.prop("picture", PropValue::Text(path.to_string()))
+    /// A picture instead of the letter: a file, or an SVG written in place
+    /// ([`ViewImageSource`](crate::ViewImageSource)); a plain `&str` is a file path. Default: the
+    /// letter.
+    pub fn src(self, source: impl Into<crate::ViewImageSource>) -> Self {
+        self.prop("src", source.into())
     }
 }
 
@@ -71,9 +73,9 @@ impl Keycap {
         self.prop("variant", variant)
     }
     /// The chip's hue: `accent` (the default), `muted` for a key that cannot be used right now,
-    /// `warning`, `success` or `danger`.
-    pub fn tone(self, tone: &str) -> Self {
-        self.prop("tone", PropValue::Text(tone.to_string()))
+    /// `warning`, `success` or `danger`. The colour it is drawn in — CSS has no one word; `tint`.
+    pub fn tint(self, tone: &str) -> Self {
+        self.prop("tint", PropValue::Text(tone.to_string()))
     }
 }
 
@@ -81,6 +83,8 @@ builder!(
     /// **How many rows wanting attention are out of sight**, on the edges of a `Scroll` it is
     /// pinned in — `Scroll::new().pinned(EdgeHint::new())`. A click reveals and activates the
     /// nearest one.
+    ///
+    /// No DOM counterpart: a status pip has no web element; the name says it.
     EdgeHint => EdgeHint
 );
 impl StatusDot {
@@ -150,9 +154,9 @@ impl Label {
         self.prop("preserve_whitespace", preserve)
     }
 
-    /// How the text sits in its box.
-    pub fn align_text(self, a: ViewTextAlign) -> Self {
-        self.prop("align", a)
+    /// Where the text sits across its box — CSS `text-align`.
+    pub fn text_align(self, a: ViewTextAlign) -> Self {
+        self.prop("text_align", a)
     }
     /// Cut the text to fit its box, with the ellipsis at this end. Unset ⇒ the text keeps its
     /// natural width and a container too small for it overflows.
@@ -200,11 +204,6 @@ impl Label {
     pub fn transform(self, transform: ViewTextTransform) -> Self {
         self.prop("transform", transform)
     }
-    /// Heavier weight.
-    #[deprecated(note = "use `font_weight(ViewFontWeight::Bold)`")]
-    pub fn bold(self, on: bool) -> Self {
-        self.prop("bold", on)
-    }
     /// Slanted.
     pub fn italic(self, on: bool) -> Self {
         self.prop("italic", on)
@@ -243,6 +242,8 @@ impl Tag {
 
 impl Icon {
     /// Which icon.
+    ///
+    /// No DOM counterpart: an icon font has no attribute for which glyph; Flutter `Icon(icon)`.
     pub fn glyph(self, glyph: ViewGlyph) -> Self {
         self.prop("glyph", glyph)
     }
@@ -273,6 +274,8 @@ impl Gauge {
 
 impl NfIcon {
     /// Which key this glyph is.
+    ///
+    /// No DOM counterpart: an icon font has no attribute for which glyph; Flutter `Icon(icon)`.
     pub fn glyph(self, glyph: crate::ViewNfGlyph) -> Self {
         self.prop("glyph", glyph)
     }
@@ -408,15 +411,18 @@ builder!(
     /// SVG or bitmap image, decoded by the shared image service.
     Image => Image
 );
+/// `build::Image::from(source)` — an image that starts from a picture, as `Image::from` does.
+impl From<crate::ViewImageSource> for Image {
+    fn from(source: crate::ViewImageSource) -> Self {
+        Self::new().src(source)
+    }
+}
+
 impl Image {
-    pub fn load(path: impl Into<String>) -> Self {
-        Self::new().source(path)
-    }
-    pub fn source(self, path: impl Into<String>) -> Self {
-        self.prop("source", path.into())
-    }
-    pub fn svg(self, svg: impl Into<String>) -> Self {
-        self.prop("svg", svg.into())
+    /// The picture: a file, or an SVG written in place ([`ViewImageSource`](crate::ViewImageSource));
+    /// a plain `&str` is a file path. Unset: none, and the `error` slot shows.
+    pub fn src(self, source: impl Into<crate::ViewImageSource>) -> Self {
+        self.prop("src", source.into())
     }
     pub fn asset_root(self, root: impl Into<String>) -> Self {
         self.prop("asset_root", root.into())

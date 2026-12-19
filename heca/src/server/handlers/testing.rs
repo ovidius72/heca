@@ -82,7 +82,7 @@ pub(super) fn run_and_react(w: &mut Windowed, focused: Option<PaneId>, action: W
     };
     for change in &changes {
         crate::app_state::reaction::window_reacts(
-            &mut w.m(),
+            || w.m(),
             &mut tracking,
             change,
             Some(&action),

@@ -28,23 +28,29 @@ fn a_description_can_now_set_an_inputs_placeholder() {
     );
 }
 
-/// A scroll region's axes. `ScrollRegion` has supported both all along — the showcase's own
-/// root is `.both()` — but every declarative region was vertical, forever.
+/// The overflow on each axis of a region, read back from the widget.
+fn region_overflow(region: &ScrollRegion) -> (heca_grid_ui::Overflow, heca_grid_ui::Overflow) {
+    let layout = &region.base().style.layout;
+    (layout.overflow_x, layout.overflow_y)
+}
+
+/// A scroll region's axes are its overflow. A description asks for the second axis by saying
+/// `overflow_x: scroll`; unset keeps the widget's own default, down.
 #[test]
-fn a_description_can_now_ask_for_a_two_axis_scroll_region() {
-    let both = ViewNode::new(WidgetId::Scroll).prop("axes", PropValue::Text("both".into()));
+fn a_description_can_ask_for_a_two_axis_scroll_region() {
+    use heca_grid_ui::Overflow;
+    let both = ViewNode::new(WidgetId::Scroll).prop("overflow_x", PropValue::Text("scroll".into()));
     assert_eq!(
-        with_props(ScrollRegion::new(), &both, &Theme::default()).clone_axes(),
-        heca_grid_ui::ScrollAxes::Both,
+        region_overflow(&with_props(ScrollRegion::new(), &both, &Theme::default())),
+        (Overflow::Scroll, Overflow::Scroll),
     );
     assert_eq!(
-        with_props(
+        region_overflow(&with_props(
             ScrollRegion::new(),
             &ViewNode::new(WidgetId::Scroll),
             &Theme::default()
-        )
-        .clone_axes(),
-        heca_grid_ui::ScrollAxes::Vertical,
+        )),
+        (Overflow::Clip, Overflow::Scroll),
         "unset still means the widget's own default",
     );
 }
@@ -54,7 +60,7 @@ fn a_description_can_now_ask_for_a_two_axis_scroll_region() {
 #[test]
 fn the_generated_surface_ignores_what_it_cannot_use() {
     let node = ViewNode::new(WidgetId::Scroll)
-        .prop("axes", PropValue::Text("sideways".into()))
+        .prop("overflow_x", PropValue::Text("sideways".into()))
         .prop(
             "placeholder",
             PropValue::Text("not a scroll property".into()),
@@ -62,8 +68,8 @@ fn the_generated_surface_ignores_what_it_cannot_use() {
         .prop("gap", PropValue::Int(6));
 
     assert_eq!(
-        with_props(ScrollRegion::new(), &node, &Theme::default()).clone_axes(),
-        heca_grid_ui::ScrollAxes::Vertical,
+        region_overflow(&with_props(ScrollRegion::new(), &node, &Theme::default())),
+        (heca_grid_ui::Overflow::Clip, heca_grid_ui::Overflow::Scroll),
         "unknown variant name keeps the default",
     );
     let w = realize(
@@ -105,7 +111,7 @@ fn a_realized_input_paints_the_placeholder_it_was_given() {
         let mut scene = Scene::new();
         {
             let mut cx = PaintCx::new(&mut scene, &theme);
-            widget.paint(&mut cx);
+            heca_grid_ui::paint_widget(&widget, &mut cx);
         }
         scene
             .iter()
@@ -130,12 +136,12 @@ fn a_realized_input_paints_the_placeholder_it_was_given() {
 }
 
 /// A described two-axis region **is** the native one: same widget, same content, same scene.
-/// The `axes` property is the only difference between the two calls, and it is what makes the
+/// The `overflow_x` property is the only difference between the two calls, and it is what makes the
 /// horizontal bar appear — every declarative region was vertical forever before it.
 #[test]
 fn a_realized_two_axis_region_is_the_native_one() {
     use heca_core::layout::Size;
-    use heca_grid_ui::{LayoutEngine, PaintCx, Parent, Scene, ScrollAxes, Theme};
+    use heca_grid_ui::{LayoutEngine, Overflow, PaintCx, Parent, Scene, Theme};
 
     // Content wider AND taller than the viewport, so both axes overflow and both bars draw.
     let content = ViewNode::new(WidgetId::VStack)
@@ -158,18 +164,18 @@ fn a_realized_two_axis_region_is_the_native_one() {
         let mut scene = Scene::new();
         {
             let mut cx = PaintCx::new(&mut scene, &theme);
-            widget.paint(&mut cx);
+            heca_grid_ui::paint_widget(&widget, &mut cx);
         }
         scene.iter().cloned().collect::<Vec<_>>()
     };
 
-    let described = |axes: Option<&str>| {
+    let described = |overflow_x: Option<&str>| {
         let mut node = ViewNode::new(WidgetId::Scroll)
             .prop("width", PropValue::Int(120))
             .prop("height", PropValue::Int(80))
             .child(content.clone());
-        if let Some(axes) = axes {
-            node = node.prop("axes", PropValue::Text(axes.into()));
+        if let Some(overflow_x) = overflow_x {
+            node = node.prop("overflow_x", PropValue::Text(overflow_x.into()));
         }
         paint(
             realize(
@@ -182,10 +188,10 @@ fn a_realized_two_axis_region_is_the_native_one() {
         )
     };
 
-    let native = |axes: ScrollAxes| {
+    let native = |overflow_x: Overflow| {
         paint(heca_grid_ui::WidgetModel::new(
             ScrollRegion::new()
-                .axes(axes)
+                .overflow_x(overflow_x)
                 .width(Length::Px(120.0))
                 .height(Length::Px(80.0))
                 .child(realized_content()),
@@ -193,23 +199,23 @@ fn a_realized_two_axis_region_is_the_native_one() {
     };
 
     assert_eq!(
-        described(Some("both")),
-        native(ScrollAxes::Both),
+        described(Some("scroll")),
+        native(Overflow::Scroll),
         "same widget, same scene"
     );
     assert_eq!(
         described(None),
-        native(ScrollAxes::Vertical),
+        native(Overflow::Clip),
         "unset = the widget's default"
     );
     assert_ne!(
-        described(Some("both")),
+        described(Some("scroll")),
         described(None),
         "the property is what adds the second axis (and its bar)",
     );
     assert_eq!(
         described(Some("sideways")),
-        native(ScrollAxes::Vertical),
+        native(Overflow::Clip),
         "an unknown axis name keeps the default, through the whole path",
     );
 }
@@ -222,7 +228,7 @@ fn a_realized_two_axis_region_consumes_a_horizontal_wheel() {
     use heca_core::layout::{Point, Size};
     use heca_grid_ui::{Event, Handled, LayoutEngine};
 
-    let horizontal_wheel = |axes: Option<&str>| {
+    let horizontal_wheel = |overflow_x: Option<&str>| {
         let mut node = ViewNode::new(WidgetId::Scroll)
             .prop("width", PropValue::Int(120))
             .prop("height", PropValue::Int(80))
@@ -232,8 +238,8 @@ fn a_realized_two_axis_region_consumes_a_horizontal_wheel() {
                     .prop("height", PropValue::Int(300))
                     .child(ViewNode::new(WidgetId::Label).text("content")),
             );
-        if let Some(axes) = axes {
-            node = node.prop("axes", PropValue::Text(axes.into()));
+        if let Some(overflow_x) = overflow_x {
+            node = node.prop("overflow_x", PropValue::Text(overflow_x.into()));
         }
         let mut region = realize(
             &node,
@@ -255,7 +261,7 @@ fn a_realized_two_axis_region_consumes_a_horizontal_wheel() {
     };
 
     assert_eq!(
-        horizontal_wheel(Some("both")),
+        horizontal_wheel(Some("scroll")),
         Handled::Yes,
         "a described two-axis region scrolls horizontally",
     );

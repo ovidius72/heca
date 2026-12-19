@@ -304,6 +304,36 @@ impl Compositor {
         &self.stencil_view
     }
 
+    /// Begin a repaint with the theme's sRGB background. `damage` is in logical pixels;
+    /// `None` clears the whole scene. Both paths use the same linear GPU colour.
+    pub fn clear_scene(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        damage: Option<[f32; 4]>,
+        scale: f32,
+        background: heca_grid_ui::Color,
+    ) {
+        let [r, g, b, a] = background.to_linear_f32x4().map(f64::from);
+        let color = wgpu::Color { r, g, b, a };
+        if let Some(rect) = damage {
+            self.clear_region(encoder, rect, scale, color);
+            return;
+        }
+        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("scene_clear"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &self.scene_view,
+                resolve_target: None,
+                depth_slice: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(color),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            ..Default::default()
+        });
+    }
+
     /// **Clear `rect` (logical px, `scale` to physical) of the scene to `color`** and keep the rest
     /// — the first pass of a frame that repaints only what changed. What it leaves is exactly what
     /// a full clear leaves there, so the frame drawn over it is the frame a full repaint draws.
@@ -373,31 +403,31 @@ mod clear_region_tests {
     #[test]
     fn clearing_a_region_changes_only_that_region() {
         let (device, queue) = crate::gpu::headless_device_or_skip!();
-        let format = wgpu::TextureFormat::Rgba8Unorm;
+        let format = wgpu::TextureFormat::Rgba8UnormSrgb;
         let compositor = Compositor::new(&device, format, 8, 8);
+        for name in ["grid_tron", "mocha", "latte"] {
+            let (theme, problems) = heca_theme::loader::load_theme_checked_in(&[], name);
+            assert!(problems.is_empty(), "{name}: {problems:?}");
+            check_repaint(&device, &queue, &compositor, name, theme.background);
+        }
+    }
+
+    fn check_repaint(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        compositor: &Compositor,
+        name: &str,
+        background: heca_grid_ui::Color,
+    ) {
         let mut encoder = device.create_command_encoder(&Default::default());
-        drop(encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            multiview_mask: None,
-            label: None,
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: compositor.scene_view(),
-                resolve_target: None,
-                depth_slice: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::RED),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            occlusion_query_set: None,
-            timestamp_writes: None,
-        }));
-        compositor.clear_region(
+        compositor.clear_scene(&mut encoder, None, 1.0, background);
+        compositor.clear_scene(
             &mut encoder,
-            [2.0, 2.0, 2.0, 2.0],
+            Some([2.0, 2.0, 2.0, 2.0]),
             1.0,
-            wgpu::Color::TRANSPARENT,
+            heca_grid_ui::Color::TRANSPARENT,
         );
+        compositor.clear_scene(&mut encoder, Some([2.0, 2.0, 1.0, 1.0]), 1.0, background);
         let row = 256u32;
         let buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
@@ -430,8 +460,22 @@ mod clear_region_tests {
             let at = (y * row + x * 4) as usize;
             [bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]
         };
-        assert_eq!(pixel(3, 3), [0, 0, 0, 0], "inside: cleared");
-        assert_eq!(pixel(0, 0), [255, 0, 0, 255], "outside: kept");
-        assert_eq!(pixel(5, 5), [255, 0, 0, 255], "outside, past it: kept");
+        let expected = [background.r, background.g, background.b, background.a];
+        assert_eq!(pixel(0, 0), expected, "{name}: full repaint preserves sRGB");
+        assert_eq!(
+            pixel(2, 2),
+            expected,
+            "{name}: partial repaint preserves sRGB"
+        );
+        assert_eq!(
+            pixel(3, 3),
+            [0, 0, 0, 0],
+            "{name}: transparent clear replaces old pixels"
+        );
+        assert_eq!(
+            pixel(5, 5),
+            expected,
+            "{name}: undamaged colour is preserved"
+        );
     }
 }

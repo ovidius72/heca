@@ -1,11 +1,7 @@
 //! [`Zoom`] — a surface arriving by growing to life size, and leaving by shrinking away.
 
-use super::{Animate, AnimationFrame, smoothstep};
-
-/// How long a zoom takes when nobody says otherwise. niri's own overview animation is in this
-/// range: long enough to read as one picture pulling back, short enough that it never feels like
-/// waiting.
-const DEFAULT_DURATION: f32 = 0.2;
+use super::{Animate, AnimationFrame, countdown::Countdown, smoothstep};
+use heca_theme::{Speed, Timing};
 /// The far end of the journey when nobody says otherwise — niri's overview, at half life size.
 const DEFAULT_FROM: f32 = 0.5;
 
@@ -14,7 +10,7 @@ const DEFAULT_FROM: f32 = 0.5;
 ///
 /// ```ignore
 /// Overlay::new().panel(body).animation(Zoom::new().from(0.8))               // grows in from small
-/// Overlay::new().panel(body).animation(Zoom::new().from(1.3).seconds(0.14)) // drops in from large
+/// Overlay::new().panel(body).animation(Zoom::new().from(1.3).duration(Speed::Fast)) // drops in from large
 /// ```
 ///
 /// What a fade cannot express: a surface that appears by *zooming out from life size* says "this is
@@ -26,21 +22,19 @@ const DEFAULT_FROM: f32 = 0.5;
 /// surface — so nothing is measured again, no widget is told, and no bounds change.
 #[derive(Debug, Clone, Copy)]
 pub struct Zoom {
-    /// Seconds left, or `None` at rest.
-    left: Option<f32>,
+    /// The run.
+    clock: Countdown,
     leaving: bool,
-    duration: f32,
     /// The scale at the far end of the journey — niri's `0.5`, "half life size".
     from: f32,
 }
 
 impl Zoom {
-    /// A zoom over `DEFAULT_DURATION` between `DEFAULT_FROM` and life size.
+    /// A zoom at the theme's normal step between `DEFAULT_FROM` and life size.
     pub fn new() -> Self {
         Self {
-            left: None,
+            clock: Countdown::new(Speed::Normal),
             leaving: false,
-            duration: DEFAULT_DURATION,
             from: DEFAULT_FROM,
         }
     }
@@ -52,9 +46,9 @@ impl Zoom {
         self
     }
 
-    /// How long the zoom takes. Zero means a cut.
-    pub fn seconds(mut self, seconds: f32) -> Self {
-        self.duration = seconds.max(0.0);
+    /// How long the zoom takes: a step, a time with its unit, or a theme field. No time is a cut.
+    pub fn duration(mut self, timing: impl Into<Timing>) -> Self {
+        self.clock.set_timing(timing);
         self
     }
 
@@ -63,7 +57,7 @@ impl Zoom {
     /// Eased with the library's own [`smoothstep`], so a zoom does not read as a linear slide
     /// while everything beside it accelerates.
     pub fn amount(&self) -> f32 {
-        let Some(left) = self.left else {
+        let Some(progress) = self.clock.progress() else {
             // **A finished exit rests at `from`, not back at life size.** The scale is where the
             // surface *is*, and one that has zoomed away is small — it has not come back. Resting
             // at `1.0` snapped the exposé's cards to full size for the last frames of an exit whose
@@ -75,11 +69,8 @@ impl Zoom {
                 false => 1.0,
             };
         };
-        if self.duration <= 0.0 {
-            return 1.0;
-        }
         // 0 → 1 through the animation, whichever way it is going.
-        let eased = smoothstep(1.0 - (left / self.duration).clamp(0.0, 1.0));
+        let eased = smoothstep(progress);
         // Arriving walks `from → 1`; leaving walks `1 → from`.
         let t = match self.leaving {
             true => 1.0 - eased,
@@ -90,7 +81,7 @@ impl Zoom {
 
     /// Is a zoom in progress, either way?
     pub fn is_running(&self) -> bool {
-        self.left.is_some()
+        self.clock.is_running()
     }
 }
 
@@ -103,32 +94,26 @@ impl Default for Zoom {
 impl Animate for Zoom {
     fn enter(&mut self) {
         self.leaving = false;
-        self.left = (self.duration > 0.0).then_some(self.duration);
+        self.clock.start();
     }
 
     fn leave(&mut self) {
         self.leaving = true;
-        self.left = (self.duration > 0.0).then_some(self.duration);
+        self.clock.start();
     }
 
     fn cancel(&mut self) {
-        self.left = None;
+        self.clock.cancel();
         self.leaving = false;
     }
 
+    fn turn_back(&mut self) {
+        self.leaving = false;
+        self.clock.turn_back();
+    }
+
     fn tick(&mut self, dt: f32) -> bool {
-        let Some(left) = self.left else { return false };
-        let left = left - dt;
-        match left > 0.0 {
-            true => {
-                self.left = Some(left);
-                true
-            }
-            false => {
-                self.left = None;
-                false
-            }
-        }
+        self.clock.tick(dt)
     }
 
     fn is_leaving(&self) -> bool {
@@ -140,7 +125,7 @@ impl Animate for Zoom {
     }
 
     fn duration(&self) -> f32 {
-        self.duration
+        self.clock.seconds()
     }
 }
 
@@ -152,7 +137,9 @@ mod tests {
     /// cut — so "no animation" needs no special case at any call site.
     #[test]
     fn a_zoom_walks_between_its_far_end_and_life_size() {
-        let mut z = Zoom::new().from(0.5).seconds(1.0);
+        let mut z = Zoom::new()
+            .from(0.5)
+            .duration(crate::animation::millis(1000));
         assert_eq!(z.amount(), 1.0, "at rest it is life size");
         assert!(!z.is_running());
 
@@ -187,7 +174,7 @@ mod tests {
         assert_eq!(z.amount(), 1.0);
         assert!(!z.is_running());
 
-        let mut cut = Zoom::new().seconds(0.0);
+        let mut cut = Zoom::new().duration(crate::animation::millis(0));
         cut.enter();
         assert!(!cut.is_running(), "a duration of zero is a cut");
         assert_eq!(cut.amount(), 1.0);
@@ -199,13 +186,15 @@ mod tests {
     /// vanished.
     #[test]
     fn a_finished_leave_rests_at_from_not_back_at_life_size() {
-        let mut z = Zoom::new().from(0.8).seconds(0.2);
+        let mut z = Zoom::new()
+            .from(0.8)
+            .duration(crate::animation::millis(200));
         z.enter();
-        while z.tick(0.05) {}
+        crate::testing::settle(|| z.tick(0.05));
         assert_eq!(z.amount(), 1.0, "arrived: life size");
 
         z.leave();
-        while z.tick(0.05) {}
+        crate::testing::settle(|| z.tick(0.05));
         assert_eq!(z.amount(), 0.8, "left: still small, not snapped back");
 
         z.cancel();

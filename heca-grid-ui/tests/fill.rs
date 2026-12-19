@@ -84,16 +84,16 @@ fn an_elevated_surface_wears_the_panel_look_and_follows_the_theme() {
 
     let (mut one, mut two) = (Theme::default(), Theme::default());
     one.colors.surface = heca_grid_ui::Color::rgb(0x10, 0x10, 0x18);
-    one.colors.border_radius = 3.0;
+    one.colors.border_radius = 3.0.into();
     two.colors.surface = heca_grid_ui::Color::rgb(0x30, 0x20, 0x10);
-    two.colors.border_radius = 9.0;
+    two.colors.border_radius = 9.0.into();
     for theme in [&one, &two] {
         let drawn = rects(&panel, theme);
         assert!(drawn.iter().any(|r| r.shadow.is_some()), "a drop shadow");
         assert!(
             drawn
                 .iter()
-                .any(|r| r.fill == theme.colors.surface && r.radius == theme.colors.border_radius),
+                .any(|r| r.fill == theme.colors.surface && r.radius == theme.border_radius()),
             "the theme's surface at the theme's radius: {drawn:?}"
         );
     }

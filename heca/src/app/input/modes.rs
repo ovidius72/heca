@@ -281,8 +281,7 @@ pub(crate) enum ModeKey {
 }
 
 /// **What a key does in a mode** — one rule for every mode, selection included: Esc cancels, Enter
-/// confirms, the prefix key goes to the prefix, then the mode's own keys, then the normal bindings
-/// (AGENTS § 0c — keys bubble). Pure, like [`surface_action`], so it is testable without a window.
+/// confirms, the prefix key goes to the prefix, then the mode's own keys, then the normal bindings. Pure, like [`surface_action`], so it is testable without a window.
 pub(crate) fn mode_key(
     mode: &str,
     sticky: bool,

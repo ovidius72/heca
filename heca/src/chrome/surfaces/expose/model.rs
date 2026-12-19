@@ -6,7 +6,7 @@
 //!
 //! **This module is the model, not the widgets.** Reducing the session here, once, is what lets
 //! every component above it take plain data and be built in a test without a window
-//! ([`super`] § "never `&AppState`"). Nothing in it knows about pixels, cards or the layout
+//!. Nothing in it knows about pixels, cards or the layout
 //! engine: it reports the session's own numbers, in the session's own units, and the components
 //! turn them into **shares**.
 //!
@@ -254,7 +254,10 @@ mod tests {
         let mut ws = s.ws();
         ws.scroll_mut()
             .add_pane_to_column(0, None, Pane::new(PaneId(3), "c"), false);
-        let (h, gaps) = (ws.scroll().area().size.h, ws.scrolling.options.gaps);
+        let (h, gaps) = (
+            ws.scroll().area().size.h,
+            ws.scrolling.options.gap_between(),
+        );
         ws.scrolling.columns[0].move_pane_boundary(0, 120.0, h, gaps);
 
         let rows = model(s.l(), |p| p.title.clone(), false);

@@ -147,7 +147,7 @@ fn different_kinds_are_not_one_collection() {
     let tree = ViewNode::new(WidgetId::HStack)
         .child(ViewNode::new(WidgetId::Button).on_press(Intent::new("a")))
         .child(ViewNode::new(WidgetId::Row).on_press(Intent::new("b")))
-        .child(ViewNode::new(WidgetId::Item).on_press(Intent::new("c")));
+        .child(ViewNode::new(WidgetId::IconButton).on_press(Intent::new("c")));
 
     assert_eq!(unkeyed_collection_items(&tree), vec![]);
 }
@@ -285,7 +285,7 @@ fn a_value_sets_name_matches_how_it_serializes() {
         }
     }
     check(ViewOrientation::ALL, ViewOrientation::name);
-    check(ViewScrollAxes::ALL, ViewScrollAxes::name);
+    check(ViewOverflow::ALL, ViewOverflow::name);
     check(ViewRevealAlign::ALL, ViewRevealAlign::name);
     check(ViewAnimation::ALL, ViewAnimation::name);
     check(ViewSeverity::ALL, ViewSeverity::name);
@@ -353,14 +353,22 @@ fn every_spacing_step_is_readable_by_its_own_name() {
 /// its author a gap, not the host, when it arrives through `From`.
 #[test]
 fn an_unreadable_spacing_is_reported_when_asked_and_is_no_space_otherwise() {
-    assert_eq!("8".parse::<ViewSpace>(), Ok(ViewSpace::Px(8.0)));
-    assert_eq!(" 8px ".parse::<ViewSpace>(), Ok(ViewSpace::Px(8.0)));
     assert_eq!(
-        "SM".parse::<ViewSpace>(),
-        Ok(ViewSpace::Step(ViewSpacing::Sm))
+        "8".parse::<ViewSpace>(),
+        Ok(ViewSpace::Step(ViewSpacing::S8))
     );
-    assert!("sm ".parse::<ViewSpace>().is_ok());
-    assert!("smm".parse::<ViewSpace>().is_err());
+    assert_eq!(" 8px ".parse::<ViewSpace>(), Ok(ViewSpace::Px(8.0)));
+    assert_eq!(" 0.5em ".parse::<ViewSpace>(), Ok(ViewSpace::Em(0.5)));
+    assert_eq!(
+        "PX".parse::<ViewSpace>(),
+        Ok(ViewSpace::Step(ViewSpacing::Px))
+    );
+    assert!("2.5 ".parse::<ViewSpace>().is_ok());
+    assert!(
+        "13".parse::<ViewSpace>().is_err(),
+        "no such step, and no unit"
+    );
+    assert!("sm".parse::<ViewSpace>().is_err(), "the old names are gone");
     assert_eq!(ViewSpace::from("smm"), ViewSpace::Px(0.0));
 }
 
@@ -379,10 +387,12 @@ fn an_event_is_bound_and_read_by_the_one_vocabulary() {
         node.events.contains_key(ViewEvent::Press.name()),
         "the wire key is the event's name",
     );
+    let node = ViewEvent::ALL.iter().fold(node, |node, &event| {
+        node.on(event, Intent::new(event.name()))
+    });
     assert_eq!(
+        node.events.len(),
         ViewEvent::ALL.len(),
-        28,
-        "press, hint, change, submit, toggle, dismiss, action, activate, move, resize, and the 18 \
-         native events a node binds by the native name (double_click … drop, edge_scroll)"
+        "distinct wire keys"
     );
 }

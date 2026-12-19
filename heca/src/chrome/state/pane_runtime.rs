@@ -265,7 +265,7 @@ impl PaneRuntimeStore {
     ) -> bool {
         // Publish one coherent snapshot to effects, not transient combinations
         // of a new program with the previous program's status.
-        heca_grid_ui::reactive::batch(|| {
+        heca_reactive::batch(|| {
             let sigs = self.signals(pane);
             let cur = sigs.current();
             let mut changed = false;

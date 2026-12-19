@@ -1,7 +1,6 @@
 use crate::builders::{EventExt as _, HintExt as _};
 use crate::component::Component;
 use crate::hint::*;
-use crate::reactive::SignalUpdate;
 use crate::widgets::{Flex, KeyHint, Surface};
 use heca_core::layout::Rectangle;
 use heca_core::layout::{Point, Size};
@@ -35,7 +34,7 @@ fn hint_at(
 #[test]
 fn a_declaration_outranks_mere_actionability_when_offering_by_key() {
     use crate::builders::{EventExt, HintExt, IdentityExt};
-    use crate::reactive::SignalGet;
+    use heca_reactive::SignalGet;
 
     let inner = Surface::new().key("pane:7").on_click(|_| {});
     let wrapper = KeyHint::new(inner).on_hint(|| {});
@@ -67,7 +66,7 @@ fn a_declaration_outranks_mere_actionability_when_offering_by_key() {
 #[test]
 fn a_declaration_inside_the_named_node_still_wins() {
     use crate::builders::{HintExt, IdentityExt};
-    use crate::reactive::SignalGet;
+    use heca_reactive::SignalGet;
 
     let declaring = KeyHint::new(Surface::new()).on_hint(|| {});
     let mut named = Flex::column().key("workspaces");
@@ -105,7 +104,7 @@ fn a_declaration_inside_the_named_node_still_wins() {
 #[test]
 fn a_letter_never_crosses_into_something_that_names_itself() {
     use crate::builders::{EventExt, HintExt, IdentityExt};
-    use crate::reactive::SignalGet;
+    use heca_reactive::SignalGet;
 
     // A workspace that names itself, declares its pick on the wrapper AROUND it, and holds a
     // pane row that names itself and declares its own pick.
@@ -148,7 +147,7 @@ fn a_letter_never_crosses_into_something_that_names_itself() {
 /// workspace row, which declares a pick and replaced the dock's entry. A parent counting its
 /// children to work out what it is is the pattern this codebase forbids everywhere else.
 ///
-/// A node answers for itself now (`Base::transparent`, set by `wrap_transparently`), so shape
+/// A node answers for itself now (`BaseFields::transparent`, set by `wrap_transparently`), so shape
 /// decides nothing.
 #[test]
 fn a_real_container_keeps_its_letter_however_many_children_it_holds() {
@@ -204,7 +203,7 @@ fn a_real_container_keeps_its_letter_however_many_children_it_holds() {
 #[test]
 fn a_scoped_target_is_still_reachable_when_it_is_named() {
     use crate::builders::{EventExt, HintExt, IdentityExt};
-    use crate::reactive::SignalGet;
+    use heca_reactive::SignalGet;
 
     let dock = Surface::new()
         .key("workspaces")
@@ -262,7 +261,7 @@ fn a_transparent_wrapper_does_not_spend_a_letter_of_its_own() {
 #[test]
 fn a_nested_identity_still_gets_the_letter_that_is_its_own() {
     use crate::builders::{EventExt, HintExt, IdentityExt};
-    use crate::reactive::SignalGet;
+    use heca_reactive::SignalGet;
 
     let row = KeyHint::new(Surface::new().key("pane:7").on_click(|_| {})).on_hint(|| {});
     let mut workspace = Flex::column().key("ws:1");
@@ -323,7 +322,7 @@ fn collects_declarations_with_bounds_in_document_order() {
 
 /// **A button gets its letter for being a button — whatever it was put inside.**
 ///
-/// Where a widget sits must never decide what it can do (AGENTS § 0d). The picker used to break
+/// Where a widget sits must never decide what it can do. The picker used to break
 /// that: a container saying what picking *it* did switched off letters for everything beneath,
 /// so a button in a pane's bar had to repeat its own click as a hint to win one back, and the
 /// control the bar builds for itself had nobody to do that and silently wore none.
@@ -341,7 +340,7 @@ fn a_button_inside_a_declaring_container_still_gets_its_own_letter() {
     // …and it holds two things of its own, one of which is an ordinary button.
     let mut label = Surface::new();
     label.base_mut().bounds = Rectangle::new(Point::new(0.0, 0.0), Size::new(200.0, 40.0));
-    let mut button = Button::new("Close").on_click(|_| {});
+    let mut button = Button::from("Close").on_click(|_| {});
     button.base_mut().bounds = Rectangle::new(Point::new(0.0, 50.0), Size::new(40.0, 40.0));
     region
         .base_mut()
@@ -375,7 +374,7 @@ fn a_wrapper_and_the_one_thing_it_holds_share_a_letter() {
 
     let log = Rc::new(RefCell::new(Vec::new()));
     let seen = log.clone();
-    let mut card = Button::new("Card").on_click(|_| {});
+    let mut card = Button::from("Card").on_click(|_| {});
     card.base_mut().bounds = Rectangle::new(Point::new(0.0, 0.0), Size::new(80.0, 40.0));
     let mut wrapper = KeyHint::new(card).on_hint(move || seen.borrow_mut().push("wrapper"));
     wrapper.base_mut().bounds = Rectangle::new(Point::new(0.0, 0.0), Size::new(80.0, 40.0));
@@ -415,8 +414,10 @@ fn skips_hidden_subtrees_and_silent_nodes() {
         .children
         .push(crate::WidgetModel::new(silent_parent));
 
-    let mut hidden = KeyHint::new(Surface::new()).on_hint(|| unreachable!("hidden"));
-    hidden.base_mut().visible.set(false);
+    let hidden = crate::builders::PresenceExt::visible(
+        KeyHint::new(Surface::new()).on_hint(|| unreachable!("hidden")),
+        false,
+    );
     root.base_mut()
         .children
         .push(crate::WidgetModel::new(hidden));

@@ -7,17 +7,18 @@
 //!
 //! Run: `cargo run -p heca-renderer --example showcase`
 
-use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use heca_reactive::{Signal, SignalGet, SignalUpdate, signal};
+
 use heca_grid_ui::prelude::*;
+use heca_grid_ui::runtime::{WindowFrame, WindowTree};
 use heca_grid_ui::scene::{DrawCommand, ScanlineCmd};
 use heca_grid_ui::widgets::{ContextMenu, KeyCap, Menu, NfGlyph, NfIcon, Overlay};
 use heca_grid_ui::{
-    Component, Event, LayoutEngine, PaintCx, Panel, Point, RawPointer, RawPointerKind, Rectangle,
-    Scene, Size,
+    Component, Event, PaintCx, Panel, Point, RawPointer, RawPointerKind, Rectangle, Scene, Size,
 };
 use heca_renderer::grid::GridRenderer;
 use heca_renderer::scene::enqueue_scene;
@@ -28,66 +29,15 @@ use heca_view_realize::{FormBindings, IntentEmitter, realize};
 use winit::application::ApplicationHandler;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, StartCause, WindowEvent};
 
-/// A static swatch that paints a drag drop-indicator over its bounds so the
-/// catalog can *show* the visual without a live drag loop: `swap=false` → the
-/// **move** insertion line (`drop_indicator`, `After`); `swap=true` → the
-/// whole-item **swap** double-frame (`swap_indicator`). Both are host-painted in
-/// the real app (F4.5 sidebar pane/column DnD).
-struct IndicatorSwatch {
-    base: heca_grid_ui::component::Base,
-    swap: bool,
-}
-
-impl IndicatorSwatch {
-    fn new(swap: bool) -> Self {
-        Self {
-            base: heca_grid_ui::component::Base::new(),
-            swap,
-        }
-    }
-}
-
-impl Component for IndicatorSwatch {
-    fn base(&self) -> &heca_grid_ui::component::Base {
-        &self.base
-    }
-    fn base_mut(&mut self) -> &mut heca_grid_ui::component::Base {
-        &mut self.base
-    }
-    fn paint(&self, cx: &mut PaintCx) {
-        let b = self.base.bounds;
-        // A faint tile so the indicator reads against a surface, like a sidebar item.
-        cx.rect(
-            b,
-            cx.theme().colors.surface,
-            None,
-            cx.theme().colors.border_radius,
-            None,
-        );
-        if self.swap {
-            cx.swap_indicator(b);
-        } else {
-            cx.drop_indicator(
-                b,
-                heca_grid_ui::drag::DropSide::After,
-                heca_grid_ui::drag::Flow::Down,
-            );
-        }
-    }
-}
-
-impl LayoutExt for IndicatorSwatch {}
-
 /// Map a winit logical key onto the renderer-agnostic `GridKey`.
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{Window, WindowId};
 
-/// Build the retained UI tree. `Flex` is layout-only; `Card`/`Button` are the
-/// styled surfaces.
-/// Live theme controls, backed by signals so a `Select` change is picked up by
-/// the next frame's `build_scene` (which reads `self.theme`). Demonstrates that
-/// border width, radius and glow are all configurable at runtime, not hardcoded.
-/// Intensity options in the order shown by the INTENSITY select.
+/// Build the retained UI tree. `Flex` is layout-only; `Card`/`Button` are the styled surfaces. Live
+/// theme controls, backed by signals so a `Select` change is picked up by the next frame's
+/// `build_scene` (which reads `self.theme`). Demonstrates that border width, radius and glow are
+/// all configurable at runtime, not hardcoded. Intensity options in the order shown by the
+/// INTENSITY select.
 const INTENSITY_OPTS: [Intensity; 4] = [
     Intensity::Off,
     Intensity::Low,
@@ -106,7 +56,7 @@ const OVERLAY_FRAME_OPTS: [FrameStyle; 3] = [
     FrameStyle::None,
 ];
 
-/// Size-select options, in dropdown order (`NORMAL`, `SMALL`, `LARGE`, `HEADER`).
+/// Size-select options, in dropdown order.
 const SIZE_OPTS: [WidgetSize; 4] = [
     WidgetSize::Normal,
     WidgetSize::Small,
@@ -120,12 +70,16 @@ const SIZE_OPTS: [WidgetSize; 4] = [
 /// logical→physical scale, scaling the WHOLE UI uniformly (a global zoom, distinct
 /// from the per-widget `WidgetSize`). Driven by the SIZE-row select, `Ctrl +`/`-`/`0`,
 /// and `Ctrl` + mouse-wheel.
+// syntax-ok: the showcase window's zoom dial (whole-window scale), not a widget's measure
 const ZOOM_RATIO: f32 = 1.15;
 /// Neutral (`1.0×`) level — the dial is centered here.
+// syntax-ok: a position on the dial above
 const ZOOM_DEFAULT: f32 = 2.0;
 const ZOOM_MIN: f32 = 0.0;
+// syntax-ok: a position on the dial above
 const ZOOM_MAX: f32 = 5.0;
 /// Level change per keypress / wheel notch.
+// syntax-ok: a step on the dial above
 const ZOOM_STEP: f32 = 0.25;
 
 const APP_TITLE: &str = "heca-grid-ui showcase";
@@ -159,20 +113,17 @@ fn heca_theme_to_grid_ui(ht: &heca_theme::Theme) -> Theme {
     Theme {
         colors: ht.clone(),
         font_family: font_config.family.ui_normal().to_string(),
-        font_size: font_config.size.ui,
-        // Config's own default focus-outline width.
-        focus_border_width: heca_config::appearance::DEFAULT_FOCUS_BORDER_WIDTH,
-        // The picker's own size and colour — one of each, whatever a letter sits on.
-        hint_font_size: heca_config::appearance::AppearanceConfig::default().hint_font_size,
+        // The picker's own colour — one, whatever a letter sits on.
         hint_color: ht.accent,
     }
+    .with_font_size(font_config.size.ui)
 }
 
 fn load_grid_theme(name: &str) -> Theme {
     heca_theme_to_grid_ui(&heca_theme::load_theme(name))
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 struct ThemeCtl {
     glow: Signal<GlowLevel>,
     radius: Signal<f32>,
@@ -190,49 +141,33 @@ struct ThemeCtl {
     theme_idx: Signal<usize>,
 }
 
-/// Recursively set the size variant on every widget, so a global control reflects
-/// across the whole showcase (in a real app you'd size widgets individually).
-fn apply_size(c: &mut dyn Component, size: WidgetSize) {
-    c.base_mut().style.layout.size = size;
-    for child in c.base_mut().children.iter_mut() {
-        apply_size(child.as_mut(), size);
+impl ThemeCtl {
+    fn for_theme(theme: &Theme) -> Self {
+        Self {
+            glow: signal(theme.colors.glow_size),
+            radius: signal(theme.border_radius()),
+            border: signal(theme.border_width()),
+            font: signal(theme.font_size()),
+            intensity: signal(theme.colors.intensity),
+            overlay_frame: signal(theme.colors.overlay_frame),
+            size: signal(WidgetSize::Normal),
+            zoom: signal(ZOOM_DEFAULT),
+            theme_idx: signal(0),
+        }
     }
 }
 
-/// An option whose content is an icon **and** a label — the thing a `Vec<String>` of options could
-/// never express. `Choice` lays them out in a row with a theme-derived gap, and tints both together
-/// when the option is chosen.
-fn level_option(value: &str, glyph: Glyph, label: &str) -> Choice {
-    Choice::new(value)
-        .child(Icon::new(glyph))
-        .child(Label::new(label))
-}
-
-/// The tree the **described** column renders: a titled `Panel` holding a clickable `Row`, a rule,
-/// and a line whose colour is overridden by **token name** (not a hex literal, so it follows the
-/// theme — press `1`/`2`/`3` and watch it change with everything else).
-///
-/// Pure data. No builder, no closure: the `Row`'s click carries an `Intent`, which is exactly what
-/// a plugin would ship over the boundary.
+/// Window content and the values updated by the showcase shortcuts.
 struct BuiltUi {
     /// The page tree: a whole-window two-axis `ScrollRegion` whose single child is the demo column.
-    ui: ScrollRegion,
-    /// The overlay layer ABOVE the page scroll: viewport-anchored widgets (Dialog /
-    /// CommandPalette / ContextMenu / ToastStack) live here so they center/anchor on
-    /// the real window and never scroll or clip with the page (BUG B). Laid out and
-    /// dispatched separately, painted after `ui` — the showcase's minimal stand-in
-    /// for the app's layer stack (`LayerRegistry`).
-    overlays: Flex,
+    ui: page::Page,
+    /// Where the reader is on the page, across and down (content px).
+    scroll: (Signal<f32>, Signal<f32>),
     /// Sidebar display mode (G5); `[` toggles full width ⇄ icon rail.
     sidebar_mode: Signal<RegionMode>,
-    /// Per-cell pick-letter hints for the workspaces rail; `p` lights them up.
-    rail_hints: Vec<Signal<Option<String>>>,
-    /// Per-cell selection state for the workspaces rail (the focused pane).
-    rail_states: Vec<Signal<bool>>,
-    /// The letter assigned to each rail cell during a pick.
-    rail_letters: Vec<char>,
-    /// A pane's "needs attention" request; `n` sets it (flash + host beep).
-    attention_req: Signal<bool>,
+    rail: page::DemoRail,
+    /// A pane's "needs attention" flash; `n` fires it (flash + host beep).
+    attention: heca_grid_ui::FlashHandle,
     /// Command-palette open state; `Ctrl+K` opens it.
     palette_open: Signal<bool>,
     /// Context-menu open state + anchor; right-click opens it at the cursor.
@@ -255,21 +190,18 @@ struct GpuState {
     scale_factor: f64,
     theme: Theme,
     /// The page tree: a whole-window two-axis `ScrollRegion` wrapping the demo column.
-    ui: ScrollRegion,
-    /// The overlay layer above the page scroll (Dialog / palette / menu / toasts):
-    /// viewport-sized, dispatched before and painted after `ui`.
-    overlays: Flex,
+    ui: page::Page,
+    /// Where the reader is on the page, across and down (content px).
+    scroll: (Signal<f32>, Signal<f32>),
     /// Host-owned sidebar display mode (G5); `[` toggles expanded ⇄ icon rail.
     sidebar_mode: Signal<RegionMode>,
     /// Workspaces-rail pick state: `p` lights the keycaps, a letter selects, Esc cancels.
-    rail_hints: Vec<Signal<Option<String>>>,
-    rail_states: Vec<Signal<bool>>,
-    rail_letters: Vec<char>,
+    rail: page::DemoRail,
     rail_pick: bool,
     /// Toggles the centered clip-viewport demo (task B); `c` flips it.
     clip_demo: bool,
     /// A pane's "needs attention" request; `n` fires the pulse + a host beep.
-    attention_req: Signal<bool>,
+    attention: heca_grid_ui::FlashHandle,
     /// Command-palette open state; `Ctrl+K` opens it.
     palette_open: Signal<bool>,
     /// Context-menu open state + anchor; right-click opens it at the cursor.
@@ -294,21 +226,18 @@ struct GpuState {
     /// Seconds until the next scheduled frame: `Some(0.0)` ≈ continuous animation
     /// (capped to ~30fps), `Some(t)` a timed wake (e.g. caret blink), `None` idle.
     next_frame_in: Option<f32>,
+    /// **A frame asked for and held back by the frame cap**, drawn when the cap's timer fires —
+    /// never dropped, whether or not anything is animating.
+    deferred_frame: bool,
     /// When set, the next frame repaints in full (an input event / resize / layout
     /// or scroll change can alter unknown regions). Cleared after the frame; pure
     /// animation frames instead repaint just the widgets that flagged themselves.
     force_full: bool,
-    /// Layout is recomputed only when a layout input changed (resize/font/content
-    /// event) — not on pure-animation frames.
-    layout_dirty: bool,
     /// The size variant last applied to the whole tree (the global SIZE control).
-    applied_size: WidgetSize,
+
     /// The zoom level last applied (relayout when it changes).
     applied_zoom: f32,
     focus: FocusManager,
-    /// Focus/dispatch state for the overlay layer tree (`overlays`) — its own
-    /// manager so overlay routing never disturbs the page tree's focus.
-    focus_ov: FocusManager,
     shift: bool,
     /// The widget keymap (`widget-keys-config`) — this demo host uses the built-in defaults;
     /// the heca app builds its own from `[keys.widgets]`.
@@ -321,13 +250,11 @@ struct App {
 }
 
 mod app;
-mod described;
 mod gpu;
 mod page;
 mod scene;
-use described::*;
 use page::build_ui;
-use scene::build_scene;
+use scene::decorate_scene;
 
 fn main() {
     let event_loop = EventLoop::new().expect("event loop");

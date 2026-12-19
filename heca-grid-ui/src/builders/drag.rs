@@ -18,6 +18,7 @@ pub trait DragExt: Component + Sized {
     /// twice and a plugin's row could not be named at all. A widget with no `key` is not a drag
     /// source; there would be nothing to say about what was picked up.
     fn draggable(mut self) -> Self {
+        self.base_mut().drag_without_kind = true;
         self.base_mut().draggable = true;
         self
     }
@@ -36,12 +37,18 @@ pub trait DragExt: Component + Sized {
     ///
     /// Takes an `Option` too ([`IntoName`](super::IntoName)): `None` leaves the widget as it was,
     /// not draggable, so a row that only sometimes can be picked up needs no branch.
-    fn draggable_as(mut self, kind: impl super::IntoName) -> Self {
-        if let Some(kind) = kind.into_name() {
-            let b = self.base_mut();
-            b.draggable = true;
-            b.drag_kind = Some(kind);
-        }
+    /// When a live kind becomes `None`, the named source is withdrawn.
+    fn draggable_as<M>(mut self, kind: impl super::IntoLive<Option<String>, Option<M>>) -> Self {
+        super::live_option::bind(
+            &mut self,
+            super::live_option::Property::DragKind,
+            kind.into_live(),
+            |widget, kind| {
+                let b = widget.base_mut();
+                b.draggable = b.drag_without_kind || kind.is_some();
+                b.drag_kind = kind;
+            },
+        );
         self
     }
 
@@ -83,8 +90,13 @@ pub trait DragExt: Component + Sized {
     ///
     /// With [`draggable_when`](Self::draggable_when) as well, it is both: its handle picks it up
     /// with no key, and the key held picks it up from anywhere in it.
-    fn drag_by_handle(mut self, on: bool) -> Self {
-        self.base_mut().drag_by_handle = on;
+    ///
+    /// **It may change** — a `Signal`, a `Memo` or a function reading values is followed: a frame
+    /// whose grip shows only sometimes is picked up by it only while it shows.
+    fn drag_by_handle(mut self, on: impl crate::builders::IntoLive<bool>) -> Self {
+        let base = self.base_mut();
+        let target = base.drag_by_handle;
+        on.into_live().show_in(target, base);
         self
     }
 
@@ -115,6 +127,7 @@ pub trait DragExt: Component + Sized {
     /// [`key`](super::IdentityExt::key). A drag released over its bounds drops onto it, with the side
     /// (before / onto / after) computed from where in its bounds the pointer sits.
     fn drop_target(mut self) -> Self {
+        self.base_mut().drop_without_beside = true;
         self.base_mut().drop_target = true;
         self
     }
@@ -134,6 +147,7 @@ pub trait DragExt: Component + Sized {
     fn accepts(mut self, kinds: impl super::IntoNames) -> Self {
         if let Some(kinds) = kinds.into_names() {
             let b = self.base_mut();
+            b.drop_without_beside = true;
             b.drop_target = true;
             b.accepts = kinds;
         }
@@ -154,12 +168,21 @@ pub trait DragExt: Component + Sized {
     /// ```ignore
     /// DockFrame::new("web").accepts(["pane", "column"]).accepts_beside(["workspace"])
     /// ```
-    fn accepts_beside(mut self, kinds: impl super::IntoNames) -> Self {
-        if let Some(kinds) = kinds.into_names() {
-            let b = self.base_mut();
-            b.drop_target = true;
-            b.accepts_beside = kinds;
-        }
+    /// A live `None` withdraws only the beside target; an onto target stays active.
+    fn accepts_beside<M>(
+        mut self,
+        kinds: impl super::IntoLive<Option<Vec<String>>, Option<M>>,
+    ) -> Self {
+        super::live_option::bind(
+            &mut self,
+            super::live_option::Property::AcceptsBeside,
+            kinds.into_live(),
+            |widget, kinds| {
+                let b = widget.base_mut();
+                b.drop_target = b.drop_without_beside || kinds.is_some();
+                b.accepts_beside = kinds.unwrap_or_default();
+            },
+        );
         self
     }
 }

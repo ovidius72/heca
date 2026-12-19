@@ -4,10 +4,10 @@ use crate::component::{Base, Event, Handled};
 use crate::event::PointerButton;
 use crate::focus::keyboard_owner;
 use crate::layout::LayoutEngine;
-use crate::reactive::{SignalUpdate, signal};
 use crate::style::Length;
 use crate::widgets::{Flex, ScrollRegion};
 use heca_core::layout::{Point, Size};
+use heca_reactive::{SignalUpdate, signal};
 
 /// A widget the keyboard can land on.
 struct Control {
@@ -82,8 +82,8 @@ fn a_name_nothing_answers_to_leaves_the_keyboard_where_it_was() {
 
 #[test]
 fn a_region_that_is_not_shown_cannot_take_the_keyboard() {
-    let mut root = window();
-    root.base().children[1].base().visible.set(false);
+    use crate::builders::PresenceExt as _;
+    let mut root = Flex::row().child(dock("a")).child(dock("b").visible(false));
     assert!(!focus_scope(&mut root, "b"));
     assert_eq!(page_scope(&root), None);
 }
@@ -156,8 +156,9 @@ fn a_surface_above_the_page_does_not_move_the_page_scope() {
     let open = signal(false);
     let mut dialog = Control::new();
     dialog.base_mut().follow_focus_modal(open);
-    dialog.base_mut().surface_slot = Some("dialog".into());
-    let mut root = Flex::row().child(dock("a")).child(dialog);
+    let mut root = Flex::row().child(dock("a"));
+    root.base_mut()
+        .seat_surface("dialog", crate::WidgetModel::new(dialog));
 
     focus_scope(&mut root, "a");
     open.set(true);
@@ -183,8 +184,9 @@ fn a_surface_that_took_the_keyboard_from_nothing_has_no_page_scope() {
     let open = signal(false);
     let mut dialog = Control::new();
     dialog.base_mut().follow_focus_modal(open);
-    dialog.base_mut().surface_slot = Some("dialog".into());
-    let mut root = Flex::row().child(dock("a")).child(dialog);
+    let mut root = Flex::row().child(dock("a"));
+    root.base_mut()
+        .seat_surface("dialog", crate::WidgetModel::new(dialog));
 
     open.set(true);
     crate::settle_focus(&mut root);
@@ -294,8 +296,9 @@ fn a_surface_holding_the_keyboard_is_where_the_keys_go() {
     let open = signal(false);
     let mut dialog = Control::new();
     dialog.base_mut().follow_focus_modal(open);
-    dialog.base_mut().surface_slot = Some("dialog".into());
-    let mut root = Flex::row().child(dock("a")).child(dialog);
+    let mut root = Flex::row().child(dock("a"));
+    root.base_mut()
+        .seat_surface("dialog", crate::WidgetModel::new(dialog));
 
     focus_scope(&mut root, "a");
     assert_eq!(keyboard_area(&root), Some(KeyboardArea::Region("a".into())));
@@ -317,9 +320,11 @@ fn a_surface_holding_the_keyboard_is_where_the_keys_go() {
 /// A dock inside a surface is nearer than the surface, so its name is the area.
 #[test]
 fn the_nearest_named_area_wins() {
-    let mut surface = Flex::row().child(dock("inner"));
-    surface.base_mut().surface_slot = Some("popup".into());
-    let mut root = Flex::row().child(surface);
+    let mut root = Flex::row();
+    root.base_mut().seat_surface(
+        "popup",
+        crate::WidgetModel::new(Flex::row().child(dock("inner"))),
+    );
     assert!(focus_scope(&mut root, "inner"));
     assert_eq!(
         keyboard_area(&root),

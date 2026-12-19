@@ -1,5 +1,5 @@
 //! Shared fixtures for the terminal surface's tests, so each test reads as its assertion rather
-//! than its setup (AGENTS.md § 0b-bis rule 7).
+//! than its setup.
 
 use heca_grid_ui::PlaceExt;
 use heca_grid_ui::builders::{LayoutExt, Parent};

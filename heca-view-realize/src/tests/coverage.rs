@@ -18,7 +18,7 @@ use super::*;
 /// - a **declaration** on any node rather than a thing you place (a tooltip, a menu, a hint
 ///   letter, visibility) — the wrapper survives for regions that are not widgets, but nobody
 ///   needs to name it to get the behaviour;
-/// - **an adapter still pending in T398**, recorded explicitly until implemented.
+/// - **an adapter still pending**, recorded explicitly until implemented.
 ///
 /// Anything else is a widget a description cannot ask for, and this says so by name.
 #[test]
@@ -48,10 +48,6 @@ fn every_library_widget_is_describable_or_deliberately_not() {
             "an alias of Image; inline SVG is the Image.svg property",
         ),
         (
-            "MessageFeed",
-            "a producer handle for MessageList, not a Component",
-        ),
-        (
             "ElapsedFormat",
             "not a widget: the function type Elapsed.format takes",
         ),
@@ -63,6 +59,14 @@ fn every_library_widget_is_describable_or_deliberately_not() {
         (
             "ScrollFacts",
             "not a widget: what a ScrollRegion tells a widget pinned in it",
+        ),
+        (
+            "PinnedScroll",
+            "not a widget: the live property of a pinned child",
+        ),
+        (
+            "IntoPinned",
+            "not a widget: the input accepted by ScrollRegion.pinned",
         ),
         (
             "RevealEdge",
@@ -87,12 +91,16 @@ fn every_library_widget_is_describable_or_deliberately_not() {
         ("Elapsed", "no described kind is declared for it yet"),
         // ── Native code composes these; a description has no use for them ──
         (
+            "TagSegment",
+            "a part of a Tag: a description gives the Tag its words and children instead",
+        ),
+        (
             "DotStrip",
             "host-only: its state is a live host signal, which static data cannot drive",
         ),
         // ── Opened through the host API, not placed in a tree ──
         //
-        // `docs/chrome-and-ui.md` § 3.5 is the agreed plugin contract: a plugin opens these
+        // The plugin contract: a plugin opens these
         // with `app.overlay.openModal(..)` / `openDropdown(..)` and fires actions with
         // `app.actions.dispatch(..)`. They are not kinds a plugin constructs — it would then
         // own the scrim, the open state and the dismissal, and get the chosen button back
@@ -115,7 +123,10 @@ fn every_library_widget_is_describable_or_deliberately_not() {
                 .map(str::to_string)
                 .collect::<Vec<_>>()
         })
-        .filter(|n| n.chars().next().is_some_and(char::is_uppercase))
+        // A type is `UpperCamel`; a constant (`DEFAULT_ANCHOR_GAP`) has no lower-case letter.
+        .filter(|n| {
+            n.chars().next().is_some_and(char::is_uppercase) && n.chars().any(char::is_lowercase)
+        })
         .collect();
     assert!(
         published.len() > 30,
@@ -166,7 +177,6 @@ const VALUE_TYPES: &[&str] = &[
     "Orientation",
     "DotStatus",
     "RevealAlign",
-    "ScrollAxes",
     "ScrollInfo",
     "ToastAction",
     "ToastPosition",
@@ -210,7 +220,7 @@ fn every_registered_widget_realizes_to_a_live_widget() {
         let mut scene = Scene::new();
         {
             let mut cx = PaintCx::new(&mut scene, &theme);
-            widget.paint(&mut cx);
+            heca_grid_ui::paint_widget(&widget, &mut cx);
         }
         let alive = !widget.base().children.is_empty() || !scene.is_empty();
 

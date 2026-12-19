@@ -12,7 +12,7 @@ pub trait IntoComponent {
     fn into_component(self) -> crate::WidgetModel;
 }
 
-impl<C: Component + 'static> IntoComponent for C {
+impl<C: Component> IntoComponent for C {
     fn into_component(self) -> crate::WidgetModel {
         self.into()
     }
@@ -37,6 +37,13 @@ impl IntoComponent for crate::WidgetModel {
 pub trait IntoChildren: Sized {
     /// The owned subtrees.
     fn into_children(self) -> Vec<crate::WidgetModel>;
+
+    /// Own the declaration until a layout view has rendered its container.
+    /// A live list defers binding so its effects belong to the actual container.
+    #[doc(hidden)]
+    fn deferred(self) -> impl IntoChildren + 'static {
+        self.into_children()
+    }
 
     /// **Put them in `base`** — what [`Parent::child`] does. A fixed set is appended; a list that
     /// follows a value ([`BoundChildren`](super::BoundChildren)) is kept in step with it.
@@ -76,6 +83,12 @@ impl<T: IntoComponent, const N: usize> IntoChildren for [T; N] {
 }
 
 pub trait Parent: Component + Sized {
+    /// Where this declaration collects its children until the first layout.
+    #[doc(hidden)]
+    fn place_content(&mut self, slot: Option<&str>, children: impl IntoChildren) {
+        self.base_mut().fill_content(slot, children);
+    }
+
     /// **Append a child, or several** — a widget, an opaque subtree, or a `Vec`/array of
     /// them; see [`IntoChildren`].
     ///
@@ -85,8 +98,25 @@ pub trait Parent: Component + Sized {
     /// DockFrame::new(name).child(ws.columns.iter().map(build).collect::<Vec<_>>())
     /// Flex::column().child(rooms.map(RoomRow::new))   // children that follow a value
     /// ```
+    ///
+    /// A widget that holds its callers' children in one of its own parts names that part with
+    /// [`Base::content_area`](crate::component::Base::content_area) (HTML `<slot>`), and they land
+    /// there; no widget writes a `child` of its own.
     fn child(mut self, c: impl IntoChildren) -> Self {
-        c.attach(self.base_mut());
+        self.place_content(None, c);
+        self
+    }
+
+    /// **Put children in the slot named `slot`** — HTML `slot="actions"`: the part the widget names
+    /// for it with [`Base::named_content_area`](crate::component::Base::named_content_area). A
+    /// widget's own builder for a slot (a dialog's `action`) is this same door. A slot the widget
+    /// declared as holding one thing ([`Base::single_content_area`](crate::component::Base::single_content_area)) is replaced, not added to.
+    ///
+    /// ```ignore
+    /// Dialog::new("Close pane?").child(message).child_in_slot(Dialog::ACTIONS, cancel)
+    /// ```
+    fn child_in_slot(mut self, slot: &str, c: impl IntoChildren) -> Self {
+        self.place_content(Some(slot), c);
         self
     }
 }

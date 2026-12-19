@@ -4,13 +4,13 @@
 //! for it are always the same one.
 
 use crate::component::Component;
-use crate::reactive::SignalGet;
+use heca_reactive::SignalGet;
 
 #[cfg(test)]
 mod tests;
 
 /// The path, from `node`, to what a press on `node` gives the keyboard to: the first shown widget
-/// that takes it, in `node`'s part named by its [`keyboard_to`](crate::Base::keyboard_to). `None`
+/// that takes it, in `node`'s part named by its [`keyboard_to`](crate::component::BaseFields::keyboard_to). `None`
 /// when `node` names no part, the part is not there, or nothing in it takes the keyboard.
 pub(crate) fn handed_to(node: &dyn Component) -> Option<Vec<usize>> {
     let area = node.base().keyboard_to.as_deref()?;

@@ -25,7 +25,8 @@ impl AppState {
             self.chrome_state.panes.clear_feedback();
             // Attached replaces backend/view identities even when a restart retains SessionId.
             self.terminals.clear();
-            crate::chrome::clear_workspace(self);
+            crate::app::frame::workspace::clear_workspace(self);
+            self.chrome_state.workspace.forget_session();
             self.terminal_layers.clear();
             self.terminal_zoom = Default::default();
             self.chrome_tree = None;
@@ -71,11 +72,24 @@ impl AppState {
             } else {
                 self.view.update_session(&mut self.session, session);
             }
+            self.chrome_state.workspace.session_changed(&self.session);
+            self.pane_chips.retain_panes(
+                &self
+                    .session
+                    .workspaces
+                    .iter()
+                    .flat_map(|ws| ws.panes().map(|p| p.id))
+                    .collect(),
+            );
         }
         self.view
             .retain_sessions(|id| self.client.sessions.iter().any(|session| session.id == id));
         if let Some(views) = update.notifications {
-            self.notifications = views;
+            crate::notification::ReceivedNotification::update(
+                &mut self.notifications,
+                views,
+                heca_grid_ui::clock::now(),
+            );
             self.rebuild_toasts();
             self.needs_redraw = true;
         }

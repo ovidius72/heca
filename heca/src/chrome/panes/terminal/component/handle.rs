@@ -2,7 +2,11 @@
 //! called, its search, running a line and ending it, and what it says about where it was drawn.
 //! The same handle a tree holds and its owner keeps: every method speaks to the shared terminal.
 
-use heca_core::layout::Rectangle;
+use heca_core::{
+    backend::{HyperlinkSpan, TerminalDamage},
+    layout::Rectangle,
+};
+use heca_reactive::{SignalUpdate, SignalWith};
 
 use super::super::input::{Cell as GridCell, Seams, TerminalCommand};
 use super::super::model::TerminalId;
@@ -15,9 +19,10 @@ impl Terminal {
     /// **Get or create a named terminal in the app's namespace**, without an extension handle.
     ///
     /// `new("shell")` declares `heca.shell` the first time; later calls and clones share its
-    /// session. The host starts the process from its declaration. Configure [`command`](Self::command)
-    /// and [`cwd`](Self::cwd) before that happens; rebuilding its UI never restarts it.
-    /// Extensions use [`Extension::terminal`](crate::Extension::terminal) for their own namespace.
+    /// session. The host starts the process from its declaration. Configure
+    /// [`command`](Self::command) and [`cwd`](Self::cwd) before that happens; rebuilding its UI
+    /// never restarts it. Extensions use [`Extension::terminal`](crate::Extension::terminal) for
+    /// their own namespace.
     ///
     /// The name must be nonempty and contain no dot. A refused name is reported and returns an
     /// unbound terminal that starts nothing, like a refused extension declaration.
@@ -36,14 +41,15 @@ impl Terminal {
     }
 
     /// **A terminal an extension places by name** — the one every handle of that name shares, so a
-    /// dock built twice, or an overlay opened again, shows the same running process. Reached through
-    /// `extension("demo").terminal("shell")`, never by naming the owner half yourself.
+    /// dock built twice, or an overlay opened again, shows the same running process. Reached
+    /// through `extension("demo").terminal("shell")`, never by naming the owner half yourself.
     pub(crate) fn declared(name: String) -> Self {
         super::super::declared::of(name)
     }
 
-    /// **Run this command instead of the user's shell**, under the shell so job control and rc behave
-    /// as in a pane. Fixed when the terminal starts: a running terminal's program does not change.
+    /// **Run this command instead of the user's shell**, under the shell so job control and rc
+    /// behave as in a pane. Fixed when the terminal starts: a running terminal's program does not
+    /// change.
     pub fn command(self, command: impl Into<String>) -> Self {
         if let Some(declared) = self.shared.declared.borrow_mut().as_mut() {
             declared.program = Program::Command(command.into());
@@ -129,19 +135,31 @@ impl Terminal {
         *self.shared.intents.borrow_mut() = Some(seams);
     }
 
-    /// Show how the terminal's viewport looks: the chip and the scrollbar follow it. Returns whether
-    /// anything the user can see changed, so the caller can ask for a frame.
+    /// **Show how the terminal's viewport looks** — the one value its scrollbar, its chip, its
+    /// search highlights, its pointer and its links all read. Returns whether it changed, so the
+    /// caller can ask for a frame.
     pub(crate) fn show(&self, viewport: &Viewport) -> bool {
-        let metrics_changed = (self.shared.cell.replace(viewport.cell) != viewport.cell)
-            | (self.shared.nominal.replace(viewport.nominal_cell) != viewport.nominal_cell);
-        self.shared.link_modifier.set(viewport.open_link_modifier);
-        self.shared
-            .view
-            .set((viewport.top_stable_row, viewport.rows));
-        let search = &self.shared.search;
-        let highlights_changed = search.set_view(viewport.top_stable_row, viewport.rows)
-            | search.set_look(viewport.match_alpha, viewport.current_match_alpha);
-        self.shared.controls.borrow_mut().show(viewport) | highlights_changed | metrics_changed
+        let shown = self.shared.shown() != Some(*viewport);
+        if shown {
+            heca_reactive::SignalUpdate::set(&self.shared.viewport, Some(*viewport));
+        }
+        shown
+    }
+
+    /// Damage includes changes to a row's URLs even when the glyphs have not changed. A newly
+    /// placed terminal still takes its first screen regardless of what the renderer has drawn.
+    pub(in crate::chrome::panes::terminal) fn show_screen(
+        &self,
+        viewport: &Viewport,
+        links: &[HyperlinkSpan],
+        damage: &TerminalDamage,
+    ) -> bool {
+        let read_links = self.shared.shown().is_none() || !damage.is_empty();
+        heca_reactive::batch(|| {
+            let viewport_changed = self.show(viewport);
+            let links_changed = read_links && self.show_links(links);
+            viewport_changed || links_changed
+        })
     }
 
     /// **Open the search bar and put the keyboard in its field** — the handle's `find`. Works
@@ -193,8 +211,8 @@ impl Terminal {
         self.shared.search.set_result(matches, current)
     }
 
-    /// **Type a line into this terminal and press Enter** — the handle's `run`. Does nothing until the
-    /// terminal shows a process.
+    /// **Type a line into this terminal and press Enter** — the handle's `run`. Does nothing until
+    /// the terminal shows a process.
     pub fn run(&self, text: &str) {
         self.tell(TerminalCommand::Run {
             text: text.to_string(),
@@ -255,12 +273,13 @@ impl Terminal {
         Some(self.shared.node.get()).filter(|id| *id != 0)
     }
 
-    /// **The grid cell under `pos`**, in window coordinates — `None` when the terminal was not drawn
-    /// last frame, the point is off its grid, or its cell size is not known yet. The same answer its
-    /// own pointer handlers give, so a question about "the cell the mouse is on" has one source.
+    /// **The grid cell under `pos`**, in window coordinates — `None` when the terminal was not
+    /// drawn last frame, the point is off its grid, or its cell size is not known yet. The same
+    /// answer its own pointer handlers give, so a question about "the cell the mouse is on" has one
+    /// source.
     pub(crate) fn cell_at(&self, pos: (f32, f32)) -> Option<GridCell> {
         self.shared.placed.get()?;
-        let (cell_w, cell_h) = self.shared.cell.get();
+        let (cell_w, cell_h) = self.shared.cell();
         GridCell::at(
             (pos.0 as f64, pos.1 as f64),
             self.shared.content_bounds(),
@@ -270,11 +289,15 @@ impl Terminal {
     }
 
     /// **Say which hyperlinks are on screen** — the backend's capture for this frame.
-    pub(crate) fn show_links(&self, links: &[heca_core::backend::HyperlinkSpan]) {
-        let mut mine = self.shared.links.borrow_mut();
-        if mine.as_slice() != links {
-            *mine = links.to_vec();
+    pub(crate) fn show_links(&self, links: &[HyperlinkSpan]) -> bool {
+        let changed = self
+            .shared
+            .links
+            .with_untracked(|shown| shown.as_slice() != links);
+        if changed {
+            self.shared.links.update(|shown| links.clone_into(shown));
         }
+        changed
     }
 
     /// The target of the link under `pos` (window coordinates), if the terminal was drawn and the
@@ -284,10 +307,10 @@ impl Terminal {
         self.shared.link_at(cell.row, cell.col)
     }
 
-    /// The target of the link at a **stable-row** cell — the rows a selection keeps — if that row is
-    /// on screen.
+    /// The target of the link at a **stable-row** cell — the rows a selection keeps — if that row
+    /// is on screen.
     pub(crate) fn link_at_stable(&self, stable_row: isize, col: usize) -> Option<String> {
-        let (top, rows) = self.shared.view.get();
+        let (top, rows) = self.shared.view();
         let row = stable_row - top;
         if row < 0 || row >= rows as isize {
             return None;
@@ -301,7 +324,12 @@ impl Terminal {
     /// the grid flows into the smaller box, the process is told fewer cells, and
     /// nothing is cropped. The default is no padding at all.
     pub(crate) fn set_content_padding(&self, top: f64, bottom: f64, left: f64, right: f64) {
-        self.shared.padding.set((top, bottom, left, right));
+        self.shared.padding.set(heca_config::theme::Padding {
+            top,
+            bottom,
+            left,
+            right,
+        });
     }
 
     /// **The grid's box, relative to where the terminal was placed** — where the

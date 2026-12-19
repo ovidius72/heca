@@ -13,7 +13,7 @@ use heca_config::docks::{DockEntry, entry_for};
 use super::ChromeHost;
 use crate::chrome::RegionId;
 use crate::chrome::docks::regions::{DockPlacement, Placed, Recipe, RegionOp};
-use crate::providers::{ChromeCtx, Provider};
+use crate::providers::Provider;
 
 /// **A dock the host knows** — declared by `regions(..)`, or made from the user's `[[docks]]` —
 /// kept after it is seated or left out, so a reload knows where its code wanted it and, for a
@@ -92,22 +92,20 @@ impl Declared {
 impl ChromeHost {
     /// **Apply every `regions(..)` call made so far**, as the app starts, with `docks` — the
     /// user's `[[docks]]` — deciding where each dock goes, and adding the docks it names that no
-    /// code added. Every seated dock is then started: its
-    /// [`Provider::on_activate`] runs once, and what it
-    /// subscribed to lives as long as it stays seated. Later calls are applied by
+    /// code added. What each placed dock subscribed to lives as long as it stays seated. Later calls are applied by
     /// [`apply_pending`](Self::apply_pending), a later `[[docks]]` by
     /// [`reload_docks`](Self::reload_docks).
-    pub fn mount_pending(&mut self, ctx: &ChromeCtx, docks: &[DockEntry]) {
+    pub fn mount_pending(&mut self, docks: &[DockEntry]) {
         self.docks = docks.to_vec();
-        self.apply_pending(ctx);
+        self.apply_pending();
         self.add_from_config();
-        self.start_seated(ctx);
+        self.mounts.commit();
     }
 
     /// **Apply the `regions(..)` calls made since the last time** — the window calls this every
     /// frame, so a plugin adds or takes out a dock while the app runs. Nothing queued, nothing done.
     /// Says whether anything was applied, so the window draws the change.
-    pub fn apply_pending(&mut self, ctx: &ChromeCtx) -> bool {
+    pub fn apply_pending(&mut self) -> bool {
         let pending = crate::chrome::docks::regions::take_pending();
         if pending.is_empty() {
             return false;
@@ -127,7 +125,7 @@ impl ChromeHost {
                 RegionOp::Gap(gap) => self.layouts[region].gap = Some(gap),
             }
         }
-        self.start_seated(ctx);
+        self.mounts.commit();
         true
     }
 
@@ -137,7 +135,7 @@ impl ChromeHost {
     /// id adds one. A dock whose entry did not change stays where it is, wherever the user moved it
     /// by hand. A dock handed over as itself, not as a recipe, cannot be made again once out: that
     /// is said, and it comes back with a restart.
-    pub fn reload_docks(&mut self, ctx: &ChromeCtx, docks: &[DockEntry]) {
+    pub fn reload_docks(&mut self, docks: &[DockEntry]) {
         let before = std::mem::replace(&mut self.docks, docks.to_vec());
         let mut gone = Vec::new();
         for i in 0..self.declared.len() {
@@ -194,7 +192,7 @@ impl ChromeHost {
         }
         self.declared.retain(|d| !gone.contains(&d.id));
         self.add_from_config();
-        self.start_seated(ctx);
+        self.mounts.commit();
     }
 
     /// The declared dock at `i`, made again: from its recipe, or — one made from the config — as
@@ -284,6 +282,9 @@ impl ChromeHost {
             .flat_map(|r| r.contributions.iter_mut())
             .find(|m| m.id() == id)
         {
+            if mounted.placement.flex != placement.flex || mounted.hand_share.is_some() {
+                self.body_revision += 1;
+            }
             mounted.placement = placement;
             // The entry changed, so what it says wins over a share the user gave by hand.
             mounted.hand_share = None;
@@ -313,17 +314,6 @@ impl ChromeHost {
     fn unseat_id(&mut self, id: &str) {
         if let Some(region) = self.placement.get(id).copied() {
             self.unseat_where(region, |m| m != id);
-        }
-    }
-
-    /// Start every seated dock not started yet (starting is once per dock).
-    fn start_seated(&mut self, ctx: &ChromeCtx) {
-        for mounted in self
-            .regions
-            .iter_mut()
-            .flat_map(|r| r.contributions.iter_mut())
-        {
-            mounted.activate(ctx);
         }
     }
 }

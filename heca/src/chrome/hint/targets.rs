@@ -6,15 +6,13 @@
 
 use super::surfaces::{HintSurface, HintTarget, hint_surface_root};
 use super::visibility::{HintLayer, resolve_hint_layers};
-use crate::chrome::ChromeConfig;
 use heca_core::layout::{Point, Rectangle, Size};
 use heca_grid_ui::Component;
 
 /// Build the current surface stack (front → back) and resolve the reachable hint targets
 /// for the universal picker. **The one place hint visibility is decided.** The stack
 /// mirrors the paint order so hints match what is visually on top; adding a new surface
-/// (overlay / exposé / …) means adding a layer here, never a bespoke filter. See
-/// `docs/surface-compositor.md`.
+/// (overlay / exposé / …) means adding a layer here, never a bespoke filter.
 pub(crate) fn active_hint_targets(
     state: &crate::app_state::AppState,
     scope: Option<&str>,
@@ -110,7 +108,7 @@ fn node_at<'a>(
 ) -> Option<&'a dyn heca_grid_ui::Component> {
     let mut node = root;
     for step in path {
-        node = node.base().children.get(*step)?.as_ref();
+        node = node.base().child_on_path(*step)?.as_ref();
     }
     Some(node)
 }
@@ -178,7 +176,7 @@ pub(super) fn pick_source(
         return state
             .chrome_tree
             .as_ref()
-            .map(|t| t.intent_source)
+            .map(|t| t.emit.source())
             .unwrap_or(S::Keyboard);
     }
     // A registered surface answers by its addressable **name** (`heca.expose`), not by the slot it
@@ -202,6 +200,7 @@ fn window_slot_of(state: &crate::app_state::AppState, target: &HintTarget) -> Op
     let first = *target.path.first()?;
     state
         .window_root
+        .tree()
         .base()
         .children
         .get(first)?
@@ -224,8 +223,7 @@ fn layer_occluders(lock: bool, bounds: Rectangle) -> Vec<Rectangle> {
     if lock { vec![bounds] } else { Vec::new() }
 }
 
-/// The candidates the **one visibility rule** leaves — context activation, then geometric occlusion
-/// (`docs/surface-compositor.md` § 3), and nothing about policy.
+/// The candidates the **one visibility rule** leaves — context activation, then geometric occlusion, and nothing about policy.
 ///
 /// Split from [`active_hint_targets`] so occlusion is still decided in exactly one place while the
 /// two questions stay separate: *can you see it* is geometry, *would it do anything* is policy.
@@ -236,10 +234,9 @@ fn visible_hint_targets(
     state: &crate::app_state::AppState,
     scope: Option<&str>,
 ) -> Vec<(HintTarget, Rectangle)> {
-    let chrome = ChromeConfig::of(state);
-    let (vw, vh) = (chrome.window().w, chrome.window().h);
-    let viewport = Rectangle::new(Point::new(0.0, 0.0), Size::new(vw, vh));
-    let content = chrome.content_rect();
+    let viewport = Rectangle::new(Point::new(0.0, 0.0), state.window_size());
+    let (vw, vh) = (viewport.size.w, viewport.size.h);
+    let content = state.pane_area();
 
     let mut layers: Vec<HintLayer> = Vec::new();
 
@@ -259,17 +256,23 @@ fn visible_hint_targets(
     // The panes are judged by their own frames below, so the window's walk leaves the workspace to
     // them: a pane's targets would otherwise be collected twice, once at their path from the root
     // and once at their path from the pane.
-    let workspace_at = state.window_root.base().children.iter().position(|c| {
-        c.base().key.as_deref() == Some(crate::chrome::panes::workspace::WORKSPACE_KEY)
-    });
-    for group in heca_grid_ui::collect_hints_by_surface_scoped(&state.window_root, scope) {
+    let workspace_at = state
+        .window_root
+        .tree()
+        .base()
+        .children
+        .iter()
+        .position(|c| {
+            c.base().key.as_deref() == Some(crate::chrome::panes::workspace::WORKSPACE_KEY)
+        });
+    for group in heca_grid_ui::collect_hints_by_surface_scoped(state.window_root.tree(), scope) {
         let targets: Vec<(HintTarget, Rectangle)> = group
             .targets
             .iter()
             .filter(|(path, _)| path.first() != workspace_at.as_ref())
             .map(|(path, bounds)| {
                 (
-                    HintTarget::new(&HintSurface::Window, &state.window_root, path.clone()),
+                    HintTarget::new(&HintSurface::Window, state.window_root.tree(), path.clone()),
                     *bounds,
                 )
             })
@@ -277,7 +280,7 @@ fn visible_hint_targets(
 
         // **The page is not a surface, and says so structurally** — an empty path, never a matched
         // name. What the page hides is the chrome frame AROUND the content: the bars and the
-        // sidebars, taken from `content_rect` and never from constants.
+        // sidebars, taken from the panes cell and never from constants.
         let (occluders, modal) = if group.path.is_empty() {
             let (cl, ct) = (content.loc.x, content.loc.y);
             let (cr, cb) = (
@@ -308,7 +311,7 @@ fn visible_hint_targets(
             let live = group
                 .key
                 .as_deref()
-                .is_some_and(|slot| state.layers.slot_is_live(&state.window_root, slot));
+                .is_some_and(|slot| state.layers.slot_is_live(state.window_root.tree(), slot));
             let declares = |yes: bool| live && yes;
             (
                 layer_occluders(declares(group.lock), group.bounds),

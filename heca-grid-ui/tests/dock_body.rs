@@ -54,6 +54,7 @@ fn a_dock_body_takes_what_the_title_leaves_and_scrolls_the_rest() {
         .iter()
         .map(|c| (c.base().bounds.loc.y, c.base().bounds.size.h))
         .collect();
+    // The keyboard cursor's ring is drawn outside a dock and takes no layout space.
     assert!(
         (frames[0].1 - 450.0).abs() < 2.0,
         "the first dock takes only its half: {frames:?}",

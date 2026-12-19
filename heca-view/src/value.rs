@@ -206,7 +206,6 @@ impl Intent {
     /// table, a menu row's entries), so no caller folds them in a loop of its own. Each value is
     /// still an explicit [`PropValue`], for the reason [`arg`](Self::arg) gives. A described intent
     /// carries the same pairs as its `args` table: `{ "action": "x", "args": { "a": { "int": 1 } } }`.
-    /// `docs/widgets.md` → "Arguments — what an `Intent` may carry".
     ///
     /// ```
     /// # use heca_view::{Intent, PropValue};

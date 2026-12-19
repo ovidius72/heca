@@ -55,7 +55,7 @@ pub fn paint(widget: &dyn Component, theme: &Theme) -> Scene {
     let mut scene = Scene::new();
     {
         let mut cx = PaintCx::new(&mut scene, theme);
-        widget.paint(&mut cx);
+        heca_grid_ui::paint_widget(widget, &mut cx);
     }
     scene
 }
@@ -69,7 +69,7 @@ pub fn paint_in(widget: &dyn Component, theme: &Theme, viewport: Size) -> Scene 
     let mut scene = Scene::new();
     {
         let mut cx = PaintCx::new(&mut scene, theme).with_viewport(viewport);
-        widget.paint(&mut cx);
+        heca_grid_ui::paint_widget(widget, &mut cx);
     }
     scene
 }
@@ -125,4 +125,11 @@ pub fn press_key(root: &mut dyn Component, key: heca_grid_ui::GridKey) -> Handle
 #[allow(dead_code)]
 pub fn select_rows(select: &dyn Component) -> &[heca_grid_ui::WidgetModel] {
     heca_grid_ui::area(select, "list").map_or(&[], |list| list.base().children.as_slice())
+}
+
+pub fn centre(rect: heca_grid_ui::Rectangle) -> Point {
+    Point::new(
+        rect.loc.x + rect.size.w / 2.0,
+        rect.loc.y + rect.size.h / 2.0,
+    )
 }

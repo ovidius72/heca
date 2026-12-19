@@ -1,12 +1,15 @@
 //! [`Tabs`] — a horizontal segmented selector with an **animated underline** that slides to the
-//! active tab. A change widget: selecting a tab emits
-//! `Action::value("tab-change", SignalData::Usize(index))`.
+//! active tab. Which tab is chosen is the chosen tab's `value` — a `String`, never a position —
+//! controlled or uncontrolled, as in React: [`value`](Tabs::value) takes the caller's value,
+//! [`default_value`](Tabs::default_value) where it starts on its own, and
+//! [`on_change`](Tabs::on_change) hears the user's picks.
 //!
 //! # Composed, not hand-drawn
-//! The segments are **[`Choice`] children** — the same option primitive [`Select`](super::Select)
-//! mounts as its dropdown rows — so a tab can be anything: a word, an icon + a label, a label with a
-//! count [`Badge`](super::Badge). `Tabs` owns only the strip's own chrome: the sliding underline and
-//! the focus ring. Each tab draws itself and tints its own content.
+//! The segments are **[`Choice`] children**, given with `.child(..)` as any children are (also a
+//! list that changes) — the same option primitive [`Select`](super::Select) holds as its dropdown
+//! rows — so a tab can be anything: a word, an icon + a label, a label with
+//! a count [`Badge`](super::Badge). `Tabs` owns only the strip's own chrome: the sliding underline
+//! and the focus ring. Each tab draws itself and tints its own content.
 //!
 //! The underline slides between the **selected child's real bounds**. It follows whatever the tab
 //! actually is — no monospace metrics, no segment arithmetic — so it is correct for a tab that
@@ -16,219 +19,201 @@
 //! selector it moves selection on the semantic [`Event::Widget`] intents `ItemPrevious`/`ItemNext`
 //! (left/right). The host resolves the configurable `item_previous`/`item_next` keys into it
 //! (defaults ←/`Ctrl+h` → previous, →/`Ctrl+l` → next). Reuses
-//! [`Base::disabled`](crate::component::Base) and the focus-visible ring; the strip is **one Tab
-//! stop** ([`Base::focus_barrier`](crate::component::Base)), and the underline animates via
-//! [`Component::tick`].
+//! [`BaseFields::disabled`](crate::component::Base) and the focus-visible ring; the strip is **one
+//! Tab stop** ([`BaseFields::focus_barrier`](crate::component::Base)), and the underline animates
+//! via [`FrameWalk::tick`](crate::FrameWalk::tick). A tab hears its own click and the library gives
+//! it its hover, so the strip never asks which tab is under the pointer. The strip finds its tabs
+//! by their type at each layout ([`options`](super::options)).
 
-use crate::action::{Action, SignalData};
-use crate::builders::LayoutExt;
+use crate::builders::{LayoutExt, Parent};
 use crate::component::{Base, Component, Event, Handled, PaintCx, WidgetIntent};
-use crate::reactive::{Signal, SignalGet, SignalUpdate, signal};
+use crate::layout::metrics;
 use crate::scene::Glow;
-use crate::style::{Align, Length};
-use crate::widgets::choice::{Choice, choice_at};
+use crate::style::SpaceExt as _;
+use crate::style::{Align, Space};
+use crate::widgets::choice::Choice;
+use crate::widgets::options::{OptionGroup, OptionLook, Options};
 use heca_core::layout::{Point, Rectangle, Size};
+use heca_reactive::{Signal, SignalGet, SignalUpdate};
+use std::rc::Rc;
 
-/// Gap between tabs.
-const TAB_GAP: f32 = 6.0;
-/// Underline thickness.
-const UNDERLINE_H: f64 = 2.0;
-/// Gap between a tab's content and its underline. Reserved as a bottom margin on the tabs, so the
-/// strip measures to "the tallest tab + the underline band" without either the widget or the caller
-/// computing a height.
-const UNDERLINE_GAP: f32 = 2.0;
-/// Seconds for the underline to slide between tabs.
-const ANIM_DURATION: f32 = 0.12;
+/// The underline's thickness — the theme's, at the strip's own size.
+const UNDERLINE_HEIGHT: heca_theme::BorderToken =
+    heca_theme::Token::Theme(crate::measure!(widgets.tabs.underline_height));
+
 // Per-widget glow, intended: this widget's own measure, still scaled by `glow_size`.
-// See docs/widgets.md → "Each widget's own glow and border".
-/// Underline glow radius (px).
-const GLOW_RADIUS: f32 = 12.0;
-/// Underline glow intensity.
-const GLOW_INTENSITY: f32 = 0.12;
 
 /// A segmented tab selector over [`Choice`] tabs.
 ///
 /// ```ignore
 /// // Sugar — plain text tabs (each becomes a `Choice::labeled(text, text)`).
-/// Tabs::new(["FILES", "SEARCH"]).selected(1).on_change(|a| { /* … */ })
+/// Tabs::from(["FILES", "SEARCH"]).default_value("SEARCH").on_change(|tab| println!("{tab}"))
 ///
 /// // Composed — a tab is a value plus any content.
-/// Tabs::empty()
-///     .tab(Choice::new("files").child(Icon::new(Glyph::Folder)).child(Label::new("FILES")))
-///     .tab(Choice::new("issues").child(Label::new("ISSUES")).child(Badge::new("3")))
+/// Tabs::new()
+///     .child(Choice::new("files").child(Icon::new(Glyph::Folder)).child(Label::new("FILES")))
+///     .child(Choice::new("issues").child(Label::new("ISSUES")).child(Badge::new("3")))
 /// ```
 pub struct Tabs {
     base: Base,
-    /// Selected-state signal of each tab, captured when the [`Choice`] is added (afterwards the tabs
-    /// are `crate::WidgetModel` and their type — with this signal — is out of reach). Keeping them
-    /// is what lets the strip flip the selection **in place**, with no rebuild.
-    tab_states: Vec<Signal<bool>>,
-    /// Hover-state signal of each tab, same story: the strip resolves the hover from the tabs'
-    /// bounds and pushes it down, so a tab never has to hit-test itself.
-    hover_states: Vec<Signal<bool>>,
-    selected: Signal<usize>,
-    /// Animated underline (x + width, relative to the strip's origin so it survives a scroll).
-    /// `None` until the first layout has given the tabs their bounds — then it snaps to the
-    /// selected one instead of sliding in from nowhere.
-    underline: Option<(f64, f64)>,
-    on_change: Option<Box<dyn Fn(Action)>>,
+    /// Which tab is chosen, and the tabs it is one of.
+    options: Options,
+    /// **Where the underline belongs**: the selected tab's x (relative to the strip's origin, so it
+    /// survives a scroll) and width, as the last layout placed the tabs. `None` before the first.
+    target: Signal<Option<(f64, f64)>>,
+    /// The underline as drawn — the library's transition toward `target`: it slides between tabs,
+    /// and appears in place the first time (from `None` it jumps).
+    underline: crate::animation::Animated<Option<(f64, f64)>>,
 }
 
 #[heca_grid_ui_macros::props]
 impl Tabs {
-    /// An empty tab strip — add tabs with [`tab`](Tabs::tab).
-    pub fn empty() -> Self {
-        let mut base = Base::new();
-        base.focusable = true; // keyboard-focusable when enabled (Component::focusable)
+    /// An empty tab strip — give it tabs with [`child`](Parent::child).
+    pub fn new() -> Self {
+        let mut base = Base::new()
+            .radius(heca_theme::RadiusToken::CONTROL)
+            .dims_when_disabled(true)
+            .tab_stop(true);
         // One control = one Tab stop: focus never descends into the tabs.
         base.focus_barrier = true;
-        base.style.layout.gap = (TAB_GAP).into();
+        let options = Options::new();
+        // The tab shown chosen moves the underline, whoever moved it — a click, a key, the caller.
+        let shown = options.clone();
+        base.on_change::<Self, Option<String>>(move || shown.shown(), |tabs, _| tabs.place());
+        let target = heca_reactive::signal(None);
+        let underline = base.animate(
+            target,
+            crate::animation::Transition::new(heca_theme::Timing::theme(|theme| {
+                theme.widgets.tabs.anim_duration
+            })),
+        );
+        use heca_theme::{Calc, Term};
+        Self {
+            base,
+            options,
+            target,
+            underline,
+        }
         // Hug the tabs instead of stretching to fill a column parent (the width is `Auto`, and the
         // default cross-axis alignment is `Stretch`).
-        base.style.layout.align_self = Some(Align::Start);
-        let mut tabs = Self {
-            base,
-            tab_states: Vec::new(),
-            hover_states: Vec::new(),
-            selected: signal(0),
-            underline: None,
-            on_change: None,
-        };
-        tabs.remeasure();
-        tabs
+        .align_self(Align::Start)
+        .gap(Space::theme(crate::measure!(widgets.tabs.tab_gap)))
+        // **The underline band is the strip's own bottom padding**: the strip measures to "the
+        // tallest tab + the band", the tabs fill the rest, and the underline sits under them.
+        .padding_bottom(Space::Calc(Calc::add(
+            Term::Theme(crate::measure!(widgets.tabs.underline_height)),
+            Term::Theme(crate::measure!(widgets.tabs.underline_gap)),
+        )))
     }
 
-    /// New tabs from plain-text `labels`; the first is selected.
+    /// New tabs from plain-text `labels`.
     ///
-    /// Sugar: each string becomes a [`Choice::labeled`] child whose **value is the text itself**. It
-    /// builds exactly the tree [`tab`](Tabs::tab) would — there is one tab model, not a "simple
-    /// mode".
-    pub fn new(labels: impl IntoIterator<Item = impl Into<String>>) -> Self {
-        let mut tabs = Self::empty();
-        for label in labels {
-            let text: String = label.into();
-            tabs = tabs.tab(Choice::labeled(text.clone(), text));
-        }
-        tabs
+    /// Sugar: each string becomes a [`Choice::labeled`] child whose **value is the text itself** —
+    /// exactly the children a caller would give with [`child`](Parent::child).
+    pub fn from(labels: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        Self::new().child(
+            labels
+                .into_iter()
+                .map(|label| {
+                    let text: String = label.into();
+                    Choice::labeled(text.clone(), text)
+                })
+                .collect::<Vec<_>>(),
+        )
     }
 
-    /// Append a composed tab.
+    /// **The font size** — a text step (`TextSize::Sm`), a theme measure, or pixels; see
+    /// [`StyleExt::font_size`](crate::builders::StyleExt::font_size).
+    #[heca_grid_ui_macros::prop]
+    pub fn font_size(mut self, size: impl Into<crate::style::TextToken>) -> Self {
+        crate::builders::set_font_size(&mut self, size);
+        self
+    }
+
+    /// **Which tab is shown — the caller's value** (React's controlled `value`): the chosen tab's
+    /// `value`. A `Signal<String>` is shared both ways: a click on a tab writes it. A fixed or
+    /// derived value is shown as it is: a click only tells [`on_change`](Self::on_change). A value
+    /// naming no tab shows the first.
     ///
-    /// Typed to [`Choice`] on purpose — the strip keeps the tab's selected/hover
-    /// [signals](Choice::state) so it can drive them in place, and a `crate::WidgetModel` would have
-    /// thrown them away. It is also the contract: the segments of a tab strip **are** options.
-    #[heca_grid_ui_macros::host_only("a composed value, not a scalar — built from `children`")]
-    pub fn tab(mut self, choice: Choice) -> Self {
-        self.tab_states.push(choice.state());
-        self.hover_states.push(choice.hovered());
-        self.base.children.push(crate::WidgetModel::new(choice));
-        self.sync_tab_states();
-        self
-    }
-
-    /// Explicit font size — overrides the inherited theme font.
+    /// ```ignore
+    /// let shown = signal(String::from("FILES"));
+    /// Tabs::from(["FILES", "SEARCH"]).value(shown)
+    /// ```
     #[heca_grid_ui_macros::prop]
-    pub fn font_size(mut self, fs: f32) -> Self {
-        self.base.style.visual.font_size = fs;
-        self.base.font = fs;
-        self.remeasure();
+    pub fn value(self, value: impl crate::builders::IntoLive<String>) -> Self {
+        self.options.control(value, &self.base);
         self
     }
 
-    /// Select an initial tab (clamped to the tab count). Call it **after** the tabs.
+    /// **Where it starts, then its own** (React's `defaultValue`): the strip keeps its tab from
+    /// here, and [`on_change`](Self::on_change) hears each click. Unset, the first tab.
     #[heca_grid_ui_macros::prop]
-    pub fn selected(self, index: usize) -> Self {
-        let i = index.min(self.count().saturating_sub(1));
-        self.selected.set(i);
-        self.sync_tab_states();
+    pub fn default_value(self, value: impl Into<String>) -> Self {
+        self.options.start_at(value.into(), &self.base);
         self
     }
 
-    /// Set the change handler. Receives `Action::value("tab-change",
-    /// SignalData::Usize(index))` when the active tab changes.
+    /// **What to do when the user picks a tab**, with its `value`. Not told when the caller moves
+    /// the value.
     #[heca_grid_ui_macros::host_only("behaviour crosses as an Intent, never a callback")]
-    pub fn on_change(mut self, f: impl Fn(Action) + 'static) -> Self {
-        self.on_change = Some(Box::new(f));
+    pub fn on_change(self, f: impl Fn(String) + 'static) -> Self {
+        self.options.on_change(f);
         self
     }
 
-    /// The selected-index signal — bind UI to it reactively.
-    pub fn state(&self) -> Signal<usize> {
-        self.selected
-    }
-
-    /// The currently selected index (untracked read).
-    pub fn index(&self) -> usize {
-        self.selected.get_untracked()
-    }
-
-    /// The selected tab's text — its [accessible name](Component::text_summary), computed from the
-    /// tab's content. Empty when the tab has no text (an icon-only tab).
-    pub fn selected_label(&self) -> String {
-        self.base
-            .children
-            .get(self.selected.get_untracked())
-            .and_then(|c| c.text_summary())
-            .unwrap_or_default()
-    }
-
-    /// Number of tabs.
-    fn count(&self) -> usize {
-        self.base.children.len()
-    }
-
-    /// Push the selection down into the tabs: exactly one carries the selected state, and it tints
-    /// its own content (accent) through the [`Choice`]. Idempotent — it writes only on a real
-    /// change, so every path that could have moved the selection can just call it.
-    fn sync_tab_states(&self) {
-        let selected = self.selected.get_untracked();
-        for (i, state) in self.tab_states.iter().enumerate() {
-            let want = i == selected;
-            if state.get_untracked() != want {
-                state.set(want);
-            }
+    /// **How a tab belongs to the strip**: shown chosen from the strip's value, and its own click
+    /// picks it — unless the strip is disabled.
+    fn group(&self) -> OptionGroup {
+        let (shown, picks, disabled) = (
+            self.options.clone(),
+            self.options.clone(),
+            self.base.disabled,
+        );
+        OptionGroup {
+            chosen: Rc::new(move |value| shown.shown().as_deref() == Some(value)),
+            cursor: None,
+            pick: Some(Rc::new(move |value| {
+                if !disabled.get_untracked() {
+                    picks.pick(value);
+                }
+            })),
+            look: OptionLook::Own,
         }
     }
 
-    /// The underline's target for the selected tab: `(x relative to the strip, width)` — read
-    /// straight off that tab's **bounds**, so the indicator matches whatever the tab is.
-    fn underline_target(&self) -> Option<(f64, f64)> {
-        let tab = self.base.children.get(self.selected.get_untracked())?;
-        let b = tab.base().bounds;
-        (b.size.w > 0.0).then_some((b.loc.x - self.base.bounds.loc.x, b.size.w))
-    }
-
-    /// The tab under `pos`, resolved from the tabs' **real bounds** — never from segment arithmetic,
-    /// so a click can only ever land on the tab the user sees there.
-    fn tab_at(&self, pos: Point) -> Option<usize> {
-        choice_at(&self.base.children, pos)
-    }
-
-    fn select(&mut self, i: usize) {
-        if i == self.selected.get_untracked() || i >= self.count() {
-            return;
-        }
-        self.selected.set(i);
-        self.sync_tab_states();
-        if let Some(f) = &self.on_change {
-            f(Action::value("tab-change", SignalData::Usize(i)));
+    /// **Find the tabs, and say where the underline belongs** — under the chosen tab, read
+    /// straight off its **bounds** (relative to the strip, so it survives a scroll), so the
+    /// indicator matches whatever the tab is. After a layout, and when the choice moves; the
+    /// underline slides there on its own.
+    fn place(&mut self) {
+        let group = self.group();
+        let strip = self.base.bounds;
+        let mut target = None;
+        self.options
+            .gather(&mut self.base.children, &group, &mut |tab, chosen, _| {
+                let b = tab.base().bounds;
+                if chosen && b.size.w > 0.0 {
+                    target = Some((b.loc.x - strip.loc.x, b.size.w));
+                }
+            });
+        if self.target.get_untracked() != target {
+            self.target.set(target);
         }
     }
 }
 
-impl Tabs {
-    /// Light exactly one tab (or none).
-    fn set_hover(&self, hit: Option<usize>) {
-        for (i, hovered) in self.hover_states.iter().enumerate() {
-            let want = hit == Some(i);
-            if hovered.get_untracked() != want {
-                hovered.set(want);
-            }
-        }
+impl Default for Tabs {
+    fn default() -> Self {
+        Self::new()
     }
 }
+
+/// The tabs are children: `.child(..)` gives them, as any children are.
+impl Parent for Tabs {}
 
 impl Component for Tabs {
+    crate::builders::retain_value!(options);
+
     fn base(&self) -> &Base {
         &self.base
     }
@@ -236,35 +221,17 @@ impl Component for Tabs {
         &mut self.base
     }
 
-    /// The strip **hugs its tabs** in both axes: the engine measures them (each [`Choice`] hugs its
-    /// own content, icons and badges included), so there is no width to compute here and no
-    /// char-count estimate to get wrong.
-    ///
-    /// The underline band is reserved as a **bottom margin on the tabs**, which makes the strip
-    /// measure to "the tallest tab + the band" — a padding on the strip could not do that without
-    /// also insetting the tabs, and the underline has to sit *under* them.
-    fn remeasure(&mut self) {
-        self.base.style.layout.width = Length::Auto;
-        self.base.style.layout.height = Length::Auto;
-        self.base.style.layout.gap = (TAB_GAP * self.base.size_scale()).into();
-        let band = (UNDERLINE_H as f32 + UNDERLINE_GAP) * self.base.size_scale();
-        for child in self.base.children.iter_mut() {
-            child.base_mut().style.layout.margin_bottom = Some(band.into());
-        }
-    }
-
-    /// The tabs have just been (re)laid out — snap the underline to the selected one if it has never
-    /// been placed (a first frame should not animate in from the origin).
+    /// The tabs have just been (re)laid out: the underline belongs under the selected one, where
+    /// it now is.
     fn on_layout(&mut self) {
-        if self.underline.is_none() {
-            self.underline = self.underline_target();
-        }
+        self.place();
+        self.options.settle();
     }
 
-    fn paint(&self, cx: &mut PaintCx) {
-        if !self.base.visible.get_untracked() {
-            return;
-        }
+    /// The tabs paint themselves: their pill, their hover tint, and their content in the state
+    /// color the `Choice` publishes (accent when selected). The strip adds its own chrome over
+    /// them.
+    fn paint_over(&self, cx: &mut PaintCx) {
         let disabled = self.base.disabled.get_untracked();
         let (accent, glow_c) = {
             let t = cx.theme();
@@ -272,97 +239,80 @@ impl Component for Tabs {
         };
         let b = self.base.bounds;
 
-        // The tabs paint themselves: their pill, their hover tint, and their content in the state
-        // color the `Choice` publishes (accent when selected). The strip adds only its own chrome.
-        for tab in &self.base.children {
-            crate::component::paint_child(tab.as_ref(), cx);
-        }
-
         // Animated underline under the active tab — sized and placed from that tab's real bounds.
-        if let Some((x, w)) = self.underline {
+        if let Some((x, w)) = self.underline.get() {
             let underline = Rectangle::new(
-                Point::new(b.loc.x + x, b.loc.y + b.size.h - UNDERLINE_H),
-                Size::new(w, UNDERLINE_H),
+                Point::new(
+                    b.loc.x + x,
+                    b.loc.y + b.size.h - f64::from(self.base.resolve(UNDERLINE_HEIGHT)),
+                ),
+                Size::new(w, f64::from(self.base.resolve(UNDERLINE_HEIGHT))),
             );
             let glow = (!disabled).then_some(Glow {
                 color: glow_c,
-                radius: GLOW_RADIUS,
-                intensity: GLOW_INTENSITY,
+                radius: (metrics().tabs.glow_radius.resolve(self.base.font) * metrics().tabs.glow),
+                intensity: metrics().tabs.glow_intensity,
             });
             cx.rect(underline, accent, None, 0.0, glow);
         }
-
-        if disabled {
-            cx.dim(b, 0.0);
-        }
-        if !disabled && self.base.shows_focus_ring() && cx.theme().colors.show_focus_border {
-            let ring = cx.theme().colors.effective_focus_ring();
-            let r = cx.theme().colors.control_radius();
-            cx.focus_ring(b, ring, r);
-        }
     }
 
-    /// Capture, not bubble: the strip is **one Tab stop and one click target**, so a tab is picked
-    /// by `tab_at` here rather than by its `Choice` child consuming the press on its own.
+    /// The strip is **one Tab stop**: the keyboard's moves arrive here. A click is each tab's own,
+    /// and so is its hover.
     fn on_event_capture(&mut self, ev: &Event) -> Handled {
         if self.base.disabled.get_untracked() {
             return Handled::No;
         }
         match ev {
-            // Per-**tab** hover: the tabs are rects this widget draws, not children, so
-            // `Base::hovered` (true anywhere over the strip) cannot say which one. The move only
-            // arrives when the pointer is over the strip, and a leave clears every tab.
-            Event::PointerMove(p) => {
-                self.set_hover(self.tab_at(p.pos));
-                Handled::No
-            }
-            Event::PointerLeave(_) => {
-                self.set_hover(None);
-                Handled::No
-            }
-            Event::PointerDown(_) => Handled::Yes,
-            Event::Click(p) => {
-                if let Some(i) = self.tab_at(p.pos) {
-                    self.select(i);
-                }
-                Handled::Yes
-            }
             // Host-resolved navigation: a **horizontal** selector, so it moves on the
             // `ItemPrevious`/`ItemNext` intents (left/right — ←/→, `Ctrl+h`/`Ctrl+l`), not the
             // vertical `Menu*`. No literal keys live here; the host maps `[keys.widgets]` to this.
             Event::Widget(WidgetIntent::ItemPrevious) => {
-                self.select(self.selected.get_untracked().saturating_sub(1));
+                self.options.step(-1);
                 Handled::Yes
             }
             Event::Widget(WidgetIntent::ItemNext) => {
-                let next = (self.selected.get_untracked() + 1).min(self.count().saturating_sub(1));
-                self.select(next);
+                self.options.step(1);
                 Handled::Yes
             }
             _ => Handled::No,
         }
     }
-
-    fn tick(&mut self, dt: f32) -> bool {
-        // The tabs animate themselves (a Spinner or a flashing Badge inside one).
-        let mut animating = false;
-        for child in self.base.children.iter_mut() {
-            animating |= child.tick(dt);
-        }
-
-        let (Some((tx, tw)), Some((x, w))) = (self.underline_target(), self.underline) else {
-            return animating;
-        };
-        if (x - tx).abs() < 0.5 && (w - tw).abs() < 0.5 {
-            self.underline = Some((tx, tw));
-            return animating;
-        }
-        let t = (dt / ANIM_DURATION).min(1.0) as f64;
-        self.underline = Some((x + (tx - x) * t, w + (tw - w) * t));
-        // Damage just our own rect so the underline slide doesn't force a full redraw.
-        self.base.mark_needs_paint();
-        true
-    }
 }
 
-impl LayoutExt for Tabs {}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::FrameWalk as _;
+
+    #[test]
+    fn next_skips_repeated_labels() {
+        let mut tabs = Tabs::from(["A", "A", "B"]);
+        crate::LayoutEngine::new().compute(&mut tabs, crate::Size::new(400., 100.));
+        tabs.options.step(1);
+        assert_eq!(tabs.options.shown().as_deref(), Some("B"));
+    }
+
+    /// Which tab shows as the chosen one, by each tab's own chosen state.
+    fn shown(tabs: &mut Tabs) -> Vec<bool> {
+        tabs.base
+            .children
+            .iter_mut()
+            .filter_map(|tab| tab.as_mut().as_any_mut().downcast_mut::<Choice>())
+            .map(|choice| choice.state().get_untracked())
+            .collect()
+    }
+
+    /// **A value the caller moves is shown**, given to the strip once or again: the strip follows
+    /// whatever value it holds now, with one follower, not one per hand-over.
+    #[test]
+    fn the_tab_the_caller_moves_to_is_shown() {
+        let first = heca_reactive::signal(String::from("A"));
+        let second = heca_reactive::signal(String::from("A"));
+        let mut tabs = Tabs::from(["A", "B", "C"]).value(first).value(second);
+        crate::LayoutEngine::new().compute(&mut tabs, crate::Size::new(400.0, 100.0));
+        second.set("C".into());
+        let _ = tabs.tick(crate::testing::FRAME_SECONDS);
+        assert_eq!(shown(&mut tabs), [false, false, true]);
+    }
+}

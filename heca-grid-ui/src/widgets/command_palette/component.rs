@@ -24,37 +24,10 @@ impl Component for CommandPalette {
         self.base.visible.get_untracked() && (self.is_open() || self.panel_shown())
     }
     /// **Its arrival and exit are its panel's** — the palette itself has no animation, so a host
-    /// asking whether it is still leaving (to keep its layer drawn) is answered by the panel that is.
-    ///
-    /// Before its panel is built (it is, the first time it is needed), the palette's own.
-    fn presence(&self) -> Option<&crate::animation::Presence> {
-        self.base
-            .children
-            .iter()
-            .find_map(|panel| panel.presence())
-            .or(Some(&self.base.presence))
-    }
-
-    fn presence_mut(&mut self) -> Option<&mut crate::animation::Presence> {
-        if self.base.children.is_empty() {
-            return Some(&mut self.base.presence);
-        }
-        self.base
-            .children
-            .iter_mut()
-            .find_map(|panel| panel.presence_mut())
-    }
-
-    /// **Closing starts the panel's exit, now** — a host closes a surface and asks at once whether
-    /// it is still leaving; the panel must already be on its way out by then, or the layer is
-    /// dropped mid-dissolve and the palette vanishes with a cut.
-    fn close(&mut self) {
-        self.open.set(false);
-        // Its own state too: before the panel is built, that is the palette's arrival and exit.
-        self.base.presence.leave();
-        for panel in self.base.children.iter_mut() {
-            panel.close();
-        }
+    /// asking whether it is still leaving (to keep its layer drawn) is answered by the panel that
+    /// is.
+    fn wraps_surface(&self) -> bool {
+        true
     }
 
     fn overlay_occludes(&self, _pos: heca_core::layout::Point) -> bool {
@@ -62,33 +35,7 @@ impl Component for CommandPalette {
     }
 
     fn remeasure(&mut self) {
-        self.sync_query();
         self.sync_view();
-    }
-
-    fn tick(&mut self, dt: f32) -> bool {
-        // **Closing resets it, whichever way it closed** — its dismiss key, a choice, a click
-        // outside, a host writing the signal: one edge, so no path forgets the reset.
-        //
-        // The panel ticks first, so a dismissal written since the last frame has already started
-        // its exit by the time anything here asks whether it is on screen.
-        // The panel put in step first (built, the first time), as layout, events and focus do.
-        crate::builders::apply_bound(&mut self.base);
-        let mut animating = false;
-        for child in self.base.children.iter_mut() {
-            animating |= child.tick(dt);
-        }
-        let open = self.is_open();
-        if self.was_open && !open {
-            self.reset();
-        }
-        self.was_open = open;
-        if open {
-            self.sync_query();
-            self.follow_pointed();
-            self.take_pick();
-        }
-        animating
     }
 
     fn on_event(&mut self, ev: &Event) -> Handled {
@@ -103,7 +50,6 @@ impl Component for CommandPalette {
         if !self.is_open() {
             return Handled::No;
         }
-        self.sync_query();
         match ev {
             Event::Widget(WidgetIntent::Dismiss) => {
                 self.dismiss();
@@ -139,9 +85,11 @@ impl Component for CommandPalette {
                 if let SearchAction::SetQuery(text) = recalled
                     && text != query
                 {
-                    self.query.set(Self::with_sigil(sigil, &text));
-                    self.on_query_replaced();
-                    self.base.mark_needs_layout();
+                    // The palette hears it as it hears every change to the query, told it was a
+                    // recall so the walk goes on.
+                    let text = Self::with_sigil(sigil, &text);
+                    self.recalled = Some(text.clone());
+                    self.query.set(text);
                 }
                 Handled::Yes
             }
@@ -152,7 +100,7 @@ impl Component for CommandPalette {
 
 impl CommandPalette {
     /// **A row the pointer moved onto is the selected one** — the list selected it by position.
-    fn follow_pointed(&mut self) {
+    pub(super) fn follow_pointed(&mut self) {
         if let Some(at) = self.list_selected.get_untracked()
             && at != self.selected
         {
@@ -162,10 +110,11 @@ impl CommandPalette {
     }
 
     /// **Run the row the pointer chose** since the last look. `true` when there was something to act on.
-    fn take_pick(&mut self) -> bool {
-        let Some(pick) = self.picks.take() else {
+    pub(super) fn take_pick(&mut self) -> bool {
+        let Some(pick) = self.picks.get_untracked() else {
             return false;
         };
+        self.picks.set(None);
         let Pick::Choose(index) = pick;
         if let Some(at) = self.results().iter().position(|r| r.index == index) {
             self.selected = at;

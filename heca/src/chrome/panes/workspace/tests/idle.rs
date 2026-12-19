@@ -2,14 +2,13 @@
 //! a frame that changes nothing asks for no more frames, animates nothing and books no wake.
 
 use super::*;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use heca_grid_ui::FrameWalk as _;
 
 /// What a frame asked of the host.
 #[derive(Debug, PartialEq)]
 struct Asked {
     /// Frames requested while it ran.
-    frames: usize,
+    frames: u32,
     /// A widget reported itself mid-animation.
     animating: bool,
     /// Seconds until a widget wants drawing, if any does.
@@ -27,40 +26,37 @@ const QUIET: Asked = Asked {
 
 /// A window holding the workspace and its terminals, driven the way the host drives a frame.
 struct Window {
+    workspace: Rc<MountedWorkspace>,
     root: Flex,
-    asked: Arc<AtomicUsize>,
+    frames: heca_grid_ui::testing::Frames,
     terminals: Vec<crate::chrome::panes::terminal::Terminal>,
     /// The pane with the keyboard, as the frames follow it.
-    active: heca_grid_ui::reactive::Signal<Option<PaneId>>,
+    active: heca_reactive::Signal<Option<PaneId>>,
 }
 
 impl Window {
     fn new() -> (Self, WorkspaceModel) {
-        let asked = Arc::new(AtomicUsize::new(0));
-        let count = asked.clone();
-        heca_grid_ui::install_frame_request(move || {
-            count.fetch_add(1, Ordering::SeqCst);
-        });
+        let frames = heca_grid_ui::testing::Frames::count();
         let mut root = crate::chrome::new_window_root();
-        let seams = seams();
-        let active = seams.pane.active_pane;
-        root.base_mut()
-            .children
-            .push(heca_grid_ui::WidgetModel::new(workspace(seams)));
+        let active = heca_reactive::signal(None);
+        let seams = seams_following(active);
+        let (workspace, body) = workspace(seams);
+        seat_ws(&mut root, body.into());
         // Terminals bound to their owner, as the host binds a pane's: they say what they ask for.
         let mut model = two_columns();
         let mut terminals = Vec::new();
         for (pane, id) in [(10, 1), (11, 2), (20, 3)] {
             let (terminal, _said) = crate::chrome::panes::terminal::testing::bound(id);
             if let Some(entry) = model.panes.get_mut(&PaneId(pane)) {
-                *entry = PaneEntry::terminal(terminal.reference(), None);
+                *entry = PaneEntry::terminal(terminal.reference());
             }
             terminals.push(terminal);
         }
         (
             Self {
+                workspace,
                 root,
-                asked,
+                frames,
                 terminals,
                 active,
             },
@@ -71,8 +67,15 @@ impl Window {
     /// One frame: the model handed over, the tree ticked, laid out and painted, the viewports shown.
     fn frame(&mut self, model: &WorkspaceModel) -> Asked {
         heca_grid_ui::frame_served();
-        assert!(self.root.base_mut().children[0].set_props(model));
-        let animating = self.root.tick(0.016);
+        let workspace = self
+            .root
+            .base_mut()
+            .children
+            .iter_mut()
+            .find(|c| c.base().key.as_deref() == Some(super::super::WORKSPACE_KEY))
+            .expect("the workspace is seated");
+        self.workspace.publish(model, workspace.base_mut());
+        let animating = self.root.tick(heca_grid_ui::testing::FRAME_SECONDS);
         heca_grid_ui::settle_focus(&mut self.root);
         heca_grid_ui::LayoutEngine::new()
             .compute(&mut self.root, heca_grid_ui::Size::new(800.0, 600.0));
@@ -83,7 +86,7 @@ impl Window {
             .iter()
             .fold(false, |any, t| t.show(&viewport) | any);
         Asked {
-            frames: self.asked.swap(0, Ordering::SeqCst),
+            frames: self.frames.asked(),
             animating,
             wake: self.root.next_redraw(),
             controls_changed,
@@ -109,7 +112,7 @@ fn viewport() -> crate::chrome::panes::terminal::Viewport {
 
 /// The model with `pane` focused: its column's focus follows, and it is the active one.
 fn focused_on(window: &Window, mut model: WorkspaceModel, pane: u64) -> WorkspaceModel {
-    use heca_grid_ui::reactive::SignalUpdate as _;
+    use heca_reactive::SignalUpdate as _;
     window.active.set(Some(PaneId(pane)));
     for column in &mut model.columns {
         if column.panes.iter().any(|p| p.pane_id == PaneId(pane)) {

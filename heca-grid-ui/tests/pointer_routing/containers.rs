@@ -78,7 +78,7 @@ fn every_routing_container_passes_the_whole_vocabulary_through() {
 fn an_open_dropdown_takes_a_click_over_a_sibling_drawn_under_it() {
     let (probe, seen) = Probe::new(200.0, 200.0);
     let mut root = Flex::column()
-        .child(Select::new(["ONE", "TWO", "THREE"]))
+        .child(Select::from(["ONE", "TWO", "THREE"]))
         .child(probe);
     LayoutEngine::new().compute(&mut root, Size::new(300.0, 300.0));
 

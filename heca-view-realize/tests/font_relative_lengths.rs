@@ -46,8 +46,9 @@ fn sdk_and_native_limits_have_identical_font_relative_layouts_after_a_wire_round
         let resolved_font = native.base().font as f64;
         assert!((bounds.size.w - 3.0 * resolved_font).abs() < 1.0);
         assert!((bounds.size.h - 4.0 * resolved_font).abs() < 1.0);
-        assert_eq!(bounds.loc.x, 0.5 * resolved_font);
-        assert_eq!(bounds.loc.y, resolved_font);
+        // The root sits at its margin, on whole pixels like every box the layout places.
+        assert_eq!(bounds.loc.x, (0.5 * resolved_font).round());
+        assert_eq!(bounds.loc.y, resolved_font.round());
     }
 }
 

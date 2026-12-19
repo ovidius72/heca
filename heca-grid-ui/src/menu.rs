@@ -4,7 +4,7 @@
 //! use heca_grid_ui::prelude::*;
 //! use heca_grid_ui::widgets::{ContextMenu, Menu, MenuItem};
 //!
-//! let save = Button::new("Save").context_menu(
+//! let save = Button::from("Save").context_menu(
 //!     ContextMenu::new("save-menu").child(
 //!         Menu::new("Save", "Ways to save this file")
 //!             .child(MenuItem::new().label("Save as…").on_click(|| {}))
@@ -14,9 +14,9 @@
 //! ```
 //!
 //! That is the whole of it: no row identity to declare, no path string, no menu id, no registry of
-//! builders, no host hit-test, no keyboard-menu-key handling. **Any** widget can carry one — an `Icon`, a
-//! `Label`, a plugin's own type — because the declaration lives on [`Base`](crate::component::Base)
-//! like every other universal slot.
+//! builders, no host hit-test, no keyboard-menu-key handling. **Any** widget can carry one — an
+//! `Icon`, a `Label`, a plugin's own type — because the declaration lives on
+//! [`Base`](crate::component::Base) like every other universal slot.
 //!
 //! # What it replaces
 //!
@@ -26,7 +26,7 @@
 //! 2. register a builder for that id;
 //! 3. build the items;
 //! 4. declare `.key(..)` on the row — because the host resolved "what did you right-click"
-//!    from a *position*, and read the answer off `Base::key`.
+//!    from a *position*, and read the answer off `BaseFields::key`.
 //!
 //! Step 4 is the one nobody would think of, and it is the one that was missing: a workspace header
 //! pushed its key into a signal and never called `.key(..)`, so right-clicking a workspace
@@ -36,20 +36,21 @@
 //!
 //! # A value or a closure — realized at trigger time either way
 //!
-//! The slot is `Fn() -> ContextMenu`, and
-//! [`IntoContextMenu`](crate::builders::IntoContextMenu) lets you fill it with a menu value or a
-//! closure. It runs **at trigger time**, which is what makes two things work: rows reflect live
-//! state ("Use default name" greys out exactly when the row has a custom one), and a row composed
-//! of widgets can be built again for the second right-click, since a widget subtree is owned and
-//! can only be handed over once. Building menus lazily was the only reason a host-owned builder
-//! registry existed.
+//! The slot is `Fn() -> ContextMenu`, and [`IntoContextMenu`](crate::builders::IntoContextMenu)
+//! lets you fill it with a menu value or a closure. It runs **at trigger time**, which is what
+//! makes two things work: rows reflect live state ("Use default name" greys out exactly when the
+//! row has a custom one), and a row composed of widgets can be built again for the second
+//! right-click, since a widget subtree is owned and can only be handed over once. Building menus
+//! lazily was the only reason a host-owned builder registry existed.
 //!
 //! # Two triggers, one rule
 //!
 //! | Trigger | Target | Anchor |
 //! |---|---|---|
-//! | [`Event::RightClick`](crate::event::Event::RightClick) | the widget under the pointer | the pointer |
-//! | the host's `open_content_context_menu` action (heca's `prefix+F10`, or any key a host binds to it) | the focused widget | the widget's bounds |
+//! | [`Event::RightClick`](crate::event::Event::RightClick) | the widget under the pointer | the
+//! pointer |
+//! | the host's `open_content_context_menu` action (heca's `prefix+F10`, or any key a host binds to
+//! it) | the focused widget | the widget's bounds |
 //!
 //! Both **bubble to the nearest ancestor that declares a menu**: you right-click the `Label` inside
 //! a row, not the row; focus sits on a cell, and the menu belongs to the row. Bubbling stops at the
@@ -133,7 +134,8 @@ pub fn has_menu_sink() -> bool {
 /// Open the menu declared **nearest** to the widget at `path`, walking outwards, anchored at
 /// `at`. Returns whether anything declared one.
 ///
-/// The pointer trigger. The framework calls it when a [`RightClick`](crate::event::Event::RightClick)
+/// The pointer trigger. The framework calls it when a
+/// [`RightClick`](crate::event::Event::RightClick)
 /// reaches the end of its walk unclaimed — so a widget that answers its own right-click still wins,
 /// and a declared menu is simply what happens when nothing does.
 pub(crate) fn open_declared_at(root: &dyn Component, path: &[usize], at: Point) -> bool {
@@ -148,16 +150,17 @@ pub(crate) fn open_declared_at(root: &dyn Component, path: &[usize], at: Point) 
 
 /// **The keyboard trigger** — open the menu declared nearest to wherever the keyboard is, anchored
 /// on the component that declares it. Returns whether anything declared one. Called by the host's
-/// `open_content_context_menu` action; nothing there ⇒ `false`, and the host does whatever it does with an
-/// action that found no target.
+/// `open_content_context_menu` action; nothing there ⇒ `false`, and the host does whatever it does
+/// with an action that found no target.
 ///
 /// **"Where the keyboard is" has two spellings and this is the one place that knows both.**
-/// [`Base::focused`](crate::Base::focused) is real keyboard focus — a text field has it, a list row
-/// does not — while a container tracks *its* cursor as the `key` of the row it sits on, the
-/// same declaration [`key_at`](crate::nav::key_at) reads for the mouse. Asking only about
-/// `focused` found nothing in a chrome tree and `prefix+F10` opened nothing at all; asking only about
-/// the cursor would miss a genuinely focused widget (a plugin's input). So `cursor` is tried first
-/// and focus second — and a caller passes what it knows rather than writing the fallback again.
+/// [`BaseFields::focused`](crate::component::BaseFields::focused) is real keyboard focus — a text
+/// field has it, a list row does not — while a container tracks *its* cursor as the `key` of the
+/// row it sits on, the same declaration [`key_at`](crate::nav::key_at) reads for the mouse. Asking
+/// only about `focused` found nothing in a chrome tree and `prefix+F10` opened nothing at all;
+/// asking only about the cursor would miss a genuinely focused widget (a plugin's input). So
+/// `cursor` is tried first and focus second — and a caller passes what it knows rather than writing
+/// the fallback again.
 ///
 /// It was two exported functions with three identical lines each, and the host wrote the "try both,
 /// in this order" rule beside them. Two spellings of one question, in two places.
@@ -194,14 +197,14 @@ fn keyboard_path(root: &dyn Component, cursor: Option<&str>) -> Option<Vec<usize
         .or_else(|| focused_path(root).map(|path| active_item(root, path)))
 }
 
-/// **The item the focused widget says the keyboard acts on**, when it or one of its ancestors
-/// names one ([`Base::active_descendant`](crate::component::Base::active_descendant)) — else the
-/// focused widget itself. Nearest declaration wins, as for the menu.
+/// **The item the focused widget says the keyboard acts on**, when it or one of its ancestors names
+/// one ([`BaseFields::active_descendant`](crate::component::BaseFields::active_descendant)) — else
+/// the focused widget itself. Nearest declaration wins, as for the menu.
 fn active_item(root: &dyn Component, focused: Vec<usize>) -> Vec<usize> {
     let mut chain = vec![root];
     let mut node = root;
     for i in &focused {
-        let Some(child) = node.base().children.get(*i) else {
+        let Some(child) = node.base().child_on_path(*i) else {
             break;
         };
         node = child.as_ref();
@@ -244,7 +247,7 @@ fn menu_owner<'a>(root: &'a dyn Component, path: &[usize]) -> Option<&'a dyn Com
         } else if base.context_menu.is_some() {
             best = Some(node);
         }
-        let Some(child) = path.get(depth).and_then(|i| base.children.get(*i)) else {
+        let Some(child) = path.get(depth).and_then(|i| base.child_on_path(*i)) else {
             break;
         };
         node = child.as_ref();
@@ -257,7 +260,7 @@ pub(crate) fn container_path(root: &dyn Component, path: &[usize]) -> Option<usi
     let mut node = root;
     let mut owner = root.base().container_menu.then_some(0);
     for (depth, index) in path.iter().enumerate() {
-        node = node.base().children.get(*index)?.as_ref();
+        node = node.base().child_on_path(*index)?.as_ref();
         if node.base().container_menu {
             owner = Some(depth + 1);
         }
@@ -335,12 +338,5 @@ fn focused_path(root: &dyn Component) -> Option<Vec<usize>> {
 
 /// The laid-out bounds of the node `path` leads to.
 fn node_bounds(root: &dyn Component, path: &[usize]) -> Rectangle {
-    let mut node = root;
-    for i in path {
-        match node.base().children.get(*i) {
-            Some(child) => node = child.as_ref(),
-            None => break,
-        }
-    }
-    node.base().bounds
+    crate::nearest_on_path(root, path).base().bounds
 }

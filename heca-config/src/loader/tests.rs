@@ -287,7 +287,7 @@ fn font_config_defaults_when_section_absent() {
     let cfg: Config = toml::from_str("").unwrap();
     assert_eq!(cfg.font.family.ui_normal(), "Geist Mono");
     assert_eq!(cfg.font.family.terminal_normal(), "Maple Mono Normal NF");
-    assert_eq!(cfg.font.size.ui, 15.0);
+    assert_eq!(cfg.font.size.ui, heca_theme::DEFAULT_UI_FONT);
     assert_eq!(cfg.font.size.terminal, 14.0);
 }
 

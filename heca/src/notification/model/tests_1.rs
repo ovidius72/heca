@@ -2,6 +2,23 @@ use super::*;
 use crate::notification::test_support::*;
 
 #[test]
+fn tag_accepts_both_draft_spellings_and_preserves_old_server_delivery() {
+    let draft = NotificationDraft::info("Build").tag("project:build");
+    let mut json = serde_json::to_value(&draft).unwrap();
+    assert_eq!(json["dedup_key"], "project:build");
+    assert_eq!(
+        serde_json::from_value::<NotificationDraft>(json.clone()).unwrap(),
+        draft
+    );
+    let key = json.as_object_mut().unwrap().remove("dedup_key").unwrap();
+    json["tag"] = key;
+    assert_eq!(
+        serde_json::from_value::<NotificationDraft>(json).unwrap(),
+        draft
+    );
+}
+
+#[test]
 fn kind_label_is_lowercase_stable() {
     assert_eq!(NotificationSourceKind::App.as_label(), "app");
     assert_eq!(NotificationSourceKind::Config.as_label(), "config");
@@ -282,14 +299,14 @@ fn notification_draft_sets_all_optional_fields() {
         .lifecycle(NotificationLifecycle::sticky())
         .dismissible(false)
         .body("remote rejected")
-        .dedup_key("git-push")
+        .tag("git-push")
         .action(NotificationAction::new("Retry", Intent::new("git.retry")))
         .build(NotificationId::from_raw(11), now);
     assert_eq!(notification.source.id(), Some("git"));
     assert_eq!(notification.severity, NotificationSeverity::Error);
     assert!(!notification.lifecycle.is_dismissible());
     assert_eq!(notification.body.as_deref(), Some("remote rejected"));
-    assert_eq!(notification.dedup_key.as_deref(), Some("git-push"));
+    assert_eq!(notification.tag.as_deref(), Some("git-push"));
     assert_eq!(notification.actions.len(), 1);
     assert_eq!(notification.actions[0].intent.action, "git.retry");
 }
@@ -342,7 +359,7 @@ fn app_notification_new_has_defaults() {
         now,
     );
     assert_eq!(n.id, id);
-    assert!(n.dedup_key.is_none());
+    assert!(n.tag.is_none());
     assert!(n.body.is_none());
     assert!(n.actions.is_empty());
     assert_eq!(n.placement, NotificationPlacement::Queued);

@@ -100,24 +100,22 @@ impl ViewGesture {
 /// Compute the new view offset to ensure a column at `col_x` with `col_width`
 /// is fully visible within the view.
 ///
-/// `view_width` is the visible width, `padding` is the minimum gap to edges.
+/// `view_width` is the visible width — the area already inside its padding, so a column brought
+/// into view may touch its edge. The answer is an offset from the column's own x, like every view
+/// offset: `0` puts the column at the view's left.
 pub fn compute_new_view_offset(
     cur_view_x: f64,
     view_width: f64,
     col_x: f64,
     col_width: f64,
-    padding: f64,
 ) -> f64 {
     // If the column is wider than the view, left-align it.
     if view_width <= col_width {
-        return -col_x;
+        return 0.0;
     }
 
-    // Clamp padding if column is very wide.
-    let pad = ((view_width - col_width) / 2.0).clamp(0.0, padding);
-
-    let new_left = col_x - pad;
-    let new_right = col_x + col_width + pad;
+    let new_left = col_x;
+    let new_right = col_x + col_width;
 
     // If fully visible, keep current view.
     if cur_view_x <= new_left && new_right <= cur_view_x + view_width {
@@ -129,8 +127,8 @@ pub fn compute_new_view_offset(
     let dist_to_right = ((cur_view_x + view_width) - new_right).abs();
 
     if dist_to_left <= dist_to_right {
-        -pad
+        0.0
     } else {
-        -(view_width - pad - col_width)
+        -(view_width - col_width)
     }
 }

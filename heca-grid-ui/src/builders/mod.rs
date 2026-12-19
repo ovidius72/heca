@@ -13,13 +13,14 @@
 //!   [`IdentityExt`] (who it is), [`PresenceExt`] (whether and how it is there) and [`ToneExt`]
 //!   (its hue). The prelude brings them all.
 //!
-//! Default methods mutate `base_mut().style`, so a widget opts into a set of builders just by
-//! writing `impl LayoutExt for MyWidget {}` (zero boilerplate).
+//! [`LayoutExt`] (where it sits and how big it is) is one of them too. [`StyleExt`] (decoration) is
+//! the one a widget opts into, because only a surface is decorated: `impl StyleExt for MyPanel {}`.
 //!
 //! [`Component`]: crate::component::Component
 
 mod bound;
 mod children;
+mod controlled;
 mod drag;
 mod events;
 mod flash;
@@ -27,39 +28,46 @@ mod focus;
 mod hint;
 mod identity;
 mod layout;
+pub(crate) mod live_option;
 mod live_value;
 mod menu;
 mod open;
+mod optional;
 mod place;
+mod placement;
 mod presence;
 mod style;
 #[cfg(test)]
 mod tests;
-mod text_value;
 mod tone;
 mod tooltip;
 
-pub(crate) use bound::{Bound, apply as apply_bound, apply_tree as apply_bound_tree};
+pub(crate) use bound::{
+    Bound, apply as apply_bound, apply_tree as apply_bound_tree, settle_children,
+};
 pub use bound::{BoundChildren, MapChildren};
 pub use children::{IntoChildren, IntoComponent, IntoContextMenu, Parent};
+pub(crate) use controlled::{Controlled, retain_value};
 pub use drag::DragExt;
 pub use events::{EventExt, listen, listen_to_dispatch};
 pub use flash::FlashExt;
 pub use focus::FocusExt;
 pub use hint::HintExt;
 pub use identity::{IdentityExt, IntoName, IntoNames};
-pub use layout::LayoutExt;
-pub use live_value::{
-    IntoBadgeVariantValue, IntoCountValue, IntoDotStripValue, IntoGlyphValue, IntoLengthValue,
-    IntoMarks, IntoPictureValue, IntoStatusValue, IntoSuggestions, IntoToneValue, LiveOf,
-    LiveValue,
+pub use layout::{AsWidget, LayoutExt, LayoutTarget};
+pub use live_value::{IntoLive, LiveValue};
+pub(crate) use live_value::{
+    LayoutField, LayoutValue, SizeField, SpaceField, apply_size_values, apply_size_variant_value,
+    set_font_size, set_layout_value, set_size, set_size_variant, set_space, unfollow_space,
 };
-pub(crate) use live_value::{SizeField, apply_size_values, set_size};
 pub use menu::MenuExt;
 pub use open::{IntoOpen, Open};
+pub use optional::IntoOption;
 pub use place::PlaceExt;
-pub use presence::{BoolValue, IntoBoolValue, PresenceExt};
+#[doc(hidden)]
+pub use placement::RectLength;
+pub(crate) use placement::clear_rect;
+pub use presence::PresenceExt;
 pub use style::StyleExt;
-pub use text_value::{IntoTextValue, TextValue};
 pub use tone::ToneExt;
 pub use tooltip::TooltipExt;

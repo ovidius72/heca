@@ -65,7 +65,7 @@ impl std::fmt::Display for SavedError {
 impl std::error::Error for SavedError {}
 
 /// **`state.changed`**: an entry was saved or forgotten. `key` is the full key, with the extension's
-/// name in front (`heca-pro.room-order`).
+/// name in front (`chat.room-order`).
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct StateEvent {
     /// `None` for [`Scope::Global`], else the session the entry belongs to.

@@ -14,9 +14,9 @@ use heca_grid_ui::{LayoutEngine, Length, Size, WidgetSize};
 fn group() -> ButtonGroup {
     ButtonGroup::new()
         .size(WidgetSize::Small)
-        .child(Button::new("Split").icon(Glyph::Plus))
-        .child(Button::new("Zoom").icon(Glyph::FrameCorners))
-        .child(Button::new("Close").icon(Glyph::Minus))
+        .child(Button::from("Split").icon(Glyph::Plus))
+        .child(Button::from("Zoom").icon(Glyph::FrameCorners))
+        .child(Button::from("Close").icon(Glyph::Minus))
 }
 
 /// Lay `g` out inside a parent `w` wide.
@@ -27,6 +27,8 @@ fn lay(g: ButtonGroup, w: f64) -> Flex {
 fn lay_n(g: ButtonGroup, w: f64, passes: usize) -> Flex {
     let mut parent = Flex::row().width(Length::Px(w as f32)).child(g);
     for _ in 0..passes {
+        // A frame as a window runs it: what a change set off, then the layout.
+        heca_grid_ui::FrameWalk::tick(&mut parent, heca_grid_ui::testing::FRAME_SECONDS);
         LayoutEngine::new()
             .base_font(13.0)
             .compute(&mut parent, Size::new(w, 60.0));

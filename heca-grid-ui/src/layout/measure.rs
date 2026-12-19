@@ -12,7 +12,22 @@ use taffy::prelude::*;
 /// The three width questions taffy asks are answered separately, because a wrapping label has three
 /// honest answers. Collapsing them onto the definite case makes a label in an `auto`-sized parent
 /// measure one line and then paint three.
+///
+/// **A content size is never below nothing**: a box narrower than its own border and padding
+/// (`box-sizing: border-box`) offers a negative width, and a measure that followed it would hand
+/// taffy a negative size.
 pub(super) fn measure_content(
+    known: taffy::Size<Option<f32>>,
+    available: taffy::Size<AvailableSpace>,
+    node: taffy::NodeId,
+    ctx: Option<&mut Measure>,
+    style: &taffy::Style,
+) -> taffy::Size<f32> {
+    measured(known, available, node, ctx, style).map(|side| side.max(0.0))
+}
+
+/// What the content asks for in the room offered — see [`measure_content`].
+fn measured(
     known: taffy::Size<Option<f32>>,
     available: taffy::Size<AvailableSpace>,
     _node: taffy::NodeId,
@@ -29,7 +44,7 @@ pub(super) fn measure_content(
                 _ => None,
             };
             let authored = |dimension, space| match dimension {
-                Dimension::Auto => None,
+                _ if Dimension::is_auto(dimension) => None,
                 _ => definite(space),
             };
             let width = known
@@ -120,5 +135,37 @@ pub(super) fn measure_content(
         // was measured for is wrong before anyone looks at it.
         width: width.min(natural).ceil() as f32,
         height: line * lines as f32,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// **Offered a negative width, the text asks for nothing** — never a negative size.
+    #[test]
+    fn a_negative_room_measures_nothing_below_zero() {
+        let mut text = Measure::Text(super::super::TextMeasure {
+            text: "child".into(),
+            wrap: true,
+            preserve_whitespace: false,
+            max_lines: None,
+            cell: 8.0,
+            line: 20.0,
+        });
+        let size = measure_content(
+            taffy::Size {
+                width: None,
+                height: None,
+            },
+            taffy::Size {
+                width: AvailableSpace::Definite(-6.0),
+                height: AvailableSpace::MinContent,
+            },
+            taffy::NodeId::from(0_usize),
+            Some(&mut text),
+            &taffy::Style::default(),
+        );
+        assert!(size.width >= 0.0 && size.height >= 0.0, "{size:?}");
     }
 }

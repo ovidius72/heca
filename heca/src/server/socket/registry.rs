@@ -235,7 +235,7 @@ mod tests {
     fn a_window_title_names_its_server_short() {
         assert_eq!(short_name(None), "default");
         assert_eq!(
-            short_name(Some(Path::new("/Users/me/heca-test-595"))),
+            short_name(Some(Path::new("/opt/example/heca-test-595"))),
             "heca-test-595"
         );
     }

@@ -50,7 +50,7 @@ pub struct ActionRegistry {
 /// [`Intent`](crate::chrome::Intent), so its arguments arrive as serializable data rather than as
 /// an enum variant's fields.
 ///
-/// It takes `&mut AppState` deliberately: §2.3 forbids a provider from mutating app state from its
+/// It takes `&mut AppState` deliberately: a provider never mutates app state from its
 /// *build/observe* path, but an action handler **is** the sanctioned write path — dispatching an
 /// action is exactly how a provider is supposed to change things.
 pub type DynHandler = std::rc::Rc<dyn Fn(&mut crate::app_state::AppState, &crate::chrome::Intent)>;
@@ -203,8 +203,8 @@ impl ActionRegistry {
         // Clone the `Rc` so the borrow of `self` ends before the handler runs (it takes
         // `&mut AppState`).
         let handler = handler.clone();
-        // Extension handlers do not report an outcome yet (`DynHandler` is part of what heca-pro
-        // builds on): theirs counts as done.
+        // Extension handlers do not report an outcome yet (`DynHandler` is part of the public
+        // extension API): theirs counts as done.
         let _ = run_then_follow_up(state, |state| {
             match handler {
                 DynamicHandler::Window(handler) => handler(state, intent),

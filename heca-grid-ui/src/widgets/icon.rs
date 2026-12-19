@@ -16,12 +16,14 @@
 //! [`secondary_color`](Icon::secondary_color). Only the font *bytes* are static (embedded); the
 //! look is configurable.
 
-use crate::builders::LayoutExt;
+use crate::builders::LayoutExt as _;
 use crate::color::Color;
 use crate::component::{Base, Component, PaintCx};
-use crate::reactive::{Signal, SignalGet, signal};
+use crate::layout::metrics;
 use crate::scene::Glow;
 use crate::style::Length;
+use crate::style::SpaceExt as _;
+use heca_reactive::{Signal, SignalGet, signal};
 
 /// Offset from a duotone glyph's secondary (`:before`) codepoint to its primary
 /// (`:after`) layer — Phosphor pairs them consecutively.
@@ -345,9 +347,8 @@ impl Glyph {
 pub struct Icon {
     base: Base,
     glyph: Signal<Glyph>,
-    seen_glyph: Glyph,
     /// Explicit glyph size (px); otherwise the inherited font size.
-    size: Option<f32>,
+    size: Option<crate::style::SizeToken>,
     /// Primary-layer color override (default: theme foreground).
     color: Option<Color>,
     /// Secondary-layer color override (default: primary at theme alpha).
@@ -356,34 +357,28 @@ pub struct Icon {
     glow: bool,
 }
 
-/// Halo falloff as a fraction of the glyph's own size.
-///
-/// Derived rather than fixed, because an icon is not a fixed size: a 34px glyph and
-/// a 16px glyph need proportionally different reach, and a constant would make one
-/// of them wrong.
-///
-/// **Deliberately wider than a surface's rest glow, not equal to it.** Perceived glow
-/// is total emitted light, which scales with the emitting *perimeter* — a glyph's is
-/// roughly a quarter of a button's, so matching the radius (which an earlier version
-/// did, at 0.35 ≈ the button's 12px) left the glyph visibly dimmer and tighter beside
-/// a lit control. The extra reach buys back the area a small emitter cannot.
-const HALO_RADIUS_FRAC: f32 = 0.55;
-
 #[heca_grid_ui_macros::props]
 impl Icon {
     /// A new icon for a named [`Glyph`].
-    pub fn new(glyph: Glyph) -> Self {
-        let mut icon = Self {
+    pub fn new(glyph: impl crate::builders::IntoLive<Glyph>) -> Self {
+        // The glyph it starts with is the value's own; a value that changes is followed after.
+        let glyph = glyph.into_live();
+        // A square as tall as the font it inherits, size variant included (CSS `1em`).
+        Self {
             base: Base::new(),
-            glyph: signal(glyph),
-            seen_glyph: glyph,
+            glyph: signal(glyph.now_untracked()),
             size: None,
             color: None,
             glow: false,
             secondary: None,
-        };
-        icon.remeasure();
-        icon
+        }
+        .width(Length::Em(1.0))
+        .height(Length::Em(1.0))
+        // **It never gives way**, as an image keeps its size in CSS: a glyph has no narrower
+        // version, so a squeezed icon is a clipped one — a folder or a clock beside a path cut
+        // for a narrow sidebar was drawn cut too. The text beside it is what gives way.
+        .shrink(0.0)
+        .glyph(glyph)
     }
 
     /// **The glyph to show** — a [`Glyph`], or one that changes (a `Signal<Glyph>`, a
@@ -395,22 +390,25 @@ impl Icon {
     #[heca_grid_ui_macros::host_only(
         "a description names its glyph with the icon's `icon` property; a live glyph is a closure"
     )]
-    pub fn glyph(self, glyph: impl crate::builders::IntoGlyphValue) -> Self {
-        glyph.into_glyph_value().show_in(self.glyph);
+    ///
+    /// No DOM word; SwiftUI `Image(systemName:)`.
+    ///
+    /// No DOM counterpart: an icon font has no attribute for which glyph; Flutter `Icon(icon)`.
+    pub fn glyph(mut self, glyph: impl crate::builders::IntoLive<crate::widgets::Glyph>) -> Self {
+        // A new glyph fills the same square: drawn again, never re-measured.
+        glyph.into_live().paint_in(self.glyph, &mut self.base);
         self
     }
 
-    /// Handle to the icon's glyph signal so hosts can update it live.
-    pub fn glyph_signal(&self) -> Signal<Glyph> {
-        self.glyph
-    }
-
-    /// Explicit glyph size in logical px (overrides the inherited font size).
+    /// Explicit glyph size (overrides the inherited font size): a step (`Size::Icon`), a theme
+    /// measure (`SizeToken::theme(measure!(widgets.dock_frame.rail_icon_size))`) or pixels, read at
+    /// every layout. CSS `font-size` on an icon font; Flutter `Icon(size:)`.
     #[heca_grid_ui_macros::prop]
-    pub fn size(mut self, px: f32) -> Self {
-        self.size = Some(px);
-        self.remeasure();
-        self
+    pub fn size(mut self, size: impl Into<crate::style::SizeToken>) -> Self {
+        let size = size.into();
+        self.size = Some(size);
+        // The box is the glyph's square, at the size given.
+        self.width(Length::from(size)).height(Length::from(size))
     }
 
     /// Primary-layer color (default: theme foreground). The secondary layer
@@ -452,28 +450,24 @@ impl Icon {
 
     fn glyph_size(&self) -> f32 {
         match self.size {
-            // An explicit px still tracks the size variant (Small/Normal/Large) by
-            // its font scale — otherwise icon-only buttons wouldn't resize. The
-            // font-driven path already includes the variant via `base.font`.
-            Some(px) => px * self.base.style.layout.size.font_scale(),
+            // Pixels are pixels; a step or a theme measure is resolved at the icon's own font,
+            // variant included. An icon with none takes the font, so it follows the variant.
+            Some(size) => size.resolve(self.base.font),
             None => self.base.font,
         }
     }
 }
 
 impl Component for Icon {
+    fn glyph_summary(&self) -> Option<Glyph> {
+        Some(self.glyph.get_untracked())
+    }
+
     fn base(&self) -> &Base {
         &self.base
     }
     fn base_mut(&mut self) -> &mut Base {
         &mut self.base
-    }
-
-    /// Lay out as a square of the glyph size (font-driven unless explicit).
-    fn remeasure(&mut self) {
-        let s = self.glyph_size();
-        self.base.style.layout.width = Length::Px(s);
-        self.base.style.layout.height = Length::Px(s);
     }
 
     fn paint(&self, cx: &mut PaintCx) {
@@ -502,7 +496,7 @@ impl Component for Icon {
         //
         // The reach is always ours, even on the inherited path: a parent knows it
         // wants the glyph lit, but only the glyph knows how big it is.
-        let halo_radius = size * HALO_RADIUS_FRAC;
+        let halo_radius = size * metrics().icon.glow;
         let glow = if self.glow {
             cx.rest_glow(halo_radius)
         } else {
@@ -522,27 +516,59 @@ impl Component for Icon {
             cx.icon_glowing(rect, &c.to_string(), primary, size, glow);
         }
     }
-
-    fn tick(&mut self, _dt: f32) -> bool {
-        let next = self.glyph.get_untracked();
-        if next != self.seen_glyph {
-            self.seen_glyph = next;
-            self.base.mark_needs_paint();
-        }
-        false
-    }
 }
-
-/// **An icon places and sizes itself like any other widget.**
-///
-/// It had no builder trait at all, so it could only be positioned by whatever held it — which was
-/// survivable while a grid placed its children, and stopped being so the moment placement became
-/// the child's own property, as CSS has it.
-impl LayoutExt for Icon {}
 
 #[cfg(test)]
 mod tests {
     use super::Glyph;
+
+    /// **An icon made from a value that changes draws what it says now** — no placeholder glyph,
+    /// and a change is drawn in place.
+    #[test]
+    fn an_icon_made_from_a_changing_glyph_follows_it() {
+        use heca_reactive::{SignalGet as _, SignalUpdate as _, signal};
+        let glyph = signal(Glyph::Folder);
+        let icon = super::Icon::new(glyph);
+        assert_eq!(
+            icon.glyph.get_untracked(),
+            Glyph::Folder,
+            "starts at the value's own"
+        );
+        glyph.set(Glyph::Circle);
+        assert_eq!(icon.glyph.get_untracked(), Glyph::Circle, "and follows it");
+    }
+
+    /// **An icon keeps its size in a row too narrow for everything** — the label beside it is what
+    /// gives way, as an image keeps its size in CSS. The row sits in a wrapper, as a `View`'s does:
+    /// that is where the row is held to its box, and where an icon that gave way was cut to a sliver.
+    #[test]
+    fn an_icon_in_a_squeezed_row_keeps_its_width() {
+        use crate::builders::{Parent as _, PlaceExt as _};
+        use crate::widgets::{Flex, Label};
+        use crate::{LayoutEngine, Size, Visibility};
+        let width = |room: f64| {
+            let row = Flex::row()
+                .child(super::Icon::new(Glyph::Folder).area("icon"))
+                .child(Label::new("a label far too long for the row it sits in"));
+            // In a wrapper, as a `View`'s row is: there the row is held to its box and squeezed.
+            // Without one it overflows a column that has no set width, and nothing is squeezed.
+            let mut root = Flex::column().child(Visibility::new().visible(true).child(row));
+            LayoutEngine::new()
+                .base_font(15.0)
+                .compute(&mut root, Size::new(room, 40.0));
+            crate::area(&root, "icon")
+                .expect("the icon")
+                .base()
+                .bounds
+                .size
+                .w
+        };
+        assert_eq!(
+            width(60.0),
+            width(800.0),
+            "squeezed, the icon keeps its width"
+        );
+    }
 
     /// `Glyph::ALL` must list **every** variant exactly once — it's the hand-kept list
     /// the compiler can't verify. Guard it by codepoint: each glyph's `secondary()` is
@@ -563,7 +589,7 @@ mod tests {
 
     mod glow {
         use super::super::Icon;
-        use crate::component::{Component, PaintCx};
+        use crate::component::PaintCx;
         use crate::scene::{DrawCommand, Scene};
         use crate::theme::{GlowLevel, Theme};
 
@@ -575,7 +601,7 @@ mod tests {
             let mut scene = Scene::new();
             {
                 let mut cx = PaintCx::new(&mut scene, &theme);
-                icon.paint(&mut cx);
+                crate::component::paint_widget(&icon, &mut cx);
             }
             scene
                 .iter()

@@ -24,7 +24,7 @@ fn dropped_files_reach_the_widget_under_the_point_and_its_ancestors() {
         }
     };
     let side = || {
-        Flex::empty()
+        Flex::row()
             .width(Length::Px(100.0))
             .height(Length::Px(50.0))
     };

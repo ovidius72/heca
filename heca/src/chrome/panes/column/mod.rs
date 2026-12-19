@@ -1,7 +1,7 @@
 //! **The column** — a column in the scrolling area, built from a [`ColumnShellModel`] and held by
 //! the workspace.
 //!
-//! This file is one of the few in the folder that may touch `AppState` (AGENTS.md § 0b-bis rule 4):
+//! This file is one of the few in the folder that may touch `AppState`:
 //! it answers the questions about the session that a column's model is made from, so every
 //! component below is testable headless.
 
@@ -9,7 +9,7 @@ mod model;
 pub(crate) mod shell;
 
 pub(crate) use model::ColumnShellModel;
-pub(crate) use shell::{ColumnCallbacks, ColumnShell};
+pub(crate) use shell::ColumnShell;
 
 use heca_core::layout::PaneId;
 
@@ -27,22 +27,6 @@ pub(crate) fn focus_pane_of(
     match active {
         Some(id) if col.panes.iter().any(|p| p.id == id) => Some(id),
         _ => col.panes.first().map(|p| p.id),
-    }
-}
-
-/// The app's edges, gathered once. A test calls this to get exactly the seams and nothing else
-/// (AGENTS.md § 0b-bis rule 3).
-pub(crate) fn callbacks(state: &crate::app_state::AppState) -> ColumnCallbacks {
-    ColumnCallbacks {
-        tint: crate::chrome::chrome_gui_theme(state).colors.success,
-        pick: std::rc::Rc::new(move |pane_id: PaneId| {
-            // The column asks; the core does. A pick is a **keyboard** gesture, and the host that
-            // runs it says so (`chrome::fire_hint`), so the column names only its action.
-            heca_grid_ui::intent::send(
-                crate::chrome::Intent::new("focus_pane")
-                    .arg("pane_id", crate::chrome::PropValue::Int(pane_id.0 as i64)),
-            );
-        }),
     }
 }
 
@@ -80,17 +64,29 @@ mod tests {
     }
 
     fn built(m: &ColumnShellModel) -> heca_grid_ui::widgets::Flex {
-        let cb = ColumnCallbacks {
-            tint: heca_grid_ui::Color::new(0, 255, 0, 255),
-            pick: std::rc::Rc::new(|_| {}),
-        };
+        use heca_grid_ui::LayoutExt;
         ColumnShell {
-            model: m,
-            cb: &cb,
-            pane_cb: &pane_cb(),
-            contents: Default::default(),
+            id: m.col_id,
+            target: m
+                .focus_pane
+                .map(|p| heca_reactive::signal(Some(p)).read_only()),
+        }
+        .build(
+            m.panes
+                .iter()
+                .map(|p| test_pane(p).at_rect(p.x - m.x, p.y - m.y, p.w, p.h))
+                .collect::<Vec<_>>(),
+        )
+    }
+
+    fn test_pane(model: &crate::chrome::panes::pane::PaneShellModel) -> heca_grid_ui::WidgetModel {
+        crate::chrome::panes::pane::PaneShell {
+            model,
+            cb: &pane_cb(),
+            content: None::<heca_grid_ui::WidgetModel>,
         }
         .build()
+        .into()
     }
 
     /// **The column in the scrolling area owns its identity**.
@@ -115,7 +111,7 @@ mod tests {
     /// …and is a pick target, so a letter offered by that key actually lands on it.
     #[test]
     fn a_column_takes_the_letter_its_own_key_is_offered() {
-        use heca_grid_ui::reactive::SignalGet as _;
+        use heca_reactive::SignalGet as _;
         let mut view = built(&model(3, Some(7)));
         view.base_mut().bounds = heca_core::layout::Rectangle::new(
             heca_core::layout::types::Point::new(0.0, 0.0),
@@ -191,20 +187,14 @@ mod tests {
     fn picking_a_column_focuses_the_pane_it_would_land_on() {
         let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
         let sink = seen.clone();
-        let cb = ColumnCallbacks {
-            tint: heca_grid_ui::Color::new(0, 255, 0, 255),
-            pick: std::rc::Rc::new(move |id: PaneId| sink.borrow_mut().push(id)),
-        };
+        heca_grid_ui::intent::install_intent_sink(move |intent| sink.borrow_mut().push(intent));
         let m = model(3, Some(7));
-        let view = ColumnShell {
-            model: &m,
-            cb: &cb,
-            pane_cb: &pane_cb(),
-            contents: Default::default(),
-        }
-        .build();
+        let view = built(&m);
 
         view.base().hint.as_ref().expect("declares a pick").run();
-        assert_eq!(*seen.borrow(), vec![PaneId(7)]);
+        assert_eq!(
+            *seen.borrow(),
+            vec![crate::chrome::panes::pane::shell::focus_pane(PaneId(7))]
+        );
     }
 }

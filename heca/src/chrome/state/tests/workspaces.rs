@@ -99,7 +99,7 @@ fn the_shown_workspace_is_followed_and_heard_once_per_change() {
         "the same workspace again is no change"
     );
     assert_eq!(
-        heca_grid_ui::reactive::SignalGet::get_untracked(&s.workspaces.active_workspace()),
+        heca_reactive::SignalGet::get_untracked(&s.workspaces.active_workspace()),
         Some(first)
     );
     s.workspaces.set_active_workspace(Some(key(4)));

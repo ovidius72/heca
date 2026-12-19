@@ -70,7 +70,7 @@ fn a_control_outside_a_publishing_container_is_unchanged() {
     use heca_grid_ui::{Glyph, Icon, IconButton, LayoutExt, Length};
 
     let mut b = IconButton::new(Icon::new(Glyph::Close))
-        .active(true) // a held-on frame, so it draws chrome at rest
+        .current(true) // a held-on frame, so it draws chrome at rest
         .width(Length::Px(28.0))
         .height(Length::Px(28.0));
     LayoutEngine::new().compute(&mut b, Size::new(60.0, 60.0));
@@ -96,7 +96,7 @@ fn an_explicit_tone_wins_over_the_container() {
     let own = Color::rgb(10, 200, 120);
     let mut b = IconButton::new(Icon::new(Glyph::Close))
         .accent(own)
-        .active(true)
+        .current(true)
         .width(Length::Px(28.0))
         .height(Length::Px(28.0));
     LayoutEngine::new().compute(&mut b, Size::new(60.0, 60.0));
@@ -137,6 +137,35 @@ fn a_container_publishes_its_hue_to_everything_inside_it() {
             .any(|&(r, g, b)| (r, g, b) == (tone.r, tone.g, tone.b)),
         "the button inside was never told anything, and still follows: {hues:?}",
     );
+}
+
+#[test]
+fn a_live_container_accent_repaints_its_contents_and_can_be_replaced() {
+    use heca_grid_ui::{Button, Color, Component as _, LayoutExt, Parent, Surface, ToneExt};
+    use heca_reactive::{SignalUpdate as _, signal};
+
+    let first = Color::rgb(40, 90, 150);
+    let next = Color::rgb(200, 125, 10);
+    let hue = signal(first);
+    let mut group = Surface::new()
+        .accent(hue)
+        .width(180)
+        .height(48)
+        .child(Button::primary("Retry"));
+    LayoutEngine::new().compute(&mut group, Size::new(180.0, 48.0));
+    group.base().clear_needs_paint();
+    hue.set(next);
+    assert!(group.base().needs_paint());
+    assert!(chrome_hues(&mut group, None).contains(&(next.r, next.g, next.b)));
+
+    let mut group = group.accent(first);
+    group.base().clear_needs_paint();
+    hue.set(Color::TRANSPARENT);
+    assert!(
+        !group.base().needs_paint(),
+        "a superseded source cannot wake the widget"
+    );
+    assert!(chrome_hues(&mut group, None).contains(&(first.r, first.g, first.b)));
 }
 
 /// **A declared meaning is not re-toned.** What a variant *names* is not decoration a container may

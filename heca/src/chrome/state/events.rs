@@ -4,15 +4,18 @@
 // The event bus carries events the planned plugin bridge will subscribe to; some have no listener in
 // the app yet.
 #![allow(dead_code)]
+// The region names read as the user says them (`LeftSidebar`, `RightSidebar`); the shared suffix is
+// the point, not noise.
 #![allow(clippy::enum_variant_names)]
 
-use std::cell::{Cell, RefCell};
-use std::rc::Rc;
+use std::cell::RefCell;
+use std::collections::VecDeque;
+use std::rc::{Rc, Weak};
 
 use heca_core::layout::PaneId;
 use heca_core::runtime::ProcessStatus;
 
-/// Canonical identity of a pluggable chrome region (contract §3.1.1). The
+/// Canonical identity of a pluggable chrome region. The
 /// vertical sidebars and horizontal bars are all addressed by this enum; the
 /// grid-ui `ChromeRegion` *widget* is the oriented shell that renders one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -125,6 +128,8 @@ pub enum SidebarSelection {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum ChromeEvent {
+    /// A named event from this window's retained component tree.
+    Tree(heca_grid_ui::component::TreeEvent),
     PaneActiveChanged {
         pane: Option<PaneId>,
     },
@@ -183,7 +188,7 @@ pub enum ChromeEvent {
     },
     /// A pane's terminal (PTY child) has exited. `code` is the captured exit code
     /// (from `try_wait`). Emitted once via the per-wake monitor's `take_exit_code`;
-    /// the existing auto-close then fires for shell panes (§0.6 — no `Exit` status).
+    /// the existing auto-close then fires for shell panes (no `Exit` status).
     PaneExited {
         pane: PaneId,
         code: Option<i32>,
@@ -227,7 +232,7 @@ pub enum ChromeEvent {
     },
     RegionSizeChanged {
         region: RegionId,
-        size: f32,
+        size: heca_grid_ui::Length,
     },
     /// A pane's terminal viewport state (offset/bottom/scrollback-rows) changed.
     /// Only terminal-backed panes emit this; non-terminal panes never fire it.
@@ -304,6 +309,7 @@ impl ChromeEvent {
 
     pub fn name(&self) -> &'static str {
         match self {
+            ChromeEvent::Tree(event) => event.name(),
             ChromeEvent::PaneActiveChanged { .. } => "pane.active.changed",
             ChromeEvent::HintLettersChanged { .. } => "hint.changed",
             ChromeEvent::PaneProcessChanged { .. } => "pane.process.changed",
@@ -333,16 +339,35 @@ impl ChromeEvent {
 
 type Subscriber = Box<dyn FnMut(&ChromeEvent)>;
 
+/// A name or an array of names accepted by window event subscriptions. `Shape` is inferred
+/// so existing callers can still pass any `Into<String>` as a single name.
+pub trait IntoEventNames<Shape> {
+    /// Own the names for the lifetime of the subscription.
+    fn into_event_names(self) -> Vec<String>;
+}
+
+impl<S: Into<String>> IntoEventNames<String> for S {
+    fn into_event_names(self) -> Vec<String> {
+        vec![self.into()]
+    }
+}
+
+impl<S: Into<String>, const N: usize> IntoEventNames<[String; N]> for [S; N] {
+    fn into_event_names(self) -> Vec<String> {
+        self.into_iter().map(Into::into).collect()
+    }
+}
+
 struct Subscription {
-    id: usize,
-    filter: String,
-    handler: Subscriber,
+    names: Vec<String>,
+    handler: RefCell<Subscriber>,
 }
 
 #[derive(Default)]
 struct ChromeEventBusInner {
-    next_id: usize,
-    subscribers: Vec<Subscription>,
+    subscribers: Rc<Vec<Weak<Subscription>>>,
+    pending: VecDeque<ChromeEvent>,
+    delivering: bool,
 }
 
 #[derive(Clone, Default)]
@@ -357,57 +382,75 @@ impl std::fmt::Debug for ChromeEventBus {
 }
 
 impl ChromeEventBus {
-    pub fn subscribe(
+    pub fn subscribe<Shape>(
         &self,
-        filter: impl Into<String>,
+        names: impl IntoEventNames<Shape>,
         handler: impl FnMut(&ChromeEvent) + 'static,
     ) -> ChromeSubscription {
-        let mut inner = self.inner.borrow_mut();
-        let id = inner.next_id;
-        inner.next_id += 1;
-        inner.subscribers.push(Subscription {
-            id,
-            filter: filter.into(),
-            handler: Box::new(handler),
+        let sub = Rc::new(Subscription {
+            names: names.into_event_names(),
+            handler: RefCell::new(Box::new(handler)),
         });
+        Rc::make_mut(&mut self.inner.borrow_mut().subscribers).push(Rc::downgrade(&sub));
         ChromeSubscription {
             bus: self.clone(),
-            id: Cell::new(Some(id)),
+            sub,
         }
     }
 
     pub fn emit(&self, event: ChromeEvent) {
-        let name = event.name();
-        let mut inner = self.inner.borrow_mut();
-        for sub in &mut inner.subscribers {
-            if sub.filter == "*" || sub.filter == name {
-                (sub.handler)(&event);
+        {
+            let mut inner = self.inner.borrow_mut();
+            if inner.delivering {
+                inner.pending.push_back(event);
+                return;
+            }
+            inner.delivering = true;
+        }
+        struct Delivery<'a>(&'a RefCell<ChromeEventBusInner>);
+        impl Drop for Delivery<'_> {
+            fn drop(&mut self) {
+                let mut inner = self.0.borrow_mut();
+                inner.delivering = false;
+                inner.pending.clear();
             }
         }
-    }
-
-    fn unsubscribe(&self, id: usize) {
-        let mut inner = self.inner.borrow_mut();
-        inner.subscribers.retain(|sub| sub.id != id);
+        let _delivery = Delivery(&self.inner);
+        let mut next = Some(event);
+        while let Some(event) = next {
+            let name = event.name();
+            // A callback can remove a listener or install one for the next emission.
+            let snapshot = self.inner.borrow().subscribers.clone();
+            for sub in snapshot.iter().filter_map(Weak::upgrade) {
+                if sub
+                    .names
+                    .iter()
+                    .any(|filter| filter == name || filter == "*")
+                {
+                    (sub.handler.borrow_mut())(&event);
+                }
+            }
+            next = self.inner.borrow_mut().pending.pop_front();
+        }
     }
 }
 
 pub struct ChromeSubscription {
     bus: ChromeEventBus,
-    id: Cell<Option<usize>>,
+    sub: Rc<Subscription>,
 }
 
 impl Drop for ChromeSubscription {
     fn drop(&mut self) {
-        if let Some(id) = self.id.take() {
-            self.bus.unsubscribe(id);
-        }
+        let gone = Rc::downgrade(&self.sub);
+        Rc::make_mut(&mut self.bus.inner.borrow_mut().subscribers).retain(|sub| !sub.ptr_eq(&gone));
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::Cell;
 
     #[test]
     fn typed_and_catch_all_subscribers_receive_events() {
@@ -431,6 +474,47 @@ mod tests {
 
         assert_eq!(typed.borrow().as_slice(), ["pane.active.changed"]);
         assert_eq!(all.borrow().as_slice(), ["pane.active.changed"]);
+    }
+
+    #[test]
+    fn a_repeated_name_in_one_filter_delivers_the_emission_only_once() {
+        let bus = ChromeEventBus::default();
+        let count = Rc::new(Cell::new(0));
+        let seen = count.clone();
+        let _subscription = bus.subscribe(["pane.active.changed"; 2], move |_| {
+            seen.set(seen.get() + 1);
+        });
+        bus.emit(ChromeEvent::PaneActiveChanged { pane: None });
+        assert_eq!(count.get(), 1);
+    }
+
+    #[test]
+    fn a_listener_can_replace_its_subscription_while_handling_an_event() {
+        let bus = ChromeEventBus::default();
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        let listen = |label| {
+            let seen = seen.clone();
+            bus.subscribe("pane.active.changed", move |_| {
+                seen.borrow_mut().push(label)
+            })
+        };
+        let old = listen("old parent");
+        let events = bus.clone();
+        let log = seen.clone();
+        let mut current = Some(old);
+        let _switch = bus.subscribe("hint.changed", move |_| {
+            drop(current.take());
+            let log = log.clone();
+            current = Some(events.subscribe("pane.active.changed", move |_| {
+                log.borrow_mut().push("new parent");
+            }));
+            events.emit(ChromeEvent::PaneActiveChanged { pane: None });
+        });
+        bus.emit(ChromeEvent::PaneActiveChanged { pane: None });
+        bus.emit(ChromeEvent::HintLettersChanged {
+            letters: Vec::new(),
+        });
+        assert_eq!(&*seen.borrow(), &["old parent", "new parent"]);
     }
 
     /// A listener outside heca reads an event through its accessors, never by matching variants.

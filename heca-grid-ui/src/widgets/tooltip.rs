@@ -1,10 +1,10 @@
 //! **The tooltip — a property of every widget, and the bubble the framework draws for it.**
 //!
-//! A tooltip is a *declaration*: `Button::new("Close").tooltip("Close the pane")`. It is
-//! [`Base::tooltip`], so every widget takes one on the same terms, and the framework does the rest
-//! — it times the reveal from the hover clock the pointer router already keeps, and paints the
-//! bubble in [`paint_child`], beside the hint letter and the drag
-//! feedback. **No widget opts in, and no host paints on their behalf.**
+//! A tooltip is a *declaration*: `Button::from("Close").tooltip("Close the pane")`. It is
+//! [`BaseFields::tooltip`](crate::component::BaseFields::tooltip), so every widget takes one on the
+//! same terms, and the framework does the rest — it times the reveal from the hover clock the
+//! pointer router already keeps, and paints the bubble in [`paint_child`], beside the hint letter
+//! and the drag feedback. **No widget opts in, and no host paints on their behalf.**
 //!
 //! It used to be a wrapper you put *around* a widget, which meant the rule lived in every caller's
 //! discipline: the showcase wraps four buttons in four tooltips in a row, and a widget held inside
@@ -30,11 +30,12 @@ use std::rc::Rc;
 
 use crate::builders::{IntoComponent, LayoutExt, Parent, StyleExt};
 use crate::component::{Base, Component, PaintCx, paint_child};
-use crate::reactive::{Signal, SignalGet, signal};
 use crate::style::{Fill, Length, Space, Spacing};
 use crate::widgets::overlay::{BesideSide, OverlayPosition, PanelElevation};
 use crate::widgets::{Flex, Label, Overlay};
 use heca_core::layout::{Point, Rectangle, Size};
+use heca_reactive::{Signal, SignalGet, SignalWith, signal};
+use heca_theme::{Motion, Timing};
 
 /// Smallest rect containing both `a` and `b` (widget bounds ∪ bubble rect).
 fn union(a: Rectangle, b: Rectangle) -> Rectangle {
@@ -53,55 +54,68 @@ fn union(a: Rectangle, b: Rectangle) -> Rectangle {
 /// means.
 pub type TooltipSide = BesideSide;
 
-/// Seconds the pointer must rest before the bubble shows, until the host says otherwise with
-/// [`set_default_delay`] — heca does, from the user's `[appearance] tooltip_delay_ms`.
-pub const DEFAULT_DELAY: f32 = 0.5;
-/// The shorter rest, as it is at [`DEFAULT_DELAY`]: always half of the current default — see
-/// [`default_delay`]. For a tip that is the point of the thing it sits on (a value cut short on
-/// purpose) that the reader goes to the pointer for.
-/// See [`TooltipExt::tooltip_quick`](crate::builders::TooltipExt::tooltip_quick).
-pub const QUICK_DELAY: f32 = DEFAULT_DELAY / 2.0;
+/// How long the pointer must rest before the bubble shows, until the host says otherwise with
+/// [`set_default_delay`] — heca does, from the user's `[appearance] tooltip_delay`.
+// syntax-ok: the shipped default the host replaces from `[appearance] tooltip_delay`
+pub const DEFAULT_DELAY: Motion = Motion::Time(std::time::Duration::from_millis(500));
+
+/// **How much of the default a quick tip waits** — a share, not a time: a quick tip is always this
+/// part of whatever the default is, so a user who shortens the delay shortens it too. For a tip
+/// that is the point of the thing it sits on (a value cut short on purpose) that the reader goes to
+/// the pointer for. See [`TooltipExt::tooltip_quick`](crate::builders::TooltipExt::tooltip_quick).
+// syntax-ok: a share of the default delay, not a measure — the time itself is the theme's
+pub const QUICK_SHARE: f32 = 0.5;
 
 thread_local! {
-    /// The default rest, in seconds — one value for every tooltip that did not ask for its own.
-    static DEFAULT: std::cell::Cell<f32> = const { std::cell::Cell::new(DEFAULT_DELAY) };
+    /// The default rest — one value for every tooltip that did not ask for its own.
+    static DEFAULT: std::cell::Cell<Timing> = const { std::cell::Cell::new(Timing::Motion(DEFAULT_DELAY)) };
 }
 
-/// **How long every tooltip waits by default**, in seconds — set once by the host (heca reads the
-/// user's config, at start and on reload), so no widget and no caller passes a delay. A tooltip
-/// that asked for its own ([`TooltipExt::tooltip_delay`](crate::builders::TooltipExt::tooltip_delay))
-/// keeps it; a quick one ([`tooltip_quick`](crate::builders::TooltipExt::tooltip_quick)) waits half
-/// of this.
-pub fn set_default_delay(seconds: f32) {
-    DEFAULT.with(|d| d.set(seconds.max(0.0)));
+/// **How long every tooltip waits by default** — set once by the host (heca reads the user's
+/// config, at start and on reload), so no widget and no caller passes a delay. A tooltip that asked
+/// for its own ([`TooltipExt::tooltip_delay`](crate::builders::TooltipExt::tooltip_delay)) keeps
+/// it; a quick one ([`tooltip_quick`](crate::builders::TooltipExt::tooltip_quick)) waits
+/// [`QUICK_SHARE`] of this.
+pub fn set_default_delay(delay: impl Into<Timing>) {
+    let delay = delay.into();
+    DEFAULT.with(|d| d.set(delay));
 }
 
-/// The current default rest, in seconds ([`set_default_delay`]).
+/// The current default rest, in seconds in the window's theme ([`set_default_delay`]).
 pub fn default_delay() -> f32 {
-    DEFAULT.with(std::cell::Cell::get)
+    crate::layout::metrics().seconds(DEFAULT.with(std::cell::Cell::get))
 }
 
-/// How long a tooltip waits: the default, half of it, or its own.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// How long a tooltip waits: the default, a share of it, or its own.
+#[derive(Clone, Copy, Debug)]
 enum Delay {
     /// [`default_delay`], read when the pointer rests — so a changed setting reaches every tip.
     Default,
-    /// Half of [`default_delay`].
+    /// [`QUICK_SHARE`] of [`default_delay`].
     Quick,
-    /// Its own, in seconds.
-    Seconds(f32),
+    /// Its own.
+    Own(Timing),
 }
 /// The air between the target and the bubble, and inside the bubble around what it holds — steps
 /// of the theme's rhythm, so they follow the font like every other space.
-const GAP: Spacing = Spacing::Sm;
-const PAD_X: Spacing = Spacing::Sm;
-const PAD_Y: Spacing = Spacing::Sm;
+const GAP: Spacing = Spacing::S2;
+const PAD_X: Spacing = Spacing::S2;
+const PAD_Y: Spacing = Spacing::S2;
 /// The bubble's halo is the theme's own, one level lighter: a hover bubble should read as a light
 /// surface, not a panel demanding attention. The user's `glow_size` still scales it on top, as it
 /// does every glow.
 const BUBBLE_GLOW: crate::theme::GlowLevel = crate::theme::GlowLevel::Thin;
 
-/// **What a widget says on hover** — the declaration held in [`Base::tooltip`].
+/// A container may refresh its own fallback, never a tooltip owned by the child.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Origin {
+    Explicit,
+    Widget,
+    ClippedSegment,
+}
+
+/// **What a widget says on hover** — the declaration held in
+/// [`BaseFields::tooltip`](crate::component::BaseFields::tooltip).
 ///
 /// Built by [`TooltipExt::tooltip`](crate::builders::TooltipExt::tooltip) from words, a live
 /// signal or a whole widget ([`IntoTip`]); a widget that declares none has `None` here and costs
@@ -119,9 +133,7 @@ pub struct Tip {
     pub side: TooltipSide,
     /// How long the pointer must rest before the bubble appears ([`delay`](Self::delay)).
     delay: Delay,
-    /// Made by a label for its own cut text ([`Tip::cut_text`]): a tooltip written by hand on the
-    /// label or on anything holding it wins over this one.
-    automatic: bool,
+    origin: Origin,
     /// Whether the content is a widget rather than the words.
     widget: bool,
     /// The bubble — a light layer beside the widget, kept across reveals: laid out and painted only
@@ -133,27 +145,37 @@ pub struct Tip {
     /// What a repaint was last told about ([`damage`]). Appearing, moving and going are each a
     /// change to repaint — with every place it was or is included — in any host that repaints only
     /// what changed, whether it paints before or after it asks.
-    announced: Rc<std::cell::Cell<Option<Rectangle>>>,
+    announced: Rc<RefCell<Announcement>>,
+}
+
+/// A word change can leave the painted rectangle identical.
+#[derive(Default)]
+struct Announcement {
+    rect: Option<Rectangle>,
+    words: String,
 }
 
 impl Tip {
-    /// A tip with the default side and delay.
-    pub fn new(text: impl Into<String>) -> Self {
-        Self::from_signal(signal(text.into()))
-    }
-
-    /// A tip whose words are a live signal.
-    pub fn from_signal(text: Signal<String>) -> Self {
-        let words = Label::new("")
-            .text(text)
+    /// **A tip of words**, with the default side and delay — fixed words, or words that change (a
+    /// `Signal<String>`, a `Memo<String>`), followed in place for as long as the bubble lives.
+    pub fn new(text: impl crate::builders::IntoLive<String>) -> Self {
+        // The words, followed from `text` in the label's own scope and then shown by it; the tip
+        // reads them to know whether there is anything to show. Followed before the label shows
+        // them, so the first words are part of building it and ask for no frame.
+        let label = Label::new(String::new())
             .wrap(true)
             .preserve_whitespace(true);
-        Self::holding(text, false, words.into_component())
+        let words = label.base().scoped(|| signal(String::new()));
+        text.into_live().show_in(words, label.base());
+        let label = label.text(words);
+        Self::holding(words, false, label.into_component())
     }
 
     /// A tip whose bubble holds `content` — any widget.
     pub fn of(content: impl IntoComponent) -> Self {
-        Self::holding(signal(String::new()), true, content.into_component())
+        let content = content.into_component();
+        let words = content.base().scoped(|| signal(String::new()));
+        Self::holding(words, true, content)
     }
 
     fn holding(text: Signal<String>, widget: bool, content: crate::WidgetModel) -> Self {
@@ -180,7 +202,7 @@ impl Tip {
             text,
             side: TooltipSide::default(),
             delay: Delay::Default,
-            automatic: false,
+            origin: Origin::Explicit,
             widget,
             bubble: Rc::new(RefCell::new(layer)),
             drawn: Rc::default(),
@@ -192,43 +214,63 @@ impl Tip {
     /// its text does not fit, and drops when it fits again. Shown after the quick rest: the reader
     /// came to the pointer for it. Any tooltip written by hand — on the label, or on a widget
     /// holding it — wins over this one.
-    pub(crate) fn cut_text(text: Signal<String>) -> Self {
-        let mut tip = Self::from_signal(text);
+    pub(crate) fn cut_text(text: impl crate::builders::IntoLive<String>) -> Self {
+        let mut tip = Self::new(text);
         tip.delay = Delay::Quick;
-        tip.automatic = true;
+        tip.origin = Origin::Widget;
         tip
     }
 
     /// **The words of a button showing only its icon** — offered on hover while the words are not
     /// on screen, dropped when they are back. Like [`cut_text`](Self::cut_text), a tooltip written
     /// by hand wins over it.
-    pub(crate) fn hidden_words(text: impl Into<String>) -> Self {
+    pub(crate) fn hidden_words(text: impl crate::builders::IntoLive<String>) -> Self {
         let mut tip = Self::new(text);
-        tip.automatic = true;
+        tip.origin = Origin::Widget;
         tip
     }
 
-    /// Whether a label made this tip for its own cut text ([`cut_text`](Self::cut_text)).
-    pub(crate) fn is_automatic(&self) -> bool {
-        self.automatic
-    }
-
-    /// **Seconds the pointer must rest before the bubble appears** — its own delay, or the current
-    /// default ([`default_delay`]), or half of it for a quick tip.
-    pub fn delay(&self) -> f32 {
-        match self.delay {
-            Delay::Default => default_delay(),
-            Delay::Quick => default_delay() / 2.0,
-            Delay::Seconds(seconds) => seconds,
+    /// A label is laid out before its container. Its own truncation takes precedence
+    /// immediately, even when the previous frame only needed the container fallback.
+    pub(crate) fn update_label(slot: &mut Option<Self>, cut: bool, text: Signal<String>) {
+        match (slot.as_ref().map(|tip| tip.origin), cut) {
+            (None | Some(Origin::ClippedSegment), true) => *slot = Some(Self::cut_text(text)),
+            (Some(Origin::Widget), false) => *slot = None,
+            _ => {}
         }
     }
 
-    /// Wait `seconds` before showing, whatever the default is.
-    pub fn set_delay(&mut self, seconds: f32) {
-        self.delay = Delay::Seconds(seconds.max(0.0));
+    /// The fallback for content cut by its container, distinct from a child's own tip.
+    pub(crate) fn clipped_segment(text: String) -> Self {
+        let mut tip = Self::cut_text(text);
+        tip.origin = Origin::ClippedSegment;
+        tip
     }
 
-    /// Wait half of the default before showing ([`QUICK_DELAY`] at the shipped default).
+    pub(crate) fn is_clipped_segment(&self) -> bool {
+        self.origin == Origin::ClippedSegment
+    }
+
+    pub(crate) fn is_automatic(&self) -> bool {
+        self.origin != Origin::Explicit
+    }
+
+    /// **Seconds the pointer must rest before the bubble appears** — its own delay, or the current
+    /// default ([`default_delay`]), or [`QUICK_SHARE`] of it for a quick tip.
+    pub fn delay(&self) -> f32 {
+        match self.delay {
+            Delay::Default => default_delay(),
+            Delay::Quick => default_delay() * QUICK_SHARE,
+            Delay::Own(timing) => crate::layout::metrics().seconds(timing),
+        }
+    }
+
+    /// Wait `delay` before showing, whatever the default is.
+    pub fn set_delay(&mut self, delay: impl Into<Timing>) {
+        self.delay = Delay::Own(delay.into());
+    }
+
+    /// Wait [`QUICK_SHARE`] of the default before showing.
     pub fn set_quick(&mut self) {
         self.delay = Delay::Quick;
     }
@@ -242,12 +284,13 @@ impl Tip {
 /// **What `.tooltip(..)` takes** — the same door for words, live words and a whole widget:
 ///
 /// ```ignore
-/// Button::new("Close").tooltip("Close the pane");               // words
+/// Button::from("Close").tooltip("Close the pane");               // words
 /// Label::new(path).tooltip(full_path);                          // a Signal<String>: followed live
 /// row.tooltip(Tag::new().segment(program).segment(folder));     // a widget
 /// ```
 ///
-/// An `Option` of any of these is taken too: `None` gives no tooltip and leaves the widget as it was.
+/// An `Option` of any of these is taken too: `None` gives no tooltip and leaves the widget as it
+/// was.
 pub trait IntoTip {
     /// The tip this makes.
     fn into_tip(self) -> Tip;
@@ -273,38 +316,28 @@ impl<T: IntoTip> IntoTip for Option<T> {
     }
 }
 
-impl IntoTip for &str {
-    fn into_tip(self) -> Tip {
-        Tip::new(self)
-    }
+/// **Words, each through the one door for a live text** ([`Tip::new`], which takes
+/// `impl IntoLive<String>`). Listed by type because a tip also takes any widget, and Rust cannot
+/// accept both "anything that is words" and "anything that is a widget" as two blanket doors — a
+/// type could be both.
+macro_rules! words_tip {
+    ($($ty:ty),* $(,)?) => {$(
+        impl IntoTip for $ty {
+            fn into_tip(self) -> Tip {
+                Tip::new(self)
+            }
+        }
+    )*};
 }
 
-impl IntoTip for String {
-    fn into_tip(self) -> Tip {
-        Tip::new(self)
-    }
-}
-
-impl IntoTip for &String {
-    fn into_tip(self) -> Tip {
-        Tip::new(self.clone())
-    }
-}
-
-impl IntoTip for Signal<String> {
-    fn into_tip(self) -> Tip {
-        Tip::from_signal(self)
-    }
-}
-
-/// Words worked out from other values — followed in place, like a signal.
-impl IntoTip for crate::reactive::Memo<String> {
-    fn into_tip(self) -> Tip {
-        let words = signal(crate::reactive::SignalGet::get_untracked(&self));
-        crate::builders::LiveValue::live(move || self.get()).show_in(words);
-        Tip::from_signal(words)
-    }
-}
+words_tip!(
+    &str,
+    String,
+    &String,
+    Signal<String>,
+    heca_reactive::Memo<String>,
+    crate::builders::LiveValue<String>
+);
 
 impl<C: IntoComponent> IntoTip for C {
     fn into_tip(self) -> Tip {
@@ -341,7 +374,7 @@ fn place_bubble(base: &Base, tip: &Tip, viewport: Size) -> Option<Rectangle> {
     let mut layer = tip.bubble.borrow_mut();
     layer.set_position(OverlayPosition::Beside {
         anchor: base.bounds,
-        gap: Space::Step(GAP).resolve(font) as f64,
+        gap: Space::Step(GAP),
         side: tip.side,
     });
     // The layer places its panel once layout finishes. It is laid out again every paint, so it
@@ -349,7 +382,7 @@ fn place_bubble(base: &Base, tip: &Tip, viewport: Size) -> Option<Rectangle> {
     let mut engine = crate::LayoutEngine::new().base_font(font);
     engine.compute(&mut *layer, viewport);
     // A bubble too wide for the window was narrowed to it, and lays out again at its new width.
-    if crate::component::needs_layout(&*layer) {
+    if crate::component::take_needs_layout(&*layer) {
         engine.compute(&mut *layer, viewport);
     }
     let rect = layer.panel_bounds();
@@ -404,7 +437,7 @@ fn owns_hover_tip(c: &dyn Component) -> bool {
 
 /// **Seconds until this widget's bubble appears**, or `None` when nothing is pending.
 ///
-/// Folded into [`Component::next_redraw`] so the host
+/// Folded into [`FrameWalk::next_redraw`](crate::FrameWalk::next_redraw) so the host
 /// sleeps through the delay and wakes exactly once, rather than redrawing every frame — and so a
 /// bubble appears on time even when the pointer has stopped moving and nothing else would.
 pub(crate) fn wake(base: &Base) -> Option<f32> {
@@ -434,7 +467,12 @@ pub(crate) fn bubble_changed(base: &Base) -> bool {
         return false;
     };
     let drawn = tip.drawn.get();
-    drawn != tip.announced.get() || bubble_now(base) != drawn
+    let announced = tip.announced.borrow();
+    drawn != announced.rect
+        || bubble_now(base) != drawn
+        || (drawn.is_some()
+            && !tip.widget
+            && tip.text.with_untracked(|words| *words != announced.words))
 }
 
 /// **The rect a repaint must cover** for this widget — its own bounds, plus its bubble where it is
@@ -445,7 +483,12 @@ pub(crate) fn damage(base: &Base) -> Rectangle {
         return base.bounds;
     };
     let (now, drawn) = (bubble_now(base), tip.drawn.get());
-    let before = tip.announced.replace(drawn);
+    let mut announced = tip.announced.borrow_mut();
+    let before = std::mem::replace(&mut announced.rect, drawn);
+    if drawn.is_some() && !tip.widget {
+        tip.text
+            .with_untracked(|words| announced.words.clone_from(words));
+    }
     [now, drawn, before]
         .into_iter()
         .flatten()
@@ -454,7 +497,7 @@ pub(crate) fn damage(base: &Base) -> Rectangle {
 
 /// **A tooltip on a region that is not a widget you can put a builder on.**
 ///
-/// The declaration belongs on the widget — `Button::new("Close").tooltip("Close the pane")` — and
+/// The declaration belongs on the widget — `Button::from("Close").tooltip("Close the pane")` — and
 /// every widget takes one, so reach for this only when there is no widget to declare it on. It is
 /// the same role [`KeyHint`](super::KeyHint) kept when the pick declaration moved onto every
 /// widget, and for the same reason.
@@ -468,27 +511,27 @@ pub struct Tooltip {
 
 #[heca_grid_ui_macros::props]
 impl Tooltip {
-    /// Wrap `child`, showing `text` on hover.
-    pub fn new(child: impl crate::builders::IntoComponent, text: impl Into<String>) -> Self {
+    /// Wrap `child`, showing `text` on hover — fixed words, or words that change (a
+    /// `Signal<String>`, a `Memo<String>`), followed in place.
+    pub fn new(
+        child: impl crate::builders::IntoComponent,
+        text: impl crate::builders::IntoLive<String>,
+    ) -> Self {
         Self::wrap(child.into_component(), Tip::new(text))
-    }
-
-    /// Wrap `child`, showing reactive `text` on hover.
-    pub fn new_signal(child: impl crate::builders::IntoComponent, text: Signal<String>) -> Self {
-        Self::wrap(child.into_component(), Tip::from_signal(text))
     }
 
     fn wrap(child: crate::WidgetModel, tip: Tip) -> Self {
         let mut base = Base::container();
+        crate::component::wrap_transparently(&mut base, child.as_ref());
+        base.tooltip = Some(tip);
+        Self {
+            base: base.child(child),
+        }
         // Hug the child so the wrapper's bounds match it — the anchor is the wrapper's box, and
         // hover is already true here whenever it is true on the child (the CSS rule: a control is
         // hovered when what is inside it is).
-        base.style.layout.width = Length::Auto;
-        base.style.layout.height = Length::Auto;
-        crate::component::wrap_transparently(&mut base, child.as_ref());
-        base.children.push(child);
-        base.tooltip = Some(tip);
-        Self { base }
+        .width(Length::Auto)
+        .height(Length::Auto)
     }
 
     /// Which side of the target to anchor to (default [`TooltipSide::Top`]).
@@ -500,11 +543,12 @@ impl Tooltip {
         self
     }
 
-    /// Hover delay before the bubble appears, in seconds (default `0.5`).
+    /// How long the pointer rests before the bubble appears: a step, a time with its unit, or a
+    /// theme field (default: the host's `[appearance] tooltip_delay`).
     #[heca_grid_ui_macros::prop]
-    pub fn delay(mut self, seconds: f32) -> Self {
+    pub fn delay(mut self, delay: impl Into<Timing>) -> Self {
         if let Some(tip) = self.base.tooltip.as_mut() {
-            tip.set_delay(seconds);
+            tip.set_delay(delay);
         }
         self
     }
@@ -517,19 +561,7 @@ impl Component for Tooltip {
     fn base_mut(&mut self) -> &mut Base {
         &mut self.base
     }
-
-    fn paint(&self, cx: &mut PaintCx) {
-        if !self.base.visible.get_untracked() {
-            return;
-        }
-        // The child only. The bubble is drawn by `paint_child` from the declaration on our base,
-        // exactly as it is for a widget that declared one directly.
-        for child in &self.base.children {
-            paint_child(child.as_ref(), cx);
-        }
-    }
 }
 
-impl LayoutExt for Tooltip {}
 impl StyleExt for Tooltip {}
 impl Parent for Tooltip {}

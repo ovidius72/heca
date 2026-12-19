@@ -53,8 +53,7 @@ pub(crate) enum LayerKind {
 /// A registered surface's **bookkeeping** — its identity, its nesting, and what it declares about
 /// itself.
 ///
-/// The surface's live tree is **not here**: it is a child of the window root
-/// (`docs/surface-compositor.md` § 0.8), which is what lets one walk lay it out, paint it, deliver
+/// The surface's live tree is **not here**: it is a child of the window root, which is what lets one walk lay it out, paint it, deliver
 /// its pointer events and collect its hint letters. This is what is left once a thing on screen is
 /// a node like any other.
 pub(crate) struct DynamicLayer {
@@ -67,7 +66,7 @@ pub(crate) struct DynamicLayer {
     /// pre-order walk, which is paint order. **Nobody writes a z.**
     ///
     /// This replaced a five-variant `LayerBand` enum every caller picked from, which was a stored z
-    /// one step removed and is what §6 of the surface-compositor model forbids. Two bugs found in
+    /// one step removed and is what the surface model forbids: no stored z. Two bugs found in
     /// one day were both "z is stored" bugs and neither is expressible here: a rebuild replaces a
     /// node in place, and there is exactly one order for paint and input to read.
     ///
@@ -106,7 +105,7 @@ pub(crate) struct DynamicLayer {
     /// The source of truth a theme reload or a plugin update re-realizes from. The *live tree* is
     /// not here: it is a child of the window root, found by
     /// [`chrome::surface_node`](crate::chrome::surface_node), because a thing on screen is a node in
-    /// the one tree and nowhere else (`docs/surface-compositor.md` § 0.8). What remains in this
+    /// the one tree and nowhere else. What remains in this
     /// struct is what the registry is *for* — the name, the nesting, and what the surface declares
     /// about itself.
     pub(crate) node: Option<ViewNode>,

@@ -7,6 +7,7 @@ use crate::entry::service::SessionKey;
 use crate::server::identity::{ServerIdentity, ServerKind};
 use crate::server::sessions::{RecordedTerminal, SessionStatus};
 use heca_core::layout::{Pane, PaneId, Session};
+use std::path::Path;
 
 fn saved(id: u64, name: &str) -> SavedSession {
     let mut session = Session::new(SessionId(id), Default::default());
@@ -54,7 +55,7 @@ fn terminal(owner: TerminalOwner) -> RecordedTerminal {
 #[test]
 fn what_is_written_is_read_back_with_everything_the_server_keeps() {
     let (one, two) = (saved(1, "one"), saved(2, "two"));
-    let (text, left_out) = file(vec![one.clone(), two.clone()]).encode();
+    let (text, left_out) = file(vec![one.clone(), two.clone()]).encode().unwrap();
     assert!(left_out.is_empty());
     let (back, problems) = Saved::decode(&text).unwrap();
     assert!(problems.is_empty(), "{problems:?}");
@@ -117,7 +118,8 @@ fn a_session_that_cannot_be_rebuilt_is_left_out_and_the_others_are_kept() {
         same_number,
         same_name,
     ])
-    .encode();
+    .encode()
+    .unwrap();
     let (back, problems) = Saved::decode(&text).unwrap();
     assert_eq!(
         back.sessions
@@ -141,7 +143,7 @@ fn a_session_that_cannot_be_rebuilt_is_left_out_and_the_others_are_kept() {
 
 #[test]
 fn an_unreadable_entry_is_reported_by_its_place_and_the_rest_still_come_back() {
-    let (text, _) = file(vec![saved(1, "a"), saved(2, "b")]).encode();
+    let (text, _) = file(vec![saved(1, "a"), saved(2, "b")]).encode().unwrap();
     let mut value: serde_json::Value = serde_json::from_str(&text).unwrap();
     value["sessions"][0] = serde_json::json!({"id": "not a number"});
     let (back, problems) = Saved::decode(&value.to_string()).unwrap();
@@ -161,7 +163,7 @@ fn terminals_of_panes_the_content_no_longer_has_are_dropped_and_named_ones_kept(
         terminal(TerminalOwner::Pane(PaneId(999))),
         terminal(TerminalOwner::Named("demo.logs".into())),
     ];
-    let (text, _) = file(vec![session]).encode();
+    let (text, _) = file(vec![session]).encode().unwrap();
     let (back, _) = Saved::decode(&text).unwrap();
     let owners: Vec<_> = back.sessions[0]
         .terminals
@@ -187,7 +189,7 @@ fn a_session_with_no_json_form_does_not_stop_the_others_being_written() {
     odd.folder = Some(std::path::PathBuf::from(std::ffi::OsString::from_vec(
         vec![b'/', 0xff],
     )));
-    let (text, left_out) = file(vec![saved(1, "fine"), odd]).encode();
+    let (text, left_out) = file(vec![saved(1, "fine"), odd]).encode().unwrap();
     assert_eq!(
         left_out.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
         [SessionId(2)]
@@ -235,11 +237,14 @@ fn a_file_the_user_deleted_is_written_again_even_when_nothing_changed() {
     let mut store = store(root.path(), "").unwrap();
     let all = file(vec![saved(1, "a")]);
     store.save(&all);
-    let path = store.path.clone();
-    let first = std::fs::read_to_string(&path).unwrap();
-    std::fs::remove_file(&path).unwrap();
+    let text = |store: &SessionStore| match store.file.read(|text| Ok(text.to_owned())) {
+        heca_config::state_file::Read::Read { value, .. } => value,
+        other => panic!("the file was not written: {other:?}"),
+    };
+    let first = text(&store);
+    store.file.remove().unwrap();
     store.save(&all);
-    assert_eq!(std::fs::read_to_string(&path).unwrap(), first);
+    assert_eq!(text(&store), first);
 }
 
 #[test]

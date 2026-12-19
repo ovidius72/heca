@@ -2,10 +2,16 @@
 
 use crate::builders::{IntoComponent, PlaceExt, PresenceExt};
 use crate::style::{GridTemplate, Length};
-use crate::{Base, Component, Glyph, Grid, Icon, LayoutExt, PaintCx, Parent, Splitter};
+use crate::{Base, Component, Glyph, Grid, Icon, LayoutExt, Parent, Splitter};
+use heca_reactive::{Signal, SignalGet, SignalUpdate, signal};
 use std::{cell::Cell, rc::Rc};
 
 mod grip;
+
+/// The parts, found by name: the content, the corner handle, and the grip drawn in the handle.
+const CONTENT_AREA: &str = "content";
+const HANDLE_AREA: &str = "handle";
+const GRIP_AREA: &str = "grip";
 
 /// A vertically resizable container. It hugs its content until the grip is dragged.
 /// Set minimum and maximum height on this container with the shared layout builders.
@@ -30,51 +36,58 @@ mod grip;
 ///     .prop("max_height", PropValue::Float(240.0))
 ///     .child(ViewNode::new(WidgetId::Input).prop("multiline", PropValue::Bool(true)));
 /// ```
-/// The parts, found by name: the content, the corner handle, and the grip drawn in the handle.
-const CONTENT_AREA: &str = "content";
-const HANDLE_AREA: &str = "handle";
-const GRIP_AREA: &str = "grip";
-
 pub struct Resizable {
     grid: Grid,
-    requested: Rc<Cell<Option<f32>>>,
+    /// The height the user dragged to; `None` until the first drag. A drag writes it and the
+    /// library lays the widget out again.
+    requested: Signal<Option<f32>>,
     actual: Rc<Cell<f32>>,
     minimum: Rc<Cell<f32>>,
-    applied: Option<f32>,
-    content_height: Length,
+    /// Whether the height is fixed — dragged to one, or given one — so the content fills it; while
+    /// not, the content keeps its own height. The content follows it.
+    fixed: Rc<Cell<bool>>,
 }
 
 #[heca_grid_ui_macros::props]
 impl Resizable {
     /// Wrap any content. Starts at natural height and preserves the content's pixel minimum.
     pub fn new(content: impl IntoComponent) -> Self {
-        let mut content = content.into_component();
+        let content = content.into_component();
         let content_height = content.base().style.layout.height;
-        content.base_mut().style.layout.flex_shrink = Some(1.0);
-        let requested = Rc::new(Cell::new(None::<f32>));
+        let fixed = Rc::new(Cell::new(false));
+        let fills = fixed.clone();
+        // It may give up height, and fills a fixed one; otherwise it keeps the height it came with.
+        let content = content.shrink(1.0).height(move || {
+            if fills.get() {
+                Length::FULL
+            } else {
+                content_height
+            }
+        });
+        let requested = signal(None::<f32>);
         let actual = Rc::new(Cell::new(0.0));
         let minimum = Rc::new(Cell::new(0.0));
-        let (pending, size, floor) = (requested.clone(), actual.clone(), minimum.clone());
+        let (pending, size, floor) = (requested, actual.clone(), minimum.clone());
         let handle = Grid::new()
             .template_row("auto")
             .template_column("auto")
-            .padding("xs")
+            .padding("1")
             .align_self("end")
             .justify_self("end")
             .child(grip::CornerGrip::new().row(1).column(1).area(GRIP_AREA))
             .child(
                 Splitter::horizontal()
-                    .grab("none")
+                    .grab(crate::style::Spacing::S0)
                     .row(1)
                     .column(1)
                     .on_resize(move |delta| {
                         pending.set(Some(
-                            (pending.get().unwrap_or_else(|| size.get()) + delta).max(floor.get()),
+                            (pending.get_untracked().unwrap_or_else(|| size.get()) + delta)
+                                .max(floor.get()),
                         ));
-                        crate::component::request_frame();
                     }),
             );
-        let grid = Grid::new()
+        let mut grid = Grid::new()
             .template_column("1fr")
             .template_row("auto")
             .template_area([CONTENT_AREA])
@@ -82,13 +95,13 @@ impl Resizable {
             .align_self("start")
             .child(content.area(CONTENT_AREA))
             .child(handle.row(1).column(1).area(HANDLE_AREA));
+        grid.base_mut().relayout_on(requested);
         Self {
             grid,
             requested,
             actual,
             minimum,
-            applied: None,
-            content_height,
+            fixed,
         }
     }
 
@@ -110,8 +123,8 @@ impl Resizable {
         let Some(content) = self.base().child_area(CONTENT_AREA) else {
             return 0.0;
         };
-        match content.taffy_style().min_size.height {
-            taffy::Dimension::Length(height) => height.max(0.0),
+        match content.taffy_style().min_size.height.expand() {
+            taffy::ExpandedLengthPercentageAuto::Length(height) => height.max(0.0),
             _ => 0.0,
         }
     }
@@ -129,30 +142,26 @@ impl Component for Resizable {
     }
     fn taffy_style(&self) -> taffy::Style {
         let mut style = self.grid.taffy_style();
-        style.min_size.height = match style.min_size.height {
-            taffy::Dimension::Auto => taffy::Dimension::Length(self.minimum.get()),
-            taffy::Dimension::Length(height) => {
-                taffy::Dimension::Length(height.max(self.minimum.get()))
+        style.min_size.height = match style.min_size.height.expand() {
+            taffy::ExpandedLengthPercentageAuto::Auto => {
+                taffy::LengthPercentageAuto::length(self.minimum.get())
             }
-            other => other,
+            taffy::ExpandedLengthPercentageAuto::Length(height) => {
+                taffy::LengthPercentageAuto::length(height.max(self.minimum.get()))
+            }
+            _ => style.min_size.height,
         };
-        if let Some(height) = self.requested.get() {
-            style.size.height = taffy::Dimension::Length(height);
+        if let Some(height) = self.requested.get_untracked() {
+            style.size.height = taffy::Dimension::length(height);
         }
         style
     }
     fn remeasure(&mut self) {
         self.minimum.set(self.content_minimum());
-        let fixed =
-            self.requested.get().is_some() || self.base().style.layout.height != Length::Auto;
-        let height = if fixed {
-            Length::Percent(1.0)
-        } else {
-            self.content_height
-        };
-        if let Some(content) = self.base_mut().child_in_area(CONTENT_AREA) {
-            content.base_mut().style.layout.height = height;
-        }
+        self.fixed.set(
+            self.requested.get_untracked().is_some()
+                || self.base().style.layout.height != Length::Auto,
+        );
     }
     fn on_layout(&mut self) {
         // Children now have their resolved theme metrics. Settle a changed floor before painting.
@@ -162,23 +171,14 @@ impl Component for Resizable {
         }
         let height = self.base().bounds.size.h as f32;
         self.actual.set(height);
-        if self.requested.get().is_some() {
+        // The height it was laid out at is what a drag continues from — written only when it
+        // differs, or the write would ask for another layout every time.
+        if self
+            .requested
+            .get_untracked()
+            .is_some_and(|requested| requested != height)
+        {
             self.requested.set(Some(height));
         }
-        self.applied = self.requested.get();
-    }
-    fn tick(&mut self, dt: f32) -> bool {
-        if self.requested.get() != self.applied {
-            self.base_mut().mark_needs_layout();
-        }
-        let mut moving = self.base_mut().tick_presence(dt);
-        for child in &mut self.base_mut().children {
-            moving |= child.tick(dt);
-        }
-        moving
-    }
-    fn paint(&self, cx: &mut PaintCx) {
-        self.grid.paint(cx);
     }
 }
-impl LayoutExt for Resizable {}

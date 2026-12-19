@@ -66,7 +66,7 @@ impl ServerLoop {
             let (_, drafts) = crate::notification::collect_notifications(|| {
                 Notification::warning("Some saved sessions could not be restored")
                     .body(problems.join("\n"))
-                    .dedup_key("sessions.restore")
+                    .tag("sessions.restore")
                     .send();
             });
             self.notices.extend(drafts);
@@ -94,7 +94,7 @@ impl ServerLoop {
             if running && let Err(why) = runtime.restart(&open) {
                 Notification::warning(format!("Session '{name}' was not started again"))
                     .body(why)
-                    .dedup_key(format!("sessions.restart:{name}"))
+                    .tag(format!("sessions.restart:{name}"))
                     .send();
             }
             Ok::<_, String>(runtime)

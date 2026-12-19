@@ -267,7 +267,7 @@ impl WidgetRegistry {
         Ok(registry)
     }
 
-    pub fn register(&mut self, definition: WidgetDefinition) -> Result<(), RealizeError> {
+    pub fn register(&mut self, mut definition: WidgetDefinition) -> Result<(), RealizeError> {
         let id = definition.metadata.id.clone();
         if id.as_str().is_empty() || id.as_str().chars().any(char::is_whitespace) {
             return Err(RealizeError::new(RealizeErrorKind::InvalidDefinition {
@@ -277,6 +277,35 @@ impl WidgetRegistry {
         }
         if self.definitions.contains_key(&id) {
             return Err(RealizeError::new(RealizeErrorKind::DuplicateWidget(id)));
+        }
+        if !definition.metadata.declaration {
+            use crate::vocab::{ANIMATION, animation};
+            if !definition
+                .metadata
+                .properties
+                .iter()
+                .any(|key| key == ANIMATION)
+            {
+                definition.metadata.properties.push(ANIMATION.into());
+            }
+            definition = definition.validate(|node, _| {
+                if node
+                    .props
+                    .get(ANIMATION)
+                    .is_some_and(|value| animation(value).is_none())
+                {
+                    use heca_grid_ui::PropName;
+                    return Err(RealizeError::invalid_property(
+                        node.kind.clone(),
+                        ANIMATION,
+                        format!(
+                            "expected one of {}",
+                            heca_grid_ui::Animation::VARIANT_NAMES.join(", ")
+                        ),
+                    ));
+                }
+                Ok(())
+            });
         }
         self.definitions.insert(id, definition);
         Ok(())
@@ -456,6 +485,20 @@ impl RealizeCx<'_> {
         state::read(node, self.theme)
     }
 
+    /// Bind a definition's typed [`state`](WidgetDefinition::state) to this instance. Its
+    /// native builders read from one snapshot; registry updates replace it in place. The
+    /// control and any registered form reader own its lifetime.
+    fn live_state<T>(
+        &self,
+        node: &ViewNode,
+        widget: &mut dyn Component,
+    ) -> Result<Rc<state::Inputs<T>>, RealizeError>
+    where
+        T: Default + Serialize + DeserializeOwned + Clone + PartialEq + 'static,
+    {
+        Ok(state::Inputs::bind(self.state::<T>(node)?, widget))
+    }
+
     /// **What builds a described child later** — for a widget that builds its children only when
     /// they are needed (a [`List`](heca_grid_ui::widgets::List) builds the items coming into
     /// view). It holds this realize's registry, owner, theme and emitter, so a child built later is
@@ -549,6 +592,7 @@ impl RealizeCx<'_> {
         index: usize,
         build: impl FnOnce(&ViewNode, &mut Self) -> Result<C, RealizeError>,
     ) -> Result<C, RealizeError> {
+        // syntax-ok: a description's children, walked in the order it lists them
         let node = parent.children.get(index).ok_or_else(|| RealizeError {
             kind: RealizeErrorKind::InvalidChild {
                 widget: parent.kind.clone(),

@@ -88,7 +88,7 @@ impl ModalAction {
 /// A modal specification: a title, a declarative body tree, and the bottom action buttons.
 pub struct ModalSpec {
     pub title: String,
-    /// The dialog body — a full [`ViewNode`] tree (§2.6.2), so a modal can hold a table / form
+    /// The dialog body — a full [`ViewNode`] tree, so a modal can hold a table / form
     /// / list, not just text. [`ModalSpec::message`] wraps a single `Label`.
     pub body: ViewNode,
     pub actions: Vec<ModalAction>,

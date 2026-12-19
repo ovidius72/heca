@@ -3,7 +3,10 @@
 //! A scrollable column: children are laid out top-to-bottom at their natural
 //! height (the layout engine never flex-shrinks them, so the column overflows),
 //! and the visible window is the [`ScrollRegion`]'s own bounds. Content beyond
-//! the viewport is clipped (renderer `PushClip`/`PopClip`).
+//! the viewport is clipped (renderer `PushClip`/`PopClip`). Scrolling an in-tree row completely
+//! past the clip makes it disappear without unmounting it. Partial overlap still counts as
+//! visible. A row that needs to act on this transition declares its own `on_appear` hook;
+//! the caller does not need to watch scrolling or compute visibility.
 //!
 //! **Mechanism — same as the whole-page scroll.** The page scroll shifts the
 //! tree's bounds by the scroll delta and lets the framebuffer clip the overflow.
@@ -39,21 +42,13 @@
 //! scrollbar color token and `PageUp`/`PageDown` (app actions) are future work.
 
 use crate::builders::{LayoutExt, Parent, StyleExt};
-use crate::component::{
-    Base, Component, Event, Handled, PaintCx, WidgetIntent, paint_child, shift_subtree,
-};
-use crate::effects::Eased;
-use crate::reactive::{Signal, SignalGet, SignalUpdate, signal};
+use crate::component::{Base, Component, Event, Handled, PaintCx, WidgetIntent, shift_subtree};
+use crate::layout::metrics;
+use crate::style::SpaceExt as _;
 use crate::style::{Direction, Length, Spacing};
 use heca_core::layout::{Point, Rectangle, Size};
+use heca_reactive::{Signal, SignalGet, SignalUpdate, signal};
 
-/// Visible scrollbar thumb width (logical px).
-///
-/// The *visible* thickness only. The space the region reserves beside its content is the **grab
-/// lane** ([`THUMB_HIT_W`]), which is wider so a slim bar stays easy to hit — so this is the number
-/// to turn to make the bar look thinner, and `THUMB_HIT_W` the one to turn if it is claiming too
-/// much room. The clearance between bar and content is whatever is left over (11px today).
-const SCROLLBAR_W: f64 = 5.0;
 /// Gap between the scrollbar and the region's own **outer edge**.
 ///
 /// Zero: the bar sits hard against the edge, and the whole gutter it reserves becomes clearance on
@@ -61,19 +56,11 @@ const SCROLLBAR_W: f64 = 5.0;
 /// over the content while leaving a sliver of unused space outside it — the wrong way round, since
 /// the only thing the bar needs distance from is what it might obscure.
 const SCROLLBAR_EDGE_INSET: f64 = 0.0;
-/// Grab lane width (logical px): the visible thumb is `SCROLLBAR_W`, but the
-/// click/hover target is this wide (centered on the right edge) so a thin thumb
-/// is still easy to grab — mirrors [`MarkerGroup`](crate::widgets::MarkerGroup)'s
-/// `GRIP_W` invisible grab padding around its thin bar. Without it the 8px thumb
-/// misses clicks too often.
-const THUMB_HIT_W: f64 = 16.0;
-/// Minimum thumb height so a very long list still has a grabbable thumb.
-const MIN_THUMB: f64 = 24.0;
 /// Space reserved along an edge for a visible scrollbar: **the whole grab lane**. Content is laid
 /// out and clipped short of it, and the *perpendicular* track stops before it, so a bar never
 /// overlaps content or the other bar in the corner.
 ///
-/// It is [`THUMB_HIT_W`], not the visible thickness, because **a widget's hit area must stay inside
+/// It is `widgets.scroll_region.thumb_hit_width`, not the visible thickness, because **a widget's hit area must stay inside
 /// the box it reserved**. Reserving only the visible bar plus a 2px pad (7px) while grabbing across
 /// 16px left 9px where one pixel belonged to two widgets: the lane, and the row it was painted over.
 /// A host cannot arbitrate that — asking "who owns this pixel?" would couple every press path to
@@ -82,73 +69,50 @@ const MIN_THUMB: f64 = 24.0;
 ///
 /// The cost is that content is 9px narrower beside a *visible* bar. Nothing is reserved when the
 /// region does not overflow, so a list that fits keeps its full width.
-const SCROLLBAR_GUTTER: f64 = THUMB_HIT_W;
-/// Wheel step as a fraction of the viewport height per "line" of delta. The
-/// winit wheel delta is already in lines, so one notch (delta ≈ 1) scrolls ~10%
-/// of the viewport — gentle in a small sidebar, scales up for a tall one. (The
-/// previous build multiplied by a fixed line count × font, which made each notch
-/// jump ~75% of a small viewport and overshoot.)
-const WHEEL_STEP_FRAC: f64 = 0.1;
-/// How far one **keyboard page** moves, as a fraction of the viewport.
-///
-/// Not a whole viewport: a sliver of overlap means the line you were reading is still on screen
-/// after the jump, which is what every pager does and what makes paging through a list readable.
-const PAGE_STEP_FRAC: f64 = 0.9;
+fn scrollbar_gutter(font: f32) -> f64 {
+    f64::from(metrics().scroll_region.thumb_hit_width.resolve(font))
+}
 // Per-widget glow, intended: this widget's own measure, still scaled by `glow_size`.
-// See docs/widgets.md → "Each widget's own glow and border".
-/// Rest-glow spread radius (px) for a STYLED region (a scrollable panel) — its
-/// share of the theme rest halo; a frameless region has no surface and no glow.
-const SURFACE_GLOW_RADIUS: f32 = 12.0;
 /// How far the content clip is widened on an axis this region does **not** scroll,
 /// so a child's rest-glow halo (drawn outside the child's own bounds) isn't
 /// scissored flat against the edge and read as a cut-off row. Sized to the surface
 /// glow spread above.
-const GLOW_BLEED: f64 = SURFACE_GLOW_RADIUS as f64;
-/// Delay (seconds) before a held track-press starts repeating its paging.
-const TRACK_REPEAT_DELAY: f32 = 0.35;
-/// Interval (seconds) between repeated pages while the track press stays held.
-const TRACK_REPEAT_INTERVAL: f32 = 0.1;
-/// How long the wheel must be quiet before the gesture counts as finished (seconds).
-///
-/// A wheel reports movement and never reports stopping, so "it ended" can only be inferred from a
-/// pause. Browsers settle `scrollend` the same way and land on roughly this long — long enough that a
-/// slow scroll is one gesture, short enough to feel immediate.
-const WHEEL_IDLE_END: f32 = 0.12;
+fn glow_bleed(font: f32) -> f64 {
+    f64::from(
+        metrics().scroll_region.surface_glow_radius.resolve(font)
+            * metrics().scroll_region.surface_glow,
+    )
+}
 
 /// A held press in a scrollbar **track** (off the thumb): the standard
 /// press-and-hold affordance — page once immediately, then keep paging toward
 /// the cursor until released (pausing when the thumb reaches it).
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct TrackRepeat {
     /// Which axis's track is held (`true` = the horizontal bar).
     horizontal: bool,
     /// Latest cursor position (updated by `PointerMoved` while held).
     pos: Point,
-    /// Seconds until the next repeat fires (counts down in `tick`).
-    next_in: f32,
+    /// When the press went down: the repeats are counted from it.
+    since: std::time::Instant,
 }
 
-/// Which axes a [`ScrollRegion`] scrolls. Default [`Vertical`](ScrollAxes::Vertical)
-/// keeps every existing caller unchanged; opt into horizontal with
-/// [`horizontal`](ScrollRegion::horizontal) / [`both`](ScrollRegion::both).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, heca_grid_ui_macros::PropName)]
-pub enum ScrollAxes {
-    /// Vertical only (the historical default).
-    #[default]
-    Vertical,
-    /// Horizontal only.
-    Horizontal,
-    /// Both axes.
-    Both,
-}
-
-impl ScrollAxes {
-    /// Does this configuration scroll vertically?
-    pub fn is_vertical(self) -> bool {
-        matches!(self, Self::Vertical | Self::Both)
-    }
-    /// Does this configuration scroll horizontally?
-    pub fn is_horizontal(self) -> bool {
-        matches!(self, Self::Horizontal | Self::Both)
+impl TrackRepeat {
+    /// **How many repeats are due, and how long until the next** — none until
+    /// `widgets.scroll_region.track_repeat_delay`, then one every `track_repeat_interval`.
+    fn due(&self) -> (u32, std::time::Duration) {
+        let m = metrics();
+        let delay = m.seconds(m.scroll_region.track_repeat_delay);
+        let every = m
+            .seconds(m.scroll_region.track_repeat_interval)
+            .max(f32::EPSILON);
+        let held = crate::clock::since(self.since).as_secs_f32();
+        if held < delay {
+            return (0, std::time::Duration::from_secs_f32(delay - held));
+        }
+        let done = ((held - delay) / every) as u32 + 1;
+        let next = delay + done as f32 * every - held;
+        (done, std::time::Duration::from_secs_f32(next.max(0.0)))
     }
 }
 
@@ -220,10 +184,13 @@ pub struct ScrollInfo<'a> {
 /// [`scroll_to_x`](ScrollRegion::scroll_to_x) (horizontal). A scrollbar appears
 /// automatically on each axis whose content overflows the viewport.
 ///
-/// **Axes.** Vertical by default (back-compat). [`horizontal`](Self::horizontal)
-/// or [`both`](Self::both) opt into horizontal scrolling; the wheel scrolls the
-/// vertical axis, `Shift`+wheel the horizontal one, and a 2-D trackpad delta
-/// drives both. Only enabled axes shift/clip/scrollbar.
+/// **Axes are its overflow** (CSS `overflow-x` / `overflow-y`). Down by default:
+/// `overflow_y: Scroll`, `overflow_x: Clip`. [`horizontal`](Self::horizontal),
+/// [`vertical`](Self::vertical) and [`both`](Self::both) say it in one word; an axis
+/// that is `Scroll` is moved by the user and shows a scrollbar, one that is `Hidden`
+/// is moved by code only (an anchor, a reveal) and shows none. The wheel scrolls the
+/// vertical axis, `Shift`+wheel the horizontal one, and a 2-D trackpad delta drives
+/// both.
 ///
 /// **Scrollable surface.** `ScrollRegion` implements [`StyleExt`], so a plain one
 /// is frameless while `.background(..).border(..).radius(..)` makes it a framed,
@@ -239,11 +206,7 @@ pub struct ScrollInfo<'a> {
 /// descendant consumed the event.
 pub struct ScrollRegion {
     base: Base,
-    /// How many of the **last** children are pinned ([`pinned`](Self::pinned)): drawn over the
-    /// content, out of its flow, and never scrolled.
-    pinned: usize,
-    /// Which axes scroll (default [`ScrollAxes::Vertical`]).
-    axes: ScrollAxes,
+    attention: Option<attention::Attention>,
     /// Follow new content only when the viewport was at its previous bottom.
     follow_bottom: bool,
     /// Previous layout's maximum vertical offset, compared in signal precision.
@@ -254,19 +217,27 @@ pub struct ScrollRegion {
     overscroll: bool,
     /// Whether a scrollbar may appear at all. See [`scrollbars`](Self::scrollbars).
     scrollbars: bool,
-    /// The gliding shift, one [`Eased`] per axis, or `None` for an instant jump (the default, and
-    /// every caller's behaviour before this existed). See [`smooth_scroll`](Self::smooth_scroll).
-    ///
-    /// Two independent values rather than one 2-D one: they share a time constant but not a
-    /// distance, so a long horizontal move must not drag the short vertical one out with it.
-    eased: Option<(Eased, Eased)>,
-    /// Whether the pair above has been seeded from the first real layout yet. The first sync
-    /// **snaps** — a surface opens where it belongs rather than gliding in from the corner.
-    eased_seeded: bool,
+    /// **Where the content wants to sit**, as a shift: the scroll offset less the centring pad,
+    /// kept on screen. Written from plain values each time either moves; [`shift`](Self::shift)
+    /// follows it.
+    aim: Signal<Point>,
+    /// **Where the content sits now** — [`aim`](Self::aim), settled toward by the library's glide
+    /// (`widgets.scroll_region.glide`). A region that is not [smooth](Self::smooth_scroll) lands
+    /// it at once.
+    shift: crate::animation::Gliding<Point>,
+    /// Whether a move the region makes on its own glides. See
+    /// [`smooth_scroll`](Self::smooth_scroll).
+    glides: bool,
+    /// Whether the shift has landed once. The first one **snaps** — a surface opens where it
+    /// belongs rather than gliding in from the corner.
+    landed: bool,
     /// Vertical scroll offset (content px shifted up). 0 = top.
     scroll_offset: Signal<f32>,
-    /// Horizontal scroll offset (content px shifted left). 0 = left. Inert unless
-    /// [`axes`](Self::axes) includes horizontal.
+    /// External offsets follow their caller, only internal offsets travel with a key.
+    shared_y: bool,
+    shared_x: bool,
+    /// Horizontal scroll offset (content px shifted left). 0 = left. Inert unless the
+    /// horizontal overflow scrolls.
     scroll_offset_x: Signal<f32>,
     /// The vertical shift currently baked into the children's bounds (=
     /// `scroll_offset` at the last [`sync_shift`](Self::sync_shift)). Bounds hold
@@ -290,7 +261,7 @@ pub struct ScrollRegion {
     h_thumb_hovered: bool,
     /// A held track-press currently auto-repeating its paging (see [`TrackRepeat`]);
     /// `None` when no track press is held.
-    track_repeat: Option<TrackRepeat>,
+    track_repeat: Signal<Option<TrackRepeat>>,
     /// Optional listeners. Purely observers: the region scrolls itself whether or not any is set.
     on_scroll_start: Option<ScrollListener>,
     on_scroll: Option<ScrollListener>,
@@ -322,18 +293,25 @@ pub struct ScrollRegion {
     /// a different place. Holding the last target means the picture simply stays where the keyboard
     /// left it.
     last_reveal_rect: Option<Rectangle>,
-    /// Seconds left before an idle wheel gesture is declared over, or `None` when nothing is
-    /// waiting. A wheel has no release, so its end is a **silence**, not an event — see
-    /// [`WHEEL_IDLE_END`].
-    wheel_idle: Option<f32>,
+    /// When an idle wheel gesture is declared over, or `None` when nothing is waiting. A wheel has
+    /// no release, so its end is a **silence**, not an event — see
+    /// `widgets.scroll_region.wheel_idle_end`.
+    wheel_end: Signal<Option<std::time::Instant>>,
     /// Show this many content children before scrolling ([`visible_children`](Self::visible_children)).
     visible_children: Option<crate::builders::LiveValue<usize>>,
+    /// **The share of the content held at the middle of the viewport**, on each axis that scrolls
+    /// — see [`scroll_anchor`](Self::scroll_anchor). `None`: the offset says where it is.
+    anchor: Option<crate::builders::LiveValue<f32>>,
 }
 
 /// A position listener. The higher-ranked bound is what lets [`ScrollInfo`] borrow the event that
 /// caused the move instead of copying a description of it.
 type ScrollListener = Box<dyn for<'a> Fn(ScrollInfo<'a>)>;
 
+mod attention;
+pub use attention::PinnedScroll;
+mod pinned;
+pub use pinned::IntoPinned;
 mod builders;
 mod component;
 mod geometry;
@@ -346,19 +324,11 @@ impl Default for ScrollRegion {
         Self::new()
     }
 }
-impl LayoutExt for ScrollRegion {}
 impl StyleExt for ScrollRegion {}
-impl Parent for ScrollRegion {
-    /// Content goes **before** the pinned children, whatever order the builders were called in —
-    /// so `.pinned(hint).child(rows)` and `.child(rows).pinned(hint)` are the same region.
-    fn child(mut self, c: impl crate::builders::IntoChildren) -> Self {
-        let at = self.base.children.len() - self.pinned;
-        let pinned: Vec<_> = self.base.children.drain(at..).collect();
-        c.attach(&mut self.base);
-        self.base.children.extend(pinned);
-        self
-    }
-}
+/// A pinned child is placed over the content, so it is drawn above it and is not content whatever
+/// order the builders were called in: `.pinned(hint).child(rows)` and `.child(rows).pinned(hint)`
+/// are the same region.
+impl Parent for ScrollRegion {}
 
 #[cfg(test)]
 mod tests;

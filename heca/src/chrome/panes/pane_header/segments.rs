@@ -2,18 +2,18 @@
 
 use super::*;
 
+#[derive(Clone, PartialEq)]
 pub(crate) struct HeaderSegment {
     pub(crate) name: String,
     pub(crate) chip: crate::chrome::panes::pane_items::PaneChip,
     pub(crate) fit: crate::chrome::panes::pane_items::Fit,
 }
 
-/// **What each chip has to say right now** — the one derivation, read three times.
+/// Project the chips once per input change, in their configured order.
 ///
-/// The builder turns these into a tag, the header's identity reads only *which chips came back*
-/// (that is its shape), and the per-frame update writes the texts into the tree that is already on
-/// screen. Three readers, one answer, so a chip cannot be built from one thing and rewritten from
-/// another. A chip with nothing to say for this pane is skipped (no empty pill).
+/// The builder turns these into a tag. Its shape depends on which chips have data and
+/// their icons and tones; each label follows the words of its chip. A chip with nothing
+/// to say for this pane is skipped (no empty pill).
 ///
 /// Full chip values travel to their labels; the widget owns fitting and hover text.
 pub(crate) fn segment_items(
@@ -38,49 +38,31 @@ pub(crate) fn segment_items(
 
 /// Build the pane info bar's segmented [`Tag`] from what the chips said (`segment_items`). `None`
 /// when nothing was produced. Used by the terminal pane shell.
+#[cfg(test)]
 pub(crate) fn build_pane_info_bar(items: Vec<HeaderSegment>) -> Option<Tag> {
-    if items.is_empty() {
-        return None;
-    }
-
-    let mut tag: Option<Tag> = None;
-    for HeaderSegment { name, chip, fit } in items {
-        // No explicit size → the icon inherits the bar's base font, so glyph and
-        // label stay balanced when the bar font changes.
-        use heca_grid_ui::widgets::{Ellipsis, Label};
-        use heca_grid_ui::{ToneExt, builders::IdentityExt};
-        let mut leading = Icon::new(chip.icon);
-        let mut label = Label::new(chip.text)
-            .key(segment_text_key(&name))
-            .truncate(match fit {
-                crate::chrome::panes::pane_items::Fit::PathLeft => Ellipsis::Start,
-                crate::chrome::panes::pane_items::Fit::Keep
-                | crate::chrome::panes::pane_items::Fit::End => Ellipsis::End,
-            });
-        if let Some(tone) = chip.tone {
-            leading = leading.content_tone(tone);
-            label = label.content_tone(tone);
-        }
-        // **Each chip is named by what it is**, so its words can be rewritten without the bar
-        // being rebuilt. The first chip is the tag's own label; the rest are
-        // child labels. Both answer `set_text`.
-        tag = Some(
-            match tag.take() {
-                None => Tag::from_label(label).leading(leading),
-                Some(existing) => existing.segment_label_with(label, leading),
-            }
-            .segment_shrink(fit != crate::chrome::panes::pane_items::Fit::Keep),
-        );
-    }
-    tag
+    segmented_bar(&items, |segment| {
+        heca_grid_ui::builders::LiveValue::fixed(segment.chip.text.clone())
+    })
 }
 
-/// **What a chip's words are called**, so they can be rewritten in place.
-///
-/// One derivation, read by the builder and by the update pass, so the two cannot address different
-/// nodes. Keyed by the chip's *name* rather than its position: which chips have data changes (a pane
-/// outside a repository has no branch), and a positional name would then follow whichever chip
-/// happened to take that slot.
-pub(super) fn segment_text_key(name: &str) -> String {
-    format!("hdr.seg:{name}")
+pub(super) fn segmented_bar(
+    items: &[HeaderSegment],
+    words: impl Fn(&HeaderSegment) -> heca_grid_ui::builders::LiveValue<String>,
+) -> Option<Tag> {
+    use crate::chrome::panes::pane_items::Fit;
+    use heca_grid_ui::widgets::{Ellipsis, Label};
+    use heca_grid_ui::{TagSegment, ToneExt};
+    let mut segments = items.iter().map(|item| {
+        let text = words(item);
+        let HeaderSegment { chip, fit, .. } = item;
+        TagSegment::new(Label::new(text).truncate(match fit {
+            Fit::PathLeft => Ellipsis::Start,
+            Fit::Keep | Fit::End => Ellipsis::End,
+        }))
+        .leading(Icon::new(chip.icon))
+        .content_tone(chip.tone)
+        .shrink(if *fit == Fit::Keep { 0.0 } else { 1.0 })
+    });
+    let first = segments.next()?;
+    Some(segments.fold(Tag::of(first), Tag::segment))
 }

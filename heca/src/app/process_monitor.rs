@@ -3,8 +3,7 @@
 //! the server's (`server::process`), not the window's.
 //!
 //! Detection itself lives in `TerminalBackend::update` (event-driven on the
-//! terminal-output / reader-EOF wake, debounced — **no periodic timer**; see the planner decision
-//! "pane runtime state" on P054 (F006), id `a19f9ed0`). This module only copies each backend's
+//! terminal-output / reader-EOF wake, debounced — **no periodic timer**). This module only copies each backend's
 //! cached `PaneBackend::runtime()` snapshot onto the canonical layout `Pane` and
 //! drains one-shot exit codes via `take_exit_code`. The existing
 //! `sync_pane_runtime_state` (in `chrome/mod.rs`) then mirrors `Pane.runtime` →
@@ -158,7 +157,7 @@ mod tests {
             clean.severity,
             crate::notification::NotificationSeverity::Info
         );
-        assert_eq!(clean.dedup_key.as_deref(), Some("pane.exited:7"));
+        assert_eq!(clean.tag.as_deref(), Some("pane.exited:7"));
         assert_eq!(
             clean.title, "htop ended",
             "the program's name, not the pane's number"
@@ -174,7 +173,7 @@ mod tests {
         );
         assert_eq!(crashed.body.as_deref(), Some("exit code 137"));
         assert_eq!(crashed.title, "build ended");
-        assert_eq!(crashed.dedup_key.as_deref(), Some("pane.exited:9"));
+        assert_eq!(crashed.tag.as_deref(), Some("pane.exited:9"));
     }
 
     #[test]

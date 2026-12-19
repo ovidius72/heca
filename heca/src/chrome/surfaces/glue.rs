@@ -14,14 +14,8 @@ use crate::chrome::*;
 ///
 /// An unknown name is a no-op: a plugin's layer is rebuilt by the plugin, not from here.
 pub(crate) fn rebuild_named_layer(state: &mut crate::app_state::AppState, name: &str) {
-    if Some(name)
-        == crate::chrome::surfaces::layers::layer_name(
-            crate::chrome::surfaces::layers::HOST_OWNER,
-            "expose",
-        )
-        .as_deref()
-    {
-        crate::chrome::surfaces::expose::register(state);
+    if Some(name) == crate::app::expose::name().as_deref() {
+        crate::app::expose::register(state);
     } else {
         // A layer another crate added is rebuilt from the closure it gave, which the app keeps.
         crate::entry::rebuild_added_layer(state, name);
@@ -36,8 +30,10 @@ pub(crate) fn rebuild_named_layer(state: &mut crate::app_state::AppState, name: 
 /// The id is the same on every rebuild — the sink names it — so a rebuild replaces the layer in place
 /// and a widget in the new tree still names a layer that exists.
 ///
-/// **A rebuild keeps its place in the stack and whether it is up**: the layer is re-shown if it was
-/// showing, and nothing replays. The exposé and a layer another crate added take this same path.
+/// **A rebuild keeps its place in the stack and what it was doing** — up, arriving or on its way out
+/// — and nothing replays: the registry hands the old tree's state to the new one. It is never shown
+/// again here: showing a surface on its way out turns it back, and the exposé is rebuilt right after
+/// it dismisses itself. The exposé and a layer another crate added take this same path.
 pub(crate) fn register_named_layer(
     state: &mut crate::app_state::AppState,
     name: &str,
@@ -45,7 +41,6 @@ pub(crate) fn register_named_layer(
 ) -> LayerId {
     let id = state.layers.slot_for_name(name);
     let emit = layer_emitter(&state.event_proxy, surface_key_of(Some(name), id));
-    let was_visible = state.layers.is_visible_named(&state.window_root, name);
     let root = build(&emit);
     let id = state.layers.add_named(
         id,
@@ -53,19 +48,15 @@ pub(crate) fn register_named_layer(
         None,
         LayerKind::OnDemand,
         root,
-        &mut state.window_root,
+        state.window_root.tree_mut(),
     );
-    if was_visible {
-        state.layers.show(&mut state.window_root, id);
-    }
     state.needs_redraw = true;
     id
 }
 
 // **There is no layout pass and no paint pass here any more.** A registered surface is a child of
 // the window root, so the one walk lays it out, paints it, delivers its pointer events and collects
-// its hint letters — which is why the toast's × works
-// (`docs/surface-compositor.md` § 0.8). What used to be `layout_layers` and `paint_layers` was the
+// its hint letters — which is why the toast's × works. What used to be `layout_layers` and `paint_layers` was the
 // registry keeping a second, parallel set of passes over trees the input walk could not reach.
 
 #[cfg(test)]

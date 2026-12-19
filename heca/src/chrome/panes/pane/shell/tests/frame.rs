@@ -1,8 +1,8 @@
 //! What the frame shows: its header, colour, size and identity.
 
 use super::*;
-use crate::chrome::panes::terminal::content::{HEADER_AREA, compose, give_facts};
-use heca_grid_ui::reactive::SignalUpdate as _;
+use crate::chrome::panes::terminal::content::{HEADER_AREA, layout};
+use heca_reactive::SignalUpdate as _;
 
 #[test]
 fn the_frame_accepts_ordinary_multiple_children_without_header_roles() {
@@ -69,54 +69,14 @@ fn a_second_thing_in_the_body_is_not_mistaken_for_a_header() {
     let mut with_header = PaneShell {
         model: &m,
         cb: &cb,
-        content: Some(heca_grid_ui::WidgetModel::new(compose(
-            Some(crate::chrome::PaneHeader::showing(|_, _| {})),
+        content: Some(heca_grid_ui::WidgetModel::new(layout(
+            Some(Flex::column().into()),
             Flex::column(),
         ))),
     }
     .build();
     LayoutEngine::new().compute(&mut with_header, Size::new(200.0, 200.0));
     assert!(named(&with_header, HEADER_AREA));
-}
-
-/// **A pane shows the facts it is handed in the header it holds** — the header is the pane's
-/// own, so whoever owns the pane never reaches it. A pane with no header takes none, and a value
-/// of any other type is refused.
-#[test]
-fn terminal_content_takes_its_facts_but_its_frame_does_not() {
-    use crate::chrome::PaneHeader;
-    use crate::chrome::panes::pane_header::PaneHeaderInput;
-    use heca_grid_ui::Component;
-    let (cb, _) = recording_callbacks();
-    let m = model(4);
-    let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
-    let mut with = PaneShell {
-        model: &m,
-        cb: &cb,
-        content: Some(heca_grid_ui::WidgetModel::new(compose(
-            Some(PaneHeader::showing({
-                let seen = seen.clone();
-                move |input, _| seen.borrow_mut().push(input.pane())
-            })),
-            heca_grid_ui::widgets::Flex::column(),
-        ))),
-    }
-    .build();
-    assert!(!with.set_props(&PaneHeaderInput::for_test(PaneId(4))));
-    give_facts(&mut with, &PaneHeaderInput::for_test(PaneId(4)));
-    assert_eq!(*seen.borrow(), vec![PaneId(4)]);
-    assert!(!with.set_props(&"not facts"), "another type is refused");
-
-    let mut without = PaneShell {
-        model: &m,
-        cb: &cb,
-        content: None::<heca_grid_ui::WidgetModel>,
-    }
-    .build();
-    assert!(
-        !without.set_props(&PaneHeaderInput::for_test(PaneId(4))),
-        "a pane with no header takes none",
-    );
 }
 
 /// It renders what it was given: the pane's own identity, from its id.
@@ -148,7 +108,8 @@ fn the_pane_declares_its_own_identity() {
 /// pane stop reading as active, and nothing else notices.
 #[test]
 fn a_pane_publishes_its_frame_colour_to_everything_it_holds() {
-    let (cb, _) = recording_callbacks();
+    let active = heca_reactive::signal(None);
+    let (cb, _) = recording_callbacks_following(active);
     let mut m = model(7);
     // A colour of its own, unlike the theme's accent, so the two cannot be mistaken.
     m.active_border_color = heca_grid_ui::Color::rgb(10, 200, 90);
@@ -179,7 +140,7 @@ fn a_pane_publishes_its_frame_colour_to_everything_it_holds() {
         .count();
         (count, root)
     };
-    cb.active_pane.set(Some(m.pane_id));
+    active.set(Some(m.pane_id));
     let (alone, _) = in_frame_colour(None);
     let (holding, root) = in_frame_colour(Some(heca_grid_ui::WidgetModel::new(
         heca_grid_ui::widgets::Pane::new().bracketed(),
@@ -266,9 +227,10 @@ fn the_shell_never_exceeds_the_box_it_is_given() {
 #[test]
 fn a_focused_pane_still_glows() {
     use heca_grid_ui::Component;
-    use heca_grid_ui::reactive::{SignalGet as _, SignalUpdate as _};
+    use heca_reactive::{SignalGet as _, SignalUpdate as _};
 
-    let (cb, _) = crate::chrome::panes::pane::testing::recording_callbacks();
+    let active = heca_reactive::signal(None);
+    let (cb, _) = crate::chrome::panes::pane::testing::recording_callbacks_following(active);
     let m = model(3);
     let mut root = heca_grid_ui::widgets::Flex::row().child({
         let mut tree = PaneShell {
@@ -303,14 +265,14 @@ fn a_focused_pane_still_glows() {
         "an unfocused pane is not where the keyboard lands"
     );
 
-    cb.active_pane.set(Some(m.pane_id));
+    active.set(Some(m.pane_id));
     assert!(
         glows(&mut root) != rest,
         "a focused one wears its own glow, without the tree being rebuilt or ticked to get it",
     );
     assert!(fallback(&root), "and the keyboard lands on it");
 
-    cb.active_pane.set(None);
+    active.set(None);
     assert!(
         glows(&mut root) == rest && !fallback(&root),
         "focus moving away takes both off again",
@@ -322,10 +284,9 @@ fn a_focused_pane_still_glows() {
 /// the node it had, so its scrollback controls, its search and anything in flight survive.
 #[test]
 fn a_header_that_changes_shape_leaves_what_the_pane_holds_alone() {
-    use crate::chrome::PaneHeader;
     use crate::chrome::panes::pane_header::PaneHeaderInput;
     use heca_grid_ui::scene::{DrawCommand, Scene};
-    use heca_grid_ui::widgets::Label;
+    use heca_reactive::{SignalGet, signal};
 
     fn content(n: &mut dyn Component) -> Option<&mut dyn Component> {
         if n.base().grid_area.as_deref() == Some(PANE_CONTENT_AREA) {
@@ -351,32 +312,53 @@ fn a_header_that_changes_shape_leaves_what_the_pane_holds_alone() {
 
     let (cb, _) = recording_callbacks();
     let m = model(4);
-    // The header's shape here is "the chips pane N has", so new facts are a new shape.
+    let meta = |title: &str| {
+        let mut pane = heca_core::layout::Pane::new(PaneId(4), "shell");
+        pane.custom_name = Some(title.to_owned());
+        PaneHeaderInput::from_session(&pane, 0, 0, false, false)
+    };
+    let facts = signal(meta("initial"));
+    let runtime = signal(heca_core::runtime::PaneRuntime::default());
+    let header = crate::chrome::HeaderEnv::for_test().live(facts.read_only(), move || {
+        crate::chrome::PanePresentation::immediate(runtime.get())
+    });
     let mut pane = PaneShell {
         model: &m,
         cb: &cb,
-        content: Some(heca_grid_ui::WidgetModel::new(compose(
-            Some(PaneHeader::showing(|input, node| {
-                let shape = format!("chips of {}", input.pane().0);
-                node.show(shape.clone(), move || {
-                    Some(heca_grid_ui::WidgetModel::new(Label::new(shape)))
-                });
-            })),
+        content: Some(heca_grid_ui::WidgetModel::new(layout(
+            Some(header.into()),
             crate::chrome::panes::terminal::Terminal::unbound(),
         ))),
     }
     .build();
-    give_facts(&mut pane, &PaneHeaderInput::for_test(PaneId(1)));
     lay_out(&mut pane);
-    assert!(header_says(&pane, "chips of 1"));
+    assert!(header_says(&pane, "initial"));
+    fn label_id(root: &dyn Component, text: &str) -> Option<u64> {
+        let base = root.base();
+        if base.children.is_empty() && root.text_summary().as_deref() == Some(text) {
+            return Some(base.focus_id());
+        }
+        base.children
+            .iter()
+            .find_map(|child| label_id(child.as_ref(), text))
+    }
+    let original = label_id(&pane, "initial").expect("the original label");
+    facts.set(meta("renamed"));
+    lay_out(&mut pane);
+    assert!(header_says(&pane, "renamed"));
+    assert_eq!(
+        label_id(&pane, "renamed"),
+        Some(original),
+        "the same label followed the rename"
+    );
     // A mark only this node of the content carries.
     content(&mut pane).expect("a body").base_mut().key = Some("placed once".into());
 
-    give_facts(&mut pane, &PaneHeaderInput::for_test(PaneId(2)));
+    runtime.update(|r| r.cwd = Some("/tmp/work".into()));
     lay_out(&mut pane);
 
     assert!(
-        header_says(&pane, "chips of 2"),
+        header_says(&pane, "/tmp/work"),
         "the header took its new shape"
     );
     assert_eq!(
@@ -442,16 +424,16 @@ fn what_a_pane_holds_is_drawn_under_the_panes_round_corners() {
     );
 }
 
-/// **The frame is as thick as `[appearance.pane] border_width` says, and the active pane as
-/// thick as `active_border_width` says.** The shell used to hand the width to `.border(color,
-/// width)`, whose width a pane does not use, so the setting did nothing.
+/// **The frame is as thick as `[appearance.pane] border_width` says, active or not** — the active
+/// pane is told apart by colour and glow, never by width. The shell used to hand the width to
+/// `.border(color, width)`, whose width a pane does not use, so the setting did nothing.
 #[test]
-fn the_frame_draws_the_configured_widths() {
-    use heca_grid_ui::reactive::SignalUpdate as _;
-    let (cb, _) = recording_callbacks();
+fn the_frame_draws_the_configured_width_active_or_not() {
+    use heca_reactive::SignalUpdate as _;
+    let active = heca_reactive::signal(None);
+    let (cb, _) = recording_callbacks_following(active);
     let mut m = model(4);
     m.border_width = 3.0;
-    m.active_border_width = 5.0;
     let mut root = heca_grid_ui::widgets::Flex::row().child({
         let mut tree = PaneShell {
             model: &m,
@@ -463,7 +445,7 @@ fn the_frame_draws_the_configured_widths() {
         tree
     });
     let widths = |root: &mut heca_grid_ui::widgets::Flex| {
-        heca_grid_ui::Component::tick(root, 0.0);
+        heca_grid_ui::FrameWalk::tick(root, 0.0);
         crate::chrome::paint_chrome_root(root, 400.0, 300.0, &crate::chrome::GuiTheme::default())
             .iter()
             .filter_map(|c| match c {
@@ -473,6 +455,6 @@ fn the_frame_draws_the_configured_widths() {
             .collect::<Vec<_>>()
     };
     assert_eq!(widths(&mut root), vec![3.0], "at rest");
-    cb.active_pane.set(Some(m.pane_id));
-    assert_eq!(widths(&mut root), vec![5.0], "active");
+    active.set(Some(m.pane_id));
+    assert_eq!(widths(&mut root), vec![3.0], "active: the same width");
 }

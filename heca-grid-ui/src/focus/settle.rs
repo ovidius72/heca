@@ -18,7 +18,7 @@
 use super::door::Claim;
 use super::{at, at_mut, blur_widget, focus_widget};
 use crate::component::Component;
-use crate::reactive::SignalGet;
+use heca_reactive::SignalGet;
 
 /// A node that has something to say to the next settle.
 struct Seen {
@@ -246,7 +246,7 @@ pub(crate) fn settle(root: &mut dyn Component) {
 /// a closed overlay must not pull the keyboard into something nobody can see.
 pub(crate) fn holder_path(node: &dyn Component) -> Option<Vec<usize>> {
     node.base().sync_focus_follow();
-    for (i, child) in node.base().children.iter().enumerate().rev() {
+    for (i, child) in crate::component::stacking_order(&node.base().children).rev() {
         if !child.is_shown() {
             continue;
         }
@@ -266,7 +266,7 @@ pub(crate) fn holder_path(node: &dyn Component) -> Option<Vec<usize>> {
 /// - a press on **nothing focusable changes nothing**: the keyboard stays where it was — unless
 ///   a widget on the way up [hands its keyboard to a part of
 ///   itself](crate::builders::PresenceExt::keyboard_to), which then takes it;
-/// - a press inside a region that [keeps the keyboard](crate::component::Base::keeps_keyboard)
+/// - a press inside a region that [keeps the keyboard](crate::component::BaseFields::keeps_keyboard)
 ///   gives it to that region, not to the control inside;
 /// - a press **inside the widget that already holds the keyboard** (or on it) changes nothing;
 /// - otherwise the previous holder lets go and the target is focused, without a ring — it was the

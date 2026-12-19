@@ -3,53 +3,172 @@
 
 use super::*;
 use crate::color::Color;
+use crate::component::Edge;
 use crate::component::{Component, PaintCx};
-use crate::font::MONO_ADVANCE_RATIO;
-use crate::reactive::SignalGet;
+use crate::layout::metrics;
 use crate::scene::{Border, Glow};
-use crate::style::Length;
-use crate::widgets::Label;
+use crate::style::Space;
+use crate::style::SpaceExt as _;
 use heca_core::layout::{Point, Rectangle, Size};
+use heca_reactive::SignalGet;
 
 impl Button {
-    /// Border that eases from semi-opaque (rest) to solid (hover) by `p`. The
-    /// stroke `width` is the theme's `border_width` (so `border_width == 0` means
-    /// no border, like every other surface).
-    fn animated_border(&self, c: Color, p: f32, width: f32, rest_border: f32) -> Option<Border> {
-        if !self.show_border || width <= 0.0 {
+    /// **What showing only the icon changes**, declared once and followed: the button becomes
+    /// square (the horizontal room a `Button` reserves exists for text), and it stops giving way.
+    pub(super) fn icon_only_look(mut self) -> Self {
+        let shows = self.shows_icon_only();
+        // **Showing only an icon, it says it cannot give way** — CSS `flex-shrink: 0`.
+        //
+        // A row shares out a shortfall among whatever will take it, and a button carrying words
+        // can take some: its [`Label`] ellipses. One down to its icon has nothing left to give, so
+        // shrinking it only eats the control itself — the box narrows around a glyph that does
+        // not, and what is left is a sliver too thin to click.
+        //
+        // ⚠️ **It only ever tightens.** A container may have its own reason to hold a *worded*
+        // button rigid — [`ButtonGroup`](crate::widgets::ButtonGroup) does — so words coming back
+        // never write the relaxed value over that declaration.
+        crate::builders::set_layout_value(
+            &mut self,
+            crate::builders::LayoutField::Rigid,
+            shows,
+            |layout, rigid| {
+                if rigid {
+                    layout.flex_shrink = Some(0.0);
+                }
+            },
+        );
+        self.padding_x(move || Self::padding_x_for(shows()))
+    }
+
+    /// **Whether it is showing only its icon** — asked to, and holding one.
+    pub(super) fn shows_icon_only(&self) -> impl Fn() -> bool + Copy + 'static {
+        let (asked, has) = (self.icon_only, self.has_icon);
+        move || asked.get() && has.get()
+    }
+
+    /// **The left and right padding** — the theme's step plus a character of room for words, the
+    /// plain step round an icon shown alone.
+    pub(super) fn padding_x_for(icon_only: bool) -> Space {
+        if icon_only {
+            Space::Theme(crate::measure!(widgets.button.base_padding))
+        } else {
+            Space::Theme(crate::measure!(widgets.button.text_padding_x))
+        }
+    }
+
+    /// Border that eases from semi-opaque (rest) to solid (hover) by `p` — the button's declared
+    /// [`Edge::Theme`], built by the one door ([`PaintCx::edge`]), so a width of 0 is no border,
+    /// like every other surface.
+    fn animated_border(&self, cx: &PaintCx, c: Color, p: f32, rest_border: f32) -> Option<Border> {
+        if !self.show_border {
             return None;
         }
         let a = rest_border + (255.0 - rest_border) * p.clamp(0.0, 1.0);
-        Some(Border {
-            color: c.with_alpha(a.round() as u8),
-            width,
-        })
+        cx.edge(&self.base, Edge::Theme, c.with_alpha(a.round() as u8))
     }
 
-    /// Paint the composed content (the children) under the button's **state color**.
+    /// **The colour the composed content (the children) inherits** — the button's state color.
     ///
     /// The button never draws its content and never touches its children: it publishes one
-    /// theme-derived color for this frame, and unstyled children ([`Label`]/[`Icon`](crate::widgets::Icon)) inherit it
+    /// theme-derived color for this frame, and unstyled children
+    /// ([`Label`](crate::widgets::Label) and [`Icon`](crate::widgets::Icon)) inherit it
     /// (see [`PaintCx::with_content_color`]). Because the button repaints every frame while its
     /// hover progress eases, the value changes per frame and the content animates with it — with
     /// no knowledge of hover, and no per-child wiring. A child with its own color keeps it.
     ///
     /// A disabled button fades the content to `muted` — the one universal, theme-driven "inactive"
     /// cue that reads on every variant, including transparent Ghost/Link where a scrim would not.
-    fn paint_content(&self, cx: &mut PaintCx, color: Color) {
-        let color = if self.base.disabled.get_untracked() {
-            cx.theme()
-                .colors
+    fn content_color(variant: ButtonVariant, base: &Base, tones: &Tones) -> Color {
+        if tones.disabled {
+            return tones
                 .muted
-                .with_alpha((DISABLED_CONTENT_ALPHA * 255.0).round() as u8)
-        } else {
-            color
-        };
-        cx.with_content_color(color, |cx| {
-            for child in &self.base.children {
-                crate::component::paint_child(child.as_ref(), cx);
-            }
+                .with_alpha((metrics().control.disabled_content_alpha * 255.0).round() as u8);
+        }
+        let p = tones.p;
+        match variant {
+            ButtonVariant::Primary => tones.accent.lerp(tones.on_accent, p),
+            ButtonVariant::Destructive => tones.danger.lerp(tones.on_danger, p),
+            ButtonVariant::Secondary => tones.foreground,
+            ButtonVariant::Outline => tones.muted.lerp(tones.accent, p),
+            ButtonVariant::Ghost => tones.muted.lerp(tones.foreground, p),
+            // Color stays constant on hover; press flashes the TEXT (no bg).
+            ButtonVariant::Link => tones.accent.lerp(
+                tones.foreground,
+                base.press_amount() * metrics().button.link_flash_mix,
+            ),
+        }
+    }
+
+    /// **The colours this button is drawn in now** — read once from the theme and its state, so
+    /// its own paint, the colour its content inherits and what it draws over the content agree.
+    fn tones(&self, cx: &PaintCx) -> Tones {
+        Self::resolve_tones(self.variant, self.hover, &self.base, cx)
+    }
+
+    pub(super) fn declare_content_ink(&mut self) {
+        let (variant, hover) = (self.variant, self.hover);
+        self.base.declare_content_style(move |base, cx| {
+            let tones = Self::resolve_tones(variant, hover, base, cx);
+            crate::component::ContentStyle::new().color(Self::content_color(variant, base, &tones))
         });
+    }
+
+    fn resolve_tones(
+        variant: ButtonVariant,
+        hover: crate::Animated<f32>,
+        base: &Base,
+        cx: &PaintCx,
+    ) -> Tones {
+        // **The hue a container published, if it published one** — a button composed inside a
+        // severity-toned card follows the card, the way a `Label`'s ink already follows its
+        // content colour. `None` unless a container asked, which is everywhere today, so a button
+        // on its own is the theme accent exactly as before.
+        let accent = cx.accent();
+        let tone = cx.published_accent();
+        let t = cx.theme();
+        // A disabled button never hovers/presses: pin progress to the rest state and strip the
+        // vivid accent/danger chrome to `muted` so the whole affordance — border and fill, not
+        // just the label — reads as inactive on every variant.
+        let disabled = base.disabled.get_untracked();
+        let p = if disabled {
+            0.0
+        } else {
+            hover.get().clamp(0.0, 1.0)
+        };
+        // **Destructive is not re-toned.** Its colour is what the variant *means*, not decoration
+        // a parent may restyle — a Delete inside a warning-toned panel is still a Delete. Same
+        // reasoning that keeps `Badge::danger` red inside a coloured parent.
+        let danger = t.colors.danger;
+        // An explicit tone replaces the variant's hue wherever the variant would have used the
+        // accent — content, hover wash, held-on frame — without changing which variant this is. A
+        // tone the caller set is already in `accent` — `PaintCx::accent` resolved it, the same way
+        // it resolves one a container published. Only the variant's own meaning is left to decide
+        // here: a dangerous button takes the theme's danger, read at paint, so it follows a reload
+        // like every other colour.
+        let (accent, danger) = if disabled {
+            (t.colors.muted, t.colors.muted)
+        } else if variant == ButtonVariant::Destructive {
+            (danger, danger)
+        } else {
+            (accent, danger)
+        };
+        Tones {
+            surface: t.colors.surface,
+            accent,
+            glow: tone.unwrap_or(t.colors.glow),
+            danger,
+            foreground: t.colors.foreground,
+            muted: t.colors.muted,
+            border: t.colors.border,
+            radius: base.corner(t),
+            // The label on a *filled* button has to contrast with the fill it actually gets, which
+            // is the effective hue and not necessarily the theme accent.
+            on_accent: t.colors.on(cx.accent()),
+            on_danger: t.colors.on(t.colors.danger),
+            ia: t.colors.interaction,
+            disabled,
+            p,
+        }
     }
 
     /// The content box: the bounds minus the horizontal padding — i.e. the strip the children
@@ -75,8 +194,8 @@ impl Button {
         );
         let g = self.show_glow.then_some(Glow {
             color: glow,
-            radius: GLOW_RADIUS,
-            intensity: GLOW_INTENSITY,
+            radius: (metrics().button.glow_radius.resolve(self.base.font) * metrics().button.glow),
+            intensity: metrics().button.glow_intensity,
         });
         cx.rect(rect, fill, None, radius, g);
     }
@@ -86,7 +205,16 @@ impl Button {
         let content = self.content_box();
         let y = content.loc.y + content.size.h / 2.0 + (self.base.font as f64 * 0.5);
         cx.rect(
-            Rectangle::new(Point::new(content.loc.x, y), Size::new(content.size.w, 1.5)),
+            Rectangle::new(
+                Point::new(content.loc.x, y),
+                Size::new(
+                    content.size.w,
+                    f64::from(
+                        metrics().button.underline_width.resolve(self.base.font)
+                            * metrics().button.underline_share,
+                    ),
+                ),
+            ),
             color,
             None,
             0.0,
@@ -98,56 +226,6 @@ impl Button {
 impl Component for Button {
     /// A caller with only a `dyn Component` can press this button — no synthetic keypress, no
     /// focus required, because an addressed call is not an event competing for a target.
-    /// Its own [`icon_only`](Self::icon_only), reachable through `dyn Component` so a container
-    /// short of room can ask without knowing what its children are.
-    /// A container styling a row as one group hands its variant down; a button that was given its
-    /// own keeps it, which is what lets a quiet toolbar still have a destructive button in it.
-    fn set_variant(&mut self, variant: ButtonVariant) {
-        // **A named variant is the whole look, frame included, and a container does not take it
-        // away.** A destructive button in a quiet row is the only framed one, and that is the
-        // style speaking: danger is boxed. Handing it the row's chrome and leaving it only the hue
-        // was tried and rejected — the variant is what the button looks like, not a colour a
-        // parent may restyle.
-        if self.variant == ButtonVariant::default() {
-            self.variant = variant;
-        }
-    }
-
-    fn set_icon_only(&mut self, on: bool) {
-        let on = on && self.glyph.is_some();
-        if self.icon_only == on {
-            return;
-        }
-        self.icon_only = on;
-        if on {
-            // ⚠️ **Taken out of the tree, not hidden inside it.**
-            //
-            // `display: none` on the label leaves the button's box answered differently by the two
-            // passes taffy makes — it reported its full height and was then placed as though it had
-            // almost none, so the button (and anything holding it) sat low and hung out of its row.
-            // Reproduced with a plain `Flex` holding one icon-only button, which is how it was found
-            // A child that is not there has no such disagreement.
-            self.base.children.retain(|c| c.text_summary().is_none());
-        } else if !self.label.is_empty() {
-            self.base.children.push(crate::WidgetModel::new(
-                Label::new(self.label.clone()).font_weight(crate::style::FontWeight::Bold),
-            ));
-        }
-        // **Its words, on hover, only while they are not on screen** — a button showing its icon
-        // alone says what it does when the pointer rests on it; with its words back it has nothing
-        // to add. A tooltip written by hand is left alone either way.
-        use crate::widgets::tooltip::Tip;
-        let automatic = self.base.tooltip.as_ref().map(Tip::is_automatic);
-        match (automatic, on) {
-            (None, true) if !self.label.is_empty() => {
-                self.base.tooltip = Some(Tip::hidden_words(self.label.clone()))
-            }
-            (Some(true), false) => self.base.tooltip = None,
-            _ => {}
-        }
-        self.remeasure();
-    }
-
     fn base(&self) -> &Base {
         &self.base
     }
@@ -155,128 +233,22 @@ impl Component for Button {
         &mut self.base
     }
 
-    /// The button **hugs its content**: `Auto` in both axes, so taffy measures whatever tree it
-    /// holds (a label, an icon + label, a multi-line column) and the box follows. Only the padding
-    /// and the gap are the button's own, and both derive from the resolved font + size variant, so
-    /// the whole affordance scales together.
-    ///
-    /// Horizontal padding carries one character of breathing room per side on top of the base pad.
-    /// That reproduces the old hand-computed width exactly — it was
-    /// `(chars + 2) × font × advance + pad × 2`, i.e. the label plus two characters — but now the
-    /// *label* is measured by the layout engine instead of by a character count, so the same
-    /// spacing holds for content that isn't text at all.
-    fn remeasure(&mut self) {
-        let fs = self.base.font;
-        let pad = BASE_PAD * self.base.size_scale();
-        self.base.style.layout.padding = (pad).into();
-        // The extra horizontal room is there for **text**. With the words off it is padding around
-        // nothing, which is what made a group of icon-only buttons read as too big.
-        let side = if self.icon_only {
-            pad
-        } else {
-            pad + fs * MONO_ADVANCE_RATIO
-        };
-        self.base.style.layout.padding_x = Some((side).into());
-        self.base.style.layout.padding_y = Some((pad).into());
-        self.base.style.layout.gap = (fs * GAP_RATIO).into();
-        self.base.style.layout.width = Length::Auto;
-        self.base.style.layout.height = Length::Auto;
-        // **Showing only an icon, it says it cannot give way** — CSS `flex-shrink: 0`.
-        //
-        // A row shares out a shortfall among whatever will take it, and a button carrying words can
-        // take some: its [`Label`] ellipses. One down to its icon has nothing left to give, so
-        // shrinking it only eats the control itself — the box narrows around a glyph that does not,
-        // and what is left is a sliver too thin to click. The same reasoning `IconButton` already
-        // states about its own size.
-        //
-        // It belongs here rather than in whatever container happens to hold the button, so a plain
-        // [`Flex`](crate::widgets::Flex) of icon buttons is right without its author knowing to ask
-        // — which is how the defect arrived: a container told its own children not to give way and
-        // could not tell the one control it had built itself.
-        //
-        // ⚠️ **It only ever tightens.** A container may have its own reason to hold a *worded*
-        // button rigid — [`ButtonGroup`](crate::widgets::ButtonGroup) does, because a row that
-        // fits by ellipsing its labels never reports the overflow that moves a button into the
-        // menu. Writing the relaxed value back here would undo that declaration on every layout
-        // pass, which is the one thing a re-measure must never do to a property it shares.
-        if self.icon_only {
-            self.base.style.layout.flex_shrink = Some(0.0);
-        }
-    }
-
     fn paint(&self, cx: &mut PaintCx) {
-        if !self.base.visible.get_untracked() {
-            return;
-        }
-        // Snapshot theme colors so we can call &mut cx methods afterwards.
-        let (
+        let tones = self.tones(cx);
+        let Tones {
             surface,
             accent,
-            glow_c,
+            glow: glow_c,
             danger,
             foreground,
             muted,
-            border_c,
-            border_width,
+            border: border_c,
             radius,
-            on_accent,
-            on_danger,
             ia,
-        ) = {
-            // **The hue a container published, if it published one** — a button composed inside a
-            // severity-toned card follows the card, the way a `Label`'s ink already follows its
-            // content colour. `None` unless a container asked, which is everywhere today, so a
-            // button on its own is the theme accent exactly as before.
-            let accent = cx.accent();
-            let tone = cx.published_accent();
-            let t = cx.theme();
-            (
-                t.colors.surface,
-                accent,
-                tone.unwrap_or(t.colors.glow),
-                // **Destructive is not re-toned.** Its colour is what the variant *means*, not
-                // decoration a parent may restyle — a Delete inside a warning-toned panel is still
-                // a Delete. Same reasoning that keeps `Badge::danger` red inside a coloured parent.
-                t.colors.danger,
-                t.colors.foreground,
-                t.colors.muted,
-                t.colors.border,
-                t.colors.border_width,
-                t.colors.control_radius(),
-                // The label on a *filled* button has to contrast with the fill it actually gets,
-                // which is the effective hue and not necessarily the theme accent.
-                t.colors.on(accent),
-                t.colors.on(t.colors.danger),
-                t.colors.interaction,
-            )
-        };
-        // A disabled button never hovers/presses: pin progress to the rest state and strip the
-        // vivid accent/danger chrome to `muted` so the whole affordance — border and fill, not
-        // just the label — reads as inactive on every variant.
-        let disabled = self.base.disabled.get_untracked();
-        let p = if disabled {
-            0.0
-        } else {
-            self.progress.clamp(0.0, 1.0)
-        };
-        let (accent, danger) = if disabled {
-            (muted, muted)
-        } else {
-            (accent, danger)
-        };
-        // An explicit tone replaces the variant's hue wherever the variant would have used the
-        // accent — content, hover wash, held-on frame — without changing which variant this is.
-        // A tone the caller set is already in `accent` — `PaintCx::accent` resolved it, the same
-        // way it resolves one a container published. Only the variant's own meaning is left to
-        // decide here.
-        let accent = if disabled {
-            accent
-        } else if self.dangerous {
-            // The theme's danger, read at paint, so it follows a reload like every other colour.
-            danger
-        } else {
-            accent
-        };
+            disabled,
+            p,
+            ..
+        } = tones;
         let b = self.base.bounds;
 
         // Faint theme-driven REST glow (`PaintCx::rest_glow`) on the bordered
@@ -286,7 +258,12 @@ impl Component for Button {
         // surface-less at rest and Secondary is the deliberately-quiet variant — none
         // of them halo; a disabled control is flat.
         let base_rest = (self.show_glow && !disabled)
-            .then(|| cx.rest_glow(REST_GLOW_RADIUS))
+            .then(|| {
+                cx.rest_glow(
+                    metrics().button.rest_glow_radius.resolve(self.base.font)
+                        * metrics().button.rest_glow,
+                )
+            })
             .flatten();
         let rest_i = base_rest.map_or(0.0, |g| g.intensity);
         let rest_glow = |color: Color| base_rest.map(|g| Glow { color, ..g });
@@ -298,15 +275,16 @@ impl Component for Button {
         // not decoration.
         if self.active && !disabled {
             let tone = cx.accent();
-            let line_w = cx.theme().focus_border_width;
-            let frame = (line_w > 0.0).then_some(Border {
-                color: tone.with_alpha(ia.control_active_border),
-                width: line_w,
-            });
+            let frame = cx.edge(
+                &self.base,
+                Edge::Selection,
+                tone.with_alpha(ia.control_active_border),
+            );
             let g = self.show_glow.then_some(Glow {
                 color: glow_c,
-                radius: GLOW_RADIUS,
-                intensity: GLOW_INTENSITY,
+                radius: (metrics().button.glow_radius.resolve(self.base.font)
+                    * metrics().button.glow),
+                intensity: metrics().button.glow_intensity,
             });
             cx.rect(b, tone.with_alpha(ia.control_active_fill), frame, radius, g);
         }
@@ -316,177 +294,126 @@ impl Component for Button {
                 cx.rect(
                     b,
                     surface,
-                    self.animated_border(accent, p, border_width, ia.control_rest_border as f32),
+                    self.animated_border(cx, accent, p, ia.control_rest_border as f32),
                     radius,
                     rest_glow(glow_c),
                 );
                 if p > 0.0 {
                     self.paint_rising_fill(cx, accent, glow_c, p, radius);
                 }
-                self.paint_content(cx, accent.lerp(on_accent, p));
             }
             ButtonVariant::Destructive => {
                 cx.rect(
                     b,
                     surface,
-                    self.animated_border(danger, p, border_width, ia.control_rest_border as f32),
+                    self.animated_border(cx, danger, p, ia.control_rest_border as f32),
                     radius,
                     rest_glow(danger),
                 );
                 if p > 0.0 {
                     let g = self.show_glow.then_some(Glow {
                         color: danger,
-                        radius: GLOW_RADIUS,
-                        intensity: GLOW_INTENSITY * p,
+                        radius: (metrics().button.glow_radius.resolve(self.base.font)
+                            * metrics().button.glow),
+                        intensity: metrics().button.glow_intensity * p,
                     });
                     cx.rect(b, danger.with_alpha(alpha(p)), None, radius, g);
                 }
-                self.paint_content(cx, danger.lerp(on_danger, p));
             }
             ButtonVariant::Secondary => {
                 // Subtle `muted` fill + `muted` border (both firm toward `foreground` on hover) —
                 // a theme-consistent identity. `muted` always contrasts the background and is never
                 // equal to `surface`/`border`, unlike the old `surface` fill + `theme.border` border
                 // (which vanished on themes where surface≈background or border==surface).
-                let bc = muted.lerp(foreground, 0.4 * p);
+                let bc = muted.lerp(foreground, metrics().button.secondary_border_mix * p);
                 cx.rect(
                     b,
-                    muted.with_alpha(SECONDARY_FILL_ALPHA),
-                    self.animated_border(bc, p, border_width, ia.control_rest_border as f32),
+                    muted.with_alpha((metrics().button.secondary_fill_alpha * 255.0).round() as u8),
+                    self.animated_border(cx, bc, p, ia.control_rest_border as f32),
                     radius,
                     rest_glow(glow_c),
                 );
-                self.paint_content(cx, foreground);
             }
             ButtonVariant::Outline => {
                 // Hover: vivid accent border, text → primary (accent), lightest glow.
                 // At rest the theme rest-glow carries the halo (tight radius); hover
                 // blends both radius and intensity over it as `p` rises.
-                let fill = accent.with_alpha(alpha(p * 0.1));
+                let fill = accent.with_alpha(alpha(p * metrics().button.outline_fill_alpha));
                 let g = self.show_glow.then_some(Glow {
                     color: glow_c,
-                    radius: REST_GLOW_RADIUS + (GLOW_RADIUS * 0.8 - REST_GLOW_RADIUS) * p,
-                    intensity: (GLOW_INTENSITY * 0.6 * p).max(rest_i),
+                    radius: (metrics().button.rest_glow_radius.resolve(self.base.font)
+                        * metrics().button.rest_glow)
+                        + ((metrics().button.glow_radius.resolve(self.base.font)
+                            * metrics().button.glow)
+                            * metrics().button.outline_glow
+                            - (metrics().button.rest_glow_radius.resolve(self.base.font)
+                                * metrics().button.rest_glow))
+                            * p,
+                    intensity: (metrics().button.glow_intensity
+                        * metrics().button.outline_glow_intensity
+                        * p)
+                        .max(rest_i),
                 });
                 let g = g.filter(|g| g.intensity > 0.0);
                 cx.rect(
                     b,
                     fill,
                     self.animated_border(
+                        cx,
                         muted.lerp(accent, p),
                         p,
-                        border_width,
                         ia.control_rest_border as f32,
                     ),
                     radius,
                     g,
                 );
-                self.paint_content(cx, muted.lerp(accent, p));
             }
             ButtonVariant::Ghost => {
-                let border = if self.show_border && p > 0.0 && border_width > 0.0 {
-                    Some(Border {
-                        color: border_c.with_alpha(alpha(p)),
-                        width: border_width,
-                    })
-                } else {
-                    None
-                };
+                let border = (self.show_border && p > 0.0)
+                    .then(|| cx.edge(&self.base, Edge::Theme, border_c.with_alpha(alpha(p))))
+                    .flatten();
                 // Surface-less at rest (no halo), but the hover surface + border that
                 // fade in glow with the fade — like every other hovered control.
                 let g = (self.show_glow && !disabled && p > 0.0).then_some(Glow {
                     color: glow_c,
-                    radius: GLOW_RADIUS,
-                    intensity: GLOW_INTENSITY * p,
+                    radius: (metrics().button.glow_radius.resolve(self.base.font)
+                        * metrics().button.glow),
+                    intensity: metrics().button.glow_intensity * p,
                 });
                 cx.rect(b, surface.with_alpha(alpha(p)), border, radius, g);
-                self.paint_content(cx, muted.lerp(foreground, p));
             }
-            ButtonVariant::Link => {
-                // Color stays constant on hover; press flashes the TEXT (no bg).
-                self.paint_content(cx, accent.lerp(foreground, self.flash.amount() * 0.7));
-                if p > 0.0 {
-                    self.paint_underline(cx, accent.with_alpha(alpha(p)));
-                }
-            }
-        }
-
-        // Press flash — brightening overlay (Link flashes its text above instead).
-        // Filled variants need a stronger flash to read over their bright fill.
-        if !matches!(self.variant, ButtonVariant::Link) {
-            let strength = match self.variant {
-                ButtonVariant::Primary | ButtonVariant::Destructive => 0.95,
-                _ => 0.6,
-            };
-            cx.flash(b, self.flash.amount() * strength, radius);
-        }
-
-        // No background scrim for the disabled state: it barely shows on transparent variants
-        // (Ghost/Link) and keeps the content's bright hue. Instead the muted chrome above +
-        // the faded `muted` content color (see `paint_content`) carry the disabled look on
-        // every variant.
-
-        // Focus ring — shown whenever the button is focused (not keyboard-only) and enabled. It
-        // follows the button's own tone (a destructive button rings in `danger`, not `accent`) so
-        // the focus cue matches the widget's border colour instead of clashing with it.
-        if !disabled && self.base.shows_focus_ring() && cx.theme().colors.show_focus_border {
-            // Focus-outline tone (theme-driven, light/dark-aware): the accent case uses the
-            // theme's `focus_ring` token or the accent shifted toward `foreground`; a destructive
-            // button derives the same shift from its own `danger` tone. Both stay distinct from the
-            // widget's border on dark AND light themes.
-            let ring = match self.variant {
-                ButtonVariant::Destructive => cx.theme().colors.focus_ring_tone(danger),
-                _ => cx.theme().colors.effective_focus_ring(),
-            };
-            cx.focus_ring(b, ring, radius);
+            // A link draws no surface: its words and the underline over them are all of it.
+            ButtonVariant::Link => {}
         }
     }
 
-    /// Used: the press flash, shown only when this control is the one that used the event.
-    fn show_press(&mut self) {
-        self.flash.trigger();
-    }
-
-    fn is_control(&self) -> bool {
-        true
-    }
-
-    fn tick(&mut self, dt: f32) -> bool {
-        let mut animating = false;
-
-        // Hover progress eases toward the hovered target.
-        let target = if self.base.hovered() && !self.base.disabled.get_untracked() {
-            1.0
-        } else {
-            0.0
-        };
-        if (self.progress - target).abs() >= 1e-3 {
-            let step = dt / HOVER_DURATION;
-            self.progress = if self.progress < target {
-                (self.progress + step).min(target)
-            } else {
-                (self.progress - step).max(target)
-            };
-            animating = true;
-        } else {
-            self.progress = target;
+    /// A link's underline, over its text. No background scrim for the disabled state: it barely
+    /// shows on transparent variants (Ghost/Link) and keeps the content's bright hue; the muted
+    /// chrome and the faded `muted` content colour (see `content_color`) carry the disabled look on
+    /// every variant. Its press flash and focus ring are the framework's, as its variant declares.
+    fn paint_over(&self, cx: &mut PaintCx) {
+        let Tones { accent, p, .. } = self.tones(cx);
+        if matches!(self.variant, ButtonVariant::Link) && p > 0.0 {
+            self.paint_underline(cx, accent.with_alpha(alpha(p)));
         }
-
-        // Press flash fades out.
-        animating |= self.flash.tick(dt);
-
-        // Composed content animates itself (e.g. a Spinner child): the button drives its own
-        // hover/press, the children drive theirs. (The *color* of the content needs no ticking —
-        // it is inherited at paint time; see `paint_content`.)
-        for child in self.base.children.iter_mut() {
-            animating |= child.tick(dt);
-        }
-
-        // Damage just our own rect each frame so the hover/press animation doesn't
-        // force a whole-scene redraw (host safety net). Mirrors `Spinner`.
-        if animating {
-            self.base.mark_needs_paint();
-        }
-        animating
     }
+}
+
+/// The colours a button is drawn in now — see [`Button::tones`].
+#[derive(Clone, Copy)]
+struct Tones {
+    surface: Color,
+    accent: Color,
+    glow: Color,
+    danger: Color,
+    foreground: Color,
+    muted: Color,
+    border: Color,
+    radius: f32,
+    on_accent: Color,
+    on_danger: Color,
+    ia: heca_theme::theme::InteractionAlphas,
+    disabled: bool,
+    /// How far into its hover it is, `0.0`–`1.0`; at rest while disabled.
+    p: f32,
 }

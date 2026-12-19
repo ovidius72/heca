@@ -18,7 +18,7 @@ impl ServerLoop {
             let store = self
                 .last_index()
                 .map(|i| self.sessions[i].store())
-                .unwrap_or_else(|| crate::chrome::SharedChromeState::new(0.0, 0.0));
+                .unwrap_or_else(crate::chrome::SharedChromeState::headless);
             let registry = self.registry.clone();
             let catalog = self.catalog.clone();
             let confirm = self
@@ -88,7 +88,7 @@ impl ServerLoop {
         });
         let services = self.services.clone();
         let mut gate = gate(&services, &call, |_| session.map(|(session, _)| session));
-        let store = crate::chrome::SharedChromeState::new(0.0, 0.0);
+        let store = crate::chrome::SharedChromeState::headless();
         let result = registry.execute_server_with(
             &catalog,
             &confirm,

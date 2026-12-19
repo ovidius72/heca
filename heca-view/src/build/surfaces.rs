@@ -109,8 +109,10 @@ impl CommandPalette {
         self.0.props.insert("modes".into(), PropValue::List(modes));
         self
     }
-    pub fn command(mut self, command: Command) -> Self {
-        self.0.children.push(command.0);
+    /// **The commands** — each lists in its own mode (`Command::mode`), the default one when it
+    /// names none. Given again, the new list replaces the last, as the native palette's does.
+    pub fn commands(mut self, commands: impl IntoIterator<Item = Command>) -> Self {
+        self.0.children = commands.into_iter().map(|command| command.0).collect();
         self
     }
 }

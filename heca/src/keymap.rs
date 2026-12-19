@@ -200,6 +200,17 @@ pub struct Keymaps {
     pub by_action: BindingIndex,
 }
 
+/// **The layers whose keys work from the window itself** — pressed in normal input, with nothing
+/// opened or focused first: `[keys]`, `[[keys.bind]]` and `[[keys.command]]`. A key in a mode, a
+/// surface, a widget or a plugin's layer works only inside that place.
+pub const WINDOW_LAYERS: [&str; 3] = [KEYS_LAYER, BIND_LAYER, COMMAND_LAYER];
+/// The `[keys]` layer's name, as a binding records it.
+pub const KEYS_LAYER: &str = "[keys]";
+/// The `[[keys.bind]]` layer's name.
+pub const BIND_LAYER: &str = "[[keys.bind]]";
+/// The `[[keys.command]]` layer's name.
+pub const COMMAND_LAYER: &str = "[[keys.command]]";
+
 /// One place a key is bound, named the way the user's file names it.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct BoundKey {
@@ -241,6 +252,13 @@ impl BoundKey {
         let trigger = trigger.trim();
         self.after = (!trigger.is_empty()).then(|| trigger.to_string());
         self
+    }
+
+    /// **Does this key work from the window itself** — in a [window layer](WINDOW_LAYERS), pressed
+    /// straight away? A surface listing keys for something the user does from the window (the
+    /// command palette) shows only these: `prefix+r Ctrl+l` is resize mode's, not the window's.
+    pub fn works_from_window(&self) -> bool {
+        self.after.is_none() && WINDOW_LAYERS.contains(&self.layer.as_str())
     }
 
     /// **The keys to press, in order**, as written and separated by a space — `prefix+r Ctrl+h`

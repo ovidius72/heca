@@ -1,9 +1,10 @@
 use super::*;
+use heca_reactive::SignalGet as _;
 
 #[test]
 fn select_opens_and_paints_options_in_overlay_layer() {
     let theme = Theme::default();
-    let mut sel = Select::new(["LOW", "MEDIUM", "HIGH"]);
+    let mut sel = Select::from(["LOW", "MEDIUM", "HIGH"]);
     LayoutEngine::new().compute(&mut sel, Size::new(300.0, 200.0));
 
     let texts = |s: &Select| -> Vec<String> {
@@ -42,14 +43,15 @@ fn select_opens_and_paints_options_in_overlay_layer() {
 
 #[test]
 fn select_click_row_commits_and_closes() {
-    use heca_grid_ui::{Action, SignalData};
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    let log: Rc<RefCell<Vec<Action>>> = Rc::new(RefCell::new(Vec::new()));
+    let log: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
     let sink = log.clone();
-    let mut sel =
-        Select::new(["LOW", "MEDIUM", "HIGH"]).on_change(move |a| sink.borrow_mut().push(a));
+    let chosen = heca_reactive::signal(String::from("LOW"));
+    let mut sel = Select::from(["LOW", "MEDIUM", "HIGH"])
+        .value(chosen)
+        .on_change(move |value| sink.borrow_mut().push(value));
     LayoutEngine::new().compute(&mut sel, Size::new(300.0, 200.0));
 
     let b = sel.base().bounds;
@@ -72,12 +74,9 @@ fn select_click_row_commits_and_closes() {
         Point::new(row2.loc.x + 10.0, row2.loc.y + row2.size.h / 2.0),
         PointerButton::Left,
     );
-    assert_eq!(sel.index(), 2, "clicking a row selects it");
+    assert_eq!(chosen.get_untracked(), "HIGH", "clicking a row selects it");
     assert!(!sel.overlay_active(), "selection closes the dropdown");
-    assert_eq!(
-        log.borrow().last(),
-        Some(&Action::value("select-change", SignalData::Usize(2))),
-    );
+    assert_eq!(log.borrow().last().map(String::as_str), Some("HIGH"));
 }
 
 #[test]
@@ -85,7 +84,7 @@ fn select_sugar_builds_choice_children_and_composed_options_carry_their_content(
     let theme = Theme::default();
 
     // The string constructor is sugar: every option is a `Choice` child whose value is the text.
-    let sugar = Select::new(["LOW", "HIGH"]);
+    let sugar = Select::from(["LOW", "HIGH"]);
     assert_eq!(common::select_rows(&sugar).len(), 2, "one child per option");
     assert_eq!(
         common::select_rows(&sugar)[1].text_summary().as_deref(),
@@ -94,22 +93,23 @@ fn select_sugar_builds_choice_children_and_composed_options_carry_their_content(
     );
 
     // A composed option: any content, plus a value that is not the text.
-    let mut sel = Select::empty()
-        .option(Choice::new("low").child(Flex::row().child(Label::new("LOW"))))
-        .option(
+    let chosen = heca_reactive::signal(String::from("high"));
+    let mut sel = Select::new()
+        .child(Choice::new("low").child(Flex::row().child(Label::new("LOW"))))
+        .child(
             Choice::new("high").child(
                 Flex::row()
                     .child(Icon::new(Glyph::Warning))
                     .child(Label::new("HIGH")),
             ),
         )
-        .selected(1);
+        .value(chosen);
     LayoutEngine::new().compute(&mut sel, Size::new(300.0, 200.0));
 
     // The closed trigger shows the chosen option **itself** — an image of its content, so the
-    // icon comes with it. (Its text alone is still available as the option's
-    // accessible name, which is what `selected_label` reports.)
-    assert_eq!(sel.selected_label(), "HIGH");
+    // icon comes with it. Its value is the chosen option's `value` — as the DOM's `select.value`,
+    // never its words.
+    assert_eq!(chosen.get_untracked(), "high");
     let scene = common::paint(&sel, &theme);
     let closed: Vec<String> = scene
         .iter()
@@ -184,4 +184,32 @@ fn select_sugar_builds_choice_children_and_composed_options_carry_their_content(
         in_trigger.len() > 1,
         "…and still shows its icon, not just the word: {in_trigger:?}",
     );
+}
+
+/// **Opening a list does not move the page under it.** The row chosen inside the open list asks to
+/// be kept in view; the list draws over the page, so its own scrolling answers — the page stays
+/// where the reader left it, as a native `<select>` does.
+#[test]
+fn opening_a_select_low_on_the_page_does_not_scroll_the_page() {
+    let options: Vec<String> = (1..=20).map(|n| format!("WORKSPACE {n:02}")).collect();
+    let offset = heca_reactive::signal(0.0_f32);
+    let mut page = ScrollRegion::new()
+        .scroll_offset(offset)
+        .width(Length::FULL)
+        .height(Length::FULL)
+        .child(Flex::column().height(800.0).shrink(0.0))
+        .child(Select::from(options).value("WORKSPACE 04").area("choice"))
+        .child(Flex::column().height(3000.0).shrink(0.0));
+    let viewport = Size::new(600.0, 900.0);
+    LayoutEngine::new().compute(&mut page, viewport);
+    let before = offset.get_untracked();
+    fn select(page: &ScrollRegion) -> &dyn Component {
+        heca_grid_ui::area(page, "choice").expect("the select")
+    }
+    let trigger = select(&page).base().bounds;
+    let at = Point::new(trigger.loc.x + 5.0, trigger.loc.y + 5.0);
+    heca_grid_ui::dispatch(&mut page, &Event::pointer_pressed(at, PointerButton::Left));
+    LayoutEngine::new().compute(&mut page, viewport);
+    assert!(select(&page).overlay_active(), "the press opened the list");
+    assert_eq!(offset.get_untracked(), before);
 }

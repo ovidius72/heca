@@ -75,7 +75,9 @@ pub(crate) fn entries(
                     // own glyph *or its category's*, so no row is ever blank and the palette makes
                     // no decision of its own about iconography.
                     icon: catalog.icon(&meta.name),
-                    shortcuts: shortcuts.chords(&meta.name).to_vec(),
+                    // Only the keys that work from the window, where the palette was opened: a mode's
+                    // key (`prefix+r Ctrl+l`, resize mode's) is not one the user can press there.
+                    shortcuts: shortcuts.chords_from_window(&meta.name).to_vec(),
                     actions: Vec::new(),
                     intent: Some(intent),
                 },

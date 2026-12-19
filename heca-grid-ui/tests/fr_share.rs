@@ -312,3 +312,110 @@ fn parts_that_add_up_to_less_than_one_still_share_all_the_room() {
         "1 : 3 of all of it: {pair:?}"
     );
 }
+
+/// **A part whose content scrolls keeps its part, however much it holds** — two docks in a column,
+/// one holding twice the column in a scrolling list, the other a little: each takes its half, and
+/// the long list scrolls inside its own.
+#[test]
+fn a_part_whose_content_scrolls_keeps_its_part_however_much_it_holds() {
+    use heca_grid_ui::builders::{LayoutExt, Parent};
+    use heca_grid_ui::widgets::{DockFrame, Flex, ScrollRegion};
+    use heca_grid_ui::{Component, LayoutEngine, Size};
+
+    let tall = |rows: usize| {
+        (0..rows).fold(Flex::column(), |list, _| {
+            list.child(Flex::column().height(100.0))
+        })
+    };
+    let dock = |rows: usize| {
+        heca_grid_ui::WidgetModel::new(
+            Flex::column()
+                .child(
+                    DockFrame::new("D")
+                        .frameless(true)
+                        .child(ScrollRegion::new().grow(1.0).child(tall(rows))),
+                )
+                .flex(1.0),
+        )
+    };
+    let mut column = Flex::column()
+        .width(200.0)
+        .height(600.0)
+        .child([dock(12), dock(3)]);
+    LayoutEngine::new().compute(&mut column, Size::new(200.0, 600.0));
+    let heights: Vec<f64> = column
+        .base()
+        .children
+        .iter()
+        .map(|part| part.base().bounds.size.h)
+        .collect();
+    assert!(
+        heights.iter().all(|h| (h - 300.0).abs() < 2.0),
+        "each takes half the column, whatever it holds: {heights:?}"
+    );
+}
+
+/// **A part in a parent as big as its content starts from its content** — there is no room to
+/// divide, so it takes its own size, as CSS `flex: 1` (`1 1 0%`) does; beside a sized sibling in a
+/// sized parent the same part takes what is left.
+#[test]
+fn a_part_in_a_parent_that_hugs_its_content_keeps_its_content() {
+    use heca_grid_ui::builders::{LayoutExt, Parent};
+    use heca_grid_ui::widgets::Flex;
+    use heca_grid_ui::{Component, LayoutEngine, Size};
+
+    /// The part's own width, and the fixed sibling's.
+    const PART: f64 = 80.0;
+    const FIXED: f64 = 20.0;
+    let row = || {
+        Flex::row()
+            .child(Flex::row().width(FIXED as f32).height(10.0))
+            .child(
+                Flex::row()
+                    .child(Flex::row().width(PART as f32).height(10.0))
+                    .flex(1.0),
+            )
+    };
+    // Hugging: a row of automatic width, at the start of a wide column.
+    let mut hugging = Flex::column().align("start").child(row());
+    LayoutEngine::new().compute(&mut hugging, Size::new(400.0, 100.0));
+    let part = hugging.base().children[0].base().children[1]
+        .base()
+        .bounds
+        .size
+        .w;
+    assert_eq!(part, PART, "the part keeps its content's width");
+    // Sized: the same row, 300 wide.
+    let mut sized = row().width(300.0);
+    LayoutEngine::new().compute(&mut sized, Size::new(400.0, 100.0));
+    let part = sized.base().children[1].base().bounds.size.w;
+    assert_eq!(part, 300.0 - FIXED, "the part takes what is left");
+}
+
+/// **A child that grows with `grow` alone is held by its parent too** when what it holds scrolls —
+/// the rule reads the grow the child is laid out with, not the builder that said it. A grid that
+/// grew this way, holding a sidebar of sixty rows, once took the rows' whole height in a window
+/// and pushed the bottom bar out of it.
+#[test]
+fn a_child_that_grows_alone_and_holds_a_scroll_keeps_to_its_parent() {
+    use heca_grid_ui::builders::{LayoutExt, Parent};
+    use heca_grid_ui::widgets::{Flex, Grid, ScrollRegion};
+    use heca_grid_ui::{Component, LayoutEngine, Size};
+
+    /// The column the grid grows in, and the content it holds.
+    const COLUMN: f64 = 600.0;
+    const ROWS: usize = 30;
+    const ROW: f32 = 100.0;
+    let tall = (0..ROWS).fold(Flex::column(), |list, _| {
+        list.child(Flex::column().height(ROW))
+    });
+    let mut column = Flex::column().width(200.0).height(COLUMN as f32).child(
+        Grid::new()
+            .template_row("1fr")
+            .grow(1.0)
+            .child(ScrollRegion::new().child(tall)),
+    );
+    LayoutEngine::new().compute(&mut column, Size::new(200.0, COLUMN));
+    let grid = column.base().children[0].base().bounds.size.h;
+    assert_eq!(grid, COLUMN, "the grid takes the column, not its content");
+}

@@ -1,5 +1,4 @@
-//! Dynamic layer registry — the persistent, registerable form of the surface stack
-//! described in `docs/surface-compositor.md` §9.
+//! Dynamic layer registry — the persistent, registerable form of the surface stack.
 //!
 //! The built-in surfaces (panes, sidebar/chrome, current overlays) are still derived from
 //! their existing `AppState` trees; this registry holds the **dynamically added** layers
@@ -34,7 +33,7 @@ use heca_view::ViewNode;
 /// registration.
 ///
 /// It is also the key such a surface will declare on **itself** once it is a node in the one tree
-/// and there is no registry left to ask (`docs/surface-compositor.md` § 0.8).
+/// and there is no registry left to ask.
 pub(crate) fn surface_key_of(
     name: Option<&str>,
     id: LayerId,
@@ -270,8 +269,7 @@ impl LayerRegistry {
             (
                 l.visible,
                 l.doomed,
-                crate::chrome::surface_node_mut(window, id)
-                    .and_then(|n| n.presence_mut().map(std::mem::take)),
+                crate::chrome::surface_node_mut(window, id).and_then(|n| n.take_presence()),
             )
         });
         if let Some(at) = previous {
@@ -295,18 +293,11 @@ impl LayerRegistry {
             // the whole `Presence` carries the animation *in flight* as well as the fact that
             // it is open, so a rebuild mid-arrival continues rather than restarting or
             // snapping.
-            if let (Some(carried), Some(fresh)) = (
-                presence,
-                crate::chrome::surface_node_mut(window, id).and_then(|n| n.presence_mut()),
-            ) {
-                *fresh = carried;
-            }
-            if visible {
-                // The same call the stack makes to raise it, and it replays nothing: the
-                // carried presence already says the surface is up, or that it is leaving.
-                if let Some(node) = crate::chrome::surface_node_mut(window, id) {
-                    node.show();
-                }
+            // Handed over, never shown: showing would turn a surface on its way out back.
+            if let (Some(carried), Some(node)) =
+                (presence, crate::chrome::surface_node_mut(window, id))
+            {
+                node.carry_presence(carried);
             }
         }
         // `add` pushed it last; put it back where the old one stood.
@@ -486,7 +477,7 @@ impl LayerRegistry {
     /// Its addressable name when it has one (`heca.expose`), and `surface:<n>` when it does not —
     /// a dropdown or an ad-hoc modal nobody named. One derivation, so the key a layer answers to
     /// here is the same key it will declare on itself once it is a node in the one tree and the
-    /// registry no longer exists to be asked (`docs/surface-compositor.md` § 0.8).
+    /// registry no longer exists to be asked.
     pub(crate) fn surface_key(&self, id: LayerId) -> crate::app::interaction::SurfaceKey {
         surface_key_of(self.name_of(id).as_deref(), id)
     }
@@ -520,7 +511,7 @@ impl LayerRegistry {
     /// surface name written down anywhere.
     ///
     /// Built so that removing it later is a **deletion**: once a surface declares these on its own
-    /// node (`docs/surface-compositor.md` § 0.8) the caller reads them from the node it already has
+    /// node the caller reads them from the node it already has
     /// and this method goes, with nothing else to unpick.
     pub(crate) fn declaration_at(&self, slot: &str) -> Option<&DynamicLayer> {
         self.layers
@@ -728,7 +719,7 @@ impl LayerRegistry {
         if let Some(node) = crate::chrome::surface_node_mut(window, id) {
             node.show();
         }
-        // **A modal that arrives becomes the active context**, and only a modal does. That is §2's
+        // **A modal that arrives becomes the active context**, and only a modal does. That is the
         // coarse mechanism: an exclusive surface makes everything beneath it dormant, while the
         // base context keeps several surfaces live together. A non-modal overlay — a dropdown, a
         // toast — is a child of the context, never one itself.

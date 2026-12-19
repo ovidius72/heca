@@ -11,7 +11,7 @@ use std::{io, path::Path};
 pub(crate) fn serve(socket: Option<&Path>) -> io::Result<()> {
     // **Who this server is, first**, so even what loading the configuration says lands in its log.
     let identity = ServerIdentity::claim(ServerKind::Background);
-    if let Ok(log) = identity.own_file("log") {
+    if let Ok(log) = identity.own_path("log") {
         super::log::send_output_to(&log);
     }
     let config = AppConfig::load();

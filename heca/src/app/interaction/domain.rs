@@ -44,7 +44,7 @@ pub(crate) fn domain_for(state: &AppState, source: InteractionSource) -> Domain 
     if base_context_is_dormant(
         state
             .layers
-            .top_modal_id(&state.window_root)
+            .top_modal_id(state.window_root.tree())
             .map(|id| state.layers.surface_key(id)),
         crate::chrome::content_covered(state),
         source,
@@ -52,7 +52,7 @@ pub(crate) fn domain_for(state: &AppState, source: InteractionSource) -> Domain 
         // A terminal shown in what covers the panes, holding the keyboard — not a pane's terminal
         // behind it, which may still hold it under something that did not take it.
         let terminal_keys = state.window_keyboard_terminal().is_some()
-            && heca_grid_ui::keyboard_owner(&state.window_root).is_some_and(|o| o.in_surface);
+            && heca_grid_ui::keyboard_owner(state.window_root.tree()).is_some_and(|o| o.in_surface);
         return Domain::Overlay { terminal_keys };
     }
     let keyboard_driven = matches!(
@@ -84,14 +84,14 @@ pub(crate) fn domain_for(state: &AppState, source: InteractionSource) -> Domain 
 }
 
 /// **Is the base context — panes, sidebar, floats — dormant?** The coarse half of
-/// `docs/surface-compositor.md` §2.
+/// the visibility rule.
 ///
 /// It used to be a single call to `chrome::content_covered` — a fact about **what is painted
 /// over** — used to decide **which context is live**. The two are orthogonal, and the exposé is
 /// exactly where they disagree: the map declares `lock: false` because you can still see
 /// the panes through it, and that geometric truth was also, accidentally, saying "the base context
 /// is still live". So `prefix+j` moved the focused pane behind the map, `prefix+p` opened the
-/// palette over it, and `prefix+/` picked sidebar rows the user could not see. §6's invariant names the shape of that bug: if you are special-casing a surface,
+/// palette over it, and `prefix+/` picked sidebar rows the user could not see. The rule names the shape of that bug: if you are special-casing a surface,
 /// the surface is mis-modelled.
 ///
 /// So the coarse question is asked coarsely. `modal` on a layer already answers it — it means

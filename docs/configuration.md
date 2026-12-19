@@ -180,12 +180,14 @@ background_transparency  = 0    # 0..=100 — 0 = opaque (default); >0 = translu
 # overlay_border_style = "bracketed"   # bracketed | bordered | none. Unset = the theme's
                                        # `overlay_frame`. Each widget's own border/glow is separate.
 
-# The two bars (px, clamped 16..=96), only used while the bar is shown
+# The two bars (px, clamped 16..=96): the least a bar is — it grows when its content needs more.
+# Only used while the bar is shown.
 # top_bar_height    = 32.0   # the tab bar
-# bottom_bar_height = 24.0   # the status bar
+# bottom_bar_height = 32.0   # the status bar
 
 # The `prefix+/` picker's letters
-hint_font_size = 12.0      # one size for EVERY letter in the app, in logical px
+# hint_font_size = 12.0    # one size for EVERY letter in the app, in logical px.
+                           # Unset = the theme's `hint_font_size` text step (`xs`: 12 at a 16 px UI font)
 # hint_color = "#ffb86c"   # overrides the theme's `hint_color` for every theme you load
 
 [appearance.terminal]
@@ -202,19 +204,20 @@ show_scrollbar = "when_needed"
 # Scrolled-up indicator badge ("N lines above", click snaps to bottom).
 # true | false (default true)
 show_scrolled_up_badge = true
-# Space between the pane edge and the terminal grid (logical px):
-#   padding                  — all four sides
+# The terminal's padding: the space between the pane frame and the text (logical px).
+# The terminal's own — a pane is only its frame:
+#   padding                  — all four sides (default: the theme's widgets.terminal.padding, 4)
 #   padding_top/bottom/left/right — override one side
-# The grid reflows into the smaller box (the program is told fewer cells), it is
-# never cropped. Default 0 (unchanged rendering).
-padding = 0
+# The text reflows into the smaller box (the program is told fewer cells), it is
+# never cropped.
+padding = 4
 ```
 
-Give a startup screen breathing room, the way most terminals do:
+Give the text more breathing room, or none at all:
 
 ```toml
 [appearance.terminal]
-padding = 6            # or per side: padding_top = 6, padding_left = 6, …
+padding = 8            # or per side: padding_top = 8, padding_left = 8, … ; 0 for none
 ```
 
 **How frost is produced:**
@@ -231,6 +234,46 @@ padding = 6            # or per side: padding_top = 6, padding_left = 6, …
 > **removed**. Use `background_blur` for tiled frost strength. (`terminal_blur`
 > only ever tinted behind panes and could not blur the desktop; the z=0 layer is
 > the real cross-platform fix.)
+
+### Space between and around the columns (`[appearance.workspace]`)
+
+The workspace is the scrolling area that holds the columns, between the bars and the sidebars.
+Its spacing follows CSS:
+
+- **`gap`** (px, default 8) — the space between two columns and between two panes stacked in a
+  column (CSS `gap`). Never at an edge, so changing it never moves the edges. Measured between the
+  outer edges of the two panes' borders (a border is drawn just outside its pane): at 0 two
+  borders touch and never overlap.
+- **`padding`** (px, default 0) — the space between the area's edge and the columns, every side
+  (CSS `padding`), measured from the outer edge of a pane's border — the border is drawn just
+  outside the pane, like a CSS `outline`. At 0 the borders touch the edges and are never cut.
+- **`padding_left`**, **`padding_right`**, **`padding_top`**, **`padding_bottom`** — one edge
+  alone (CSS `padding-left` …); a longhand wins over `padding` for its side. Unset, each takes
+  `padding`.
+- **`[appearance.sidebar] gap`** (px, default 12) — the space between a sidebar and the panes,
+  and the air around the sidebar's panel on its other sides, measured between the borders: at 0
+  the sidebar's border and the panes' borders sit side by side, both whole.
+
+```toml
+[appearance.workspace]
+gap = 8                  # between the columns and between stacked panes
+padding_left = 16        # 16 px at the left and right edges …
+padding_right = 16       # … nothing above or below
+```
+
+In niri's words: `gap` is niri's `gaps`, and `padding` is niri's `struts` plus the gaps (niri
+puts the gaps at the edges too, and struts of `-gaps` take them away).
+
+The old `[appearance.pane] gap`, `[appearance.pane] padding`, `struts` and a
+`[appearance.pane.padding]` table are no longer read; loading a config that still has them says
+which key to write instead.
+
+### The space inside a pane
+
+A pane is only its frame and border. Whatever it shows keeps its own distance from the frame: the
+terminal its **`[appearance.terminal] padding`** (the space between the frame and the text;
+default the theme's `widgets.terminal.padding`, 4 px), the header above it the theme's
+`widgets.pane_header.inset`. Content that declares no padding sits right against the frame.
 
 Reload any of these at runtime with `prefix+Shift+r`.
 
@@ -254,8 +297,13 @@ drove "glow + scanlines" were wrong). Reload at runtime with `prefix+Shift+r`.
 
 ```toml
 [appearance]
-tooltip_delay_ms = 500   # how long the pointer rests before a tooltip appears
+tooltip_delay = "500ms"   # how long the pointer rests before a tooltip appears
 ```
+
+A motion step (`"fast"`, `"normal"`, `"slow"`) or a time with its unit (`"500ms"`, `"0.5s"`); a bare
+number is refused, with the spelling to use. A quick tooltip — a label showing the whole of its cut
+text — waits half of it. `tooltip_delay_ms` is no longer read: a config that still sets it is told to
+write `tooltip_delay` instead.
 
 One value for every tooltip. A label whose text is cut shows the whole text on hover after half of
 it; a tooltip that sets its own delay in code keeps it. A reload (`prefix+Shift+r`) applies a change.
@@ -266,7 +314,7 @@ it; a tooltip that sets its own delay in code keeps it. A reload (`prefix+Shift+
 [settings]
 window_width = 1280           # Initial window width
 window_height = 800           # Initial window height
-window_min_width = 640        # The window cannot be made narrower than this (0 = no limit)
+window_min_width = 640        # The window cannot be made narrower than this (0 = only what the panes need)
 window_min_height = 400       # ... nor shorter than this (0 = no limit); it also never opens smaller
 mouse = true                  # Enable mouse interactions
 focus_follows_mouse = true    # Focus pane on hover
@@ -438,7 +486,7 @@ location = "none"            # hidden
 | `location` | `"bar.top"`, `"bar.bottom"`, or `"none"` (hidden, not taken out: a reload can bring it back) |
 | `side` | the part of the bar: `"start"` (left), `"center"` (the middle, centred in the whole bar) or `"end"` (right) |
 | `order` | where it sits among its part's items: lower first, ties as added (CSS `order`) |
-| `flex` | how much of the part's remaining width it takes (CSS `flex`); unset, as wide as its content |
+| `flex` | how much of the part's remaining width it takes (CSS `flex`): `2` is twice an item at `1`; unset or `0`, as wide as its content. An item is always at least as wide as its content: `flex` only shares out what is left |
 
 Every key is optional: what an entry does not say is what the code that added the item says. An `id`
 no item has is reported once and does nothing. A reload (`prefix+Shift+r`) applies the entries that
@@ -446,8 +494,11 @@ changed. Writing your own `[[bar_items]]` replaces the default list, so copy the
 keep. An item can also be moved while heca runs, from a script: `bar.add`, `bar.move` and
 `bar.remove` ([keybindings](keybindings.md#binding-a-plugin-or-provider-action)).
 
-The bars' own height is `[appearance] top_bar_height` / `bottom_bar_height` (32 by default); the air
-inside a bar is the theme's, above and below an item and at its sides, so an item sets none of it.
+The bars' own height is `[appearance] top_bar_height` / `bottom_bar_height` (32 by default) — the
+least a bar is: a bar grows when its content needs more (a larger UI font), as CSS `min-height`, and
+the panes start where it ends. The air inside a bar is the theme's, above and below an item and at
+its sides, and the bar gives its items their size (`Small`: text a share of the UI font), so an item
+sets neither.
 
 ## Notifications
 
@@ -487,9 +538,16 @@ history_limit = 100    # how many dismissed/expired ones the server remembers; 0
 - **Raising one** — from a keybinding, a script, or a plugin — is the `notify`
   action: `notify title="Build finished" body="3 warnings" severity=success`.
   Native Rust extensions use `heca::Notification::info("…").body("…").send()`.
+  Give two sends the same optional `tag` to replace the first notification instead of
+  stacking another: `notify title="Build finished" tag="build:editor" severity=success`.
+  An untagged send creates a new notification. `dedup_key` is the deprecated spelling;
+  for `notify` requests containing both, `tag` wins.
   An optional `.auto_dismiss(std::time::Duration::from_secs(10))` overrides the
   configured duration for that notification. `.sticky()` disables automatic expiry.
   A config reload affects future notifications, not deadlines already assigned.
+  Replacing a visible timed notification renews its deadline without changing the card's ID.
+  A newly attached window starts the bar at the remaining time; receiving the same snapshot
+  twice does not renew it.
 - **Notification history.** A toast that went away is not lost. `prefix+Ctrl+Alt+n` (the
   `notification_history` action — also in the command palette and over RPC) opens the command
   palette's **notifications mode** (`!`): every notification still on screen and every one the
@@ -533,7 +591,7 @@ normal = "Maple Mono Normal NF"  # Terminal font (omit → embedded Maple Mono f
 # italic = "..."                # optional distinct italic family
 
 [font.size]
-ui = 15.0                      # UI/chrome font size (default 15.0)
+ui = 16.0                      # UI/chrome font size (default 16.0) — only the text follows it
 terminal = 14.0                # Terminal font size (default 14.0)
 ```
 
@@ -601,7 +659,9 @@ handler (`open` / `xdg-open` / `start`):
   still goes to the terminal program.
 - **Keyboard** — `prefix+Shift+o` (`follow_link`) labels every visible link across
   all on-screen terminals with a letter; press the letter to open it, or `Esc` to cancel. It is
-  the same picker as `prefix+/`, over the links each terminal declares.
+  the same picker as `prefix+/`, over the links each terminal declares. A placed `Terminal` keeps
+  the letters aligned with its text when links, zoom or padding change; its caller supplies no
+  coordinates or input handlers.
 - **Selection mode** — `Shift+o` opens the link under the caret (`o` stays the
   flip-endpoint binding).
 - **Dropped files** — drop files on a terminal and their full paths are pasted into it, each
@@ -684,10 +744,10 @@ title_segments = ["location", "app_name", "git_branch", "git_status"]
 # configured keybinding.
 title_actions = ["split", "close"]
 
-# The frame: its width, and the width of the pane with the keyboard (unset: border_width).
-# Its colours are the theme's: `pane_border`, `pane_active_border`, `float_pane_border`.
+# The frame: one width for every pane. The pane with the keyboard is told apart by colour and
+# glow, never by width. Its colours are the theme's: `pane_border`, `pane_active_border`,
+# `float_pane_border`.
 # border_width        = 1.0
-# active_border_width = 2.0
 
 # The name drawn over a pane while it is dragged: a share of the pane's shorter side, kept
 # between two sizes (px). And how wide the "new column" opening beside a column is (a share).
@@ -787,6 +847,51 @@ pane's name when the program sent none; `"never"` hides it. Leave `agent_session
 list to drop the line there, or move it to change its place.
 The status is its glyph alone, in its tone; its label is the glyph's tooltip. Both come from
 `[settings.agents.statuses]`; an unlisted status id is its own tooltip.
+
+### For developers — how the bar is built, and adding a chip or button
+
+Each pane renders an in-pane **info bar**: ordered **segments** (left, "what the
+pane is") and **action buttons** (right). Both are driven by config lists under
+`[appearance.pane]` — `title_segments` and `title_actions` (fields of
+`PaneAppearance`). Order in the list = render order. Empty list hides that side;
+both empty ⇒ no bar and no reserved space. The user-facing list of supported values is this section; keep it in sync when you change them.
+
+Both are **named, not typed**: `title_segments` (chips) and `title_actions` (buttons) are lists of
+names, and which names exist is a registry in `heca/src/chrome/panes/pane_items/` (F012/T520) — heca's own
+and any a program built on heca adds (`demo.pane_button("show_notes")`, `demo.pane_chip("status", ..)`).
+An addition is a default: it shows while the list is still heca's own, and once the user writes
+their own list only their list counts (an omitted one is said once). The rules for turning a list of
+names into items are written once, in `pane_items/listing.rs`.
+
+How another crate adds any of this: [`docs/extending-heca.md`](extending-heca.md).
+
+The sidebar's pane row is the third kind: the view lists `[appearance.sidebar] pane_<view>_view` and
+`pane_current_view` (`title`, `cwd`, `git`, `agent`, `agent_session`, and any `demo.pane_line(..)`
+adds). A card follows the view and the focus and rebuilds its own lines. A line is a self-contained widget that subscribes to its pane's facts and
+rewrites itself in place (`heca/src/providers/workspaces/row_lines/mod.rs`); registering one is the same
+`PaneLineDef` heca's own two use.
+
+**To add a new chip:** register it in `builtin_chips()` (`heca/src/chrome/panes/pane_items/chips.rs`) — a
+name, and a function of `PaneFacts` (plain data about the pane; add a named field there if it needs
+one) returning a `PaneChip` or `None`. A chip with no data for a pane must return `None` (no empty
+pill). A chip whose text is a path says `Fit::PathLeft` so it is what gives way when the bar is
+narrow. Then update the supported-chips table above + `config.default.toml`.
+
+**To add a new button:**
+
+1. Register it in `builtin_buttons()` (`heca/src/chrome/panes/pane_items/buttons.rs`) → a name, the
+   action name its tooltip/danger read, its words, the catalog action its icon comes from, and what a
+   click sends. Reuse an **existing** `WmAction` (e.g. `Float` → `WmAction::Float`, `zoom` →
+   `WmAction::ZoomColumn`); do not invent a parallel code path. The tooltip (and its keybind) is then
+   automatic — see [hint-architecture.md § 10](hint-architecture.md#10-chrome-buttons--action-tooltip-keyhint-centralized--do-not-hand-roll). No new keymap entry needed if the action already has
+   a binding. (A button for an action a program built on heca declared needs none of this: it is
+   `demo.pane_button("short")`, and the action says everything else.)
+2. Steps 3–4 below.
+
+3. Per the action checklist, the action must already be reachable from keyboard +
+   RPC; the button just adds the mouse/UI path.
+4. Update the showcase pane-header demo + `docs/widgets.md` (grid-ui rule),
+   the supported-actions table above, and `config.default.toml`.
 
 ## Agent status and sounds
 
@@ -903,7 +1008,8 @@ inactive window, or behind a palette/dialog/focused dock, is not input-focused. 
 only stops the flash: it does not acknowledge the event or change the program's status. A newly
 attached window can still show pending feedback.
 
-The theme's `[flash] duration_s` and `pause_s` control each pulse's cadence, in **seconds**;
+The theme's `[flash] duration` and `pause` control each pulse's cadence, as times with their unit
+(`"2s"`, `"1s"`);
 `notification_flash` controls the total time, in **milliseconds**. It does not change colours,
 rounding, toast dismissal (`notification_system.auto_dismiss_ms`) or terminal-bell settings.
 
@@ -987,3 +1093,44 @@ color = "#89b4fa"
 [program.ranger]
 disabled = true
 ```
+
+### For developers — changing the built-in catalog
+
+- Foreground-program presentation uses canonical `[program.<id>]` entries with
+  optional raw-process aliases via `processes = [...]`.
+- `icon` values in the program catalog are semantic Phosphor icon names
+  (`terminal`, `file_code`, `folder_open`, `git_branch`, …), not raw glyph strings.
+- Built-in catalog defaults live in `config.default.toml` `[program]` (the single
+  source — `ProgramsConfig::default()` parses it); if you change them, update
+  this section in the same patch.
+- Users remove a built-in program mapping with `disabled = true`. Do not invent
+  empty-string semantics for inherited defaults.
+
+---
+
+## For developers — how the files are loaded and unbound
+
+Defaults are the **embedded** `config.default.toml` (settings/appearance/font/
+program) + `keybindings.default.toml` (keys) — the single source of truth, parsed
+at every startup (`heca-config/src/loader/`). User files are deep-merged on top:
+
+1. Embedded defaults (`config.default.toml` ⊕ `keybindings.default.toml`)
+2. An extension's own defaults, when a program built on heca ships them (see the top of this page)
+3. `~/.config/heca/config.toml` (user general config, optional)
+4. `~/.config/heca/keybindings.toml` (user keybindings, optional)
+
+Deep-merge rules: tables merge **per-key** (a partial user file overrides only the
+values it sets and keeps every other default); scalars and **arrays are replaced**
+wholesale (so a user `[[keys.command]]`/`[[keys.mode]]` list replaces the default
+list). `keys.unbind` removes specific bindings. Every built-in mode
+(each `[[keys.mode]]` in `keybindings.default.toml`) is **always merged back** by name in the app layer
+(`build_modes`, `heca/src/app/registry/modes.rs`): a user mode with the same name replaces its trigger and adds its bindings, so defining your own mode never drops sidebar/selection nav.
+`prefix+Shift+r` reloads both files at runtime.
+
+### How `[keys.unbind]` works
+
+- During config loading, all defaults are bound first
+- Then `[keys.unbind]` entries are processed
+- `unbind_and_deindex` (`heca/src/app/registry/binding.rs`) removes the binding from the layer's keymap — and from the binding index, so `--show-keys` and tooltips stop naming it
+- If the combo was also bound in global mode, it is removed from there too
+- The action itself still exists — you can rebind it to a different combo

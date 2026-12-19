@@ -4,9 +4,9 @@
 use crate::builders::{EventExt as _, IdentityExt as _};
 use crate::component::Component;
 use crate::hint::*;
-use crate::reactive::SignalGet as _;
 use crate::widgets::{Flex, Surface};
 use heca_core::layout::{Point, Rectangle, Size};
+use heca_reactive::SignalGet as _;
 
 /// A clickable widget laid out at `x`,`y` with size `w`x`h`.
 fn target_at(x: f64, y: f64, w: f64, h: f64) -> crate::WidgetModel {

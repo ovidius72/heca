@@ -1,6 +1,8 @@
 //! Registered containers factories.
 
 use super::*;
+use heca_grid_ui::PresenceExt as _;
+use heca_grid_ui::builders::Parent as _;
 
 pub(super) fn v_stack(
     node: &ViewNode,
@@ -115,7 +117,8 @@ pub(super) fn tree_layout(
 ) -> Result<heca_grid_ui::WidgetModel, RealizeError> {
     Ok({
         let parent: heca_grid_ui::WidgetModel = if node.children.is_empty() {
-            heca_grid_ui::WidgetModel::new(Flex::empty())
+            // No parent described: a place that takes no room.
+            heca_grid_ui::WidgetModel::new(Flex::row().hidden(true))
         } else {
             cx.child(node, 0)?
         };
@@ -135,7 +138,7 @@ pub(super) fn message_list(
     Ok({
         let mut list = with_props(heca_grid_ui::MessageList::new(), node, theme);
         for index in 0..node.children.len() {
-            list = list.entry(cx.child(node, index)?);
+            list = list.child(cx.child(node, index)?);
         }
         heca_grid_ui::WidgetModel::new(list)
     })
@@ -150,10 +153,14 @@ pub(super) fn item_group(
     Ok({
         // `expanded` arrives through the surface; the widget already defaults to expanded.
         let mut group = with_props(ItemGroup::new(text_of(node)), node, theme);
-        if let Some(on_toggle) = toggle_change(node, emit) {
-            group = group.on_toggle(on_toggle);
+        // A fold sends the bound action with the new state; it is delivered through the
+        // surface's emitter like every other action the surface sends.
+        if let Some(intent) = toggle_intent(node) {
+            let emit = emit.clone();
+            group = group
+                .on_toggle(intent)
+                .on_dispatch(move |intent| emit(intent));
         }
-        // The group's own header is `children[0]`; the realized rows follow it.
         attach_children(heca_grid_ui::WidgetModel::new(group), node, cx)?
     })
 }
@@ -194,22 +201,26 @@ pub(super) fn dock_frame(
         // Everything DockFrame exposes arrives through the surface, at the widget's own
         // defaults when unset.
         let mut dock = with_props(DockFrame::new(text_of(node)), node, theme);
-        if let Some(on_toggle) = toggle_change(node, emit) {
-            dock = dock.on_toggle(on_toggle);
+        // A fold sends the bound action with the new state; it is delivered through the
+        // surface's emitter like every other action the surface sends.
+        if let Some(intent) = toggle_intent(node) {
+            let emit = emit.clone();
+            dock = dock
+                .on_toggle(intent)
+                .on_dispatch(move |intent| emit(intent));
         }
         // Slots, named as the native builders: `header` is a title row of the plugin's own
         // (the frame still folds), `header_actions` the slot at its right (a search field, a count),
-        // `leading` the part before the title; everything else is body content — the body is
-        // the **default slot**, so an unslotted child lands there.
+        // everything else is body content — the body is the **default slot**, so an unslotted
+        // child lands there.
         for (index, child) in node.children.iter().enumerate() {
             let realized = cx.child(node, index)?;
             match slot_of(child) {
                 Some("header") => dock = dock.header(realized),
                 Some("header_actions") => dock = dock.header_actions(realized),
-                Some("leading") => dock = dock.leading(realized),
                 None => dock = dock.child(realized),
                 other => {
-                    warn_unknown_slot(node, child, other, &["header", "header_actions", "leading"]);
+                    warn_unknown_slot(node, child, other, &["header", "header_actions"]);
                     dock = dock.child(realized);
                 }
             }
@@ -228,8 +239,8 @@ pub(super) fn list(
     node: &ViewNode,
     cx: &mut RealizeCx<'_>,
 ) -> Result<heca_grid_ui::WidgetModel, RealizeError> {
-    use heca_grid_ui::reactive::{SignalGet, SignalUpdate, create_effect, signal};
     use heca_grid_ui::widgets::List;
+    use heca_reactive::{SignalGet, create_effect, signal};
 
     let items: Vec<ViewNode> = node.children.clone();
     let positions = signal((0..items.len()).collect::<Vec<usize>>());
@@ -241,10 +252,14 @@ pub(super) fn list(
             heca_grid_ui::WidgetModel::new(Flex::row())
         })
     });
-    if let Some(at) = node.props.get("selected").and_then(PropValue::as_float) {
-        list.selected_signal()
-            .set((at >= 0.0).then_some(at as usize));
-    }
+    // The row the plugin says is selected, kept by the list in a value of its own here.
+    let selected = heca_reactive::signal(
+        node.props
+            .get("selected")
+            .and_then(PropValue::as_float)
+            .and_then(|at| (at >= 0.0).then_some(at as usize)),
+    );
+    list = list.selected(selected);
     let emit = cx.emit().clone();
     if let Some(intent) = node.events.get(ViewEvent::Activate.name()) {
         let (intent, emit) = (intent.clone(), emit.clone());
@@ -252,7 +267,7 @@ pub(super) fn list(
             list.on_choose(move |at| emit(intent.clone().arg("index", PropValue::Int(at as i64))));
     }
     if let Some(intent) = node.events.get(ViewEvent::Move.name()) {
-        let (intent, selected) = (intent.clone(), list.selected_signal());
+        let intent = intent.clone();
         create_effect(move |before: Option<()>| {
             let now = selected.get();
             // The selection it starts with (the first run) is not a move.

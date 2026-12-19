@@ -1,4 +1,6 @@
+use heca_reactive::{SignalGet as _, SignalUpdate as _, signal};
 mod common;
+use heca_grid_ui::FrameWalk as _;
 use heca_grid_ui::prelude::*;
 use heca_grid_ui::scene::ArrowHeads;
 use heca_grid_ui::{
@@ -24,7 +26,15 @@ fn multiline_grows_to_its_limit_and_preserves_committed_text_and_selection() {
     assert!(input.base().bounds.size.h > empty_height);
     assert!(
         input.base().bounds.size.h
-            <= theme.font_size as f64 * 1.4 * 2.0 + theme.colors.input.padding as f64 * 2.0 + 1.0
+            <= theme.font_size() as f64 * 1.4 * 2.0
+                + theme
+                    .colors
+                    .input
+                    .padding
+                    .normal
+                    .resolve_in(theme.font_size(), &theme.colors) as f64
+                    * 2.0
+                + 1.0
     );
     let viewport = input.base().children[0].base().bounds;
     let caret = input.base().children[0].base().children[0].base().children[1]
@@ -52,7 +62,7 @@ fn an_input_inside_a_scrolled_container_selects_the_word_under_the_pointer() {
         .width(220.0)
         .height(90.0)
         .child(Flex::column().height(120.0))
-        .child(Input::new().value("alpha beta"));
+        .child(Input::new().default_value("alpha beta"));
     layout(&mut viewport, &Theme::default());
     viewport.scroll_to(120.0);
     let origin = viewport.base().children[1].base().children[0]
@@ -79,7 +89,7 @@ fn enter_adds_a_newline_and_submission_is_a_separate_intent() {
     let sink = sent.clone();
     let mut input = Input::new()
         .multiline(true)
-        .value("draft")
+        .default_value("draft")
         .on_submit(move |action| sink.borrow_mut().push(action));
     common::give_keyboard(&mut input);
     layout(&mut input, &Theme::default());
@@ -93,31 +103,53 @@ fn enter_adds_a_newline_and_submission_is_a_separate_intent() {
     assert_eq!(input.value_str(), "draft\n");
     assert!(sent.borrow().is_empty());
     heca_grid_ui::dispatch(&mut input, &Event::Widget(WidgetIntent::EditSubmit));
-    assert_eq!(sent.borrow().len(), 1);
+    assert_eq!(
+        *sent.borrow(),
+        ["draft\n"],
+        "submitting hands over the whole text"
+    );
     assert_eq!(input.value_str(), "draft\n");
 }
 
+/// **A list that grows keeps the entries it shows**: a new line arrives as a new entry, wrapped
+/// to the width, and the first entry is the same widget it was.
 #[test]
-fn a_message_feed_appends_wrapped_entries_without_replacing_old_widgets() {
+fn a_growing_list_appends_wrapped_entries_without_replacing_old_widgets() {
+    use heca_grid_ui::MapChildren as _;
+    use heca_reactive::{SignalGet as _, SignalUpdate as _};
+    let lines = heca_reactive::signal(vec![(0, "First entry".to_string())]);
     let mut list = MessageList::new()
         .width(160.0)
         .height(90.0)
-        .message("First entry");
-    let feed = list.feed();
+        .child(lines.keyed(
+            |(i, _): &(usize, String)| *i,
+            |line| {
+                let name = format!("entry{}", line.get_untracked().0);
+                Label::new(move || line.get().1).wrap(true).key(name)
+            },
+        ));
     layout(&mut list, &Theme::default());
-    let first_id = list.base().children[0].base().children[0].base().node;
-    heca_grid_ui::needs_layout(&list);
-    feed.message("A long entry that needs several wrapped lines to fit the viewport.");
+    let entry = |list: &MessageList, i: usize| {
+        let node = heca_grid_ui::node_with_key(list, &format!("entry{i}")).expect("an entry");
+        (node.base().focus_id(), node.base().bounds.size.h)
+    };
+    let first = entry(&list, 0).0;
+    heca_grid_ui::take_needs_layout(&list);
+    lines.update(|l| {
+        l.push((
+            1,
+            "A long entry that needs several wrapped lines to fit the viewport.".into(),
+        ))
+    });
     list.tick(0.0);
     assert!(
-        heca_grid_ui::needs_layout(&list),
+        heca_grid_ui::take_needs_layout(&list),
         "arrival requests layout, not only a repaint"
     );
     layout(&mut list, &Theme::default());
-    let entries = &list.base().children[0].base().children;
-    assert_eq!(entries.len(), 2);
-    assert_eq!(entries[0].base().node, first_id);
-    assert!(entries[1].base().bounds.size.h > entries[0].base().bounds.size.h);
+    let now = [entry(&list, 0), entry(&list, 1)];
+    assert_eq!(now[0].0, first, "the first entry is the same widget");
+    assert!(now[1].1 > now[0].1, "the long one wraps");
 }
 
 /// **The list's gap is the space between its entries** — set on the list, it reaches the part
@@ -132,15 +164,16 @@ fn a_message_lists_gap_spaces_its_entries() {
             .message("one")
             .message("two");
         layout(&mut list, &Theme::default());
-        list.tick(0.0);
-        layout(&mut list, &Theme::default());
-        let entries = &list.base().children[0].base().children;
-        let (a, b) = (entries[0].base().bounds, entries[1].base().bounds);
+        // Where each entry's words are drawn: the space between them is the gap.
+        let scene = common::paint(&list, &Theme::default());
+        let words = common::texts(&scene);
+        let at = |text: &str| words.iter().find(|t| t.text == text).expect(text).rect;
+        let (a, b) = (at("one"), at("two"));
         b.loc.y - (a.loc.y + a.size.h)
     };
-    assert!(space_between("none").abs() < 0.5, "no gap: entries touch");
+    assert!(space_between("0").abs() < 0.5, "no gap: entries touch");
     assert!(
-        space_between("lg") > space_between("sm"),
+        space_between("4") > space_between("2"),
         "a larger gap spaces them further"
     );
 }
@@ -152,7 +185,7 @@ fn nested_trees_share_space_and_leave_controls_in_the_dispatch_tree() {
         .branch(Label::new("one"))
         .branch(
             TreeLayout::new(Label::new("two"))
-                .branch(Button::new("leaf").on_click(move |_| clicked.set(true))),
+                .branch(Button::from("leaf").on_click(move |_| clicked.set(true))),
         )
         .width(500.0);
     layout(&mut tree, &Theme::default());
@@ -201,16 +234,18 @@ fn input_metrics_reflow_when_the_layout_theme_changes() {
     let mut input = Input::new()
         .multiline(true)
         .size(WidgetSize::Large)
-        .value("one\ntwo\nthree");
+        .default_value("one\ntwo\nthree");
     layout(&mut input, &theme);
     let initial = input.base().bounds.size.h;
     theme.colors.input.max_lines = 1;
-    theme.colors.input.padding = 4.0;
-    theme.font_size = 20.0;
+    theme.colors.input.padding = heca_theme::BySize::all(heca_theme::Space::Px(4.0));
+    let theme = theme.with_font_size(20.0);
     layout(&mut input, &theme);
     assert!(input.base().bounds.size.h < initial);
+    // One 28px line and 4px of padding each side, inside its border (part of the box).
+    let border = f64::from(heca_grid_ui::theme::edge_width(&theme.colors));
     assert!(
-        (input.base().bounds.size.h - 36.0).abs() <= 1.0,
+        (input.base().bounds.size.h - (36.0 + 2.0 * border)).abs() <= 1.0,
         "bounds: {:?}, font: {}",
         input.base().bounds,
         input.base().font
@@ -230,7 +265,7 @@ fn lines_follow_scale_opacity_and_nested_clipping() {
     let mut cx = PaintCx::new(&mut scene, &theme);
     cx.with_clip(clip, |cx| {
         cx.with_scale(2.0, Point::new(0.0, 0.0), |cx| {
-            cx.with_opacity(0.5, |cx| line.paint(cx))
+            cx.with_opacity(0.5, |cx| heca_grid_ui::paint_widget(&line, cx))
         })
     });
     let command = scene
@@ -241,7 +276,7 @@ fn lines_follow_scale_opacity_and_nested_clipping() {
         })
         .unwrap();
     assert_eq!(command.end.x, 200.0);
-    assert_eq!(command.width, theme.colors.border_width * 2.0);
+    assert_eq!(command.width, theme.border_width() * 2.0);
     assert_eq!(command.arrows, ArrowHeads::Both);
     assert!(command.color.a < theme.colors.accent.a);
     assert!(

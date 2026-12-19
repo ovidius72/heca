@@ -233,6 +233,7 @@ fn shown_to_a_window(
         if let ServerMsg::Notifications(views) = message {
             shown = views
                 .into_iter()
+                .map(|wire| wire.view)
                 .map(|view| (view.title, view.body, view.auto_dismiss))
                 .collect();
         }

@@ -18,7 +18,7 @@ fn hovering_hands_back_the_time_it_cost_rather_than_skipping_the_deadline() {
     );
 
     // The pointer rested for three seconds — a card read, then reached for.
-    assert!(store.extend_visible_deadlines(std::time::Duration::from_secs(3)));
+    assert!(store.release_hold(now, now + std::time::Duration::from_secs(3)));
     assert_eq!(
         store.notifications[&id].expires_at(),
         now.checked_add(std::time::Duration::from_secs(7)),
@@ -169,7 +169,7 @@ fn dedup_pending_moves_entry_to_fifo_front_without_displacing_visible() {
             .unwrap();
     }
     let pending_id = store
-        .push(NotificationDraft::new("Old").dedup_key("pending"), now)
+        .push(NotificationDraft::new("Old").tag("pending"), now)
         .unwrap()
         .notification_id();
     let later_id = store
@@ -178,7 +178,7 @@ fn dedup_pending_moves_entry_to_fifo_front_without_displacing_visible() {
         .notification_id();
 
     let duplicate = store
-        .push(NotificationDraft::new("Updated").dedup_key("pending"), now)
+        .push(NotificationDraft::new("Updated").tag("pending"), now)
         .unwrap();
     assert_eq!(duplicate.notification_id(), pending_id);
     assert!(!duplicate.update().visible_projection_changed());
@@ -191,7 +191,7 @@ fn dedup_history_reactivates_the_same_id() {
     let now = Instant::now();
     let mut store = NotificationStore::new(100);
     let id = store
-        .push(NotificationDraft::new("Old").dedup_key("history"), now)
+        .push(NotificationDraft::new("Old").tag("history"), now)
         .unwrap()
         .notification_id();
     assert!(matches!(
@@ -200,7 +200,7 @@ fn dedup_history_reactivates_the_same_id() {
     ));
 
     let duplicate = store
-        .push(NotificationDraft::new("New").dedup_key("history"), now)
+        .push(NotificationDraft::new("New").tag("history"), now)
         .unwrap();
     assert_eq!(duplicate.notification_id(), id);
     assert!(duplicate.update().visible_projection_changed());
@@ -213,11 +213,11 @@ fn history_limit_evicts_oldest_entry_and_its_dedup_key() {
     let now = Instant::now();
     let mut store = NotificationStore::new(1);
     let first = store
-        .push(NotificationDraft::new("First").dedup_key("first"), now)
+        .push(NotificationDraft::new("First").tag("first"), now)
         .unwrap()
         .notification_id();
     let second = store
-        .push(NotificationDraft::new("Second").dedup_key("second"), now)
+        .push(NotificationDraft::new("Second").tag("second"), now)
         .unwrap()
         .notification_id();
 
@@ -312,7 +312,7 @@ fn what_does_not_fit_becomes_one_card_that_counts_it() {
         "the slots keep what was there"
     );
     let summary = store
-        .notification_id_for_dedup_key(OVERFLOW_KEY)
+        .notification_id_for_tag(OVERFLOW_KEY)
         .expect("one card for the rest");
     assert_eq!(store.notifications[&summary].title, "5 more notifications");
     assert_eq!(
@@ -378,7 +378,7 @@ fn the_count_starts_again_after_its_card_leaves() {
     store.push(timed("waits"), now).unwrap();
     store.push(timed("a"), now).unwrap();
     store.push(timed("b"), now).unwrap();
-    let summary = store.notification_id_for_dedup_key(OVERFLOW_KEY).unwrap();
+    let summary = store.notification_id_for_tag(OVERFLOW_KEY).unwrap();
     assert_eq!(store.notifications[&summary].title, "2 more notifications");
     // Every card expires in turn: the first, the one waiting, the summary.
     for t in [5, 10, 15, 20] {
@@ -388,6 +388,6 @@ fn the_count_starts_again_after_its_card_leaves() {
     store.push(timed("next"), later).unwrap();
     store.push(timed("waits again"), later).unwrap();
     store.push(timed("c"), later).unwrap();
-    let summary = store.notification_id_for_dedup_key(OVERFLOW_KEY).unwrap();
+    let summary = store.notification_id_for_tag(OVERFLOW_KEY).unwrap();
     assert_eq!(store.notifications[&summary].title, "1 more notification");
 }

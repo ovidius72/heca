@@ -248,11 +248,13 @@ impl AppConfig {
         Ok(Self::with_theme(result?))
     }
 
-    /// `config` with the theme it names, its `[appearance]` overrides laid on, and what was wrong
-    /// with the theme — the one place a configuration gets its theme.
+    /// `config` with the theme it names, its `[appearance]` overrides laid on, at its UI font, and
+    /// what was wrong with the theme — the one place a configuration gets its theme.
     fn with_theme(config: Config) -> Self {
         let (mut theme, theme_problems) = theme::load_checked(&config.settings.theme);
         apply_overrides(&mut theme, &config.settings);
+        // The UI font every text, space and size step is a share of — set here, once.
+        let theme = theme.with_root_font(config.font.size.ui);
         Self {
             config,
             theme,

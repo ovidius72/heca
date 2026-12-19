@@ -46,7 +46,7 @@ pub fn native(event: ViewEvent) -> Option<EventKind> {
 }
 
 /// The described name of a native event a widget author listens to. `None` for the framework's
-/// own plumbing, which no author binds: typed text, the raw pointer stream, mounting.
+/// own plumbing, which no author binds: for example, typed text and the raw pointer stream.
 pub fn described(kind: EventKind) -> Option<ViewEvent> {
     use EventKind as K;
     use ViewEvent as V;
@@ -82,9 +82,7 @@ pub fn described(kind: EventKind) -> Option<ViewEvent> {
         | K::PointerRecheck
         | K::PointerDownOutside
         | K::DragInFlight
-        | K::DragSettled
-        | K::Mount
-        | K::Unmount => None,
+        | K::DragSettled => None,
     }
 }
 

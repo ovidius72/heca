@@ -64,7 +64,7 @@ pub(super) fn spawn_command(cx: &mut ServerCx<'_>, action: &WmAction) -> Vec<Cha
     if let Err(e) = cx.terminals.start(pane, spec, cx.asker.cell) {
         crate::notification::Notification::danger(format!("Couldn't run '{command}'"))
             .body(e.to_string())
-            .dedup_key(format!("spawn.failed:{command}"))
+            .tag(format!("spawn.failed:{command}"))
             .sticky()
             .send();
         return Vec::new();

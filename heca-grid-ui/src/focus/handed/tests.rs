@@ -35,7 +35,7 @@ impl Component for Control {
 
 /// A frame with a header and a content part, its content holding `inside` one level down — so
 /// what takes the keyboard is not the part itself.
-fn frame(header: impl Component + 'static, inside: impl Component + 'static) -> Grid {
+fn frame(header: impl Component, inside: impl Component) -> Grid {
     Grid::new()
         .template_row("auto 1fr")
         .template_area(["header", "content"])

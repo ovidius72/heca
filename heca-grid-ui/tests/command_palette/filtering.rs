@@ -1,4 +1,6 @@
 use super::*;
+use heca_grid_ui::FrameWalk as _;
+use heca_reactive::SignalGet as _;
 
 #[test]
 fn command_palette_is_overlay_active_only_while_open() {
@@ -58,8 +60,10 @@ fn command_palette_filters_on_the_label_not_the_description() {
     let ran = std::rc::Rc::new(std::cell::Cell::new(0u8));
     let (r1, r2) = (ran.clone(), ran.clone());
     let mut p = CommandPalette::new()
-        .command(Command::new("Close pane", move || r1.set(1)).description("Splits nothing."))
-        .command(Command::new("Split pane", move || r2.set(2)).description("Adds a column."))
+        .commands(vec![
+            Command::new("Close pane", move || r1.set(1)).description("Splits nothing."),
+            Command::new("Split pane", move || r2.set(2)).description("Adds a column."),
+        ])
         .default_open(true);
 
     for c in "split".chars() {
@@ -77,17 +81,20 @@ fn command_palette_filters_on_the_label_not_the_description() {
 /// name, because the widget ranks the text it shows rather than the label it was built with.
 #[test]
 fn a_live_label_is_both_redrawn_and_matched_by_its_new_name() {
-    use heca_grid_ui::reactive::SignalUpdate;
     use heca_grid_ui::{Command, CommandPalette, WidgetIntent};
+    use heca_reactive::SignalUpdate;
     let ran = std::rc::Rc::new(std::cell::Cell::new(""));
     let (a, b) = (ran.clone(), ran.clone());
+    let first = heca_reactive::signal(String::from("zsh"));
     let mut p = CommandPalette::new()
-        .command(Command::new("zsh", move || a.set("first")).id("one"))
-        .command(Command::new("bash", move || b.set("second")).id("two"))
+        .commands(vec![
+            Command::new(first, move || a.set("first")).id("one"),
+            Command::new("bash", move || b.set("second")).id("two"),
+        ])
         .default_open(true);
 
     // The host renames the first row — a pane's process changed, or it was renamed.
-    p.label_signals()[0].set("nvim".to_string());
+    first.set("nvim".to_string());
 
     for c in "nvi".chars() {
         type_text(&mut p, &c.to_string());
@@ -104,16 +111,16 @@ fn a_live_label_is_both_redrawn_and_matched_by_its_new_name() {
 /// or Ctrl+j/k scrolls itself into view, so the twentieth of thirty is on screen when selected.
 #[test]
 fn the_list_scrolls_to_keep_the_selected_row_in_view() {
-    use heca_grid_ui::{
-        Command, CommandPalette, Component, Event, LayoutEngine, Size, Theme, WidgetIntent,
-    };
+    use heca_grid_ui::{Command, CommandPalette, Event, LayoutEngine, Size, Theme, WidgetIntent};
     let theme = Theme::default();
     let viewport = Size::new(1200.0, 800.0);
-    let mut p = CommandPalette::new();
-    for i in 0..30 {
-        p = p.command(Command::new(format!("Command {i:02}"), || {}).description("does a thing"));
-    }
-    let mut p = p.default_open(true);
+    let mut p = CommandPalette::new()
+        .commands(
+            (0..30)
+                .map(|i| Command::new(format!("Command {i:02}"), || {}).description("does a thing"))
+                .collect::<Vec<_>>(),
+        )
+        .default_open(true);
     LayoutEngine::new().compute(&mut p, viewport);
     for _ in 0..20 {
         heca_grid_ui::dispatch(&mut p, &Event::Widget(WidgetIntent::MenuDown));
@@ -138,20 +145,20 @@ fn the_list_scrolls_to_keep_the_selected_row_in_view() {
 /// is up, so typing filters at once.
 #[test]
 fn a_palette_follows_the_signal_it_was_given() {
-    use heca_grid_ui::reactive::{SignalGet, SignalUpdate, signal};
-    use heca_grid_ui::{
-        Command, CommandPalette, Component, Event, LayoutEngine, Size, WidgetIntent,
-    };
+    use heca_grid_ui::{Command, CommandPalette, Event, LayoutEngine, Size, WidgetIntent};
+    use heca_reactive::{SignalGet, SignalUpdate, signal};
     let ran = std::rc::Rc::new(std::cell::Cell::new(false));
     let r = ran.clone();
     let open = signal(false);
     let mut p = CommandPalette::new()
-        .command(Command::new("Close pane", move || r.set(true)))
-        .command(Command::new("Toggle sidebar", || {}))
+        .commands(vec![
+            Command::new("Close pane", move || r.set(true)),
+            Command::new("Toggle sidebar", || {}),
+        ])
         .open(open);
     let viewport = Size::new(1200.0, 800.0);
     LayoutEngine::new().compute(&mut p, viewport);
-    assert!(!p.open_signal().get(), "closed while the signal is false");
+    assert!(!p.is_shown(), "closed while the signal is false");
 
     open.set(true);
     p.tick(0.0);
@@ -178,10 +185,11 @@ fn a_palette_follows_the_signal_it_was_given() {
 fn closing_dissolves_the_panel_and_resets_after_it() {
     use heca_grid_ui::{Command, CommandPalette, Component, LayoutEngine, Size};
     let viewport = Size::new(1200.0, 800.0);
-    let mut p = CommandPalette::new()
-        .command(Command::new("Close pane", || {}))
-        .command(Command::new("Toggle sidebar", || {}));
-    let query = p.query_signal();
+    let query = heca_reactive::signal(String::new());
+    let mut p = CommandPalette::new().query(query).commands(vec![
+        Command::new("Close pane", || {}),
+        Command::new("Toggle sidebar", || {}),
+    ]);
     p.show();
     p.tick(1.0);
     LayoutEngine::new().compute(&mut p, viewport);
@@ -209,18 +217,44 @@ fn closing_dissolves_the_panel_and_resets_after_it() {
     assert_eq!(query.get_untracked(), "", "and the query was reset");
 }
 
+/// **A host lowering the palette's flag plays the same exit as a close** — the panel dissolves
+/// and the palette stays on screen while it does, so a host keeping its layer up while it leaves
+/// sees the whole exit.
+#[test]
+fn lowering_the_flag_plays_the_whole_exit() {
+    use heca_grid_ui::{Command, CommandPalette, Component, LayoutEngine, Size};
+    let mut p = CommandPalette::new().commands(vec![Command::new("Close pane", || {})]);
+    p.show();
+    p.tick(1.0);
+    LayoutEngine::new().compute(&mut p, Size::new(1200.0, 800.0));
+    p.tick(0.0);
+
+    Component::close(&mut p);
+    p.tick(0.01);
+    let leaving = |p: &CommandPalette| p.presence().is_some_and(|presence| presence.is_leaving());
+    assert!(
+        leaving(&p) && p.is_shown(),
+        "the flag's exit dissolves, on screen"
+    );
+    p.tick(1.0);
+    p.tick(0.0);
+    assert!(!leaving(&p) && !p.is_shown(), "gone once it has played out");
+}
+
 /// **Closing a closed palette tells nobody.** A host listens to `open` and closes the palette's
 /// layer when it turns false; while the panel dissolves the layer is still there, so the host closes
 /// the palette again — and if that second write of `false` woke the listener, the two answered each
 /// other for ever and the app froze. A write that changes nothing wakes nobody.
 #[test]
 fn closing_a_closed_palette_wakes_nobody() {
-    use heca_grid_ui::reactive::{SignalGet, create_effect};
     use heca_grid_ui::{Command, CommandPalette, Component};
-    let mut p = CommandPalette::new().command(Command::new("Close pane", || {}));
+    use heca_reactive::{SignalGet, create_effect};
+    let open = heca_reactive::signal(false);
+    let mut p = CommandPalette::new()
+        .commands(vec![Command::new("Close pane", || {})])
+        .open(open);
     p.show();
     p.tick(1.0);
-    let open = p.open_signal();
     let woken = std::rc::Rc::new(std::cell::Cell::new(0));
     let count = woken.clone();
     create_effect(move |_| {

@@ -1,8 +1,9 @@
 //! [`Visibility`] — a signal-driven wrapper that hides or shows one child
 //! without rebuilding the tree.
 
-use crate::component::{Base, Component, PaintCx};
-use crate::reactive::{Signal, SignalGet, signal};
+use crate::builders::PresenceExt as _;
+use crate::component::{Base, Component};
+use heca_reactive::{Signal, SignalGet, signal};
 
 /// A wrapper that toggles one child's layout and paint presence from a boolean signal.
 ///
@@ -23,7 +24,6 @@ use crate::reactive::{Signal, SignalGet, signal};
 pub struct Visibility {
     base: Base,
     visible: Signal<bool>,
-    seen: bool,
 }
 
 impl Default for Visibility {
@@ -40,62 +40,37 @@ impl Visibility {
     /// Visibility::new().visible(cwd.is_some()).child(folder_line)
     /// ```
     pub fn new() -> Self {
-        let mut base = Base::container();
+        let mut base = Base::container().one_child();
         base.transparent = true;
         let visible = signal(true);
-        Self {
-            base,
-            visible,
-            seen: true,
-        }
+        // Out of the layout while it does not show (`display: none`) — the library follows it.
+        Self { base, visible }.hidden(move || !visible.get())
     }
 
-    /// **Whether the child shows** (default `true`) — a `bool`, or a value that changes (a
-    /// `Signal<bool>`, a `Memo<bool>`, a function reading signals), followed in place. Hidden means
-    /// gone from the layout, not only unpainted.
+    /// **Whether the child shows** (default `true`). Hiding removes it from layout, not from the
+    /// tree. Accepts a `bool` or a live value (`Signal<bool>`, `Memo<bool>` or a function).
+    ///
+    /// A previously visible child receives `on_disappear`, not `on_unmount`; showing it again
+    /// does not restart its mount subscription.
     ///
     /// ```ignore
     /// Visibility::new().visible(move || facts().git.is_some()).child(git_row)
     /// ```
-    pub fn visible(mut self, visible: impl crate::builders::IntoBoolValue) -> Self {
-        let visible = visible.into_bool_value();
-        let now = visible.now();
-        self.seen = now;
-        self.apply(now);
-        visible.show_in(self.visible);
+    pub fn visible(self, visible: impl crate::builders::IntoLive<bool>) -> Self {
+        visible.into_live().show_in(self.visible, &self.base);
         self
     }
 
     /// **The one widget it shows and hides.** A second call replaces the first: a `Visibility`
     /// wraps one thing — wrap a `Flex` to hide several together.
     pub fn child(mut self, child: impl crate::builders::IntoComponent) -> Self {
+        // Hidden, the wrapper takes its child with it: out of the layout, the paint and the
+        // picker's letters — a row of four status dots showing one is one dot wide.
         let child: crate::WidgetModel = child.into_component();
         // Transparent to layout as well as to paint: see `component::wrap_transparently`.
         crate::component::wrap_transparently(&mut self.base, child.as_ref());
-        self.base.children = vec![child];
-        let seen = self.seen;
-        self.apply(seen);
+        self.base.fill_content(None, child);
         self
-    }
-
-    /// Return the visibility signal so hosts can toggle the wrapped child live.
-    pub fn visible_signal(&self) -> Signal<bool> {
-        self.visible
-    }
-
-    /// **Hidden means gone from the layout — the wrapper's box as well as the child's.**
-    ///
-    /// A wrapper takes its size from what it wraps (`wrap_transparently`), so a wrapper holding a
-    /// hidden child still occupied that child's width: a sidebar row carries four status dots and
-    /// shows one, and the three that were hidden went on taking a dot's width each, overflowing a
-    /// slot sized for one and drawing the visible dot over the icon beside it. They collapsed
-    /// before only because the wrapper was squeezed by a row that had run out of room — the wrong
-    /// mechanism producing the right picture.
-    fn apply(&mut self, visible: bool) {
-        self.base.set_hidden(!visible);
-        for child in &mut self.base.children {
-            child.base_mut().set_hidden(!visible);
-        }
     }
 }
 
@@ -106,39 +81,5 @@ impl Component for Visibility {
 
     fn base_mut(&mut self) -> &mut Base {
         &mut self.base
-    }
-
-    fn remeasure(&mut self) {
-        let visible = self.visible.get_untracked();
-        self.seen = visible;
-        self.apply(visible);
-    }
-
-    fn paint(&self, cx: &mut PaintCx) {
-        if !self.base.visible.get_untracked() {
-            return;
-        }
-        for child in self
-            .base
-            .children
-            .iter()
-            .filter(|child| !child.base().style.layout.hidden)
-        {
-            crate::component::paint_child(child.as_ref(), cx);
-        }
-    }
-
-    fn tick(&mut self, dt: f32) -> bool {
-        let visible = self.visible.get_untracked();
-        if visible != self.seen {
-            self.seen = visible;
-            self.apply(visible);
-            self.base.mark_needs_paint();
-        }
-        let mut animating = false;
-        for child in self.base.children.iter_mut() {
-            animating |= child.tick(dt);
-        }
-        animating
     }
 }

@@ -56,7 +56,7 @@ impl ScrollingMut<'_> {
         let active = self.view.active_column;
         let Some(moved) = self
             .space
-            .left_boundary_transfer(active, delta, self.view.area.size.w)
+            .left_boundary_transfer(active, delta, self.area().size.w)
         else {
             return;
         };
@@ -89,7 +89,7 @@ impl ScrollingMut<'_> {
     /// Resize the active pane's height by `delta` logical px, trading with its neighbour —
     /// the keyboard form of [`resize_pane_height`](Self::resize_pane_height).
     pub fn resize_active_pane_height(&mut self, delta: f64) {
-        let (height, gaps) = (self.view.area.size.h, self.space.options.gaps);
+        let (height, gaps) = (self.area().size.h, self.space.options.gap_between());
         let col_idx = self.view.active_column;
         let Some(row) = self.reader().active_pane_row(col_idx) else {
             return;
@@ -103,7 +103,7 @@ impl ScrollingMut<'_> {
     /// logical px (mouse divider drag / RPC). No-op for single-pane columns or
     /// out-of-range indices. Mirrors the keyboard `resize_active_pane_height`.
     pub fn resize_pane_height(&mut self, col_idx: usize, pane_idx: usize, delta: f64) {
-        let (working_h, gaps) = (self.view.area.size.h, self.space.options.gaps);
+        let (working_h, gaps) = (self.area().size.h, self.space.options.gap_between());
         if let Some(col) = self.space.columns.get_mut(col_idx) {
             col.resize_pane_height(pane_idx, delta, working_h, gaps);
         }
@@ -119,6 +119,6 @@ impl ScrollingRef<'_> {
     /// [`achievable_delta`](super::ScrollingSpace::achievable_delta) asks it in advance so a two-sided
     /// move can be clamped once.
     fn clamped_width(&self, idx: usize, delta: f64) -> Option<(ColumnWidth, ColumnWidth)> {
-        self.space.clamped_width(idx, delta, self.view.area.size.w)
+        self.space.clamped_width(idx, delta, self.area().size.w)
     }
 }

@@ -1,23 +1,19 @@
 //! [`Gauge`] — a segmented Tron energy meter. A display widget: lit segments
 //! grow with a `0.0..=1.0` value and shift color along the bar (success → warning
-//! → danger), so a near-full gauge reads "hot". Bind it to a `Signal<f32>` via
-//! [`value`](Gauge::value) / [`set`](Gauge::set).
+//! → danger), so a near-full gauge reads "hot". Its value is fixed or follows the caller's
+//! ([`value`](Gauge::value)).
 
 use crate::builders::LayoutExt;
 use crate::component::{Base, Component, PaintCx};
-use crate::reactive::{Signal, SignalGet, SignalUpdate, signal};
+use crate::layout::metrics;
 use crate::scene::Glow;
 use crate::style::Length;
+use crate::style::SpaceExt as _;
 use heca_core::layout::{Point, Rectangle, Size};
+use heca_reactive::{Signal, SignalGet, signal};
 
-/// Default width (logical px).
-const DEFAULT_WIDTH: f32 = 168.0;
-/// Height (logical px).
-const HEIGHT: f32 = 18.0;
 /// Number of segments.
 const SEGMENTS: usize = 12;
-/// Gap between segments (logical px).
-const SEG_GAP: f64 = 3.0;
 
 /// A segmented energy meter.
 pub struct Gauge {
@@ -30,29 +26,26 @@ impl Gauge {
     /// A new gauge at 0.
     pub fn new() -> Self {
         let mut base = Base::new();
-        base.style.layout.width = Length::Px(DEFAULT_WIDTH);
-        base.style.layout.height = Length::Px(HEIGHT);
-        Self {
-            base,
-            value: signal(0.0),
-        }
+        let value = signal(0.0);
+        // Its value changes how it looks, never its size.
+        base.repaint_on(value);
+        let widget = Self { base, value };
+        // Read from the theme at every layout, so a reloaded theme re-measures it.
+        widget
+            .width(Length::theme(crate::measure!(widgets.gauge.default_width)))
+            .height(Length::theme(crate::measure!(widgets.gauge.height)))
     }
 
-    /// Set the initial value (clamped to `0.0..=1.0`).
+    /// **How full it is**, `0.0..=1.0` — fixed, or the caller's own value, followed: a
+    /// `Signal<f32>` is kept equal both ways. Outside `0.0..=1.0` it is drawn at the nearer end.
+    ///
+    /// ```ignore
+    /// Gauge::new().value(move || load.get())
+    /// ```
     #[heca_grid_ui_macros::prop]
-    pub fn value(self, value: f32) -> Self {
-        self.value.set(value.clamp(0.0, 1.0));
+    pub fn value(self, value: impl crate::builders::IntoLive<f32>) -> Self {
+        value.into_live().bind(&self.value, &self.base);
         self
-    }
-
-    /// Update the value (clamped).
-    pub fn set(&self, value: f32) {
-        self.value.set(value.clamp(0.0, 1.0));
-    }
-
-    /// The value signal — bind UI to it reactively.
-    pub fn state(&self) -> Signal<f32> {
-        self.value
     }
 }
 
@@ -83,15 +76,20 @@ impl Component for Gauge {
         let lit = (value * SEGMENTS as f32).round() as usize;
 
         let n = SEGMENTS as f64;
-        let seg_w = ((b.size.w - (n - 1.0) * SEG_GAP) / n).max(0.0);
+        let seg_w = ((b.size.w
+            - (n - 1.0) * f64::from(metrics().gauge.segment_gap.resolve(self.base.font)))
+            / n)
+            .max(0.0);
         for i in 0..SEGMENTS {
-            let x = b.loc.x + i as f64 * (seg_w + SEG_GAP);
+            let x = b.loc.x
+                + i as f64
+                    * (seg_w + f64::from(metrics().gauge.segment_gap.resolve(self.base.font)));
             let rect = Rectangle::new(Point::new(x, b.loc.y), Size::new(seg_w, b.size.h));
             let frac = i as f32 / SEGMENTS as f32;
             // Color shifts along the bar: low=success, mid=warning, high=danger.
-            let color = if frac < 0.6 {
+            let color = if frac < metrics().gauge.warning_from {
                 success
-            } else if frac < 0.85 {
+            } else if frac < metrics().gauge.danger_from {
                 warning
             } else {
                 danger
@@ -100,9 +98,9 @@ impl Component for Gauge {
                 let glow = Some(Glow {
                     color: glow_c,
                     // Per-widget glow, intended: this widget's own measure, still scaled by `glow_size`.
-                    // See docs/widgets.md → "Each widget's own glow and border".
-                    radius: 8.0,
-                    intensity: 0.12,
+                    radius: metrics().gauge.glow_radius.resolve(self.base.font)
+                        * metrics().gauge.glow,
+                    intensity: metrics().gauge.glow_intensity,
                 });
                 cx.rect(rect, color, None, 1.0, glow);
             } else {
@@ -123,5 +121,3 @@ impl Default for Gauge {
         Self::new()
     }
 }
-
-impl LayoutExt for Gauge {}

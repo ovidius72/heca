@@ -1,68 +1,62 @@
-//! [`ProgressBar`] — a determinate progress track whose accent fill animates
-//! toward a `0.0..=1.0` value. A display widget: bind it to a `Signal<f32>` via
-//! [`value`](ProgressBar::value) / [`set`](ProgressBar::set); the fill eases to
-//! the target over time in [`Component::tick`].
+//! [`ProgressBar`] — a determinate progress track whose accent fill moves to a
+//! `0.0..=1.0` value. Pass a number or a signal to [`ProgressBar::value`]; the fill moves
+//! to each new value through the library's [`Transition`](crate::Transition).
 
 use crate::builders::LayoutExt;
 use crate::component::{Base, Component, PaintCx};
-use crate::reactive::{Signal, SignalGet, SignalUpdate, signal};
+use crate::component::{Edge, Outline};
+use crate::layout::metrics;
 use crate::scene::Glow;
 use crate::style::Length;
+use crate::style::SpaceExt as _;
 use heca_core::layout::{Rectangle, Size};
+use heca_reactive::{Signal, SignalGet, signal};
 
-/// Default track width (logical px).
-const DEFAULT_WIDTH: f32 = 240.0;
-/// Track height (logical px).
-const HEIGHT: f32 = 8.0;
-/// Seconds for the fill to ease a full 0→1 sweep.
-const ANIM_DURATION: f32 = 0.25;
 // Per-widget glow, intended: this widget's own measure, still scaled by `glow_size`.
-// See docs/widgets.md → "Each widget's own glow and border".
-/// Fill glow radius (px).
-const GLOW_RADIUS: f32 = 12.0;
-/// Fill glow intensity.
-const GLOW_INTENSITY: f32 = 0.12;
 
 /// A determinate progress bar.
 pub struct ProgressBar {
     base: Base,
-    /// Target value in `0.0..=1.0`, exposed reactively via [`state`](ProgressBar::state).
+    /// Target supplied through [`ProgressBar::value`]; the animation clamps it to `0.0..=1.0`.
     value: Signal<f32>,
-    /// Animated displayed fraction, eased toward `value`.
-    shown: f32,
+    /// The fraction drawn, moving to each new value.
+    shown: crate::Animated<f32>,
 }
 
 #[heca_grid_ui_macros::props]
 impl ProgressBar {
     /// A new bar at 0.
     pub fn new() -> Self {
-        let mut base = Base::new();
-        base.style.layout.width = Length::Px(DEFAULT_WIDTH);
-        base.style.layout.height = Length::Px(HEIGHT);
-        Self {
-            base,
-            value: signal(0.0),
-            shown: 0.0,
-        }
+        let mut base = Base::new().outline(Outline::of(Edge::Theme));
+        let value = signal(0.0_f32);
+        // The caller's value may be anything; the bar draws it as a fraction.
+        let shown = base.animate(
+            move || value.get().clamp(0.0, 1.0),
+            crate::Transition::new(crate::Timing::theme(|theme| {
+                theme.widgets.progress.anim_duration
+            }))
+            .easing(crate::Easing::Linear),
+        );
+        let widget = Self { base, value, shown };
+        // Read from the theme at every layout, so a reloaded theme re-measures it.
+        widget
+            .width(Length::theme(crate::measure!(
+                widgets.progress.default_width
+            )))
+            .height(Length::theme(crate::measure!(widgets.progress.height)))
     }
 
-    /// Set the initial value (clamped to `0.0..=1.0`, no animation).
+    /// **How far along it is**, `0.0..=1.0` — fixed, or the caller's own value: a `Signal<f32>` is
+    /// kept equal both ways. Before the bar is first laid out the fill starts there; after, it moves
+    /// there. Outside `0.0..=1.0` it is drawn at the nearer end.
+    ///
+    /// ```ignore
+    /// ProgressBar::new().value(download.done)
+    /// ```
     #[heca_grid_ui_macros::prop]
-    pub fn value(mut self, value: f32) -> Self {
-        let v = value.clamp(0.0, 1.0);
-        self.value.set(v);
-        self.shown = v;
+    pub fn value(self, value: impl crate::builders::IntoLive<f32>) -> Self {
+        value.into_live().bind(&self.value, &self.base);
         self
-    }
-
-    /// Update the value (clamped); the fill animates toward it.
-    pub fn set(&self, value: f32) {
-        self.value.set(value.clamp(0.0, 1.0));
-    }
-
-    /// The value signal — bind UI to it reactively.
-    pub fn state(&self) -> Signal<f32> {
-        self.value
     }
 }
 
@@ -85,7 +79,7 @@ impl Component for ProgressBar {
                 cx.accent(),
                 t.colors.glow,
                 t.colors.muted,
-                t.colors.border_radius,
+                t.border_radius(),
             )
         };
         let b = self.base.bounds;
@@ -93,37 +87,21 @@ impl Component for ProgressBar {
         let radius = theme_radius.min((b.size.h / 2.0) as f32);
 
         // Track (theme-width border; none when borders are off).
-        let border = cx.border(muted);
+        let border = cx.edge(&self.base, Edge::Theme, muted);
         cx.rect(b, surface, border, radius, None);
 
         // Accent fill from the left, eased to the current fraction.
-        let frac = self.shown.clamp(0.0, 1.0) as f64;
+        let frac = f64::from(self.shown.get());
         if frac > 0.0 {
             let fill = Rectangle::new(b.loc, Size::new(b.size.w * frac, b.size.h));
             let glow = Some(Glow {
                 color: glow_c,
-                radius: GLOW_RADIUS,
-                intensity: GLOW_INTENSITY,
+                radius: (metrics().progress.glow_radius.resolve(self.base.font)
+                    * metrics().progress.glow),
+                intensity: metrics().progress.glow_intensity,
             });
             cx.rect(fill, accent, None, radius, glow);
         }
-    }
-
-    fn tick(&mut self, dt: f32) -> bool {
-        let target = self.value.get_untracked().clamp(0.0, 1.0);
-        if (self.shown - target).abs() < 1e-3 {
-            self.shown = target;
-            return false;
-        }
-        let step = dt / ANIM_DURATION;
-        self.shown = if self.shown < target {
-            (self.shown + step).min(target)
-        } else {
-            (self.shown - step).max(target)
-        };
-        // Damage just our own rect so the fill ease doesn't force a full redraw.
-        self.base.mark_needs_paint();
-        true
     }
 }
 
@@ -133,4 +111,46 @@ impl Default for ProgressBar {
     }
 }
 
-impl LayoutExt for ProgressBar {}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::FrameWalk as _;
+    use heca_reactive::SignalUpdate as _;
+
+    /// How far two fractions may differ and still be the same frame's.
+    const SAME: f32 = 1e-3;
+
+    fn laid_out(bar: ProgressBar) -> ProgressBar {
+        let mut bar = bar;
+        crate::layout::LayoutEngine::new().compute(&mut bar, Size::new(200.0, 100.0));
+        bar.tick(0.0);
+        bar
+    }
+
+    fn full_time() -> f32 {
+        let metrics = metrics();
+        metrics.seconds(metrics.progress.anim_duration)
+    }
+
+    /// **Given before it is shown, the fill starts there**; beyond the ends it is drawn at the end.
+    #[test]
+    fn it_starts_at_its_value() {
+        let mut bar = laid_out(ProgressBar::new().value(1.5));
+        assert!((bar.shown.get() - 1.0).abs() < SAME);
+        assert!(!bar.tick(full_time()), "nothing moves");
+    }
+
+    /// **The caller's value moves the fill at an even pace.**
+    #[test]
+    fn the_callers_value_moves_the_fill() {
+        let done = signal(0.0_f32);
+        let mut bar = laid_out(ProgressBar::new().value(done));
+        done.set(0.8);
+        assert!(bar.tick(full_time() / 4.0));
+        assert!(
+            (bar.shown.get() - 0.2).abs() < SAME,
+            "even pace: {}",
+            bar.shown.get()
+        );
+    }
+}

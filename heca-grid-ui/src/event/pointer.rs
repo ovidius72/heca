@@ -128,7 +128,8 @@ impl PointerEvent {
 /// knows what it means.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DragEvent {
-    /// What is being dragged — the source's own [`Base::key`](crate::component::Base::key).
+    /// What is being dragged — the source's own
+    /// [`BaseFields::key`](crate::component::BaseFields::key).
     pub item: String,
     /// Where the pointer is, in logical pixels.
     pub pos: Point,
@@ -144,9 +145,9 @@ pub struct DragEvent {
 /// **Which widget a pick landed on** — what a delegating ancestor needs, and nothing more.
 ///
 /// A pick is *nominal*, not spatial: it names a widget rather than a point, so this carries the
-/// picked widget's own identity ([`Base::key`](crate::component::Base::key)) rather than a cursor
-/// position. The bounds ride along because that is what a container wants in order to scroll the
-/// picked row into view or draw over it — the same thing
+/// picked widget's own identity ([`BaseFields::key`](crate::component::BaseFields::key)) rather
+/// than a cursor position. The bounds ride along because that is what a container wants in order to
+/// scroll the picked row into view or draw over it — the same thing
 /// [`Event::target_bounds`](Event::target_bounds) answers for a pointer event.
 #[derive(Clone, Debug, PartialEq)]
 pub struct HintEvent {
@@ -213,12 +214,14 @@ impl RawPointer {
     /// trackpad's pixels by a number of their own).
     ///
     /// - The lines are always filled in: a wheel's notches as they are, a trackpad's pixels counted
-    ///   in `line` — the height of one line of the host's UI text, in logical pixels.
+    ///   in lines of the UI text — the line of the font the window was laid out with, which the
+    ///   library knows, so no host works it out.
     /// - A trackpad keeps its pixels too ([`PointerEvent::delta_pixels`]), for a widget that
     ///   scrolls by its own unit.
     /// - `shift_to_x`: Shift is held, so a plain wheel's vertical turn scrolls sideways (a
     ///   trackpad that already moves sideways is left alone).
-    pub fn with_wheel(mut self, turn: WheelTurn, line: f32, shift_to_x: bool) -> Self {
+    pub fn with_wheel(mut self, turn: WheelTurn, shift_to_x: bool) -> Self {
+        let line = crate::layout::base_font() * crate::font::MONO_LINE_RATIO;
         let (lines, pixels) = match turn {
             WheelTurn::Lines(x, y) => ((x, y), None),
             WheelTurn::Pixels(x, y) if line > 0.0 => ((x / line, y / line), Some((x, y))),

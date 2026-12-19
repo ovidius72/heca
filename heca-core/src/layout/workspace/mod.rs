@@ -6,7 +6,7 @@ use super::types::*;
 /// This is heca's equivalent of NIRI's `Workspace<W>`, which contains
 /// both a `ScrollingSpace` (tiling) and a `FloatingSpace` (floating windows).
 ///
-/// It is **shared content** (F012, decision 463ccd07): which panes float is the same in every
+/// It is **shared content**: which panes float is the same in every
 /// window. Where each window draws a float, which float it has active and whether it is focused on
 /// the tiling or the floats are per window and live in its
 /// [`ScrollView`](super::window_view::ScrollView).

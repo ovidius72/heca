@@ -33,9 +33,9 @@
 
 use std::rc::Rc;
 
-use heca_grid_ui::reactive::Signal;
 use heca_grid_ui::widgets::{ContextMenu, Menu, MenuItem};
 use heca_grid_ui::{Component, Glyph, Theme};
+use heca_reactive::Signal;
 use heca_view::{Intent, PropMap, PropValue, ViewNode};
 
 use crate::intents::hint_intent;
@@ -75,13 +75,13 @@ impl FormBindings {
         self.text_signals.push((name, sig));
     }
 
-    /// The live value signal of a named text field, if it is an `Input`. `None` for non-text
-    /// fields or unknown names.
-    pub fn text_signal(&self, name: &str) -> Option<Signal<String>> {
+    /// **What a named text field holds, to follow** — read only: the field is the one place its
+    /// text changes. `None` for non-text fields or unknown names.
+    pub fn text(&self, name: &str) -> Option<heca_reactive::ReadSignal<String>> {
         self.text_signals
             .iter()
             .find(|(n, _)| n == name)
-            .map(|(_, s)| *s)
+            .map(|(_, s)| s.read_only())
     }
 
     /// Read every bound field's current value into a name→value map.
@@ -154,12 +154,9 @@ pub(crate) fn apply_tip_options(realized: &mut dyn Component, node: &ViewNode) {
     {
         tip.side = side;
     }
-    if let Some(delay) = node
-        .props
-        .get("tooltip_delay")
-        .and_then(PropValue::as_float)
-    {
-        tip.set_delay(delay as f32);
+    // A delay that does not read was reported and removed when the tree was checked.
+    if let Some(Ok(delay)) = node.props.get("tooltip_delay").map(crate::vocab::motion) {
+        tip.set_delay(delay);
     }
     if node.props.get("tooltip_quick").and_then(PropValue::as_bool) == Some(true) {
         tip.set_quick();
@@ -180,6 +177,7 @@ pub(crate) fn apply_common_props(
     //
     // Both halves: the theme is the default, not a wall. `Visual` used to be
     // unserializable precisely so appearance could not be reached — that is the rule this replaced.
+    // syntax-ok: this is the description's builder — every style property, by name, for every kind
     let style = realized.authored_style_mut();
     if let Some(merged) = merge_style_half(node, theme, style.layout) {
         style.layout = merged;
@@ -187,10 +185,23 @@ pub(crate) fn apply_common_props(
     if let Some(merged) = merge_style_half(node, theme, style.visual) {
         style.visual = merged;
     }
+    if let Some(animation) = node.props.get(vocab::ANIMATION).and_then(vocab::animation) {
+        realized.set_animation(animation);
+    }
     // Presence collapses the authored component as a whole, including a modal root.
     // Its visible panel may own dimensions, but cannot keep intercepting a hidden surface.
     if let Some(hidden) = node.props.get("hidden").and_then(PropValue::as_bool) {
-        realized.base_mut().style.layout.hidden = hidden;
+        // syntax-ok: this is the description's builder — the `hidden` prop of any kind, on a node
+        // already built and boxed, where no typed builder can be called.
+        realized.base_mut().set_hidden(hidden);
+    }
+    if let Some(on) = node
+        .props
+        .get("hidden_while_empty")
+        .and_then(PropValue::as_bool)
+    {
+        // syntax-ok: the description's builder, as for `hidden` above.
+        realized.base_mut().set_hidden_while_empty(on);
     }
     // **The menu this node opens**, read once here for every kind — like style and like the hint
     // below it.
@@ -269,7 +280,7 @@ pub(crate) fn apply_common_props(
         realized.base_mut().keyboard_to = Some(area.clone());
     }
     if let Some(PropValue::Bool(fallback)) = node.props.get("focus_fallback") {
-        realized.base_mut().focus_fallback = heca_grid_ui::reactive::signal(*fallback);
+        realized.base_mut().focus_fallback = heca_reactive::signal(*fallback);
     }
     // **What this node says on hover**, read once here for every kind, exactly like the key above.
     //
@@ -296,7 +307,7 @@ pub(crate) fn apply_common_props(
     // keep its box and hide its ink by no means at all, and the wrapper that does it natively
     // cannot be described. With both reachable there is nothing left for a `Visibility` kind to do.
     if let Some(PropValue::Bool(visible)) = node.props.get("visible") {
-        heca_grid_ui::reactive::SignalUpdate::set(&realized.base().visible, *visible);
+        heca_reactive::SignalUpdate::set(&realized.base().visible, *visible);
     }
     // **Where this node's letter sits**, read once here for every kind, like the tooltip above.
     //
@@ -314,7 +325,7 @@ pub(crate) fn apply_common_props(
         .and_then(PropValue::as_text)
         && let Some(placement) = hint_placement(name)
     {
-        style.placement = placement;
+        heca_reactive::SignalUpdate::set(&style.placement, placement);
     }
     if let Some(px) = node.props.get("hint_size").and_then(PropValue::as_float) {
         style.size = Some(px as f32);
@@ -322,15 +333,20 @@ pub(crate) fn apply_common_props(
     if let Some(name) = node.props.get("hint_tone").and_then(PropValue::as_text)
         && let Some(tone) = hint_tone(name)
     {
-        style.tone = Some(tone);
+        heca_reactive::SignalUpdate::set(&style.tone, Some(tone));
     }
 
-    if let Some(px) = node
+    // A step or pixels, read by the one conversion every space setting goes through.
+    if let Some(offset) = node
         .props
         .get("hint_offset_y")
-        .and_then(PropValue::as_float)
+        .and_then(|value| style::prop_to_input(value, theme))
+        .and_then(|value| heca_grid_ui::FromProp::from_prop(&value))
     {
-        style.offset_y = px;
+        style.offset_y = offset;
+    }
+    if let Some(area) = node.props.get("hint_anchor").and_then(PropValue::as_text) {
+        style.anchor = Some(area.into());
     }
     if let Some(outside) = node.props.get("hint_outside").and_then(PropValue::as_bool) {
         style.outside = Some(outside);

@@ -75,11 +75,11 @@ pub(crate) fn set_intent_sink(sink: Option<IntentSink>) {
 }
 
 /// **Send an action from inside a widget's callback** — the one way a callback that is handed a
-/// value rather than the event (a fold's new state, the card a grid chose, a toast's id, a
-/// scrollbar's position) names what it does:
+/// value rather than the event (the card a grid chose, a toast's id, a scrollbar's position)
+/// names what it does:
 ///
 /// ```ignore
-/// DockFrame::new(name).on_toggle(move |_| send(Intent::new("toggle_workspace_collapsed").arg("ws_idx", i)))
+/// stack.on_dismiss(|id| send(Intent::new("notification_dismiss_one").arg("id", PropValue::Int(id as i64))))
 /// ```
 ///
 /// It goes exactly where [`EventCx::dispatch`](crate::event::EventCx::dispatch) and `on_press` go:
@@ -137,7 +137,7 @@ mod tests {
             .child(Row::new().on_press(Intent::new("activated")))
             .child(Row::new().on_hint(Intent::new("picked")))
             .child(Row::new().on_click(|ev| ev.dispatch(Intent::new("clicked"))));
-        crate::pointer::fire_mounts(&mut root);
+        crate::component::lifecycle::mount_tree(&mut root);
         for row in 0..3 {
             assert!(
                 crate::hint::fire_hint(&mut root, &[row]),
@@ -185,7 +185,7 @@ mod tests {
             .child(Chooser {
                 base: crate::component::Base::new(),
             });
-        crate::pointer::fire_mounts(&mut root);
+        crate::component::lifecycle::mount_tree(&mut root);
         crate::component::deliver_to_path(
             &mut root,
             &[0],
@@ -202,24 +202,23 @@ mod tests {
     fn without_a_route_a_named_action_reaches_the_host() {
         let (host, _) = routes();
         let mut root = Flex::column().child(Row::new().on_press(Intent::new("activated")));
-        crate::pointer::fire_mounts(&mut root);
+        crate::component::lifecycle::mount_tree(&mut root);
         assert!(crate::hint::fire_hint(&mut root, &[0]));
         assert_eq!(*host.borrow(), ["activated"]);
         // And the route is gone once the widget's turn is over.
         assert!(ROUTE.with(|c| c.borrow().is_none()));
     }
 
-    /// **A callback handed a value sends to its container too** — here a dock frame's fold, which
-    /// it reports from `after_subtree`, after the click inside it was handled.
+    /// **A widget's own action reaches its container too** — here a dock frame's fold, sent from
+    /// the click on its title row.
     #[test]
-    fn a_fold_reported_after_the_subtree_reaches_the_container() {
+    fn a_fold_reaches_the_container() {
         use crate::widgets::DockFrame;
         let (host, routed) = routes();
         let seen = routed.clone();
         let mut root = Flex::column()
             .on_dispatch(move |intent| seen.borrow_mut().push(intent.action))
-            .child(DockFrame::new("Lobby").on_toggle(|_| send(Intent::new("folded"))));
-        crate::pointer::fire_mounts(&mut root);
+            .child(DockFrame::new("Lobby").on_toggle(Intent::new("folded")));
         crate::layout::LayoutEngine::new().compute(&mut root, crate::Size::new(300.0, 200.0));
         fn path_to_area(
             node: &dyn crate::component::Component,
@@ -258,7 +257,7 @@ mod tests {
                     .on_dispatch(move |intent| seen.borrow_mut().push(intent.action))
                     .child(Row::new().on_hint(|| send(Intent::new("listened")))),
             );
-        crate::pointer::fire_mounts(&mut root);
+        crate::component::lifecycle::mount_tree(&mut root);
         let picked = Got::default();
         for path in [vec![0], vec![1, 0]] {
             let seen = picked.clone();

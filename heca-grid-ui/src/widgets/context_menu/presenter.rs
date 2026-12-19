@@ -1,19 +1,20 @@
-use super::{ANCHOR_INSET, MAX_W, MENU_GLOW, MIN_W, PAD, ROWS};
 use super::{Menu, MenuAnchor};
+use super::{ROWS, menu_glow};
 use crate::builders::{LayoutExt, Parent, PlaceExt};
 use crate::component::{Base, Component, Event, GridKey, Handled, WidgetIntent};
-use crate::reactive::{Signal, SignalGet, SignalUpdate, signal};
 use crate::style::Fill;
 use crate::widgets::{Flex, Overlay};
 use heca_core::layout::{Point, Rectangle};
+use heca_reactive::{Signal, SignalGet, SignalUpdate, signal};
 use std::rc::Rc;
 
-/// **A named presenter for one [`Menu`], shown on right-click or the host's `open_content_context_menu`.**
+/// **A named presenter for one [`Menu`], shown on right-click or the host's
+/// `open_content_context_menu`.**
 ///
 /// It is also the panel: it realizes the menu's rows as real [`Row`](crate::widgets::Row)s in a
-/// light [`Overlay`] at the anchor the trigger chose — the overlay places the panel, draws its frame
-/// on the overlay layer and keeps it inside the window; the rows are sized by the layout engine and
-/// mark the chosen entry themselves. There is no separate panel type.
+/// light [`Overlay`] at the anchor the trigger chose — the overlay places the panel, draws its
+/// frame on the overlay layer and keeps it inside the window; the rows are sized by the layout
+/// engine and mark the chosen entry themselves. There is no separate panel type.
 ///
 /// ```
 /// use heca_grid_ui::prelude::*;
@@ -69,7 +70,8 @@ impl Clone for ContextMenu {
 }
 
 impl ContextMenu {
-    /// A menu identified by `name`, with no content yet — add it with [`child`](ContextMenu::child).
+    /// A menu identified by `name`, with no content yet — add it with
+    /// [`child`](ContextMenu::child).
     ///
     /// `name` is an **id**: what another component refers to this menu by. It is not shown; the
     /// title a panel displays comes from the [`Menu`].
@@ -91,18 +93,37 @@ impl ContextMenu {
     /// **The menu's own box** — one definition, used by [`new`](ContextMenu::new) **and** by
     /// `Clone`, so a cloned declaration is the same widget.
     ///
-    /// **Open is focused.** The menu follows `open` into [`Base::focused`]
+    /// **Open is focused.** The menu follows `open` into
+    /// [`BaseFields::focused`](crate::component::BaseFields::focused)
     /// ([`Base::follow_focus_modal`]), which is the whole of how it hears the keyboard: keys and
     /// the intents they resolve to go to the focus owner and bubble, so an open menu is on the
     /// path and a closed one is not. Its layer leaves the keyboard here (`keyboard(false)`).
     fn menu_base(open: Signal<bool>) -> Base {
-        let mut base = Base::new();
-        base.follow_focus_modal(open);
+        // The keyboard is in the menu while it is open; its cursor row shows where, not a ring
+        // round the menu.
+        let mut base = Base::new().focus_ring(false).one_child();
+        Self::follow(&mut base, open);
         // **A menu locks because it is a menu.** It demands a choice, so nothing behind it is
         // reachable while it is up — even though its panel is small. Without that, a prefix
         // sequence deliberately falling through the menu's key path reached the app and ran.
         base.lock = true;
         base
+    }
+
+    /// **Follow `open`**: the keyboard is in the menu while it is up, and its layer is built from
+    /// what the menu holds the first time it opens — whoever opened it: a `default_open`, the
+    /// caller's signal, an action. Built once: the layer then follows the same `open` itself, and
+    /// a new menu ([`set_menu`](Self::set_menu)) builds it again.
+    fn follow(base: &mut Base, open: Signal<bool>) {
+        base.follow_focus_modal(open);
+        base.on_change::<Self, bool>(
+            move || open.get(),
+            |menu, now| {
+                if now && menu.base.children.is_empty() {
+                    menu.realize();
+                }
+            },
+        );
     }
 
     /// The one [`Menu`] this presenter shows. Calling it again replaces the menu.
@@ -138,7 +159,7 @@ impl ContextMenu {
     /// The escape hatch for a trigger you invent — a left click, a long press:
     ///
     /// ```ignore
-    /// Button::new("More").on_click(move |ev| ctx.show(ev));
+    /// Button::from("More").on_click(move |ev| ctx.show(ev));
     /// ```
     ///
     /// The anchor is never the author's: a pointer event gives the cursor, a keyboard event gives
@@ -160,10 +181,35 @@ impl ContextMenu {
         self
     }
 
-    /// The preferred top-left position, clamped into the viewport at layout.
+    /// The preferred top-left position, clamped into the viewport at layout — a point, or one
+    /// the host keeps (the cursor where the menu was asked for), followed in place.
     #[heca_grid_ui_macros::prop]
-    pub fn anchor(self, at: Point) -> Self {
-        self.anchor.set(at);
+    pub fn anchor(mut self, at: impl crate::builders::IntoLive<Point>) -> Self {
+        at.into_live().layout_in(self.anchor, &mut self.base);
+        self
+    }
+
+    /// **What opens the menu** — your `Signal<bool>`, or the name of the action that opens it. It
+    /// closes itself on its dismiss key, a choice or a click outside, and writes your signal
+    /// `false` when it does. The same `.open` every surface takes — see
+    /// [`IntoOpen`](crate::builders::IntoOpen).
+    #[heca_grid_ui_macros::host_only("a described menu opens through its own `default_open`")]
+    pub fn open(self, by: impl crate::builders::IntoOpen) -> Self {
+        let own = self.open;
+        by.into_open().apply(own, Self::follow_open, self)
+    }
+
+    /// Follow `open` for whether the menu is up: the keyboard is in it while it is, and its layer
+    /// follows the same state.
+    fn follow_open(mut self, open: Signal<bool>) -> Self {
+        if open != self.open {
+            self.open = open;
+            self.base.open = open;
+            Self::follow(&mut self.base, open);
+            if self.is_open() {
+                self.realize();
+            }
+        }
         self
     }
 
@@ -184,48 +230,59 @@ impl ContextMenu {
     /// ([`CursorLook::Pill`](crate::widgets::CursorLook::Pill)).
     fn realize(&mut self) {
         self.assign_quick_picks();
-        let font = self.base.font;
         let selected = self.selected;
-        let rows: Vec<crate::WidgetModel> = self
-            .menu
-            .items
-            .iter()
-            .enumerate()
-            .map(|(i, item)| {
-                let chosen = move || selected.get() == i;
-                crate::WidgetModel::new(item.build_row(font, chosen))
-            })
-            .collect();
         let column = Flex::column()
-            .padding(PAD)
-            .min_width(MIN_W)
-            .max_width(MAX_W)
+            .padding(crate::style::Space::theme(crate::measure!(
+                widgets.context_menu.padding
+            )))
+            .min_width(crate::Length::theme(crate::measure!(
+                widgets.context_menu.min_width
+            )))
+            .max_width(crate::Length::theme(crate::measure!(
+                widgets.context_menu.max_width
+            )))
             .area(ROWS)
-            .child(rows);
+            .child(
+                self.menu
+                    .items
+                    .iter()
+                    .enumerate()
+                    .map(|(i, item)| {
+                        let chosen = move || selected.get() == i;
+                        crate::WidgetModel::new(item.build_row(chosen))
+                    })
+                    .collect::<Vec<_>>(),
+            );
         let layer = Overlay::new()
             .blocking(false)
             .keyboard(false)
-            .at_point_to(self.anchor, ANCHOR_INSET, self.centered)
+            .at_point_to(
+                self.anchor,
+                crate::style::Space::theme(crate::measure!(widgets.context_menu.anchor_inset)),
+                self.centered,
+            )
             .panel_edge(Fill::theme("accent").alpha("panel_border"))
-            .panel_glow(MENU_GLOW)
+            .panel_glow(menu_glow())
             .open(self.open)
             // The layer names its panel; the column inside keeps the menu's own name.
             .panel(Flex::column().child(column));
-        self.base.children = vec![crate::WidgetModel::new(layer)];
+        self.base.fill_content(None, crate::WidgetModel::new(layer));
         self.selected.set(self.enabled_from(0, true).unwrap_or(0));
     }
 
-    /// The name the column of rows carries — what finds the panel inside a tree.
-    pub const PANEL: &'static str = ROWS;
+    /// The name the menu's panel carries — the framed box the rows are laid out in, its edge
+    /// inside it — what finds the panel inside a tree.
+    pub const PANEL: &'static str = crate::widgets::Overlay::PANEL;
 
     /// **The rows, in order** — real children, laid out by the engine. Empty until the menu opens.
     pub fn rows(&self) -> &[crate::WidgetModel] {
         crate::component::area(self, ROWS).map_or(&[], |column| column.base().children.as_slice())
     }
 
-    /// **Where the panel is on screen** — the box the rows stack in. Empty before the menu opens.
+    /// **Where the panel is on screen** — the framed box, its edge inside it, the rows inside
+    /// that. Empty before the menu opens.
     pub fn panel_bounds(&self) -> Rectangle {
-        crate::component::area(self, ROWS).map_or_else(
+        crate::component::area(self, Self::PANEL).map_or_else(
             || Rectangle::from_size(heca_core::layout::Size::new(0.0, 0.0)),
             |column| column.base().bounds,
         )
@@ -264,16 +321,6 @@ impl ContextMenu {
     /// The rows' labels, in order — what a caller (or a test) can read back off a built panel.
     pub fn entry_labels(&self) -> Vec<Option<String>> {
         self.menu.item_labels()
-    }
-
-    /// The open-state signal — the host flips it on dismiss.
-    pub fn open_signal(&self) -> Signal<bool> {
-        self.open
-    }
-
-    /// The anchor signal — the host sets it before opening.
-    pub fn anchor_signal(&self) -> Signal<Point> {
-        self.anchor
     }
 
     fn is_open(&self) -> bool {
@@ -358,7 +405,8 @@ impl ContextMenu {
     }
 
     /// Set the callback fired when the menu is **dismissed** (Esc / outside-click). The host
-    /// wires this to its overlay-close path (mirrors [`Dialog::on_dismiss`](crate::widgets::Dialog)).
+    /// wires this to its overlay-close path (mirrors
+    /// [`Dialog::on_dismiss`](crate::widgets::Dialog)).
     #[heca_grid_ui_macros::host_only("behaviour crosses as an Intent, never a callback")]
     pub fn on_dismiss(mut self, f: impl Fn() + 'static) -> Self {
         self.on_dismiss = Some(Rc::new(f));
@@ -409,14 +457,6 @@ impl Component for ContextMenu {
     /// On screen only while open: closed, its rows are still children, and gone to every walk.
     fn is_shown(&self) -> bool {
         self.base.visible.get_untracked() && !self.base.style.layout.hidden && self.is_open()
-    }
-
-    /// **A layer is not scrolled into view.** `Base::focused` says this widget holds the keyboard
-    /// while it is open, and `wants_visible` defaults to exactly that — so an enclosing
-    /// `ScrollRegion` would scroll the page to wherever this widget's layout node happens to sit,
-    /// every frame it is open. A layer draws over the page; the page does not come to it.
-    fn wants_visible(&self) -> bool {
-        false
     }
 
     /// The menu's **input** surface is the panel. Closed, it takes nothing.
@@ -506,5 +546,3 @@ impl Component for ContextMenu {
         }
     }
 }
-
-impl LayoutExt for ContextMenu {}

@@ -13,7 +13,18 @@ pub fn unmount_child(root: &mut dyn Component, index: usize) -> Option<WidgetMod
     root.base_mut().children[index].close();
     crate::focus::settle(root);
     root.base_mut().mark_needs_layout();
-    Some(root.base_mut().children.remove(index))
+    let mut child = root.base_mut().children.remove(index);
+    super::lifecycle::unmount_tree(child.as_mut());
+    Some(child)
+}
+
+/// A shown node can be clipped out while one of its fixed descendants is visible.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct Footprint {
+    // Motion can change the pixels even when the same clip is completely filled.
+    bounds: Rectangle,
+    rect: Option<Rectangle>,
+    opacity: f32,
 }
 
 /// Logical-pixel margin added around each damaged widget so glow/shadow halos —
@@ -22,7 +33,8 @@ const DAMAGE_PAD: f64 = 64.0;
 
 /// Walk the tree and union the bounds of every widget flagged
 /// [`needs_paint`](Base::needs_paint) (padded for glow/shadow reach), **clearing
-/// the flags**. Returns the damage rect to repaint, or `None` if nothing changed.
+/// the flags**. A moving subtree damages both its last and current window-space
+/// footprints, including on the frame it leaves. Returns `None` if nothing changed.
 ///
 /// The host calls this each frame: on an animation/timed frame the result scissors
 /// the render to just the changed pixels; on an input frame the host repaints in
@@ -30,36 +42,97 @@ const DAMAGE_PAD: f64 = 64.0;
 /// A dirty hidden root still invalidates its old bounds once, erasing its last
 /// painted frame; its hidden descendants are skipped because their bounds are stale.
 pub fn collect_damage(root: &dyn Component) -> Option<Rectangle> {
-    fn union(a: Rectangle, b: Rectangle) -> Rectangle {
-        let x0 = a.loc.x.min(b.loc.x);
-        let y0 = a.loc.y.min(b.loc.y);
-        let x1 = (a.loc.x + a.size.w).max(b.loc.x + b.size.w);
-        let y1 = (a.loc.y + a.size.h).max(b.loc.y + b.size.h);
-        Rectangle::new(Point::new(x0, y0), Size::new(x1 - x0, y1 - y0))
+    fn padded(r: Rectangle) -> Rectangle {
+        Rectangle::new(
+            Point::new(r.loc.x - DAMAGE_PAD, r.loc.y - DAMAGE_PAD),
+            Size::new(r.size.w + 2.0 * DAMAGE_PAD, r.size.h + 2.0 * DAMAGE_PAD),
+        )
     }
-    fn walk(c: &dyn Component, acc: &mut Option<Rectangle>) {
+    fn walk(
+        c: &dyn Component,
+        parent: PaintTransform,
+        opacity: f32,
+        clip: Option<Rectangle>,
+        visible: bool,
+        acc: &mut Option<Rectangle>,
+    ) {
         let b = c.base();
+        let visible = visible && c.is_shown();
+        let frame = b.presence.frame();
+        let world = if frame.scale == 1.0 && frame.offset == (0.0, 0.0) {
+            parent
+        } else {
+            parent.nested(frame, c.animation_origin())
+        };
+        // Even when the box stands still, inherited opacity changes every painted child.
+        let opacity = opacity * frame.opacity;
+        // A shown but fully clipped node can still contain a painted fixed layer.
+        // Keep its presence distinct from a hidden subtree until the exit walk clears it.
+        let current = visible.then(|| {
+            // The backdrop and hint use the parent transform. The animated frame
+            // can be flush with a clip edge even when the layout box crosses it.
+            // Apply the outline allowance to each before combining their damage.
+            let painted = |transform: PaintTransform| {
+                let bounds = transform.rect(b.bounds);
+                let halo = transform.rect(padded(b.bounds));
+                let rect = match clip {
+                    Some(cut) if !b.is_fixed() => {
+                        let reach = DAMAGE_PAD as f32 * transform.scale;
+                        crate::scene::let_frame_through(cut, bounds, reach).intersection(halo)
+                    }
+                    _ => Some(halo),
+                };
+                Footprint {
+                    bounds,
+                    rect,
+                    opacity,
+                }
+            };
+            let mut current = painted(world);
+            if world != parent {
+                let outer = painted(parent);
+                current.rect = current
+                    .rect
+                    .into_iter()
+                    .chain(outer.rect)
+                    .reduce(|a, b| a.union(b));
+            }
+            current
+        });
+        let previous = b.last_footprint.replace(current);
+        let mut include = |r| *acc = Some(acc.map_or(r, |a| a.union(r)));
+        if previous != current {
+            for r in previous
+                .into_iter()
+                .chain(current)
+                .filter_map(|frame| frame.rect)
+            {
+                include(r);
+            }
+        }
         if b.needs_paint() {
             b.clear_needs_paint();
-            // Overlay widgets (tooltip bubble, command palette) paint outside their
-            // own `bounds`; `damage_bounds` lets them report the rect that actually
-            // changed. Default is `bounds`, so ordinary widgets are unaffected.
-            let r = c.damage_bounds();
-            let padded = Rectangle::new(
-                Point::new(r.loc.x - DAMAGE_PAD, r.loc.y - DAMAGE_PAD),
-                Size::new(r.size.w + 2.0 * DAMAGE_PAD, r.size.h + 2.0 * DAMAGE_PAD),
-            );
-            *acc = Some(acc.map_or(padded, |a| union(a, padded)));
+            let damage = padded(c.damage_bounds());
+            include(parent.rect(damage));
+            if parent != world {
+                include(world.rect(damage));
+            }
         }
-        if !b.visible.get_untracked() || b.style.layout.hidden {
+        if !visible && previous.is_none() {
             return;
         }
+        if b.children.is_empty() {
+            return;
+        }
+        // Paint may reserve a scrollbar lane or allow glow beyond the layout box.
+        let cut = c.children_clip_rect().map(|cut| world.rect(cut));
+        let clip = b.child_clip(clip, cut);
         for ch in &b.children {
-            walk(ch.as_ref(), acc);
+            walk(ch.as_ref(), world, opacity, clip, visible, acc);
         }
     }
     let mut acc = None;
-    walk(root, &mut acc);
+    walk(root, PaintTransform::IDENTITY, 1., None, true, &mut acc);
     acc
 }
 
@@ -74,6 +147,9 @@ pub fn overlay_occluded_at(root: &dyn Component, pos: Point) -> bool {
     if !root.is_shown() {
         return false;
     }
+    let Some(pos) = super::PaintTransform::local_point(root, pos) else {
+        return false;
+    };
     if root.overlay_occludes(pos) {
         return true;
     }
@@ -82,23 +158,6 @@ pub fn overlay_occluded_at(root: &dyn Component, pos: Point) -> bool {
         .any(|c| overlay_occluded_at(c.as_ref(), pos))
 }
 
-/// **Does any widget in this tree need laying out again?** Clears the flags as it walks.
-///
-/// The layout twin of [`collect_damage`], and the host calls it the same way — once a frame,
-/// before deciding whether to run [`LayoutEngine::compute`](crate::LayoutEngine::compute). It
-/// answers a question a repaint cannot: a widget that changed the *shape* of the tree has moved
-/// its siblings, and only a layout pass can put them right.
-///
-/// Unlike damage there is nothing to union — layout is a whole-tree pass, so the answer is a bool.
-/// Hidden subtrees are **not** skipped: a subtree that just became hidden is exactly the case that
-/// needs the pass, and its stale bounds are what the pass is about to fix.
-///
-/// ```ignore
-/// // In the host's frame, beside the existing damage call:
-/// if heca_grid_ui::needs_layout(&ui) {
-///     self.layout_dirty = true;
-/// }
-/// ```
 /// **The part of a tree that named itself `name`** — its grid area, read back.
 ///
 /// A widget with several parts asks for each one by the name it gave it, rather than by its
@@ -123,8 +182,8 @@ pub fn area<'a>(root: &'a dyn Component, name: &str) -> Option<&'a dyn Component
 /// swap its contents outright.
 ///
 /// It hands back the **slot** rather than the component, because replacing a part means replacing
-/// the model: `*slot = crate::WidgetModel::new(new_thing)`. Searching from a [`Base`] rather than a `Component` is
-/// what lets a widget ask about its own parts while it is still being built.
+/// the model: `*slot = crate::WidgetModel::new(new_thing)`. Searching from a [`Base`] rather than a
+/// `Component` is what lets a widget ask about its own parts while it is still being built.
 pub fn area_slot<'a>(base: &'a mut Base, name: &str) -> Option<&'a mut crate::WidgetModel> {
     for child in base.children.iter_mut() {
         if child.base().grid_area.as_deref() == Some(name) {
@@ -140,7 +199,87 @@ pub fn area_slot<'a>(base: &'a mut Base, name: &str) -> Option<&'a mut crate::Wi
     None
 }
 
-pub fn needs_layout(root: &dyn Component) -> bool {
+/// **The node a path of child indices leads to** — a path a walk of this same tree recorded (the
+/// keyboard's holder, the node under the pointer, a hint's target). `None` when a step is missing:
+/// the tree changed under the path. The one way to follow a path, so no walker keeps its own copy.
+pub fn node_at<'a>(root: &'a dyn Component, path: &[usize]) -> Option<&'a dyn Component> {
+    path.iter().try_fold(root, |node, &step| {
+        node.base().child_on_path(step).map(AsRef::as_ref)
+    })
+}
+
+/// [`node_at`], answering **the nearest node still standing** when a step is missing — for a
+/// caller that acts on what is there (the bounds under the pointer) rather than refusing.
+pub fn nearest_on_path<'a>(root: &'a dyn Component, path: &'a [usize]) -> &'a dyn Component {
+    nodes_on_path(root, path).last().unwrap_or(root)
+}
+
+/// [`node_at`], for a caller that must change the node it reaches.
+pub fn node_at_mut<'a>(
+    root: &'a mut dyn Component,
+    path: &[usize],
+) -> Option<&'a mut dyn Component> {
+    let mut node = root;
+    for &step in path {
+        node = node.base_mut().child_on_path_mut(step)?.as_mut();
+    }
+    Some(node)
+}
+
+/// **Every node a path passes through**, the root first and the node it leads to last — for a walk
+/// that reads something along the way (the region it is in, whether it is inside a surface). It
+/// stops where a step is missing, so its last node is the nearest one still standing.
+pub fn nodes_on_path<'a>(
+    root: &'a dyn Component,
+    path: &'a [usize],
+) -> impl Iterator<Item = &'a dyn Component> + 'a {
+    let mut steps = path.iter();
+    std::iter::successors(Some(root), move |node| {
+        node.base().child_on_path(*steps.next()?).map(AsRef::as_ref)
+    })
+}
+
+/// **The way to the first node below `root` that `found` says yes to**, depth first — a path to
+/// hand to [`click`] or [`node_at`].
+pub(crate) fn path_where(
+    root: &dyn Component,
+    found: &dyn Fn(&Base) -> bool,
+) -> Option<Vec<usize>> {
+    root.base()
+        .children
+        .iter()
+        .enumerate()
+        .find_map(|(step, child)| {
+            if found(child.base()) {
+                return Some(vec![step]);
+            }
+            path_where(child.as_ref(), found).map(|mut rest| {
+                rest.insert(0, step);
+                rest
+            })
+        })
+}
+
+/// **Take every layout request in this tree** — whether any widget needs laying out again, and the
+/// requests used up as it walks, as a host does once a frame. A check that must leave them for the
+/// host reads [`asks_for_layout`] instead.
+///
+/// The layout twin of [`collect_damage`], and the host calls it the same way — once a frame,
+/// before deciding whether to run [`LayoutEngine::compute`](crate::LayoutEngine::compute). It
+/// answers a question a repaint cannot: a widget that changed the *shape* of the tree has moved
+/// its siblings, and only a layout pass can put them right.
+///
+/// Unlike damage there is nothing to union — layout is a whole-tree pass, so the answer is a bool.
+/// Hidden subtrees are **not** skipped: a subtree that just became hidden is exactly the case that
+/// needs the pass, and its stale bounds are what the pass is about to fix.
+///
+/// ```ignore
+/// // In the host's frame, beside the existing damage call:
+/// if heca_grid_ui::take_needs_layout(&ui) {
+///     self.layout_dirty = true;
+/// }
+/// ```
+pub fn take_needs_layout(root: &dyn Component) -> bool {
     fn walk(c: &dyn Component, found: &mut bool) {
         let b = c.base();
         if b.needs_layout() {
@@ -154,6 +293,23 @@ pub fn needs_layout(root: &dyn Component) -> bool {
     let mut found = false;
     walk(root, &mut found);
     found
+}
+
+/// **Whether anything in `root` asks for a layout — only reading.** The question without the
+/// answer being used up: every request stays where it is, for the host's own
+/// [`take_needs_layout`] to take. What a check inside the library reaches for, so it never drops a
+/// request the host has not seen.
+///
+/// ```ignore
+/// assert!(heca_grid_ui::asks_for_layout(&root), "the new text asks for a layout");
+/// ```
+pub fn asks_for_layout(root: &dyn Component) -> bool {
+    root.base().needs_layout()
+        || root
+            .base()
+            .children
+            .iter()
+            .any(|child| asks_for_layout(child.as_ref()))
 }
 
 /// Translate a component's whole subtree by `(dx, dy)` — bounds only, no re-layout.
@@ -171,9 +327,16 @@ pub fn needs_layout(root: &dyn Component) -> bool {
 /// **This is the element's own displacement** — CSS `transform` on a box the layout already
 /// placed. A host placing a retained tree at an absolute point is the same operation from the other
 /// end, so the app uses this rather than a copy of its own.
+///
+/// A box placed on the window (`position: fixed`) inside the shifted subtree stays where it is, as
+/// a fixed box stays put while the page around it scrolls.
 pub fn shift_subtree(c: &mut dyn Component, dx: f64, dy: f64) {
+    if c.base().is_fixed() {
+        return;
+    }
     c.base_mut().bounds.loc.x += dx;
     c.base_mut().bounds.loc.y += dy;
+    super::observed_box::shifted(c);
     let n = c.base().children.len();
     for i in 0..n {
         let child = &mut c.base_mut().children[i];
@@ -185,7 +348,8 @@ pub fn shift_subtree(c: &mut dyn Component, dx: f64, dy: f64) {
 /// bubble or a group of notifications is moved after layout. The layout engine sized and arranged
 /// the box and everything in it; this moves the finished box, children and all, so its top-left
 /// corner lands on `to` (CSS `transform: translate`). Where `to` is comes from the shared placement
-/// rules ([`place_anchored`](crate::widgets::place_anchored), [`place_beside`](crate::widgets::place_beside), …).
+/// rules ([`place_anchored`](crate::widgets::place_anchored),
+/// [`place_beside`](crate::widgets::place_beside), …).
 ///
 /// Returns whether it moved. A box laid out once and kept (an overlay's panel, a menu) must be
 /// repainted when it moved; a bubble laid out again every paint must not ask, or it would ask
@@ -222,12 +386,16 @@ pub fn place_floating(c: &mut dyn Component, to: Point) -> bool {
 /// Adopting whatever the child declares keeps the chain unbroken, and a child that hugs still hugs,
 /// because then there is nothing to adopt.
 pub fn wrap_transparently(base: &mut Base, child: &dyn Component) {
+    wrap_transparently_as(base, child.base().style.layout);
+}
+
+/// [`wrap_transparently`] from the child's layout, for a wrapper that holds the child already.
+pub(crate) fn wrap_transparently_as(base: &mut Base, child: crate::style::Layout) {
     // **Saying it once, here.** A wrapper is transparent to layout *and* to the picker — it is the
     // widget inside it, so the two must not disagree about what it is.
     base.transparent = true;
     // Its width and height are taken from the child in the layout pass (`layout/build.rs`), once
     // the child has measured itself with its real font — not here, where it has not yet.
-    let child = child.base().style.layout;
     base.style.layout.max_width = base.style.layout.max_width.or(child.max_width);
     base.style.layout.max_height = base.style.layout.max_height.or(child.max_height);
     // **Whether it may be squeezed is the content's answer too.** Everything gives way by default,

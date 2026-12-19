@@ -123,7 +123,7 @@ pub(crate) fn handle_keyboard_input(
             {
                 // A layer's intents are stamped with the surface that owns them, which is what lets
                 // the policy tell the map acting on itself from the app being driven behind it.
-                let source = match state.layers.top_modal_id(&state.window_root) {
+                let source = match state.layers.top_modal_id(state.window_root.tree()) {
                     Some(id) if matches!(surface, FocusedSurface::Layer { .. }) => {
                         InteractionSource::Surface(state.layers.surface_key(id))
                     }

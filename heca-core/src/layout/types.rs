@@ -127,6 +127,12 @@ impl Size {
     pub fn to_point(&self) -> Point {
         Point::new(self.w, self.h)
     }
+
+    /// **This size, never smaller than `floor`** on either side — CSS's scroll size is content's
+    /// reach floored at the box's own size.
+    pub fn at_least(self, floor: Size) -> Size {
+        Size::new(self.w.max(floor.w), self.h.max(floor.h))
+    }
 }
 
 impl From<Point> for Size {
@@ -143,6 +149,19 @@ pub struct Rectangle {
 }
 
 impl Rectangle {
+    /// **This rectangle with `padding` taken off each side** — never smaller than nothing.
+    pub fn padded(self, padding: Padding) -> Rectangle {
+        let [left, right, top, bottom] =
+            [padding.left, padding.right, padding.top, padding.bottom].map(|side| side.max(0.0));
+        Rectangle::new(
+            Point::new(self.loc.x + left, self.loc.y + top),
+            Size::new(
+                (self.size.w - left - right).max(0.0),
+                (self.size.h - top - bottom).max(0.0),
+            ),
+        )
+    }
+
     pub const fn new(loc: Point, size: Size) -> Self {
         Self { loc, size }
     }
@@ -209,13 +228,20 @@ pub enum ColumnFocus {
     Row,
 }
 
+use heca_theme::Padding;
+
 /// Layout options derived from config.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LayoutOptions {
     /// Which pane focus lands on when it moves to the next column left or right.
     pub column_focus: ColumnFocus,
-    /// Gap between columns and panes in logical pixels.
-    pub gaps: f64,
+    /// The space between two columns and between two panes stacked in a column, in logical
+    /// pixels — CSS `gap`: never at an edge.
+    pub gap: f64,
+    /// The space between the edge of the panes area and the columns — CSS `padding`
+    /// ([`Padding`]), measured from a pane's box: its frame is drawn inside it, as a CSS `border`
+    /// is. None by default.
+    pub padding: Padding,
     /// Whether to center the focused column.
     pub center_focused_column: CenterFocusedColumn,
     /// Center single column even if it fits.
@@ -249,11 +275,28 @@ pub struct LayoutOptions {
     pub overview_gap: f64,
 }
 
+impl LayoutOptions {
+    /// **The space between the boxes of two columns, and of two stacked panes** — the
+    /// [`gap`](Self::gap), as CSS lays it: a pane's frame is drawn inside its box, so at gap 0 two
+    /// frames touch and never overlap. Every reader of the gap reads it here.
+    pub fn gap_between(&self) -> f64 {
+        self.gap.max(0.0)
+    }
+
+    /// **The box the columns are laid out in, inside `area`** — the padding taken off each side. A
+    /// pane's frame is inside its box, so at padding 0 it touches the area's edge and nothing that
+    /// clips at the area can cut it.
+    pub fn working_area(&self, area: Rectangle) -> Rectangle {
+        area.padded(self.padding)
+    }
+}
+
 impl Default for LayoutOptions {
     fn default() -> Self {
         Self {
             column_focus: ColumnFocus::Last,
-            gaps: 8.0,
+            gap: 8.0,
+            padding: Padding::default(),
             center_focused_column: CenterFocusedColumn::Never,
             always_center_single_column: false,
             default_column_width: ColumnWidth::Proportion(0.5),

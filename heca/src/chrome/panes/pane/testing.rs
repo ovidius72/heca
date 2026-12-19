@@ -1,5 +1,5 @@
 //! Shared fixtures for the pane surface's tests, so each test reads as its assertion rather than
-//! its setup (AGENTS.md § 0b-bis rule 7).
+//! its setup.
 
 use heca_core::layout::PaneId;
 
@@ -19,9 +19,7 @@ pub(crate) fn model(pane_id: u64) -> PaneShellModel {
         border_color: heca_config::theme::Theme::default().effective_pane_border(),
         active_border_color: heca_config::theme::Theme::default().effective_pane_active_border(),
         border_width: 1.5,
-        active_border_width: 1.5,
         border_radius: 4.0,
-        content_inset: 6.0,
         active_glow: (10.0, 0.55),
         float: None,
         move_modifier: heca_config::theme::ModifierKey::Super,
@@ -44,12 +42,20 @@ pub(crate) fn model_at(pane_id: PaneId, x: f32, y: f32, w: f32, h: f32) -> PaneS
 /// edges and nothing else.
 pub(crate) fn recording_callbacks() -> (PaneCallbacks, std::rc::Rc<std::cell::RefCell<Vec<PaneId>>>)
 {
+    recording_callbacks_following(heca_reactive::signal(None))
+}
+
+/// [`recording_callbacks`] whose pane with the keyboard is `active` — the test's own value, set to
+/// move the keyboard as the app's `set_active_pane` does.
+pub(crate) fn recording_callbacks_following(
+    active: heca_reactive::Signal<Option<PaneId>>,
+) -> (PaneCallbacks, std::rc::Rc<std::cell::RefCell<Vec<PaneId>>>) {
     let picked = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let sink = picked.clone();
     (
         PaneCallbacks {
             pick: std::rc::Rc::new(move |id| sink.borrow_mut().push(id)),
-            active_pane: heca_grid_ui::reactive::signal(None),
+            active_pane: active.read_only(),
         },
         picked,
     )

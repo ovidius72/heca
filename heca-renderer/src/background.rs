@@ -4,7 +4,7 @@
 //! into an offscreen target, blurs it once (via the **shared** [`Blur`]),
 //! and caches the blurred result. Panes then composite translucently over the
 //! cached view, so the frost is heca-owned and identical cross-platform (no
-//! OS-vibrancy dependency — see `compositor-blur-refactor-plan.md`).
+//! OS-vibrancy dependency).
 //!
 //! **Static + cached:** the gradient is static, so the blur is recomputed only
 //! when something changes — `resize` (new framebuffer size) or `set_params` (new

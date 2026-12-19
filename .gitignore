@@ -1,10 +1,8 @@
 /target
 /.pi
-/.agents
 book/
 heca-ui/
 .DS_Store
-# graphify's knowledge graph is a generated artifact (derived from the code's AST),
-# so it is not versioned — regenerate it with `graphify update .` (see CLAUDE.md).
+# graphify's generated graph: a local cache, never versioned.
 /graphify-out/
 graphify.db

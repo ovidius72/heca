@@ -1,4 +1,6 @@
 use super::*;
+use crate::FrameWalk as _;
+use crate::style::SpaceExt as _;
 
 #[test]
 fn sibling_surfaces_do_not_displace_a_centered_overlay() {
@@ -16,13 +18,15 @@ fn sibling_surfaces_do_not_displace_a_centered_overlay() {
             );
         crate::LayoutEngine::new().compute(&mut root, viewport);
         let panel = root.base().children[2].base().children[0].base().bounds;
-        assert_eq!(
-            Point::new(
-                panel.loc.x + panel.size.w / 2.0,
-                panel.loc.y + panel.size.h / 2.0
-            ),
-            Point::new(viewport.w / 2.0, viewport.h / 2.0),
-            "a sibling must not move a viewport-centered surface"
+        // Within half a pixel: content of an odd width centred in whole pixels sits half a pixel
+        // to one side.
+        let (cx, cy) = (
+            panel.loc.x + panel.size.w / 2.0,
+            panel.loc.y + panel.size.h / 2.0,
+        );
+        assert!(
+            (cx - viewport.w / 2.0).abs() <= 0.5 && (cy - viewport.h / 2.0).abs() <= 0.5,
+            "a sibling must not move a viewport-centered surface: ({cx}, {cy}) in {viewport:?}"
         );
     }
 }
@@ -124,7 +128,7 @@ fn host_draws(o: &Overlay) -> (Vec<HostCmd>, Vec<HostCmd>) {
     let mut scene = Scene::new();
     {
         let mut cx = PaintCx::new(&mut scene, &theme).with_viewport(Size::new(800.0, 600.0));
-        o.paint(&mut cx);
+        crate::component::paint_widget(o, &mut cx);
     }
     let host = |s: &Scene| -> Vec<HostCmd> {
         s.iter()
@@ -217,7 +221,7 @@ fn a_frosted_overlays_backdrop_fades_with_it() {
         .default_open(true);
     crate::layout::LayoutEngine::new().compute(&mut o, Size::new(800.0, 600.0));
     o.show();
-    while o.tick(0.05) {}
+    crate::testing::settle(|| o.tick(0.05));
 
     o.close();
     o.tick(0.05);
@@ -285,7 +289,7 @@ fn an_undecorated_overlay_draws_the_scrim_and_no_panel() {
 /// and Tab is not held inside it.
 #[test]
 fn an_overlay_that_does_not_take_the_keyboard_leaves_it_where_it_is() {
-    let open = crate::reactive::signal(false);
+    let open = heca_reactive::signal(false);
     let mut o = Overlay::new()
         .blocking(false)
         .keyboard(false)
@@ -299,7 +303,7 @@ fn an_overlay_that_does_not_take_the_keyboard_leaves_it_where_it_is() {
     };
     assert_eq!(o.on_event(&tab), Handled::No, "Tab passes on");
     // The order of the builders does not matter.
-    let open = crate::reactive::signal(false);
+    let open = heca_reactive::signal(false);
     let o = Overlay::new()
         .open(open)
         .keyboard(false)
@@ -312,7 +316,7 @@ fn an_overlay_that_does_not_take_the_keyboard_leaves_it_where_it_is() {
 /// keeps its panel whole instead of squeezing it into that widget's box.
 #[test]
 fn an_anchored_overlay_follows_a_moving_anchor_and_ignores_its_holders_box() {
-    let caret = crate::reactive::signal(Rectangle::new(
+    let caret = heca_reactive::signal(Rectangle::new(
         Point::new(40.0, 100.0),
         Size::new(8.0, 20.0),
     ));
@@ -330,9 +334,18 @@ fn an_anchored_overlay_follows_a_moving_anchor_and_ignores_its_holders_box() {
         crate::LayoutEngine::new().compute(root, Size::new(600.0, 400.0));
     };
     let panel = |root: &Flex| {
-        let holder = &root.base().children[0];
-        let overlay = &holder.base().children[0];
-        overlay.base().children[0].base().bounds
+        crate::area(root, super::super::PANEL_AREA)
+            .expect("the overlay's panel")
+            .base()
+            .bounds
+    };
+    // The theme's gap, at the overlay's font.
+    let gap = |root: &Flex| {
+        let font = crate::area(root, super::super::PANEL_AREA)
+            .expect("the overlay's panel")
+            .base()
+            .font;
+        f64::from(crate::layout::metrics().overlay.anchor_gap.resolve(font))
     };
     lay(&mut root);
     let first = panel(&root);
@@ -341,11 +354,7 @@ fn an_anchored_overlay_follows_a_moving_anchor_and_ignores_its_holders_box() {
         Size::new(200.0, 120.0),
         "whole, not the 60×20 holder"
     );
-    assert_eq!(
-        first.loc.y,
-        100.0 + 20.0 + DEFAULT_ANCHOR_GAP,
-        "under the anchor"
-    );
+    assert_eq!(first.loc.y, 100.0 + 20.0 + gap(&root), "under the anchor");
     caret.set(Rectangle::new(
         Point::new(90.0, 150.0),
         Size::new(8.0, 20.0),
@@ -354,7 +363,7 @@ fn an_anchored_overlay_follows_a_moving_anchor_and_ignores_its_holders_box() {
     let moved = panel(&root);
     assert_eq!(
         moved.loc,
-        Point::new(90.0, 150.0 + 20.0 + DEFAULT_ANCHOR_GAP),
+        Point::new(90.0, 150.0 + 20.0 + gap(&root)),
         "it followed"
     );
 }
@@ -364,6 +373,7 @@ fn an_anchored_overlay_follows_a_moving_anchor_and_ignores_its_holders_box() {
 #[test]
 fn an_overlay_places_beside_at_a_point_and_in_a_corner() {
     use crate::widgets::{BesideSide, ToastPosition};
+    use crate::{PropInput, SetProp};
     let place = |o: Overlay| {
         let mut o = o
             .blocking(false)
@@ -384,6 +394,10 @@ fn an_overlay_places_beside_at_a_point_and_in_a_corner() {
     let at = place(Overlay::new().at_point(Point::new(500.0, 100.0), 0.0, false));
     assert_eq!(at, Point::new(500.0, 100.0), "at the point");
     let corner = place(Overlay::new().corner(ToastPosition::BottomRight));
+    let described = Overlay::new().set_prop("corner", &PropInput::Text("bottom_right".into()));
+    assert_eq!(place(described), corner);
+    assert!(Overlay::HOST_ONLY_BUILDERS.contains(&"in_flow"));
+    // The panel's edge is inside its box, so the panel stands in the corner.
     assert_eq!(
         corner,
         Point::new(700.0, 560.0),
@@ -432,4 +446,113 @@ fn placing_the_panel_where_it_already_was_asks_for_no_frame() {
         Point::new(700.0, 560.0),
         "and it is in its corner"
     );
+}
+
+/// **The panel's edge is the panel's border** — inside the panel's box (`box-sizing:
+/// border-box`), so what the panel holds is laid out inside it, and the layer that holds the panel
+/// wears nothing. An undecorated overlay's panel wears no edge.
+#[test]
+fn the_panels_edge_is_the_panels_border_and_the_layer_wears_none() {
+    use crate::builders::PlaceExt;
+    let theme = crate::theme::Theme::default();
+    let open = |decorated: bool| {
+        let mut root = Flex::column().width(400.0).height(300.0).child(
+            Overlay::new()
+                .decorated(decorated)
+                .panel(
+                    Flex::column().width(100.0).height(50.0).child(
+                        Flex::column()
+                            .width(Length::FULL)
+                            .height(Length::FULL)
+                            .area("inside"),
+                    ),
+                )
+                .default_open(true)
+                .area("layer"),
+        );
+        crate::LayoutEngine::new().compute(&mut root, Size::new(400.0, 300.0));
+        let layer = crate::area(&root, "layer").expect("the layer");
+        let panel = crate::area(&root, PANEL_AREA).expect("the panel");
+        let inside = crate::area(&root, "inside")
+            .expect("laid out")
+            .base()
+            .bounds;
+        (
+            layer.base().border_width(&theme.colors),
+            f64::from(panel.base().border_width(&theme.colors)),
+            panel.base().bounds,
+            inside,
+        )
+    };
+    let (layer, edge, panel, inside) = open(true);
+    assert_eq!(layer, 0.0, "the layer wears nothing");
+    assert!(edge > 0.0, "the panel wears the edge");
+    assert_eq!(
+        (inside.loc.x, inside.size.w),
+        (panel.loc.x + edge, panel.size.w - 2.0 * edge),
+        "what the panel holds is inside its edge"
+    );
+    let (_, edge, panel, inside) = open(false);
+    assert_eq!(edge, 0.0, "an undecorated panel wears no edge");
+    assert_eq!(inside, panel);
+}
+
+/// **The panel's edge follows a live `decorated`** — declared once where the panel is composed,
+/// worn while the value holds: turned off after the overlay is built, the next layout lays what the
+/// panel holds out to its box, with nobody reaching into the panel.
+#[test]
+fn the_panels_edge_follows_a_live_decorated() {
+    use crate::builders::PlaceExt;
+    use heca_reactive::SignalUpdate as _;
+    let theme = crate::theme::Theme::default();
+    let decorated = heca_reactive::signal(true);
+    let mut root = Flex::column().width(400.0).height(300.0).child(
+        Overlay::new()
+            .decorated(decorated)
+            .panel(
+                Flex::column().width(100.0).height(50.0).child(
+                    Flex::column()
+                        .width(Length::FULL)
+                        .height(Length::FULL)
+                        .area("inside"),
+                ),
+            )
+            .default_open(true),
+    );
+    let lay_out = |root: &mut Flex| {
+        crate::LayoutEngine::new().compute(root, Size::new(400.0, 300.0));
+        let panel = crate::area(root, PANEL_AREA).expect("the panel");
+        let inside = crate::area(root, "inside").expect("laid out").base().bounds;
+        (
+            panel.base().border_width(&theme.colors),
+            panel.base().bounds,
+            inside,
+        )
+    };
+    let (edge, panel, inside) = lay_out(&mut root);
+    assert!(
+        edge > 0.0 && inside != panel,
+        "decorated: the panel wears its edge"
+    );
+    decorated.set(false);
+    let (edge, panel, inside) = lay_out(&mut root);
+    assert_eq!(edge, 0.0, "undecorated now: no edge");
+    assert_eq!(inside, panel, "what the panel holds fills it");
+}
+
+#[test]
+fn returning_to_flow_releases_a_live_rect() {
+    let left = heca_reactive::signal(Length::Px(30.0));
+    let mut layer = Overlay::new()
+        .at_rect(left, Length::Auto, Length::Auto, Length::Auto)
+        .in_flow()
+        .panel(Label::new("Menu"))
+        .default_open(true);
+    let mut engine = crate::LayoutEngine::new();
+    let viewport = Size::new(420.0, 400.0);
+    engine.compute(&mut layer, viewport);
+    assert!(layer.base().style.layout.placement.is_none());
+    left.set(Length::Px(60.0));
+    engine.compute(&mut layer, viewport);
+    assert!(layer.base().style.layout.placement.is_none());
 }

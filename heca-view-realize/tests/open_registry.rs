@@ -23,7 +23,9 @@ fn a_custom_widget_is_realized_inside_a_builtin_without_an_enum_or_dispatch_edit
             .properties::<Label>(),
         )
         .expect("new definition");
-    let tree = ViewNode::new(WidgetId::VStack).child(ViewNode::new("test.custom_label"));
+    let tree = ViewNode::new(WidgetId::VStack).child(
+        ViewNode::new("test.custom_label").prop("animation", heca_view::ViewAnimation::Fade.into()),
+    );
     let widget = registry
         .realize(
             &tree,
@@ -32,17 +34,16 @@ fn a_custom_widget_is_realized_inside_a_builtin_without_an_enum_or_dispatch_edit
             &mut FormBindings::default(),
         )
         .expect("registered nested widget");
-    assert_eq!(
-        widget.base().children[0].text_summary().as_deref(),
-        Some("Host extension")
-    );
+    let label = widget.base().children.first().expect("registered child");
+    assert_eq!(label.text_summary().as_deref(), Some("Host extension"));
+    assert!(label.presence().unwrap().is_animated());
     assert_eq!(
         registry
             .get(&WidgetId::new("test.custom_label"))
             .expect("metadata")
             .metadata()
             .properties,
-        Label::PROP_NAMES
+        [Label::PROP_NAMES, &["animation"]].concat()
     );
 }
 

@@ -320,7 +320,7 @@ fn test_spawn_command_takes_a_folder() {
     assert_eq!(cwd.as_deref(), Some("/tmp/work"));
 }
 
-/// **Moving a dock is an action first** (T333): the line a keybinding's `args`, a menu entry, a
+/// **Moving a dock is an action first**: the line a keybinding's `args`, a menu entry, a
 /// plugin and an RPC call all send builds the same action the drag will post. A drag that could do
 /// something no key can would break input parity.
 #[test]

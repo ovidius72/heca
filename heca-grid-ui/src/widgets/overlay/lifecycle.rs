@@ -4,16 +4,13 @@ use super::*;
 
 impl Overlay {
     /// **Put it on screen.** If an [`animation`](Overlay::animation) was declared it plays;
-    /// if not, it is simply up. Already up, or still on its way out, and nothing happens.
+    /// if not, it is simply up. Already up, nothing happens; on its way out, it turns back from
+    /// where it is.
     ///
     /// Opening is also where the keyboard is placed, when the surface said where it should go —
     /// here rather than at construction, because a surface is built once and opened many times.
     pub fn show(&mut self) {
-        // Refuses while the exit is still playing, exactly as `Presence::enter` does — asked here
-        // so the open flag is not raised on a surface that is still going away.
-        if self.base.presence.is_leaving() {
-            return;
-        }
+        // On its way out, this turns it back from where it is — the rule lives in `Presence`.
         self.base.open.set(true);
         self.settle();
     }
@@ -22,17 +19,19 @@ impl Overlay {
     ///
     /// There are two ways in and they must not each carry their own version of what opening means:
     /// a caller says [`show`](Overlay::show), or the open flag is simply set — by
-    /// [`SurfaceHandle`], by [`open`](Overlay::open), by a host binding its own state.
+    /// [`open`](Overlay::open), by a host binding its own state.
     /// Reacting in the verb alone is what left the second way half-done: the arrival played,
-    /// because [`tick`](Component::tick) follows the flag every frame, but the keyboard was never
+    /// because the frame walk follows the flag every frame, but the keyboard was never
     /// put where the surface said, because that lived in `show` and nothing else called it. A
     /// surface raised by a signal came up with the keyboard nowhere.
     ///
     /// So the rule lives here and is asked at both moments: `show` runs it at once (the keyboard
-    /// must not wait for the next frame), and `tick` runs it every frame for everyone else.
+    /// must not wait for the next frame), and the frame walk calls `show` when the flag was set
+    /// by anyone else.
     pub(super) fn settle(&mut self) {
         let was_open = self.base.presence.is_open();
-        self.base.presence.follow(self.base.open.get_untracked());
+        let open = self.base.open.get_untracked();
+        self.base.presence.follow(open);
         if !was_open && self.base.presence.is_open() {
             // A completed exit hid the surface. Every opening path returns through this edge.
             self.base.visible.set(true);
@@ -56,7 +55,9 @@ impl Overlay {
     }
 
     /// **Dismiss it.** With an animation this begins the exit and the surface stays on screen,
-    /// inert, until the gesture has played out; with none, it is gone now.
+    /// inert, until the exit has played out; with none, it is hidden immediately. Closing a
+    /// retained overlay is not unmounting: its panel can disappear and reappear on another open
+    /// without releasing its mount-owned resources.
     pub fn close(&mut self) {
         self.base.presence.leave();
         self.base.open.set(false);
@@ -68,16 +69,6 @@ impl Overlay {
             true => self.close(),
             false => self.show(),
         }
-    }
-
-    /// The open-state signal — the host (or composing widget) binds this.
-    /// **A handle to show and close this surface from anywhere.** See [`SurfaceHandle`].
-    pub fn handle(&self) -> SurfaceHandle {
-        SurfaceHandle::new(self.base.open)
-    }
-
-    pub fn open_signal(&self) -> Signal<bool> {
-        self.base.open
     }
 
     pub(super) fn is_open(&self) -> bool {

@@ -144,6 +144,75 @@ impl Scene {
         out
     }
 
+    /// **How far a frame drawn in this scene reaches outside `within`**, in logical pixels — the
+    /// widest band of any border, corner bracket or line past `within`'s edges, on the base layer
+    /// with the clips in force (what a clip cuts never reaches the screen). A border drawn inside
+    /// its rect reaches nowhere past it; an outline, drawn outside, reaches out by its width: what
+    /// a widget's [`Outline`](crate::Outline) answers as its reach. Glows are not frames and are
+    /// not counted; nor is a draw nobody can see (a transparent colour or no width).
+    pub fn frame_overhang(&self, within: Rectangle) -> f64 {
+        let grow = |r: Rectangle, by: f64| {
+            Rectangle::new(
+                crate::Point::new(r.loc.x - by, r.loc.y - by),
+                crate::Size::new(r.size.w + 2.0 * by, r.size.h + 2.0 * by),
+            )
+        };
+        let mut clips: Vec<Option<Rectangle>> = Vec::new();
+        let mut reach: f64 = 0.0;
+        for cmd in self.commands.iter().chain(self.outline.iter()) {
+            let band = match cmd {
+                DrawCommand::PushClip(r) => {
+                    let inner = match clips.last() {
+                        Some(Some(open)) => open.intersection(*r),
+                        Some(None) => None,
+                        None => Some(*r),
+                    };
+                    clips.push(inner);
+                    continue;
+                }
+                DrawCommand::PopClip => {
+                    clips.pop();
+                    continue;
+                }
+                DrawCommand::Rect(r) => match r.border {
+                    // A border inside its rect (`box-sizing: border-box`) reaches nowhere past it.
+                    Some(b) if b.width > 0.0 && b.color.a > 0 => match b.placement {
+                        super::BorderPlacement::Inside => r.rect,
+                        super::BorderPlacement::Outside => grow(r.rect, f64::from(b.width)),
+                    },
+                    _ => continue,
+                },
+                DrawCommand::Brackets(b) if b.thickness > 0.0 && b.color.a > 0 => {
+                    grow(b.rect, f64::from(b.thickness))
+                }
+                DrawCommand::Line(l) if l.width > 0.0 && l.color.a > 0 => {
+                    let (x0, x1) = (l.start.x.min(l.end.x), l.start.x.max(l.end.x));
+                    let (y0, y1) = (l.start.y.min(l.end.y), l.start.y.max(l.end.y));
+                    grow(
+                        Rectangle::new(
+                            crate::Point::new(x0, y0),
+                            crate::Size::new(x1 - x0, y1 - y0),
+                        ),
+                        f64::from(l.width) / 2.0,
+                    )
+                }
+                _ => continue,
+            };
+            let visible = match clips.last() {
+                Some(Some(clip)) => clip.intersection(band),
+                Some(None) => None,
+                None => Some(band),
+            };
+            let Some(band) = visible else { continue };
+            reach = reach
+                .max(within.loc.x - band.loc.x)
+                .max(within.loc.y - band.loc.y)
+                .max(band.loc.x + band.size.w - (within.loc.x + within.size.w))
+                .max(band.loc.y + band.size.h - (within.loc.y + within.size.h));
+        }
+        reach
+    }
+
     /// One sub-scene per overlay, in paint (z) order, each holding that overlay's
     /// commands in the base slot so a host renders it as a single rects→text pass.
     /// Segments are yielded **depth-first ascending** (stable within a depth):

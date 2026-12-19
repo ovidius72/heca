@@ -32,7 +32,6 @@ fn every_kind_carries_a_described_key() {
     let emit: IntentEmitter = Rc::new(|_| {});
     for kind in [
         WidgetId::Row,
-        WidgetId::Item,
         WidgetId::Button,
         WidgetId::Card,
         WidgetId::Label,
@@ -145,17 +144,15 @@ fn described_palette_completion_prefers_suggestions_over_fallbacks() {
         .name("folder")
         .query("Pro")
         .default_open(true)
-        .command(
+        .commands(vec![
             Command::new("Create", Intent::new("create"))
                 .completion("Pro")
                 .fallback(true),
-        )
-        .command(
             Command::new("Existing", Intent::new("open"))
                 .completion("Projects/HeCa/")
                 .path("/Projects/HeCa")
                 .detail("Existing folder"),
-        )
+        ])
         .into_node();
     assert_eq!(
         node.children[1]
@@ -193,8 +190,7 @@ fn described_palette_completion_prefers_suggestions_over_fallbacks() {
 /// it; and it holds whatever content it was given.
 ///
 /// Before the rename, `WidgetId::Row` meant `Flex::row()` — a plain box with no focus, no
-/// hover and no activation — so none of this was reachable from a description at all, and
-/// `docs/chrome-and-ui.md` shipped an example that assumed otherwise.
+/// hover and no activation — so none of this was reachable from a description at all.
 #[test]
 fn a_described_row_is_clickable_and_keyboard_activatable() {
     use heca_core::layout::{Point, Size};
@@ -206,7 +202,7 @@ fn a_described_row_is_clickable_and_keyboard_activatable() {
     let emit: IntentEmitter = Rc::new(move |i| sink.borrow_mut().push(i));
 
     let node = ViewNode::new(WidgetId::Row)
-        .prop("active", PropValue::Bool(true))
+        .prop("current", PropValue::Bool(true))
         .on_press(Intent::new("docker.select").arg("id", PropValue::Text("web".into())))
         .child(ViewNode::new(WidgetId::Label).text("nginx"))
         .child(ViewNode::new(WidgetId::Badge).text("UP"));
@@ -248,7 +244,7 @@ fn a_described_row_is_clickable_and_keyboard_activatable() {
     // before sending one, and an unfocused row taking Enter is what let a card eat the key
     // meant for the list around it. It goes through the keymap, as the app sends it: Enter is
     // bound to `activate`, which presses the focused row.
-    heca_grid_ui::reactive::SignalUpdate::set(&row.base_mut().focused, true);
+    heca_reactive::SignalUpdate::set(&row.base_mut().focused, true);
     heca_grid_ui::Keymap::with_defaults().dispatch(
         GridKey::Enter,
         heca_grid_ui::Modifiers::default(),

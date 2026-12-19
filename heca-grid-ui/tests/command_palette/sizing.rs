@@ -1,16 +1,17 @@
 use super::*;
+use heca_grid_ui::FrameWalk as _;
 
 #[test]
 fn a_path_stays_on_one_line_and_details_have_their_own_line_at_every_width() {
-    let path = "/Users/example/projects/a-very-long-worktree/target/native/projects/A";
+    let path = "/opt/example/projects/a-very-long-worktree/target/native/projects/A";
     for width in [360.0, 900.0, 1600.0] {
         let viewport = Size::new(width, 800.0);
         let mut palette = CommandPalette::new()
-            .command(
+            .commands(vec![
                 Command::new("Project A", || {})
                     .path(path)
                     .detail("2 windows / 1 agent"),
-            )
+            ])
             .default_open(true);
         LayoutEngine::new().compute(&mut palette, viewport);
         let scene = common::paint_in(&palette, &Theme::default(), viewport);
@@ -44,11 +45,11 @@ fn command_palette_describes_a_command_on_a_second_line() {
     use heca_grid_ui::{Command, CommandPalette};
     let theme = Theme::default();
     let mut p = CommandPalette::new()
-        .command(
+        .commands(vec![
             Command::new("Split pane right", || {})
                 .description("New column to the right of the active pane."),
-        )
-        .command(Command::new("Close pane", || {}).description("Close the focused pane."))
+            Command::new("Close pane", || {}).description("Close the focused pane."),
+        ])
         .default_open(true);
 
     LayoutEngine::new().compute(&mut p, Size::new(1200.0, 800.0));
@@ -95,14 +96,14 @@ fn command_palette_sets_a_rows_bindings_one_per_line_at_its_right_edge() {
     let theme = Theme::default();
     let cap = |s: &str| KeyCap::Text(s.to_string());
     let mut p = CommandPalette::new()
-        .command(
+        .commands(vec![
             Command::new("Focus Dock", || {})
                 .description("Give chrome keyboard focus to a dock.")
                 .keys([cap("λ"), KeyCap::Nf(NfGlyph::Shift), cap("e")])
                 .keys([cap("λ"), cap("e")])
                 .keys([KeyCap::Nf(NfGlyph::Control), cap("e")]),
-        )
-        .command(Command::new("Reload Config", || {}).description("Re-read config.toml."))
+            Command::new("Reload Config", || {}).description("Re-read config.toml."),
+        ])
         .default_open(true);
 
     LayoutEngine::new().compute(&mut p, Size::new(1200.0, 800.0));
@@ -175,16 +176,16 @@ fn command_palette_rows_are_only_as_tall_as_their_own_bindings() {
     let theme = Theme::default();
     let cap = |s: &str| KeyCap::Text(s.to_string());
     let mut p = CommandPalette::new()
-        .command(
+        .commands(vec![
             ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"]
                 .into_iter()
                 .fold(
                     Command::new("Paste Clipboard", || {}).description("Paste the clipboard."),
                     |c, k| c.keys([cap(k)]),
                 ),
-        )
-        .command(Command::new("Close Pane", || {}).description("Close the focused pane."))
-        .command(Command::new("Reload Config", || {}).description("Re-read config.toml."))
+            Command::new("Close Pane", || {}).description("Close the focused pane."),
+            Command::new("Reload Config", || {}).description("Re-read config.toml."),
+        ])
         .default_open(true);
 
     LayoutEngine::new().compute(&mut p, Size::new(1200.0, 800.0));
@@ -223,12 +224,12 @@ fn command_palette_reflows_the_selected_description_and_cuts_the_rest() {
     let other = "Re-read config.toml and apply every change without restarting the compositor, \
                  the panes, the docks, the themes, the fonts or anything else that is running.";
     let mut p = CommandPalette::new()
-        .command(
+        .commands(vec![
             Command::new("Focus Dock", || {})
                 .description(long)
                 .keys([KeyCap::Text("λ".into()), KeyCap::Text("e".into())]),
-        )
-        .command(Command::new("Reload Config", || {}).description(other))
+            Command::new("Reload Config", || {}).description(other),
+        ])
         .default_open(true);
 
     LayoutEngine::new().compute(&mut p, Size::new(1200.0, 800.0));
@@ -280,7 +281,7 @@ fn command_palette_reflows_the_selected_description_and_cuts_the_rest() {
     );
 }
 
-/// **A size is a maximum, not a demand.** `large` asks for an 850px panel; a small window still
+/// **A size is a maximum, not a demand.** `large` asks for a page-wide panel; a small window still
 /// wins, because a panel wider than the screen is worse than a narrow one.
 #[test]
 fn the_palette_size_is_capped_by_the_window() {
@@ -289,7 +290,7 @@ fn the_palette_size_is_capped_by_the_window() {
     let panel_w = |size: WidgetSize, viewport: Size| {
         let mut p = CommandPalette::new()
             .panel_size(size)
-            .command(Command::new("Close Pane", || {}))
+            .commands(vec![Command::new("Close Pane", || {})])
             .default_open(true);
         LayoutEngine::new().compute(&mut p, viewport);
         let scene = common::paint_in(&p, &theme, viewport);
@@ -314,18 +315,49 @@ fn the_palette_size_is_capped_by_the_window() {
         small < normal && normal < large,
         "each size is roomier than the last: {small} / {normal} / {large}",
     );
-    assert!(large <= 1000.5, "large caps at 1000px, got {large}");
+    // Each size is the theme's size step, at the panel's font.
+    let font = {
+        let mut p = CommandPalette::new().default_open(true);
+        LayoutEngine::new().compute(&mut p, roomy);
+        p.base().font
+    };
+    let width = |step: heca_theme::SizeToken| f64::from(step.resolve_in(font, &theme.colors));
+    let steps = &theme.colors.widgets.command_palette;
     assert!(
-        (small - 560.0).abs() < 0.5 && (normal - 700.0).abs() < 0.5,
+        large <= width(steps.width_lg) + 0.5,
+        "large caps at its step, got {large}"
+    );
+    assert!(
+        (small - width(steps.width_sm)).abs() < 0.5 && (normal - width(steps.width_md)).abs() < 0.5,
         "each size is its own width when the window has room: {small} / {normal}",
     );
 
-    // On a narrow window every size collapses to what fits, and none touches the edges.
+    // On a narrow window every size collapses to what fits, and none reaches the theme's margin
+    // from the window's edges.
     let narrow = Size::new(480.0, 700.0);
     for size in [WidgetSize::Small, WidgetSize::Normal, WidgetSize::Large] {
-        let w = panel_w(size, narrow);
+        // The panel's own box: its outline is painted outside it, inside the margin.
+        let mut p = CommandPalette::new()
+            .panel_size(size)
+            .commands(vec![Command::new("Close Pane", || {})])
+            .default_open(true);
+        LayoutEngine::new().compute(&mut p, narrow);
+        let w = heca_grid_ui::area(&p, heca_grid_ui::widgets::Overlay::PANEL)
+            .expect("the open palette's panel")
+            .base()
+            .bounds
+            .size
+            .w;
+        let margin = f64::from(
+            theme
+                .colors
+                .widgets
+                .overlay
+                .viewport_margin
+                .resolve_in(p.base().font, &theme.colors),
+        );
         assert!(
-            w <= narrow.w * 0.92 + 0.5,
+            w <= narrow.w - 2.0 * margin + 0.5,
             "{size:?} took {w}px of a 480px window — a panel must never reach the edges",
         );
     }
@@ -345,19 +377,29 @@ fn the_palette_never_runs_off_a_short_window() {
     use heca_grid_ui::{Command, CommandPalette, WidgetSize};
     let theme = Theme::default();
     let cap = |s: &str| KeyCap::Text(s.to_string());
-    let mut p = CommandPalette::new().panel_size(WidgetSize::Large);
-    for i in 0..40 {
-        p = p.command(
-            Command::new(format!("Command {i}"), || {})
-                .description("What this command does, at some length.")
-                .keys([cap("λ"), cap("a")])
-                .keys([cap("λ"), cap("b")]),
-        );
-    }
-    let mut p = p.default_open(true);
+    let mut p = CommandPalette::new()
+        .panel_size(WidgetSize::Large)
+        .commands(
+            (0..40)
+                .map(|i| {
+                    Command::new(format!("Command {i}"), || {})
+                        .description("What this command does, at some length.")
+                        .keys([cap("λ"), cap("a")])
+                        .keys([cap("λ"), cap("b")])
+                })
+                .collect::<Vec<_>>(),
+        )
+        .default_open(true);
 
     // The overlay keeps this much air from every edge of the window, the bottom included.
-    let margin = f64::from(heca_grid_ui::widgets::overlay::VIEWPORT_MARGIN);
+    let margin = f64::from(
+        theme
+            .colors
+            .widgets
+            .overlay
+            .viewport_margin
+            .resolve_in(theme.font_size(), &theme.colors),
+    );
     for w in [1280.0, 900.0] {
         for h in 260..=1000 {
             let viewport = Size::new(w, f64::from(h));
@@ -384,16 +426,21 @@ fn the_palette_never_runs_off_a_short_window() {
 /// centred for a frame and then jumped up, which read as the palette bouncing in from below.
 #[test]
 fn a_palette_opens_at_the_top_on_its_first_frame() {
-    use heca_grid_ui::widgets::overlay::TOP_POSITION_FRAC;
     use heca_grid_ui::{Command, CommandPalette};
     let viewport = Size::new(1280.0, 800.0);
-    let mut p = CommandPalette::new().command(Command::new("Close pane", || {}));
-    heca_grid_ui::reactive::SignalUpdate::set(&p.open_signal(), true);
+    let mut p = CommandPalette::new()
+        .commands(vec![Command::new("Close pane", || {})])
+        .default_open(true);
     LayoutEngine::new().compute(&mut p, viewport);
     let panel = p.base().children[0].base().children[0].base().bounds;
     assert_eq!(
         panel.loc.y,
-        viewport.h * TOP_POSITION_FRAC,
+        viewport.h
+            * heca_grid_ui::Theme::default()
+                .colors
+                .widgets
+                .overlay
+                .top_position_frac,
         "the first layout already puts the panel at the top"
     );
 }
@@ -403,15 +450,17 @@ fn a_palette_opens_at_the_top_on_its_first_frame() {
 #[test]
 fn a_long_palette_ends_at_about_sixty_percent_of_the_window() {
     use heca_grid_ui::{Command, CommandPalette};
-    let mut p = CommandPalette::new();
-    for i in 0..300 {
-        p = p.command(Command::new(format!("Command {i}"), || {}).description("does things"));
-    }
-    let mut p = p.default_open(true);
+    let mut p = CommandPalette::new()
+        .commands(
+            (0..300)
+                .map(|i| Command::new(format!("Command {i}"), || {}).description("does things"))
+                .collect::<Vec<_>>(),
+        )
+        .default_open(true);
     for h in [600.0, 900.0, 1400.0] {
         let viewport = Size::new(1400.0, h);
         for _ in 0..4 {
-            p.tick(0.016);
+            p.tick(heca_grid_ui::testing::FRAME_SECONDS);
             LayoutEngine::new().compute(&mut p, viewport);
             let _ = common::paint_in(&p, &Theme::default(), viewport);
         }

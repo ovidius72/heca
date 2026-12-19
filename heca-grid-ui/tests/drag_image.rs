@@ -172,7 +172,7 @@ fn the_picture_of_a_round_container_cuts_its_surfaces_where_the_picture_is() {
         .width(100.0)
         .height(50.0)
         .radius(8.0)
-        .clip_children(true)
+        .overflow(heca_grid_ui::Overflow::Clip)
         .key("src")
         .draggable_as("pane")
         .child(Screen { base });
@@ -195,6 +195,7 @@ fn the_picture_of_a_round_container_cuts_its_surfaces_where_the_picture_is() {
         })
         .collect();
     let at = |x, y, w, h| heca_grid_ui::Rectangle::new(Point::new(x, y), Size::new(w, h));
+    // The pane stands at the row's corner: its frame takes no layout space.
     assert!(
         rounded.contains(&(
             false,

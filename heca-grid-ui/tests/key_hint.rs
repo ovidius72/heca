@@ -1,3 +1,4 @@
+use heca_reactive::{Signal, SignalUpdate as _, signal};
 mod common;
 
 use heca_grid_ui::prelude::*;
@@ -105,8 +106,12 @@ fn key_hint_is_transparent_to_focus_and_activation() {
     // A focusable child wrapped in a KeyHint must stay reachable + activatable.
     let clicks = Rc::new(Cell::new(0u32));
     let sink = clicks.clone();
-    let mut wrapped =
-        KeyHint::new(Item::new("file.rs").on_click(move |_| sink.set(sink.get() + 1)));
+    let mut wrapped = KeyHint::new(
+        Row::new()
+            .variant(RowVariant::List)
+            .child(Label::new("file.rs"))
+            .on_click(move |_| sink.set(sink.get() + 1)),
+    );
     LayoutEngine::new().compute(&mut wrapped, Size::new(200.0, 60.0));
 
     // Focus traversal recurses through the transparent wrapper to the child.
@@ -124,49 +129,43 @@ fn key_hint_is_transparent_to_focus_and_activation() {
 }
 
 #[test]
-fn attention_effect_plays_a_fixed_number_of_pulses() {
-    use heca_grid_ui::Attention;
+fn an_anchored_letter_sits_on_its_part() {
+    use heca_grid_ui::widgets::{Flex, HintPlacement};
 
-    let mut a = Attention::new();
-    assert!(!a.is_active(), "idle until triggered");
-    a.trigger(3);
-    assert!(a.is_active(), "active after trigger");
-    assert_eq!(a.amount(), 1.0, "starts at full strength");
-
-    // Each tick of (≥) the pulse duration completes one pulse. After 3, it stops.
-    assert!(a.tick(0.3), "pulse 1 done, pulse 2 begins");
-    assert!(a.tick(0.3), "pulse 2 done, pulse 3 begins");
-    assert!(!a.tick(0.3), "pulse 3 done — sequence ends");
-    assert!(!a.is_active(), "inactive after the fixed pulse count");
-}
-
-#[test]
-fn row_attention_request_pulses_then_settles() {
-    use heca_grid_ui::Row;
-
-    // Host-owned attention request: setting it true fires one pulse sequence and
-    // is consumed back to false (so each request = one sequence).
-    let req = signal(false);
-    let mut row = Row::new().attention(req).on_click(|_| {});
-    LayoutEngine::new().compute(&mut row, Size::new(200.0, 40.0));
-
-    req.set(true);
+    let letter_box = |anchor: Option<&str>| {
+        let target = Flex::column()
+            .padding(Spacing::S8)
+            .child(Label::new("work").area("header"))
+            .child(Flex::column().height(heca_grid_ui::style::Size::S96))
+            .hint_placement(HintPlacement::TopRight);
+        let mut target = match anchor {
+            Some(area) => target.hint_anchor(area),
+            None => target,
+        };
+        target.base_mut().hint_label = signal(Some("w".to_string()));
+        LayoutEngine::new().compute(&mut target, heca_grid_ui::Size::new(300.0, 600.0));
+        let header = heca_grid_ui::area(&target, "header")
+            .expect("laid out")
+            .base()
+            .bounds;
+        let scene = common::paint_via_child(&target, &Theme::default());
+        let cap = scene
+            .iter()
+            .find_map(|c| match c {
+                DrawCommand::Text(t) if t.text == "w" => Some(t.rect),
+                _ => None,
+            })
+            .expect("the letter is drawn");
+        (cap, header)
+    };
+    let (cap, header) = letter_box(Some("header"));
     assert!(
-        row.tick(0.0),
-        "attention request triggers an animating pulse"
+        cap.loc.y >= header.loc.y && cap.loc.y + cap.size.h <= header.loc.y + header.size.h + 1.0,
+        "inside the header row: {cap:?} in {header:?}",
     );
-    assert!(!req.get_untracked(), "the request signal is consumed");
-
-    // The sequence is finite — ticking it out eventually settles (no animation).
-    let mut settled = false;
-    for _ in 0..60 {
-        if !row.tick(0.05) {
-            settled = true;
-            break;
-        }
-    }
+    let (loose, header) = letter_box(None);
     assert!(
-        settled,
-        "attention pulse sequence ends and the row stops animating"
+        loose.loc.y < header.loc.y,
+        "unanchored, against the whole target's top, above the padded row: {loose:?}",
     );
 }

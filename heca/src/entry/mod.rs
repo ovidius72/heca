@@ -1,5 +1,5 @@
 //! **How another crate adds to heca** — the lines a program built on heca writes before it calls
-//! [`run`](crate::run).
+//! [`run`].
 //!
 //! ```ignore
 //! fn main() {
@@ -37,7 +37,16 @@ mod action;
 pub(crate) mod app_icon;
 pub(crate) mod app_name;
 mod extension;
+mod launch;
 mod layer;
+mod mount;
+#[cfg(test)]
+mod mount_effect_tests;
+pub(crate) use launch::launch;
+pub use launch::{App, run};
+pub use mount::MountCx;
+mod root;
+pub use root::{Root, RootConfig, WorkspaceApp};
 pub(crate) mod service;
 pub(crate) mod widgets;
 pub use widgets::register_widget;

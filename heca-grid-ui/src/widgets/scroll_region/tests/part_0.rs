@@ -1,4 +1,5 @@
 use super::*;
+use crate::layout::metrics;
 
 /// **A wheel over content that fits does nothing.** `overscroll` exists so a map larger than
 /// the window can be pushed past its ends; applied to content with no ends it gave a full
@@ -56,8 +57,11 @@ fn content_is_cut_short_of_the_lane_and_tight_where_it_scrolls() {
     crate::LayoutEngine::new().compute(&mut root, Size::new(400.0, 400.0));
     let theme = crate::theme::Theme::default();
     let mut scene = Scene::new();
-    paint_child(&root, &mut PaintCx::new(&mut scene, &theme));
-    let want = Size::new(200.0 - SCROLLBAR_GUTTER + 2.0 * GLOW_BLEED, 100.0);
+    crate::component::paint_widget(&root, &mut PaintCx::new(&mut scene, &theme));
+    let want = Size::new(
+        200.0 - scrollbar_gutter(root.base().font) + 2.0 * glow_bleed(root.base().font),
+        100.0,
+    );
     let clip = scene
         .iter()
         .position(|c| matches!(c, DrawCommand::PushClip(r) if r.size == want));
@@ -88,7 +92,7 @@ fn the_grab_lane_does_not_reach_over_the_content() {
     let lane = r
         .thumb_hit_rect()
         .expect("a scrollable region has a grab lane");
-    let content_right = r.base.bounds.loc.x + r.base.bounds.size.w - SCROLLBAR_GUTTER;
+    let content_right = r.base.bounds.loc.x + r.base.bounds.size.w - scrollbar_gutter(r.base.font);
     assert!(
         lane.loc.x >= content_right,
         "the lane starts at {} but content runs to {} — {}px belong to both",
@@ -110,7 +114,7 @@ fn the_grab_lane_does_not_reach_over_the_content() {
 #[test]
 fn a_keyboard_page_scrolls_by_most_of_a_viewport_and_clamps() {
     let mut r = region_with_children(&[100.0, 100.0, 100.0]); // 300 of content in a 100 viewport
-    let page = PAGE_STEP_FRAC * 100.0; // 90
+    let page = metrics().scroll_region.page_step_frac * 100.0; // 90
 
     assert_eq!(
         r.scroll_intent(
@@ -238,7 +242,15 @@ fn thumb_hit_lane_is_wider_than_the_visible_thumb_and_contains_it() {
         hit.size.w > t.size.w,
         "hit lane is wider than the visible thumb"
     );
-    assert_eq!(hit.size.w as i32, THUMB_HIT_W as i32);
+    assert_eq!(
+        hit.size.w as i32,
+        f64::from(
+            metrics()
+                .scroll_region
+                .thumb_hit_width
+                .resolve(r.base().font)
+        ) as i32
+    );
     // The visible thumb sits inside the lane horizontally.
     assert!(t.loc.x >= hit.loc.x - 0.001);
     assert!(t.loc.x + t.size.w <= hit.loc.x + hit.size.w + 0.001);
@@ -291,13 +303,8 @@ fn on_layout_resets_applied_offset_so_shift_does_not_compound() {
     r.scroll_offset.set(20.0);
     r.sync_shift();
     assert!(r.applied_offset.abs() > 0.0); // applied = 20
-    // Simulate a fresh layout pass re-stamping natural bounds, then on_layout.
-    let mut y = 0.0;
-    for c in r.base.children.iter_mut() {
-        c.base_mut().bounds = Rectangle::new(Point::new(0.0, y), Size::new(200.0, 60.0));
-        y += 60.0;
-    }
-    r.on_layout();
+    // A fresh layout pass puts the natural bounds back, and the region's `on_layout` runs.
+    relayout(&mut r);
     // on_layout re-applies the shift immediately (paint is \u0026self and can't
     // sync, so we must leave the bounds already shifted) — no snap to top, no
     // compounding: applied is back to the scroll offset and child 0 is at -20.
@@ -306,4 +313,24 @@ fn on_layout_resets_applied_offset_so_shift_does_not_compound() {
     // A follow-up sync_shift is a no-op (already in sync) — no double shift.
     r.sync_shift();
     assert!((r.base.children[0].base().bounds.loc.y - (-20.0)).abs() < f64::EPSILON);
+}
+
+#[test]
+fn a_keyed_region_keeps_local_scroll_but_respects_a_new_binding() {
+    use crate::builders::IdentityExt;
+    let build = || region_with_children(&[150., 150.]).key("region");
+    let mut old = build();
+    old.scroll_to(60.);
+    let mut next = crate::WidgetModel::new(build());
+    crate::reconcile::carry_keyed(old.into(), &mut next);
+    let region = next
+        .as_mut()
+        .as_any_mut()
+        .downcast_mut::<ScrollRegion>()
+        .unwrap();
+    assert_eq!(region.scroll_offset.get_untracked(), 60.);
+    let offset = signal(30.);
+    let mut controlled = crate::WidgetModel::new(build().scroll_offset(offset));
+    crate::reconcile::carry_keyed(next, &mut controlled);
+    assert_eq!(offset.get_untracked(), 30.);
 }

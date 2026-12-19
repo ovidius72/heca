@@ -298,7 +298,7 @@ pub(crate) fn action_policy(action: &WmAction) -> ActionPolicy {
         | WmAction::ScrollPageRight
         | WmAction::ScrollToLeftEdge
         | WmAction::ScrollToRightEdge => ActionPolicy::Global,
-        // Overlay control (§2.7.2): classified Global for match completeness, but never
+        // Overlay control: classified Global for match completeness, but never
         // actually consulted — `dispatch_intent` intercepts these before routing (they carry
         // an overlay id and resolve the `OverlayHost`, not a focus-domain-sensitive action).
         // **Overlay and layer control is `Global`, not `AlwaysAllowed`.** `AlwaysAllowed` is

@@ -7,9 +7,9 @@
 //! as the guard that the sidebar half is right.
 
 use heca_grid_ui::builders::{LayoutExt, Parent};
-use heca_grid_ui::reactive::SignalGet;
 use heca_grid_ui::widgets::Flex;
 use heca_grid_ui::{Component, LayoutEngine, Rectangle, Size};
+use heca_reactive::SignalGet;
 
 use crate::chrome::{ChromeHost, ChromeIntentEmitter, SharedChromeState};
 use crate::providers::workspaces::{
@@ -68,8 +68,11 @@ fn a_pane_pick_letters_its_row_in_each_dock_and_nothing_else() {
 }
 
 fn pick_in_two_docks(lower_dock_scrolled: f32) {
-    use heca_grid_ui::reactive::SignalUpdate;
-    let chrome = SharedChromeState::new(280.0, 260.0);
+    use heca_reactive::SignalUpdate;
+    let chrome = SharedChromeState::new(
+        heca_grid_ui::Length::Px(280.0),
+        heca_grid_ui::Length::Px(260.0),
+    );
     // The screenshot's lower dock was scrolled: its workspace header was off the top.
     chrome
         .container_scroll("workspaces.left2")

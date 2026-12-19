@@ -49,7 +49,7 @@ pub fn identity_of(root: &dyn Component, path: &[usize]) -> Option<String> {
             scope_root = node;
             scope_depth = depth;
         }
-        node = node.base().children.get(*step)?.as_ref();
+        node = node.base().child_on_path(*step)?.as_ref();
     }
 
     // **A wrapper answers with the identity of what it wraps.** The picker addresses the node that
@@ -116,11 +116,7 @@ pub fn node_with_key_mut<'a>(
     key: &str,
 ) -> Option<&'a mut dyn Component> {
     let path = path_with_key(root, key)?;
-    let mut node = root;
-    for step in path {
-        node = node.base_mut().children.get_mut(step)?.as_mut();
-    }
-    Some(node)
+    crate::node_at_mut(root, &path)
 }
 
 /// **What one child answers to inside its parent** — its own name, without the scope its ancestors
@@ -134,7 +130,7 @@ pub fn node_with_key_mut<'a>(
 /// Same rule either way — a declared `key` or `scope_key`, read through any wrapper, and otherwise
 /// derived from content with an index among identically-named siblings.
 pub fn child_name(parent: &dyn Component, index: usize) -> Option<String> {
-    let node = through_wrappers(parent.base().children.get(index)?.as_ref());
+    let node = through_wrappers(parent.base().child_on_path(index)?.as_ref());
     match node.base().identity() {
         Some(k) => Some(k.to_string()),
         None => {
@@ -236,7 +232,7 @@ mod derived_name_tests {
     }
 
     /// **And a name never moves because something changed ELSEWHERE** — the promise
-    /// `docs/widgets.md` makes for derived identity, and what a remembered hint letter and a
+    /// derived identity makes, and what a remembered hint letter and a
     /// reconciled child both depend on.
     ///
     /// The first row gains a second label. Nothing about the other two changed, so nothing about

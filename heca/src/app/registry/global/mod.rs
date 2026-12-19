@@ -40,7 +40,7 @@ pub fn build_keymap(
             let trimmed = key_str.trim();
             let written = Written {
                 action: action_name,
-                layer: "[keys]",
+                layer: crate::keymap::KEYS_LAYER,
                 key: trimmed,
                 args: &no_args,
                 after: "",
@@ -57,7 +57,7 @@ pub fn build_keymap(
         for key_str in binding.keys.keys() {
             let written = Written {
                 action: &binding.action,
-                layer: "[[keys.bind]]",
+                layer: crate::keymap::BIND_LAYER,
                 key: key_str,
                 args: &binding.args,
                 after: "",
@@ -68,7 +68,13 @@ pub fn build_keymap(
 
     for combo_str in config.keys.unbind.keys() {
         let layer = WrittenKey::parse(combo_str).layer();
-        unbind_and_deindex(&mut keymap, layer, "[keys]", combo_str.trim(), index);
+        unbind_and_deindex(
+            &mut keymap,
+            layer,
+            crate::keymap::KEYS_LAYER,
+            combo_str.trim(),
+            index,
+        );
     }
 
     // `[[keys.command]]` — a program on a key. It had no merge at all, so defining one replaced
@@ -93,7 +99,7 @@ pub fn build_keymap(
         let trimmed = cmd_cfg.key.trim();
         let written = Written {
             action: &cmd_cfg.command,
-            layer: "[[keys.command]]",
+            layer: crate::keymap::COMMAND_LAYER,
             key: trimmed,
             args: &no_args,
             after: "",

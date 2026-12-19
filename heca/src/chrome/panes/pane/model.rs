@@ -1,8 +1,7 @@
 //! One pane, reduced to the plain data its shell renders from.
 //!
 //! Nothing here knows about `AppState`, a window or a GPU: [`super`] gathers these from the
-//! session and hands them down, which is what lets every component below be tested headless
-//! (AGENTS.md § 0b-bis rule 4).
+//! session and hands them down, which is what lets every component below be tested headless.
 
 use heca_core::layout::PaneId;
 
@@ -10,8 +9,7 @@ use heca_core::layout::PaneId;
 ///
 /// The rect is **given**, never computed: zoom, float, split and remove are performed by
 /// `heca-core`'s layout engine through `ActionRegistry` handlers, and the shell only reflects the
-/// result. A component that computed its own geometry would be taking over the layout engine's job
-/// (AGENTS.md § 0b).
+/// result. A component that computed its own geometry would be taking over the layout engine's job.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct PaneShellModel {
     pub(crate) pane_id: PaneId,
@@ -28,11 +26,7 @@ pub(crate) struct PaneShellModel {
     /// The frame of the pane with the keyboard: the theme's `pane_active_border`.
     pub(crate) active_border_color: heca_grid_ui::Color,
     pub(crate) border_width: f32,
-    /// `[appearance.pane] active_border_width`, else `border_width`.
-    pub(crate) active_border_width: f32,
     pub(crate) border_radius: f32,
-    /// Inner padding reserved for the content that draws inside the frame.
-    pub(crate) content_inset: f32,
     /// The halo an **active** pane wears: its falloff radius and strength, from the theme's
     /// `active_glow_radius` / `active_glow_strength`.
     pub(crate) active_glow: (f32, f32),
@@ -43,39 +37,45 @@ pub(crate) struct PaneShellModel {
     pub(crate) move_modifier: heca_config::theme::ModifierKey,
 }
 
-/// How a floating pane covers what is under it.
+/// How a floating pane covers what is under it: it fills itself, or blurs what lies beneath.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct FloatLook {
-    /// The fill, when the pane is solid.
-    pub(crate) background: heca_grid_ui::Color,
-    /// Blur what lies beneath by this many logical px instead of filling; `0.0` is solid.
-    pub(crate) frost: f32,
+pub(crate) enum FloatLook {
+    /// Filled with this colour.
+    Solid(heca_grid_ui::Color),
+    /// What lies beneath, blurred by this measure.
+    Frosted(heca_grid_ui::style::Space),
+}
+
+impl FloatLook {
+    /// The colour it fills itself with — `None` when it is frosted.
+    pub(crate) fn fill(self) -> Option<heca_grid_ui::Color> {
+        match self {
+            Self::Solid(colour) => Some(colour),
+            Self::Frosted(_) => None,
+        }
+    }
+
+    /// How far it blurs what lies beneath — `None` when it is solid.
+    pub(crate) fn frost(self) -> Option<heca_grid_ui::style::Space> {
+        match self {
+            Self::Frosted(radius) => Some(radius),
+            Self::Solid(_) => None,
+        }
+    }
+}
+
+/// The properties that change when the same pane leaves or enters a column.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) struct PanePresentation {
+    pub(super) border: heca_grid_ui::Color,
+    pub(super) float: Option<FloatLook>,
 }
 
 impl PaneShellModel {
-    /// **What the built tree depends on**, so the retained tree is rebuilt only when it changes.
-    ///
-    /// The rect is deliberately absent: a moved or resized pane is re-laid-out and re-positioned
-    /// every frame, which is far cheaper than rebuilding, and rebuilding on every pixel of a drag
-    /// would throw away the widget signals mid-gesture. Same split
-    /// [`pane_header_key`](crate::chrome::panes::pane_header::pane_header_key) makes.
-    pub(crate) fn key(&self) -> String {
-        // **What focus changes is NOT in here**, and that is deliberate: the pane follows which pane
-        // is active by itself (`Pane::active`), so focusing one never rebuilds it — a rebuild lost
-        // any gesture in flight, such as the press half of a right-click.
-        format!(
-            "{}|{:?}|{:?}|{:?}|{:?}|{}|{}|{}|{}|{:?}",
-            self.pane_id.0,
-            self.frame,
-            // Colours change with the theme only — a theme switch rebuilds the frames.
-            self.border_color,
-            self.active_border_color,
-            self.active_glow,
-            self.border_width,
-            self.active_border_width,
-            self.border_radius,
-            self.content_inset,
-            self.float,
-        )
+    pub(crate) fn presentation(&self) -> PanePresentation {
+        PanePresentation {
+            border: self.border_color,
+            float: self.float,
+        }
     }
 }

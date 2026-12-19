@@ -19,9 +19,9 @@ fn a_described_scrollbar_updates_its_existing_native_state_and_form_value() {
     let registry = WidgetRegistry::builtins().expect("library registry");
     let node = ViewNode::new(WidgetId::ScrollBar)
         .prop("name", PropValue::Text("position".into()))
-        .prop("content_extent", 1000.0.into())
-        .prop("viewport_extent", 100.0.into())
-        .prop("offset", 50.0.into());
+        .prop("scroll_height", 1000.0.into())
+        .prop("client_height", 100.0.into())
+        .prop("value", 50.0.into());
     let mut forms = FormBindings::default();
     let mut widget = registry
         .realize(&node, &Theme::default(), &emitter(), &mut forms)
@@ -30,7 +30,7 @@ fn a_described_scrollbar_updates_its_existing_native_state_and_form_value() {
         forms.collect().get("position"),
         Some(&PropValue::Float(50.0))
     );
-    let update = node.prop("offset", 150.0.into());
+    let update = node.prop("value", 150.0.into());
     assert!(
         registry
             .update_state(widget.as_mut(), &update, &Theme::default())
@@ -43,13 +43,32 @@ fn a_described_scrollbar_updates_its_existing_native_state_and_form_value() {
     );
 }
 
+/// **The DOM names drive the bar** — `scroll_height`, `client_height`, `scroll_top`.
+#[test]
+fn a_described_scrollbar_takes_the_dom_names() {
+    let registry = WidgetRegistry::builtins().expect("library registry");
+    let node = ViewNode::new(WidgetId::ScrollBar)
+        .prop("name", PropValue::Text("position".into()))
+        .prop("scroll_height", 1000.0.into())
+        .prop("client_height", 100.0.into())
+        .prop("value", 70.0.into());
+    let mut forms = FormBindings::default();
+    registry
+        .realize(&node, &Theme::default(), &emitter(), &mut forms)
+        .expect("state adapter");
+    assert_eq!(
+        forms.collect().get("position"),
+        Some(&PropValue::Float(70.0))
+    );
+}
+
 #[test]
 fn invalid_state_data_reports_the_property_and_node_path() {
     let node = ViewNode::new(WidgetId::VStack).child(
         ViewNode::new(WidgetId::ScrollBar)
-            .prop("content_extent", true.into())
+            .prop("scroll_height", true.into())
             .prop("name", "position".into())
-            .prop("offset", 42.0.into()),
+            .prop("value", 42.0.into()),
     );
     let diagnostics = Rc::new(RefCell::new(Vec::new()));
     let seen = diagnostics.clone();
@@ -68,7 +87,7 @@ fn invalid_state_data_reports_the_property_and_node_path() {
     let diagnostics = diagnostics.borrow();
     assert_eq!(diagnostics.len(), 1);
     assert!(
-        matches!(&diagnostics[0].kind, RealizeErrorKind::InvalidProperty { property, .. } if property == "content_extent")
+        matches!(&diagnostics[0].kind, RealizeErrorKind::InvalidProperty { property, .. } if property == "scroll_height")
     );
     assert_eq!(diagnostics[0].path, vec![0]);
 }

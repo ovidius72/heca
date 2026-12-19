@@ -102,3 +102,24 @@ fn grids(said: &Rc<RefCell<Vec<TerminalInput>>>) -> Vec<Grid> {
         })
         .collect()
 }
+
+/// **The key that opens a link is the one the viewport says** — the user's choice, followed from
+/// the one value the terminal is shown, not a copy kept beside it.
+#[test]
+fn the_key_that_opens_a_link_is_the_one_the_viewport_names() {
+    let t = Terminal::unbound();
+    t.show(&Viewport {
+        open_link_modifier: heca_config::theme::ModifierKey::Alt,
+        ..scrolled(0)
+    });
+    let alt = heca_grid_ui::Modifiers {
+        alt: true,
+        ..Default::default()
+    };
+    let meta = heca_grid_ui::Modifiers {
+        meta: true,
+        ..Default::default()
+    };
+    assert!(t.shared.reserved(alt), "the key the viewport names");
+    assert!(!t.shared.reserved(meta), "not the default one");
+}

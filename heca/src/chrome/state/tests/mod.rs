@@ -5,7 +5,10 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 fn state() -> SharedChromeState {
-    SharedChromeState::new(280.0, 260.0)
+    SharedChromeState::new(
+        heca_grid_ui::Length::Px(280.0),
+        heca_grid_ui::Length::Px(260.0),
+    )
 }
 mod pane_runtime;
 mod shell;

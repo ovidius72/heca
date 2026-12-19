@@ -1,0 +1,5 @@
+# The starter's default keys. heca lays them between its own defaults and the user's
+# keybindings.toml, so the user changes them the same way as heca's (`heca --show-keys` lists them).
+
+[keys]
+"starter.toggle_panel" = "prefix+Shift+s"

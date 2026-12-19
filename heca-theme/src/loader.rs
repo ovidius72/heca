@@ -67,12 +67,15 @@ pub fn load_theme_checked(name: &str) -> (Theme, Vec<String>) {
 /// the one place a test points somewhere other than the user's own folders.
 pub fn load_theme_checked_in(themes: &[PathBuf], name: &str) -> (Theme, Vec<String>) {
     let resolved = resolve(themes, name, &mut Vec::new()).and_then(|value| {
-        value
+        let theme = value
+            .clone()
             .try_into::<Theme>()
-            .map_err(|error| format!("theme `{name}` is not a theme heca can read: {error}"))
+            .map_err(|error| format!("theme `{name}` is not a theme heca can read: {error}"))?;
+        let unread = unread_in(name, &value, &theme);
+        Ok((theme, unread))
     });
     match resolved {
-        Ok(theme) => (theme, Vec::new()),
+        Ok(read) => read,
         Err(problem) => {
             let fallback = load_bundled_theme(name).unwrap_or_else(|| {
                 load_bundled_theme("grid_tron").expect("bundled grid_tron.toml should always parse")
@@ -80,6 +83,97 @@ pub fn load_theme_checked_in(themes: &[PathBuf], name: &str) -> (Theme, Vec<Stri
             (fallback, vec![problem])
         }
     }
+}
+
+/// **Theme keys heca used to read, and what replaced each** — dotted paths as written in a theme
+/// file. A line here does not make the old name work: it says, at load, that it no longer does and
+/// what to write instead.
+pub const RETIRED: &crate::unread::Retired = &[
+    ("line", "border_widths"),
+    ("float_accent", "float_pane_border"),
+    ("sidebar_drag_ghost_bg", "drag_ghost_bg"),
+    ("sidebar_drag_ghost_fg", "drag_ghost_fg"),
+    ("sidebar_drag_source_bg", "drag_source_bg"),
+    ("sidebar_drag_source_border", "drag_source_border"),
+    ("widgets.dock_frame.glow_scale", "widgets.dock_frame.glow"),
+    ("widgets.icon.halo_radius_frac", "widgets.icon.glow"),
+    ("widgets.item.bar_glow_radius_scale", "widgets.item.glow"),
+    // A row asking for attention flashes like any widget: the flash's look is the theme's `flash`.
+    (
+        "widgets.row.attention_glow_scale",
+        "nothing: a row asking for attention flashes like any widget (the theme's `flash`)",
+    ),
+    (
+        "widgets.row.attention_glow",
+        "nothing: a row asking for attention flashes like any widget (the theme's `flash`)",
+    ),
+    (
+        "widgets.row.attention_fill_alpha",
+        "nothing: a row asking for attention flashes like any widget (the theme's `flash`)",
+    ),
+    (
+        "widgets.row.attention_border_alpha",
+        "nothing: a row asking for attention flashes like any widget (the theme's `flash`)",
+    ),
+    ("widgets.row.rest_glow_scale", "widgets.row.glow"),
+    // The air inside a pane is its content's own: the terminal's, for a terminal.
+    ("pane_padding", "widgets.terminal.padding"),
+    ("widgets.pane.padding", "widgets.terminal.padding"),
+    // A time carries its unit, so a key no longer names one.
+    (
+        "flash.duration_s",
+        "flash.duration, a time with its unit (\"2s\")",
+    ),
+    (
+        "flash.pause_s",
+        "flash.pause, a time with its unit (\"1s\")",
+    ),
+    (
+        "widgets.command_palette.panel_fade_seconds",
+        "widgets.command_palette.panel_fade, a motion step (\"fast\") or a time with its unit",
+    ),
+    // A disabled control's content fades one way, a button's and a checkbox's alike.
+    (
+        "widgets.button.disabled_content_alpha",
+        "widgets.control.disabled_content_alpha",
+    ),
+    // A round widget's corner is one share of the surfaces' corner for the whole theme.
+    ("widgets.toggle.pill_radius_mul", "round_radius_share"),
+    ("widgets.badge.pill_radius_mul", "round_radius_share"),
+    (
+        "widgets.tag.radius_mul",
+        "border_radius, the surfaces' corner a tag now takes",
+    ),
+    // The space between a control's icon and its text is a length in `em` of its own font.
+    (
+        "widgets.button.gap_ratio",
+        "widgets.button.gap, a length (\"0.5em\")",
+    ),
+    (
+        "widgets.choice.gap_ratio",
+        "widgets.choice.gap, a length (\"0.5em\")",
+    ),
+    // A badge's text takes the font of what holds it; its padding is in `em` of that font.
+    (
+        "widgets.badge.font_size",
+        "nothing: a badge's text takes the font of what holds it (give the badge a `size`)",
+    ),
+    (
+        "widgets.badge_button.font_size",
+        "nothing: a badge button's text takes the font of what holds it (give it a `size`)",
+    ),
+];
+
+/// What the theme `name` (`value`, everything it inherits laid under it) sets that did not land in
+/// `theme` — each said as a problem with the theme, a retired name with what to write instead.
+fn unread_in(name: &str, value: &toml::Value, theme: &Theme) -> Vec<String> {
+    let Ok(read) = toml::Value::try_from(theme) else {
+        return Vec::new();
+    };
+    crate::unread::unread_keys(value, &read, RETIRED, &|_, _| false)
+        .into_iter()
+        .map(|unread| format!("theme `{name}`: {unread}"))
+        .collect()
 }
 
 /// The theme `name` as TOML, with what it inherits laid under it, looked up in the user's folders

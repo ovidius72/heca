@@ -1,4 +1,6 @@
 //! Stateful descriptions drive the existing native controls and props seam.
+use heca_grid_ui::FrameWalk as _;
+use heca_grid_ui::builders::Parent as _;
 use heca_grid_ui::{
     Component, Dialog, Event, Handled, Label, LayoutEngine, LayoutExt, PaintCx, Scene, Size, Theme,
     WidgetIntent,
@@ -22,7 +24,10 @@ fn emitter() -> (IntentEmitter, Rc<RefCell<Vec<Intent>>>) {
 fn layout(widget: &mut dyn Component, size: Size) {
     widget.tick(0.3);
     LayoutEngine::new().compute(widget, size);
-    widget.paint(&mut PaintCx::new(&mut Scene::new(), &Theme::default()));
+    heca_grid_ui::paint_widget(
+        widget,
+        &mut PaintCx::new(&mut Scene::new(), &Theme::default()),
+    );
 }
 
 #[test]
@@ -99,8 +104,10 @@ fn palette_edits_its_native_input_reports_forms_runs_intents_and_reopens() {
         .on_dismiss(Intent::new("palette.cancel"))
         .mode('@', "editors")
         .mode('>', "actions")
-        .command(view::Command::new("Neovim", command.clone()).mode("editors"))
-        .command(view::Command::new("Build", Intent::new("build")).mode("actions"));
+        .commands(vec![
+            view::Command::new("Neovim", command.clone()).mode("editors"),
+            view::Command::new("Build", Intent::new("build")).mode("actions"),
+        ]);
     let mut forms = FormBindings::default();
     let mut widget = registry
         .realize(&node, &Theme::default(), &emit, &mut forms)
@@ -139,24 +146,24 @@ fn described_palette_modes_keycaps_and_prefill_paint_like_native() {
     let mut native = CommandPalette::new()
         .mode('@', "editors")
         .mode('>', "actions")
-        .command(
+        .commands(vec![
             Command::new("Build", || {})
                 .mode("actions")
                 .keys([KeyCap::Nf(NfGlyph::Command), KeyCap::Text("b".into())]),
-        )
+        ])
         .query_in(Some("actions"), "bu")
         .default_open(true);
     let described = view::CommandPalette::new()
         .mode('@', "editors")
         .mode('>', "actions")
-        .command(
+        .commands(vec![
             view::Command::new("Build", Intent::new("build"))
                 .mode("actions")
                 .keys([
                     view::KeyCap::Nf(ViewNfGlyph::Command),
                     view::KeyCap::Text("b".into()),
                 ]),
-        )
+        ])
         .query_in(Some("actions"), "bu")
         .opened(true);
     let (emit, _) = emitter();
@@ -172,7 +179,7 @@ fn described_palette_modes_keycaps_and_prefill_paint_like_native() {
     fn scene(widget: &mut dyn Component) -> Vec<heca_grid_ui::DrawCommand> {
         layout(widget, Size::new(800.0, 600.0));
         let mut scene = Scene::new();
-        widget.paint(&mut PaintCx::new(&mut scene, &Theme::default()));
+        heca_grid_ui::paint_widget(widget, &mut PaintCx::new(&mut scene, &Theme::default()));
         scene.iter().cloned().collect()
     }
     assert_eq!(scene(&mut native), scene(widget.as_mut()));

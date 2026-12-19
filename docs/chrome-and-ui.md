@@ -261,7 +261,7 @@ Panel::new()
     .title("Containers")
     .child(HStack::new()
         .child(Label::new(state.name))
-        .child(Button::new("Restart")
+        .child(Button::from("Restart")
             .variant(Variant::Destructive)     // semantic variant; a raw colour is also allowed now
             .size(WidgetSize::Small)
             .on_press(intent("plugin.docker.restart", { "id": state.id }))))
@@ -352,7 +352,7 @@ VStack::new().gap(8).padding(12)
     .child(Label::new(title).size(WidgetSize::Header))
     .child(HStack::new()
         .child(Badge::new(status).variant(Variant::Accent))
-        .child(Button::new("Restart").variant(Variant::Destructive)
+        .child(Button::from("Restart").variant(Variant::Destructive)
             .on_press(intent("plugin.docker.restart", { "id": id }))))
 ```
 
@@ -474,7 +474,7 @@ pub enum OverlaySide { Above, Below, Start, End }
 ```
 
 **`OverlayFuture<T>` — single-threaded reality.** heca's UI is single-threaded
-(`floem_reactive`, `Rc`), so this is **not** a `Send`/`Sync` executor future. It
+(`heca-reactive`'s live values and `Rc` belong to the UI thread), so this is **not** a `Send`/`Sync` executor future. It
 is a host one-shot handle whose result is delivered on the UI thread. First-party
 providers may equivalently pass an `FnOnce(T)` completion; both map to the same
 host stack entry. For the WASM bridge (Phase 9) the call marshals as a
@@ -531,8 +531,8 @@ buttons and pushes a `Modal`-band layer; its buttons dispatch overlay-control ac
   without a line being written in `palette.rs`. Never hand-write a palette entry.
 - **A component's entry is scoped by its component's own `title()`** (`"Workspaces › Delete Row"`)
   and carries `FocusContainerThenAction`, so choosing it focuses that placement and then performs —
-  which is how it satisfies `ActionPolicy::ContainerFocused` rather than bypassing it (see AGENTS §
-  "A blocked door needs a key"). The focused component's actions sort first; **nothing is hidden**.
+  which is how it satisfies `ActionPolicy::ContainerFocused` rather than bypassing it (see
+  [`actions.md` → Policy routing in detail](actions.md#policy-routing-in-detail-hecasrcappinteraction)). The focused component's actions sort first; **nothing is hidden**.
 - **Which placement** an entry means is `owning_mount`, resolved **once at open**, not per keystroke
   — the widget re-filters on every character, and re-deriving the owner in that loop would make the
   answer depend on how fast someone types.
@@ -547,7 +547,7 @@ buttons and pushes a `Modal`-band layer; its buttons dispatch overlay-control ac
   have an enabled state) — deliberately not built yet.
 - **Bindings are keycaps, stacked**: one row of chips per binding (`[λ] [⇧] [e]`), right-aligned in
   a column reserved across the whole list. Keys with a picture use Nerd Font glyphs (`NfGlyph`); the
-  rest are text. See AGENTS § "Two surfaces, two spellings, one table".
+  rest are text. See [`widgets.md` → Keycap](widgets.md#keycap).
 
 ---
 
@@ -907,7 +907,7 @@ rebuild. So the seam takes two contexts, and the split is the point:
 - **`ChromeCtx<'a>` — read-only.** The plugin-facing facade: state selectors
   (`app.state.*`), event subscriptions, plus the frame's render inputs — `tree()`,
   `programs()`, `theme()`, `emit_intent()`. These are `Option`: a context built to
-  *observe* (`ChromeCtx::new`, e.g. at `on_activate`) has no frame in flight, so there
+  *observe* (`ChromeCtx::new`) has no frame in flight, so there
   is no theme or tree to read; a context built for a render pass
   (`ChromeCtx::for_build`) has them all.
 - **`BuildCx<'a>` — the mutable half.** The host's per-build registries (`signals`,
@@ -1114,12 +1114,6 @@ pub trait Provider {
     fn collapsible(&self) -> bool { true }
     /// Build the contribution model. Called on mount and on each invalidation.
     fn build_contribution(&self, ctx: &ChromeCtx<'_>) -> Contribution;
-    /// Subscribe to events / register actions on activation. The returned RAII
-    /// handles are held by the host while the provider is mounted, and dropped
-    /// (unsubscribing) on unmount.
-    fn on_activate(&mut self, _ctx: &ChromeCtx<'_>) -> ProviderHandles {
-        ProviderHandles::default()
-    }
 }
 ```
 
@@ -1144,17 +1138,16 @@ pub struct ChromeCtx {
    (`supported_regions`); the region is the one `regions(..)` or `[[docks]]` named. Where it sits among its region's docks is the
    order it was added (`regions(..).append` / `.prepend`), or `.order(..)` on its body — there is
    no order on the provider.
-2. **on_activate** — run once by `mount_pending`, after every queued dock is seated: the
-   provider subscribes to events (`ctx.on(...)`); returns `ProviderHandles` the host keeps for as
-   long as the dock stays seated.
+2. **mount** — the runtime invokes the provider's own declared hook once and retains its
+   return value. The host cannot call that hook. See [Lifecycle](lifecycle.md#ownership-rule-d23).
 3. **build_contribution** — host calls it, receives a `Contribution` *model*, and
    mounts the mapped grid-ui subtree into the region shell.
 4. **react** — on a subscribed `ChromeEvent`, the provider marks itself dirty; the
    host **invalidates** and re-calls `build_contribution`.
 5. **move / reorder** — host updates placement (validated vs `supported_regions`);
-   the contribution is remounted in its new slot.
-6. **unmount** — host drops the provider's `ProviderHandles`, unsubscribing events
-   and unregistering actions.
+   the content can be rebuilt in its new slot without remounting the provider.
+6. **unmount** — removal ends visible presentation first, then the provider's mount;
+   the runtime releases its subscription after `on_unmount`.
 
 **Rules.** `build_contribution` returns a *model*, never widget references held
 across rebuilds — the host owns render/focus/clip/overlays (§2.6). The first
@@ -1195,7 +1188,7 @@ This is the eventual developer-facing contract.
 > first-party in `heca/src/host.rs` (`App::on` / `App::state()`), over the Phase 0
 > event bus + reactive store. `App` is a cheap clone of `SharedChromeState`;
 > `state.host()` hands one out. Plugins/providers **react via events and read via
-> selectors — never the internal `floem_reactive` signals** — which is exactly the
+> selectors — never the internal live values** — which is exactly the
 > boundary the WASM bridge (Phase 9) will marshal. `app.actions.*`, `app.overlay.*`,
 > and `app.regions.*` remain future phases.
 
@@ -1347,7 +1340,7 @@ The enabler for rich items ("a CSS grid where we can put whatever we want"). taf
   a region is shown or hidden** — that is ONE state per region (`SharedChromeState::is_visible`), not a
   `RegionMode` the app keeps: `[settings] show_*` is where it starts, the toggles flip it, a reload sets it
   back. (`RegionMode` is the `ChromeRegion` widget's own mode; the app no longer drives it.)
-- **[DEFERRED] Collapsed = icon rail** (thin rail of dock icons; click *or keyboard action* to expand/hint — P2). **Two rail flavors (locked 2026-06-10):** a *tool* dock **folds** to a single icon (`DockFrame::rail(mode_signal, Glyph)`); a *list* dock (workspaces/columns/panes) **enumerates** — one `RailCell` (square icon cell) **per item**. **Icons by default**, not letters. The move/swap/focus-select **pick letters** appear over the cells via the generic **`KeyHint`** overlay, driven by a host-owned `Signal<Option<String>>`. **Shipped (grid-ui side):** `RailCell` + `KeyHint` + showcase `p`-pick demo. **App-side mapping: dropped (see the update note above); revive as the generic render-per-mode path if a Provider needs a rail.**
+- **[DEFERRED] Collapsed = icon rail** (thin rail of dock icons; click *or keyboard action* to expand/hint — P2). **Two rail flavors (locked 2026-06-10):** a *tool* dock **folds** to a single icon (`DockFrame::rail(mode, Glyph)`); a *list* dock (workspaces/columns/panes) **enumerates** — one `RailCell` (square icon cell) **per item**. **Icons by default**, not letters. The move/swap/focus-select **pick letters** appear over the cells via the generic **`KeyHint`** overlay, driven by a host-owned `Signal<Option<String>>`. **Shipped (grid-ui side):** `RailCell` + `KeyHint` + showcase `p`-pick demo. **App-side mapping: dropped (see the update note above); revive as the generic render-per-mode path if a Provider needs a rail.**
 - Stacks `DockFrame`s, scrolls (§2.8), exposes **Dock-level drop targets**.
 - **No** workspace/tree/expand/drag *semantics* — those belong to the mounted Dock. Replaces the old "Sidebar = tree-nav".
 - **Status:** new.

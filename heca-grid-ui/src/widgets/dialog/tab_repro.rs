@@ -18,8 +18,8 @@ use crate::widgets::{Button, Label};
 fn the_first_tab_in_a_dialog_moves_off_the_default_button() {
     let mut d = Dialog::new("Close pane?")
         .body(Label::new("This action cannot be undone."))
-        .action(Button::new("Cancel"))
-        .action(Button::new("Close"))
+        .action(Button::from("Cancel"))
+        .action(Button::from("Close"))
         .default_open(true);
     crate::component::dispatch(
         &mut d,

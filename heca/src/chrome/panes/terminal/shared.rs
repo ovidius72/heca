@@ -7,17 +7,20 @@ use std::cell::{Cell, RefCell};
 
 use heca_config::theme::ModifierKey;
 use heca_core::backend::HyperlinkSpan;
-use heca_core::layout::{Point, Rectangle};
+use heca_core::layout::Rectangle;
 use heca_grid_ui::Size;
+use heca_reactive::{Signal, SignalGet, SignalWith};
 
 use super::input::{Cell as GridCell, Grid, Search, TerminalInput};
 use super::model::TerminalId;
 use super::search::SearchSlot;
-use super::viewport::{IntentSlot, Placed};
+use super::viewport::{IntentSlot, Viewport};
 use crate::app::backend_store::Program;
 
 /// What a placed terminal and everyone holding it share: its name, and how much room it was given.
 pub(super) struct Shared {
+    /// The process and its handles can outlive the view that first constructed them.
+    pub(super) scope: heca_reactive::Scope,
     /// Which terminal process this shows, once whoever owns the processes has said.
     pub(super) id: Cell<Option<TerminalId>>,
     /// The size of the box the layout gave it, written each time it is laid out. `None` until the
@@ -30,24 +33,21 @@ pub(super) struct Shared {
     /// What a click on the scrollback controls means and where input goes, said once by whoever
     /// owns the terminal.
     pub(super) intents: IntentSlot,
-    /// One cell's size in logical pixels, as the last viewport said.
-    pub(super) cell: Cell<(f32, f32)>,
     /// The box the terminal was last painted in — what its surface is drawn in.
     pub(super) bounds: Cell<Rectangle>,
     /// Per-side (top, bottom, left, right) space between the pane's edges and its
     /// grid, logical px. Said once by whoever reads config; the default is none —
     /// the grid fills the panel as it always did.
-    pub(super) padding: Cell<(f64, f64, f64, f64)>,
-    /// The font's own cell size — what the grid is fitted from.
-    pub(super) nominal: Cell<(f32, f32)>,
+    pub(super) padding: Signal<heca_config::theme::Padding>,
     /// The grid last asked of the process. A new one is asked only when this changes.
     pub(super) reported: Cell<Option<Grid>>,
-    /// The scrollback controls of every node placed for this terminal.
-    pub(super) controls: RefCell<Placed>,
+    /// **How its viewport looks now** — the one value every node placed for this terminal shows
+    /// its scrollback controls from. `None` until the terminal first shows one.
+    pub(super) viewport: heca_reactive::Signal<Option<Viewport>>,
     /// What an extension asked of it, if it placed it by name (`demo.terminal("shell")`).
     pub(super) declared: RefCell<Option<Declared>>,
     pub(super) mouse_grabbed: Cell<bool>,
-    pub(super) title: heca_grid_ui::reactive::Signal<String>,
+    pub(super) title: heca_reactive::Signal<String>,
     pub(super) custom_title: RefCell<Option<String>>,
     pub(super) rename: RefCell<super::title::RenamePresentation>,
     /// Its search: whether the bar is open, the query, and the matches it was told to show.
@@ -55,12 +55,7 @@ pub(super) struct Shared {
     /// The hyperlinks on screen this frame, as the backend captured them. **The one place** the
     /// question "where are the links" is answered: a click, a menu and the follow-link letters all
     /// ask the terminal.
-    pub(super) links: RefCell<Vec<HyperlinkSpan>>,
-    /// The stable row at the top of the screen and how many rows it shows — what turns a row the
-    /// selection keeps into a row on screen.
-    pub(super) view: Cell<(isize, usize)>,
-    /// The key that makes a press the window's and a click on a link open it.
-    pub(super) link_modifier: Cell<ModifierKey>,
+    pub(super) links: Signal<Vec<HyperlinkSpan>>,
     /// The window's identity of the node drawn on the last frame (its focus identity), `0` before
     /// one is drawn. Read with `placed`: a terminal not drawn has no node on screen.
     pub(super) node: Cell<u64>,
@@ -77,23 +72,50 @@ pub(super) struct Declared {
     pub(super) program: Program,
     pub(super) cwd: Option<std::path::PathBuf>,
     /// Whether the host has already started (or failed to start) what was declared. Done once: a
-    /// terminal that was later killed stays ended rather than starting again behind the user's back.
+    /// terminal that was later killed stays ended rather than starting again behind the user's
+    /// back.
     pub(super) resolved: bool,
 }
 
+impl Drop for Shared {
+    fn drop(&mut self) {
+        self.scope.dispose();
+    }
+}
+
 impl Shared {
+    /// **How its viewport looks now** — the one place the cell size, the screen's rows and the
+    /// held key are read from; `None` until the terminal first shows one.
+    pub(super) fn shown(&self) -> Option<Viewport> {
+        heca_reactive::SignalGet::get_untracked(&self.viewport)
+    }
+
+    /// One cell's size in logical pixels, as the viewport says; nothing before the first one.
+    pub(super) fn cell(&self) -> (f32, f32) {
+        self.shown().map_or((0.0, 0.0), |v| v.cell)
+    }
+
+    /// The font's own cell size — what the grid is fitted from.
+    fn nominal(&self) -> (f32, f32) {
+        self.shown().map_or((0.0, 0.0), |v| v.nominal_cell)
+    }
+
+    /// The stable row at the top of the screen and how many rows it shows — what turns a row the
+    /// selection keeps into a row on screen.
+    pub(super) fn view(&self) -> (isize, usize) {
+        self.shown().map_or((0, 0), |v| (v.top_stable_row, v.rows))
+    }
+
+    /// The key that makes a press the window's and a click on a link open it.
+    fn link_modifier(&self) -> ModifierKey {
+        self.shown()
+            .map_or_else(ModifierKey::default, |v| v.open_link_modifier)
+    }
+
     /// The grid's box relative to its surface. Keep padding geometry in one place
     /// for layout, rendering and cell coordinates.
     pub(super) fn content_box(&self) -> Rectangle {
-        let bounds = self.bounds.get();
-        let (top, bottom, left, right) = self.padding.get();
-        Rectangle::new(
-            Point::new(left, top),
-            Size::new(
-                (bounds.size.w - left - right).max(0.0),
-                (bounds.size.h - top - bottom).max(0.0),
-            ),
-        )
+        Rectangle::from_size(self.bounds.get().size).padded(self.padding.get_untracked())
     }
 
     /// The grid's current window coordinates. A parent may shift the subtree
@@ -125,7 +147,7 @@ impl Shared {
         let Some(room) = self.size.get() else {
             return;
         };
-        let Some(grid) = Grid::fit(room, self.nominal.get()) else {
+        let Some(grid) = Grid::fit(room, self.nominal()) else {
             return;
         };
         if self.reported.get() == Some(grid) {
@@ -144,11 +166,12 @@ impl Shared {
     /// The target of the link covering cell `(row, col)`. A span's start is inclusive and its end
     /// exclusive; capture never overlaps spans, so at most one matches.
     pub(super) fn link_at(&self, row: usize, col: usize) -> Option<String> {
-        self.links
-            .borrow()
-            .iter()
-            .find(|span| span.row == row && col >= span.start_col && col < span.end_col)
-            .map(|span| span.uri.clone())
+        self.links.with_untracked(|links| {
+            links
+                .iter()
+                .find(|span| span.row == row && col >= span.start_col && col < span.end_col)
+                .map(|span| span.uri.clone())
+        })
     }
 
     /// The target of the link under a pointer, if it is on one.
@@ -159,7 +182,7 @@ impl Shared {
 
     /// Whether the key that makes a press the window's is held.
     pub(super) fn reserved(&self, held: heca_grid_ui::Modifiers) -> bool {
-        crate::modifier::held(self.link_modifier.get(), held)
+        crate::modifier::held(self.link_modifier(), held)
     }
 
     /// Whether a press carries the key that makes it the window's, on the terminal itself.
@@ -186,7 +209,7 @@ impl Shared {
     /// The grid cell the pointer is on, if it is on the grid — inside the
     /// **content** box, so the configured padding keeps a press out of cell maths.
     pub(super) fn cell_at(&self, p: &heca_grid_ui::PointerEvent) -> Option<GridCell> {
-        let (cell_w, cell_h) = self.cell.get();
+        let (cell_w, cell_h) = self.cell();
         GridCell::at(
             (p.pos.x, p.pos.y),
             self.content_bounds(),
@@ -225,7 +248,7 @@ impl Shared {
     /// cell for a pointer that is merely passing.
     pub(super) fn cell_nearest(&self, p: &heca_grid_ui::PointerEvent) -> Option<GridCell> {
         let content = self.content_bounds();
-        let (cell_w, cell_h) = self.cell.get();
+        let (cell_w, cell_h) = self.cell();
         let (half_w, half_h) = (f64::from(cell_w) / 2.0, f64::from(cell_h) / 2.0);
         let clamp = |at: f64, start: f64, size: f64, half: f64| {
             at.clamp(start + half, (start + size - half).max(start + half))
@@ -251,7 +274,7 @@ impl Shared {
         let Some((_, dy)) = p.delta_pixels else {
             return;
         };
-        let (_, cell_h) = self.cell.get();
+        let (_, cell_h) = self.cell();
         if cell_h <= 0.0 {
             return;
         }

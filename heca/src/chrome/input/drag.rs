@@ -39,6 +39,12 @@ pub(crate) struct DragItemRegistry {
 }
 
 impl DragItemRegistry {
+    /// Dock bodies still own their registered rows after a move. Only neighbours changed.
+    pub(crate) fn clear_dock_gaps(&mut self) {
+        self.items
+            .retain(|_, item| !matches!(item, ChromeDragItem::DockGap { .. }));
+    }
+
     /// Record what one of this component's row names refers to.
     pub(crate) fn register(&mut self, key: impl Into<String>, item: ChromeDragItem) {
         self.items.insert(key.into(), item);

@@ -11,14 +11,14 @@ fn app_notification_builders_set_fields() {
         "Push failed",
         Instant::now(),
     )
-    .dedup_key("git-push")
+    .tag("git-push")
     .body("rejected by remote")
     .lifecycle(NotificationLifecycle::sticky())
     .action(NotificationAction::dismissing(
         "Push",
         Intent::new("git.push"),
     ));
-    assert_eq!(n.dedup_key.as_deref(), Some("git-push"));
+    assert_eq!(n.tag.as_deref(), Some("git-push"));
     assert_eq!(n.body.as_deref(), Some("rejected by remote"));
     assert!(n.lifecycle.is_dismissible());
     assert_eq!(n.actions.len(), 1);

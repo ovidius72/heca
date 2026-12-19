@@ -65,9 +65,11 @@ pub(crate) fn deliver_press_to_tree(
         return Some(Handled::No);
     }
     // The keymap and the tree are different fields, so both are borrowed as they are: no copy.
-    Some(state.widget_keymap.deliver_press(&press, |ev| {
-        heca_grid_ui::dispatch(&mut state.window_root, ev)
-    }))
+    Some(
+        state
+            .widget_keymap
+            .deliver_press(&press, |ev| state.window_root.handle(ev)),
+    )
 }
 
 /// Whether `combo` is the app's to answer before the tree: it is bound app-wide and a terminal

@@ -2,7 +2,7 @@
 
 use crate::builders::PlaceExt;
 use crate::style::{GridTemplate, Length};
-use crate::{Base, Component, Grid, LayoutExt, Line, PaintCx, Parent};
+use crate::{Base, Component, Grid, LayoutExt, Line, Parent};
 
 pub(super) struct CornerGrip {
     grid: Grid,
@@ -13,7 +13,8 @@ impl CornerGrip {
         let mut grid = Grid::new()
             .template_column("1fr")
             .template_row("1fr")
-            .padding("hairline");
+            .padding("px");
+        // syntax-ok: the grip's thirds are its shape, not a measure
         for start in [0.0, 1.0 / 3.0, 2.0 / 3.0] {
             grid = grid.child(
                 Line::new()
@@ -21,7 +22,7 @@ impl CornerGrip {
                     .start_y(1.0)
                     .end_x(1.0)
                     .end_y(start)
-                    .height("100%")
+                    .height(crate::style::Length::FULL)
                     .row(1)
                     .column(1),
             );
@@ -42,7 +43,7 @@ impl Component for CornerGrip {
     }
     fn taffy_style(&self) -> taffy::Style {
         let mut style = self.grid.taffy_style();
-        let side = taffy::Dimension::Length(self.base().font);
+        let side = taffy::Dimension::length(self.base().font);
         if self.base().style.layout.width == Length::Auto {
             style.size.width = side;
         }
@@ -51,8 +52,4 @@ impl Component for CornerGrip {
         }
         style
     }
-    fn paint(&self, cx: &mut PaintCx) {
-        self.grid.paint(cx);
-    }
 }
-impl LayoutExt for CornerGrip {}

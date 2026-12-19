@@ -7,9 +7,11 @@ builder!(/// Lazily keep a native child until its content key changes.
     Keyed => "keyed");
 impl Parent for Keyed {}
 impl Keyed {
+    /// Rebuild the described children only when this identity changes.
     pub fn content_key(self, key: impl Into<String>) -> Self {
         self.prop("content_key", key.into())
     }
+    /// Update the words of keyed nodes in an existing described subtree. Does not rebuild it.
     pub fn texts(self, values: impl IntoIterator<Item = (String, String)>) -> Self {
         self.prop(
             "texts",

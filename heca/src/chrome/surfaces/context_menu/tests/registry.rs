@@ -128,7 +128,7 @@ fn entries_that_name_no_order_keep_the_order_their_block_wrote_them_in() {
     assert_eq!(mine, vec!["one", "two", "three"], "written order, kept");
 }
 
-/// **A provider's entries merge **between** the built-ins by order (C2),
+/// **A provider's entries merge **between** the built-ins by order,
 /// not appended after them** — and the entry carries the provider's **own** action id, which no
 /// `WmAction` variant exists for.
 #[test]

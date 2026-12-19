@@ -63,7 +63,7 @@ pub fn build_registry() -> ActionRegistry {
     );
     registry.register(WmActionKind::PaneTake, handle_pane_take);
     registry.register(WmActionKind::PaneTakeAndFocus, handle_pane_take_and_focus);
-    // Chrome container placement (§2.9).
+    // Chrome container placement.
     registry.register(
         WmActionKind::MoveContainerToRegion,
         handle_move_container_to_region,

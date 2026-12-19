@@ -1,6 +1,6 @@
 use crate::builders::*;
 use crate::component::Component;
-use crate::style::{Align, Direction, Justify, Space, Spacing};
+use crate::style::{Align, Direction, Justify, Space, SpaceExt as _, Spacing};
 use crate::widgets::Flex;
 
 /// **A step and a number go through the same builder into the same setting** — which is the
@@ -10,15 +10,15 @@ fn one_builder_writes_whichever_kind_it_was_given() {
     let px = Flex::row().gap(8);
     assert_eq!(px.base().style.layout.gap, Space::Px(8.0));
 
-    let step = Flex::row().gap(Spacing::Sm);
-    assert_eq!(step.base().style.layout.gap, Space::Step(Spacing::Sm));
+    let step = Flex::row().gap(Spacing::S2);
+    assert_eq!(step.base().style.layout.gap, Space::Step(Spacing::S2));
 }
 
 /// **Saying it again the other way replaces it.** Two settings let both stand at once with the
 /// step silently winning at layout; one cannot.
 #[test]
 fn a_number_after_a_step_really_is_a_number() {
-    let w = Flex::row().gap(Spacing::Lg).gap(4);
+    let w = Flex::row().gap(Spacing::S4).gap(4);
     assert_eq!(
         w.base().style.layout.gap,
         Space::Px(4.0),
@@ -29,21 +29,20 @@ fn a_number_after_a_step_really_is_a_number() {
 /// Padding behaves the same, on every axis.
 #[test]
 fn padding_takes_either_kind_per_axis() {
-    let w = Flex::row().padding_x(12).padding_y(Spacing::Xs);
+    let w = Flex::row().padding_x(12).padding_y(Spacing::S1);
     assert_eq!(w.base().style.layout.padding_x, Some(Space::Px(12.0)));
     assert_eq!(
         w.base().style.layout.padding_y,
-        Some(Space::Step(Spacing::Xs))
+        Some(Space::Step(Spacing::S1))
     );
 }
 
-/// **A step only becomes pixels where the font is known**, and it is rounded there — the two
-/// sides of a boundary between siblings must not round in different directions.
+/// **A step is whole pixels on the grid** — the two sides of a boundary between siblings never
+/// round in different directions.
 #[test]
-fn a_step_resolves_against_the_font_and_lands_on_a_whole_pixel() {
-    // Xs is a quarter of the font, so 14 gives 3.5 — the half-pixel case the rounding exists
-    // for. A pixel count is already what it says and is left alone.
-    assert_eq!(Space::Step(Spacing::Xs).resolve(14.0), 4.0);
+fn a_step_resolves_to_whole_pixels_on_the_grid() {
+    // A pixel count is already what it says and is left alone.
+    assert_eq!(Space::Step(Spacing::S1).resolve(14.0), 4.0);
     assert_eq!(Space::Px(3.5).resolve(14.0), 3.5);
 }
 
@@ -52,17 +51,22 @@ fn a_step_resolves_against_the_font_and_lands_on_a_whole_pixel() {
 /// stayed at the old size.
 #[test]
 fn resolving_a_step_does_not_consume_it() {
-    let w = Flex::row().gap(Spacing::Md);
+    let mut w = Flex::row().gap(Spacing::S3);
+    crate::LayoutEngine::new().compute(&mut w, heca_core::layout::Size::new(100.0, 100.0));
     let gap = w.base().style.layout.gap;
-    assert_eq!(gap.resolve(12.0), 10.0);
+    assert_eq!(
+        gap,
+        Space::Step(Spacing::S3),
+        "still the step after a layout"
+    );
     assert_eq!(
         gap.resolve(24.0),
-        20.0,
-        "the same step, against a bigger font"
+        12.0,
+        "a step is fixed pixels, whatever the font"
     );
     assert_eq!(
         w.base().style.layout.gap,
-        Space::Step(Spacing::Md),
+        Space::Step(Spacing::S3),
         "still a step after being resolved twice",
     );
 }
@@ -70,14 +74,20 @@ fn resolving_a_step_does_not_consume_it() {
 /// Every spelling a description travels in reaches the same value, through one parser.
 #[test]
 fn a_space_reads_every_spelling() {
-    assert_eq!(Space::from("sm"), Space::Step(Spacing::Sm));
+    assert_eq!(Space::from("2"), Space::Step(Spacing::S2));
+    assert_eq!(Space::from("2.5"), Space::Step(Spacing::S2_5));
+    assert_eq!(Space::from("px"), Space::Step(Spacing::Px));
     assert_eq!(Space::from("8px"), Space::Px(8.0));
-    assert_eq!(Space::from("8"), Space::Px(8.0));
     assert_eq!(
-        Space::from("nonsense"),
-        Space::Px(0.0),
-        "an unreadable spelling costs its author a gap, never the host",
+        Space::from("8"),
+        Space::Step(Spacing::S8),
+        "a bare number in a string is the step"
     );
+    assert!(
+        "13".parse::<Space>().is_err(),
+        "no such step, and pixels carry their unit: no guess"
+    );
+    assert!("nonsense".parse::<Space>().is_err(), "no spelling at all");
 }
 
 /// **A track reads every spelling a stylesheet writes**, through the one parser on the type.
@@ -141,6 +151,8 @@ fn a_layout_keyword_reads_every_spelling() {
     assert_eq!(Justify::from("center"), Justify::Center);
     assert_eq!(Align::from("stretch"), Align::Stretch);
     assert_eq!(Direction::from("column"), Direction::Column);
+    assert_eq!(Direction::from("row-reverse"), Direction::RowReverse);
+    assert_eq!(Direction::from("column_reverse"), Direction::ColumnReverse);
     assert_eq!(
         Justify::from("nonsense"),
         Justify::default(),
@@ -270,20 +282,33 @@ fn a_child_says_where_it_goes_and_a_span_of_all_follows_the_template() {
     );
     LayoutEngine::new().compute(grid.as_mut(), Size::new(600.0, 400.0));
 
-    let cell = |i: usize| -> GridCell {
-        grid.base().children[i]
+    let bounds = |root: &crate::WidgetModel, i: usize| root.base().children[i].base().bounds;
+    let whole = grid.base().bounds;
+    assert_eq!(
+        bounds(&grid, 0).loc,
+        whole.loc,
+        "the icon in the first cell"
+    );
+    assert!(
+        bounds(&grid, 2).loc.x > bounds(&grid, 1).loc.x,
+        "the badge in the third column, after the title"
+    );
+    let body = bounds(&grid, 3);
+    assert_eq!(
+        (body.loc.x, body.size.w),
+        (whole.loc.x, whole.size.w),
+        "`1 / -1` spans every column there are, resolved against the parent's template",
+    );
+    assert!(body.loc.y > bounds(&grid, 0).loc.y, "on the second row");
+    assert_eq!(
+        grid.base().children[3]
             .base()
             .style
             .layout
             .grid_cell
-            .expect("placed")
-    };
-    assert_eq!((cell(0).col, cell(0).row), (1, 1));
-    assert_eq!((cell(2).col, cell(2).row), (3, 1));
-    assert_eq!(
-        (cell(3).col, cell(3).row, cell(3).col_span),
-        (1, 2, 3),
-        "`1 / -1` became every column there are, resolved against the parent's template",
+            .map(|cell| cell.col_span),
+        Some(GridCell::ALL),
+        "and the child's own style still says `1 / -1`: the layout never rewrites it",
     );
 
     // And it follows the template rather than a number frozen at build time.
@@ -294,15 +319,9 @@ fn a_child_says_where_it_goes_and_a_span_of_all_follows_the_template() {
     );
     LayoutEngine::new().compute(wider.as_mut(), Size::new(600.0, 400.0));
     assert_eq!(
-        wider.base().children[0]
-            .base()
-            .style
-            .layout
-            .grid_cell
-            .expect("placed")
-            .col_span,
-        5,
-        "the same child spans five columns in a five-column grid",
+        bounds(&wider, 0).size.w,
+        wider.base().bounds.size.w,
+        "the same child spans all five columns of a five-column grid",
     );
     assert_eq!(Span::from("all").stored(), GridCell::ALL);
 }

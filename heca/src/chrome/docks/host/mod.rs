@@ -9,6 +9,8 @@ mod mounted;
 mod placing;
 
 #[cfg(test)]
+mod lifecycle_tests;
+#[cfg(test)]
 mod region_list_tests;
 #[cfg(test)]
 mod tests;
@@ -82,6 +84,8 @@ pub struct ChromeHost {
     /// What each region was told about arranging its own contents, by [`RegionId::index`].
     layouts: super::regions::RegionMap<super::regions::RegionLayout>,
     events: ChromeEventBus,
+    body_revision: u64,
+    mounts: heca_grid_ui::component::OwnerPlacements<crate::MountCx>,
 }
 
 impl ChromeHost {
@@ -94,6 +98,10 @@ impl ChromeHost {
             docks: Vec::new(),
             placement: HashMap::new(),
             layouts: Default::default(),
+            body_revision: 0,
+            mounts: heca_grid_ui::component::OwnerPlacements::new(crate::MountCx::new(
+                events.clone(),
+            )),
             events,
         }
     }
@@ -103,6 +111,7 @@ impl ChromeHost {
     #[cfg(test)]
     pub fn register(&mut self, region: RegionId, provider: Box<dyn Provider>) {
         self.seat(region, provider.into(), false);
+        self.mounts.commit();
     }
 
     /// Seat one container in `region` — the one place a container enters the host, whether it came
@@ -124,11 +133,11 @@ impl ChromeHost {
         }
         let mc = MountedContribution {
             id: id.clone(),
-            provider,
+            provider: self.mounts.place(provider),
             placement,
+            body_order: Default::default(),
             hand_share: None,
-            handles: None,
-            activated: false,
+            handles: ProviderHandles::default(),
         };
         let list = &mut self.regions[region];
         if front {
@@ -137,6 +146,7 @@ impl ChromeHost {
             list.push(mc);
         }
         self.placement.insert(id, region);
+        self.body_revision += 1;
     }
 
     /// Take out every container in `region` that `keep` says no to, by name. Returns how many went.
@@ -148,6 +158,9 @@ impl ChromeHost {
         *list = stay;
         for m in &gone {
             self.placement.remove(m.id());
+        }
+        if !gone.is_empty() {
+            self.body_revision += 1;
         }
         before - self.regions[region].contributions.len()
     }
@@ -187,10 +200,14 @@ impl ChromeHost {
         &self.layouts[region]
     }
 
+    /// A new or removed body, not a change of place among the two sidebar stacks.
+    pub(crate) fn body_revision(&self) -> u64 {
+        self.body_revision
+    }
+
     /// **Where every dock sits, as one value** — each region's docks, in order, with their share and
-    /// place. The window rebuilds its chrome when this changes, so a dock moved, reordered, resized,
-    /// added or taken out by any path (an action, RPC, a reload, `regions(..)`) is on screen at the
-    /// next frame, and no path has to ask for it.
+    /// place. The window applies a changed arrangement at the next frame, regardless of which
+    /// action, RPC request or declaration changed it. A move alone keeps the existing widgets.
     pub fn arrangement(&self, into: &mut impl std::hash::Hasher) {
         use std::hash::Hash;
         for region in RegionId::ALL {
@@ -262,6 +279,10 @@ impl ChromeHost {
         }
 
         let mc = self.regions[from].contributions.remove(idx);
+        let sidebars = crate::chrome::RegionSet::sidebars();
+        if sidebars.contains(from) != sidebars.contains(to) {
+            self.body_revision += 1;
+        }
         self.regions[to].push(mc);
         self.placement.insert(id.to_string(), to);
         self.events.emit(ChromeEvent::ContainerPlacementChanged {
@@ -334,7 +355,7 @@ impl ChromeHost {
     /// added), with their placed share.
     pub fn shown(&self, region: RegionId) -> Vec<(String, Option<f32>)> {
         let mut docks: Vec<_> = self.regions[region].contributions.iter().collect();
-        docks.sort_by_key(|m| m.placement.order.unwrap_or_default());
+        docks.sort_by_key(|m| m.shown_order());
         docks
             .into_iter()
             .map(|m| (m.id().to_string(), m.placement.flex))
@@ -369,7 +390,7 @@ impl ChromeHost {
     fn show_order(&mut self, region: RegionId) {
         self.regions[region]
             .contributions
-            .sort_by_key(|m| m.placement.order.unwrap_or_default());
+            .sort_by_key(|m| m.shown_order());
     }
 
     /// **The region's order is now the user's**: every dock in it is placed at its position in the
@@ -380,7 +401,10 @@ impl ChromeHost {
         let docks = &mut self.regions[region].contributions;
         // With no `order` anywhere the list already is the shown order: nothing to write, so a
         // move that changes nothing changes nothing.
-        if docks.iter().all(|m| m.placement.order.is_none()) {
+        if docks
+            .iter()
+            .all(|m| m.placement.order.is_none() && m.body_order.get().is_none())
+        {
             return;
         }
         for (i, m) in docks.iter_mut().enumerate() {
@@ -431,7 +455,7 @@ impl ChromeHost {
             .map(|m| m.provider())
     }
 
-    /// The mount that holds the activation handles for `id`, so its declared actions can be
+    /// The mount that holds the action handles for `id`, so its declared actions can be
     /// retired when it goes away.
     pub fn handles_mut(&mut self, id: &str) -> Option<&mut ProviderHandles> {
         self.regions

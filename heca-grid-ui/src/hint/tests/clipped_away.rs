@@ -1,6 +1,6 @@
 //! **A letter goes only where it can be seen**.
 //!
-//! The picker was the one tree walk that never asked `Component::clips_children`. Paint honours it,
+//! The picker was the one tree walk that never asked whether a widget cuts what it holds (`cuts_children`). Paint honours it,
 //! input honours it (`pointer::hit_test`), and the picker handed letters to rows scrolled past a
 //! sidebar's fold — whose keycaps then painted over the top bar and the status bar, because a cap
 //! goes into the overlay band and an overlay segment starts unclipped so a dropdown can escape a
@@ -10,9 +10,9 @@ use crate::LayoutEngine;
 use crate::builders::{HintExt as _, IdentityExt as _, LayoutExt as _, Parent as _};
 use crate::component::Component;
 use crate::hint::*;
-use crate::reactive::SignalGet;
 use crate::widgets::{Flex, Label, Row, ScrollRegion};
 use heca_core::layout::Size;
+use heca_reactive::SignalGet;
 
 /// Six 40px rows in a 100px viewport, scrolled to the bottom: the first rows are above the
 /// fold, the last are on screen. The same shape as a sidebar with more panes than room.
@@ -26,9 +26,11 @@ fn scrolled_sidebar() -> ScrollRegion {
                 .on_hint(|| {}),
         )
     });
+    // Scrolled to the bottom, wherever that is: the last row is on screen whatever room the rows'
+    // frames take.
     let mut region = ScrollRegion::new().width(200.0).height(100.0).child(rows);
     LayoutEngine::new().compute(&mut region, Size::new(200.0, 100.0));
-    region.scroll_to(120.0);
+    region.scroll_to(f32::MAX);
     LayoutEngine::new().compute(&mut region, Size::new(200.0, 100.0));
     region
 }
@@ -141,7 +143,7 @@ fn a_clipped_away_candidate_is_not_collected() {
     let found = collect_hints(&region);
     for (path, bounds) in &found {
         assert!(
-            bounds.loc.y + bounds.size.h > 0.0 && bounds.loc.y < 100.0,
+            bounds.loc.y + bounds.size.h > 0.0 && bounds.loc.y < region.base().bounds.size.h,
             "a candidate outside the viewport was collected at {path:?} ({bounds:?})",
         );
     }

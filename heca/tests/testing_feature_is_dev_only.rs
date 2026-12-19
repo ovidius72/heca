@@ -1,7 +1,8 @@
-//! The `testing` feature of `heca-core` is a door for tests, and only tests may open it.
+//! A crate's `testing` feature is a door for tests, and only tests may open it.
 //!
-//! It adds fixtures (`heca_core::layout::testing`) that build a session and a window view without a
-//! window. If a normal `[dependencies]` entry asked for it, those fixtures would ship in the
+//! It adds fixtures and helpers — `heca_core::layout::testing` builds a session and a window view
+//! without a window, `heca_grid_ui::testing` runs a frame walk until it settles and counts the
+//! frames a tree asks for. If a normal `[dependencies]` entry asked for one, it would ship in the
 //! program. Cargo would not object, so this reads every manifest and fails when the feature is
 //! turned on anywhere but `[dev-dependencies]`. A lint rather than a unit test: what it guards
 //! against is a line in a manifest, which behaviour cannot see.
@@ -26,7 +27,7 @@ fn manifests(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 #[test]
-fn only_dev_dependencies_turn_the_testing_feature_on() {
+fn only_dev_dependencies_turn_a_testing_feature_on() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let mut found = Vec::new();
     manifests(&root, &mut found);
@@ -41,7 +42,8 @@ fn only_dev_dependencies_turn_the_testing_feature_on() {
             if line.starts_with('[') {
                 section = line.to_string();
             }
-            let asks = line.contains("heca-core") && line.contains("\"testing\"");
+            // A dependency entry naming the feature: `name = { .., features = [.., "testing"] }`.
+            let asks = line.contains("features") && line.contains("\"testing\"");
             if asks && !section.contains("dev-dependencies") {
                 offenders.push(format!("{}: {line}", manifest.display()));
             }
@@ -49,7 +51,7 @@ fn only_dev_dependencies_turn_the_testing_feature_on() {
     }
     assert!(
         offenders.is_empty(),
-        "heca-core's `testing` feature may only be enabled from [dev-dependencies]:\n{}",
+        "a `testing` feature may only be enabled from [dev-dependencies]:\n{}",
         offenders.join("\n")
     );
 }

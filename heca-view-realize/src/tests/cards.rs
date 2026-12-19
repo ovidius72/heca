@@ -11,7 +11,7 @@ use crate::props::glyph_from_name;
 /// cards declare none still has to report *which* card was chosen — otherwise a plugin gets a
 /// picker that lights up, moves, activates, and hands back nothing, with no error anywhere.
 /// That is the shape `.draggable()` shipped in: a capability gated on `Base::key`, silently
-/// dead on every widget nobody had reason to name (AGENTS.md § 0a).
+/// dead on every widget nobody had reason to name.
 ///
 /// The name is the card's **own content**, through the accessible-name algorithm the library
 /// already uses for exactly this — [`Component::text_summary`], which is what

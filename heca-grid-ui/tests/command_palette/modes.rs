@@ -11,17 +11,15 @@ fn a_sigil_switches_the_mode_without_filtering_by_itself() {
         CommandPalette::new()
             .mode(':', "command")
             .mode('@', "pane")
-            .command(Command::new("Close pane", move || a.set("close")).id("close"))
-            .command(
+            .commands(vec![
+                Command::new("Close pane", move || a.set("close")).id("close"),
                 Command::new("nvim", move || b.set("nvim"))
                     .id("nvim")
                     .mode("pane"),
-            )
-            .command(
                 Command::new("zsh", move || c.set("zsh"))
                     .id("zsh")
                     .mode("pane"),
-            )
+            ])
             .default_open(true)
     };
 
@@ -79,8 +77,10 @@ fn every_mode_keeps_its_own_history_and_ranking() {
             .search(SearchModel::new("command", store.clone()))
             .mode(':', "command")
             .mode('@', "pane")
-            .command(Command::new("Close pane", || {}).id("close"))
-            .command(Command::new("nvim", || {}).id("nvim").mode("pane"))
+            .commands(vec![
+                Command::new("Close pane", || {}).id("close"),
+                Command::new("nvim", || {}).id("nvim").mode("pane"),
+            ])
             .default_open(true)
     };
     let query_text = |p: &CommandPalette| {
@@ -151,8 +151,10 @@ fn the_marks_land_on_the_effective_query_not_the_sigil() {
         CommandPalette::new()
             .mode(':', "command")
             .mode('@', "pane")
-            .command(Command::new("Close pane", || {}).id("close"))
-            .command(Command::new("zsh", || {}).id("zsh").mode("pane"))
+            .commands(vec![
+                Command::new("Close pane", || {}).id("close"),
+                Command::new("zsh", || {}).id("zsh").mode("pane"),
+            ])
             .default_open(true)
     };
     // Marks are **over-drawn per character**, so a marked label leaves single-character runs on top
@@ -173,7 +175,7 @@ fn the_marks_land_on_the_effective_query_not_the_sigil() {
     for c in "@zs".chars() {
         type_text(&mut p, &c.to_string());
     }
-    LayoutEngine::new().compute(&mut p, Size::new(1200.0, 800.0));
+    frame(&mut p, Size::new(1200.0, 800.0));
     let marks = marked_chars(&p);
     assert!(
         marks.contains(&"z".to_string()),
@@ -190,7 +192,8 @@ fn the_marks_land_on_the_effective_query_not_the_sigil() {
 }
 
 /// **The selection starts where the caller asked** — the pane you were last in, so Enter takes you
-/// back. It is an untyped-list rule only: the first keystroke hands the lead back to the best match.
+/// back. It is an untyped-list rule only: the first keystroke hands the lead back to the best
+/// match.
 #[test]
 fn the_selection_starts_on_the_preselected_row_until_something_is_typed() {
     use heca_grid_ui::{Command, CommandPalette, WidgetIntent};
@@ -198,14 +201,14 @@ fn the_selection_starts_on_the_preselected_row_until_something_is_typed() {
     let open = || {
         let (a, b, c) = (ran.clone(), ran.clone(), ran.clone());
         CommandPalette::new()
-            .command(Command::new("alpha", move || a.set("alpha")).id("a"))
-            // Declared second, and the row the caller wants Enter to land on.
-            .command(
+            .commands(vec![
+                Command::new("alpha", move || a.set("alpha")).id("a"),
+                // Declared second, and the row the caller wants Enter to land on.
                 Command::new("beta", move || b.set("beta"))
                     .id("b")
                     .preselect(true),
-            )
-            .command(Command::new("gamma", move || c.set("gamma")).id("c"))
+                Command::new("gamma", move || c.set("gamma")).id("c"),
+            ])
             .default_open(true)
     };
 
@@ -248,8 +251,10 @@ fn a_palette_without_modes_is_unchanged() {
     let ran = std::rc::Rc::new(std::cell::Cell::new(""));
     let (a, b) = (ran.clone(), ran.clone());
     let mut p = CommandPalette::new()
-        .command(Command::new("Close pane", move || a.set("close")).id("close"))
-        .command(Command::new(":wq", move || b.set("wq")).id("wq"))
+        .commands(vec![
+            Command::new("Close pane", move || a.set("close")).id("close"),
+            Command::new(":wq", move || b.set("wq")).id("wq"),
+        ])
         .default_open(true);
 
     for c in ":w".chars() {

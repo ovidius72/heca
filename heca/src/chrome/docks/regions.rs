@@ -5,7 +5,7 @@
 //! regions("sidebar.left").prepend(|| Outline::new("outline"));
 //! regions("sidebar.right").remove("workspaces");     // by id, wherever it is
 //! regions("sidebar.left").retain(|id| id != "docker");
-//! regions("sidebar.left").gap("md");
+//! regions("sidebar.left").gap("3");
 //! ```
 //!
 //! That is the whole surface, and it is the line a plugin author writes: no host object, no
@@ -31,11 +31,11 @@
 //! 4. A dock handed over as a recipe (`|| Dock::new(..)`) can be made again by the host — when a
 //!    reload brings it back from `"none"`; a dock handed over as itself can be moved, but once out
 //!    it returns only with a restart.
-//! 5. The host then starts each new dock (its `on_activate`) and draws it at its next frame.
+//! 5. A seated provider keeps its own mount while the window builds and shows its content.
 //!
 //! Limits today: the queue is per thread (`thread_local!`), so a call from another thread — a
 //! background worker, an extension's server-side service — is never applied; and a dock already
-//! added cannot be fetched to call its methods. Both are planned (F013).
+//! added cannot be fetched to call its methods. Both are planned.
 //!
 //! **What each piece owns:**
 //!
@@ -329,14 +329,14 @@ pub trait PlaceDock: Sized {
 
     /// **CSS `flex: <n>` — `n` parts of the region**, whatever the dock holds. `0.0` is as big as
     /// its content. Overrides what the dock's own body asked for. Same meaning as
-    /// `LayoutExt::flex` on a widget — see `docs/layout.md` → Shares.
+    /// `LayoutExt::flex` on a widget.
     fn flex(self, parts: f32) -> Placed {
         self.into_placed().flex(parts)
     }
 
     /// **CSS `order` — where it sits among the region's docks.** Lower first, ties as added; a list
     /// (`[0, 5]`) lands between two docks at `0` and `1`. Overrides what the dock's own body asked
-    /// for. Same meaning as `LayoutExt::order` — see `docs/layout.md` → Order.
+    /// for. Same meaning as `LayoutExt::order`.
     fn order(self, order: impl Into<heca_grid_ui::order::Order>) -> Placed {
         self.into_placed().order(order)
     }

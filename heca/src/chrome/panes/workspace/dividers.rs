@@ -11,7 +11,7 @@ use super::WorkspaceModel;
 
 /// What an edge divides, by the position of what it divides: the same indices the layout engine's
 /// resize takes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Edge {
     /// The gap right of column `col` — or, for the last, its right border: moves that column's
     /// width.

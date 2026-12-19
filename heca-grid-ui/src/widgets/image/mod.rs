@@ -1,20 +1,28 @@
 //! A local image in any layout. File I/O and decoding belong to the shared asset loader.
 
-use crate::builders::{LayoutExt, Parent};
+use crate::builders::IntoChildren as _;
+use crate::builders::LayoutExt;
 pub use crate::image::ImageFit;
 use crate::image::{ImageData, ImageHandle, ImageSource};
-use crate::reactive::create_effect;
-use crate::reactive::{Signal, SignalGet, SignalUpdate, signal};
-use crate::style::Length;
-use crate::widgets::{Flex, Visibility};
-use crate::{Base, Color, Component, PaintCx};
+use crate::{Base, Color, Component};
+use heca_reactive::{Signal, SignalGet, SignalUpdate, signal};
 use std::{path::PathBuf, sync::Arc};
+
+mod picture;
+mod slot;
+use picture::Picture;
+use slot::slot;
 
 /// Observable loading state. Errors remain available even when a fallback is shown.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ImageState {
+    /// No picture to show: the image was given none. Its fallback shows, as for a failed load.
+    Empty,
     Loading,
-    Ready { width: u32, height: u32 },
+    Ready {
+        width: u32,
+        height: u32,
+    },
     Failed(String),
 }
 
@@ -22,7 +30,7 @@ pub enum ImageState {
 /// Animated files show their first frame. Layout builders size the box; `fit` sizes its picture.
 pub struct Image {
     base: Base,
-    source: Signal<ImageSource>,
+    source: Signal<Option<ImageSource>>,
     root: PathBuf,
     requested: Option<ImageSource>,
     handle: Option<ImageHandle>,
@@ -30,75 +38,58 @@ pub struct Image {
     state: Signal<ImageState>,
     fit: Signal<ImageFit>,
     color: Signal<Option<Color>>,
-    alt: String,
 }
 
 #[heca_grid_ui_macros::props]
 impl Image {
-    /// Inline SVG. `Svg::new` is this same constructor, exposed as a convenience alias.
-    pub fn new(svg: impl AsRef<str>) -> Self {
-        Self::from_bytes(svg.as_ref().as_bytes())
-    }
-
-    /// Load a local file asynchronously. Relative paths start at the creation directory unless
-    /// `asset_root` is set. Format detection reads the contents, not the filename extension.
-    pub fn load(path: impl Into<PathBuf>) -> Self {
-        Self::from_source(ImageSource::file(path))
-    }
-
-    /// Decode embedded SVG or bitmap bytes asynchronously, through the same cache as files.
-    pub fn from_bytes(bytes: impl Into<Arc<[u8]>>) -> Self {
-        Self::from_source(ImageSource::bytes(bytes))
-    }
-
-    pub fn from_source(source: ImageSource) -> Self {
+    /// **An image with no picture yet** — say which with [`src`](Self::src); until then its
+    /// [`fallback`](Self::fallback) shows. `Image::from(source)` starts from one.
+    ///
+    /// ```ignore
+    /// Image::from(ImageSource::file("assets/preview.png"))
+    /// Image::new().src(logo).fallback(Icon::new(program))   // logo: Option<ImageSource>, live
+    /// ```
+    pub fn new() -> Self {
         let image = signal(None);
         let fit = signal(ImageFit::default());
         let color = signal(None);
-        let mut base = Base::container();
-        base.style.layout.direction = crate::style::Direction::Column;
-        base.children
-            .push(crate::WidgetModel::new(Picture::new(image, fit, color)));
+        let mut base =
+            Base::container().child(crate::WidgetModel::new(Picture::new(image, fit, color)));
+        // A new source is loaded at the next layout; a finished load asks for that layout itself
+        // (`Base::layout_wake`). Nothing checks either every frame.
+        let source = signal(None);
+        base.relayout_on(source);
         Self {
-            base,
-            source: signal(source),
+            base: base.accessible_name(""),
+            source,
             root: std::env::current_dir().unwrap_or_default(),
             requested: None,
             handle: None,
             image,
-            state: signal(ImageState::Loading),
+            state: signal(ImageState::Empty),
             fit,
             color,
-            alt: String::new(),
         }
+        .direction(crate::style::Direction::Column)
     }
 
-    /// **The picture follows a value the host keeps** — `read` is run again whenever a signal it
-    /// reads changes, and the image loads what it gives, in place (a logo that arrives later, a
-    /// photo that changes). The same door [`Tag::label`](super::Tag::label) takes for a changing
-    /// text, so nobody copies one signal into another by hand.
+    /// **The picture — the image's one door for it**: a source (`ImageSource::file(path)`,
+    /// `ImageSource::svg(text)`, `ImageSource::bytes(data)`; a plain text is a path), `None` for no
+    /// picture (the [`fallback`](Self::fallback) shows), or a value that changes (a `Signal`, a
+    /// `Memo`, a function reading signals), loaded again in place when it does. A description
+    /// brings a path, or inline content as a `data:` URL, as HTML's `src` does
+    /// ([`ImageSource::from_text`]). The same door as [`Avatar::src`](super::Avatar::src).
     ///
     /// ```ignore
-    /// let logo = signal(ImageSource::file("a.svg"));
-    /// Image::from_source(logo.get_untracked()).source_from(move || logo.get())
+    /// Image::new().src("assets/preview.png")
+    /// let logo = signal(None::<ImageSource>);   // later: logo.set(Some(ImageSource::file(path)))
+    /// Image::new().src(logo).fallback(Icon::new(Glyph::Robot))
     /// ```
-    #[heca_grid_ui_macros::host_only("follows a host-owned value, which static data cannot drive")]
-    pub fn source_from(self, read: impl Fn() -> ImageSource + 'static) -> Self {
-        crate::builders::LiveValue::live(read).show_in(self.source);
-        self
-    }
-
-    /// Replace the source with a local filename.
+    ///
+    /// HTML `<img src>`.
     #[heca_grid_ui_macros::prop]
-    pub fn source(self, path: impl Into<String>) -> Self {
-        self.source.set(ImageSource::file(path.into()));
-        self
-    }
-
-    /// Replace the source with inline SVG text.
-    #[heca_grid_ui_macros::prop]
-    pub fn svg(self, svg: impl Into<String>) -> Self {
-        self.source.set(ImageSource::bytes(svg.into().into_bytes()));
+    pub fn src(mut self, picture: impl crate::builders::IntoLive<Option<ImageSource>>) -> Self {
+        picture.into_live().layout_in(self.source, &mut self.base);
         self
     }
 
@@ -127,38 +118,55 @@ impl Image {
     /// Accessible description, also used as the image's identity in the widget tree.
     #[heca_grid_ui_macros::prop]
     pub fn alt(mut self, alt: impl Into<String>) -> Self {
-        self.alt = alt.into();
+        self.base = self.base.accessible_name(alt.into());
         self
     }
 
     /// A composable loading view. Hidden after the request settles.
     #[heca_grid_ui_macros::host_only("described images use a child with slot=loading")]
     pub fn placeholder(mut self, view: impl crate::builders::IntoComponent) -> Self {
-        self.base.children.push(slot(view, false, self.state));
+        slot(view, false, self.state).attach(&mut self.base);
         self
     }
 
-    /// A composable error view. It does not hide the error from `state_signal`.
+    /// A composable error view. [`on_state`](Self::on_state) is still told the error.
     #[heca_grid_ui_macros::host_only("described images use a child with slot=error")]
     pub fn fallback(mut self, view: impl crate::builders::IntoComponent) -> Self {
-        self.base.children.push(slot(view, true, self.state));
+        slot(view, true, self.state).attach(&mut self.base);
         self
     }
 
-    /// Observe state on the UI thread, for example to show a configured error message.
-    pub fn state_signal(&self) -> Signal<ImageState> {
-        self.state
-    }
-    /// Update the source in place; decoding and relayout remain the widget's responsibility.
-    pub fn source_signal(&self) -> Signal<ImageSource> {
-        self.source
+    /// **What to do when the picture loads or fails** — told each new [`ImageState`] on the UI
+    /// thread (to say a configured error message, to log a failed file). A picture that follows a
+    /// value says so with [`src`](Self::src).
+    ///
+    /// HTML `<img onload onerror>`.
+    #[heca_grid_ui_macros::host_only("behaviour crosses as an Intent, never a callback")]
+    pub fn on_state(mut self, f: impl Fn(&ImageState) + 'static) -> Self {
+        let state = self.state;
+        self.base
+            .on_change::<Self, ImageState>(move || state.get(), move |_, now| f(&now));
+        self
     }
 
     fn refresh(&mut self) {
-        let source = self.source.get_untracked().relative_to(&self.root);
+        // No picture: nothing to load, and the fallback shows.
+        let Some(source) = self.source.get_untracked() else {
+            self.requested = None;
+            self.handle = None;
+            if self.image.get_untracked().is_some() {
+                self.image.set(None);
+            }
+            if self.state.get_untracked() != ImageState::Empty {
+                self.state.set(ImageState::Empty);
+                self.base.mark_needs_layout();
+            }
+            return;
+        };
+        let source = source.relative_to(&self.root);
         if self.requested.as_ref() != Some(&source) {
             self.requested = Some(source.clone());
-            self.handle = Some(source.load(crate::frame_waker()));
+            self.handle = Some(source.load(self.base.layout_wake()));
             self.image.set(None);
             self.state.set(ImageState::Loading);
             self.base.mark_needs_layout();
@@ -190,6 +198,21 @@ impl Image {
     }
 }
 
+/// `Image::from(source)` — an image that starts from a picture (D34).
+impl From<ImageSource> for Image {
+    fn from(source: ImageSource) -> Self {
+        let image = Self::new();
+        image.source.set(Some(source));
+        image
+    }
+}
+
+impl Default for Image {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Component for Image {
     fn base(&self) -> &Base {
         &self.base
@@ -200,103 +223,74 @@ impl Component for Image {
     fn remeasure(&mut self) {
         self.refresh();
     }
-    fn text_summary(&self) -> Option<String> {
-        (!self.alt.is_empty()).then(|| self.alt.clone())
-    }
-    fn tick(&mut self, _dt: f32) -> bool {
-        self.refresh();
-        false
-    }
-}
-impl LayoutExt for Image {}
-
-// Absolute slots do not change the picture's box; they remain real layout/event children.
-fn slot(
-    view: impl crate::builders::IntoComponent,
-    error: bool,
-    state: Signal<ImageState>,
-) -> crate::WidgetModel {
-    let slot = Visibility::new()
-        .visible(!error)
-        .child(Flex::column().fill_parent().child(view.into_component()));
-    let visible = slot.visible_signal();
-    create_effect(move |_| {
-        let show = matches!(
-            (error, state.get()),
-            (false, ImageState::Loading) | (true, ImageState::Failed(_))
-        );
-        if visible.get_untracked() != show {
-            visible.set(show);
-        }
-    });
-    crate::WidgetModel::new(slot)
-}
-
-/// The replaced picture is a real leaf; loading/error views are siblings above it. This keeps
-/// intrinsic measurement reachable even when Image has composed placeholders.
-struct Picture {
-    base: Base,
-    image: Signal<Option<Arc<ImageData>>>,
-    fit: Signal<ImageFit>,
-    color: Signal<Option<Color>>,
-}
-impl Picture {
-    fn new(
-        image: Signal<Option<Arc<ImageData>>>,
-        fit: Signal<ImageFit>,
-        color: Signal<Option<Color>>,
-    ) -> Self {
-        let mut base = Base::new();
-        base.style.layout.flex_grow = 1.0;
-        base.style.layout.min_width = Some(Length::Px(0.0));
-        base.style.layout.min_height = Some(Length::Px(0.0));
-        Self {
-            base,
-            image,
-            fit,
-            color,
-        }
-    }
-}
-impl Component for Picture {
-    fn base(&self) -> &Base {
-        &self.base
-    }
-    fn base_mut(&mut self) -> &mut Base {
-        &mut self.base
-    }
-    fn intrinsic_size(&self) -> Option<heca_core::layout::Size> {
-        self.image.get_untracked().map(|image| {
-            heca_core::layout::Size::new(f64::from(image.width), f64::from(image.height))
-        })
-    }
-    fn paint(&self, cx: &mut PaintCx) {
-        if let Some(image) = self.image.get_untracked() {
-            let color = self
-                .color
-                .get_untracked()
-                .or_else(|| cx.content_color())
-                .unwrap_or(cx.theme().colors.foreground);
-            cx.image(self.base.bounds, image, self.fit.get_untracked(), color);
-        }
-    }
 }
 
 #[cfg(test)]
-mod source_from_tests {
+mod src_tests {
     use super::*;
-    use crate::reactive::{SignalGet, SignalUpdate, signal};
+    use heca_reactive::{SignalGet, SignalUpdate, signal};
 
     /// The image's source follows the value it was given, as the value changes.
     #[test]
     fn the_source_follows_the_value_it_was_given() {
         let shown = signal(ImageSource::bytes(b"<svg/>".to_vec()));
-        let image = Image::from_bytes(&[][..]).source_from(move || shown.get());
-        assert_eq!(image.source_signal().get_untracked(), shown.get_untracked());
+        let image = Image::new().src(move || Some(shown.get()));
+        assert_eq!(image.source.get_untracked(), Some(shown.get_untracked()));
         shown.set(ImageSource::file("logo.svg"));
         assert_eq!(
-            image.source_signal().get_untracked(),
-            ImageSource::file("logo.svg")
+            image.source.get_untracked(),
+            Some(ImageSource::file("logo.svg"))
+        );
+    }
+
+    /// **A text is a file, unless it says it is the content** — `data:…,` is the picture itself,
+    /// its escapes read back; anything else is a path; base64 is not read.
+    #[test]
+    fn a_text_is_a_file_unless_it_is_a_data_url() {
+        assert_eq!(
+            ImageSource::from_text("icons/a.svg"),
+            Some(ImageSource::file("icons/a.svg"))
+        );
+        assert_eq!(
+            ImageSource::from_text("data:image/svg+xml,<svg fill='%23fff'/>"),
+            Some(ImageSource::svg("<svg fill='#fff'/>"))
+        );
+        assert_eq!(
+            ImageSource::from_text("data:image/svg+xml;base64,PHN2Zy8+"),
+            Some(ImageSource::svg("<svg/>")),
+            "base64, as most tools write it"
+        );
+        assert_eq!(
+            ImageSource::from_text("data:image/png;base64,!!"),
+            None,
+            "unreadable: refused"
+        );
+        assert_eq!(
+            ImageSource::from_text("data:image/svg+xml"),
+            None,
+            "no content: refused"
+        );
+    }
+
+    /// **In Rust a text is a file** — inline content is said by its type, so `src("data:…")` is
+    /// not a second way to write `ImageSource::svg`.
+    #[test]
+    fn a_text_given_in_rust_is_always_a_file() {
+        let image = Image::new().src("data:image/svg+xml,<svg/>");
+        assert_eq!(
+            image.source.get_untracked(),
+            Some(ImageSource::file("data:image/svg+xml,<svg/>"))
+        );
+    }
+
+    /// **A description reaches the picture through `src`, the native door** — no second builder.
+    #[test]
+    fn a_description_sets_the_picture_through_src() {
+        use crate::prop::{PropInput, SetProp as _};
+        let image = Image::new().set_prop("src", &PropInput::Text("logo.svg".into()));
+        assert_eq!(
+            image.source.get_untracked(),
+            Some(ImageSource::file("logo.svg"))
         );
     }
 }

@@ -1,15 +1,15 @@
 //! What an extension built on heca writes to group sessions by project and show a folder — using
-//! only heca's public API, the way heca-pro does.
+//! only heca's public API.
 
 use heca::{
-    ActionResult, FolderLine, ProjectCx, Projection, ServerEvent, Service, ServiceCx,
-    ServiceResult, SessionChange,
+    ActionResult, FolderLine, FolderLineProps as _, ProjectCx, Projection, ServerEvent, Service,
+    ServiceCx, ServiceResult, SessionChange,
 };
 use heca_grid_ui::builders::Parent;
-use heca_grid_ui::reactive::{SignalGet, SignalUpdate};
 use heca_grid_ui::style::{Spacing, WidgetSize};
 use heca_grid_ui::widgets::{Flex, Label};
-use heca_grid_ui::{Component, LayoutEngine, Size};
+use heca_grid_ui::{Component, LayoutEngine, LayoutExt as _, Size};
+use heca_reactive::{SignalGet, SignalUpdate};
 
 #[derive(Default)]
 struct Rooms {
@@ -80,26 +80,29 @@ fn an_extension_listens_for_session_changes_and_reads_projects() {
 /// **`FolderLine` is placed like any widget**, and its path follows a signal: empty hides it.
 #[test]
 fn an_extension_places_the_folder_line_and_updates_it_in_place() {
-    let line = FolderLine::new()
-        .path("~/projects/heca")
-        .size(WidgetSize::Caption)
-        .indent(Spacing::Sm);
-    let path = line.path_signal();
-    let mut card = Flex::column().child(Label::new("member")).child(line);
-    LayoutEngine::new()
-        .base_font(15.0)
-        .compute(&mut card, Size::new(400.0, 200.0));
-    let folder = &card.base().children[1];
-    assert!(folder.base().bounds.size.h > 0.0, "a path takes a line");
+    let path = heca_reactive::signal("~/projects/heca".to_string());
+    let line = FolderLine::new(path)
+        .indent(Spacing::S2)
+        .size(WidgetSize::Caption);
+    let height = |card: &mut Flex| {
+        LayoutEngine::new()
+            .base_font(15.0)
+            .compute(card, Size::new(400.0, 200.0));
+        card.base().bounds.size.h
+    };
+    let mut alone = Flex::column().gap(Spacing::S1).child(Label::new("member"));
+    let mut card = Flex::column()
+        .gap(Spacing::S1)
+        .child(Label::new("member"))
+        .child(line);
+    let alone = height(&mut alone);
+    assert!(height(&mut card) > alone, "a path takes a line");
 
     path.set(String::new());
-    LayoutEngine::new()
-        .base_font(15.0)
-        .compute(&mut card, Size::new(400.0, 200.0));
     assert_eq!(
-        card.base().children[1].base().bounds.size.h,
-        0.0,
-        "an empty path takes nothing"
+        height(&mut card),
+        alone,
+        "an empty path takes nothing, its gap included"
     );
     assert_eq!(path.get_untracked(), "");
 }

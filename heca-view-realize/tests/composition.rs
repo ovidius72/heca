@@ -1,7 +1,6 @@
 //! Generic wrappers have the same composition, geometry and input on both authoring paths.
 
-use heca_grid_ui::builders::{LayoutExt, Parent};
-use heca_grid_ui::reactive::SignalGet;
+use heca_grid_ui::builders::{LayoutExt, Parent, StyleExt};
 use heca_grid_ui::{
     Button, ChromeRegion, Component, DrawCommand, Event, Flex, FocusScope, FrameStyle, Label,
     LayoutEngine, PaintCx, Pane, RegionMode, Scene, Size, Theme, WidgetIntent,
@@ -15,7 +14,7 @@ fn scene(widget: &mut dyn Component, size: Size) -> Vec<DrawCommand> {
     LayoutEngine::new().compute(widget, size);
     let theme = Theme::default();
     let mut scene = Scene::new();
-    widget.paint(&mut PaintCx::new(&mut scene, &theme));
+    heca_grid_ui::paint_widget(widget, &mut PaintCx::new(&mut scene, &theme));
     scene.iter().cloned().collect()
 }
 
@@ -29,7 +28,7 @@ fn a_described_pane_composes_mixed_content_with_the_native_frame_and_layout() {
         .child(
             Flex::row()
                 .child(Label::new("Content"))
-                .child(Button::new("Run")),
+                .child(Button::from("Run")),
         );
     let node: ViewNode = view::Pane::new()
         .border_style(ViewFrameStyle::Bracketed)
@@ -79,7 +78,7 @@ fn a_described_focus_scope_paints_the_native_ring_and_routes_activation_to_its_c
         &mut FormBindings::default(),
     )
     .expect("generic focus scope adapter");
-    let mut native = FocusScope::new(Button::new("Run"))
+    let mut native = FocusScope::new(Button::from("Run"))
         .keeps_keyboard(false)
         .radius(3.0);
     native.base().children[0].base().focus(true);
@@ -134,9 +133,5 @@ fn a_described_chrome_region_uses_native_orientation_and_collapse_behavior() {
             assert_eq!(scene(&mut native, size), scene(described.as_mut(), size));
             assert_eq!(native.base().bounds, described.base().bounds);
         }
-        assert_eq!(
-            native.mode_signal().get_untracked(),
-            RegionMode::CollapsedRail
-        );
     }
 }

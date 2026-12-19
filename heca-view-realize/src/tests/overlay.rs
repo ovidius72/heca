@@ -1,5 +1,6 @@
 //! An overlay names how it arrives and leaves, and what it asks of what is behind it.
 
+use heca_grid_ui::FrameWalk as _;
 use heca_view::WidgetId;
 
 use super::*;
@@ -33,7 +34,7 @@ fn a_described_overlay_names_how_it_arrives_and_leaves() {
         "the named animation plays on the way out",
     );
     let mut frames = 0;
-    while surface.tick(1.0 / 60.0) && frames < 600 {
+    while surface.tick(heca_grid_ui::testing::FRAME_SECONDS) && frames < 600 {
         frames += 1;
     }
     assert!(frames > 1, "it played rather than cutting: {frames} frames");
@@ -81,7 +82,7 @@ fn a_described_overlay_can_ask_for_the_frost_behind_it() {
         {
             let mut cx = heca_grid_ui::PaintCx::new(&mut scene, &theme)
                 .with_viewport(heca_core::layout::Size::new(800.0, 600.0));
-            w.paint(&mut cx);
+            heca_grid_ui::paint_widget(&w, &mut cx);
         }
         scene
             .iter()

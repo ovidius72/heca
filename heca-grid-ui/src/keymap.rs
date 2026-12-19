@@ -8,7 +8,7 @@
 //! delivers `Event::Widget(intent)` to the focused/overlay widget (see [`Keymap::dispatch`]).
 //!
 //! The keymap is **owned by the host, not a global**: `heca-grid-ui` is single-threaded
-//! (`Rc`/`floem_reactive`), so each window/host owns its own `Keymap` — no shared static that
+//! (`Rc`, and live values that belong to the thread that made them), so each window/host owns its own `Keymap` — no shared static that
 //! a second window or a detached pane would race or leave uninitialised.
 //!
 //! A chord may map to **several** intents in a defined order (e.g. `Ctrl+h` →

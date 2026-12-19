@@ -1,6 +1,7 @@
 //! Registered display factories.
 
 use super::*;
+use heca_grid_ui::LayoutExt as _;
 
 pub(super) fn line(
     node: &ViewNode,
@@ -52,7 +53,24 @@ pub(super) fn tag(
     node: &ViewNode,
     cx: &mut RealizeCx<'_>,
 ) -> Result<heca_grid_ui::WidgetModel, RealizeError> {
-    let mut tag = Tag::new(text_of(node));
+    // What the first segment says: the plugin's `label`, else its `text`.
+    let words = node
+        .props
+        .get("label")
+        .and_then(PropValue::as_text)
+        .map_or_else(|| text_of(node), str::to_string);
+    // Whether the words may give up width (`segment_shrink`): a short name beside a long path
+    // keeps its own. Unsaid, they give way as any segment does.
+    let first = heca_grid_ui::TagSegment::new(heca_grid_ui::Label::new(words));
+    let first = match node
+        .props
+        .get("segment_shrink")
+        .and_then(PropValue::as_bool)
+    {
+        Some(shrink) => first.shrink(if shrink { 1.0 } else { 0.0 }),
+        None => first,
+    };
+    let mut tag = Tag::of(first);
     for (index, child) in node.children.iter().enumerate() {
         let content = cx.child(node, index)?;
         tag = if slot_of(child) == Some("leading") {
@@ -79,7 +97,7 @@ pub(super) fn alert(
     )))
 }
 
-#[derive(Default, serde::Serialize, serde::Deserialize)]
+#[derive(Default, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(super) struct DotInputs {
     status: heca_grid_ui::DotStatus,
 }
@@ -110,12 +128,12 @@ pub(super) fn status_dot(
     node: &ViewNode,
     cx: &mut RealizeCx<'_>,
 ) -> Result<heca_grid_ui::WidgetModel, RealizeError> {
-    let input: DotInputs = cx.state(node)?;
-    let dot = StatusDot::new(input.status);
-    let status = dot.status_signal();
-    Ok(heca_grid_ui::WidgetModel::new(dot.on_props(
-        move |input: &DotInputs, _| status.set(input.status),
-    )))
+    let mut dot = StatusDot::new(Default::default());
+    let input = cx
+        .live_state::<DotInputs>(node, &mut dot)?
+        .source
+        .read_only();
+    Ok(dot.status(move || input.get().status).into())
 }
 
 pub(super) fn separator(
@@ -172,31 +190,6 @@ pub(super) fn avatar(
     )))
 }
 
-pub(super) fn tile(
-    node: &ViewNode,
-    cx: &mut RealizeCx<'_>,
-) -> Result<heca_grid_ui::WidgetModel, RealizeError> {
-    let theme = cx.theme;
-    Ok({
-        let mut tile = with_props(heca_grid_ui::widgets::Tile::new(), node, theme);
-        for (index, child) in node.children.iter().enumerate() {
-            let realized = cx.child(node, index)?;
-            tile = match slot_of(child) {
-                Some("status") => tile.status(realized),
-                Some("icon") => tile.icon(realized),
-                Some("title") => tile.title(realized),
-                Some("suffix") => tile.suffix(realized),
-                None => tile.line(realized),
-                other => {
-                    warn_unknown_slot(node, child, other, &["status", "icon", "title", "suffix"]);
-                    tile.line(realized)
-                }
-            };
-        }
-        heca_grid_ui::WidgetModel::new(tile)
-    })
-}
-
 pub(super) fn nf_glyph(node: &ViewNode) -> Result<NfGlyph, RealizeError> {
     node.props
         .get("glyph")
@@ -250,7 +243,7 @@ pub(super) fn image(
 ) -> Result<heca_grid_ui::WidgetModel, RealizeError> {
     let theme = cx.theme;
     Ok({
-        let mut image = with_props(Image::load(""), node, theme);
+        let mut image = with_props(Image::new(), node, theme);
         for (index, child) in node.children.iter().enumerate() {
             match slot_of(child) {
                 Some("loading") => image = image.placeholder(cx.child(node, index)?),
@@ -262,12 +255,16 @@ pub(super) fn image(
     })
 }
 
-#[derive(Default, serde::Serialize, serde::Deserialize)]
+/// The described scrollbar's values, by the native builders' names (DOM `scrollHeight`,
+/// `clientHeight`, `scrollTop`).
+#[derive(Default, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub(super) struct ScrollBarState {
-    content_extent: f32,
-    viewport_extent: f32,
-    offset: f32,
+    scroll_height: Option<f32>,
+    client_height: Option<f32>,
+    value: Option<f32>,
+    /// Where the offset starts when the plugin does not hold it — read once, when the bar is built.
+    default_value: Option<f32>,
 }
 
 pub(super) fn scroll_bar(
@@ -275,27 +272,27 @@ pub(super) fn scroll_bar(
     cx: &mut RealizeCx<'_>,
 ) -> Result<heca_grid_ui::WidgetModel, RealizeError> {
     let mut bar = heca_grid_ui::ScrollBar::new();
-    let content = bar.content_extent_signal();
-    let viewport = bar.viewport_extent_signal();
-    let offset = bar.offset_signal();
-    bar = bar.on_props(move |state: &ScrollBarState, _base| {
-        content.set(state.content_extent);
-        viewport.set(state.viewport_extent);
-        offset.set(state.offset);
-    });
-    if let Some(name) = name_prop(node) {
-        cx.forms.bind(
-            name,
-            Box::new(move || PropValue::Float(f64::from(offset.get_untracked()))),
-        );
-    }
-    if let Some(intent) = change_intent(node) {
-        let emit = cx.emit.clone();
-        bar = bar.on_change(move |action| {
-            if let heca_grid_ui::SignalData::Float(value) = action.data {
-                emit(intent.clone().arg("value", PropValue::Float(value)));
-            }
+    let inputs = cx.live_state::<ScrollBarState>(node, &mut bar)?;
+    let state = inputs.source.read_only();
+    let initial = state.get_untracked();
+    let name = name_prop(node);
+    let mut bar = if initial.value.is_some() {
+        let value = move || state.get().value.unwrap_or_default();
+        inputs.field(cx.forms, name, |inputs| {
+            f64::from(inputs.source.get_untracked().value.unwrap_or_default()).into()
         });
+        bar.value(value)
+    } else {
+        let local = inputs.local(initial.default_value.unwrap_or_default());
+        inputs.field(cx.forms, name, move |_| {
+            f64::from(local.get_untracked()).into()
+        });
+        bar.value(local)
+    }
+    .scroll_height(move || state.get().scroll_height.unwrap_or_default())
+    .client_height(move || state.get().client_height.unwrap_or_default());
+    if let Some(send) = send_change(node, cx.emit, |at: f32| PropValue::Float(f64::from(at))) {
+        bar = bar.on_change(send);
     }
     Ok(heca_grid_ui::WidgetModel::new(bar))
 }

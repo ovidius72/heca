@@ -8,7 +8,7 @@ use super::{Animate, Fade, Slide, Zoom, ZoomFade};
 /// Overlay::new().panel(body).animation(Animation::Fade)
 /// Overlay::new().panel(body).animation(Animation::ZoomFade)
 /// Overlay::new().panel(body).animation(Animation::Zoom.from(0.8))          // tuned
-/// Overlay::new().panel(body).animation(Animation::of(MyWhirl::new()))      // …or your own
+/// Overlay::new().panel(body).animation(Animation::of(MyDrift::new()))      // …or your own
 /// ```
 ///
 /// # Why a value, when the model is a trait
@@ -69,14 +69,16 @@ impl Animation {
         }
     }
 
-    /// **How long one arrival or exit takes.** Zero is a cut.
+    /// **How long one arrival or exit takes**: a step, a time with its unit, or a theme field
+    /// (`Timing::theme(|t| t.widgets.command_palette.panel_fade)`). No time is a cut.
     ///
     /// A [`Custom`](Animation::Custom) animation owns its own timing and is returned unchanged.
-    pub fn seconds(self, seconds: f32) -> Self {
+    pub fn duration(self, timing: impl Into<heca_theme::Timing>) -> Self {
+        let timing = timing.into();
         match self {
-            Self::Fade => Self::of(Fade::new().seconds(seconds)),
-            Self::Zoom => Self::of(Zoom::new().seconds(seconds)),
-            Self::Slide => Self::of(Slide::new().seconds(seconds)),
+            Self::Fade => Self::of(Fade::new().duration(timing)),
+            Self::Zoom => Self::of(Zoom::new().duration(timing)),
+            Self::Slide => Self::of(Slide::new().duration(timing)),
             other => other,
         }
     }
@@ -134,6 +136,59 @@ mod tests {
     use super::*;
     use crate::PropName;
 
+    #[test]
+    fn a_continuous_custom_animation_rests_while_its_parent_is_hidden() {
+        use crate::{Component, Flex, FrameWalk as _, Label, Parent as _, PresenceExt as _};
+
+        struct Drift(f64);
+        impl Animate for Drift {
+            fn enter(&mut self) {}
+            fn leave(&mut self) {}
+            fn cancel(&mut self) {
+                self.0 = 0.0;
+            }
+            fn tick(&mut self, dt: f32) -> bool {
+                self.0 += f64::from(dt);
+                true
+            }
+            fn is_leaving(&self) -> bool {
+                false
+            }
+            fn frame(&self) -> AnimationFrame {
+                AnimationFrame::offset(self.0, 0.0)
+            }
+        }
+        use heca_reactive::{SignalUpdate as _, signal};
+        let visible = signal(true);
+        let mut group = Flex::row()
+            .visible(visible)
+            .child(Label::new("Moving").animation(Animation::of(Drift(0.0))));
+        let offset = |group: &Flex| {
+            group
+                .base()
+                .children
+                .first()
+                .unwrap()
+                .presence()
+                .unwrap()
+                .frame()
+                .offset
+                .0
+        };
+        assert!(group.tick(0.25));
+        let before = offset(&group);
+        assert!(before > 0.0);
+        visible.set(false);
+        assert!(
+            !group.tick(0.25),
+            "invisible motion must not keep the host drawing"
+        );
+        assert_eq!(offset(&group), before);
+        visible.set(true);
+        assert!(group.tick(0.25));
+        assert!(offset(&group) > before);
+    }
+
     /// One word gets the gesture; the tuners refine it without a composition at the call site.
     #[test]
     fn a_named_animation_builds_the_gesture_it_says() {
@@ -148,7 +203,7 @@ mod tests {
             a.leave();
             assert!(a.is_leaving(), "{label} holds the surface while it goes");
             let mut frames = 0;
-            while a.tick(1.0 / 60.0) && frames < 600 {
+            while a.tick(crate::testing::FRAME_SECONDS) && frames < 600 {
                 frames += 1;
             }
             assert!(!a.is_leaving(), "{label} lets go at the end");

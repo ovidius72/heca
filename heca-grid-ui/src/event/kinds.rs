@@ -55,8 +55,7 @@ pub enum Event {
     /// keys, shared by every interactive widget. The host resolves the `[keys.widgets]`
     /// bindings (via a [`Keymap`](crate::keymap::Keymap)) into these, so widgets carry no
     /// hardcoded nav/edit keys. A focused text field still consumes its own raw keys first
-    /// (field-first), so typing is never stolen. See [`WidgetIntent`] and
-    /// `docs/widgets.md`.
+    /// (field-first), so typing is never stolen. See [`WidgetIntent`].
     Widget(WidgetIntent),
     /// **A letter from a picker resolved to a widget** — the pick, as an event.
     ///
@@ -134,7 +133,7 @@ pub enum Event {
 
     // ───────────────────────────── drag and drop ─────────────────────────────
     /// A drag began on this widget: it declared a
-    /// [`draggable`](crate::component::Base::draggable) and the pointer moved past the
+    /// [`draggable`](crate::component::BaseFields::draggable) and the pointer moved past the
     /// threshold while held.
     DragStart(DragEvent),
     /// The drag moved — delivered to the **source**, once per pointer move.
@@ -143,7 +142,7 @@ pub enum Event {
     /// any [`Drop`](Self::Drop), so a source can always undo its own "being dragged" state.
     DragEnd(DragEvent),
     /// A drag came over this **drop target** — it declared a
-    /// [`drop_target`](crate::component::Base::drop_target).
+    /// [`drop_target`](crate::component::BaseFields::drop_target).
     DragEnter(DragEvent),
     /// The drag moved within this drop target; `side` follows the pointer, so an insertion marker
     /// can track it.
@@ -160,19 +159,12 @@ pub enum Event {
     /// **The drag that was in flight is over**, dropped or not — told to the same targets.
     DragSettled(DragEvent),
 
-    // ───────────────────────────── focus and lifetime ─────────────────────────────
+    // ───────────────────────────── focus ─────────────────────────────
     /// This widget gained keyboard focus. There was a `focused` **signal** and no event, so
     /// nothing could act on the moment — select-all on focus, opening a dropdown, arming a caret.
     Focus,
     /// This widget lost keyboard focus — the moment to commit an edit or close a popup.
     Blur,
-    /// This widget entered a live tree: sent once, on the first layout pass that sees it.
-    Mount,
-    /// This widget is being dropped. Sent from [`Base`](crate::component::Base)'s destructor, so it
-    /// fires when a rebuilt tree throws the old one away — the moment to release whatever the
-    /// widget registered with the host. Only [`Base`](crate::component::Base) handlers see it; the
-    /// widget itself is already coming apart.
-    Unmount,
 }
 
 impl Event {
@@ -298,8 +290,6 @@ impl Event {
             Self::DragSettled(_) => EventKind::DragSettled,
             Self::Focus => EventKind::Focus,
             Self::Blur => EventKind::Blur,
-            Self::Mount => EventKind::Mount,
-            Self::Unmount => EventKind::Unmount,
         }
     }
 
@@ -407,8 +397,6 @@ pub enum EventKind {
     DragSettled,
     Focus,
     Blur,
-    Mount,
-    Unmount,
 }
 
 impl EventKind {

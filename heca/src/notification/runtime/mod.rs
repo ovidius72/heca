@@ -108,7 +108,7 @@ impl NotificationRuntime {
         Some(
             NotificationDraft::new("OS notifications aren't available yet")
                 .body("Showing notifications in-app until the system backend lands.")
-                .dedup_key("notification.system.unavailable"),
+                .tag("notification.system.unavailable"),
         )
     }
 
@@ -204,7 +204,7 @@ impl NotificationRuntime {
 
     /// **Hold the stack still while the pointer rests on it, and give back the time it cost.**
     ///
-    /// Driven by the signal [`ToastStack::hovered_signal`](heca_grid_ui::widgets::ToastStack::hovered_signal)
+    /// Driven by the signal [`ToastStack::hovered`](heca_grid_ui::widgets::ToastStack::hovered)
     /// writes: the widget reports whether the pointer is on a card, and the meaning of that — that
     /// a card being read must not retire under the cursor — is decided here, where the lifetime
     /// lives. Idempotent, so the caller may pass the same answer every frame.
@@ -227,8 +227,7 @@ impl NotificationRuntime {
             }
             (false, Some(since)) => {
                 self.hovered_since = None;
-                self.store
-                    .extend_visible_deadlines(now.saturating_duration_since(since))
+                self.store.release_hold(since, now)
             }
             (false, None) => false,
         }
@@ -313,6 +312,13 @@ impl NotificationRuntime {
     /// lifecycle are a session concept); this reads the store to filter per window at send time.
     pub fn visible_views_for(&self, client: u64) -> Vec<NotificationView> {
         self.store.visible_views_for(client)
+    }
+
+    pub(crate) fn snapshot_for(&self, client: u64, now: Instant) -> Vec<WireNotification> {
+        self.store
+            .visible_for(client)
+            .map(|n| WireNotification::sample(n, now, self.hovered_since))
+            .collect()
     }
 }
 

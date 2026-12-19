@@ -7,7 +7,6 @@ use crate::app::mutations::after_config_change;
 use crate::app::mutations::close_pane_by_id_anywhere;
 use crate::app_state::{AppState, InputMode};
 use crate::mouse;
-use heca_grid_ui::Component;
 use heca_renderer::text::PageTrim;
 use std::time::{Duration, Instant};
 use winit::event_loop::{ActiveEventLoop, ControlFlow};
@@ -181,10 +180,7 @@ fn handle_about_to_wait(state: &mut AppState) -> Option<Instant> {
     heca_grid_ui::frame_served();
     // Docks added or taken out with `regions(..)` since the last pass — a plugin may do it while
     // the app runs.
-    if state
-        .chrome_host
-        .apply_pending(&crate::providers::ChromeCtx::new(&state.chrome_state))
-    {
+    if state.chrome_host.apply_pending() {
         state.mark_full_redraw();
     }
     // The same for the bars: an item added, moved or taken out with `bars(..)` while the app runs.
@@ -224,16 +220,16 @@ fn handle_about_to_wait(state: &mut AppState) -> Option<Instant> {
 
     {
         let _s = step("wait.layout_animations");
-        state.layout_mut().advance_animations();
+        state.view.advance_animations(&mut state.session);
     }
     let dt = FRAME_INTERVAL.as_secs_f32();
     // **Which surfaces are mid-exit, before anything advances.** The tick below is the one that
     // advances them — they are children of this tree — so the registry has to look either side of
     // it to catch the frame an exit finishes. Reading it afterwards misses that frame entirely.
-    let leaving_before = state.layers.leaving_before_tick(&state.window_root);
+    let leaving_before = state.layers.leaving_before_tick(state.window_root.tree());
     let mut chrome_animating = {
         let _s = step("wait.tree_tick");
-        state.window_root.tick(dt)
+        state.window_root.advance(dt)
     };
     // **A drag held past a widget's edge scrolls it**, every frame with the mouse still — a
     // terminal's selection dragged above it scrolls the history. The widget does the scrolling;
@@ -245,7 +241,9 @@ fn handle_about_to_wait(state: &mut AppState) -> Option<Instant> {
         };
         chrome_animating |= {
             let _s = step("wait.edge_scroll_held");
-            heca_grid_ui::edge_scroll(&mut state.window_root, dt, speed)
+            state
+                .window_root
+                .interact(|tree| heca_grid_ui::edge_scroll(tree, dt, speed))
         };
     }
     // The tree is the one truth about where the keyboard is; the store follows it.
@@ -261,8 +259,8 @@ fn handle_about_to_wait(state: &mut AppState) -> Option<Instant> {
     chrome_animating |= {
         let _s = step("wait.retire_exits");
         state
-            .layers
-            .retire_finished_exits(&mut state.window_root, &leaving_before)
+            .window_root
+            .interact(|tree| state.layers.retire_finished_exits(tree, &leaving_before))
     };
     // A surface that opened under a pointer that is not moving covers what the pointer was on:
     // hover is only worked out on a move, so it is prompted here.
@@ -280,7 +278,7 @@ fn handle_about_to_wait(state: &mut AppState) -> Option<Instant> {
     // The server owns the clock: it expires cards and hands back a projection on its own turn. The
     // window only tells it when the pointer settles on or leaves the stack — once per change, not
     // every frame — and the server decides what that costs.
-    use heca_grid_ui::reactive::SignalGet;
+    use heca_reactive::SignalGet;
     let hovered = state.notification_hovered.get_untracked();
     if hovered != state.notification_hover_sent {
         state.notification_hover_sent = hovered;
@@ -299,7 +297,7 @@ fn handle_about_to_wait(state: &mut AppState) -> Option<Instant> {
 
     // The system's window carries the same title the window shows in its top bar and reports to
     // the server — one title, from the session and the window's number.
-    if state.client.title != state.system_title {
+    if state.workspace_ui && state.client.title != state.system_title {
         state.system_title.clone_from(&state.client.title);
         state.window.set_title(&state.system_title);
     }

@@ -5,6 +5,7 @@ use heca_grid_ui::widgets::{ToastAction, ToastSpec};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
+pub(crate) mod countdown;
 mod record;
 pub use record::{NotificationRecord, notification_record};
 
@@ -81,14 +82,14 @@ fn entry_view(notification: &AppNotification) -> NotificationView {
 /// **The cards a window shows** from the notifications it was sent, with `focused` the pane it has
 /// in focus: a card about that pane is held back — the user is looking at it — and stays in the
 /// history.
-pub fn toasts_for(
-    views: &[NotificationView],
+pub(crate) fn toasts_for(
+    views: &[countdown::ReceivedNotification],
     focused: Option<heca_core::layout::PaneId>,
-) -> Vec<ToastSpec> {
+) -> Vec<(ToastSpec, Option<heca_grid_ui::ToastClock>)> {
     views
         .iter()
         .filter(|view| view.pane.is_none() || view.pane != focused)
-        .map(toast_spec)
+        .map(countdown::ReceivedNotification::toast)
         .collect()
 }
 

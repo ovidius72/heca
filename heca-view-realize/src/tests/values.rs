@@ -79,7 +79,7 @@ fn a_mirrored_glyph_reaches_the_icon() {
         let theme = Theme::default();
         {
             let mut cx = heca_grid_ui::PaintCx::new(&mut scene, &theme);
-            w.paint(&mut cx);
+            heca_grid_ui::paint_widget(&w, &mut cx);
         }
         format!("{:?}", scene.iter().collect::<Vec<_>>())
     };
@@ -108,7 +108,7 @@ fn a_mirrored_glyph_reaches_the_icon() {
         let theme = Theme::default();
         {
             let mut cx = heca_grid_ui::PaintCx::new(&mut scene, &theme);
-            w.paint(&mut cx);
+            heca_grid_ui::paint_widget(&w, &mut cx);
         }
         format!("{:?}", scene.iter().collect::<Vec<_>>())
     };
@@ -148,7 +148,7 @@ fn every_fixed_value_set_reaches_its_widget() {
         let mut scene = heca_grid_ui::Scene::new();
         {
             let mut cx = heca_grid_ui::PaintCx::new(&mut scene, &theme);
-            w.paint(&mut cx);
+            heca_grid_ui::paint_widget(&w, &mut cx);
         }
         format!("{:?}", scene.iter().collect::<Vec<_>>())
     };
@@ -170,14 +170,18 @@ fn every_fixed_value_set_reaches_its_widget() {
 
     // Axes are the region's own state, not a `Layout` field, so ask the widget — the same way
     // `a_scroll_regions_axes_are_authorable` does.
-    let region = |a: ViewScrollAxes| {
-        let node = ViewNode::new(WidgetId::Scroll).prop("axes", a.into());
-        with_props(ScrollRegion::new(), &node, &Theme::default()).clone_axes()
+    let region = |o: ViewOverflow| {
+        let node = ViewNode::new(WidgetId::Scroll).prop("overflow_x", o.into());
+        with_props(ScrollRegion::new(), &node, &Theme::default())
+            .base()
+            .style
+            .layout
+            .overflow_x
     };
     assert_ne!(
-        region(ViewScrollAxes::Both),
-        region(ViewScrollAxes::Vertical),
-        "axes reached the scroll region",
+        region(ViewOverflow::Scroll),
+        region(ViewOverflow::Clip),
+        "overflow_x reached the scroll region",
     );
 
     let toast = |s: ViewSeverity| {
@@ -196,7 +200,7 @@ fn every_fixed_value_set_reaches_its_widget() {
     let row = |m: ViewMarker| {
         painted(
             &ViewNode::new(WidgetId::Row)
-                .prop("active", PropValue::Bool(true))
+                .prop("current", PropValue::Bool(true))
                 .prop("marker", m.into())
                 .child(ViewNode::new(WidgetId::Label).text("x")),
         )
@@ -211,7 +215,7 @@ fn every_fixed_value_set_reaches_its_widget() {
         painted(
             &ViewNode::new(WidgetId::Label)
                 .text("STATUS")
-                .prop("align", a.into()),
+                .prop("text_align", a.into()),
         )
     };
     assert_ne!(
@@ -323,7 +327,7 @@ fn a_bad_member_of_an_object_does_not_discard_the_rest() {
     .expect("valid described test widget");
     assert_eq!(
         w.base().style.visual.radius,
-        5.0,
+        heca_grid_ui::RadiusToken::from(5.0),
         "the neighbouring property still applied"
     );
     assert!(
@@ -348,11 +352,29 @@ fn a_bad_colour_does_not_discard_its_neighbours() {
     .expect("valid described test widget");
     assert_eq!(
         w.base().style.visual.radius,
-        7.0,
+        heca_grid_ui::RadiusToken::from(7.0),
         "the good one still applied"
     );
     assert!(
         w.base().style.visual.fill.is_none(),
         "the bad one was dropped, not fatal"
+    );
+}
+
+/// **An SVG written in a description arrives whole** — its `#` and `%` survive the trip as a
+/// `data:` URL, and the host reads back the very picture the plugin wrote.
+#[test]
+fn an_svg_written_in_a_description_arrives_whole() {
+    let svg = "<svg id='a%23b' fill='#0f0' width='100%'/>";
+    use heca_view::build::Style as _;
+    let node = heca_view::build::Image::from(heca_view::ViewImageSource::svg(svg)).into_node();
+    let text = node
+        .props
+        .get("src")
+        .and_then(|v| v.as_text())
+        .expect("src");
+    assert_eq!(
+        heca_grid_ui::image::ImageSource::from_text(text),
+        Some(heca_grid_ui::image::ImageSource::svg(svg))
     );
 }

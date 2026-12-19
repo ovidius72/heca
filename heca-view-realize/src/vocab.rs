@@ -4,6 +4,14 @@
 use heca_grid_ui::{ButtonVariant, ToastPosition, ToastSeverity, WidgetSize};
 use heca_view::{PropValue, ViewNode, ViewSize, ViewVariant};
 
+pub(crate) const ANIMATION: &str = "animation";
+
+/// Read the native vocabulary without building a live animation during validation.
+pub(crate) fn animation(value: &PropValue) -> Option<heca_grid_ui::Animation> {
+    use heca_grid_ui::PropName;
+    heca_grid_ui::Animation::from_prop_name(value.as_text()?)
+}
+
 /// A hint placement by the name serde gives [`ViewHintPlacement`](heca_view::ViewHintPlacement) —
 /// `"top_center"`, `"center"`, `"center_right"`, `"top_right"`, `"top_left"`, `"top_left_corner"`. An unknown name keeps the
 /// default. A keycap tone by the name serde gives [`ViewHintTone`](heca_view::ViewHintTone).
@@ -30,6 +38,16 @@ pub(crate) fn hint_placement(name: &str) -> Option<heca_grid_ui::widgets::HintPl
         "top_left_corner" => P::TopLeftCorner,
         _ => return None,
     })
+}
+
+/// **A time a description wrote** — `"fast"`, `"500ms"` ([`ViewTime`](heca_view::ViewTime)'s
+/// text), read by the theme's one motion parser. `Err` names what was wrong; the caller reports it.
+pub(crate) fn motion(value: &heca_view::PropValue) -> Result<heca_theme::Motion, String> {
+    let text = value.as_text().ok_or_else(|| {
+        "expected a motion step (\"fast\") or a time with its unit (\"500ms\")".to_owned()
+    })?;
+    text.parse()
+        .map_err(|error: heca_theme::MotionParseError| error.to_string())
 }
 
 /// A tooltip side by the name serde gives [`ViewTooltipSide`](heca_view::ViewTooltipSide) — `"top"`,

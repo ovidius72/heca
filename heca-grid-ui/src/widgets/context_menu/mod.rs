@@ -3,16 +3,19 @@
 //! | type | what it is |
 //! |---|---|
 //! | [`MenuItem`] | one row: either sugar (a label and an icon) or **any widget subtree** |
-//! | [`Menu`] | a titled list of items. **Content only** — it knows nothing about triggers, anchors or keys |
-//! | [`ContextMenu`] | a named presenter: contains one [`Menu`] and shows it on right-click or the host's `open_content_context_menu` action |
-//! | `MenuBar` | *not built yet*: contains `Menu`s and shows them as a strip, on a click of a title or its own keybinding |
+//! | [`Menu`] | a titled list of items. **Content only** — it knows nothing about triggers, anchors
+//! or keys |
+//! | [`ContextMenu`] | a named presenter: contains one [`Menu`] and shows it on right-click or the
+//! host's `open_content_context_menu` action |
+//! | `MenuBar` | *not built yet*: contains `Menu`s and shows them as a strip, on a click of a title
+//! or its own keybinding |
 //!
 //! **There is no fourth type, and the panel is not one.** A `ContextMenu` *is* the panel it shows —
-//! it holds the rows, lays them out, paints them and hit-tests them. The split above is at the joint
-//! a menu bar proves is real: a `MenuBar` will show the **same `Menu` value** as a strip, with its
-//! own trigger and its own keyboard convention. The trigger, the anchor and the shortcut belong to
-//! whatever *contains* the menu; the menu is content, and stays reusable across every surface that
-//! shows one.
+//! it holds the rows, lays them out, paints them and hit-tests them. The split above is at the
+//! joint a menu bar proves is real: a `MenuBar` will show the **same `Menu` value** as a strip,
+//! with its own trigger and its own keyboard convention. The trigger, the anchor and the shortcut
+//! belong to whatever *contains* the menu; the menu is content, and stays reusable across every
+//! surface that shows one.
 //!
 //! # What you write
 //!
@@ -46,12 +49,12 @@
 //! [`MenuItem::child`] takes any widget subtree instead, and **children win when both are given** —
 //! the same precedence [`Button`](super::Button) already has.
 //!
-//! `child` takes a `Fn() -> impl IntoComponent` rather than a widget value because a menu can be shown
-//! more than once, and a widget subtree is owned ([`crate::WidgetModel`]):
-//! handed over once, it is gone. A **builder** can run again, which is what makes the whole chain —
-//! [`MenuItem`], [`Menu`], [`ContextMenu`] — [`Clone`], so one menu value can be declared on several
-//! rows and captured by handlers. It also means the rows are built **at the moment the menu opens**,
-//! so `enabled(is_custom_name)` is an answer about the state you are opening it in rather than the
+//! `child` takes a `Fn() -> impl IntoComponent` rather than a widget value because a menu can be
+//! shown more than once, and a widget subtree is owned ([`crate::WidgetModel`]): handed over once,
+//! it is gone. A **builder** can run again, which is what makes the whole chain — [`MenuItem`],
+//! [`Menu`], [`ContextMenu`] — [`Clone`], so one menu value can be declared on several rows and
+//! captured by handlers. It also means the rows are built **at the moment the menu opens**, so
+//! `enabled(is_custom_name)` is an answer about the state you are opening it in rather than the
 //! state it was written in.
 //!
 //! The rows are **real children**, laid out by the same engine as everything else — `gap`, `grow`,
@@ -65,7 +68,7 @@
 //! Row::new().context_menu(ctx);
 //!
 //! // 2. Shown from a handler — for a trigger you invent.
-//! Button::new("More").on_click(move |ev| ctx.show(ev));
+//! Button::from("More").on_click(move |ev| ctx.show(ev));
 //! ```
 //!
 //! The declaration exists **because the keyboard needs it**: with the menu only inside a closure,
@@ -77,15 +80,17 @@
 //! | Trigger | Target | Anchor |
 //! |---|---|---|
 //! | [`Event::RightClick`] | the widget under the pointer | the pointer |
-//! | the host's `open_content_context_menu` action (heca's `prefix+F10`, or any key a host binds to it) | the focused widget | declaring component's centre |
+//! | the host's `open_content_context_menu` action (heca's `prefix+F10`, or any key a host binds to
+//! it) | the focused widget | declaring component's centre |
 //!
 //! The anchor is read **out of the event**: a pointer event carries a cursor, a keyboard event
 //! carries the target widget's bounds. No event in flight ⇒ no `show` ⇒ nothing to guess. Both
 //! triggers bubble to the **nearest ancestor that declares a menu**: you right-click the `Label`
 //! inside a row, not the row; focus sits on a cell, and the menu belongs to the row. Bubbling stops
-//! at the first declaring ancestor — menus are never merged, because a menu is a statement about one
-//! thing. Nothing in the chain declares one ⇒ nothing opens, with no hidden fallback. (A host that
-//! wants "right-click empty space" puts a menu on the **root**, which needs no empty-space hit-test.)
+//! at the first declaring ancestor — menus are never merged, because a menu is a statement about
+//! one thing. Nothing in the chain declares one ⇒ nothing opens, with no hidden fallback. (A host
+//! that wants "right-click empty space" puts a menu on the **root**, which needs no empty-space
+//! hit-test.)
 //!
 //! # The one host dependency
 //!
@@ -105,29 +110,14 @@ pub use item::{MenuEntry, MenuItem};
 pub use menu::Menu;
 pub use presenter::ContextMenu;
 
-/// Panel inner padding (around the list).
-const PAD: f32 = 4.0;
-/// Vertical / horizontal padding inside each row.
-const ROW_PAD_Y: f32 = 6.0;
-const ROW_PAD_X: f32 = 12.0;
-/// Gap between an icon and the label in a **sugar** row.
-const ICON_GAP: f32 = 10.0;
-/// Minimum gap between a row's content and its right-aligned shortcut.
-const SHORTCUT_GAP: f64 = 28.0;
-/// Content-width clamp for the panel.
-const MIN_W: f32 = 160.0;
-const MAX_W: f32 = 380.0;
-/// Inset of the anchor from the cursor so the menu doesn't sit directly under it.
-const ANCHOR_INSET: f64 = 2.0;
-/// Inset of the quick-pick keycap from the row's right edge. The chip is a [`Keycap`](crate::widgets::Keycap)
-/// at the caption size, so the menu never re-derives the chip metrics.
-const KEYCAP_INSET: f64 = 8.0;
-/// A sugar row's icon, as a share of the menu font — a touch larger than the words beside it.
-const ICON_SCALE: f32 = 1.05;
 /// **The menu's halo, as multipliers of the theme's glow** — at the default theme the 12 px, 0.3
 /// halo it has always had (the theme's glow is 10 px at 0.55). Per-widget glow, intended: see
-/// docs/widgets.md → "Each widget's own glow and border".
-const MENU_GLOW: crate::widgets::PanelGlow = crate::widgets::PanelGlow::new(1.2, 0.3 / 0.55);
+/// The menu's halo, as shares of the theme's glow — `widgets.context_menu.glow` and
+/// `glow_strength`.
+fn menu_glow() -> crate::widgets::PanelGlow {
+    let m = &crate::layout::metrics().context_menu;
+    crate::widgets::PanelGlow::new(m.glow, m.glow_strength)
+}
 /// The name the column of rows carries inside the menu's layer.
 const ROWS: &str = "menu.rows";
 

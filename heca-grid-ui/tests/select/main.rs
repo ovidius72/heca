@@ -8,5 +8,6 @@ use heca_grid_ui::{DrawCommand, Event, LayoutEngine, Point, Size, Theme};
 mod choice;
 mod navigation;
 mod opening;
+mod options;
 mod placement;
 mod tabs;

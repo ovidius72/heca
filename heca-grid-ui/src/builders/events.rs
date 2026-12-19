@@ -59,7 +59,7 @@ pub trait EventExt: Component + Sized {
     /// would be refused). The native twin of a description's `.on_press(Intent)`:
     ///
     /// ```ignore
-    /// Button::new("Restart").on_press(Intent::new("docker.restart").arg("id", id))
+    /// Button::from("Restart").on_press(Intent::new("docker.restart").arg("id", id))
     /// ```
     ///
     /// - The intent goes to the nearest container listening with [`on_dispatch`](Self::on_dispatch)
@@ -68,8 +68,6 @@ pub trait EventExt: Component + Sized {
     /// - The keyboard presses it with no declaration: the `activate` action (Enter and Space in
     ///   `[keys.widgets]`, config not code) presses the control that holds the keyboard.
     /// - A shortcut of its own is a key bound to the action's name in a keys file, never here.
-    ///
-    /// Full guide: `docs/widgets.md` → "`on_press(Intent)`".
     fn on_press(self, intent: heca_view::Intent) -> Self {
         let run = intent.clone();
         let mut pressed = self.on_click(move |ev| ev.dispatch(run.clone()));
@@ -132,6 +130,19 @@ pub trait EventExt: Component + Sized {
     /// The pointer left this widget.
     fn on_pointer_leave(self, f: impl FnMut(&mut crate::event::EventCx<'_>) + 'static) -> Self {
         self.on(crate::event::EventKind::PointerLeave, f)
+    }
+
+    /// **The pointer passes through where it covers nothing** — CSS `pointer-events: none` on a
+    /// box whose children take the pointer: a column of cards over the page is under the pointer
+    /// only on a card, and the page between them still answers it. Its children are reached and
+    /// hovered as ever.
+    ///
+    /// ```ignore
+    /// Flex::column().pass_through(true).child(cards)
+    /// ```
+    fn pass_through(mut self, through: bool) -> Self {
+        self.base_mut().surface = through;
+        self
     }
 
     /// The wheel turned over this widget. Stop propagation to keep it from also scrolling whatever
@@ -213,19 +224,8 @@ pub trait EventExt: Component + Sized {
         self.on(crate::event::EventKind::Blur, f)
     }
 
-    /// This widget entered a live tree (fired on its first layout pass).
-    fn on_mount(self, f: impl FnMut(&mut crate::event::EventCx<'_>) + 'static) -> Self {
-        self.on(crate::event::EventKind::Mount, f)
-    }
-
-    /// This widget is being dropped — the tree that held it was rebuilt or thrown away. Use it to
-    /// release what the widget registered with the host.
-    fn on_unmount(self, f: impl FnMut(&mut crate::event::EventCx<'_>) + 'static) -> Self {
-        self.on(crate::event::EventKind::Unmount, f)
-    }
-
-    /// A drag began on this widget (it declared a [`draggable`](super::DragExt::draggable) id and the
-    /// pointer travelled past the threshold).
+    /// A drag began on this widget (it declared a [`draggable`](super::DragExt::draggable) id and
+    /// the pointer travelled past the threshold).
     fn on_drag_start(self, f: impl FnMut(&mut crate::event::EventCx<'_>) + 'static) -> Self {
         self.on(crate::event::EventKind::DragStart, f)
     }
@@ -314,14 +314,12 @@ pub fn listen(
     if matches!(kind, K::Click | K::DoubleClick | K::Key) {
         widget.base_mut().activatable = true;
     }
-    // **A control with a click is one keyboard stop and one click target** — a button, a row.
-    // Asked of the widget's kind, not of every widget with a handler: the dock wrapper and the
-    // pane shell listen to clicks to focus themselves and must not claim the press.
-    if kind.presses_widget() && widget.is_control() {
-        let whole = widget.takes_whole_press();
-        let b = widget.base_mut();
-        b.focusable = true;
-        b.one_click_target = whole;
+    // **A control with a click is one keyboard stop** — a button, a row — and so one click
+    // target (`is_one_click_target`). Asked of the widget's kind, not of every widget with a
+    // handler: the dock wrapper and the pane shell listen to clicks to focus themselves and must
+    // not become a stop or claim the press.
+    if kind.presses_widget() && widget.base().is_control() {
+        widget.base_mut().set_tab_stop(true);
     }
     widget
         .base_mut()

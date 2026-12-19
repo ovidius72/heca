@@ -408,7 +408,7 @@ pub struct AppNotification {
     pub source: NotificationSource,
     pub lifecycle: NotificationLifecycle,
     pub action: Option<NotificationAction>,
-    pub dedup_key: Option<String>,
+    pub tag: Option<String>,
     pub created_at: Instant,
     pub expires_at: Option<Instant>,
 }
@@ -680,7 +680,7 @@ pub fn expire(&mut self, now: Instant) -> bool
 
 #### Description
 
-Use `dedup_key` to avoid spam.
+Use the same `tag` to replace an earlier notification; omit it for independent sends.
 
 #### Behavior
 
@@ -1574,7 +1574,7 @@ pub struct NotificationDraft {
     pub source: NotificationSource,
     pub lifecycle: Option<NotificationLifecycle>,
     pub action: Option<NotificationAction>,
-    pub dedup_key: Option<String>,
+    pub tag: Option<String>,
 }
 ```
 
@@ -1606,7 +1606,7 @@ impl NotificationDraft {
     pub fn body(mut self, body: impl Into<String>) -> Self { ... }
     pub fn source(mut self, source: NotificationSource) -> Self { ... }
     pub fn action(mut self, label: impl Into<String>, action: WmAction) -> Self { ... }
-    pub fn dedup_key(mut self, key: impl Into<String>) -> Self { ... }
+    pub fn tag(mut self, key: impl Into<String>) -> Self { ... }
     pub fn sticky(mut self) -> Self { ... }
     pub fn auto_dismiss(mut self, duration: Duration) -> Self { ... }
 }
@@ -1619,7 +1619,7 @@ state.notify(
     NotificationDraft::danger("Config reload failed")
         .body(error.to_string())
         .source(NotificationSource::Config)
-        .dedup_key("config.reload.failed")
+        .tag("config.reload.failed")
         .action("Retry", WmAction::ReloadConfig)
         .sticky(),
 );
@@ -1646,7 +1646,7 @@ state.notify(
     NotificationDraft::success("Config reloaded")
         .body("Theme, keymaps and settings updated.")
         .source(NotificationSource::Config)
-        .dedup_key("config.reload.success"),
+        .tag("config.reload.success"),
 );
 ```
 
@@ -1673,7 +1673,7 @@ state.notify(
     NotificationDraft::danger("Config reload failed")
         .body(error.to_string())
         .source(NotificationSource::Config)
-        .dedup_key("config.reload.failed")
+        .tag("config.reload.failed")
         .action("Retry", WmAction::ReloadConfig)
         .sticky(),
 );

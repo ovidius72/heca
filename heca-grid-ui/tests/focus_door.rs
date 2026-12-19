@@ -4,11 +4,11 @@
 //! `Base::focus` / `Base::blur` and the signal a surface follows. These tests state the rules in the authoring API a plugin would
 //! use: place widgets, click them, hand a surface a signal to follow.
 
+use heca_reactive::{SignalGet, SignalUpdate, signal};
 mod common;
 
 use common::press_at;
 use heca_grid_ui::prelude::*;
-use heca_grid_ui::reactive::{SignalGet, SignalUpdate};
 use heca_grid_ui::{FocusManager, LayoutEngine, Point, Size, holds_keyboard};
 use std::cell::Cell;
 use std::rc::Rc;
@@ -34,7 +34,7 @@ fn programmatic_unmount_returns_focus_to_the_underlying_dialog() {
         .children
         .push(heca_grid_ui::WidgetModel::new(
             CommandPalette::new()
-                .command(Command::new("Folder", || {}))
+                .commands(vec![Command::new("Folder", || {})])
                 .default_open(true),
         ));
     heca_grid_ui::focus::settle_focus(&mut root);
@@ -88,7 +88,12 @@ fn a_press_elsewhere_takes_the_keyboard_from_a_followed_surface() {
     let count = Rc::new(Cell::new(0));
     let sink = count.clone();
     let mut ui = Flex::row()
-        .child(Item::new("surface").on_click(|_| {}))
+        .child(
+            Row::new()
+                .variant(RowVariant::List)
+                .child(Label::new("surface"))
+                .on_click(|_| {}),
+        )
         .child(Button::primary("B").on_click(move |_| sink.set(sink.get() + 1)));
     ui.base_mut().children[0].base_mut().follow_focus(open);
     LayoutEngine::new().compute(&mut ui, Size::new(400.0, 100.0));
@@ -119,7 +124,12 @@ fn a_modal_returns_the_keyboard_to_the_widget_that_held_it_when_it_opened() {
     let (sb, sl) = (b.clone(), layer.clone());
     let mut ui = Flex::row()
         .child(Button::primary("B").on_click(move |_| sb.set(sb.get() + 1)))
-        .child(Item::new("layer").on_click(move |_| sl.set(sl.get() + 1)));
+        .child(
+            Row::new()
+                .variant(RowVariant::List)
+                .child(Label::new("layer"))
+                .on_click(move |_| sl.set(sl.get() + 1)),
+        );
     ui.base_mut().children[1]
         .base_mut()
         .follow_focus_modal(open);
@@ -160,8 +170,10 @@ fn a_modal_with_a_field_following_its_open_signal_returns_focus_to_its_opener() 
 fn confirming_a_modal_returns_focus_before_the_host_can_unmount_it() {
     let activated = Rc::new(Cell::new(0));
     let count = activated.clone();
-    let palette = CommandPalette::new().command(Command::new("Select", || {}));
-    let open = palette.open_signal();
+    let open = signal(false);
+    let palette = CommandPalette::new()
+        .commands(vec![Command::new("Select", || {})])
+        .open(open);
     let mut ui = Flex::column()
         .child(Button::primary("Opener").on_click(move |_| count.set(count.get() + 1)))
         .child(palette);
@@ -198,7 +210,12 @@ fn a_modal_that_lost_the_keyboard_does_not_take_it_back_on_close() {
     let mut ui = Flex::row()
         .child(Button::primary("A").on_click(move |_| sa.set(sa.get() + 1)))
         .child(Button::primary("B").on_click(move |_| sb.set(sb.get() + 1)))
-        .child(Item::new("layer").on_click(|_| {}));
+        .child(
+            Row::new()
+                .variant(RowVariant::List)
+                .child(Label::new("layer"))
+                .on_click(|_| {}),
+        );
     ui.base_mut().children[2]
         .base_mut()
         .follow_focus_modal(open);
@@ -225,7 +242,12 @@ fn a_modal_that_no_longer_holds_the_keyboard_does_not_hand_it_to_the_opener() {
     let sa = a.clone();
     let mut ui = Flex::row()
         .child(Button::primary("A").on_click(move |_| sa.set(sa.get() + 1)))
-        .child(Item::new("layer").on_click(|_| {}));
+        .child(
+            Row::new()
+                .variant(RowVariant::List)
+                .child(Label::new("layer"))
+                .on_click(|_| {}),
+        );
     ui.base_mut().children[1]
         .base_mut()
         .follow_focus_modal(open);
