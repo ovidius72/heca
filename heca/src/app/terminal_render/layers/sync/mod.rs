@@ -348,7 +348,7 @@ fn queue_terminal_bands(
     texture_height: u32,
 ) -> Vec<TerminalCopyBand> {
     let surface = Rectangle::new(Point::new(0.0, 0.0), mount.surface_rect.size);
-    renderer.render_snapshot_damage(
+    renderer.render_snapshot_bands(
         &mount.snapshot,
         rect_to_text_box(mount.content_rect),
         style,

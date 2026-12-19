@@ -14,7 +14,13 @@ pub struct TerminalRenderer<'a> {
     primitive_renderer: &'a mut PrimitiveRenderer,
 }
 
+enum BandTarget {
+    Direct,
+    Scratch,
+}
+
 struct TerminalRenderLayout<'a> {
+    target: BandTarget,
     cell_w: f32,
     cell_h: f32,
     cols: usize,
@@ -48,6 +54,54 @@ impl<'a> TerminalRenderer<'a> {
         style: TerminalStyle<'_>,
         surface: Option<TextBox>,
     ) {
+        self.render_damage(
+            snapshot,
+            rect,
+            style,
+            surface,
+            &TerminalDamage::Full,
+            BandTarget::Direct,
+        );
+    }
+
+    pub fn render_snapshot_damage(
+        &mut self,
+        snapshot: &TerminalSnapshot,
+        rect: TextBox,
+        style: TerminalStyle<'_>,
+        surface: Option<TextBox>,
+        damage: &TerminalDamage,
+    ) {
+        self.render_damage(snapshot, rect, style, surface, damage, BandTarget::Direct);
+    }
+
+    /// Render into cleared scratch for a subsequent full-width band copy.
+    /// Edge bands need the padding that the copy replaces in the retained layer.
+    pub fn render_snapshot_bands(
+        &mut self,
+        snapshot: &TerminalSnapshot,
+        rect: TextBox,
+        style: TerminalStyle<'_>,
+        surface: Option<TextBox>,
+        damage: &TerminalDamage,
+    ) {
+        self.render_damage(snapshot, rect, style, surface, damage, BandTarget::Scratch);
+    }
+
+    fn render_damage(
+        &mut self,
+        snapshot: &TerminalSnapshot,
+        rect: TextBox,
+        style: TerminalStyle<'_>,
+        surface: Option<TextBox>,
+        damage: &TerminalDamage,
+        target: BandTarget,
+    ) {
+        let dirty = match damage {
+            TerminalDamage::None => return,
+            TerminalDamage::Full => None,
+            TerminalDamage::Rows(ranges) => Some(ranges.as_slice()),
+        };
         render_terminal_lines(
             self.text_renderer,
             self.primitive_renderer,
@@ -61,41 +115,11 @@ impl<'a> TerminalRenderer<'a> {
                 style,
                 rect,
                 surface,
+                target,
                 hyperlinks: &snapshot.hyperlinks,
             },
-            None,
+            dirty,
         );
-    }
-
-    pub fn render_snapshot_damage(
-        &mut self,
-        snapshot: &TerminalSnapshot,
-        rect: TextBox,
-        style: TerminalStyle<'_>,
-        surface: Option<TextBox>,
-        damage: &TerminalDamage,
-    ) {
-        match damage {
-            TerminalDamage::None => {}
-            TerminalDamage::Full => self.render_snapshot(snapshot, rect, style, surface),
-            TerminalDamage::Rows(ranges) => render_terminal_lines(
-                self.text_renderer,
-                self.primitive_renderer,
-                &snapshot.lines,
-                snapshot.default_bg,
-                TerminalRenderLayout {
-                    cell_w: snapshot.cell_w,
-                    cell_h: snapshot.cell_h,
-                    cols: snapshot.cols,
-                    rows: snapshot.rows,
-                    style,
-                    rect,
-                    surface,
-                    hyperlinks: &snapshot.hyperlinks,
-                },
-                Some(ranges),
-            ),
-        }
     }
 
     pub fn render_cursor_overlay(&mut self, snapshot: &TerminalSnapshot, rect: TextBox) {
@@ -181,6 +205,7 @@ fn render_terminal_lines(
     dirty_rows: Option<&[TerminalRowRange]>,
 ) {
     let TerminalRenderLayout {
+        target,
         cell_w,
         cell_h,
         cols,
@@ -250,7 +275,7 @@ fn render_terminal_lines(
             // the scratch's transparent side columns over the previously painted
             // ring). The grid stays in `rect`; only the base background spans.
             let (top, bottom) =
-                base_band((row_start, row_end), max_rows, (py, cell_h), (by, by + bh));
+                target.base_band((row_start, row_end), max_rows, (py, cell_h), (by, by + bh));
             primitive_renderer.draw_rect(bx, top, bw, bottom - top, surface_bg);
         }
 
@@ -580,45 +605,65 @@ fn fitted_grid(rect: TextBox, cell_w: f32, cell_h: f32) -> (usize, usize) {
     )
 }
 
-/// **Where a band of dirty rows paints the base background**, top to bottom: the rows themselves,
-/// reaching to the surface's edge when they are the grid's first or last — the padding there is
-/// part of the band a retained picture copies (its edges round out to whole pixels), so it is
-/// painted with the rows, never left empty.
-fn base_band(
-    (row_start, row_end): (usize, usize),
-    last_row: usize,
-    (grid_top, cell_h): (f32, f32),
-    (surface_top, surface_bottom): (f32, f32),
-) -> (f32, f32) {
-    let top = if row_start == 0 {
-        surface_top
-    } else {
-        grid_top + row_start as f32 * cell_h
-    };
-    let bottom = if row_end >= last_row {
-        surface_bottom
-    } else {
-        grid_top + row_end as f32 * cell_h
-    };
-    (top, bottom)
+impl BandTarget {
+    fn base_band(
+        &self,
+        (row_start, row_end): (usize, usize),
+        last_row: usize,
+        (grid_top, cell_h): (f32, f32),
+        (surface_top, surface_bottom): (f32, f32),
+    ) -> (f32, f32) {
+        let extend = matches!(self, Self::Scratch);
+        let top = if extend && row_start == 0 {
+            surface_top
+        } else {
+            grid_top + row_start as f32 * cell_h
+        };
+        let bottom = if extend && row_end >= last_row {
+            surface_bottom
+        } else {
+            grid_top + row_end as f32 * cell_h
+        };
+        (top, bottom)
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{TerminalRunStyle, TerminalTextRun, base_band};
+    use super::{BandTarget, TerminalRunStyle, TerminalTextRun};
 
     #[test]
     fn a_dirty_band_inside_the_grid_paints_its_rows_only() {
         assert_eq!(
-            base_band((2, 4), 10, (8.5, 10.0), (0.0, 120.0)),
+            BandTarget::Scratch.base_band((2, 4), 10, (8.5, 10.0), (0.0, 120.0)),
             (28.5, 48.5)
         );
     }
 
     #[test]
     fn a_dirty_band_at_the_grids_edges_paints_the_padding_beyond_them() {
-        assert_eq!(base_band((0, 1), 10, (8.5, 10.0), (0.0, 120.0)).0, 0.0);
-        assert_eq!(base_band((9, 10), 10, (8.5, 10.0), (0.0, 120.0)).1, 120.0);
+        assert_eq!(
+            BandTarget::Scratch
+                .base_band((0, 1), 10, (8.5, 10.0), (0.0, 120.0))
+                .0,
+            0.0
+        );
+        assert_eq!(
+            BandTarget::Scratch
+                .base_band((9, 10), 10, (8.5, 10.0), (0.0, 120.0))
+                .1,
+            120.0
+        );
+    }
+
+    #[test]
+    fn direct_damage_leaves_translucent_vertical_padding_untouched() {
+        for (rows, expected) in [((0, 1), (8.5, 18.5)), ((9, 10), (98.5, 108.5))] {
+            assert_eq!(
+                BandTarget::Direct.base_band(rows, 10, (8.5, 10.), (0., 120.)),
+                expected
+            );
+        }
     }
 
     fn run_style() -> TerminalRunStyle<'static> {
