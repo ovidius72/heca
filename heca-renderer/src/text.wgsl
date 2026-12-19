@@ -73,7 +73,8 @@ fn vs_mip(@location(0) pos_uv: vec4<f32>, @location(1) color: vec4<f32>,
 fn shade(in: VertexOutput) -> vec4<f32> {
     // A glyph is white with its coverage as alpha, so the text's colour tints it; an emoji keeps its
     // own colours and its quad carries white (AtlasGlyph::own_colours).
-    let texel = textureSample(text_texture, text_sampler, in.texcoord);
+    // The atlas has one level. Explicit LOD keeps sampling valid after discard.
+    let texel = textureSampleLevel(text_texture, text_sampler, in.texcoord, 0.0);
     let a = in.color.a * texel.a;
     // Premultiplied-alpha blending is `dst = src.rgb + dst.rgb * (1 - src.a)`, so
     // emitting light with a zero alpha adds it without occluding anything behind —
@@ -88,10 +89,9 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 }
 
 // The fragment position is in physical pixels regardless of which mip the
-// view selects. Sample before discard so implicit derivatives remain uniform.
+// view selects. Evaluate the derivative before any divergent control flow.
 @fragment
 fn fs_mip(in: VertexOutput) -> @location(0) vec4<f32> {
-    let color = shade(in);
     // A native level advances one texel per fragment. Adjacent mip widths
     // differ by at least a factor of two, leaving room for derivative error.
     let step_x = dpdx(in.screen_x);
@@ -104,5 +104,5 @@ fn fs_mip(in: VertexOutput) -> @location(0) vec4<f32> {
     if any(p < in.edges.xy) || any(p >= in.edges.zw) {
         discard;
     }
-    return color;
+    return shade(in);
 }
