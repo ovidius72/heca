@@ -8,6 +8,7 @@
 //! quads are flushed in two layers so `z < 0` images sit under the glyphs and
 //! `z >= 0` images sit over them.
 
+use crate::gpu::quad_indices;
 use std::collections::HashMap;
 pub(crate) mod texture;
 
@@ -477,16 +478,6 @@ fn quad_vertices(quad: &QueuedQuad) -> [Vertex; 4] {
             uv: [u0, v1],
         },
     ]
-}
-
-/// Index list (`0,1,2, 0,2,3` per quad) for `quad_count` quads.
-fn quad_indices(quad_count: usize) -> Vec<u32> {
-    let mut indices = Vec::with_capacity(quad_count * 6);
-    for q in 0..quad_count as u32 {
-        let base = q * 4;
-        indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
-    }
-    indices
 }
 
 #[cfg(test)]

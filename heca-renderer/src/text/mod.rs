@@ -8,8 +8,10 @@
 //! | `layout` | the cached layouts of shaped labels and runs |
 //! | `emit` | turning queued text into glyph quads, and the cache of finished quads |
 //! | `pipeline` | the GPU setup and drawing a frame |
+//! | `geometry` | bounded vertex pages and the shared quad index buffer |
 
 mod emit;
+mod geometry;
 mod layout;
 mod pipeline;
 mod presentation;
@@ -33,7 +35,6 @@ pub(crate) use queue::TerminalRun;
 use queue::TextCommand;
 
 pub struct TextRenderer {
-    device: wgpu::Device,
     /// Glyph-halo compositing mode for the current scene (see
     /// [`set_glow_alpha_scale`](TextRenderer::set_glow_alpha_scale)).
     glow_alpha_scale: f32,
@@ -43,8 +44,7 @@ pub struct TextRenderer {
     /// Stencil-test variant: same as `pipeline` but tests `Equal` against the
     /// rounded content-clip mask. Used when `render` is given a stencil view.
     stencil_pipeline: wgpu::RenderPipeline,
-    vertex_buffer: wgpu::Buffer,
-    index_buffer: wgpu::Buffer,
+    geometry: geometry::Geometry,
     uniform_buffer: wgpu::Buffer,
     scale_factor: f64,
     /// Logical width uploaded to the text vertex shader.
@@ -53,16 +53,8 @@ pub struct TextRenderer {
     target_size: Option<[u32; 2]>,
     /// Clip rect (logical px) applied to subsequently queued text; `None` = unclipped.
     current_clip: Option<[f32; 4]>,
-    /// Frame-level damage region (logical px); each label is also scissored to it
-    /// for damage-region redraw. `None` = full frame.
-
-    /// Vertices/indices already written to the persistent buffers this frame. Each
-    /// pass appends at its own offset (via `queue.write_buffer`) rather than
-    /// allocating a staging buffer per frame. Reset by `begin_frame`.
-    frame_vtx: u32,
     /// Render passes begun since [`begin_frame`](Self::begin_frame): what the frame-time log reports.
     passes: u32,
-    frame_idx: u32,
     commands: Vec<TextCommand>,
     font_family: String,
     icon_family: String,
@@ -128,8 +120,7 @@ impl TextRenderer {
     /// render passes within a frame.
     pub fn begin_frame(&mut self) {
         self.passes = 0;
-        self.frame_vtx = 0;
-        self.frame_idx = 0;
+        self.geometry.begin_frame();
         self.frame += 1;
     }
 

@@ -7,7 +7,8 @@ mod runs;
 use heca_grid_ui::scene::TextAlign;
 
 use super::TextRenderer;
-use super::pipeline::{DrawRange, TextVertex};
+use super::geometry::DrawRange;
+use super::pipeline::TextVertex;
 use super::{TextBox, TextGlow};
 use crate::clip::{combine_clip, intersect};
 
@@ -194,7 +195,7 @@ const LABEL_EVICT_AFTER: u64 = 240;
 const EMIT_EVICT_AFTER: u64 = 4;
 
 impl TextRenderer {
-    /// Render all queued text. Returns (vertices, indices, labels) for drawing.
+    /// Render all queued text. Returns glyph vertices and the ranges that share a clip.
     /// Shape every queued label and emit per-glyph quads, pulling glyph bitmaps from
     /// the shared atlas. A label's layout (its placed glyphs) is cached so static
     /// text isn't re-shaped; the glyphs themselves are cached in the atlas, so *new*
@@ -202,15 +203,14 @@ impl TextRenderer {
     pub(super) fn build_labels(
         &mut self,
         queue: &wgpu::Queue,
-    ) -> (Vec<TextVertex>, Vec<u32>, Vec<DrawRange>) {
+    ) -> (Vec<TextVertex>, Vec<DrawRange>) {
         let commands = std::mem::take(&mut self.commands);
         if commands.is_empty() {
-            return (Vec::new(), Vec::new(), Vec::new());
+            return (Vec::new(), Vec::new());
         }
 
         let scale = self.scale_factor as f32;
         let mut vertices: Vec<TextVertex> = Vec::new();
-        let mut indices: Vec<u32> = Vec::new();
         let mut draws: Vec<DrawRange> = Vec::new();
         let frame = self.frame;
 
@@ -270,22 +270,12 @@ impl TextRenderer {
                 }
             }
 
-            let first_index = indices.len() as u32;
-            let mut base = vertices.len() as u32;
-            let (quads, rest) = emitted.verts.as_chunks::<4>();
-            debug_assert!(
-                rest.is_empty(),
-                "emitted terminal/text geometry must contain 4 vertices per glyph quad"
-            );
-            for quad in quads {
-                vertices.extend_from_slice(quad);
-                indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
-                base += 4;
-            }
+            let first = vertices.len() / 4;
+            debug_assert!(emitted.verts.len().is_multiple_of(4));
+            vertices.extend_from_slice(&emitted.verts);
             draws.push(DrawRange {
                 clip: cmd.clip,
-                first_index,
-                index_count: indices.len() as u32 - first_index,
+                quads: first..vertices.len() / 4,
             });
         }
 
@@ -298,6 +288,6 @@ impl TextRenderer {
         self.run_layout_cache
             .retain(|_, l| frame.saturating_sub(l.last_used) <= LABEL_EVICT_AFTER);
 
-        (vertices, indices, draws)
+        (vertices, draws)
     }
 }

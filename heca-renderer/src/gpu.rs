@@ -105,6 +105,16 @@ fn alpha_mode(modes: &[wgpu::CompositeAlphaMode], transparent: bool) -> wgpu::Co
         .unwrap_or(Auto)
 }
 
+/// Index list (`0,1,2, 0,2,3` per quad) for `quad_count` quads.
+pub(crate) fn quad_indices(quad_count: usize) -> Vec<u32> {
+    let mut indices = Vec::with_capacity(quad_count * 6);
+    for q in 0..quad_count as u32 {
+        let base = q * 4;
+        indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+    }
+    indices
+}
+
 /// A device with no window, for tests that render into an offscreen texture. `None` when the
 /// machine has no GPU adapter (a CI runner): the reason is printed.
 #[cfg(any(test, feature = "testing"))]

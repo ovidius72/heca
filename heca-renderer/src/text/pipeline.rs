@@ -5,7 +5,7 @@ use cosmic_text::SwashCache;
 use wgpu::util::DeviceExt;
 
 use super::TextRenderer;
-use crate::clip::combine_clip;
+use super::geometry::Geometry;
 use crate::composite::content_clip_stencil_state;
 use crate::font;
 
@@ -28,20 +28,6 @@ pub(super) struct Uniforms {
     pub(super) screen_size: [f32; 2],
     pub(super) _pad: [f32; 2],
 }
-
-/// One label's draw range: its glyph quads occupy `[first_index, first_index +
-/// index_count)` of the frame's index buffer, scissored to `clip`.
-pub(super) struct DrawRange {
-    pub(super) clip: Option<[f32; 4]>,
-    pub(super) first_index: u32,
-    pub(super) index_count: u32,
-}
-
-/// The vertex buffer's size: per-glyph quads (one per glyph, not one per label) need room, so it
-/// is sized generously.
-const VERTEX_BUFFER_BYTES: u64 = 4 * 1024 * 1024;
-/// The index buffer's size. Indices are `u32`: a frame can exceed 65 536 vertices.
-const INDEX_BUFFER_BYTES: u64 = 1024 * 1024;
 
 impl TextVertex {
     /// Where each field sits in a vertex, in the shader's locations: position, texcoord, color,
@@ -174,38 +160,6 @@ fn text_pipeline(
     })
 }
 
-/// A buffer of `size` bytes the frame's geometry is written into.
-fn geometry_buffer(
-    device: &wgpu::Device,
-    label: &str,
-    size: u64,
-    usage: wgpu::BufferUsages,
-) -> wgpu::Buffer {
-    device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some(label),
-        size,
-        usage: usage | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    })
-}
-
-/// Earlier passes retain their original buffer through the command encoder.
-/// Only the current pass needs to be written into a replacement.
-fn write_geometry(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    buffer: &mut wgpu::Buffer,
-    offset: u64,
-    data: &[u8],
-) {
-    let end = offset + data.len() as u64;
-    if end > buffer.size() {
-        let capacity = end.next_power_of_two().min(device.limits().max_buffer_size);
-        *buffer = geometry_buffer(device, "text geometry", capacity, buffer.usage());
-    }
-    queue.write_buffer(buffer, offset, data);
-}
-
 impl TextRenderer {
     pub fn new(device: &wgpu::Device, target_format: wgpu::TextureFormat) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -240,32 +194,18 @@ impl TextRenderer {
             atlas_bind_group(device, &bind_group_layout, &uniform_buffer, &atlas);
 
         Self {
-            device: device.clone(),
             glow_alpha_scale: 0.0,
             font_system: font::embedded_font_system(),
             swash_cache: SwashCache::new(),
             pipeline,
             stencil_pipeline,
-            vertex_buffer: geometry_buffer(
-                device,
-                "text_vertex_buffer",
-                VERTEX_BUFFER_BYTES,
-                wgpu::BufferUsages::VERTEX,
-            ),
-            index_buffer: geometry_buffer(
-                device,
-                "text_index_buffer",
-                INDEX_BUFFER_BYTES,
-                wgpu::BufferUsages::INDEX,
-            ),
+            geometry: Geometry::new(device),
             uniform_buffer,
             scale_factor: 1.0,
             screen_width: 1.0,
             target_size: None,
             current_clip: None,
-            frame_vtx: 0,
             passes: 0,
-            frame_idx: 0,
             commands: Vec::new(),
             font_family: heca_grid_ui::font::DEFAULT_MONO_FAMILY.to_string(),
             icon_family: heca_grid_ui::font::ICON_FONT_FAMILY.to_string(),
@@ -298,35 +238,12 @@ impl TextRenderer {
             return;
         }
 
-        let (vertices, indices, draws) = self.build_labels(queue);
+        let (vertices, draws) = self.build_labels(queue);
 
         if vertices.is_empty() {
             self.commands.clear();
             return;
         }
-
-        let vertex_data: &[u8] = bytemuck::cast_slice(&vertices);
-        let index_data: &[u8] = bytemuck::cast_slice(&indices);
-
-        // Append this pass's geometry to the persistent buffers at the running frame
-        // offset (no per-frame staging allocation). Distinct offsets per pass means a
-        // later pass (an overlay) doesn't clobber an earlier one (the base text).
-        let v_off = self.frame_vtx as u64 * std::mem::size_of::<TextVertex>() as u64;
-        let i_off = self.frame_idx as u64 * std::mem::size_of::<u32>() as u64;
-        write_geometry(
-            &self.device,
-            queue,
-            &mut self.vertex_buffer,
-            v_off,
-            vertex_data,
-        );
-        write_geometry(
-            &self.device,
-            queue,
-            &mut self.index_buffer,
-            i_off,
-            index_data,
-        );
 
         self.passes += 1;
         let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -365,58 +282,17 @@ impl TextRenderer {
         }
         // One bind group for all text now: the shared glyph atlas.
         rpass.set_bind_group(0, &self.atlas_bind_group, &[]);
-        rpass.set_vertex_buffer(0, self.vertex_buffer.slice(..));
-        rpass.set_index_buffer(self.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
-
-        // One draw per label (so each can be scissored to its clip), all sampling the
-        // same atlas. Indices/vertices live at this frame's running offset, so draws
-        // reference them via `first_index` (idx_base + range) + `base_vertex`.
-        let scale = self.scale_factor as f32;
         let target_size = self.target_size.unwrap_or_else(|| {
             let texture = view.texture();
             [texture.width(), texture.height()]
         });
-        let idx_base = self.frame_idx;
-        let base_vertex = self.frame_vtx as i32;
-        for d in &draws {
-            match combine_clip(crate::clip::frame_damage(), d.clip) {
-                None => rpass.set_scissor_rect(0, 0, target_size[0], target_size[1]),
-                Some(c) => {
-                    let (x, y, w, h) = crate::clip::scissor_px(c, scale, target_size);
-                    if w == 0 || h == 0 {
-                        continue; // fully outside the damage/clip — nothing visible
-                    }
-                    rpass.set_scissor_rect(x, y, w, h);
-                }
-            }
-            let start = idx_base + d.first_index;
-            rpass.draw_indexed(start..start + d.index_count, base_vertex, 0..1);
-        }
-        drop(rpass);
-
-        self.frame_vtx += vertices.len() as u32;
-        self.frame_idx += indices.len() as u32;
-        self.commands.clear();
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{geometry_buffer, write_geometry};
-
-    #[test]
-    fn text_geometry_grows_when_a_later_pass_exceeds_capacity() {
-        let (device, queue) = crate::gpu::headless_device_or_skip!();
-        for usage in [wgpu::BufferUsages::VERTEX, wgpu::BufferUsages::INDEX] {
-            let mut buffer = geometry_buffer(&device, "small text pass", 8, usage);
-            write_geometry(&device, &queue, &mut buffer, 0, &[0; 8]);
-            let first = buffer.clone();
-            write_geometry(&device, &queue, &mut buffer, 8, &[1; 8]);
-            assert_eq!(first.size(), 8);
-            assert!(buffer.size() >= 16);
-            assert!(buffer.usage().contains(usage));
-        }
-        queue.submit([]);
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        self.geometry.draw(
+            queue,
+            &mut rpass,
+            &vertices,
+            &draws,
+            self.scale_factor as f32,
+            target_size,
+        );
     }
 }
