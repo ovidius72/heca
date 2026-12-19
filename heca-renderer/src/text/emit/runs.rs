@@ -58,15 +58,15 @@ impl TextRenderer {
             let last_col = run.byte_cols.last().copied().unwrap_or(0);
             let mut line_top = 0.0f32;
             let mut line_height = 0.0f32;
-            let mut pens = CellPens::default();
+            let column = |start: usize| run.byte_cols.get(start).copied().unwrap_or(last_col);
             let mut glyphs = Vec::new();
             for layout_run in buffer.layout_runs() {
                 line_top = layout_run.line_top;
                 line_height = layout_run.line_height;
+                let pens = CellPens::new(layout_run.glyphs.iter().map(|g| (column(g.start), g.x)));
                 for glyph in layout_run.glyphs {
-                    let col = run.byte_cols.get(glyph.start).copied().unwrap_or(last_col);
-                    let physical =
-                        glyph.physical((pens.shift(col, glyph.x), layout_run.line_y), 1.0);
+                    let col = column(glyph.start);
+                    let physical = glyph.physical((pens.shift(col), layout_run.line_y), 1.0);
                     let Some(ag) = self.atlas.glyph(
                         queue,
                         &mut self.font_system,
@@ -147,12 +147,23 @@ impl TextRenderer {
     }
 }
 
-#[derive(Default)]
+/// A cell's leftmost pen can arrive last in right-to-left text. Resolve the
+/// whole line before applying a single translation to each cell's glyphs.
 struct CellPens(std::collections::HashMap<u16, f32>);
 
 impl CellPens {
-    fn shift(&mut self, col: u16, pen: f32) -> f32 {
-        -*self.0.entry(col).or_insert(pen)
+    fn new(glyphs: impl Iterator<Item = (u16, f32)>) -> Self {
+        let mut pens = std::collections::HashMap::<u16, f32>::new();
+        for (col, pen) in glyphs {
+            pens.entry(col)
+                .and_modify(|x| *x = x.min(pen))
+                .or_insert(pen);
+        }
+        Self(pens)
+    }
+
+    fn shift(&self, col: u16) -> f32 {
+        -self.0[&col]
     }
 }
 
@@ -161,14 +172,16 @@ mod tests {
     use super::CellPens;
 
     #[test]
-    fn glyphs_in_one_cell_keep_their_shaped_distance() {
-        let mut pens = CellPens::default();
-        let base = 7.75_f32;
-        let mark = 11.25_f32;
-        let x = base + pens.shift(1, base);
-        let y = mark + pens.shift(1, mark);
-        assert_eq!(y - x, mark - base);
-        let next = 16.5_f32;
-        assert_eq!((next + pens.shift(2, next)).fract(), 0.0);
+    fn glyphs_in_one_cell_keep_their_shaped_distance_in_both_directions() {
+        let left = (1, 7.75_f32);
+        let right = (1, 11.25_f32);
+        let next = (2, 16.5_f32);
+        for order in [[left, right, next], [next, right, left]] {
+            let pens = CellPens::new(order.into_iter());
+            let placed = |(col, pen): (u16, f32)| pen + pens.shift(col);
+            assert_eq!(placed(left), 0.0);
+            assert_eq!(placed(right), 3.5);
+            assert_eq!(placed(next), 0.0);
+        }
     }
 }
