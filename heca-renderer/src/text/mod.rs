@@ -130,6 +130,12 @@ impl TextRenderer {
         self.frame += 1;
     }
 
+    /// Release unused geometry after the final pass, even if the window
+    /// stops drawing. Otherwise the next begin_frame handles this.
+    pub fn end_frame(&mut self) {
+        self.geometry.end_frame();
+    }
+
     /// Set the clip rect (logical px, `[x, y, w, h]`) applied to subsequently
     /// queued text, or `None` to clear it.
     pub fn set_clip(&mut self, clip: Option<[f32; 4]>) {

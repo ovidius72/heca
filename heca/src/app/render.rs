@@ -85,6 +85,13 @@ pub(crate) fn render_frame(state: &mut AppState) {
     }) else {
         return;
     };
+    draw_frame(state, v);
+    // Also finish when acquiring the surface failed after terminal passes.
+    state.text_renderer.end_frame();
+}
+
+fn draw_frame(state: &mut AppState, v: frame::FrameValues) {
+    use crate::slow_steps::step;
     let scene = {
         let _s = step("frame.paint_window");
         frame::paint_window(state, &v)

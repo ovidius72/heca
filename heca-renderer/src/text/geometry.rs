@@ -50,12 +50,17 @@ impl Geometry {
     }
 
     pub(super) fn begin_frame(&mut self) {
+        // Also trim for existing clients that only call begin_frame.
+        self.end_frame();
+        self.previous_pages = self.used.div_ceil(self.capacity);
+        self.used = 0;
+    }
+
+    pub(super) fn end_frame(&mut self) {
         // Bridge one partial repaint between full frames. Two light frames
         // release the peak, even if rendering then stops while hidden.
         let pages = self.used.div_ceil(self.capacity);
         self.pages.truncate(pages.max(self.previous_pages).max(1));
-        self.previous_pages = pages;
-        self.used = 0;
     }
 
     pub(super) fn draw(
@@ -154,6 +159,7 @@ mod tests {
                 renderer.render(&queue, &view, &mut encoder, None);
             }
             queue.submit([encoder.finish()]);
+            renderer.end_frame();
             crate::gpu::rgba8_pixels(&device, &queue, &target)
         };
         let expected = draw(&mut renderer, true);
@@ -183,7 +189,6 @@ mod tests {
         assert_eq!(renderer.geometry.pages[1], second);
         draw(&mut renderer, false);
         draw(&mut renderer, false);
-        renderer.begin_frame();
         assert_eq!(renderer.geometry.pages.len(), 1);
         for capacity in [1, 2, 3, 5, 9] {
             renderer.geometry = Geometry::with_budget(&device, QUAD_BYTES * capacity);
