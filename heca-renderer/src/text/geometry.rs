@@ -56,11 +56,14 @@ impl Geometry {
         self.used = 0;
     }
 
-    pub(super) fn end_frame(&mut self) {
+    pub(super) fn end_frame(&mut self) -> bool {
         // Bridge one partial repaint between full frames. Two light frames
         // release the peak, even if rendering then stops while hidden.
         let pages = self.used.div_ceil(self.capacity);
-        self.pages.truncate(pages.max(self.previous_pages).max(1));
+        let keep = pages.max(self.previous_pages).max(1);
+        let trimmed = self.pages.len() > keep;
+        self.pages.truncate(keep);
+        trimmed
     }
 
     pub(super) fn draw(
@@ -154,7 +157,7 @@ mod tests {
         queue: &wgpu::Queue,
         renderer: &mut TextRenderer,
         dense: bool,
-    ) -> wgpu::Texture {
+    ) -> (wgpu::Texture, bool) {
         let target = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("two text passes"),
             size: wgpu::Extent3d {
@@ -183,8 +186,7 @@ mod tests {
             renderer.render(queue, &view, &mut encoder, None);
         }
         queue.submit([encoder.finish()]);
-        renderer.end_frame();
-        target
+        (target, renderer.end_frame())
     }
 
     #[test]
@@ -193,7 +195,7 @@ mod tests {
         let mut renderer = TextRenderer::new(&device, FORMAT);
         renderer.set_screen_size(&queue, 128.0, 64.0);
         let draw = |renderer: &mut TextRenderer, dense| {
-            crate::gpu::rgba8_pixels(&device, &queue, &submit(&device, &queue, renderer, dense))
+            crate::gpu::rgba8_pixels(&device, &queue, &submit(&device, &queue, renderer, dense).0)
         };
         let expected = draw(&mut renderer, true);
         let rows = expected.as_chunks::<512>().0;
@@ -236,8 +238,8 @@ mod tests {
         submit(&device, &queue, &mut renderer, false);
         submit(&device, &queue, &mut renderer, true);
         assert_eq!(renderer.geometry.pages[1], second);
-        submit(&device, &queue, &mut renderer, false);
-        submit(&device, &queue, &mut renderer, false);
+        assert!(!submit(&device, &queue, &mut renderer, false).1);
+        assert!(submit(&device, &queue, &mut renderer, false).1);
         assert_eq!(renderer.geometry.pages.len(), 1);
     }
 
@@ -257,9 +259,9 @@ mod tests {
         queue.on_submitted_work_done(move || {
             let _ = tx.send(());
         });
-        for _ in 0..2 {
+        for expected in [false, true] {
             renderer.begin_frame();
-            renderer.end_frame();
+            assert_eq!(renderer.end_frame(), expected);
         }
         assert_eq!(renderer.geometry.pages.len(), 1);
         assert!(rx.try_recv().is_err(), "renderer ran a host callback");

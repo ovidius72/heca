@@ -129,8 +129,10 @@ impl TextRenderer {
 
     /// Release unused geometry after the final pass, even if the window
     /// stops drawing. Otherwise the next begin_frame handles this.
-    pub fn end_frame(&mut self) {
-        self.geometry.end_frame();
+    /// Returns true if pages were dropped, so the host can poll the device
+    /// after releasing the renderer borrow.
+    pub fn end_frame(&mut self) -> bool {
+        self.geometry.end_frame()
     }
 
     /// Set the clip rect (logical px, `[x, y, w, h]`) applied to subsequently
