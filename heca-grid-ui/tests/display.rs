@@ -71,9 +71,10 @@ fn badge_renders_its_label() {
 #[test]
 fn status_dot_color_and_glow_track_status() {
     let theme = Theme::default();
-    let probe = |dot: StatusDot| {
-        let mut dot = dot;
-        LayoutEngine::new().compute(&mut dot, Size::new(50.0, 50.0));
+    let status = heca_reactive::signal(DotStatus::Offline);
+    let mut dot = StatusDot::new(status);
+    LayoutEngine::new().compute(&mut dot, Size::new(50.0, 50.0));
+    let probe = || {
         let scene = common::paint(&dot, &theme);
         scene
             .iter()
@@ -83,8 +84,12 @@ fn status_dot_color_and_glow_track_status() {
             })
             .unwrap()
     };
-    let (online, online_glow) = probe(StatusDot::online());
-    let (offline, offline_glow) = probe(StatusDot::offline());
+    let (offline, offline_glow) = probe();
+    dot.base().clear_needs_paint();
+    status.set(DotStatus::Online);
+    assert!(dot.base().needs_paint());
+    assert!(!dot.base().needs_layout());
+    let (online, online_glow) = probe();
     assert_eq!(online, theme.colors.success);
     assert!(online_glow, "active dot glows");
     assert_eq!(offline, theme.colors.muted);

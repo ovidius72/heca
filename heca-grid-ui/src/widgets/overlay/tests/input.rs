@@ -1,5 +1,4 @@
 use super::*;
-use crate::FrameWalk as _;
 use crate::builders::EventExt;
 
 #[test]
@@ -120,31 +119,48 @@ fn an_overlay_with_no_dismissal_declared_does_not_swallow_the_key() {
     );
 }
 
-/// **A surface says which control the keyboard starts on, and needs no `key` to do it.**
-///
-/// The author's call, because only the author knows which control is safe. The name is the
-/// control's declared `key` when it has one and **the words it reads by** when it does not —
-/// `key` is optional everywhere in this library and a control you point at is no exception.
 #[test]
-fn a_surface_places_the_keyboard_on_the_control_it_named() {
+fn an_overlay_born_open_focuses_its_named_control_without_a_key() {
+    use crate::runtime::{WindowFrame, WindowTree};
     use crate::widgets::Button;
-    use heca_reactive::SignalGet;
 
-    let mut o = Overlay::new().default_focus("Cancel").panel(
-        Flex::row()
-            .child(Button::from("Cancel"))
-            .child(Button::from("Delete")),
-    );
-    o.show();
+    let overlay = Overlay::new()
+        .default_open(true)
+        .default_focus("Cancel")
+        .panel(Flex::row().child(Button::from("Cancel")));
+    let mut window = WindowTree::new(overlay, crate::Theme::default());
 
-    let panel = &o.base().children[0];
-    let cancel = &panel.base().children[0];
-    let delete = &panel.base().children[1];
-    assert!(
-        cancel.base().focused.get_untracked(),
-        "named by the words it reads by, with no key declared anywhere",
-    );
-    assert!(!delete.base().focused.get_untracked(), "and only that one");
+    window.frame(Size::new(800.0, 600.0), 0.0);
+
+    let cancel = crate::area(window.tree(), Overlay::PANEL)
+        .expect("overlay panel")
+        .base()
+        .children
+        .iter()
+        .find(|child| child.text_summary().as_deref() == Some("Cancel"))
+        .expect("Cancel control");
+    assert!(cancel.base().is_focused());
+}
+
+#[test]
+fn a_keyboard_passive_overlay_never_places_default_focus() {
+    use crate::runtime::{WindowFrame, WindowTree};
+    use crate::widgets::Button;
+
+    let open = heca_reactive::signal(false);
+    let overlay = Overlay::new()
+        .default_focus("Cancel")
+        .keyboard(false)
+        .open(open)
+        .panel(Flex::row().child(Button::from("Cancel")));
+    let mut window = WindowTree::new(overlay, crate::Theme::default());
+    let size = Size::new(800.0, 600.0);
+    window.frame(size, 0.0);
+
+    open.set(true);
+    window.frame(size, 0.0);
+
+    assert!(!crate::holds_keyboard(window.tree()));
 }
 
 /// **Taking the caller's signal rebinds the keyboard to it.**
@@ -169,118 +185,74 @@ fn following_your_signal_rebinds_the_keyboard_to_it() {
     );
 }
 
-/// **Opening by flag puts the keyboard where opening by call does.** ⚠️ Ran red against its own
-/// bug.
-///
-/// There are two ways a surface goes up — a caller says [`Overlay::show`], or the open flag is
-/// simply set ([`open`](Overlay::open), a host binding its own
-/// state) — and only the first used to place the keyboard, because placing it lived inside the
-/// verb. The arrival played either way, so the second looked right and was deaf: it came up with
-/// the keyboard on nothing, and the first Tab was spent travelling to the control the surface had
-/// already named.
-///
-/// The two existing guards each cover half of this and cross in the middle: one proves the handle
-/// moves the flag, the other proves `show()` places focus. Neither proves the handle places focus,
-/// which is exactly what it did not do.
-#[test]
-fn opening_by_flag_places_the_keyboard_the_same_as_opening_by_call() {
-    use crate::component::Component as _;
-    use crate::widgets::Button;
-    use heca_reactive::SignalGet;
-
-    let open = heca_reactive::signal(false);
-    let mut o = Overlay::new().open(open).default_focus("Cancel").panel(
-        Flex::row()
-            .child(Button::from("Cancel"))
-            .child(Button::from("Delete")),
-    );
-    // Nothing follows its flag before it is laid out: a surface on screen has been.
-    crate::layout::LayoutEngine::new().compute(&mut o, Size::new(800.0, 600.0));
-    // The door a click handler uses: the signal copied into a closure, nothing borrowed.
-    let opener = move || heca_reactive::SignalUpdate::set(&open, true);
-    opener();
-
-    let focused = |o: &Overlay| {
-        o.base().children[0].base().children[0]
-            .base()
-            .focused
-            .get_untracked()
-    };
-    assert!(
-        !focused(&o),
-        "the flag is set, but nothing has reacted to it yet",
-    );
-
-    o.tick(crate::testing::FRAME_SECONDS);
-    assert!(
-        focused(&o),
-        "a surface raised by its signal starts on the control it named, exactly as one raised by \
-         the call does — otherwise the first Tab is a wasted press",
-    );
-}
-
 /// **The same, for a signal the caller owns.** A host binding its own state gets the keyboard
 /// placed too; the surface does not care who set the flag.
 #[test]
 fn following_your_own_signal_also_places_the_keyboard() {
-    use crate::component::Component as _;
+    use crate::runtime::{WindowFrame, WindowTree};
     use crate::widgets::Button;
     use heca_reactive::{SignalUpdate, signal};
 
     let editing = signal(false);
-    let mut o = Overlay::new()
+    let overlay = Overlay::new()
         .default_focus("Cancel")
-        .panel(
-            Flex::row()
-                .child(Button::from("Cancel"))
-                .child(Button::from("Delete")),
-        )
+        .panel(Button::from("Cancel"))
         .open(editing);
-    // Nothing follows its flag before it is laid out: a surface on screen has been.
-    crate::layout::LayoutEngine::new().compute(&mut o, Size::new(800.0, 600.0));
+    let mut window = WindowTree::new(overlay, crate::Theme::default());
+    let size = Size::new(800.0, 600.0);
+    window.frame(size, 0.0);
 
     editing.set(true);
-    o.tick(crate::testing::FRAME_SECONDS);
+    window.frame(size, 0.0);
+
     assert!(
-        o.base().children[0].base().children[0]
+        crate::area(window.tree(), Overlay::PANEL)
+            .expect("overlay panel")
             .base()
-            .focused
-            .get_untracked(),
-        "your signal raises it and the keyboard lands where the surface said",
+            .is_focused()
     );
 }
 
 /// **Placing the keyboard happens once per arrival, not every frame.**
 ///
-/// Settling runs on every tick, so it has to react to the *change* rather than to the state. If it
-/// re-placed on each frame it would drag the keyboard back to the default control continuously,
-/// and Tab would appear to do nothing at all while the surface was open.
+/// Tab moves off the default control and later frames preserve the new focus.
 #[test]
 fn a_surface_places_the_keyboard_once_and_then_leaves_it_alone() {
     use crate::component::Component as _;
+    use crate::runtime::{WindowFrame, WindowTree};
     use crate::widgets::Button;
     use heca_reactive::SignalGet;
 
-    let mut o = Overlay::new().default_focus("Cancel").panel(
+    let open = heca_reactive::signal(false);
+    let overlay = Overlay::new().open(open).default_focus("Cancel").panel(
         Flex::row()
             .child(Button::from("Cancel"))
             .child(Button::from("Delete")),
     );
-    o.show();
-    // Move on, the way a Tab would.
-    o.advance_focus(true);
+    let mut window = WindowTree::new(overlay, crate::Theme::default());
+    let size = Size::new(800.0, 600.0);
+    window.frame(size, 0.0);
+    open.set(true);
+    window.frame(size, 0.0);
+    window.handle(&Event::Key {
+        key: crate::component::GridKey::Tab,
+        pressed: true,
+    });
     let moved = |o: &Overlay| {
         o.base().children[0].base().children[1]
             .base()
             .focused
             .get_untracked()
     };
-    assert!(moved(&o), "the keyboard moved off the default control");
-
-    o.tick(crate::testing::FRAME_SECONDS);
-    o.tick(crate::testing::FRAME_SECONDS);
     assert!(
-        moved(&o),
+        moved(window.tree()),
+        "the keyboard moved off the default control"
+    );
+
+    window.frame(size, 0.0);
+    window.frame(size, 0.0);
+    assert!(
+        moved(window.tree()),
         "and stayed there — settling reacts to the arrival, not to being open",
     );
 }
@@ -318,17 +290,224 @@ fn a_closed_overlay_is_not_lettered_or_hit() {
 /// the surface up, as a flip afterwards would.
 #[test]
 fn a_flag_raised_before_layout_arrives_at_the_first_frame() {
-    use crate::animation::Presence;
+    use crate::EventExt as _;
     use crate::component::Component as _;
+    use crate::runtime::{WindowFrame, WindowTree};
+    use crate::widgets::Button;
     use heca_reactive::{SignalUpdate, signal};
 
-    let editing = signal(false);
-    let mut o = Overlay::new().panel(Flex::row()).open(editing);
-    editing.set(true);
-    crate::layout::LayoutEngine::new().compute(&mut o, Size::new(800.0, 600.0));
-    o.tick(crate::testing::FRAME_SECONDS);
-    assert!(
-        o.presence().is_some_and(Presence::is_open),
-        "it is up on the first frame after layout"
+    let open = signal(false);
+    let cancel = signal(false);
+    let overlay = Overlay::new()
+        .animation(Animation::Fade)
+        .default_focus("Cancel")
+        .panel(Button::from("Cancel").on_click(move |_| cancel.set(true)))
+        .open(open);
+    let mut window = WindowTree::new(overlay, crate::Theme::default());
+    open.set(true);
+
+    window.frame(Size::new(800.0, 600.0), 0.0);
+    let presence = window.tree().presence().expect("overlay presence");
+    assert!(presence.is_open());
+    assert_eq!(
+        presence.frame().opacity,
+        0.0,
+        "the declared fade begins on the first frame"
     );
+    window.handle(&Event::Widget(crate::event::WidgetIntent::Activate));
+    assert!(
+        cancel.get_untracked(),
+        "the first key reaches the default focus"
+    );
+}
+
+#[test]
+fn first_layout_focus_uses_the_mounted_intent_route() {
+    use crate::runtime::{WindowFrame, WindowTree};
+    use crate::widgets::Button;
+    use heca_reactive::{SignalUpdate, signal};
+
+    let received = signal(false);
+    let root = Flex::column()
+        .on_dispatch(move |intent| received.set(intent.action == "panel.focused"))
+        .child(
+            Overlay::new()
+                .default_open(true)
+                .default_focus("Cancel")
+                .panel(Button::from("Cancel").on_focus_gained(|event| {
+                    event.dispatch(heca_view::Intent::new("panel.focused"));
+                })),
+        );
+    let mut window = WindowTree::new(root, crate::Theme::default());
+
+    window.frame(Size::new(800.0, 600.0), 0.0);
+
+    assert!(received.get_untracked());
+}
+
+#[test]
+fn an_overlay_in_a_hidden_branch_waits_to_place_focus() {
+    use crate::builders::PresenceExt as _;
+    use crate::runtime::{WindowFrame, WindowTree};
+    use crate::widgets::Button;
+    use heca_reactive::{SignalUpdate, signal};
+
+    let hidden = signal(true);
+    let received = signal(false);
+    let root = Flex::column()
+        .hidden(hidden)
+        .on_dispatch(move |intent| received.set(intent.action == "panel.focused"))
+        .child(
+            Overlay::new()
+                .default_open(true)
+                .default_focus("Cancel")
+                .panel(Button::from("Cancel").on_focus_gained(|event| {
+                    event.dispatch(heca_view::Intent::new("panel.focused"));
+                })),
+        );
+    let mut window = WindowTree::new(root, crate::Theme::default());
+    let size = Size::new(800.0, 600.0);
+    window.frame(size, 0.0);
+    assert!(!received.get_untracked());
+
+    hidden.set(false);
+    window.frame(size, 0.0);
+
+    assert!(received.get_untracked());
+}
+
+#[test]
+fn opening_while_an_ancestor_hides_waits_to_place_focus() {
+    use crate::builders::PresenceExt as _;
+    use crate::runtime::{WindowFrame, WindowTree};
+    use crate::widgets::Button;
+    use heca_reactive::{SignalUpdate, signal};
+
+    for wrapped in [false, true] {
+        let hidden = signal(false);
+        let open = signal(false);
+        let received = signal(false);
+        let action = Button::from("Cancel").on_focus_gained(|event| {
+            event.dispatch(heca_view::Intent::new("panel.focused"));
+        });
+        let surface = if wrapped {
+            crate::WidgetModel::new(
+                crate::widgets::Dialog::new("Confirm")
+                    .open(open)
+                    .action(action)
+                    .default_action("Cancel"),
+            )
+        } else {
+            crate::WidgetModel::new(
+                Overlay::new()
+                    .open(open)
+                    .default_focus("Cancel")
+                    .panel(action),
+            )
+        };
+        let root = Flex::column()
+            .hidden(hidden)
+            .on_dispatch(move |intent| received.set(intent.action == "panel.focused"))
+            .child(surface);
+        let mut window = WindowTree::new(root, crate::Theme::default());
+        let size = Size::new(800.0, 600.0);
+        window.frame(size, 0.0);
+
+        hidden.set(true);
+        open.set(true);
+        window.frame(size, 0.0);
+        assert!(!received.get_untracked());
+
+        hidden.set(false);
+        window.frame(size, 0.0);
+        assert!(received.get_untracked());
+    }
+}
+
+#[test]
+fn refreshing_a_keyed_open_overlay_keeps_the_control_reached_by_tab() {
+    use crate::builders::IdentityExt as _;
+    use crate::widgets::Button;
+    use heca_reactive::{SignalUpdate, signal};
+
+    let activated = signal(0);
+    let build = |revision| {
+        crate::WidgetModel::new(
+            Overlay::new()
+                .key("confirm")
+                .default_open(true)
+                .default_focus("Cancel")
+                .panel(
+                    Flex::row()
+                        .child(
+                            Button::from("Cancel")
+                                .key("cancel")
+                                .on_click(move |_| activated.set(1)),
+                        )
+                        .child(
+                            Button::from("Continue")
+                                .key("continue")
+                                .on_click(move |_| activated.set(2)),
+                        )
+                        .child(Label::new(format!("Revision {revision}"))),
+                ),
+        )
+    };
+    let mut before = build(0);
+    let size = Size::new(800.0, 600.0);
+    crate::testing::frame(before.as_mut(), size);
+    let focus_id = crate::nav::node_with_key(before.as_ref(), "continue")
+        .expect("continue action")
+        .base()
+        .focus_id();
+    crate::dispatch(
+        before.as_mut(),
+        &Event::Key {
+            key: crate::component::GridKey::Tab,
+            pressed: true,
+        },
+    );
+
+    let mut after = build(1);
+    assert!(crate::reconcile::carry_keyed(before, &mut after));
+    crate::testing::frame(after.as_mut(), size);
+    let mut scene = Scene::new();
+    crate::paint_child(
+        after.as_ref(),
+        &mut PaintCx::new(&mut scene, &crate::Theme::default()).with_viewport(size),
+    );
+    assert!(
+        scene
+            .iter()
+            .any(|draw| matches!(draw, DrawCommand::Text(text) if text.text == "Revision 1"))
+    );
+    let updated = crate::nav::node_with_key(after.as_ref(), "continue").expect("continue action");
+    assert_eq!(updated.base().focus_id(), focus_id);
+    crate::dispatch(
+        after.as_mut(),
+        &Event::Widget(crate::event::WidgetIntent::Activate),
+    );
+
+    assert_eq!(activated.get_untracked(), 2);
+}
+
+#[test]
+fn wrapped_modals_report_the_same_open_state_before_and_after_layout() {
+    use heca_reactive::{SignalUpdate as _, signal};
+    let open = signal(false);
+    let mut dialog = crate::Dialog::new("Details").open(open);
+    let mut palette = crate::CommandPalette::new().open(open);
+    let point = Point::new(1., 1.);
+    for widget in [&mut dialog as &mut dyn Component, &mut palette] {
+        for mounted in [false, true] {
+            if mounted {
+                crate::testing::frame(widget, crate::Size::new(600., 400.));
+            }
+            for up in [true, false] {
+                open.set(up);
+                assert_eq!(widget.overlay_active(), up);
+                assert_eq!(widget.overlay_occludes(point), up);
+            }
+        }
+    }
 }

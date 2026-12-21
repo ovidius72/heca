@@ -58,6 +58,7 @@ pub struct Tabs {
     base: Base,
     /// Which tab is chosen, and the tabs it is one of.
     options: Options,
+    group: Rc<OptionGroup>,
     /// **Where the underline belongs**: the selected tab's x (relative to the strip's origin, so it
     /// survives a scroll) and width, as the last layout placed the tabs. `None` before the first.
     target: Signal<Option<(f64, f64)>>,
@@ -76,7 +77,8 @@ impl Tabs {
             .tab_stop(true);
         // One control = one Tab stop: focus never descends into the tabs.
         base.focus_barrier = true;
-        let options = Options::new();
+        let options = Options::new(&base);
+        let group = Self::group(&options, base.disabled);
         // The tab shown chosen moves the underline, whoever moved it — a click, a key, the caller.
         let shown = options.clone();
         base.on_change::<Self, Option<String>>(move || shown.shown(), |tabs, _| tabs.place());
@@ -91,6 +93,7 @@ impl Tabs {
         Self {
             base,
             options,
+            group,
             target,
             underline,
         }
@@ -163,22 +166,24 @@ impl Tabs {
 
     /// **How a tab belongs to the strip**: shown chosen from the strip's value, and its own click
     /// picks it — unless the strip is disabled.
-    fn group(&self) -> OptionGroup {
-        let (shown, picks, disabled) = (
-            self.options.clone(),
-            self.options.clone(),
-            self.base.disabled,
-        );
-        OptionGroup {
+    fn group(options: &Options, disabled: Signal<bool>) -> Rc<OptionGroup> {
+        let (shown, picks) = (options.clone(), options.clone());
+        Rc::new(OptionGroup {
+            owner: options.owner(),
             chosen: Rc::new(move |value| shown.shown().as_deref() == Some(value)),
             cursor: None,
-            pick: Some(Rc::new(move |value| {
+            pick: Some(Rc::new(move |node| {
                 if !disabled.get_untracked() {
-                    picks.pick(value);
+                    picks.pick_node(node);
                 }
             })),
             look: OptionLook::Own,
-        }
+        })
+    }
+
+    fn refresh_options(&mut self) {
+        self.options
+            .refresh(&mut self.base, &self.group, &mut |_, _| {});
     }
 
     /// **Find the tabs, and say where the underline belongs** — under the chosen tab, read
@@ -186,11 +191,10 @@ impl Tabs {
     /// indicator matches whatever the tab is. After a layout, and when the choice moves; the
     /// underline slides there on its own.
     fn place(&mut self) {
-        let group = self.group();
         let strip = self.base.bounds;
         let mut target = None;
         self.options
-            .gather(&mut self.base.children, &group, &mut |tab, chosen, _| {
+            .gather(&mut self.base, &self.group, &mut |tab, chosen| {
                 let b = tab.base().bounds;
                 if chosen && b.size.w > 0.0 {
                     target = Some((b.loc.x - strip.loc.x, b.size.w));
@@ -225,7 +229,6 @@ impl Component for Tabs {
     /// it now is.
     fn on_layout(&mut self) {
         self.place();
-        self.options.settle();
     }
 
     /// The tabs paint themselves: their pill, their hover tint, and their content in the state
@@ -263,20 +266,25 @@ impl Component for Tabs {
         if self.base.disabled.get_untracked() {
             return Handled::No;
         }
-        match ev {
+        let step = match ev {
+            // A click can land on a departing tab while it still draws. A hint also runs
+            // the target's click after capture. Both use the same current set as navigation.
+            Event::Click(_) | Event::Hint(_) => {
+                self.refresh_options();
+                return Handled::No;
+            }
             // Host-resolved navigation: a **horizontal** selector, so it moves on the
             // `ItemPrevious`/`ItemNext` intents (left/right — ←/→, `Ctrl+h`/`Ctrl+l`), not the
             // vertical `Menu*`. No literal keys live here; the host maps `[keys.widgets]` to this.
-            Event::Widget(WidgetIntent::ItemPrevious) => {
-                self.options.step(-1);
-                Handled::Yes
-            }
-            Event::Widget(WidgetIntent::ItemNext) => {
-                self.options.step(1);
-                Handled::Yes
-            }
-            _ => Handled::No,
+            Event::Widget(WidgetIntent::ItemPrevious) => -1,
+            Event::Widget(WidgetIntent::ItemNext) => 1,
+            _ => return Handled::No,
+        };
+        self.refresh_options();
+        if !self.options.is_pending() {
+            self.options.step(step);
         }
+        Handled::Yes
     }
 }
 

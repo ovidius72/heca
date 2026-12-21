@@ -316,3 +316,30 @@ fn a_described_value_naming_no_option_submits_the_first_option() {
         Some("pane")
     );
 }
+
+#[test]
+fn a_described_select_can_start_open_and_dismiss_via_its_own_control() {
+    use heca_view::build::{self, Parent as _};
+    let node = build::Select::new()
+        .default_open(true)
+        .child(build::Choice::new().value("first"));
+    let mut widget = realize(
+        &node,
+        &Theme::default(),
+        &noop_emitter(),
+        &mut FormBindings::default(),
+    )
+    .expect("described select");
+    heca_grid_ui::LayoutEngine::new()
+        .compute(widget.as_mut(), heca_core::layout::Size::new(300.0, 170.0));
+    assert!(widget.overlay_active());
+    widget.base().focus(true);
+    assert_eq!(
+        heca_grid_ui::dispatch(
+            widget.as_mut(),
+            &heca_grid_ui::Event::Widget(heca_grid_ui::WidgetIntent::Dismiss)
+        ),
+        heca_grid_ui::Handled::Yes
+    );
+    assert!(!widget.overlay_active());
+}

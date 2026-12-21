@@ -21,7 +21,8 @@ use std::rc::Rc;
 use super::metrics::panel_metrics;
 use super::row::row;
 use crate::animation::Animation;
-use crate::builders::{FocusExt, LayoutExt, Parent};
+use crate::builders::{FocusExt, LayoutExt, LiveValue, Parent};
+use crate::component::Component;
 use crate::style::{Length, Spacing, WidgetSize};
 use crate::widgets::{Flex, Glyph, Input, KeyCap, List, Overlay, OverlayPosition};
 use heca_reactive::{Signal, SignalGet, SignalUpdate};
@@ -63,7 +64,7 @@ pub(super) struct ViewState {
     pub list_selected: Signal<Option<usize>>,
     pub picks: Signal<Option<Pick>>,
     pub size: Signal<WidgetSize>,
-    pub open: Signal<bool>,
+    pub open: Signal<Signal<bool>>,
     /// The query text: the field is built on it, so what is typed is written here.
     pub query: Signal<String>,
     pub placeholder: Signal<String>,
@@ -113,8 +114,11 @@ pub(super) fn view(state: &ViewState) -> Overlay {
         .value(state.query)
         .placeholder(state.placeholder)
         .placeholder_on_focus(true)
-        .follow_focus(state.open)
         .width(Length::FULL);
+    let open = state.open;
+    let query_focus = query.base().scoped(|| heca_reactive::signal(false));
+    LiveValue::live(move || open.get().get()).show_in(query_focus, query.base());
+    let query = query.follow_focus(query_focus);
     // The panel's body: the query field over the list, as wide as the palette's size says. A
     // column, so in a short window the list gives way and the field keeps its height.
     let size = state.size;
@@ -127,15 +131,14 @@ pub(super) fn view(state: &ViewState) -> Overlay {
         .max_height(|| Length::Percent(metrics().command_palette.panel_height_share))
         .child(crate::WidgetModel::new(query))
         .child(crate::WidgetModel::new(list));
-    let open = state.open;
     Overlay::new()
         // In the upper part of the window, so the list has room to grow downward.
         .position(OverlayPosition::Top)
         .panel(body)
-        .on_outside_click(move || open.set(false))
+        .on_outside_click(move || open.get_untracked().set(false))
         // A quick dissolve in and out — quicker than the default, so it is there as you type.
         .animation(Animation::Fade.duration(heca_theme::Timing::theme(|t| {
             t.widgets.command_palette.panel_fade
         })))
-        .open(state.open)
+        .open(open.get_untracked())
 }

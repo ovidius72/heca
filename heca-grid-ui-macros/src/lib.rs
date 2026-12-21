@@ -25,7 +25,16 @@ use proc_macro::TokenStream;
 use quote::quote;
 use syn::{Data, DeriveInput, Fields, ImplItem, ItemImpl, Type, parse_macro_input};
 
+mod describe;
 mod lifecycle_codegen;
+
+/// Generate a registerable definition from the live properties of a Heca view.
+#[proc_macro_derive(Describe)]
+pub fn describe(item: TokenStream) -> TokenStream {
+    describe::expand(parse_macro_input!(item as DeriveInput))
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}
 
 /// Declare the concrete owner of a native widget's intrinsic hooks, on its `impl Component`.
 #[proc_macro_attribute]
@@ -330,12 +339,7 @@ pub fn host_only(_attr: TokenStream, item: TokenStream) -> TokenStream {
 /// How a view's builder takes a property of type `ty`: a `LiveValue<T>` as anything that is one
 /// (`impl IntoLive<T>` — a fixed value, a signal, a function), anything else as `impl Into<ty>`.
 fn view_arg(ty: &syn::Type) -> (proc_macro2::TokenStream, proc_macro2::TokenStream) {
-    if let syn::Type::Path(path) = ty
-        && let Some(last) = path.path.segments.last()
-        && last.ident == "LiveValue"
-        && let syn::PathArguments::AngleBracketed(args) = &last.arguments
-        && let Some(syn::GenericArgument::Type(inner)) = args.args.first()
-    {
+    if let Some(inner) = describe::live_type(ty) {
         return (
             quote! { impl ::heca_grid_ui::builders::IntoLive<#inner> },
             quote! { ::heca_grid_ui::builders::IntoLive::into_live },
@@ -403,20 +407,37 @@ pub fn view(attr: TokenStream, item: TokenStream) -> TokenStream {
         }
         true
     };
-    let mut input = parse_macro_input!(item as syn::ItemStruct);
-    let syn::Fields::Named(fields) = &mut input.fields else {
+    let input = parse_macro_input!(item as syn::ItemStruct);
+    let marker = root.then(|| quote!(#[__heca_root]));
+    quote! {
+        #[derive(::heca_grid_ui::__View)]
+        #marker
+        #input
+    }
+    .into()
+}
+
+/// A derive keeps the same fields visible to all companion derives, including aliased imports.
+#[doc(hidden)]
+#[proc_macro_derive(__View, attributes(optional, __heca_root))]
+pub fn derive_view(item: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(item as syn::ItemStruct);
+    let root = input.attrs.iter().any(|a| a.path().is_ident("__heca_root"));
+    let syn::Fields::Named(fields) = &input.fields else {
         return syn::Error::new_spanned(&input, "a view's properties are named fields")
             .to_compile_error()
             .into();
     };
     let mut required = Vec::new();
     let mut optional = Vec::new();
-    for field in fields.named.iter_mut() {
-        let before = field.attrs.len();
-        field.attrs.retain(|attr| !attr.path().is_ident("optional"));
+    for field in &fields.named {
+        let is_optional = field
+            .attrs
+            .iter()
+            .any(|attr| attr.path().is_ident("optional"));
         let ident = field.ident.clone().expect("named field");
         let ty = field.ty.clone();
-        if field.attrs.len() < before {
+        if is_optional {
             optional.push((ident, ty));
         } else {
             required.push((ident, ty));
@@ -497,7 +518,6 @@ pub fn view(attr: TokenStream, item: TokenStream) -> TokenStream {
         quote! { ::heca_grid_ui::component::Mounted::new(#props_value) }
     };
     quote! {
-        #input
         #definition
         impl #impl_generics #name #ty_generics #where_clause {
             #[doc = #new_doc]

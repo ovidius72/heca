@@ -130,11 +130,6 @@ fn every_exported_component_has_a_plain_external_construction_and_composition_ex
             KeyHintGroup,
             KeyHintGroup::new(Button::from("Pick"))
         ))
-        .child(widget!(Keyed, {
-            let keyed = Keyed::new();
-            keyed.show("shape", || Some(Label::new("Kept")));
-            keyed
-        }))
         .child(widget!(Label, Label::new("Label")))
         .child(widget!(LandingSlot, LandingSlot::new()))
         .child(widget!(Line, Line::new()))

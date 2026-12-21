@@ -69,6 +69,12 @@ impl RowHead {
         Self(heca_reactive::create_memo(move |_| view()))
     }
 
+    /// The status displayed by the pane indicator, derived from the same row snapshot.
+    pub(crate) fn status(self) -> heca_grid_ui::builders::LiveValue<heca_grid_ui::DotStatus> {
+        use heca_grid_ui::builders::IntoLive as _;
+        self.0.into_live().map(|head| head.status)
+    }
+
     /// What the title line shows now — tracked, so reading it is what makes a part follow it.
     #[track_caller]
     pub(crate) fn get(&self) -> HeadView {

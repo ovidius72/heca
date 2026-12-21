@@ -23,7 +23,10 @@ impl Component for CustomWidget {
 }
 
 fn widget(handle: FlashHandle) -> CustomWidget {
-    let mut widget = CustomWidget { base: Base::new() }.flash(handle);
+    laid_out(CustomWidget { base: Base::new() }.flash(handle))
+}
+
+fn laid_out(mut widget: CustomWidget) -> CustomWidget {
     widget.base.style.layout.width = crate::style::Length::Px(120.0);
     widget.base.style.layout.height = crate::style::Length::Px(40.0);
     LayoutEngine::new().compute(&mut widget, Size::new(120.0, 40.0));
@@ -47,9 +50,47 @@ fn borders(scene: &Scene) -> Vec<Color> {
 }
 
 #[test]
+fn direct_flash_binding_draws_and_follows_the_current_handle() {
+    let theme = Theme::default();
+    let mut widget = laid_out(CustomWidget { base: Base::new() });
+    let handle = FlashHandle::new();
+    widget.base.flash = Some(handle);
+    handle.trigger(Tone::Success);
+    assert!(!borders(&scene(&widget, &theme)).is_empty());
+    assert!(widget.next_redraw().is_some());
+
+    let replacement = FlashHandle::new();
+    replacement.trigger(Tone::Success);
+    widget.base.flash = Some(replacement);
+    assert!(widget.next_redraw().is_none());
+    assert!(!borders(&scene(&widget, &theme)).is_empty());
+    assert!(widget.next_redraw().is_some());
+
+    widget.base.flash = None;
+    assert!(borders(&scene(&widget, &theme)).is_empty());
+    assert!(widget.next_redraw().is_none());
+}
+
+#[test]
+fn restarting_a_cleared_flash_waits_for_its_own_paint() {
+    let theme = Theme::default();
+    let handle = FlashHandle::new();
+    let widget = widget(handle);
+    handle.trigger(Tone::Success);
+    assert!(!borders(&scene(&widget, &theme)).is_empty());
+    assert!(widget.next_redraw().is_some());
+    handle.clear();
+    handle.trigger(Tone::Success);
+    assert!(widget.next_redraw().is_none());
+    assert!(!borders(&scene(&widget, &theme)).is_empty());
+    assert!(widget.next_redraw().is_some());
+}
+
+#[test]
 fn pulses_have_a_dark_interval_and_finite_bursts_stop() {
     let start = Instant::now();
     let request = Request {
+        generation: 0,
         started: start,
         tone: Tone::Success,
         playback: Playback::Burst,
@@ -156,6 +197,7 @@ fn a_custom_widget_needs_no_animation_tick_or_paint_forwarding() {
         "painting automatically re-arms the next frame"
     );
     handle.request.set(Some(Request {
+        generation: 0,
         tone: Tone::Success,
         playback: Playback::Burst,
         started: Instant::now()
@@ -491,6 +533,7 @@ fn a_flash_on_a_widget_nothing_paints_books_no_wake() {
 /// booked it — and until then an overdue wake still draws, so a slow frame never loses a pulse.
 #[test]
 fn a_flash_that_stops_being_painted_stops_waking_the_host() {
+    crate::clock::hold();
     let handle = FlashHandle::new();
     let widget = widget(handle);
     let theme = Theme::default();
@@ -501,26 +544,10 @@ fn a_flash_that_stops_being_painted_stops_waking_the_host() {
         "painted, it books its next frame"
     );
 
-    let past = Instant::now() - Duration::from_secs(1);
-    handle.next_frame.set(Some(Booked {
-        at: past,
-        until: Instant::now() + Duration::from_secs(1),
-    }));
-    assert_eq!(
-        widget.next_redraw(),
-        Some(0.0),
-        "overdue but recent: draw now"
-    );
-
-    handle.next_frame.set(Some(Booked {
-        at: past,
-        until: past + Duration::from_millis(500),
-    }));
-    assert_eq!(
-        widget.next_redraw(),
-        None,
-        "overdue for a whole cycle: nothing is painting it"
-    );
+    crate::clock::advance(Duration::from_secs(1));
+    assert_eq!(widget.next_redraw(), Some(0.0));
+    crate::clock::advance(Duration::from_secs(10));
+    assert_eq!(widget.next_redraw(), None);
 }
 
 /// **Two cards flashing step together**, whenever each is painted: the instant each asks for
@@ -536,11 +563,11 @@ fn flashes_painted_apart_step_on_the_same_beat() {
     first.repeat(Tone::Warning);
     second.repeat(Tone::Warning);
     scene(&a, &theme);
-    let a_at = crate::clock::now() + Duration::from_secs_f32(wake(a.base()).unwrap());
+    let a_at = crate::clock::now() + Duration::from_secs_f32(a.next_redraw().unwrap());
     // The other card is painted by a later frame, 23 ms on.
     crate::clock::advance(Duration::from_millis(23));
     scene(&b, &theme);
-    let b_at = crate::clock::now() + Duration::from_secs_f32(wake(b.base()).unwrap());
+    let b_at = crate::clock::now() + Duration::from_secs_f32(b.next_redraw().unwrap());
     crate::clock::release();
     // On the same beats: whatever lies between them is a whole number of steps.
     let apart = if a_at > b_at {
@@ -575,11 +602,70 @@ fn a_flash_out_of_sight_asks_for_no_frames_until_it_is_back() {
         Point::new(0.0, 200.0),
         Size::new(120.0, 100.0),
     ));
-    assert_eq!(wake(card.base()), None, "out of sight: no frame asked");
+    assert_eq!(card.next_redraw(), None, "out of sight: no frame asked");
     // Scrolled back: the dock shows it again.
     paint_in(Rectangle::new(
         Point::new(0.0, 0.0),
         Size::new(120.0, 100.0),
     ));
-    assert!(wake(card.base()).is_some(), "back in sight: it steps again");
+    assert!(
+        card.next_redraw().is_some(),
+        "back in sight: it steps again"
+    );
+    paint_in(Rectangle::new(
+        Point::new(0.0, 200.0),
+        Size::new(120.0, 100.0),
+    ));
+    assert!(
+        card.next_redraw().is_some(),
+        "a clipped second placement cannot cancel the first"
+    );
+}
+
+fn amount(request: Request, style: heca_theme::FlashStyle, now: Instant) -> Option<f32> {
+    sample(request, style, crate::layout::metrics().theme(), now).map(|s| s.strength)
+}
+
+#[test]
+fn a_closed_select_wakes_only_for_the_option_painted_in_its_trigger() {
+    use crate::{Choice, Flex, Label, Parent, Select};
+    for nested in [false, true] {
+        let selected = FlashHandle::new();
+        let other = FlashHandle::new();
+        let option = |name: &'static str, handle| {
+            let label = Label::new(name).flash(handle);
+            if nested {
+                Choice::new(name).child(Flex::row().child(label))
+            } else {
+                Choice::new(name).child(label)
+            }
+        };
+        let mut select = Select::new()
+            .child([option("chosen", selected), option("other", other)])
+            .value(heca_reactive::signal(String::from("chosen")));
+        let theme = Theme::default();
+        LayoutEngine::new().compute(&mut select, Size::new(360., 240.));
+        select.tick(0.);
+        other.repeat(Tone::Warning);
+        scene(&select, &theme);
+        assert_eq!(select.next_redraw(), None);
+        selected.repeat(Tone::Warning);
+        scene(&select, &theme);
+        assert!(select.next_redraw().is_some());
+        selected.clear();
+        select.tick(0.);
+        scene(&select, &theme);
+        assert_eq!(select.next_redraw(), None);
+    }
+}
+
+#[test]
+fn an_invisible_echo_draws_no_attention_border() {
+    use crate::builders::PresenceExt;
+    let handle = FlashHandle::new();
+    let target = widget(handle).visible(false);
+    handle.pulse(Tone::Warning);
+    let mut scene = Scene::new();
+    crate::component::paint_widget(&target, &mut PaintCx::new(&mut scene, &Theme::default()));
+    assert!(borders(&scene).is_empty());
 }

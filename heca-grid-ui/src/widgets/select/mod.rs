@@ -93,11 +93,13 @@ pub struct Select {
     base: Base,
     /// Which option is chosen — its `value` — and the options it is one of.
     options: crate::widgets::options::Options,
+    group: std::rc::Rc<crate::widgets::options::OptionGroup>,
     /// Whether the dropdown is open — what the list's layer follows.
-    open: Signal<bool>,
+    open: crate::builders::Controlled<bool>,
     /// The cursor row while open (keyboard/hover) — each option draws the cursor while it is on
     /// it.
     highlight: Signal<Option<crate::widgets::options::OptionId>>,
+    cursor: heca_reactive::Memo<Option<(usize, u64)>>,
     /// Whether the keyboard moved the cursor last — only then does the list scroll to it (what the
     /// pointer is on is already in view).
     by_keyboard: Signal<bool>,
@@ -124,7 +126,7 @@ impl Select {
 
     /// Whether the list is open.
     fn is_open(&self) -> bool {
-        self.open.get_untracked()
+        self.open.current()
     }
 
     fn choice(&self, index: usize) -> Option<&dyn crate::Component> {
@@ -135,4 +137,34 @@ impl Select {
     fn count(&self) -> usize {
         self.options.len()
     }
+}
+
+#[test]
+fn moving_to_the_last_option_resolves_one_cursor_for_the_whole_group() {
+    let mut select = Select::from((0..32).map(|i| i.to_string())).open(true);
+    crate::LayoutEngine::new().compute(&mut select, crate::Size::new(500., 300.));
+    let last = select.count() - 1;
+    select.options.cursor_resolutions.set(0);
+    select.highlight.set(select.options.option_at(last));
+    let cursor = select.group.cursor.as_ref().unwrap();
+    for index in 0..=last {
+        let node = select.choice(index).unwrap().base().focus_id();
+        assert_eq!(cursor(node), index == last);
+    }
+    assert_eq!(select.options.cursor_resolutions.get(), 1);
+}
+
+#[test]
+fn a_retained_select_only_reacts_to_open_while_mounted() {
+    let open = heca_reactive::signal(false);
+    let mut select = Select::from(["one", "two"]).open(open);
+    let mut layout = crate::LayoutEngine::new();
+    let size = Size::new(500., 300.);
+    layout.compute(&mut select, size);
+    crate::component::lifecycle::unmount_tree(&mut select);
+    open.set(true);
+    crate::component::reaction::run_due(&mut select);
+    assert!(!select.base.is_focused());
+    layout.compute(&mut select, size);
+    assert!(select.base.is_focused());
 }

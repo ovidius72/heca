@@ -96,6 +96,34 @@ fn a_tooltip_written_on_the_row_wins_over_the_labels_cut_text() {
     );
 }
 
+#[test]
+fn an_explicit_ancestor_tooltip_leaves_a_suppressed_cut_text_tooltip_idle() {
+    use heca_grid_ui::FrameWalk as _;
+    use heca_grid_ui::runtime::{WindowFrame, WindowTree};
+
+    set_default_delay(heca_grid_ui::Motion::Time(std::time::Duration::ZERO));
+    let row = Flex::row()
+        .tooltip("the row's details")
+        .child(Label::new(LONG));
+    let mut window = WindowTree::new(Flex::column().width(120.0).child(row), Theme::default());
+    let size = WINDOW;
+    window.frame(size, 0.0);
+    let row = window.tree().base().children[0].base();
+    let label = row.children[0].base();
+    assert!(
+        label.tooltip.is_some(),
+        "the cut label has a fallback tooltip"
+    );
+    let bounds = label.bounds;
+    window.handle(&Event::pointer_moved(Point::new(
+        bounds.loc.x + bounds.size.w / 2.0,
+        bounds.loc.y + bounds.size.h / 2.0,
+    )));
+    window.frame(size, 0.0);
+
+    assert_eq!(window.tree().next_redraw(), None);
+}
+
 /// **An empty tooltip on the row does not silence the label's cut text** — a row whose live words
 /// are blank right now (an agent that reported no detail) still lets a cut name show in full.
 #[test]

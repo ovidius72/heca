@@ -64,10 +64,12 @@ pub struct BaseFields {
     pub outline: crate::component::Outline,
     /// Optional semantic flash, drawn by the shared paint walk over this widget.
     pub flash: Option<crate::FlashHandle>,
+    pub(crate) attention_run: std::cell::OnceCell<Box<crate::animation::pulse::Pulse>>,
+    pub(crate) press_run: Option<Box<crate::animation::pulse::Pulse>>,
     /// **Its press flash** — lit by the framework when this control is the one that uses an event,
-    /// faded by the frame walk, and drawn by the framework over it. No widget triggers, advances
+    /// timed by the flash service, and drawn by the framework over it. No widget triggers, advances
     /// or draws it; one that shows its press its own way reads [`Base::press_amount`].
-    pub(crate) press: crate::effects::Flash,
+    pub(crate) press: Option<crate::FlashHandle>,
     /// **How strong its press flash is drawn** — a reading of the theme, so a reload re-weighs it.
     /// The controls' own strength unless the widget declares another with
     /// `BaseFields::press_strength`; `None` draws no flash (a link).
@@ -450,9 +452,8 @@ pub struct BaseFields {
     /// [`EventExt`](crate::builders::EventExt) writes and [`dispatch`](fn@crate::dispatch) runs. `None` until
     /// the first one is registered, which is the common case and costs a null pointer.
     pub handlers: Option<Box<Handlers>>,
-    /// What this widget does with the props its owner hands it — see
-    /// [`crate::props`](mod@crate::props). `None` for a widget that takes none.
-    pub props: Option<crate::props::PropsSlot>,
+    /// Opaque input storage owned by the mounted declaration and interpreted by its realizer.
+    pub props: Option<Box<dyn std::any::Any>>,
     /// Whether this widget **only arranges its children** — see [`Base::container`]. A layout-only
     /// widget claims the pointer on its own box only where it declares or paints something.
     pub layout_only: bool,
@@ -557,6 +558,8 @@ pub struct BaseFields {
     /// ceasing to be what the container accepts. The same move the pick declaration made when it
     /// left [`KeyHint`](crate::widgets::KeyHint) for every widget.
     pub tooltip: Option<crate::widgets::tooltip::Tip>,
+    /// The last bubble belongs to this placement even when the declaration is removed.
+    pub(crate) last_bubble: Cell<Option<Rectangle>>,
     /// **May this widget be offered a letter at all?** `true` for everything, until a caller says
     /// otherwise with [`hintable(false)`](crate::builders::HintExt::hintable).
     ///
@@ -593,6 +596,11 @@ pub struct BaseFields {
     /// and none with one. Counting children to tell what a node IS is the pattern this codebase
     /// forbids, and this is it removed from the one place it was left.
     pub transparent: bool,
+    /// An owner waiting for a view's next tree must not mistake the old
+    /// children (or their absence) for the next set of options.
+    pub(crate) view_render_pending: bool,
+    /// Retained for an exit animation after the child left its live range.
+    pub(crate) range_departing: bool,
     /// **The letter currently offered for [`hint`](Self::hint)** — `Some("a")` while a picker is
     /// open, `None` otherwise. Set by the host through
     /// [`offer_hint`](crate::hint::offer_hint); drawn by the widget that declared the hint.
@@ -673,6 +681,7 @@ pub struct BaseFields {
     /// listening after it is gone.
     scope: heca_reactive::Scope,
     /// The values it moves ([`Base::animate`], [`Base::cycle`]), stepped by the frame walk.
+    pub(crate) motion_theme: Option<crate::animation::run::Observer>,
     pub(crate) runs: Vec<Box<dyn crate::animation::run::Run>>,
     /// Runs materialized after the frame tick need an initial turn.
     pub(crate) runs_stepped: bool,
@@ -682,6 +691,7 @@ pub struct BaseFields {
     /// What [`open`](Self::open) said since the last frame, once it is followed (from the first
     /// layout, when every builder that may hand it a caller's signal has run). `None` before then.
     open_due: Option<std::rc::Rc<std::cell::Cell<Option<bool>>>>,
+    pub(crate) open_driver: crate::builders::OpenDriver,
     /// Hovered and enabled, made when first asked for — see [`hover_lit`](Self::hover_lit).
     hover_lit: std::cell::OnceCell<heca_reactive::Memo<bool>>,
     /// Its box relative to its parent's, as the last layout left it — see
@@ -712,6 +722,13 @@ pub struct BaseFields {
     /// `overflow_y(move || …)` — each with how it is written, applied by every layout pass: the one
     /// mechanism every followed layout field goes through.
     pub(crate) layout_values: Vec<crate::builders::LayoutValue>,
+    /// The area whose child fills this holder's definite height.
+    pub(crate) fill_height_area: Option<&'static str>,
+    pub(crate) parent_fills_height: bool,
+    /// An opted-in widget can follow the identity of its closest layout container.
+    pub(crate) layout_parent: Option<heca_reactive::Signal<Option<u64>>>,
+    /// A child with a live authored height observes that height only when its parent lets it size.
+    pub(crate) height_fill: Option<heca_reactive::Signal<bool>>,
     /// The size variant, when it follows a value (`size(move || …)`), applied by every layout pass
     /// before the variant is passed down; `None` from the value means "take the parent's".
     pub(crate) size_variant_value:

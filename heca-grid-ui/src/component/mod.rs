@@ -53,7 +53,7 @@ pub use outline::{Edge, Outline, frame_reach};
 pub use paint_cx::PaintCx;
 pub use paint_walk::*;
 pub use reaction::AsAny;
-pub(crate) use reaction::{Reaction, keep_due, run_before_measure};
+pub(crate) use reaction::{Reaction, has_before_measure_work, keep_due, run_before_measure};
 pub use stacking::{is_in_flow, is_positioned, stacking_order};
 pub use tree::*;
 pub(crate) use view::RenderScope;
@@ -92,5 +92,5 @@ pub use crate::event::{
 };
 
 mod frame;
+pub(crate) use frame::{FollowerWindow, FrameObservers, observe_frame, set_frame_waker};
 pub use frame::{FrameWake, frame_served, frame_waker, install_frame_request, request_frame};
-pub(crate) use frame::{observe_frame, set_frame_waker};

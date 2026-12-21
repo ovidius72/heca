@@ -11,6 +11,9 @@ use std::any::Any;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::Rc;
 
+use crate::builders::live_option::Property;
+use heca_reactive::Initial;
+
 /// **A component seen as `Any`**, so a reaction a widget registered on itself can be handed that
 /// widget back. Implemented once, here, for every component.
 pub trait AsAny {
@@ -36,6 +39,7 @@ impl<T: Any> AsAny for T {
 
 /// The action a change left to run, on the widget handed back to it.
 type DueAction = Box<dyn FnOnce(&mut dyn Any)>;
+type Applied<T> = Rc<RefCell<Option<T>>>;
 
 /// One wake flag for the widget, not a scan of all its bindings on idle input or frames.
 #[derive(Default)]
@@ -49,8 +53,12 @@ impl Reactions {
         self.pending.get_or_init(Default::default).clone()
     }
 
-    pub(crate) fn remove_property(&mut self, field: crate::builders::live_option::Property) {
-        self.entries.retain(|r| r.property != Some(field));
+    pub(crate) fn remove_property(&mut self, field: Property) -> Option<Rc<dyn Any>> {
+        let index = self
+            .entries
+            .iter()
+            .position(|r| r.property == Some(field))?;
+        self.entries.remove(index).applied
     }
 
     pub(crate) fn push(&mut self, reaction: Reaction) -> &mut Reaction {
@@ -68,7 +76,8 @@ pub(crate) struct Reaction {
     /// The action for the change that happened, if one did since the last frame.
     due: Rc<RefCell<Option<DueAction>>>,
     before_measure: bool,
-    pub(crate) property: Option<crate::builders::live_option::Property>,
+    property: Option<Property>,
+    applied: Option<Rc<dyn Any>>,
 }
 
 impl Reaction {
@@ -79,27 +88,71 @@ impl Reaction {
         read: impl Fn() -> T + 'static,
         act: impl Fn(&mut W, T) + 'static,
     ) -> Self {
+        Self::observe(wake, read, act, Initial::Skip, None)
+    }
+
+    /// A replacement keeps the last delivered value as its baseline. The closure waiting on the
+    /// previous source is discarded along with that source's subscription.
+    pub(crate) fn for_property<W: 'static, T: Clone + PartialEq + 'static>(
+        field: Property,
+        prior: Option<Rc<dyn Any>>,
+        wake: Rc<Cell<bool>>,
+        read: impl Fn() -> T + 'static,
+        act: impl Fn(&mut W, T) + 'static,
+    ) -> Self {
+        let applied = prior
+            .and_then(|prior| prior.downcast::<RefCell<Option<T>>>().ok())
+            .unwrap_or_default();
+        let mut reaction = Self::observe(wake, read, act, Initial::Run, Some(applied.clone()));
+        reaction.property = Some(field);
+        reaction.applied = Some(applied);
+        reaction
+    }
+
+    fn observe<W: 'static, T: Clone + PartialEq + 'static>(
+        wake: Rc<Cell<bool>>,
+        read: impl Fn() -> T + 'static,
+        act: impl Fn(&mut W, T) + 'static,
+        initial: Initial,
+        applied: Option<Applied<T>>,
+    ) -> Self {
         let due: Rc<RefCell<Option<DueAction>>> = Rc::default();
         let act = Rc::new(act);
         let pending = due.clone();
-        super::frame::observe_changes(
-            heca_reactive::Initial::Skip,
-            read,
-            move |_, value, window| {
-                let (act, changed) = (act.clone(), value.clone());
-                *pending.borrow_mut() = Some(Box::new(move |widget: &mut dyn Any| {
-                    if let Some(widget) = widget.downcast_mut::<W>() {
-                        act(widget, changed);
+        super::frame::observe_changes(initial, read, move |old, value, window| {
+            if let Some(applied) = &applied {
+                let mut applied = applied.borrow_mut();
+                match applied.as_ref() {
+                    Some(previous) if previous == value => {
+                        pending.borrow_mut().take();
+                        return;
                     }
-                }));
-                wake.set(true);
+                    None => {
+                        *applied = Some(value.clone());
+                        return;
+                    }
+                    Some(_) => {}
+                }
+            }
+            let (act, changed, applied) = (act.clone(), value.clone(), applied.clone());
+            *pending.borrow_mut() = Some(Box::new(move |widget: &mut dyn Any| {
+                if let Some(widget) = widget.downcast_mut::<W>() {
+                    if let Some(applied) = applied {
+                        applied.replace(Some(changed.clone()));
+                    }
+                    act(widget, changed);
+                }
+            }));
+            wake.set(true);
+            if old.is_some() {
                 window.request();
-            },
-        );
+            }
+        });
         Self {
             due,
             before_measure: false,
             property: None,
+            applied: None,
         }
     }
 
@@ -115,6 +168,40 @@ impl Reaction {
     }
 }
 
+impl crate::Base {
+    /// Called by on_mount. The mount scope owns the observer and Lifetime drops any queued
+    /// action on removal, even when the widget itself survives until another mount.
+    pub(crate) fn when_before_measure<W: 'static>(
+        &self,
+        read: impl Fn() -> bool + 'static,
+        act: fn(&mut W),
+    ) {
+        let mut reaction = Reaction::observe(
+            self.reactions.wake(),
+            read,
+            move |widget, active| {
+                if active {
+                    act(widget);
+                }
+            },
+            Initial::Run,
+            None,
+        );
+        reaction.before_measure();
+        assert!(
+            self.lifetime.before_measure.set(reaction).is_ok(),
+            "duplicate mount reaction"
+        );
+    }
+
+    fn all_reactions(&self) -> impl Iterator<Item = &Reaction> {
+        self.reactions
+            .entries
+            .iter()
+            .chain(self.lifetime.before_measure.get())
+    }
+}
+
 /// **Run every reaction due on `widget`** — the frame walk's, before it steps anything else and
 /// again once the values it moves have stepped, so the frame a value changed in, from outside or
 /// by a run, also shows what its action did.
@@ -126,15 +213,30 @@ pub(crate) fn run_before_measure(widget: &mut dyn super::Component) {
     run_matching(widget, |reaction| reaction.before_measure);
 }
 
+/// Detached subtrees, such as a tooltip bubble, can have a layout reaction due before they are
+/// stepped or measured by another tree. A retained measurement must not skip that reaction.
+pub(crate) fn has_before_measure_work(widget: &dyn super::Component) -> bool {
+    let base = widget.base();
+    let reactions = &base.reactions;
+    (reactions.pending.get().is_some_and(|pending| pending.get())
+        && base
+            .all_reactions()
+            .any(|reaction| reaction.before_measure && reaction.due.borrow().is_some()))
+        || base
+            .children
+            .iter()
+            .any(|child| has_before_measure_work(child.as_ref()))
+}
+
 fn run_matching<C: super::Component + ?Sized>(widget: &mut C, matches: impl Fn(&Reaction) -> bool) {
     let reactions = &widget.base().reactions;
     let Some(wake) = reactions.pending.get().filter(|wake| wake.get()) else {
         return;
     };
     wake.set(false);
-    let due: Vec<_> = reactions
-        .entries
-        .iter()
+    let due: Vec<_> = widget
+        .base()
+        .all_reactions()
         .filter_map(|r| {
             if matches(r) {
                 r.take_due()

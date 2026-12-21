@@ -41,6 +41,7 @@ pub struct WindowTree<T> {
     dirty: bool,
     measured: bool,
     moving: bool,
+    observers: Option<crate::component::FrameObservers>,
     presentations: crate::component::retained_owner::Presentations,
 }
 
@@ -54,6 +55,7 @@ impl<T> WindowTree<T> {
             dirty: true,
             measured: false,
             moving: false,
+            observers: None,
             presentations: Default::default(),
         }
     }
@@ -71,6 +73,10 @@ impl<T> WindowTree<T> {
     /// Run framework input or lifecycle bookkeeping. These operations already
     /// mark the affected nodes when geometry changes, unlike raw tree edits.
     pub fn interact<R>(&mut self, update: impl FnOnce(&mut T) -> R) -> R {
+        // An idle tree may receive its first update just after a requester was installed.
+        if let Some(owner) = &self.observers {
+            owner.connect_if_unbound();
+        }
         update(&mut self.tree)
     }
 
@@ -99,13 +105,21 @@ impl<T> WindowTree<T> {
 impl<T: AsWidget + LayoutTarget> WindowTree<T> {
     /// Route an input event through this tree; an unhandled event remains the host's to interpret.
     pub fn handle(&mut self, event: &Event) -> Handled {
+        let _window = self.enter();
         crate::dispatch(self.tree.layout_target(), event)
     }
 
     /// Advance the tree without painting, for a host that also schedules non-UI work.
     pub fn advance(&mut self, elapsed: f32) -> bool {
+        let _window = self.enter();
         self.moving = self.tree.layout_target().tick(elapsed);
         self.moving
+    }
+
+    fn enter(&mut self) -> impl Drop + use<T> {
+        let window = crate::component::intrinsic::enter_tree(self.tree.layout_target());
+        self.observers = Some(crate::component::intrinsic::context().observers);
+        window
     }
 
     /// Seconds until another UI frame: zero for continuous motion, `None` when idle.
@@ -159,7 +173,7 @@ pub trait WindowFrame {
 
 impl<H: WindowHost> WindowFrame for H {
     fn frame(&mut self, size: Size, elapsed: f32) -> Scene {
-        let _window = crate::component::intrinsic::enter_tree(self.ui_root().tree.layout_target());
+        let _window = self.ui_root().enter();
         let project = self.projection();
         self.ui_root().measured = false;
         if let Some(project) = project {
@@ -167,7 +181,7 @@ impl<H: WindowHost> WindowFrame for H {
             project(self);
         }
         let root = self.ui_root();
-        root.advance(elapsed);
+        root.moving = root.tree.layout_target().tick(elapsed);
         root.measure(size);
         let mount = crate::component::intrinsic::context();
         if mount.effects.flush() {

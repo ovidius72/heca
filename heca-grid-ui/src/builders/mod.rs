@@ -49,7 +49,10 @@ pub use bound::{BoundChildren, MapChildren};
 pub use children::{IntoChildren, IntoComponent, IntoContextMenu, Parent};
 pub(crate) use controlled::{Controlled, retain_value};
 pub use drag::DragExt;
+#[doc(hidden)]
+pub use events::bind_view_events;
 pub use events::{EventExt, listen, listen_to_dispatch};
+pub(crate) use events::{listen_owned, release_owned};
 pub use flash::FlashExt;
 pub use focus::FocusExt;
 pub use hint::HintExt;
@@ -61,6 +64,7 @@ pub(crate) use live_value::{
     set_font_size, set_layout_value, set_size, set_size_variant, set_space, unfollow_space,
 };
 pub use menu::MenuExt;
+pub(crate) use open::OpenDriver;
 pub use open::{IntoOpen, Open};
 pub use optional::IntoOption;
 pub use place::PlaceExt;

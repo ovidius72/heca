@@ -316,6 +316,9 @@ pub fn clear_hints(root: &dyn Component) {
 /// shown in more than one place.
 pub fn set_text_by_key(root: &dyn Component, key: &str, text: &str) -> bool {
     walk(root, (), &mut |node, ()| {
+        if node.base().range_departing {
+            return Step::Stop(false);
+        }
         let mut wrote = false;
         if node.base().key.as_deref() == Some(key) {
             wrote |= node.set_text(text.to_string());
@@ -324,7 +327,7 @@ pub fn set_text_by_key(root: &dyn Component, key: &str, text: &str) -> bool {
             // it. Only the nearest one, so a panel with a name does not rewrite every label in it.
             if !wrote {
                 for child in node.base().children.iter() {
-                    if child.set_text(text.to_string()) {
+                    if !child.base().range_departing && child.set_text(text.to_string()) {
                         return Step::Stop(true);
                     }
                 }

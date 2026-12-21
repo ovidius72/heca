@@ -63,3 +63,93 @@ fn a_command_list_the_caller_changes_is_followed() {
         "the command added later is found and run"
     );
 }
+
+#[test]
+fn rebinding_open_cancels_the_old_palettes_queued_close() {
+    let first = heca_reactive::signal(true);
+    let current = heca_reactive::signal(true);
+    let query = heca_reactive::signal(String::new());
+    let mut palette = CommandPalette::new().open(first).query(query);
+    type_text(&mut palette, "work");
+    first.set(false);
+    let mut palette = palette.open(current);
+
+    type_text(&mut palette, "space");
+
+    assert_eq!(query.get_untracked(), "workspace");
+}
+
+#[test]
+fn rebinding_open_ignores_later_closures_of_the_old_signal() {
+    let first = heca_reactive::signal(true);
+    let current = heca_reactive::signal(true);
+    let query = heca_reactive::signal(String::new());
+    let mut palette = CommandPalette::new().open(first).open(current).query(query);
+    type_text(&mut palette, "work");
+    first.set(false);
+
+    type_text(&mut palette, "space");
+
+    assert_eq!(query.get_untracked(), "workspace");
+}
+
+#[test]
+fn rebinding_open_to_closed_finishes_the_reset() {
+    let first = heca_reactive::signal(false);
+    let query = heca_reactive::signal(String::new());
+    let mut palette = CommandPalette::new().open(first).query(query);
+    first.set(true);
+    type_text(&mut palette, "work");
+    first.set(false);
+    let mut palette = palette.open(heca_reactive::signal(false));
+
+    type_text(&mut palette, "ignored");
+
+    assert_eq!(query.get_untracked(), "");
+}
+
+#[test]
+fn rebinding_a_palette_that_never_opened_preserves_its_prefill() {
+    let open = heca_reactive::signal(false);
+    let query = heca_reactive::signal(String::new());
+    let mut palette = CommandPalette::new()
+        .open(heca_reactive::signal(false))
+        .query(query)
+        .query("prefill")
+        .open(open);
+
+    type_text(&mut palette, "ignored");
+
+    assert_eq!(query.get_untracked(), "prefill");
+}
+
+#[test]
+fn closing_a_palette_born_open_clears_its_prefill_before_first_input() {
+    let open = heca_reactive::signal(true);
+    let query = heca_reactive::signal(String::new());
+    let mut palette = CommandPalette::new()
+        .open(open)
+        .query(query)
+        .query("prefill");
+
+    open.set(false);
+    type_text(&mut palette, "ignored");
+
+    assert_eq!(query.get_untracked(), "");
+}
+
+#[test]
+fn rebinding_a_palette_born_open_to_closed_clears_its_prefill() {
+    let first = heca_reactive::signal(true);
+    let query = heca_reactive::signal(String::new());
+    let palette = CommandPalette::new()
+        .open(first)
+        .query(query)
+        .query("prefill");
+    first.set(false);
+    let mut palette = palette.open(heca_reactive::signal(false));
+
+    type_text(&mut palette, "ignored");
+
+    assert_eq!(query.get_untracked(), "");
+}

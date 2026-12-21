@@ -192,6 +192,16 @@ impl Input {
 }
 
 impl Select {
+    /// Whether the dropdown is open. The description's value controls it.
+    pub fn open(self, open: bool) -> Self {
+        self.prop("open", open)
+    }
+
+    /// Whether the dropdown starts open. The user controls it after that.
+    pub fn default_open(self, open: bool) -> Self {
+        self.prop("default_open", open)
+    }
+
     /// Which option is chosen, by its `value` — yours: a pick sends `change` with the option's
     /// value and the select shows it when you describe it again.
     pub fn value(self, value: impl Into<String>) -> Self {

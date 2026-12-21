@@ -79,6 +79,7 @@ impl<S: Clone + PartialEq> Leaving<S> {
         let (id, _, _) = self.children.swap_remove(index);
         let (_, mut child) = self.held.swap_remove(index);
         debug_assert_eq!(id, child.base().focus_id());
+        child.base_mut().range_departing = false;
         child.show();
         Some(child)
     }
@@ -95,6 +96,7 @@ impl<S: Clone + PartialEq> Leaving<S> {
             .is_some_and(|p| p.is_animated() && p.is_open())
         {
             child.close();
+            child.base_mut().range_departing = true;
             self.children.push((child.base().focus_id(), at, key));
             self.held.push((at, child));
         }

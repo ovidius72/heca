@@ -11,6 +11,10 @@ use heca_reactive::{Signal, SignalGet, SignalUpdate};
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
+/// All motion on a widget shares the theme captured by its own layout.
+/// Signal writes may arrive during another window's turn.
+pub(crate) type Observer = Rc<RefCell<crate::layout::Metrics>>;
+
 /// **One value moving**, as its base keeps it.
 pub(crate) trait Run {
     /// Timers and cycles start on their own. A transition at rest waits for its source.
@@ -22,9 +26,9 @@ pub(crate) trait Run {
     /// does not move and asks for no frame. `true` while it is still moving.
     fn step(&self, dt: f32, shown: bool) -> bool;
 
-    /// **Seconds until its value next changes, for a run that does not move on every frame** — a
-    /// stepped cycle's next jump, a timer's next tick. `None`: nothing timed (at rest, or moving on
-    /// every frame, which [`step`](Self::step) already says). The host sleeps until the soonest.
+    /// **Seconds until its value next changes, for a timed run** — a
+    /// stepped cycle's next jump, a timer's next tick. A continuous cycle returns zero.
+    /// `None` means no deadline. The host sleeps until the soonest.
     fn wake(&self) -> Option<f32> {
         None
     }
@@ -38,7 +42,7 @@ pub(crate) struct Moving<T> {
     out: Signal<T>,
     clock: Countdown,
     // The writer of a shared signal may be running in another window.
-    observer: crate::layout::Metrics,
+    observer: Observer,
     easing: Easing,
     /// The two ends of the full path.
     start: T,
@@ -56,12 +60,12 @@ pub(crate) struct Moving<T> {
 }
 
 impl<T: Interpolate> Moving<T> {
-    pub(crate) fn new(out: Signal<T>, how: Transition) -> Self {
+    pub(crate) fn new(observer: Observer, out: Signal<T>, how: Transition) -> Self {
         let at = out.get_untracked();
         Self {
             out,
             clock: Countdown::new(how.0.timing),
-            observer: crate::layout::metrics(),
+            observer,
             easing: how.0.easing,
             start: at.clone(),
             end: at.clone(),
@@ -111,7 +115,7 @@ impl<T: Interpolate> Moving<T> {
         // (h) Nobody sees it: no run, no frame; shown again, it is simply there. A cut has no run
         // to skip, so it is written now, shown or not: whoever reads the value reads the new one.
         if !self.shown {
-            let cut = self.clock.seconds_in(&self.observer) <= 0.0;
+            let cut = self.clock.seconds_in(&self.observer.borrow()) <= 0.0;
             self.rest_at(to.clone());
             self.pending = !cut;
             return cut.then_some(to);
@@ -135,7 +139,7 @@ impl<T: Interpolate> Moving<T> {
         self.run_from = now;
         self.run_to = to.clone();
         // (d, e) The time is read for this run; none at all is a cut.
-        if self.clock.start_in(share, &self.observer) {
+        if self.clock.start_in(share, &self.observer.borrow()) {
             window.request();
             None
         } else {
@@ -146,7 +150,6 @@ impl<T: Interpolate> Moving<T> {
 
     /// One frame of the run: what to write, and whether it goes on.
     fn advance(&mut self, dt: f32, shown: bool) -> (Option<T>, bool) {
-        self.observer = crate::layout::metrics();
         self.shown = shown;
         if !shown {
             // Hidden mid-run: it ends where it was going, shown again with no run.
@@ -221,6 +224,7 @@ impl<T: Interpolate> Run for TransitionRun<T> {
 /// **A glide's state.** No path and no clock: each frame covers the same share of what is left to
 /// the target, so a new target changes where it heads and nothing else.
 pub(crate) struct Settling<T> {
+    observer: Observer,
     out: Signal<T>,
     how: Glide,
     target: T,
@@ -231,9 +235,10 @@ pub(crate) struct Settling<T> {
 }
 
 impl<T: Distance> Settling<T> {
-    pub(crate) fn new(out: Signal<T>, how: Glide) -> Self {
+    pub(crate) fn new(observer: Observer, out: Signal<T>, how: Glide) -> Self {
         let target = out.get_untracked();
         Self {
+            observer,
             out,
             how,
             target,
@@ -244,7 +249,7 @@ impl<T: Distance> Settling<T> {
 
     /// The time constant now, in seconds, in the window's theme.
     fn seconds(&self) -> f32 {
-        crate::layout::metrics().seconds(self.how.timing)
+        self.observer.borrow().seconds(self.how.timing)
     }
 
     /// **Head for `to`.** Returns what to write now: the target itself when it is a cut.
@@ -366,6 +371,7 @@ impl<T: Distance> Run for GlideRun<T> {
 
 /// **A cycle's state.**
 pub(crate) struct Looping<T> {
+    observer: Observer,
     out: Signal<T>,
     clock: Countdown,
     easing: Easing,
@@ -386,12 +392,15 @@ pub(crate) struct Looping<T> {
     /// Stepped cycles sleep between jumps. The host can cap its animation
     /// delta, so measure their actual time on the same clock as timers.
     sampled: Option<std::time::Instant>,
+    /// A frame after a pause or restart may include time before the control event.
+    resumed_at: Option<std::time::Instant>,
 }
 
 impl<T: Interpolate> Looping<T> {
     /// The cycle at rest at `from`: nothing moves before the widget is laid out and shown.
-    pub(crate) fn new(out: Signal<T>, from: T, to: T, how: Cycle) -> Self {
+    pub(crate) fn new(observer: Observer, out: Signal<T>, from: T, to: T, how: Cycle) -> Self {
         Self {
+            observer,
             out,
             clock: Countdown::new(how.timed.timing),
             easing: how.timed.easing,
@@ -404,6 +413,7 @@ impl<T: Interpolate> Looping<T> {
             resume: false,
             shown: false,
             sampled: None,
+            resumed_at: None,
         }
     }
 
@@ -416,7 +426,7 @@ impl<T: Interpolate> Looping<T> {
             self.clock.cancel();
             return self.from.clone();
         }
-        if self.clock.start() {
+        if self.clock.start_in(1., &self.observer.borrow()) {
             self.from.clone()
         } else {
             self.to.clone()
@@ -449,6 +459,9 @@ impl<T: Interpolate> Looping<T> {
         if held != self.held && self.sampled.is_some() {
             self.sampled = Some(crate::clock::now());
         }
+        if self.held && !held {
+            self.resumed_at = Some(crate::clock::now());
+        }
         self.held = held;
         if !held && self.clock.is_running() {
             window.request();
@@ -458,7 +471,10 @@ impl<T: Interpolate> Looping<T> {
 
     /// Start over from `from`, if it plays.
     pub(crate) fn restart(&mut self, window: &FrameWake) -> Option<T> {
-        self.playing.then(|| self.play(true, window))
+        self.playing.then(|| {
+            self.resumed_at = Some(crate::clock::now());
+            self.play(true, window)
+        })
     }
 
     fn advance(&mut self, dt: f32, shown: bool) -> (Option<T>, bool) {
@@ -478,6 +494,10 @@ impl<T: Interpolate> Looping<T> {
         if !self.clock.is_running() || self.held {
             return (None, false);
         }
+        let dt = self
+            .resumed_at
+            .take()
+            .map_or(dt, |at| dt.min(crate::clock::since(at).as_secs_f32()));
         let dt = match &mut self.sampled {
             Some(last) => {
                 let now = crate::clock::now();
@@ -503,7 +523,7 @@ impl<T: Interpolate> Looping<T> {
         } else {
             0.
         };
-        let span = self.clock.seconds();
+        let span = self.clock.seconds_in(&self.observer.borrow());
         let skipped = if span > 0. {
             (over / span).floor() as u32
         } else {
@@ -514,7 +534,7 @@ impl<T: Interpolate> Looping<T> {
             Repeat::Forever => true,
             Repeat::Times(times) => self.laps < times,
         };
-        if again && self.clock.start() {
+        if again && self.clock.start_in(1., &self.observer.borrow()) {
             if over > 0. {
                 self.clock.tick(over % span);
             }
@@ -530,13 +550,15 @@ impl<T: Interpolate> Looping<T> {
 }
 
 impl<T> Looping<T> {
-    /// Seconds until a stepped run's next jump, or the end of the run.
+    /// Continuous motion needs a frame immediately, even when layout started it after the walk.
     fn wake(&self) -> Option<f32> {
         if self.held {
             return None;
         }
         let p = self.clock.progress()?;
-        let next = self.easing.next_jump(p)?;
+        let Some(next) = self.easing.next_jump(p) else {
+            return Some(0.);
+        };
         let elapsed = self
             .sampled
             .map_or(0., |last| crate::clock::since(last).as_secs_f32());
@@ -656,7 +678,7 @@ impl<T: Clone + PartialEq + 'static> Ticking<T> {
         if self.out.get_untracked() != value {
             self.out.set(value);
         }
-        self.due = next.map(|after| crate::clock::now() + after);
+        self.due = next.and_then(|after| crate::clock::now().checked_add(after));
     }
 }
 

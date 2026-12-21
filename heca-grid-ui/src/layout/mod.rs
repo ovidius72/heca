@@ -81,10 +81,14 @@ impl std::ops::Deref for Metrics {
 
 /// **Tell every widget its place is final** — [`Component::on_placed`], parent before children,
 /// once a layout has finished and every ancestor is done moving its children.
-fn placed(widget: &mut dyn Component) {
+fn placed(widget: &mut dyn Component, parent_shown: bool) {
+    if widget.base().surface {
+        widget.base_mut().lifetime.surface_parent_shown = parent_shown;
+    }
     widget.on_placed();
+    let shown = parent_shown && widget.is_shown();
     for child in widget.base_mut().children.iter_mut() {
-        placed(child.as_mut());
+        placed(child.as_mut(), shown);
     }
 }
 
@@ -327,6 +331,7 @@ impl LayoutEngine {
     /// Lay out `root` within `available` (logical pixels) and write the computed
     /// absolute bounds into every component's `Base.bounds`.
     pub fn compute(&mut self, root: &mut dyn Component, available: Size) {
+        let _window = crate::component::intrinsic::enter_tree(root);
         VIEWPORT.with(|viewport| viewport.set(available));
         // A pass given only a font lays out at it and leaves the window's theme as it found it.
         let mut restore = None;
@@ -355,7 +360,7 @@ impl LayoutEngine {
         let laid_out = self.settle(root, available);
         if laid_out {
             self.hold_back_box_feedback(root);
-            placed(root);
+            placed(root, true);
         }
         let feedback = std::mem::take(&mut self.feedback);
         let kept = std::mem::replace(&mut self.tree, TaffyTree::new());

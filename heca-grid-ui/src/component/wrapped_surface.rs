@@ -74,6 +74,13 @@ pub(crate) fn presence_mut(base: &mut Base) -> Option<&mut Presence> {
         .and_then(|surface| surface.presence_mut())
 }
 
+/// The wrapper opens its child before the frame walk reaches that child.
+pub(super) fn prepare_focus(base: &mut Base, shown: bool) {
+    if let Some(surface) = base.child_in_area(SURFACE) {
+        surface.base_mut().lifetime.surface_parent_shown = shown;
+    }
+}
+
 /// **Raise or lower its flag, and start the wrapped surface's arrival or exit now** — a host
 /// closes a surface and asks at once whether it is still leaving; the surface must already be on
 /// its way out by then, or the layer is dropped mid-exit. Its own presence follows too: before the

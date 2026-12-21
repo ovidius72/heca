@@ -156,8 +156,12 @@ impl Base {
     /// so the signal it followed before moves nothing any more.
     fn follow(&mut self, signal: Signal<bool>, modal: bool) {
         let door = &self.focus_door;
-        door.follows.set(Some(Follow { modal }));
-        door.followed.set(false);
+        let previous = door.follows.replace(Some(Follow { modal }));
+        // A new source of the same kind inherits the applied focus. A false first value still
+        // releases an active modal and restores the control it took the keyboard from.
+        if previous.is_none_or(|follow| follow.modal != modal) {
+            door.followed.set(false);
+        }
         let due = door.due.clone();
         // The first value counts too: a signal already true is acted on.
         self.follow_as(FocusFollow, move || {

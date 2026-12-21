@@ -152,7 +152,7 @@ impl CommandPalette {
             list_selected,
             picks,
             size: panel_size,
-            open,
+            open: base.scoped(|| signal(open)),
             query,
             placeholder,
             menu_tip,
@@ -341,6 +341,10 @@ impl CommandPalette {
     #[heca_grid_ui_macros::prop]
     pub fn default_open(mut self, open: bool) -> Self {
         self.open.set(open);
+        self.base.presence.assume_open(open);
+        if open {
+            Self::reset_on_close(&mut self.base, self.open);
+        }
         // Mark the matches for the (empty) query now, so the first paint is not a frame behind, and
         // place the selection on whichever row asked to start there.
         self.sync_marks();
@@ -438,7 +442,13 @@ impl CommandPalette {
     /// **Closing resets it, whichever way it closed** — its dismiss key, a choice, a click outside,
     /// a host writing the signal: one change, so no path forgets the reset.
     fn reset_on_close(base: &mut Base, open: Signal<bool>) {
-        base.on_change(
+        use crate::builders::live_option::Property;
+        // An open source takes effect immediately, since the palette has no opening reset.
+        if open.get_untracked() {
+            base.cancel_reaction(Property::Open);
+        }
+        base.on_change_as(
+            Property::Open,
             move || open.get(),
             |palette: &mut Self, open| {
                 if !open {
@@ -454,8 +464,11 @@ impl CommandPalette {
             Self::reset_on_close(&mut self.base, open);
         }
         self.open = open;
-        self.base.open = open;
-        self.view.borrow_mut().open = open;
+        self.base.bind_open(open);
+        self.view.borrow().open.set(open);
+        if let Some(surface) = crate::component::wrapped_surface::surface_mut(&mut self.base) {
+            surface.follow_open(open);
+        }
         self
     }
 

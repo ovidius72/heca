@@ -54,7 +54,7 @@ impl Component for Input {
         } else {
             1
         };
-        view.region_max_height = if self.base.style.layout.height == Length::Auto {
+        view.region_max_height = if self.base.measurement_height() == Length::Auto {
             Length::Px(self.base.font * MONO_LINE_RATIO * lines as f32)
         } else {
             Length::Auto

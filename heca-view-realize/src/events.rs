@@ -94,6 +94,70 @@ pub(crate) fn native_by_name(name: &str) -> Option<EventKind> {
         .and_then(|event| native(*event))
 }
 
+fn native_listeners(
+    node: &heca_view::ViewNode,
+) -> impl Iterator<Item = (EventKind, heca_view::Intent)> + '_ {
+    node.events
+        .iter()
+        .filter_map(|(name, intent)| Some((native_by_name(name)?, intent.clone())))
+}
+
+pub(crate) fn bind(
+    realized: &mut dyn heca_grid_ui::Component,
+    node: &heca_view::ViewNode,
+    emit: &crate::IntentEmitter,
+) {
+    for (kind, intent) in native_listeners(node) {
+        let emit = emit.clone();
+        heca_grid_ui::builders::listen(realized, kind, move |_| emit(intent.clone()));
+    }
+    bind_hint(realized, node, emit);
+}
+
+fn bind_hint(
+    realized: &mut dyn heca_grid_ui::Component,
+    node: &heca_view::ViewNode,
+    emit: &crate::IntentEmitter,
+) {
+    // **What a leader-key pick does to this node**, read once here for every kind, like style.
+    //
+    // Written into the widget's own [`Base::hint`] slot. The native authoring surface is
+    // `HintExt::on_hint` — on every widget — and the declarative one is
+    // this event. Two authoring models, one slot, and the framework's collector sees no difference
+    // between them: that is what makes a described row and a native row equally pickable. A wrapper
+    // here would be a second widget in the tree that the description never asked for, sitting
+    // between a node and its parent with its own layout.
+    //
+    // **The intent travels with the closure**, not only inside it: a host cannot ask its policy
+    // about an opaque `Fn()`, and a candidate whose action would be refused must not be offered a
+    // letter. A plugin's row therefore gets the same filtering heca's own rows do,
+    // with nothing extra declared — which is the whole point of one slot.
+    if let Some(carrier) = crate::intents::hint_intent(node) {
+        let emit = emit.clone();
+        let run = carrier.clone();
+        realized.base_mut().hint = Some(heca_grid_ui::hint::Hint::of(carrier, move || {
+            emit(run.clone())
+        }));
+    }
+}
+
+/// The transparent view root carries declaration listeners. The rendered children
+/// own their native handlers independently.
+pub(crate) fn bind_view(
+    widget: &mut dyn heca_grid_ui::Component,
+    node: &heca_view::ViewNode,
+    emit: &crate::IntentEmitter,
+) {
+    heca_grid_ui::builders::bind_view_events(
+        widget,
+        crate::intents::press_intent(node),
+        native_listeners(node),
+        emit,
+    );
+    widget.base_mut().hint = None;
+    bind_hint(widget, node, emit);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

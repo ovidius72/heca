@@ -39,6 +39,26 @@ pub(crate) fn retired_name(key: &str) -> String {
     }
 }
 
+fn style_fields(
+    value: impl serde::Serialize,
+) -> Option<serde_json::Map<String, serde_json::Value>> {
+    match serde_json::to_value(value).ok()? {
+        serde_json::Value::Object(fields) => Some(fields),
+        _ => None,
+    }
+}
+
+/// Check the same serialized fields and legacy aliases that the wrapper actually reads.
+pub(crate) fn reserved_property(fields: &[String]) -> Option<&str> {
+    let style = heca_grid_ui::style::Style::default();
+    let halves = [style_fields(style.layout), style_fields(style.visual)];
+    fields.iter().map(String::as_str).find(|key| {
+        let wire = retired_name(key);
+        crate::vocab::COMMON_PROPERTIES.contains(key)
+            || halves.iter().flatten().any(|half| half.contains_key(&wire))
+    })
+}
+
 pub(crate) fn merge_style_half<T>(node: &ViewNode, theme: &Theme, current: T) -> Option<T>
 where
     T: serde::Serialize + serde::de::DeserializeOwned,
@@ -46,9 +66,7 @@ where
     if node.props.is_empty() {
         return None;
     }
-    let Ok(serde_json::Value::Object(current)) = serde_json::to_value(current) else {
-        return None;
-    };
+    let current = style_fields(current)?;
     // Only keys that name a real field of this half; `current` IS that field list, derived not
     // written. A key that names neither half's field is simply not a style property.
     let incoming: Vec<(String, serde_json::Value)> = node
@@ -87,6 +105,21 @@ where
 /// cross the boundary. Colours and glyphs never name a `Layout` field, so they are simply strings
 /// here and get filtered out by the field-name check.
 pub(crate) fn prop_to_json(value: &PropValue, theme: &Theme) -> Option<serde_json::Value> {
+    convert(value, theme, Members::KeepValid)
+}
+
+/// Typed inputs cannot silently discard a list element or a map entry.
+pub(crate) fn typed_prop_to_json(value: &PropValue, theme: &Theme) -> Option<serde_json::Value> {
+    convert(value, theme, Members::RequireAll)
+}
+
+#[derive(Clone, Copy)]
+enum Members {
+    KeepValid,
+    RequireAll,
+}
+
+fn convert(value: &PropValue, theme: &Theme, members: Members) -> Option<serde_json::Value> {
     Some(match value {
         PropValue::Bool(b) => serde_json::Value::Bool(*b),
         PropValue::Int(i) => serde_json::Value::from(*i),
@@ -104,24 +137,22 @@ pub(crate) fn prop_to_json(value: &PropValue, theme: &Theme) -> Option<serde_jso
         PropValue::Size(s) => serde_json::to_value(s).ok()?,
         PropValue::Variant(v) => serde_json::to_value(v).ok()?,
         PropValue::Align(a) => serde_json::to_value(a).ok()?,
-        PropValue::List(items) => serde_json::Value::Array(
-            items
+        PropValue::List(items) => {
+            let values = items.iter().map(|item| convert(item, theme, members));
+            serde_json::Value::Array(match members {
+                Members::KeepValid => values.flatten().collect(),
+                Members::RequireAll => values.collect::<Option<_>>()?,
+            })
+        }
+        PropValue::Map(fields) => {
+            let values = fields
                 .iter()
-                .filter_map(|i| prop_to_json(i, theme))
-                .collect(),
-        ),
-        // A struct-shaped property (`border`, `glow`) — handed to the field's own deserializer as
-        // an object. Recursive, so a colour nested inside is a theme token like any other and is
-        // resolved here against the same theme: without that a nested `"accent"` would reach serde
-        // as the literal word and the whole field would be dropped. A member that cannot be
-        // converted is skipped, leaving the rest — the same totality rule as everywhere else, and
-        // it means a half-written object degrades to its usable fields rather than vanishing.
-        PropValue::Map(fields) => serde_json::Value::Object(
-            fields
-                .iter()
-                .filter_map(|(k, v)| Some((k.clone(), prop_to_json(v, theme)?)))
-                .collect(),
-        ),
+                .map(|(key, value)| Some((key.clone(), convert(value, theme, members)?)));
+            serde_json::Value::Object(match members {
+                Members::KeepValid => values.flatten().collect(),
+                Members::RequireAll => values.collect::<Option<_>>()?,
+            })
+        }
     })
 }
 
@@ -202,4 +233,16 @@ pub(crate) fn prop_enum_name<T: serde::Serialize>(value: &T) -> Option<String> {
         serde_json::Value::String(s) => Some(s),
         _ => None,
     }
+}
+
+#[test]
+fn typed_properties_reject_lossy_nested_collections() {
+    let theme = Theme::default();
+    let items = PropValue::List(vec![PropValue::Int(1), PropValue::Float(f64::NAN)]);
+    let value = PropValue::Map([("items".to_owned(), items)].into_iter().collect());
+    assert_eq!(typed_prop_to_json(&value, &theme), None);
+    assert_eq!(
+        prop_to_json(&value, &theme),
+        Some(serde_json::json!({"items": [1]}))
+    );
 }

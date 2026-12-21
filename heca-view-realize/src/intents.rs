@@ -55,7 +55,9 @@ pub(crate) const TOOLTIP_SLOT: &str = "tooltip";
 /// `slots: Map<..>` on the node, no second child vector, and the JSON stays flat. It generalizes to
 /// every future slotted widget for free.
 pub(crate) fn slot_of(node: &ViewNode) -> Option<&str> {
-    node.props.get("slot").and_then(PropValue::as_text)
+    node.props
+        .get(crate::vocab::SLOT)
+        .and_then(PropValue::as_text)
 }
 
 /// A child named a slot its parent doesn't have (or none, where the parent has no default).

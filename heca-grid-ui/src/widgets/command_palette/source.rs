@@ -21,6 +21,42 @@ mod tests {
     use super::*;
     use std::{cell::RefCell, rc::Rc};
 
+    #[test]
+    fn rebinding_a_closing_palette_gives_the_keyboard_back_to_its_opener() {
+        use crate::builders::{IdentityExt as _, Parent as _};
+        use crate::runtime::{WindowFrame, WindowTree};
+        use crate::widgets::{Flex, Input};
+
+        let open = signal(false);
+        let page_text = signal(String::new());
+        let opener = Input::new().key("opener").value(page_text);
+        opener.base().focus(false);
+        let root = Flex::column()
+            .child(opener)
+            .child(CommandPalette::new().key("palette").open(open));
+        let mut window = WindowTree::new(root, crate::Theme::default());
+        let size = crate::Size::new(800.0, 600.0);
+        window.frame(size, 0.0);
+
+        open.set(true);
+        window.frame(size, 0.0);
+        window.handle(&Event::TextInput("query".into()));
+        assert!(page_text.get_untracked().is_empty());
+
+        open.set(false);
+        window.interact(|root| {
+            let palette = crate::nav::node_with_key_mut(root, "palette")
+                .expect("mounted palette")
+                .as_any_mut()
+                .downcast_mut::<CommandPalette>()
+                .expect("command palette");
+            *palette = std::mem::take(palette).open(open);
+        });
+        window.handle(&Event::TextInput("page".into()));
+
+        assert_eq!(page_text.get_untracked(), "page");
+    }
+
     /// The query is marked **where it matched**: in the title, in the description, or both — and a
     /// description is marked only in a mode that matches it.
     #[test]

@@ -5,13 +5,13 @@ use super::*;
 use heca_grid_ui::WidgetIntent;
 use heca_reactive::{SignalGet as _, SignalUpdate as _};
 
-const ROOM: Size = Size::new(600.0, 300.0);
+pub(super) const ROOM: Size = Size::new(600.0, 300.0);
 
-fn nav(widget: &mut dyn Component, intent: WidgetIntent) {
+pub(super) fn nav(widget: &mut dyn Component, intent: WidgetIntent) {
     heca_grid_ui::dispatch(widget, &Event::Widget(intent));
 }
 
-fn open(sel: &mut Select) {
+pub(super) fn open(sel: &mut Select) {
     heca_grid_ui::dispatch(
         &mut *sel,
         &Event::Key {
@@ -21,19 +21,18 @@ fn open(sel: &mut Select) {
     );
 }
 
-/// **A value naming no option is the first option** — shown, and written where the widget may write
-/// it, so a form reading the value reads what the user sees (a `<select>`'s value is never empty).
+/// The first option is a display fallback. Writing a caller's value requires a user edit.
 #[test]
-fn a_value_naming_no_option_becomes_the_first_option() {
+fn an_initial_missing_value_stays_with_its_caller() {
     let chosen = heca_reactive::signal(String::new());
     let mut sel = Select::from(["LOW", "HIGH"]).value(chosen);
     LayoutEngine::new().compute(&mut sel, ROOM);
-    assert_eq!(chosen.get_untracked(), "LOW", "a select");
+    assert_eq!(chosen.get_untracked(), "", "a select");
 
     let chosen = heca_reactive::signal(String::from("gone"));
     let mut tabs = Tabs::from(["FILES", "LOG"]).value(chosen);
     LayoutEngine::new().compute(&mut tabs, ROOM);
-    assert_eq!(chosen.get_untracked(), "FILES", "a tab strip");
+    assert_eq!(chosen.get_untracked(), "gone", "a tab strip");
 }
 
 /// **Options from a list that changes are options** — one that arrives later is found at the next
@@ -273,7 +272,7 @@ fn a_tall_heading_before_the_first_choice_cannot_extend_the_popup_past_the_windo
 
 #[heca_grid_ui::view]
 #[derive(PartialEq)]
-struct LiveChoice {
+pub(super) struct LiveChoice {
     name: &'static str,
 }
 

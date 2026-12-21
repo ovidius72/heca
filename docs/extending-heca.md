@@ -78,8 +78,75 @@ buttons in place. Keep an action's `key` when changing its label or variant so i
 identity. Removing the last action collapses the row; the toast itself is not rebuilt.
 
 **Pane-header chips:** the label follows its chip's words directly; no `hdr.seg:*` key is
-required to update it. Native extensions should likewise use `Label::new(value)`. The existing
-`Keyed::texts` API and its described `texts` map still work on explicitly named content.
+required to update it. Native extensions should likewise use `Label::new(value)`. The described
+`heca_view::build::Keyed` still supports a `texts` map on explicitly named content.
+
+**Native migration for T598**
+
+- Pass the status directly to `StatusDot::new(status)`. Both a fixed status and a live value work.
+  Described widgets keep `heca_view::build::StatusDot::new().status(status)`.
+- Replace native `Keyed::show` with `.child(items.keyed(key, make))` for collections.
+  For a component with properties, implement `View::render` and pass live values to
+  the builders. This replaces `on_props` and `Component::set_props`.
+- Use `.flash(handle)` with `FlashHandle::new()` for attention. The framework handles
+  ordinary presses automatically. Remove manual `Flash` timers.
+
+<a id="described-view"></a>
+
+**Expose a native view to a described tree**
+
+Add `heca::Describe` to the same view that the app composes. This is the
+[external example exercised by the integration tests](../heca/tests/describe/branch_label/mod.rs).
+
+```rust
+use heca_grid_ui::{
+    Component, Label, Row,
+    builders::{LiveValue, Parent},
+    component::View,
+};
+
+#[heca_grid_ui::view]
+#[derive(PartialEq, heca::Describe)]
+pub struct BranchLabel {
+    name: LiveValue<String>,
+    #[optional]
+    active: LiveValue<bool>,
+}
+
+impl View for BranchLabel {
+    fn render(&self) -> impl Component {
+        Row::new()
+            .current(self.active.clone())
+            .child(Label::new(self.name.clone()))
+    }
+}
+```
+
+In native code, use `BranchLabel::new("main").active(true)`. Import the generated
+`BranchLabelProps` trait when calling the builder from another module. The host
+registers the definition once before startup. Registration rejects view fields
+that reuse common widget properties (including `key`, `slot`, `hidden`, `animation`,
+tooltip and hint settings, and layout or visual style names and their aliases).
+For example, use `details_hidden` to control a child and leave `hidden` for the whole view.
+
+```rust
+heca::register_widget(BranchLabel::definition("git.branch-label"))?;
+```
+
+A plugin or RPC client using this host can now send a description.
+
+```json
+{"kind":"git.branch-label","props":{"name":{"text":"main"},"active":{"bool":true}}}
+```
+
+Use named `LiveValue<T>` fields. Each value must be owned, deserializable, cloneable
+and comparable for equality. An omitted `#[optional]` field takes `T::default()`
+on each update. A missing or invalid required field rejects the update before it
+changes the mounted view. Declare actions through the existing view events.
+`WidgetRegistry::update_state` refreshes the data and `WidgetRegistry::update`
+also replaces the described actions. Migrate factories that copied properties
+through `on_props` to this declaration. The host must include the native view
+implementation for its identifier to be available.
 
 **Dock migration for heca-pro:** `Provider::on_activate` was removed, without an alias.
 For a dock with lifecycle work, mark `impl Provider for MyDock` with `#[heca::provider]`.

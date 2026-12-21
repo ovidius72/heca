@@ -86,6 +86,13 @@ impl IntoOpen for Open {
     }
 }
 
+/// The internally owned value and opening action for the currently declared open property.
+#[derive(Default)]
+pub(crate) struct OpenDriver {
+    own: Option<Signal<bool>>,
+    action: Option<String>,
+}
+
 impl Open {
     /// **The one rule every surface's `.open(..)` follows.** `own` is the surface's own state; the
     /// signal it should follow is returned to it — the caller's for a [`State`](Open::State), its
@@ -95,8 +102,16 @@ impl Open {
         self,
         own: Signal<bool>,
         follow: impl FnOnce(W, Signal<bool>) -> W,
-        surface: W,
+        mut surface: W,
     ) -> W {
+        let base = surface.base_mut();
+        let own = *base.open_driver.own.get_or_insert(own);
+        base.stop_following(&own);
+        if let Some(action) = base.open_driver.action.take() {
+            base.actions
+                .retain(|declared| !declared.while_closed || declared.name != action);
+        }
+
         match self {
             Open::State(state) => follow(surface, state),
             Open::Value(value) => {
@@ -106,14 +121,13 @@ impl Open {
             Open::Action(action) => {
                 let mut surface = follow(surface, own);
                 // Reachable while the surface is closed — that is when its opening action is needed.
-                surface
-                    .base_mut()
-                    .actions
-                    .push(crate::hint::DeclaredAction {
-                        name: action,
-                        run: Box::new(move || own.set(true)),
-                        while_closed: true,
-                    });
+                let base = surface.base_mut();
+                base.open_driver.action = Some(action.clone());
+                base.actions.push(crate::hint::DeclaredAction {
+                    name: action,
+                    run: Box::new(move || own.set(true)),
+                    while_closed: true,
+                });
                 surface
             }
         }

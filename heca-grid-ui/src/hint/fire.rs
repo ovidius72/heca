@@ -18,6 +18,10 @@ use crate::component::Component;
 ///
 /// It takes `&mut` because handlers are `FnMut`, so delivering anything needs the tree mutably.
 pub fn fire_hint(root: &mut dyn Component, path: &[usize]) -> bool {
+    deliver_hint(root, path, true)
+}
+
+pub(crate) fn deliver_hint(root: &mut dyn Component, path: &[usize], focus: bool) -> bool {
     crate::component::new_click();
     let Some(node) = crate::node_at(root, path) else {
         return false;
@@ -34,10 +38,14 @@ pub fn fire_hint(root: &mut dyn Component, path: &[usize]) -> bool {
         key: node.base().identity().map(str::to_string),
         bounds: node.base().bounds,
     });
-    // **A pick is a press**: it gives the keyboard where a press there would — the control, or the
-    // region around it that keeps the keyboard — before the pick itself runs.
-    crate::focus::focus_on_press(root, path);
-    crate::component::deliver_to_path(root, path, &ev);
+    // App picking takes focus like a press. A scoped picker has already managed its own
+    // temporary keyboard ownership.
+    if focus {
+        crate::focus::focus_on_press(root, path);
+        crate::component::deliver_to_root_path(root, path, &ev);
+    } else {
+        crate::component::deliver_to_path(root, path, &ev);
+    }
     true
 }
 

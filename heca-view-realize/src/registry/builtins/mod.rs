@@ -6,7 +6,7 @@ use heca_grid_ui::{
     Alert, Badge, BadgeButton, Button, Card, Checkbox, Choice, DockFrame, Flex, Gauge, Glyph, Icon,
     IconButton, Image, Input, ItemGroup, KeyHintGroup, Keycap, Label, LandingSlot, MarkerGroup,
     NfGlyph, NfIcon, Overlay, Panel, ProgressBar, RailCell, Row as GridRow, ScrollRegion, Select,
-    Separator, Spinner, Splitter, StatusDot, Surface, Tabs, Tag, Toast, Toggle,
+    Separator, Spinner, Splitter, Surface, Tabs, Tag, Toast, Toggle,
 };
 use heca_reactive::{SignalGet, SignalUpdate};
 use heca_view::{PropValue, ViewEvent, ViewNode, WidgetId};
@@ -27,12 +27,13 @@ mod controls;
 mod display;
 mod keyed;
 mod overlays;
+mod status_dot;
 mod surfaces;
 
 pub(super) fn register(registry: &mut WidgetRegistry) -> Result<(), RealizeError> {
     for definition in [
         WidgetDefinition::new("keyed", keyed::build)
-            .names("Keyed", "Keyed")
+            .names("Keyed", "Flex")
             .inputs::<keyed::Inputs>()?
             .children()
             .update(keyed::update),
@@ -155,10 +156,7 @@ pub(super) fn register(registry: &mut WidgetRegistry) -> Result<(), RealizeError
         WidgetDefinition::new(WidgetId::Keycap, display::keycap)
             .names("Keycap", "Keycap")
             .properties::<Keycap>(),
-        WidgetDefinition::new(WidgetId::StatusDot, display::status_dot)
-            .names("StatusDot", "StatusDot")
-            .properties::<StatusDot>()
-            .state::<display::DotInputs>()?,
+        status_dot::definition()?,
         WidgetDefinition::new(WidgetId::Separator, display::separator)
             .names("Separator", "Separator")
             .properties::<Separator>(),

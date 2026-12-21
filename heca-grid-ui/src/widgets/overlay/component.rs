@@ -40,8 +40,9 @@ impl Component for Overlay {
             self.base.mark_needs_layout();
             crate::component::request_frame();
         }
-        if self.position == OverlayPosition::Top {
-            self.place_panel();
+        let position = self.position.now_untracked();
+        if position == OverlayPosition::Top {
+            self.place_panel(position);
         }
     }
 
@@ -49,14 +50,15 @@ impl Component for Overlay {
     /// scrolled page around it has moved its content — so it lands at its trigger, flipped above
     /// when the window has no room below (idempotent — see `place_panel`).
     fn on_placed(&mut self) {
-        if self.position.places_itself() {
-            self.place_panel();
+        let position = self.position.now_untracked();
+        if position.places_itself() {
+            self.place_panel(position);
         }
+        self.settle_placement();
     }
 
-    /// This surface's arrival and exit — what a host drives, and what it carries across a rebuild.
     fn show(&mut self) {
-        Overlay::show(self);
+        self.change_open(true);
     }
 
     /// Named while it is up, the keyboard goes there now; otherwise at its next opening.
@@ -68,11 +70,7 @@ impl Component for Overlay {
     }
 
     fn follow_open(&mut self, open: Signal<bool>) {
-        self.base.open = open;
-        self.base.follow_focus_modal(open);
-        self.base
-            .presence
-            .assume_open(heca_reactive::SignalGet::get_untracked(&open));
+        self.bind_open(open);
     }
 
     fn advance_focus(&mut self, forward: bool) {
@@ -88,7 +86,7 @@ impl Component for Overlay {
     }
 
     fn close(&mut self) {
-        Overlay::close(self);
+        self.change_open(false);
     }
 
     /// The overlay's **input** surface: nothing at all while closed (the panel is still in the
