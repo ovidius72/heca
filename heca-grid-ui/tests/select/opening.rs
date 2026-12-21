@@ -1,5 +1,135 @@
 use super::*;
-use heca_reactive::SignalGet as _;
+use heca_reactive::{SignalGet as _, SignalUpdate as _};
+
+#[test]
+fn a_caller_can_open_select_and_dismissal_writes_its_signal() {
+    let open = heca_reactive::signal(false);
+    let mut select = Select::from(["LOW", "HIGH"]).open(open);
+    let room = Size::new(300.0, 200.0);
+    give_keyboard(&mut select);
+    LayoutEngine::new().compute(&mut select, room);
+    assert!(!select.overlay_active());
+
+    open.set(true);
+    LayoutEngine::new().compute(&mut select, room);
+    assert!(select.overlay_active());
+    heca_grid_ui::dispatch(
+        &mut select,
+        &Event::Widget(heca_grid_ui::WidgetIntent::Dismiss),
+    );
+    assert!(!open.get_untracked());
+    assert!(!select.overlay_active());
+}
+
+#[test]
+fn a_fixed_open_value_keeps_control_when_the_user_dismisses() {
+    let mut select = Select::from(["LOW", "HIGH"]).open(true);
+    let room = Size::new(300.0, 200.0);
+    give_keyboard(&mut select);
+    LayoutEngine::new().compute(&mut select, room);
+    heca_grid_ui::dispatch(
+        &mut select,
+        &Event::Widget(heca_grid_ui::WidgetIntent::Dismiss),
+    );
+    assert!(select.overlay_active());
+}
+
+#[test]
+fn reopening_from_a_signal_resets_the_cursor_to_the_chosen_value() {
+    let open = heca_reactive::signal(true);
+    let chosen = heca_reactive::signal("LOW".to_owned());
+    let mut select = Select::from(["LOW", "HIGH"]).open(open).value(chosen);
+    let room = Size::new(300.0, 200.0);
+    give_keyboard(&mut select);
+    LayoutEngine::new().compute(&mut select, room);
+    heca_grid_ui::dispatch(
+        &mut select,
+        &Event::Widget(heca_grid_ui::WidgetIntent::MenuDown),
+    );
+    open.set(false);
+    LayoutEngine::new().compute(&mut select, room);
+    open.set(true);
+    LayoutEngine::new().compute(&mut select, room);
+    heca_grid_ui::dispatch(
+        &mut select,
+        &Event::Widget(heca_grid_ui::WidgetIntent::Activate),
+    );
+    assert_eq!(chosen.get_untracked(), "LOW");
+    assert!(!open.get_untracked());
+}
+
+#[test]
+fn programmatic_open_routes_navigation_and_dismissal_from_a_sibling() {
+    let open = heca_reactive::signal(false);
+    let chosen = heca_reactive::signal("LOW".to_owned());
+    let mut root = Flex::column()
+        .child(heca_grid_ui::Input::new().area("sibling"))
+        .child(Select::from(["LOW", "HIGH"]).open(open).value(chosen));
+    let room = Size::new(300.0, 200.0);
+    LayoutEngine::new().compute(&mut root, room);
+    heca_grid_ui::area(&root, "sibling")
+        .unwrap()
+        .base()
+        .focus(false);
+
+    open.set(true);
+    heca_grid_ui::dispatch(
+        &mut root,
+        &Event::Widget(heca_grid_ui::WidgetIntent::MenuDown),
+    );
+    heca_grid_ui::dispatch(
+        &mut root,
+        &Event::Widget(heca_grid_ui::WidgetIntent::Activate),
+    );
+    assert_eq!(chosen.get_untracked(), "HIGH");
+    assert!(!open.get_untracked());
+}
+
+#[test]
+fn a_disabled_select_opened_by_its_caller_leaves_keyboard_focus_with_the_sibling() {
+    let open = heca_reactive::signal(false);
+    let draft = heca_reactive::signal(String::new());
+    let mut root = Flex::column()
+        .child(heca_grid_ui::Input::new().area("sibling").value(draft))
+        .child(Select::from(["LOW", "HIGH"]).open(open).disabled(true));
+    LayoutEngine::new().compute(&mut root, Size::new(300.0, 200.0));
+    heca_grid_ui::area(&root, "sibling")
+        .unwrap()
+        .base()
+        .focus(false);
+
+    open.set(true);
+    heca_grid_ui::dispatch(&mut root, &Event::TextInput("a".into()));
+
+    assert_eq!(draft.get_untracked(), "a");
+}
+
+#[test]
+fn a_default_open_select_receives_keyboard_navigation_on_its_first_frame() {
+    let chosen = heca_reactive::signal("LOW".to_owned());
+    let mut root = Flex::column()
+        .child(heca_grid_ui::Input::new().area("sibling"))
+        .child(
+            Select::from(["LOW", "HIGH"])
+                .default_open(true)
+                .value(chosen),
+        );
+    heca_grid_ui::area(&root, "sibling")
+        .unwrap()
+        .base()
+        .focus(false);
+    LayoutEngine::new().compute(&mut root, Size::new(300.0, 200.0));
+
+    heca_grid_ui::dispatch(
+        &mut root,
+        &Event::Widget(heca_grid_ui::WidgetIntent::MenuDown),
+    );
+    heca_grid_ui::dispatch(
+        &mut root,
+        &Event::Widget(heca_grid_ui::WidgetIntent::Activate),
+    );
+    assert_eq!(chosen.get_untracked(), "HIGH");
+}
 
 #[test]
 fn select_opens_and_paints_options_in_overlay_layer() {

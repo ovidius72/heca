@@ -1,46 +1,58 @@
 use super::*;
 
+#[derive(PartialEq)]
+struct PositionWatch;
+
 impl Overlay {
-    /// Update the anchor rect of an [`Anchored`](OverlayPosition::Anchored)
-    /// overlay in place (a host re-anchoring to a moved trigger). No-op in
-    /// [`Center`](OverlayPosition::Center) mode.
-    pub fn set_anchor(&mut self, rect: Rectangle) {
-        self.set_position(self.position.with_anchor(rect));
+    pub(super) fn with_position(mut self, position: LiveValue<OverlayPosition>) -> Self {
+        if position.changes() {
+            let followed = position.clone();
+            self.base.relayout_on_as(PositionWatch, move || {
+                followed.now();
+            });
+        } else {
+            self.base.unfollow(&PositionWatch);
+        }
+        self.position = position;
+        self.placed_at.set(None);
+        self
     }
 
-    /// **Move the panel to `position`** in place — a host following a widget that moved, or a
-    /// gap a theme changed. A no-op when nothing changed.
-    pub fn set_position(&mut self, position: OverlayPosition) {
-        if self.position != position {
-            self.position = position;
-            self.place_panel();
-        }
+    /// The tooltip declares its floating position once and writes each new trigger position there.
+    pub(crate) fn follow_floating_position(self, position: Signal<OverlayPosition>) -> Self {
+        self.hug_panel(position.into_live())
+    }
+
+    pub(super) fn anchor_panel(self, anchor: LiveValue<Rectangle>) -> Self {
+        self.hug_panel(anchor.map(|anchor| OverlayPosition::Anchored {
+            anchor,
+            gap: crate::style::Space::theme(crate::measure!(widgets.overlay.anchor_gap)),
+        }))
+    }
+
+    pub(super) fn point_panel(
+        self,
+        point: LiveValue<Point>,
+        inset: crate::style::Space,
+        centered: bool,
+    ) -> Self {
+        self.hug_panel(point.map(move |point| OverlayPosition::AtPoint {
+            point,
+            inset,
+            centered,
+        }))
     }
 
     /// Place the panel for an anchored overlay by baking the placement offset into
     /// the panel child's bounds (the same subtree-shift trick `Select`/`ScrollRegion`
     /// use). Idempotent: the target is absolute, so re-running never compounds.
-    /// A no-op in [`Center`](OverlayPosition::Center) mode (taffy centers there).
-    pub(super) fn place_panel(&mut self) {
-        if self.position == OverlayPosition::Center {
-            return;
-        }
+    pub(super) fn place_panel(&mut self, position: OverlayPosition) {
         // The window as layout knows it — right on the first layout after opening; the size the
         // last paint saw only before any layout has run.
         let viewport = match crate::layout::viewport() {
             known if known.w.is_finite() && known.h.is_finite() => known,
             _ => self.viewport.get(),
         };
-        if let Some(source) = self.anchor_source {
-            self.position = self.position.with_anchor(source.get_untracked());
-        }
-        if let Some(source) = self.point_source {
-            self.position = self.position.with_point(source.get_untracked());
-        }
-        if let Some(source) = self.corner_source {
-            self.position = self.position.with_corner(source.get_untracked());
-        }
-        let position = self.position;
         let area = self.base.bounds;
         let font = self.base.font;
         // Where the placement puts the panel stands, and is only kept inside the window; its edge
@@ -99,7 +111,8 @@ impl Overlay {
     /// that fills the window; the window for a panel that places itself — its layer hugs the panel,
     /// so a share of the layer would be a share of the panel's own size.
     fn panel_room(&self) -> Option<(Size, Size)> {
-        if !self.position.places_itself() {
+        let position = self.position.now_untracked();
+        if !position.places_itself() {
             let layout = &self.base.style.layout;
             let font = self.base.font;
             let room = Size::new(
@@ -116,7 +129,7 @@ impl Overlay {
         if !window.w.is_finite() || !window.h.is_finite() {
             return None;
         }
-        let air = 2.0 * self.position.edge_air(self.base.font);
+        let air = 2.0 * position.edge_air(self.base.font);
         let room = Size::new((window.w - air).max(0.0), (window.h - air).max(0.0));
         Some((room, window))
     }

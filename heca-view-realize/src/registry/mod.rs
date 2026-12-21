@@ -8,9 +8,12 @@ use serde::{Serialize, de::DeserializeOwned};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
+mod bindings;
 mod builtins;
+mod describe;
 mod error;
 mod state;
+mod tooltip;
 mod validation;
 pub use error::{RealizeError, RealizeErrorKind};
 
@@ -34,7 +37,7 @@ pub struct WidgetMetadata {
 type Factory =
     dyn Fn(&ViewNode, &mut RealizeCx<'_>) -> Result<heca_grid_ui::WidgetModel, RealizeError>;
 type Validate = dyn Fn(&ViewNode, &Theme) -> Result<(), RealizeError>;
-type ApplyState = dyn Fn(&mut dyn Component, &ViewNode, &Theme) -> Result<bool, RealizeError>;
+type ApplyState = dyn Fn(&dyn Component, &ViewNode, &Theme) -> Result<(), RealizeError>;
 type Update =
     dyn Fn(&mut dyn Component, &ViewNode, &mut RealizeCx<'_>) -> Result<bool, RealizeError>;
 
@@ -46,6 +49,7 @@ pub struct WidgetDefinition {
     validators: Vec<Rc<Validate>>,
     state_updates: Vec<Rc<ApplyState>>,
     updates: Vec<Rc<Update>>,
+    description: Option<Rc<describe::Description>>,
 }
 
 impl WidgetDefinition {
@@ -72,6 +76,7 @@ impl WidgetDefinition {
             validators: Vec::new(),
             state_updates: Vec::new(),
             updates: Vec::new(),
+            description: None,
         }
     }
 
@@ -120,25 +125,12 @@ impl WidgetDefinition {
         Ok(self)
     }
 
-    /// Live native state uses those same typed inputs and the existing native props seam.
+    /// Validate typed inputs for a built-in live adapter. Custom registrations can use
+    /// [`Self::inputs`] for typed validation and [`Self::update`] to write their own sources.
     pub fn state<T: Default + Serialize + DeserializeOwned + 'static>(
         self,
     ) -> Result<Self, RealizeError> {
-        let mut definition = self.inputs::<T>()?;
-        definition
-            .state_updates
-            .push(Rc::new(|component, node, theme| {
-                let state = state::read::<T>(node, theme)?;
-                if !component.set_props(&state) {
-                    return Err(RealizeError::new(RealizeErrorKind::InvalidDefinition {
-                        widget: node.kind.clone(),
-                        detail: "the factory did not bind its declared state inputs".into(),
-                    }));
-                }
-                component.base().mark_needs_layout();
-                Ok(true)
-            }));
-        Ok(definition)
+        Ok(self.inputs::<T>()?.state_node(state::read::<T>))
     }
 
     pub fn versions(mut self, minimum: u32, maximum: u32) -> Result<Self, RealizeError> {
@@ -173,7 +165,7 @@ impl WidgetDefinition {
         self
     }
 
-    /// Reconcile composed inputs through the native props seam and this registry's context.
+    /// Update composed inputs with this registry's context, including its intent and form sinks.
     pub fn update(
         mut self,
         update: impl Fn(&mut dyn Component, &ViewNode, &mut RealizeCx<'_>) -> Result<bool, RealizeError>
@@ -189,22 +181,17 @@ impl WidgetDefinition {
         self
     }
 
-    /// Native state driven by structured child declarations, using the same props seam.
+    /// Native inputs read from the description and its structured child declarations.
     pub(crate) fn state_node<T: 'static>(
         mut self,
         read: impl Fn(&ViewNode, &Theme) -> Result<T, RealizeError> + 'static,
     ) -> Self {
         self.state_updates
             .push(Rc::new(move |component, node, theme| {
-                let state = read(node, theme)?;
-                if !component.set_props(&state) {
-                    return Err(RealizeError::new(RealizeErrorKind::InvalidDefinition {
-                        widget: node.kind.clone(),
-                        detail: "structured state is not bound by its factory".into(),
-                    }));
-                }
-                component.base().mark_needs_layout();
-                Ok(true)
+                let input = read(node, theme)?;
+                let write = bindings::get::<state::WriteInputs<T>>(component, node)?;
+                (write.0)(input);
+                Ok(())
             }));
         self
     }
@@ -278,6 +265,14 @@ impl WidgetRegistry {
         if self.definitions.contains_key(&id) {
             return Err(RealizeError::new(RealizeErrorKind::DuplicateWidget(id)));
         }
+        if definition.description.is_some()
+            && let Some(field) = crate::style::reserved_property(&definition.metadata.properties)
+        {
+            return Err(RealizeError::new(RealizeErrorKind::InvalidDefinition {
+                widget: id,
+                detail: format!("view property `{field}` is reserved for the widget wrapper"),
+            }));
+        }
         if !definition.metadata.declaration {
             use crate::vocab::{ANIMATION, animation};
             if !definition
@@ -321,31 +316,29 @@ impl WidgetRegistry {
         self.definitions.values()
     }
 
-    /// Apply described state through the native props seam, without recreating the component.
+    /// Write a realized component's existing native input sources.
     pub fn update_state(
         &self,
         component: &mut dyn Component,
         node: &ViewNode,
         theme: &Theme,
     ) -> Result<bool, RealizeError> {
-        let node = self.prepare(node, theme)?;
+        let prepared = self.prepare(node, theme)?;
+        let node = &prepared.node;
         let Some(definition) = self.get(&node.kind) else {
             return Err(RealizeError::new(RealizeErrorKind::UnknownWidget(
                 node.kind.clone(),
             )));
         };
-        let mut applied = false;
-        for update in &definition.state_updates {
-            applied |= update(component, &node, theme)?;
-        }
         if !definition.updates.is_empty() {
             return Err(RealizeError::new(RealizeErrorKind::InvalidDefinition {
-                widget: node.kind,
+                widget: node.kind.clone(),
                 detail: "composed updates require update() with the host emitter and form bindings"
                     .into(),
             }));
         }
-        Ok(applied)
+        let (node, _) = without_tooltip_child(node);
+        self.write_inputs(definition, component, &node, theme, &prepared)
     }
 
     /// In-place updates that can also realize changed children, retaining native identity/state.
@@ -369,24 +362,68 @@ impl WidgetRegistry {
         emit: &IntentEmitter,
         forms: &mut FormBindings,
     ) -> Result<bool, RealizeError> {
-        let node = self.prepare(node.as_ref(), theme)?;
+        let prepared = self.prepare(node.as_ref(), theme)?;
+        let node = &prepared.node;
         let definition = self.get(&node.kind).expect("prepared definition");
-        let mut applied = false;
-        for update in &definition.state_updates {
-            applied |= update(component, &node, theme)?;
-        }
+        let (own, tooltip) = without_tooltip_child(node);
         let mut cx = RealizeCx {
             registry: self,
+            prepared: Some(prepared.root()),
             owner,
             theme,
             emit,
             forms,
             path: Vec::new(),
         };
+        let tip = if definition.description.is_some() {
+            Some(cx.prepare_tip(component, node, tooltip)?)
+        } else {
+            None
+        };
+        let mut applied = self.write_inputs(definition, component, &own, theme, &prepared)?;
+        cx.prepared = Some(prepared.root().content(&own));
+        let previous = tip
+            .as_ref()
+            .and_then(|_| tooltip::Binding::take_previous(component));
         for update in &definition.updates {
-            applied |= update(component, &node, &mut cx)?;
+            match update(component, &own, &mut cx) {
+                Ok(changed) => applied |= changed,
+                Err(error) => {
+                    if previous.is_some() {
+                        component.base_mut().tooltip = previous;
+                    }
+                    return Err(error);
+                }
+            }
+        }
+        if let Some(tip) = tip {
+            tip.install(component, node, cx.forms);
+            crate::events::bind_view(component, &own, emit);
         }
         Ok(applied)
+    }
+
+    fn write_inputs(
+        &self,
+        definition: &WidgetDefinition,
+        component: &dyn Component,
+        node: &ViewNode,
+        theme: &Theme,
+        prepared: &validation::Prepared,
+    ) -> Result<bool, RealizeError> {
+        if let Some(description) = &definition.description {
+            let data = prepared.root().values().ok_or_else(|| {
+                RealizeError::new(RealizeErrorKind::InvalidDefinition {
+                    widget: node.kind.clone(),
+                    detail: "missing validated view properties".into(),
+                })
+            })?;
+            (description.write)(component, node, data)?;
+        }
+        for update in &definition.state_updates {
+            update(component, node, theme)?;
+        }
+        Ok(definition.description.is_some() || !definition.state_updates.is_empty())
     }
 
     pub fn realize(
@@ -415,20 +452,21 @@ impl WidgetRegistry {
     fn realize_prepared(
         &self,
         owner: Option<&str>,
-        node: &ViewNode,
+        prepared: &validation::Prepared,
         theme: &Theme,
         emit: &IntentEmitter,
         forms: &mut FormBindings,
     ) -> Result<heca_grid_ui::WidgetModel, RealizeError> {
         let mut cx = RealizeCx {
             registry: self,
+            prepared: Some(prepared.root()),
             owner,
             theme,
             emit,
             forms,
             path: Vec::new(),
         };
-        cx.build(node)
+        cx.build(&prepared.node)
     }
 }
 
@@ -444,22 +482,26 @@ pub struct Later {
 impl Later {
     /// Build `node` as the realize that made this would have.
     pub fn build(&self, node: &ViewNode) -> Result<heca_grid_ui::WidgetModel, RealizeError> {
-        let mut forms = FormBindings::default();
-        let mut cx = RealizeCx {
+        self.context(&mut FormBindings::default()).build(node)
+    }
+
+    fn context<'a>(&'a self, forms: &'a mut FormBindings) -> RealizeCx<'a> {
+        RealizeCx {
             registry: &self.registry,
+            prepared: None,
             owner: self.owner.as_deref(),
             theme: &self.theme,
             emit: &self.emit,
-            forms: &mut forms,
+            forms,
             path: self.path.clone(),
-        };
-        cx.build(node)
+        }
     }
 }
 
 /// Services a factory receives from its host; recursion keeps one registry and error path.
 pub struct RealizeCx<'a> {
     registry: &'a WidgetRegistry,
+    prepared: Option<validation::Cursor<'a>>,
     owner: Option<&'a str>,
     pub(crate) theme: &'a Theme,
     pub(crate) emit: &'a IntentEmitter,
@@ -485,18 +527,40 @@ impl RealizeCx<'_> {
         state::read(node, self.theme)
     }
 
-    /// Bind a definition's typed [`state`](WidgetDefinition::state) to this instance. Its
-    /// native builders read from one snapshot; registry updates replace it in place. The
-    /// control and any registered form reader own its lifetime.
-    fn live_state<T>(
+    fn stage_forms<T>(
+        &mut self,
+        make: impl FnOnce(&mut RealizeCx<'_>) -> Result<T, RealizeError>,
+    ) -> Result<T, RealizeError> {
+        let mut forms = FormBindings::default();
+        let result = self.with_forms(&mut forms, make)?;
+        self.forms.entries.append(&mut forms.entries);
+        Ok(result)
+    }
+
+    fn with_forms<T>(
+        &self,
+        forms: &mut FormBindings,
+        make: impl FnOnce(&mut RealizeCx<'_>) -> Result<T, RealizeError>,
+    ) -> Result<T, RealizeError> {
+        let mut staged = RealizeCx {
+            registry: self.registry,
+            prepared: self.prepared,
+            owner: self.owner,
+            theme: self.theme,
+            emit: self.emit,
+            forms,
+            path: self.path.clone(),
+        };
+        make(&mut staged)
+    }
+
+    fn bind_state<T: 'static>(
         &self,
         node: &ViewNode,
         widget: &mut dyn Component,
-    ) -> Result<Rc<state::Inputs<T>>, RealizeError>
-    where
-        T: Default + Serialize + DeserializeOwned + Clone + PartialEq + 'static,
-    {
-        Ok(state::Inputs::bind(self.state::<T>(node)?, widget))
+        write: impl Fn(T) + 'static,
+    ) {
+        bindings::share(widget, node, Rc::new(state::WriteInputs(Box::new(write))));
     }
 
     /// **What builds a described child later** — for a widget that builds its children only when
@@ -513,26 +577,66 @@ impl RealizeCx<'_> {
         }
     }
 
-    fn build(&mut self, node: &ViewNode) -> Result<heca_grid_ui::WidgetModel, RealizeError> {
-        let (own, tooltip) = without_tooltip_child(node);
-        let mut built = self.build_kind(&own)?;
-        self.attach_tooltip(built.as_mut(), node, tooltip)?;
-        Ok(built)
+    fn deferred_children(
+        &self,
+        parent: &ViewNode,
+    ) -> impl Fn(usize) -> Result<heca_grid_ui::WidgetModel, RealizeError> + use<> {
+        let later = self.later();
+        let tree = validation::Prepared::retain(parent, self.prepared);
+        move |index| {
+            let mut forms = FormBindings::default();
+            let mut cx = later.context(&mut forms);
+            cx.prepared = Some(tree.root().content(&tree.node));
+            cx.child(&tree.node, index)
+        }
     }
 
-    /// The child in `node`'s `tooltip` slot (at `index`), realized and set as what the built widget
-    /// shows on hover.
-    fn attach_tooltip(
+    fn widget_tip(
         &mut self,
-        built: &mut dyn Component,
         node: &ViewNode,
-        index: Option<usize>,
-    ) -> Result<(), RealizeError> {
-        let Some(index) = index else { return Ok(()) };
-        let content = self.at_child(node, index, |child, cx| cx.build(child))?;
-        built.base_mut().tooltip = Some(heca_grid_ui::widgets::tooltip::Tip::of(content));
-        crate::apply_tip_options(built, node);
-        Ok(())
+        index: usize,
+    ) -> Result<heca_grid_ui::widgets::tooltip::Tip, RealizeError> {
+        self.child(node, index)
+            .map(heca_grid_ui::widgets::tooltip::Tip::of)
+    }
+
+    fn build(&mut self, node: &ViewNode) -> Result<heca_grid_ui::WidgetModel, RealizeError> {
+        self.build_content(node, |own, cx| cx.build_kind(own), |model| model.as_mut())
+    }
+
+    fn build_content<C>(
+        &mut self,
+        node: &ViewNode,
+        build: impl FnOnce(&ViewNode, &mut RealizeCx<'_>) -> Result<C, RealizeError>,
+        component: fn(&mut C) -> &mut dyn Component,
+    ) -> Result<C, RealizeError> {
+        let (own, tooltip) = without_tooltip_child(node);
+        let Some(index) = tooltip else {
+            return build(node, self);
+        };
+        let mut content = RealizeCx {
+            prepared: self.prepared.map(|cursor| cursor.content(&own)),
+            registry: self.registry,
+            owner: self.owner,
+            theme: self.theme,
+            emit: self.emit,
+            forms: self.forms,
+            path: self.path.clone(),
+        };
+        let mut built = build(&own, &mut content)?;
+        let widget = component(&mut built);
+        if self
+            .registry
+            .get(&node.kind)
+            .is_some_and(|entry| entry.description.is_some())
+        {
+            self.prepare_tip(widget, node, Some(index))?
+                .install(widget, node, self.forms);
+        } else {
+            widget.base_mut().tooltip = Some(self.widget_tip(node, index)?);
+            crate::apply_tip_options(widget, node);
+        }
+        Ok(built)
     }
 
     fn build_kind(&mut self, node: &ViewNode) -> Result<heca_grid_ui::WidgetModel, RealizeError> {
@@ -550,13 +654,18 @@ impl RealizeCx<'_> {
             error
         })?;
         for update in state_updates {
-            update(built.as_mut(), node, self.theme).map_err(|mut error| {
+            update(built.as_ref(), node, self.theme).map_err(|mut error| {
                 error.path = self.path.clone();
                 error
             })?;
         }
         for update in updates {
             update(built.as_mut(), node, self)?;
+        }
+        if definition.description.is_some() {
+            crate::events::bind_view(built.as_mut(), node, self.emit);
+        } else {
+            crate::events::bind(built.as_mut(), node, self.emit);
         }
         crate::apply_common_props(built.as_mut(), node, self.theme, self.emit, self.forms);
         Ok(built)
@@ -575,14 +684,19 @@ impl RealizeCx<'_> {
         &mut self,
         parent: &ViewNode,
         index: usize,
-        build: impl FnOnce(&ViewNode, &mut Self) -> Result<C, RealizeError>,
+        build: impl FnOnce(&ViewNode, &mut RealizeCx<'_>) -> Result<C, RealizeError>,
     ) -> Result<C, RealizeError> {
         self.at_child(parent, index, |node, cx| {
-            let (own, tooltip) = without_tooltip_child(node);
-            let mut built = crate::style::with_props(build(&own, cx)?, node, cx.theme);
-            crate::apply_common_props(&mut built, node, cx.theme, cx.emit, cx.forms);
-            cx.attach_tooltip(&mut built, node, tooltip)?;
-            Ok(built)
+            cx.build_content(
+                node,
+                |own, cx| {
+                    let mut built = crate::style::with_props(build(own, cx)?, node, cx.theme);
+                    crate::events::bind(&mut built, node, cx.emit);
+                    crate::apply_common_props(&mut built, node, cx.theme, cx.emit, cx.forms);
+                    Ok(built)
+                },
+                |widget| widget,
+            )
         })
     }
 
@@ -592,8 +706,7 @@ impl RealizeCx<'_> {
         index: usize,
         build: impl FnOnce(&ViewNode, &mut Self) -> Result<C, RealizeError>,
     ) -> Result<C, RealizeError> {
-        // syntax-ok: a description's children, walked in the order it lists them
-        let node = parent.children.get(index).ok_or_else(|| RealizeError {
+        let node = described_child(parent, index).ok_or_else(|| RealizeError {
             kind: RealizeErrorKind::InvalidChild {
                 widget: parent.kind.clone(),
                 index,
@@ -601,6 +714,8 @@ impl RealizeCx<'_> {
             },
             path: self.path.clone(),
         })?;
+        let previous = self.prepared;
+        self.prepared = previous.and_then(|cursor| cursor.child(parent, index));
         self.path.push(index);
         let result = build(node, self).map_err(|mut error| {
             if error.path.is_empty() {
@@ -609,6 +724,7 @@ impl RealizeCx<'_> {
             error
         });
         self.path.pop();
+        self.prepared = previous;
         result
     }
 
@@ -638,4 +754,9 @@ fn without_tooltip_child(node: &ViewNode) -> (std::borrow::Cow<'_, ViewNode>, Op
         }
         None => (std::borrow::Cow::Borrowed(node), None),
     }
+}
+
+fn described_child(parent: &ViewNode, index: usize) -> Option<&ViewNode> {
+    // syntax-ok: traverse a serialized child path shared by preparation and realization.
+    parent.children.get(index)
 }

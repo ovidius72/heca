@@ -27,7 +27,7 @@
 //! generated metadata. [`WidgetRegistry`] resolves open identifiers, including host extensions.
 //!
 //! Coverage walks the actual registrations rather than a closed model inventory. Live controls
-//! use typed serialized inputs and the existing native props seam; signals and closures remain
+//! use typed serialized inputs and native live builders; signals and closures remain
 //! inside the host. Unknown identifiers and unsupported schema versions return [`RealizeError`].
 //!
 
@@ -38,7 +38,6 @@ use heca_grid_ui::{Component, Glyph, Theme};
 use heca_reactive::Signal;
 use heca_view::{Intent, PropMap, PropValue, ViewNode};
 
-use crate::intents::hint_intent;
 use crate::style::{merge_style_half, resolve_color};
 use crate::vocab::{hint_placement, hint_tone, tooltip_side};
 
@@ -52,41 +51,75 @@ pub type IntentEmitter = Rc<dyn Fn(Intent)>;
 /// type varies (String / bool / …). Native-side only (never crosses the plugin boundary).
 type FieldReader = Box<dyn Fn() -> PropValue>;
 
+enum Registration {
+    Value(String, FieldReader),
+    Text(String, Signal<String>),
+    Slot(Rc<FormBindings>),
+}
+
 /// The named value fields a realized tree exposes, collected into a [`PropMap`] when the overlay
 /// is submitted (→ the host's `ModalResult::Action` `data`). A value node opts in by
 /// carrying a `"name"` prop; `realize` binds a reader over its live value signal. Order is
 /// registration order (deterministic).
 #[derive(Default)]
 pub struct FormBindings {
-    fields: Vec<(String, FieldReader)>,
-    /// Live value signals of named **text** fields (`Input`s), for reactive validation — e.g.
-    /// disabling a submit button while a required field is empty. Populated alongside `fields`.
-    text_signals: Vec<(String, Signal<String>)>,
+    entries: Vec<Registration>,
 }
 
 impl FormBindings {
     fn bind(&mut self, name: String, reader: FieldReader) {
-        self.fields.push((name, reader));
+        self.entries.push(Registration::Value(name, reader));
+    }
+
+    fn replace_slot(&mut self, previous: Option<&Rc<Self>>, next: Option<&Rc<Self>>) {
+        let index = previous.and_then(|previous| {
+            self.entries.iter().position(
+                |entry| matches!(entry, Registration::Slot(slot) if Rc::ptr_eq(slot, previous)),
+            )
+        });
+        match (index, next) {
+            (Some(i), Some(slot)) => self.entries[i] = Registration::Slot(slot.clone()),
+            (None, Some(slot)) => self.entries.push(Registration::Slot(slot.clone())),
+            (Some(i), None) => {
+                self.entries.remove(i);
+            }
+            (None, None) => {}
+        }
     }
 
     /// Record a named text field's live value signal (for validation-driven UI like a disabled
     /// submit button). Only `Input` nodes register here.
     fn bind_text_signal(&mut self, name: String, sig: Signal<String>) {
-        self.text_signals.push((name, sig));
+        self.entries.push(Registration::Text(name, sig));
     }
 
     /// **What a named text field holds, to follow** — read only: the field is the one place its
     /// text changes. `None` for non-text fields or unknown names.
     pub fn text(&self, name: &str) -> Option<heca_reactive::ReadSignal<String>> {
-        self.text_signals
-            .iter()
-            .find(|(n, _)| n == name)
-            .map(|(_, s)| s.read_only())
+        self.entries.iter().find_map(|entry| match entry {
+            Registration::Text(key, signal) if key == name => Some(signal.read_only()),
+            Registration::Slot(slot) => slot.text(name),
+            _ => None,
+        })
     }
 
     /// Read every bound field's current value into a name→value map.
     pub fn collect(&self) -> PropMap {
-        self.fields.iter().map(|(k, r)| (k.clone(), r())).collect()
+        let mut values = PropMap::default();
+        self.collect_into(&mut values);
+        values
+    }
+
+    fn collect_into(&self, values: &mut PropMap) {
+        for entry in &self.entries {
+            match entry {
+                Registration::Value(name, read) => {
+                    values.insert(name.clone(), read());
+                }
+                Registration::Slot(slot) => slot.collect_into(values),
+                Registration::Text(..) => {}
+            }
+        }
     }
 }
 
@@ -140,6 +173,13 @@ pub fn realize(
     WidgetRegistry::builtins()?.realize(node.as_ref(), theme, emit, forms)
 }
 
+fn text_tip(node: &ViewNode) -> Option<heca_grid_ui::widgets::tooltip::Tip> {
+    let PropValue::Text(text) = node.props.get(crate::vocab::TOOLTIP)? else {
+        return None;
+    };
+    Some(heca_grid_ui::widgets::tooltip::Tip::new(text.clone()))
+}
+
 /// The node's `tooltip_side`, `tooltip_delay` and `tooltip_quick`, onto the tip it declared —
 /// words or a widget alike. Nothing to do on a node that declared no tooltip.
 pub(crate) fn apply_tip_options(realized: &mut dyn Component, node: &ViewNode) {
@@ -148,17 +188,26 @@ pub(crate) fn apply_tip_options(realized: &mut dyn Component, node: &ViewNode) {
     };
     if let Some(side) = node
         .props
-        .get("tooltip_side")
+        .get(crate::vocab::TOOLTIP_SIDE)
         .and_then(PropValue::as_text)
         .and_then(tooltip_side)
     {
         tip.side = side;
     }
     // A delay that does not read was reported and removed when the tree was checked.
-    if let Some(Ok(delay)) = node.props.get("tooltip_delay").map(crate::vocab::motion) {
+    if let Some(Ok(delay)) = node
+        .props
+        .get(crate::vocab::TOOLTIP_DELAY)
+        .map(crate::vocab::motion)
+    {
         tip.set_delay(delay);
     }
-    if node.props.get("tooltip_quick").and_then(PropValue::as_bool) == Some(true) {
+    if node
+        .props
+        .get(crate::vocab::TOOLTIP_QUICK)
+        .and_then(PropValue::as_bool)
+        == Some(true)
+    {
         tip.set_quick();
     }
 }
@@ -190,14 +239,18 @@ pub(crate) fn apply_common_props(
     }
     // Presence collapses the authored component as a whole, including a modal root.
     // Its visible panel may own dimensions, but cannot keep intercepting a hidden surface.
-    if let Some(hidden) = node.props.get("hidden").and_then(PropValue::as_bool) {
+    if let Some(hidden) = node
+        .props
+        .get(crate::vocab::HIDDEN)
+        .and_then(PropValue::as_bool)
+    {
         // syntax-ok: this is the description's builder — the `hidden` prop of any kind, on a node
         // already built and boxed, where no typed builder can be called.
         realized.base_mut().set_hidden(hidden);
     }
     if let Some(on) = node
         .props
-        .get("hidden_while_empty")
+        .get(crate::vocab::HIDDEN_WHILE_EMPTY)
         .and_then(PropValue::as_bool)
     {
         // syntax-ok: the description's builder, as for `hidden` above.
@@ -212,16 +265,6 @@ pub(crate) fn apply_common_props(
     // plugin's row gets the identical menu heca's own rows get with nothing written — which is the
     // whole of ⭐⭐ RULE ZERO here. Building it from parts would be the second path, and it would
     // get the anchor, the dismissal and the keys only approximately right.
-    // **Every native event, by the same name** (`events.rs`): a node that binds `right_click`,
-    // `pointer_enter`, `drop`… gets a listener that sends its intent, on whatever kind it is.
-    for (name, intent) in &node.events {
-        let Some(kind) = crate::events::native_by_name(name) else {
-            continue;
-        };
-        let emit = emit.clone();
-        let intent = intent.clone();
-        heca_grid_ui::builders::listen(realized, kind, move |_| emit(intent.clone()));
-    }
     let build_items = |items: &[heca_view::DropdownItem]| {
         menu_from_items("", "", "", items.to_vec(), &|_| None, &|intent| {
             let emit = emit.clone();
@@ -239,26 +282,6 @@ pub(crate) fn apply_common_props(
             .extend(build_items(&node.container_actions).into_items());
     }
 
-    // **What a leader-key pick does to this node**, read once here for every kind, like style.
-    //
-    // Written into the widget's own [`Base::hint`] slot. The native authoring surface is
-    // `HintExt::on_hint` — on every widget — and the declarative one is
-    // this event. Two authoring models, one slot, and the framework's collector sees no difference
-    // between them: that is what makes a described row and a native row equally pickable. A wrapper
-    // here would be a second widget in the tree that the description never asked for, sitting
-    // between a node and its parent with its own layout.
-    //
-    // **The intent travels with the closure**, not only inside it: a host cannot ask its policy
-    // about an opaque `Fn()`, and a candidate whose action would be refused must not be offered a
-    // letter. A plugin's row therefore gets the same filtering heca's own rows do,
-    // with nothing extra declared — which is the whole point of one slot.
-    if let Some(carrier) = hint_intent(node) {
-        let emit = emit.clone();
-        let run = carrier.clone();
-        realized.base_mut().hint = Some(heca_grid_ui::hint::Hint::of(carrier, move || {
-            emit(run.clone())
-        }));
-    }
     // **Who this node is**, read once here for every kind, exactly like style and the hint above.
     //
     // It cannot be a per-kind property: `key` is `IdentityExt::key` natively — on *every* widget,
@@ -272,14 +295,14 @@ pub(crate) fn apply_common_props(
     if let Some(key) = node.declared_key() {
         realized.base_mut().key = Some(key.to_string());
     }
-    if let Some(PropValue::Bool(hintable)) = node.props.get("hintable") {
+    if let Some(PropValue::Bool(hintable)) = node.props.get(crate::vocab::HINTABLE) {
         realized.base_mut().hintable = *hintable;
     }
     // `keyboard_to` too: where a press on this node sends the keyboard is on every `Base`.
-    if let Some(PropValue::Text(area)) = node.props.get("keyboard_to") {
+    if let Some(PropValue::Text(area)) = node.props.get(crate::vocab::KEYBOARD_TO) {
         realized.base_mut().keyboard_to = Some(area.clone());
     }
-    if let Some(PropValue::Bool(fallback)) = node.props.get("focus_fallback") {
+    if let Some(PropValue::Bool(fallback)) = node.props.get(crate::vocab::FOCUS_FALLBACK) {
         realized.base_mut().focus_fallback = heca_reactive::signal(*fallback);
     }
     // **What this node says on hover**, read once here for every kind, exactly like the key above.
@@ -295,8 +318,8 @@ pub(crate) fn apply_common_props(
     //
     // The words are the `tooltip` prop; a whole widget is a child in the `tooltip` slot, taken by the
     // registry before the kind is built (`RealizeCx::build`), and it wins over the words.
-    if let Some(PropValue::Text(text)) = node.props.get("tooltip") {
-        realized.base_mut().tooltip = Some(heca_grid_ui::widgets::tooltip::Tip::new(text.clone()));
+    if let Some(tip) = text_tip(node) {
+        realized.base_mut().tooltip = Some(tip);
         apply_tip_options(realized, node);
     }
     // **Whether this node's ink is drawn**, read once here for every kind — CSS `visibility`.
@@ -306,7 +329,7 @@ pub(crate) fn apply_common_props(
     // today. This one is a signal on `Base`, which no merge reaches — so a described node could
     // keep its box and hide its ink by no means at all, and the wrapper that does it natively
     // cannot be described. With both reachable there is nothing left for a `Visibility` kind to do.
-    if let Some(PropValue::Bool(visible)) = node.props.get("visible") {
+    if let Some(PropValue::Bool(visible)) = node.props.get(crate::vocab::VISIBLE) {
         heca_reactive::SignalUpdate::set(&realized.base().visible, *visible);
     }
     // **Where this node's letter sits**, read once here for every kind, like the tooltip above.
@@ -321,16 +344,23 @@ pub(crate) fn apply_common_props(
     let style = &mut realized.base_mut().hint_style;
     if let Some(name) = node
         .props
-        .get("hint_placement")
+        .get(crate::vocab::HINT_PLACEMENT)
         .and_then(PropValue::as_text)
         && let Some(placement) = hint_placement(name)
     {
         heca_reactive::SignalUpdate::set(&style.placement, placement);
     }
-    if let Some(px) = node.props.get("hint_size").and_then(PropValue::as_float) {
+    if let Some(px) = node
+        .props
+        .get(crate::vocab::HINT_SIZE)
+        .and_then(PropValue::as_float)
+    {
         style.size = Some(px as f32);
     }
-    if let Some(name) = node.props.get("hint_tone").and_then(PropValue::as_text)
+    if let Some(name) = node
+        .props
+        .get(crate::vocab::HINT_TONE)
+        .and_then(PropValue::as_text)
         && let Some(tone) = hint_tone(name)
     {
         heca_reactive::SignalUpdate::set(&style.tone, Some(tone));
@@ -339,16 +369,24 @@ pub(crate) fn apply_common_props(
     // A step or pixels, read by the one conversion every space setting goes through.
     if let Some(offset) = node
         .props
-        .get("hint_offset_y")
+        .get(crate::vocab::HINT_OFFSET_Y)
         .and_then(|value| style::prop_to_input(value, theme))
         .and_then(|value| heca_grid_ui::FromProp::from_prop(&value))
     {
         style.offset_y = offset;
     }
-    if let Some(area) = node.props.get("hint_anchor").and_then(PropValue::as_text) {
+    if let Some(area) = node
+        .props
+        .get(crate::vocab::HINT_ANCHOR)
+        .and_then(PropValue::as_text)
+    {
         style.anchor = Some(area.into());
     }
-    if let Some(outside) = node.props.get("hint_outside").and_then(PropValue::as_bool) {
+    if let Some(outside) = node
+        .props
+        .get(crate::vocab::HINT_OUTSIDE)
+        .and_then(PropValue::as_bool)
+    {
         style.outside = Some(outside);
     }
 
@@ -356,7 +394,7 @@ pub(crate) fn apply_common_props(
     // A described surface gets two verbs over one tree exactly as a native one does; without it a
     // plugin could own a picker (`open`) but not say what it letters, so it would letter
     // everything beneath it.
-    if let Some(PropValue::List(list)) = node.props.get("hint_scope") {
+    if let Some(PropValue::List(list)) = node.props.get(crate::vocab::HINT_SCOPE) {
         let scopes: Vec<String> = list
             .iter()
             .filter_map(PropValue::as_text)
@@ -368,7 +406,7 @@ pub(crate) fn apply_common_props(
     }
     // A token name, resolved against the live theme here on the host side — the library has no
     // notion of a token, exactly as `prop_to_input` already handles every other colour.
-    if let Some(PropValue::Color(token)) = node.props.get("hint_color")
+    if let Some(PropValue::Color(token)) = node.props.get(crate::vocab::HINT_COLOR)
         && let Some(hex) = resolve_color(token, theme)
         && let Ok(color) = hex.parse()
     {

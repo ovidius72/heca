@@ -8,6 +8,8 @@ use heca_core::layout::{Point, Rectangle};
 use heca_reactive::{Signal, SignalGet, SignalUpdate, signal};
 use std::rc::Rc;
 
+const LAYER_AREA: &str = "menu-layer";
+
 /// **A named presenter for one [`Menu`], shown on right-click or the host's
 /// `open_content_context_menu`.**
 ///
@@ -116,9 +118,10 @@ impl ContextMenu {
     /// a new menu ([`set_menu`](Self::set_menu)) builds it again.
     fn follow(base: &mut Base, open: Signal<bool>) {
         base.follow_focus_modal(open);
-        base.on_change::<Self, bool>(
+        base.on_change_as(
+            crate::builders::live_option::Property::Open,
             move || open.get(),
-            |menu, now| {
+            |menu: &mut Self, now| {
                 if now && menu.base.children.is_empty() {
                     menu.realize();
                 }
@@ -204,9 +207,11 @@ impl ContextMenu {
     fn follow_open(mut self, open: Signal<bool>) -> Self {
         if open != self.open {
             self.open = open;
-            self.base.open = open;
+            self.base.bind_open(open);
             Self::follow(&mut self.base, open);
-            if self.is_open() {
+            if let Some(layer) = self.base.child_in_area(LAYER_AREA) {
+                layer.follow_open(open);
+            } else if self.is_open() {
                 self.realize();
             }
         }
@@ -265,7 +270,8 @@ impl ContextMenu {
             .panel_glow(menu_glow())
             .open(self.open)
             // The layer names its panel; the column inside keeps the menu's own name.
-            .panel(Flex::column().child(column));
+            .panel(Flex::column().child(column))
+            .area(LAYER_AREA);
         self.base.fill_content(None, crate::WidgetModel::new(layer));
         self.selected.set(self.enabled_from(0, true).unwrap_or(0));
     }

@@ -620,3 +620,29 @@ fn enter_presses_the_first_declared_action_not_the_first_part_of_the_row() {
     let _ = crate::component::dispatch(&mut d, &Event::Widget(WidgetIntent::Activate));
     assert!(ok.get(), "the first declared action was pressed");
 }
+
+#[test]
+fn rebinding_open_disposes_the_old_dialogs_pending_close() {
+    use crate::animation::Animation;
+    use crate::builders::PresenceExt as _;
+    use crate::runtime::{WindowFrame, WindowTree};
+    use heca_reactive::SignalUpdate as _;
+
+    let first = heca_reactive::signal(true);
+    let current = heca_reactive::signal(true);
+    let mut dialog = Dialog::new("Discard changes?")
+        .animation(Animation::Fade)
+        .action(Button::from("Cancel"))
+        .open(first);
+    let size = Size::new(800.0, 600.0);
+    crate::LayoutEngine::new().compute(&mut dialog, size);
+    first.set(false);
+
+    let mut window = WindowTree::new(dialog.open(current), crate::Theme::default());
+    window.frame(size, 0.0);
+    assert!(current.get_untracked());
+
+    current.set(false);
+    window.frame(size, 0.0);
+    assert!(window.tree().presence().is_some_and(|p| p.is_leaving()));
+}

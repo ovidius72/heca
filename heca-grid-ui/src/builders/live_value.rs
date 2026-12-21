@@ -587,8 +587,18 @@ pub(crate) fn set_layout_value<C, T>(
     if value.changes() {
         // A layout property: the layout pass applies it; a change asks for that pass.
         let watched = value.clone();
+        let height_fill = if field == LayoutField::Size(SizeField::Height) {
+            if base.height_fill.is_none() {
+                base.height_fill = Some(base.scoped(|| heca_reactive::signal(false)));
+            }
+            base.height_fill
+        } else {
+            None
+        };
         base.relayout_on_as(field, move || {
-            watched.now();
+            if height_fill.is_none_or(|fills| !fills.get()) {
+                watched.now();
+            }
         });
         base.layout_values.push(LayoutValue {
             field,

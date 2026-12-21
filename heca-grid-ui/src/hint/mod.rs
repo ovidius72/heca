@@ -28,6 +28,7 @@ pub use collect::{
     collect_hints_scoped, hint_targets_of,
 };
 pub use declaration::{Hint, IntoHint};
+pub(crate) use fire::deliver_hint;
 pub use fire::{fire_hint, hint_intent};
 pub use offer::{
     clear_hints, offer_hint, offer_hint_by_key, select_key_in_scope, set_selected_by_key,

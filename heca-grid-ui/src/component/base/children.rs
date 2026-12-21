@@ -140,6 +140,29 @@ impl Base {
         self.follow_area(path)
     }
 
+    pub(crate) fn single_slot(&self, slot: Option<&str>) -> bool {
+        self.content_areas
+            .iter()
+            .any(|declared| declared.slot == slot && declared.single)
+    }
+
+    pub(crate) fn content_end(&mut self, slot: Option<&str>) -> (&mut Base, usize) {
+        let before = self
+            .content_areas
+            .iter()
+            .find(|declared| declared.slot == slot && declared.before)
+            .map(|declared| declared.area);
+        let part = self.content_mut(slot);
+        let end = before
+            .and_then(|area| {
+                part.children
+                    .iter()
+                    .rposition(|c| c.base().grid_area.as_deref() == Some(area))
+            })
+            .unwrap_or(part.children.len());
+        (part, end)
+    }
+
     /// **Put `children` in slot `slot`** (`None` the default one), as the slot was declared: beside
     /// what it holds, or in place of it for a [single](Self::single_content_area) slot — what it
     /// held then goes, children that followed a value included. The one door of
@@ -150,25 +173,13 @@ impl Base {
         slot: Option<&str>,
         children: impl crate::builders::IntoChildren,
     ) {
-        let single = self
-            .content_areas
-            .iter()
-            .any(|declared| declared.slot == slot && declared.single);
-        let before = self
-            .content_areas
-            .iter()
-            .find(|declared| declared.slot == slot && declared.before)
-            .map(|declared| declared.area);
-        let part = self.content_mut(slot);
+        let single = self.single_slot(slot);
+        let (part, at) = self.content_end(slot);
         if single {
             part.children.clear();
             part.bound.clear();
         }
-        match before.and_then(|area| {
-            part.children
-                .iter()
-                .position(|c| c.base().grid_area.as_deref() == Some(area))
-        }) {
+        match (at < part.children.len()).then_some(at) {
             // Added where the slot is: the widget's own parts from there on move after them, and
             // so does every list that follows a value among them.
             Some(at) => {

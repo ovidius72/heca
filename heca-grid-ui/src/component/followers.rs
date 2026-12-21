@@ -67,9 +67,27 @@ fn replace_follower<R: 'static>(
 /// widget's scope: replaced, the old one is disposed — nothing it followed keeps listening — and
 /// all of them go with the widget.
 #[derive(Default)]
-pub(crate) struct Followers(RefCell<Vec<(Box<dyn FollowKey>, Scope)>>);
+pub(crate) struct Followers {
+    held: RefCell<Vec<(Box<dyn FollowKey>, Scope)>>,
+    window: std::cell::OnceCell<super::frame::FollowerWindow>,
+}
 
 impl Followers {
+    fn window(&self) -> &super::frame::FollowerWindow {
+        self.window
+            .get_or_init(super::frame::FollowerWindow::current)
+    }
+
+    /// Attach the existing observers when this widget joins a tree, including widgets
+    /// premeasured before a requester existed or during another window’s turn.
+    pub(super) fn attach_window(&self) {
+        self.window().attach();
+    }
+
+    pub(super) fn in_window<T>(&self, make: impl FnOnce() -> T) -> T {
+        self.window().with(make)
+    }
+
     /// **Run `make` as the follower for `key`**, in a fresh child of `owner`, disposing the one
     /// that key had.
     pub(crate) fn replace<R: 'static>(
@@ -81,7 +99,7 @@ impl Followers {
         replace_follower(
             owner,
             |scope| {
-                let mut held = self.0.borrow_mut();
+                let mut held = self.held.borrow_mut();
                 match held.iter_mut().find(|(k, _)| k.same(key.as_ref().as_any())) {
                     Some((_, old)) => Some(std::mem::replace(old, scope)),
                     None => {
@@ -90,13 +108,13 @@ impl Followers {
                     }
                 }
             },
-            make,
+            || self.in_window(make),
         )
     }
 
     /// **Stop the follower for `key`**, if it has one.
     pub(crate) fn drop_key(&self, key: &dyn Any) {
-        self.0.borrow_mut().retain(|(held, scope)| {
+        self.held.borrow_mut().retain(|(held, scope)| {
             let same = held.same(key);
             if same {
                 scope.dispose();

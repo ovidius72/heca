@@ -53,6 +53,45 @@ fn a_menu_can_be_opened_by_any_trigger_the_author_invents() {
     assert_eq!(labels(&opened), vec!["Deploy to staging"]);
 }
 
+#[test]
+fn a_rebound_context_menu_still_draws_and_picks_after_the_old_signal_closes() {
+    use heca_grid_ui::runtime::{WindowFrame, WindowTree};
+    use heca_grid_ui::{DrawCommand, GridKey};
+    use heca_reactive::{SignalGet as _, SignalUpdate as _, signal};
+
+    let first = signal(true);
+    let current = signal(false);
+    let ran = signal(false);
+    let size = Size::new(400.0, 300.0);
+    let mut menu = ContextMenu::new("m")
+        .child(
+            Menu::new("Pane", "Actions").child(
+                MenuItem::new()
+                    .label("Rename")
+                    .key('r')
+                    .on_click(move || ran.set(true)),
+            ),
+        )
+        .open(first);
+    LayoutEngine::new().compute(&mut menu, size);
+
+    let mut window = WindowTree::new(menu.open(current), Theme::default());
+    first.set(false);
+    current.set(true);
+    let scene = window.frame(size, 0.0);
+    assert!(
+        scene
+            .iter()
+            .any(|draw| matches!(draw, DrawCommand::Text(text) if text.text == "Rename"))
+    );
+
+    window.handle(&Event::Key {
+        key: GridKey::Char('r'),
+        pressed: true,
+    });
+    assert!(ran.get_untracked());
+}
+
 /// **An open menu answers the keyboard when it is the root of the dispatch** — which is how a host
 /// mounts it: the layer's root *is* the menu. Keys go to the focus owner, and an open menu is one.
 #[test]

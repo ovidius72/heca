@@ -17,13 +17,13 @@ list of `DrawCommand`s) which `heca-renderer` rasterizes. It is **signal-driven*
 
 - [Mental model](#mental-model)
 - [Getting started](#getting-started) — depend, build a tree, lay out, paint, render, wire events
-- [Foundations](#foundations) — `Base`, `Component`, **[the event model](#the-event-model--the-framework-resolves-the-pointer-and-walks-the-tree)**, builder traits (incl. **[what every widget gets](#what-every-widget-gets)**), `Style`, [Font sizing](#font-sizing), `Theme`/`GlowLevel`/`Intensity`, **[the glow model](#the-glow-model--who-owns-what)**, **[the focus model](#the-focus-model--ring-visibility)**, `Color`, signals, events, `Scene`/`PaintCx`, `Flash`, **[Animations](#animations--how-a-surface-arrives-and-leaves)**, **[Search](#search--matching-ranking-by-use-and-query-history)**
+- [Foundations](#foundations) — `Base`, `Component`, **[the event model](#the-event-model--the-framework-resolves-the-pointer-and-walks-the-tree)**, builder traits (incl. **[what every widget gets](#what-every-widget-gets)**), `Style`, [Font sizing](#font-sizing), `Theme`/`GlowLevel`/`Intensity`, **[the glow model](#the-glow-model--who-owns-what)**, **[the focus model](#the-focus-model--ring-visibility)**, `Color`, signals, events, `Scene`/`PaintCx`, `FlashHandle`, **[Animations](#animations--how-a-surface-arrives-and-leaves)**, **[Search](#search--matching-ranking-by-use-and-query-history)**
 - [Widgets](#widgets)
   - Layout: [`Flex`](#flex), [`Surface`](#surface), [`Card`](#card), [`Pane`](#pane), [`Grid`](#grid), [`TreeLayout`](#treelayout), [`MessageList`](#messagelist), [`Resizable`](#resizable), [`Line`](#line), [`ScrollRegion`](#scrollregion), [`List`](#list), [`ScrollBar`](#scrollbar)
   - Text: [`Label`](#label), [`Caption`](#caption), [`Elapsed`](#elapsed)
   - Interactive: [`Button`](#button), [`ButtonGroup`](#buttongroup), [`IconButton`](#iconbutton), [`Toggle`](#toggle), [`Checkbox`](#checkbox), [`Input`](#input), [`Tabs`](#tabs), [`Select`](#select), [`Choice`](#choice), [`Row`](#row), [`BadgeButton`](#badgebutton)
   - Display: [`Badge`](#badge), [`StatusDot`](#statusdot), [`Avatar`](#avatar), [`Separator`](#separator), [`Spinner`](#spinner), [`Alert`](#alert), [`Toast`](#toast), [`ProgressBar`](#progressbar), [`Gauge`](#gauge), [`Icon`](#icon), [`Image` / `Svg`](#image), [`Tag`](#tag), [`Keycap`](#keycap)
-  - Chrome (sidebars/docks): [`ItemGroup`](#itemgroup), [`MarkerGroup`](#markergroup), [`DockFrame`](#dockframe), [`ChromeRegion`](#chromeregion), [`RailCell`](#railcell), [`KeyHint`](#keyhint), [`KeyHintGroup`](#keyhintgroup), [`FocusScope`](#focusscope), [`Keyed`](#keyed), [Props](#props--new-facts-for-a-widget-that-is-already-there), [Cursor](#cursor--what-the-pointer-looks-like-over-a-widget)
+  - Chrome (sidebars/docks): [`ItemGroup`](#itemgroup), [`MarkerGroup`](#markergroup), [`DockFrame`](#dockframe), [`ChromeRegion`](#chromeregion), [`RailCell`](#railcell), [`KeyHint`](#keyhint), [`KeyHintGroup`](#keyhintgroup), [`FocusScope`](#focusscope), [Cursor](#cursor--what-the-pointer-looks-like-over-a-widget)
   - Overlays: [Opening and closing a surface — `.open`](#opening-and-closing-a-surface--open), [`Overlay`](#overlay) (the base layer), [`Tooltip`](#tooltip), [`Dialog`](#dialog), [`CommandPalette`](#commandpalette), [`ToastStack`](#toaststack)
   - Menus: [`MenuItem` / `Menu` / `ContextMenu`](#menus--menuitem-menu-contextmenu) — declared on the widget they belong to
   - Glyphs: [`Icon`](#icon) (Phosphor pictograms), [`NfIcon`](#nficon) (Nerd Font — the keyboard set)
@@ -232,10 +232,12 @@ Embedded by every widget; holds shared state. Access via `component.base()` /
 | `on_placed(&mut self)` | no-op | **Everything is in its final place on screen.** Called once per layout, after the whole tree is laid out, parent before children. A layout has two steps: every widget is placed inside its parent (`on_layout` runs here), then a parent may still move all its children at once — a [`ScrollRegion`](#scrollregion) shifts its content by how far it is scrolled. So `on_layout` knows where a widget is inside its parent; `on_placed` knows where it is on screen. Almost no widget needs it: a `Label`, a `Button`, a `Flex` never look at it. It is for something that sits at an exact point of the screen — a panel under a field's caret, flipped above when the window has no room — which, placed in `on_layout`, was moved a second time by the scrolled page around it. To put a panel next to something, use an anchored [`Overlay`](#overlay): it uses this itself, so you write nothing. Do not change sizes here — layout is over. Used today by `Overlay` (anchored panels) and `Input` (where the caret is, for its suggestion list). |
 | `on_focus(&mut self, visible: bool)` | set `focused`/`focus_visible` | Gained focus. |
 | `on_blur(&mut self)` | clear them | Lost focus. |
-| `advance(&mut self, dt: f32) -> bool` | nothing | The widget's **own** step for one frame — never its children's, never its presence. `true` while something of its own is still moving. Being emptied (T583): a value a widget follows is declared with `Base::relayout_on` / `repaint_on`, an animation is the library's. |
-| `own_redraw(&self) -> Option<f32>` | `None` | Seconds until the widget **itself** next changes on its own (a caret's blink, a clock's minute) — never its children's. |
 
-**The walk is the library's: [`FrameWalk`](#component-trait).** `tick(dt)` and `next_redraw()` are implemented once for every `Component` (`heca_grid_ui::FrameWalk`, reached only by the code that runs a window and by tests that stand in for it — never in the prelude, because a widget author never calls it), so no widget can write its own: the walk advances the widget's presence, every child, then the widget's own `advance`, and asks every widget's `own_redraw`. A widget that once replaced the walk to follow a value of its own forgot to pass the frame on, and everything it held stopped moving — the compiler now refuses `fn tick` in an `impl Component`.
+**Frame scheduling belongs to the library.** Only a window host or its tests import
+`heca_grid_ui::FrameWalk`. Its blanket implementation advances presence and motion, walks the
+children and settles their lists. The same walk collects the earliest wake deadline.
+`Component::advance` and `Component::own_redraw` have been removed. Supply live builder values
+for content, use `Base::animate`, `glide` or `cycle` for motion, and `Base::timer` for deadlines.
 
 ### The event model — the framework resolves the pointer and walks the tree
 
@@ -906,7 +908,7 @@ theme resolves the tone on each paint, including after a theme reload.
 | `MenuExt` | the menu a right-click opens — `context_menu` |
 | `TooltipExt` | the tooltip under the pointer — `tooltip`, `tooltip_side`, `tooltip_delay`, … |
 | `HintExt` | the letter it wears while a pick is open — `hintable`, `on_hint`, `hint_placement`, … |
-| `IdentityExt` | who it is — `key`, `scope_key`, `on_props` |
+| `IdentityExt` | who it is — `key`, `scope_key` |
 | `PresenceExt` | whether and how it is there — `hidden`, `visible`, `lock`, `cursor`, … |
 | `ToneExt` | the hue it reads in — `accent`, `content_tone` |
 
@@ -1552,7 +1554,7 @@ back through `~/.config/heca/themes/{name}.toml` → bundled → `grid_tron`, so
 | `intensity` | `Intensity` | The **CRT scanline overlay** only (no longer touches glow). |
 | `interaction.control_rest_glow` | `u8` | **Rest-state glow intensity** of control surfaces (×255; `30` ≈ 0.12; `0` = flat rest look). Button (Primary/Destructive/Outline), Input, Toggle track, Checkbox box, and the Select trigger halo faintly **at rest** with it — so a control shows the neon identity before hover/focus and `glow_size` visibly scales it at rest. Scaled by `glow_size` like every glow; disabled controls never halo. |
 | `font_size` | `f32` | Base font every widget inherits (see [Font sizing](#font-sizing)). |
-| `active_wash_alpha` | `f32` (0..1) | Opacity of the accent **wash** `DockFrame::active(true)` paints over an active frame (e.g. the active workspace). |
+| `active_wash_alpha` | `f32` (0..1) | Opacity of the accent **wash** `DockFrame::current(true)` paints over an active frame (e.g. the active workspace). |
 | `card_background_alpha` | `f32` (0..1) | Opacity of a sidebar/list card's resting background tint (e.g. each pane card). |
 
 Helper: **`theme.control_radius()`** → `radius × 0.5` (corners for small controls).
@@ -1780,7 +1782,7 @@ stay DRY):
 | `.focus_ring(rect, color, radius)` | **The** keyboard focus outline for every widget — a thin accent-toned ring drawn *just outside* `rect` (CSS-`outline` style, offset gap), corner radius widened to stay concentric. Visible whether or not the widget has its own border (works on borderless Ghost/Link buttons). Width = `focus_border_width`; halo tracks `glow_size`. Pair with the theme's `focus_ring`/`effective_focus_ring()`/`focus_ring_tone()` for the color. |
 | `.bracket_frame(rect)` | Decorative L-shaped corner-bracket reticle (Pane/DockFrame/Dialog chrome) — **decoration, not focus** (focus uses `.focus_ring`). |
 | `.text(rect, &str, color, size, TextAlign, TextStyle)` | Text centered in `rect` (per `align` horizontally, vertically centered). `TextStyle { weight, italic, letter_spacing }` is the **font** style — what the shaper does to the glyphs (`TextStyle::REGULAR` / `BOLD` / `ITALIC`, or `TextStyle::REGULAR.weight(row_weight).letter_spacing(em)`). Decorations (underline, strikethrough) are **not** here: a line is a rect, and the widget draws it — see [`Label`](#label). Italic is a *synthesized oblique*, since the embedded family has no italic face. |
-| `.flash(rect, amount, radius)` | Brightening press-flash overlay (see `Flash`). |
+| `.flash(rect, amount, radius)` | Brightening press-flash overlay (see [press feedback](#press-feedback)). |
 | `.dim(rect, radius)` | Background scrim — the standard disabled look. |
 | `.paint_base(&Base)` | Background/border/glow from a base's style. |
 | `.outline(\|cx\| …)` | Paint the closure **over this widget's children**. A widget paints first and its children after, so a frame drawn in `paint` sits *under* whatever the widget holds — a border under a terminal. Drawn here, it is recorded in the scene's **outline band**: after every base command, before the overlay band. The clips open around the call are re-opened for it (and closed after), so it is clipped exactly as it would have been in place — a pane scrolled inside a column keeps its border inside the column. **Inside an overlay or another outline it paints in place** (the overlay band is already on top). `Pane` uses it for its border, glow and brackets, so a pane holding a terminal frames it with nothing for the author to do; a custom widget writes `cx.outline(\|cx\| cx.rect(bounds, Color::TRANSPARENT, border, radius, glow))`. `Scene::base_layer()` returns the base commands then the outline. |
@@ -1943,18 +1945,16 @@ theme's steps a second) waits for the next beat of `period`, counted from one in
 whole program, instead of from when it started. Two things stepping at the same rate then step at
 the same instants and one frame draws both: four cards flashing cost what one does.
 
-### `Flash`
+### Press feedback
 
-The fade a press flash and a [`FlashHandle`](#flashhandle) run on: snaps to `1.0`, fades to `0.0`.
-**A widget does not hold one for its press**: every widget's [`Base`] holds its press flash, and the
-framework lights, fades and draws it — see [What a widget shows of its
-state](#what-a-widget-shows-of-its-state).
+The framework owns the press animation and draws it for each control. Press feedback
+and [`FlashHandle`](#flashhandle) share the animation scheduler. Each placement uses its
+own paint theme and stops requesting frames when hidden.
 
 ### `FlashHandle`
 
 **A pulsing light on any widget.** Use this for a status change, a completed
-operation or a plugin event. It reuses `Flash` through the shared framework paint
-walk. The component needs no timer, custom painting, `tick` forwarding, key or id.
+operation or a plugin event. The framework schedules and paints each pulse. The component needs no timer, custom painting, `tick` forwarding, key or id.
 
 ```rust
 use heca_grid_ui::prelude::*;
@@ -2060,7 +2060,7 @@ unquoted `true`/`false` and can be muted without stopping the visual feedback.
 
 ### Animations — how a surface arrives and leaves
 
-A `Flash` draws attention to a widget while it is present. A **presence animation** moves or
+A `FlashHandle` draws attention to a widget while it is present. A **presence animation** moves or
 fades a widget and its children together when shown or closed. Every widget accepts it; omitting
 it keeps that widget's default (usually a cut; a toast slides). An explicit `None` requests a cut
 even if the widget wraps a surface with its own default.
@@ -3888,7 +3888,7 @@ an input to the caption, including the empty-text case.
 
 How long ago something happened — "45s", "2m", "3h", "4d" — kept current without rebuilding the
 tree. It writes the words of a [`Label`](#label) the caller styles, and never redraws on a timer of
-its own: it reports when its words next change through `own_redraw`, so the host sleeps until
+its own: it gives `Base::timer` the delay until its words change, so the host sleeps until
 then (each second for the first minute, then each minute, hour, day). Time comes from
 `heca_grid_ui::clock`, so a test holds and advances it instead of sleeping.
 
@@ -5065,14 +5065,15 @@ tallest tab + the band" without anyone computing a height.
 - **Content**: `.child(..)`, as any children are given — one `Choice`, a `Vec`, or a changing list
   (`.child(list.map(..))`). The strip finds its `Choice` children **by type** at each layout, also
   inside a transparent wrapper; a child of another kind is laid out but is not a tab. Each tab is
-  told once how it belongs to the strip (shown chosen when its value is the strip's, picked on its
-  own click), and its hover is the library's — the strip never asks which tab is under the pointer.
+  follows the strip it belongs to. Moving a tab to another strip keeps the tab and changes
+  which strip receives its picks.
 - **Builders** ([controlled or uncontrolled](#controlled-and-uncontrolled-values)): `.value(..)` —
   the caller's value, the chosen tab's **`value`** (a `String`): a `Signal<String>` shared both ways,
   or a fixed or derived value shown as it is; `.default_value(impl Into<String>)` — where it starts,
   then the strip keeps the user's clicks; `.on_change(impl Fn(String))` — the user chose a tab, with
-  its value. A value naming no tab shows — and, where the strip may write it, becomes — the first
-  tab, as a `<select>`'s does. Also `.font_size(..)` (else inherits), plus `LayoutExt`. Its
+  its value. When a value names no tab, the strip displays the first available tab and keeps
+  the caller's value until a user picks an option. Navigation skips hidden and disabled tabs.
+  Also `.font_size(..)` (else inherits), plus `LayoutExt`. Its
   [`text_summary()`](#component-trait) is its name, not its value.
 - **Keys** (`widget-keys-config`): navigation is host-configured, not hardcoded. As a **horizontal**
   selector the widget moves selection on the semantic `Event::Widget(WidgetIntent::{ItemPrevious,
@@ -5177,16 +5178,20 @@ it, and the list keeps that row in view as it moves.
   `Select::new()` — no options, compose them.
 - **Content**: `.child(..)`, as any children are given — one `Choice`, a `Vec`, or a changing list
   (`.child(list.map(..))`); they go in the list. The select finds its `Choice` children **by type**
-  at each layout, also inside a transparent wrapper. Each option is told once how it belongs to the
-  list: shown chosen and under the cursor while the list is open, padded as a list row, and kept in
+  at each layout, also inside a transparent wrapper. An option follows its current list:
+  shown chosen and under the cursor while the list is open, padded as a list row, and kept in
   view only when a key moved the cursor to it.
 - **Builders** ([controlled or uncontrolled](#controlled-and-uncontrolled-values)): `.value(..)` —
   the caller's value, the chosen option's **`value`** (a `String`, the DOM's `select.value`): a
   `Signal<String>` shared both ways, or a fixed or derived value shown as it is;
   `.default_value(impl Into<String>)` — where it starts, then the select keeps the user's pick;
-  `.on_change(impl Fn(String))` — the user picked an option, with its value. A value naming no
-  option shows — and, where the select may write it, becomes — the first option, as a `<select>`'s
-  does. Also `.font_size(TextSize::Sm)` (else inherits), plus `LayoutExt`. Its
+  `.on_change(impl Fn(String))` — the user picked an option, with its value. When a value names
+  no option, the select displays the first available one and keeps the caller's value until a
+  user picks an option. Navigation and activation skip hidden and disabled choices.
+  `.open(..)` controls whether the list is open. A `Signal<bool>` follows user actions, including
+  dismissal. A fixed or derived value controls whether the list is shown. `.default_open(bool)`
+  sets its starting state and lets the user open and dismiss it. Also `.font_size(TextSize::Sm)`
+  (else inherits), plus `LayoutExt`. Its
   [`text_summary()`](#component-trait) is its name, not its value — as in the DOM, where a
   `<select>`'s name and its value are two things.
 - **Keys** (`widget-keys-config`): a **closed** trigger opens on a raw `Enter` / `Space` / `↓`
@@ -5237,7 +5242,9 @@ ViewNode::new(WidgetId::Select)
 ```
 
 Props `realize` reads: `value` (the chosen option's value, the plugin's — a pick only sends
-`change`) or `default_value` (where it starts, then the select keeps the pick); `name` (`Text`) opts the Select into **form submission** —
+`change`) or `default_value` (where it starts, then the select keeps the pick). `open` (Bool)
+controls whether the list is shown, and `default_open` (Bool) sets where it starts.
+`name` (`Text`) opts the Select into **form submission** —
 inside a modal body its chosen option's value is returned in `ModalResult::Action.data[name]`
 ([`Dialog`](#dialog) → *Declaring a modal from data*). Children: `Choice` nodes (a non-`Choice` child
 is reported and left out). A childless `Choice` with a `text` prop desugars to a `Label` child, exactly as `Button`
@@ -5261,6 +5268,8 @@ the list hangs from where the trigger is on screen, and below a dock's edge it i
 | `.font_size(size)` | The font size — a text step (`TextSize::Sm`), a theme measure, or pixels; see `StyleExt::font_size`. |
 | `.value(value)` | Which option is chosen — the caller's value (React's controlled `value`): the chosen option's `value`. A `Signal<String>` is shared both ways: a pick writes it. |
 | `.default_value(value)` | Where it starts, then its own (React's `defaultValue`): the select keeps its choice from here, and `on_change` hears each pick. Unset, the first option. |
+| `.open(open)` | Whether the dropdown is open. A signal is shared with the caller, including dismissal. A fixed or derived value controls whether it shows. |
+| `.default_open(open)` | Whether the dropdown starts open. The user controls it after that. |
 
 <!-- /props:Select -->
 
@@ -5640,8 +5649,7 @@ let bar = ScrollBar::new()
 
 **Described ScrollBar.** The typed SDK exposes the same control through serializable
 `scroll_height`, `client_height` and `value` inputs — the native builders' names. The host
-adapter applies them to the native signals
-through `Component::set_props`; signals themselves stay inside the host.
+adapter updates the native signals inside the host.
 
 ```rust
 use heca_view::{build, Intent};
@@ -5774,12 +5782,11 @@ zoom.
 
 Tiny glowing status dot in a semantic color (display-only).
 
-- **Construct**: `StatusDot::new(DotStatus)` or `StatusDot::{online,warning,error,offline}()`.
+- **Construct**: `StatusDot::new(status)` accepts a fixed or live `DotStatus`. Shortcuts include `StatusDot::{online,warning,error,offline}()`.
 - **`DotStatus`**: `Online` (success), `Warning`, `Error` (danger), `Offline` (muted, no glow), `Active` (the theme's accent, with its glow — "this is the current one", e.g. the column that has the keyboard among a row of dots), `Dim` (the muted colour at a fraction of its strength, no glow — further back than `Offline`, e.g. a column scrolled off screen). `StatusDot::active()` and `StatusDot::dim()` are the shortcuts; a description writes `"status": "active"` or `"dim"`.
-- **Builders**: `.status(Signal<DotStatus>)` — drive it from state the host already keeps.
 
 ```rust
-Flex::row().gap(8.0).align(Align::Center)
+Flex::row().gap(Spacing::Xs).align(Align::Center)
     .child(StatusDot::online()).child(Label::new("UPLINK"));
 ```
 
@@ -5789,9 +5796,9 @@ them costs a slot four times too wide and four signals to keep in step, and it o
 right because the hidden ones were being squeezed to nothing by a row out of room.
 
 ```rust
-let status = signal(DotStatus::Idle);
-let dot = StatusDot::new(DotStatus::Idle).status(status);   // follows the value the host keeps
-status.set(DotStatus::Online);                              // the pip changes in place
+let status = signal(DotStatus::Offline);
+let dot = StatusDot::new(status);
+status.set(DotStatus::Online);
 ```
 
 **It never gives way.** Everything shrinks by default (see the two layout rules above), which is
@@ -5805,14 +5812,13 @@ transparent wrapper around it inherits that refusal.
 
 | | what it does |
 |---|---|
-| `new(status)` | A new dot with the given `status`. |
+| `new(status)` | A fixed or live status. There is no native DOM element for a status dot. |
 | `online()` | Convenience constructors, one per status. |
 | `warning()` | — |
 | `error()` | — |
 | `offline()` | — |
 | `dim()` | — |
 | `active()` | — |
-| `.status(status)` | What the dot shows — a status, or one that changes (a `Signal`, a `Memo`, a function reading signals), followed in place: |
 
 <!-- /props:StatusDot -->
 
@@ -6887,13 +6893,13 @@ value into another is exactly what THE SYNTAX check rejects.
 
 | builder | value |
 | --- | --- |
-| `Row::active`, `Row::previous`, `Row::nav_selected` | `bool` |
-| `MarkerGroup::active`, `MarkerGroup::nav_selected`, `DockFrame::active` / `previous` / `nav_selected` / `expanded`, `ItemGroup::expanded`, `RailCell::active`, `Choice::selected` | `bool` |
+| `Row::current`, `Row::previous`, `Row::nav_selected` | `bool` |
+| `MarkerGroup::current`, `MarkerGroup::nav_selected`, `DockFrame::current` / `previous` / `nav_selected` / `open`, `ItemGroup::open`, `Select::open`, `RailCell::current`, `Choice::selected` | `bool` |
 | `.disabled(..)` (every widget), `.hidden(..)`, `.visible(..)` | `bool` |
 | `Label::bold` / `italic` / `underline` / `strikethrough` | `bool` |
 | `.content_tone(..)` (every widget), `Keycap::tone`, `Avatar::ring` | `Option<Tone>` |
 | `Icon::glyph` | `Glyph` |
-| `StatusDot::status` | `DotStatus` |
+| `StatusDot::new` | `DotStatus` |
 | `Badge::variant` | `BadgeVariant` |
 | `Label::text`, `Command::new(label, ..)`, `.tooltip(..)` (also a `Memo<String>`) | text |
 | `width` / `height` / `min_*` / `max_*` | `Length`, or a theme measure by name |
@@ -7330,7 +7336,7 @@ ownership of the halo's *reach* — only it knows how big it is.
 
 - **Construct**: `RailCell::new(Icon)`.
 - **Builders**: `.cell_size(px)`, `.current(bool)`, `.on_click(|ev| ..)` / `.on_press(Intent)`.
-- **Accessors**: `.state() -> Signal<bool>` (active/selected).
+- Keep selection in the caller and pass `.current(selected)` with a `Signal<bool>`. This replaces the removed `RailCell::state()` getter.
 
 ```rust
 RailCell::new(Icon::new(Glyph::Terminal).color(theme.success).size(22.0))
@@ -7928,40 +7934,6 @@ and dock-pick keycap; see [chrome-and-ui.md](chrome-and-ui.md) → chrome keyboa
 
 <!-- /props:FocusScope -->
 
-### Keyed
-
-A child that is **rebuilt only when its key changes**. Content that comes from state is often built
-every frame just to learn that nothing changed; `Keyed` makes that a non-event. The author sums up
-what the content *is* in a key. Changing it requests layout on the placed node; an unchanged
-key does not run the builder. Pass changing text to its label, not into the shape key.
-
-```rust
-let cwd = heca_reactive::signal(String::from("/project"));
-let header = Keyed::new();
-header.show("location", || Some(Label::new(cwd)));
-```
-
-- `.show(key, build) -> bool` — `build` returns the content (`None` shows nothing) and is called only
-  on a new key; returns whether it built. The content arrives in the node's own layout pass, so the
-  frame that asked also draws it.
-- `.texts(Vec<(key, text)>)` — words, written by the `key` of the widget that shows each onto the tree
-  already there. They are not part of the key: a changed word moves that word and nothing else.
-- **A handle**, like a terminal: `Clone` gives another node for the same content, so the node a tree
-  holds and the one its owner keeps agree. A node placed anew holds nothing, so the next `show`
-  builds for it — a rebuilt parent gets its child back.
-- The [typed described wrapper](#declarative-ui-model-viewnode) takes `content_key` and children;
-  its `texts` map remains supported for existing callers.
-
-<!-- props:Keyed — written by scripts/widget-props.py; do not edit by hand -->
-
-**Constructors and properties** (from the code):
-
-| | what it does |
-|---|---|
-| `new()` | Nothing built yet. |
-
-<!-- /props:Keyed -->
-
 ### Children that follow a value
 
 `.child(..)` is the one door for children, and it also takes a **list mapped to widgets**: the
@@ -8034,27 +8006,8 @@ Flex::column().child(shown.map(|view| &view.rooms, RoomRow::new))
 - Host-only: it holds closures and reads signals, which a described tree cannot carry. A plugin's
   counterpart is per-mount values (F003/T360).
 
-### Props — new facts for a widget that is already there
+### Overflow
 
-A parent that holds a child across frames hands it new facts instead of rebuilding it. The child
-says what it takes, typed to the model it understands, and gets its own `Base` so it can place and
-reconcile its own children from what it is handed:
-
-```rust
-let workspace = Flex::column().overflow(Overflow::Clip)
-    .on_props(|model: &WorkspaceModel, base| { /* place base.children from model */ });
-// each frame, from whoever owns it:
-let took = workspace.set_props(&model);   // false = wrong type, or the widget takes none
-```
-
-- `.on_props::<T>(|props, base| ..)` — declare the props `T` this widget takes. One handler; the
-  last declared wins.
-- `Component::set_props(&dyn Any) -> bool` — hand it a value. A value of another type, or a widget
-  with no handler, is **refused** (`false`), never a silent no-op; report it.
-- `reconcile_keyed(&mut base, &[(name, version)], build)` — what a handler reconciles its keyed
-  children with: a child still wanted at the same version is kept as it is; one built from another
-  version is built afresh. The child carries its version (`Base::built_from`), so the parent keeps
-  no table of what each was built from.
 - `.overflow(..)` — CSS `overflow` on any widget, in its style (a description writes
   `"overflow": "clip"`). `Overflow::Clip`: what it holds is not drawn, hit or lettered past its
   edge, and its children size as usual (a chip whose segments shrink); as an item it keeps its
@@ -8437,7 +8390,7 @@ semantics itself: nested-overlay-first routing, outside-click callback, blocking
 | `.beside(rect, side, gap)` | Put the panel beside `rect`, on `side` — a tooltip's bubble: flipped to the opposite side when there is no room, clamped into the window. `gap` is the air between them. |
 | `.at_point(point, inset, centered)` | Put the panel at `point` — a menu where it was asked for: its top-left there (centred on it when `centered`), `inset` in from the window's edges. |
 | `.in_flow()` | — |
-| `.at_point_to(point, inset, centered)` | Put the panel at a point that moves — given as a signal of it (viewport coordinates), read each time the panel is placed. What a menu opened where it was asked for uses: the point is set before it opens. |
+| `.at_point_to(point, inset, centered)` | Put the panel at a point that moves — given as a signal of it (viewport coordinates), followed in place. A menu sets the point before it opens. |
 | `.corner(corner)` | Put the panel in a corner or at an edge of the window — a stack of notifications. A corner, or one that changes (a `Signal`, a function reading signals): the panel moves there on the next layout. |
 | `.anchored_to(rect)` | Anchor the panel to a trigger that moves — a field's caret, a row that scrolls — given as a signal of its rect (viewport coordinates). |
 | `.keyboard(takes)` | Whether opening takes the keyboard (default `true`). |
@@ -8474,9 +8427,9 @@ let panel = heca_grid_ui::area(&page, Overlay::PANEL)   // a select's list, a me
 | `.corner(ToastPosition)` | in a corner or at an edge of the window | the notification stack |
 | `.in_flow()` | any of the above, but the layer keeps its holder's room: the holder is sized by the panel | the Select, as wide as its widest option |
 
-`.set_position(OverlayPosition)` moves an open panel in place (a host following a widget that
-moved). A `*_to` signal is read each time the panel is placed, so the panel follows a moving trigger
-with nothing written by hand.
+Write a new trigger rect or point to the signal passed to `.anchored_to(..)` or `.at_point_to(..)`.
+The overlay requests layout and moves the existing panel. Gaps and edge insets can use
+`Spacing` steps so they follow the theme.
 
 ```rust
 Overlay::new().blocking(false).keyboard(false).anchored_to(caret).panel(list)        // suggestions
@@ -8579,8 +8532,8 @@ keyed on it, no declaration outside the tree.
   `place_top(panel, viewport)`), or `OverlayPosition::Anchored { anchor, gap }` (dropdown/popover:
   below the trigger rect, flipped above when there's no room, left-edge aligned, clamped into the
   viewport). `.anchored(rect)` is sugar for the anchored mode with the default gap
-  (the theme's `widgets.overlay.anchor_gap`); `.set_anchor(rect)` re-anchors in place (a host following a moved
-  trigger). Anchored placement is baked into the panel child's bounds on layout (the subtree-shift
+  (the theme's `widgets.overlay.anchor_gap`). Anchored placement sets the panel child's bounds
+  during layout (the subtree-shift
   trick — so paint and hit-testing follow), and it is idempotent. Pair an anchored overlay with
   `.blocking(false)` for a light-dismiss popover. `.anchored_to(signal)` takes the trigger's rect
   as a `Signal<Rectangle>` and follows it as it moves (a field's caret). An anchored layer wraps its
@@ -8636,7 +8589,7 @@ keyed on it, no declaration outside the tree.
   ```
   ```jsonc
   { "kind": "overlay",
-    "props": { "blocking": true, "open": true, "animation": "zoom_fade" },
+    "props": { "blocking": true, "default_open": true, "animation": "zoom_fade" },
     "children": [ { "kind": "panel", "props": { "title": "MAP" }, "children": [ … ] } ] }
   ```
   ```rust
@@ -8648,62 +8601,32 @@ keyed on it, no declaration outside the tree.
   **Input follows open; painting follows the gesture.** A leaving surface holds no input — it is
   not focusable, occludes nothing and hit-tests to nothing — while it keeps being drawn. (Counting a
   dissolving map as coverage refused every act on the pane it exists to let you choose.)
-- **Showing and hiding**: `show()` / `close()` / `toggle()` — on the widget, and on `Component` so a
-  host can drive one it only holds as `WidgetModel`. All three are safe at any time: opening
-  something already up is not an arrival, and one on its way out turns back from where it is
-  (those rules live in `Presence`, so no caller repeats them).
+- **Showing and hiding**. Use `.default_open(true)` to start visible without an arrival animation.
+  For later changes, hand your signal to `.open(signal)` and write the requested state to it.
+  `.open("action.name")` declares a named opening action. The overlay retains its panel while closed,
+  holds no input while leaving, and reverses an exit if the caller reopens it before it finishes.
+
   ```rust
-  let mut o = Overlay::new().panel(body);                       // no animation — that is fine
-  let mut o = Overlay::new().panel(body).animation(Animation::ZoomFade);
-
-  o.show();     // animation declared? it plays. None? it is simply up.
-  o.close();    // animation declared? the exit begins, and it stays on screen, inert, until the
-                // gesture has played out. None? it is gone now.
-  o.toggle();
+  let open = signal(false);
+  let popup = Overlay::new()
+      .panel(body)
+      .animation(Animation::ZoomFade)
+      .open(open)
+      .on_dismiss(move || open.set(false));
+  let trigger = Button::from("Open").on_click(move |_| open.set(true));
   ```
-  `.default_open(bool)` is the **build-time** state: a surface born open is already there and plays no
-  arrival. `.open(signal)` hands it your signal instead, which is how a *composing* widget drives it
-  ([`Dialog`](#dialog)'s buttons flip it); `Overlay::tick` follows the signal, so a flip is an
-  arrival or a dismissal exactly as the verbs are.
-  Reopening after an animated exit restores visibility through the same lifecycle edge, whether
-  driven by a signal or by `show()`. Sibling overlays occupy the same containing viewport instead
-  of dividing its layout space, so each panel retains its own centering.
-- **Who calls them for a mounted surface** — in `heca`, the **layer stack**, not the surface itself.
-  The exposé is the worked example, and it calls none of the three:
-  1. `prefix+Tab` → `WmAction::ToggleLayer { name: "heca.expose" }` →
-     `handlers::handle_layer_visibility`.
-  2. That **rebuilds** the surface first — `chrome::rebuild_named_layer(state, name)`, which calls
-     `expose::register(state)`: the content is structural (a pane opened, a column went), and a
-     signal replaces a value, never a child. `register` is the only part that touches `AppState`; it
-     gathers the session and calls `expose::map(..)`, which builds the `Overlay` — that returned
-     `WidgetModel` is the layer's **root**.
-  3. Then `LayerRegistry::show(id)` marks the layer visible and calls `l.root_mut().show()` — the
-     `Overlay` from step 2. `hide(id)` calls `root.close()` and keeps the layer mounted while
-     `is_leaving()`.
-  4. A rebuild *while it is up* hands the old tree's `Presence` to the new one, so an arrival
-     already played does not play again and one still in flight carries on.
 
-  A surface that is **not** a layer — a popover inside a page — is driven directly: hold it and call
-  `show()` / `close()` / `toggle()` yourself — or give it `.open(signal)` and write the signal.
-- **Accessors**: `.panel_bounds() -> Rectangle` (valid after
-  layout); `.presence()` / `.presence_mut()` (`Component`) — the surface's arrival and exit as one
-  value, which is how a host carries a gesture across a **rebuild**: swap the `Presence` into the
-  fresh tree and an arrival already played does not play again, while one still in flight carries on.
-- **Declarative kind**: `WidgetId::Overlay`. Its `children` are the panel — one child *is* the
-  panel, several are stacked into one. Props: `blocking`, `open` (the name of the action that opens
-  it), `default_open`, `animation`. Placement is
-  host-only (an anchored overlay carries a host-computed trigger rect).
+  `Overlay`'s inherent `show`, `close`, `toggle`, `set_anchor` and `set_position` methods were
+  removed. The generic `Component` surface methods are runtime integration hooks.
+- **Geometry**. `.panel_bounds()` returns the panel's bounds after layout.
+- **Descriptions**. `WidgetId::Overlay` uses its child as the panel. Several children are laid out
+  in a column. Descriptions can set `position` to `"center"` or `"top"`, set a `corner`, name an
+  opening action with `open`, and declare a dismiss intent.
 - **Contract**: `focusable`/`overlay_active` only while open (host overlay scan);
   `overlay_occludes` = whole viewport when blocking, else the panel rect.
-- **Shared panel chrome**: `paint_panel_chrome(cx, rect, PanelChrome { border, glow, elevation })` is the single
-  authority for what an overlay panel *looks like* — drop shadow (lifting it off the page), the theme
-  surface fill, the per-widget accents, and the panel's **edge**. The base `Overlay` passes
-  `PanelChrome::default()`; [`Select`](#select), [`ContextMenu`](#menus--menuitem-menu-contextmenu), and
-  [`CommandPalette`](#commandpalette) call the same painter with their own accent border + glow,
-  because each owns content that cannot be handed to an `Overlay` as a single panel child (`Select`'s
-  option rows are *placed children*; the menu/palette draw their rows from data). Call it inside a
-  `with_overlay` block — it does not open the overlay layer itself, and a blocking layer's **scrim**
-  is separate from the panel chrome (the palette paints its own scrim first).
+- **Shared panel chrome**. Overlay draws the panel's fill, border and shadow with
+  `paint_panel_chrome`. Widgets that compose an Overlay configure that same panel via
+  `.panel_edge(..)`, `.panel_glow(..)` and `.panel_elevation(..)`.
 - **The panel edge is a user setting, not a widget decision** — `Theme.colors.overlay_frame`
   (`FrameStyle`), driven by the app's `[appearance] overlay_border_style` (`none | bordered |
   bracketed`, live-reloading like the rest). It owns the **whole** edge, so the three styles are
@@ -8741,50 +8664,26 @@ keyed on it, no declaration outside the tree.
   [`Scene`/`PaintCx` table](#scene--drawcommand--paintcx-for-building-widgets).
 - **Traits**: `LayoutExt`.
 
-**Native.**
-```rust
-// A host-mounted blocking layer around an arbitrary (here: realized) panel.
-let overlay = Overlay::new()
-    .panel(realized_panel)                        // opaque tree from realize(...)
-    .on_outside_click(move || emit(close_intent)) // host's overlay-close path
-    .open(visible);                               // the host's `Signal<bool>`, up while true
-```
-
-**Declarative (`ViewNode`).** Host-only — there is no `WidgetId::Overlay`. A plugin never
-mounts a layer itself; it submits a spec (e.g. `ModalSpec` with a `ViewNode` body) and the
-**host** builds the layer (`Dialog`/`Overlay`) around the realized content — overlay hosting,
-z-order, and blocking policy stay host-owned (§2.7 of the plugin plan).
-
 #### Implementing an overlay-panel widget
 
-There are **two ways** to give a widget an overlay panel. Pick by one question: *can the panel's
-content be a single child component?*
-
-**A. Compose an `Overlay`** — the default. Your content is one subtree, so hand it over and let the
-layer own placement, chrome, scrim, and dismissal. This is what [`Dialog`](#dialog) does.
+Give the overlay the content and the values it follows. This light-dismiss popover tracks the
+caller's trigger rect while open.
 
 ```rust
 use heca_grid_ui::prelude::*;
-use heca_grid_ui::widgets::{Overlay, OverlayPosition};
+use heca_grid_ui::widgets::Overlay;
 
-// A light-dismiss popover anchored under its trigger.
+let shown = signal(false);
 let popover = Overlay::new()
-    .blocking(false)                       // no scrim; outside input falls through
-    .anchored(trigger.base().bounds)       // below the trigger, flip above, clamp on-screen
-    .panel(Card::new().padding(10.0).child(Label::new("Popover body")))
-    .on_outside_click(move || close())     // light-dismiss
-    .default_open(true);
-
-// Re-anchor in place when the trigger moves (scroll, resize) — no rebuild:
-// popover.set_anchor(trigger.base().bounds);
+    .blocking(false)
+    .anchored_to(trigger_bounds)
+    .panel(Flex::column().padding(Spacing::S4).child(Label::new("Popover body")))
+    .on_outside_click(move || shown.set(false))
+    .open(shown);
 ```
 
-**B. Paint the panel yourself** — no widget in the library does this any more: the
-[`Select`](#select)'s list, the [`ContextMenu`](#menus--menuitem-menu-contextmenu), the
-[`Tooltip`](#tooltip)'s bubble and the [`ToastStack`](#toaststack) are all case A, through the
-positions an `Overlay` has (*Where the panel goes*, above) and `.in_flow()` for a panel whose
-holder is sized by it. If you think you need B, the `Overlay` is missing a position or a builder —
-add it there rather than placing and framing a panel by hand.
+`Select`, `ContextMenu`, `Tooltip` and `ToastStack` also use Overlay panels. A select uses
+`.in_flow()` so its option panel participates in sizing the control's width.
 
 The placement rules themselves are free functions, and they are what the `Overlay`'s positions call:
 
@@ -10852,12 +10751,12 @@ framework draws with.
 
 ### Registry and public authoring checks
 
-Ordinary native construction needs only `Component` and the standard child builders. A host that
-supports an additional serialized widget registers its factory once before startup with
-`heca::register_widget(WidgetDefinition::new("vendor.readout", |node, _cx| {
-    Ok(Label::new(node.props.get("text").and_then(heca_view::PropValue::as_text).unwrap_or("")))
-}))`. Duplicate identifiers and registration after startup return errors. The application uses
-that same registry for its actual described trees. The SDK remains independent of the renderer.
+Compose a native view with its constructor and builders. Add `#[derive(heca::Describe)]`
+to expose the same view to described trees. Register it once before startup with
+`heca::register_widget(BranchLabel::definition("git.branch-label"))?`.
+See the [complete view and wire example](extending-heca.md#described-view).
+Duplicate identifiers and late registration return errors. Low-level factories
+remain available through `WidgetDefinition::new` for custom host integrations.
 
 Native constructor coverage is executable in `heca/tests/public_authoring.rs`; it compares the
 exports against construction examples, including mixed nested children and standalone Terminal.
@@ -10865,7 +10764,7 @@ exports against construction examples, including mixed nested children and stand
 or required conversions. The bridge additionally checks native property metadata, typed setters,
 wire compatibility, focus/input, clipping, menus/hints and stateful adapters.
 
-`heca_view::build::Keyed` uses the native lazy cache. Its optional `content_key` controls when the
+`heca_view::build::Keyed` describes a keyed collection with a single child. Its optional `content_key` controls when the
 child is recreated; `texts` updates keyed labels on the retained tree. `WidgetRegistry::update`
 receives the same host emitter/form context for newly created children. `update_for` also carries
 the trusted owner. Pure native-state inputs use `update_state`. No declared widget key is required.

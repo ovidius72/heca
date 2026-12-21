@@ -140,13 +140,15 @@ fn a_closed_layer_written_in_a_page_lets_presses_through() {
 
 #[test]
 fn a_letter_reaches_the_fixed_panel_outside_the_scroll_clip() {
-    use crate::{Button, EventExt, FrameWalk, KeyHintGroup};
+    use crate::runtime::{WindowFrame, WindowTree};
+    use crate::{Button, EventExt, KeyHintGroup};
     use heca_reactive::{SignalGet, SignalUpdate, signal};
     let picked = signal(false);
     let open = signal(false);
+    let layer_open = signal(false);
     let layer = Overlay::new()
         .overflow_x(crate::Overflow::Clip)
-        .default_open(true)
+        .open(layer_open)
         .panel(
             ScrollRegion::new()
                 .height(Length::Px(70.))
@@ -155,7 +157,7 @@ fn a_letter_reaches_the_fixed_panel_outside_the_scroll_clip() {
                 .child(Flex::column().height(Length::Px(200.)).shrink(0.))
                 .child(Button::from("Below the fold")),
         );
-    let mut root = KeyHintGroup::new(
+    let root = KeyHintGroup::new(
         Flex::column().child(
             ScrollRegion::new()
                 .width(Length::FULL)
@@ -166,19 +168,17 @@ fn a_letter_reaches_the_fixed_panel_outside_the_scroll_clip() {
     )
     .open(open)
     .letters(['x']);
-    crate::LayoutEngine::new().compute(&mut root, WINDOW);
+    let mut window = WindowTree::new(root, crate::Theme::default());
+    window.frame(WINDOW, 0.0);
+    layer_open.set(true);
+    window.frame(WINDOW, 0.0);
     open.set(true);
-    root.tick(0.);
-    let targets = crate::hint::collect_hints_scoped(&root, None);
+    let scene = window.frame(WINDOW, 0.0);
+    let targets = crate::hint::collect_hints_scoped(window.tree(), None);
     let [(path, bounds)] = targets.as_slice() else {
         panic!("{targets:?}")
     };
     assert!(bounds.loc.y > 50.);
-    let mut scene = Scene::new();
-    crate::component::paint_widget(
-        &root,
-        &mut PaintCx::new(&mut scene, &crate::Theme::default()).with_viewport(WINDOW),
-    );
     assert!(
         scene
             .iter()
@@ -186,7 +186,7 @@ fn a_letter_reaches_the_fixed_panel_outside_the_scroll_clip() {
         "the keycap must be painted beside its button"
     );
     assert_eq!(
-        crate::node_at(&root, path)
+        crate::node_at(window.tree(), path)
             .unwrap()
             .base()
             .hint_label
@@ -194,8 +194,12 @@ fn a_letter_reaches_the_fixed_panel_outside_the_scroll_clip() {
             .as_deref(),
         Some("x")
     );
-    assert!(crate::hint::offer_hint(&root, path, Some("x".into())));
-    crate::dispatch(&mut root, &Event::TextInput("x".into()));
+    assert!(crate::hint::offer_hint(
+        window.tree(),
+        path,
+        Some("x".into())
+    ));
+    window.handle(&Event::TextInput("x".into()));
     assert!(picked.get_untracked());
 }
 

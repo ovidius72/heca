@@ -7,6 +7,7 @@
 
 use super::*;
 use crate::component::Component;
+#[cfg(test)]
 use heca_core::layout::Point;
 use heca_reactive::SignalGet;
 
@@ -43,16 +44,6 @@ impl Component for Dialog {
 
     /// Focusable only while open, so the host's overlay scan routes input here.
     fn focusable(&self) -> bool {
-        self.is_open()
-    }
-
-    fn overlay_active(&self) -> bool {
-        self.is_open()
-    }
-
-    /// An open dialog is **modal**: its scrim covers the whole viewport, so every point is occluded
-    /// — a host must not synthesize a page-level action anywhere while it is open.
-    fn overlay_occludes(&self, _pos: Point) -> bool {
         self.is_open()
     }
 }

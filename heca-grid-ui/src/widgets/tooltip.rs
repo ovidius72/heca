@@ -26,7 +26,7 @@
 //! dropdown, and a long tip wraps inside the window instead of running off it.
 
 use std::cell::RefCell;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use crate::builders::{IntoComponent, LayoutExt, Parent, StyleExt};
 use crate::component::{Base, Component, PaintCx, paint_child};
@@ -34,7 +34,7 @@ use crate::style::{Fill, Length, Space, Spacing};
 use crate::widgets::overlay::{BesideSide, OverlayPosition, PanelElevation};
 use crate::widgets::{Flex, Label, Overlay};
 use heca_core::layout::{Point, Rectangle, Size};
-use heca_reactive::{Signal, SignalGet, SignalWith, signal};
+use heca_reactive::{Signal, SignalGet, SignalUpdate, SignalWith, signal};
 use heca_theme::{Motion, Timing};
 
 /// Smallest rect containing both `a` and `b` (widget bounds ∪ bubble rect).
@@ -139,6 +139,9 @@ pub struct Tip {
     /// The bubble — a light layer beside the widget, kept across reveals: laid out and painted only
     /// while it shows.
     bubble: Rc<RefCell<Overlay>>,
+    position: Signal<OverlayPosition>,
+    measured: Rc<RefCell<Option<BubbleLayout>>>,
+    paint_viewport: Rc<std::cell::Cell<Option<PaintViewport>>>,
     /// Where the bubble was last **painted** (`None`: not painted) — what is on screen once that
     /// frame is shown.
     drawn: Rc<std::cell::Cell<Option<Rectangle>>>,
@@ -146,6 +149,20 @@ pub struct Tip {
     /// change to repaint — with every place it was or is included — in any host that repaints only
     /// what changed, whether it paints before or after it asks.
     announced: Rc<RefCell<Announcement>>,
+}
+
+#[derive(Clone, Copy)]
+struct PaintViewport {
+    laid_out: Size,
+    target: Size,
+}
+
+struct BubbleLayout {
+    position: OverlayPosition,
+    viewport: Size,
+    font: f32,
+    theme: Weak<heca_theme::Theme>,
+    panel: Option<Rectangle>,
 }
 
 /// A word change can leave the painted rectangle identical.
@@ -185,14 +202,17 @@ impl Tip {
             .padding_x(PAD_X)
             .padding_y(PAD_Y)
             .child(content);
+        let position = panel.base().scoped(|| {
+            signal(OverlayPosition::Beside {
+                anchor: Rectangle::from_size(Size::new(0.0, 0.0)),
+                gap: Space::Step(GAP),
+                side: BesideSide::default(),
+            })
+        });
         let layer = Overlay::new()
             .blocking(false)
             .keyboard(false)
-            .beside(
-                Rectangle::from_size(Size::new(0.0, 0.0)),
-                BesideSide::default(),
-                0.0,
-            )
+            .follow_floating_position(position)
             .panel_edge(Fill::theme("accent").alpha("tooltip_border"))
             .panel_glow(BUBBLE_GLOW)
             .panel_elevation(PanelElevation::Hover)
@@ -205,6 +225,9 @@ impl Tip {
             origin: Origin::Explicit,
             widget,
             bubble: Rc::new(RefCell::new(layer)),
+            position,
+            measured: Rc::default(),
+            paint_viewport: Rc::default(),
             drawn: Rc::default(),
             announced: Rc::default(),
         }
@@ -356,135 +379,180 @@ fn surface_font(base: &Base) -> f32 {
     }
 }
 
-/// **Is this widget's bubble up?** Hovered, declared, with something to say, and rested past the
-/// delay.
-///
-/// One answer, read by the paint, the damage and the wake — so a bubble is never drawn in a frame
-/// that was not repainted for it, and never leaves a ghost behind.
-fn shown(base: &Base) -> Option<&Tip> {
+/// A hovered explicit tooltip silences the automatic fallbacks in its own subtree.
+pub(crate) fn hand_tip_here(base: &Base) -> bool {
+    base.hovered()
+        && base
+            .tooltip
+            .as_ref()
+            .is_some_and(|tip| !tip.is_automatic() && tip.says_something())
+}
+
+/// The hovered tooltip that can reveal, and the remaining delay before it does.
+fn pending(base: &Base, hand_tip_above: bool) -> Option<(&Tip, f32)> {
     let tip = base.tooltip.as_ref()?;
     let rested = base.pointer.hovered_for()?;
-    (rested >= tip.delay() && tip.says_something()).then_some(tip)
-}
-
-/// Lay the bubble out for `base` and place it beside the widget, inside `viewport`. The panel ends
-/// up where it is drawn; its rect is returned.
-fn place_bubble(base: &Base, tip: &Tip, viewport: Size) -> Option<Rectangle> {
-    let font = surface_font(base);
-    let mut layer = tip.bubble.borrow_mut();
-    layer.set_position(OverlayPosition::Beside {
-        anchor: base.bounds,
-        gap: Space::Step(GAP),
-        side: tip.side,
-    });
-    // The layer places its panel once layout finishes. It is laid out again every paint, so it
-    // follows the widget every paint and never asks for one.
-    let mut engine = crate::LayoutEngine::new().base_font(font);
-    engine.compute(&mut *layer, viewport);
-    // A bubble too wide for the window was narrowed to it, and lays out again at its new width.
-    if crate::component::take_needs_layout(&*layer) {
-        engine.compute(&mut *layer, viewport);
-    }
-    let rect = layer.panel_bounds();
-    (rect.size.w > 0.0).then_some(rect)
-}
-
-/// **Draw the widget's tooltip, if it has one and the pointer has rested on it.**
-///
-/// Called from [`paint_child`] for every widget in the tree, beside
-/// the hint letter and the drag feedback — the three things the framework draws *over* a widget
-/// from state it already keeps, so nothing opts in.
-pub(crate) fn paint_tooltip(c: &dyn Component, cx: &mut PaintCx) {
-    let base = c.base();
-    let Some(declared) = base.tooltip.as_ref() else {
-        return;
-    };
-    let quiet = declared.is_automatic() && cx.hand_tip_above;
-    let tip = (base.visible.get_untracked()
-        && !quiet
-        && !base
+    if !base.visible.get_untracked()
+        || base.is_hidden()
+        || (hand_tip_above && tip.is_automatic())
+        || !tip.says_something()
+        || base
             .children
             .iter()
-            .any(|child| owns_hover_tip(child.as_ref())))
-    .then(|| shown(base))
-    .flatten();
-    let rect = tip.and_then(|tip| place_bubble(base, tip, cx.viewport()));
-    declared.drawn.set(rect);
-    let (Some(tip), Some(_)) = (tip, rect) else {
-        return;
-    };
-    // The layer draws itself — on the overlay layer, above later siblings, never clipped — with its
-    // frame and the content.
-    paint_child(&*tip.bubble.borrow(), cx);
+            .any(|child| owns_hover_tip(child.as_ref()))
+    {
+        return None;
+    }
+    Some((tip, (tip.delay() - rested).max(0.0)))
 }
 
 /// A descendant's specific explanation takes priority over its ancestor's general help,
-/// including while its reveal delay is pending. Pointer routing already owns the hover path.
-/// A label's own cut-text tooltip does not: a tooltip written by hand around it wins.
+/// including while its reveal delay is pending. Automatic fallbacks do not take precedence.
 fn owns_hover_tip(c: &dyn Component) -> bool {
-    let base = c.base();
-    base.visible.get_untracked()
-        && base.hovered()
-        && (base
-            .tooltip
-            .as_ref()
-            .is_some_and(|tip| tip.says_something() && !tip.is_automatic())
-            || base
+    c.is_shown()
+        && c.base().hovered()
+        && (hand_tip_here(c.base())
+            || c.base()
                 .children
                 .iter()
                 .any(|child| owns_hover_tip(child.as_ref())))
 }
 
-/// **Seconds until this widget's bubble appears**, or `None` when nothing is pending.
-///
-/// Folded into [`FrameWalk::next_redraw`](crate::FrameWalk::next_redraw) so the host
-/// sleeps through the delay and wakes exactly once, rather than redrawing every frame — and so a
-/// bubble appears on time even when the pointer has stopped moving and nothing else would.
-pub(crate) fn wake(base: &Base) -> Option<f32> {
-    let tip = base.tooltip.as_ref()?;
-    if let Some(rested) = base.pointer.hovered_for()
-        && rested < tip.delay()
+/// Resolve the visible bubble's geometry through the shared layout engine when a layout input
+/// changes. Repaints and damage probes use the same measured panel.
+fn bubble_bounds(base: &Base, tip: &Tip, viewport: Size) -> Option<Rectangle> {
+    let font = surface_font(base);
+    let position = OverlayPosition::Beside {
+        anchor: base.bounds,
+        gap: Space::Step(GAP),
+        side: tip.side,
+    };
+    let theme = Rc::downgrade(&crate::layout::laid_out().1);
+    let mut layer = tip.bubble.borrow_mut();
+    let mut measured = tip.measured.borrow_mut();
+    if let Some(last) = measured.as_ref()
+        && last.position == position
+        && last.viewport == viewport
+        && last.font == font
+        && last.theme.ptr_eq(&theme)
+        && !crate::component::take_needs_layout(&*layer)
+        && !crate::component::has_before_measure_work(&*layer)
     {
-        return Some(tip.delay() - rested);
+        return last.panel;
     }
-    // Due, but not painted where it should be yet — it came due after this frame was painted: one
-    // more frame, now.
-    (bubble_now(base) != tip.drawn.get()).then_some(0.0)
+    tip.position.set(position);
+    let mut engine = crate::LayoutEngine::new().base_font(font);
+    engine.compute(&mut *layer, viewport);
+    // A wide bubble may be narrowed during layout and need a second pass.
+    if crate::component::take_needs_layout(&*layer) {
+        engine.compute(&mut *layer, viewport);
+    }
+    let rect = layer.panel_bounds();
+    let panel = (rect.size.w > 0.0).then_some(rect);
+    *measured = Some(BubbleLayout {
+        position,
+        viewport,
+        font,
+        theme,
+        panel,
+    });
+    panel
 }
 
-/// Where this widget's bubble is now, if it is up — against the viewport the tree was last laid out
-/// against, published onto every widget by the layout engine, the same number the paint pass uses.
-fn bubble_now(base: &Base) -> Option<Rectangle> {
-    shown(base).and_then(|tip| place_bubble(base, tip, base.viewport))
+/// **Draw the widget's tooltip, if it has one and the pointer has rested on it.**
+///
+/// Called from [`paint_child`] for every widget in the tree, beside the hint letter and drag
+/// feedback, so nothing opts in.
+pub(crate) fn paint_tooltip(c: &dyn Component, cx: &mut PaintCx) {
+    let base = c.base();
+    if let Some(tip) = &base.tooltip {
+        let viewport = cx.viewport();
+        tip.paint_viewport.set(Some(PaintViewport {
+            laid_out: base.viewport,
+            target: viewport,
+        }));
+        let rect = bubble_now(base, true, cx.hand_tip_above);
+        tip.drawn.set(rect);
+        // The host may draw several placements before collecting damage. The
+        // declaration itself may already be gone when that collection runs.
+        if let Some(current) = rect {
+            let footprint = match base.last_bubble.get() {
+                Some(previous) if previous != current => union(previous, current),
+                _ => current,
+            };
+            base.last_bubble.set(Some(footprint));
+        }
+        if rect.is_some() {
+            paint_child(&*tip.bubble.borrow(), cx);
+        }
+    }
 }
 
-/// **Whether the bubble appeared, moved or went since a repaint last asked** — so the widget counts
-/// as needing paint at that moment, with nothing marking it: the reveal comes on a timed wake, when
-/// no event touched the widget, and a host that repaints only what changed would otherwise draw the
-/// bubble cut to whatever else changed, or not at all.
-pub(crate) fn bubble_changed(base: &Base) -> bool {
+/// Seconds until a tooltip needs to be drawn or erased.
+pub(crate) fn wake(base: &Base, hand_tip_above: bool) -> Option<f32> {
+    let tip = base.tooltip.as_ref()?;
+    let expected = match pending(base, hand_tip_above) {
+        Some((_, rest)) if rest > 0.0 => return Some(rest),
+        Some((tip, _)) => bubble_bounds(base, tip, tooltip_viewport(base, tip)),
+        None => None,
+    };
+    (expected != tip.drawn.get()).then_some(0.0)
+}
+
+fn bubble_now(base: &Base, visible: bool, hand_tip_above: bool) -> Option<Rectangle> {
+    if !visible {
+        return None;
+    }
+    let (tip, rest) = pending(base, hand_tip_above)?;
+    (rest == 0.0)
+        .then(|| bubble_bounds(base, tip, tooltip_viewport(base, tip)))
+        .flatten()
+}
+
+fn tooltip_viewport(base: &Base, tip: &Tip) -> Size {
+    tip.paint_viewport
+        .get()
+        .filter(|last| last.laid_out == base.viewport)
+        .map_or(base.viewport, |last| last.target)
+}
+
+/// Whether the bubble appeared, moved, changed words or went since the last repaint.
+pub(crate) fn bubble_changed(base: &Base, visible: bool, hand_tip_above: bool) -> bool {
     let Some(tip) = base.tooltip.as_ref() else {
-        return false;
+        return base.last_bubble.get().is_some();
     };
     let drawn = tip.drawn.get();
     let announced = tip.announced.borrow();
-    drawn != announced.rect
-        || bubble_now(base) != drawn
+    drawn != base.last_bubble.get()
+        || drawn != announced.rect
+        || bubble_now(base, visible, hand_tip_above) != drawn
         || (drawn.is_some()
             && !tip.widget
             && tip.text.with_untracked(|words| *words != announced.words))
 }
 
-/// **The rect a repaint must cover** for this widget — its own bounds, plus its bubble where it is
-/// now and where it was last announced, because the bubble draws on the overlay layer well outside
-/// them and a bubble that moved or went must be painted over in its old place.
-pub(crate) fn damage(base: &Base) -> Rectangle {
+/// Add the current and previous bubble extents to the widget's damage.
+pub(crate) fn damage(
+    base: &Base,
+    visible: bool,
+    hand_tip_above: bool,
+    bounds: Rectangle,
+) -> Rectangle {
     let Some(tip) = base.tooltip.as_ref() else {
-        return base.bounds;
+        return base
+            .last_bubble
+            .take()
+            .map_or(bounds, |old| union(bounds, old));
     };
-    let (now, drawn) = (bubble_now(base), tip.drawn.get());
+    let now = bubble_now(base, visible, hand_tip_above);
+    let drawn = if visible {
+        tip.drawn.get()
+    } else {
+        tip.drawn.take()
+    };
     let mut announced = tip.announced.borrow_mut();
-    let before = std::mem::replace(&mut announced.rect, drawn);
+    announced.rect = visible.then_some(drawn).flatten();
+    let before = base.last_bubble.replace(announced.rect);
     if drawn.is_some() && !tip.widget {
         tip.text
             .with_untracked(|words| announced.words.clone_from(words));
@@ -492,7 +560,7 @@ pub(crate) fn damage(base: &Base) -> Rectangle {
     [now, drawn, before]
         .into_iter()
         .flatten()
-        .fold(base.bounds, union)
+        .fold(bounds, union)
 }
 
 /// **A tooltip on a region that is not a widget you can put a builder on.**

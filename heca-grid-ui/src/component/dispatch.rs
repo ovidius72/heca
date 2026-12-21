@@ -1,6 +1,7 @@
 //! **Events reaching the tree**: the one walk that delivers them, and the focus path keys take.
 
 use super::*;
+use heca_reactive::SignalUpdate as _;
 
 /// Combine two "seconds until next redraw" requests, keeping the sooner one
 /// (`None` means "no request").
@@ -12,29 +13,38 @@ pub fn soonest_redraw(a: Option<f32>, b: Option<f32>) -> Option<f32> {
     }
 }
 
-/// **The timed redraws a widget's own feedback and its children ask for** — its tooltip, its press
-/// flash, and each child's [`next_redraw`](crate::FrameWalk::next_redraw). What
-/// [`FrameWalk::next_redraw`] does by default; a widget that has a
-/// timed redraw of its own adds it to this instead of walking the children again.
+/// Collect the earliest deadline for this widget and its descendants.
 pub fn subtree_next_redraw(base: &crate::Base) -> Option<f32> {
-    if !base.runs_stepped
+    redraw_with_ancestor_tip(base, false, true)
+}
+
+fn redraw_with_ancestor_tip(base: &crate::Base, hand_tip_above: bool, shown: bool) -> Option<f32> {
+    if base.is_hidden() || !base.visible.get_untracked() {
+        return None;
+    }
+    if shown
+        && !base.runs_stepped
         && (base.presence.is_animated() || base.runs.iter().any(|run| run.starts_on_mount()))
     {
         return Some(0.);
     }
-    let mut soonest = soonest_redraw(
-        crate::widgets::tooltip::wake(base),
-        crate::flash::wake(base),
-    );
-    // Its timed values: a stepped cycle's next jump, a timer's next tick.
-    for run in &base.runs {
+    // A closed surface can still supply an image to a visible trigger. Tick clears
+    // hidden pulses, so only a placement actually painted since then can request a wake.
+    let mut soonest = None;
+    for run in base.paint_runs() {
         soonest = soonest_redraw(soonest, run.wake());
     }
-    for child in base.children.iter() {
-        // Framework feedback also applies to a child that overrides its own deadline hook.
+    if shown {
+        soonest = soonest_redraw(soonest, crate::widgets::tooltip::wake(base, hand_tip_above));
+        for run in &base.runs {
+            soonest = soonest_redraw(soonest, run.wake());
+        }
+    }
+    let hand_tip_above = hand_tip_above || (shown && crate::widgets::tooltip::hand_tip_here(base));
+    for child in &base.children {
         soonest = soonest_redraw(
             soonest,
-            soonest_redraw(child.next_redraw(), crate::flash::wake(child.base())),
+            redraw_with_ancestor_tip(child.base(), hand_tip_above, shown && child.is_shown()),
         );
     }
     soonest
@@ -219,12 +229,37 @@ pub(crate) fn focus_path(node: &dyn Component) -> Option<Vec<usize>> {
 /// (`ScrollPageDown`, `Dismiss`), addressed to the focused region, and whichever widget in there
 /// owns it answers. A [`Event::Hint`] runs the target's own pick and nothing below it.
 pub(crate) fn deliver_to_path(node: &mut dyn Component, path: &[usize], ev: &Event) -> Handled {
+    deliver_with_parent(node, path, ev, None)
+}
+
+pub(crate) fn deliver_to_root_path(
+    node: &mut dyn Component,
+    path: &[usize],
+    ev: &Event,
+) -> Handled {
+    deliver_with_parent(node, path, ev, Some(None))
+}
+
+fn deliver_with_parent(
+    node: &mut dyn Component,
+    path: &[usize],
+    ev: &Event,
+    layout_parent: Option<Option<u64>>,
+) -> Handled {
+    if let (Some(parent), Some(actual)) = (node.base().layout_parent, layout_parent) {
+        parent.set(actual);
+    }
     if own_capture(node, ev) == Handled::Yes {
         return Handled::Yes;
     }
     if let Some((head, rest)) = path.split_first() {
+        let layout_parent = node
+            .base()
+            .layout_parent_for_children(layout_parent.flatten())
+            .map(Some)
+            .or(layout_parent);
         let from_subtree = match node.base_mut().children.get_mut(*head) {
-            Some(child) => deliver_to_path(child.as_mut(), rest, ev),
+            Some(child) => deliver_with_parent(child.as_mut(), rest, ev, layout_parent),
             None => Handled::No,
         };
         after_subtree(node, ev, from_subtree);
@@ -287,7 +322,7 @@ pub(crate) fn run_pick(node: &mut dyn Component) {
         crate::intent::dispatching_to(node.base().dispatch_to.clone(), || hint.run());
         // A picked control shows it was pressed, as a click on it does.
         if node.base().is_control() {
-            node.base_mut().press.trigger();
+            node.base_mut().trigger_press();
         }
         return;
     }
@@ -351,7 +386,7 @@ pub(crate) fn react(node: &mut dyn Component, ev: &Event) -> Handled {
             return Handled::No;
         }
         CLICK_TAKEN.with(|c| c.set(Some(kind)));
-        node.base_mut().press.trigger();
+        node.base_mut().trigger_press();
     }
     let said = node.base_mut().run_handlers(ev);
     if let Some(part) = said.clicks_part {

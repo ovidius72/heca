@@ -530,6 +530,28 @@ mod tests {
     }
 
     #[test]
+    fn retirement_survives_a_slow_sibling_and_stops_waking_when_drained() {
+        // Put the first poll in the past so its retry is already due by the end of the turn.
+        let sibling_finished = Instant::now();
+        let retry = sibling_finished - HIDDEN_READ_EVERY;
+        let start = retry - HIDDEN_READ_EVERY;
+        let mut retirement = GpuRetirement { due: Some(start) };
+
+        let busy = retirement.tick(start, || Ok(wgpu::PollStatus::Poll));
+        assert_eq!(turn_wake([busy, None]), ControlFlow::WaitUntil(retry));
+
+        let timer = sibling_finished + HIDDEN_READ_EVERY;
+        let drained = retirement.tick(sibling_finished, || Ok(wgpu::PollStatus::QueueEmpty));
+        assert_eq!(
+            turn_wake([drained, Some(timer)]),
+            ControlFlow::WaitUntil(timer)
+        );
+
+        let idle = retirement.tick(timer, || panic!("polled a drained queue"));
+        assert_eq!(turn_wake([idle, None]), ControlFlow::Wait);
+    }
+
+    #[test]
     fn a_slow_sibling_cannot_discard_a_due_gpu_wake() {
         let now = Instant::now();
         let due = now - Duration::from_millis(1);

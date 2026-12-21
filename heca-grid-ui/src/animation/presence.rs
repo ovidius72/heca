@@ -4,9 +4,8 @@ use super::{AnimationFrame, AnimationModel};
 
 /// **Where a surface is in its coming and going.**
 ///
-/// A widget that can appear and disappear embeds one of these the way a clickable widget embeds a
-/// [`Flash`](crate::effects::Flash): construct it, [`enter`](Presence::enter) or
-/// [`leave`](Presence::leave) it, tick it, and paint its [`frame`](Presence::frame).
+/// The library starts an arrival with [`enter`](Presence::enter) or an exit with
+/// [`leave`](Presence::leave) and paints the resulting [`frame`](Presence::frame).
 /// [`Overlay`](crate::widgets::Overlay) is the first and the reference.
 ///
 /// **The animation is optional and that is the whole of it.** No animation ⇒ entering and leaving

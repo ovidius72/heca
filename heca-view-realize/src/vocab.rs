@@ -4,7 +4,37 @@
 use heca_grid_ui::{ButtonVariant, ToastPosition, ToastSeverity, WidgetSize};
 use heca_view::{PropValue, ViewNode, ViewSize, ViewVariant};
 
-pub(crate) const ANIMATION: &str = "animation";
+// The common reader and Describe registration must agree on who owns each wire name.
+macro_rules! common_properties {
+    ($($name:ident = $wire:literal),+ $(,)?) => {
+        $(pub(crate) const $name: &str = $wire;)+
+        pub(crate) const COMMON_PROPERTIES: &[&str] = &[$($name),+];
+    };
+}
+
+common_properties! {
+    ANIMATION = "animation",
+    KEY = "key",
+    SLOT = "slot",
+    HIDDEN = "hidden",
+    HIDDEN_WHILE_EMPTY = "hidden_while_empty",
+    HINTABLE = "hintable",
+    KEYBOARD_TO = "keyboard_to",
+    FOCUS_FALLBACK = "focus_fallback",
+    TOOLTIP = "tooltip",
+    TOOLTIP_SIDE = "tooltip_side",
+    TOOLTIP_DELAY = "tooltip_delay",
+    TOOLTIP_QUICK = "tooltip_quick",
+    VISIBLE = "visible",
+    HINT_PLACEMENT = "hint_placement",
+    HINT_SIZE = "hint_size",
+    HINT_TONE = "hint_tone",
+    HINT_OFFSET_Y = "hint_offset_y",
+    HINT_ANCHOR = "hint_anchor",
+    HINT_OUTSIDE = "hint_outside",
+    HINT_SCOPE = "hint_scope",
+    HINT_COLOR = "hint_color",
+}
 
 /// Read the native vocabulary without building a live animation during validation.
 pub(crate) fn animation(value: &PropValue) -> Option<heca_grid_ui::Animation> {

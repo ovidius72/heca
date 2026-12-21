@@ -242,12 +242,11 @@ pub(super) fn list(
     use heca_grid_ui::widgets::List;
     use heca_reactive::{SignalGet, create_effect, signal};
 
-    let items: Vec<ViewNode> = node.children.clone();
-    let positions = signal((0..items.len()).collect::<Vec<usize>>());
-    let later = cx.later();
+    let positions = signal((0..node.children.len()).collect::<Vec<usize>>());
+    let build = cx.deferred_children(node);
     let kind = node.kind.clone();
     let mut list = List::new(positions).render_item(move |&at, _| {
-        later.build(&items[at]).unwrap_or_else(|error| {
+        build(at).unwrap_or_else(|error| {
             eprintln!("[heca] a {kind} item could not be built: {error}");
             heca_grid_ui::WidgetModel::new(Flex::row())
         })

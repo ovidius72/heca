@@ -8,14 +8,11 @@ mod common;
 use common::click_at;
 use heca_grid_ui::prelude::*;
 use heca_grid_ui::widgets::{Input, Row};
-use heca_grid_ui::{Base, Button, Component, FrameWalk as _, LayoutEngine, PointerButton, Size};
+use heca_grid_ui::{Base, Button, Component, LayoutEngine, PointerButton, Size};
 use std::cell::RefCell;
 use std::rc::Rc;
 
 type Log = Rc<RefCell<Vec<String>>>;
-
-/// Long enough for any press flash to have faded, in seconds.
-const FADED: f32 = 10.0;
 
 /// A control, and nothing else: whether it shows a press is the framework's.
 struct Pressable {
@@ -152,6 +149,7 @@ fn a_click_in_a_field_inside_a_clickable_row_is_the_rows_and_focuses_the_field()
 /// double click the inner one does not listen to is the outer one's.
 #[test]
 fn only_the_control_that_used_the_event_shows_the_press() {
+    heca_grid_ui::clock::hold();
     let log: Log = Rc::default();
     let mut outer = Pressable::new()
         .key("outer")
@@ -171,8 +169,9 @@ fn only_the_control_that_used_the_event_shows_the_press() {
     assert_eq!(*log.borrow(), ["inner heard"], "a single click");
     assert!(pressed(&outer, "inner"), "the inner control shows it");
     assert!(!pressed(&outer, "outer"), "the outer one does not");
-    // Both flashes fade before the second click.
-    outer.tick(FADED);
+    // Let the first press fade while still inside the double-click interval.
+    heca_grid_ui::clock::advance(heca_grid_ui::Theme::default().colors.motion.normal);
+    assert!(!pressed(&outer, "inner"));
     log.borrow_mut().clear();
     click_at(&mut outer, at, PointerButton::Left);
     assert_eq!(

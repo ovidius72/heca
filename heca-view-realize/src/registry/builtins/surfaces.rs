@@ -1,7 +1,9 @@
-//! Stateful surfaces use native widgets, native signals and the shared typed props seam.
+//! Realized surfaces supply native builders with caller-owned live values.
 use super::*;
-use heca_grid_ui::builders::{IdentityExt, Parent as _};
-use heca_grid_ui::{Command, CommandPalette, Dialog, PropName, ToastAction, ToastSpec, ToastStack};
+use heca_grid_ui::builders::Parent as _;
+use heca_grid_ui::{
+    Command, CommandPalette, Component, Dialog, PropName, ToastAction, ToastSpec, ToastStack,
+};
 use heca_reactive::signal;
 use serde::{Deserialize, Serialize};
 
@@ -60,7 +62,10 @@ pub(super) fn dialog(node: &ViewNode, cx: &mut RealizeCx<'_>) -> Result<Dialog, 
     }
     // The dialog's state, held here so a dismissal and a new description can both write it; its
     // described `default_open` lands in it.
-    let open = heca_reactive::signal(false);
+    let initial: OpenInputs = cx.state(node)?;
+    let open = dialog
+        .base()
+        .scoped(move || signal(initial.opened.unwrap_or(false)));
     dialog = with_props(dialog.open(open), node, cx.theme());
     let dismissed = intent_carrier(node, ViewEvent::Dismiss);
     let emit = cx.emit.clone();
@@ -70,11 +75,12 @@ pub(super) fn dialog(node: &ViewNode, cx: &mut RealizeCx<'_>) -> Result<Dialog, 
             emit(intent.clone());
         }
     });
-    Ok(dialog.on_props(move |state: &OpenInputs, _| {
+    cx.bind_state(node, &mut dialog, move |state: OpenInputs| {
         if let Some(value) = state.opened {
             open.set(value);
         }
-    }))
+    });
+    Ok(dialog)
 }
 
 pub(super) fn command_palette(
@@ -82,10 +88,12 @@ pub(super) fn command_palette(
     cx: &mut RealizeCx<'_>,
 ) -> Result<CommandPalette, RealizeError> {
     let input: PaletteInputs = cx.state(node)?;
+    let initial = palette_state(node, cx.theme())?;
     // The query, held here: the palette types into it, a form reads it, a new description writes
     // it.
-    let query = heca_reactive::signal(String::new());
-    let mut palette = CommandPalette::new().query(query);
+    let inputs = super::super::state::Inputs::new(initial.query.unwrap_or_default());
+    let query = inputs.source;
+    let mut palette = CommandPalette::new();
     for mode in input.modes {
         palette = palette.mode(mode.sigil, mode.name);
     }
@@ -126,25 +134,31 @@ pub(super) fn command_palette(
         commands.push(command);
     }
     palette = palette.commands(commands);
-    let open = heca_reactive::signal(false);
-    palette = with_props(palette.open(open), node, cx.theme());
+    let open = inputs.local(initial.opened.unwrap_or(false));
+    palette = with_props(palette.open(open), node, cx.theme()).query(query);
     if let Some(intent) = intent_carrier(node, ViewEvent::Dismiss) {
         let emit = cx.emit.clone();
         palette = palette.on_dismiss(move || emit(intent.clone()));
     }
     if let Some(name) = name_prop(node) {
-        cx.forms
-            .bind(name.clone(), Box::new(move || query.get_untracked().into()));
+        inputs
+            .clone()
+            .field(cx.forms, Some(name.clone()), |inputs| {
+                inputs.source.get_untracked().into()
+            });
         cx.forms.bind_text_signal(name, query);
     }
-    Ok(palette.on_props(move |state: &PaletteState, _| {
-        if let Some(value) = state.opened {
-            open.set(value);
-        }
-        if let Some(value) = &state.query {
-            query.set(value.clone());
-        }
-    }))
+    cx.bind_state(node, &mut palette, move |state: PaletteState| {
+        heca_reactive::batch(|| {
+            if let Some(value) = state.opened {
+                open.set(value);
+            }
+            if let Some(value) = state.query {
+                inputs.source.set(value);
+            }
+        });
+    });
+    Ok(palette)
 }
 
 /// Command is a declaration consumed by a palette, never a placeholder render node.
@@ -244,10 +258,10 @@ pub(super) fn toast_stack(
     cx: &mut RealizeCx<'_>,
 ) -> Result<ToastStack, RealizeError> {
     let current = queue(node, cx.theme())?;
-    let items = signal(current.items);
-    let max_lines = signal(current.max_lines);
+    let inputs = super::super::state::Inputs::new(current.items);
+    let max_lines = inputs.local(current.max_lines);
     let mut stack = with_props(
-        ToastStack::new(items).max_lines(max_lines),
+        ToastStack::new(inputs.source).max_lines(max_lines),
         node,
         cx.theme(),
     );
@@ -267,8 +281,11 @@ pub(super) fn toast_stack(
             )
         });
     }
-    Ok(stack.on_props(move |state: &QueueState, _| {
-        items.set(state.items.clone());
-        max_lines.set(state.max_lines);
-    }))
+    cx.bind_state(node, &mut stack, move |state: QueueState| {
+        heca_reactive::batch(|| {
+            inputs.source.set(state.items);
+            max_lines.set(state.max_lines);
+        });
+    });
+    Ok(stack)
 }

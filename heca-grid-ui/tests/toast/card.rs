@@ -442,3 +442,22 @@ fn the_close_button_is_there_only_on_a_dismissible_card() {
     assert!(width_of_close(true) > 0.0, "a dismissible card shows its ×");
     assert_eq!(width_of_close(false), 0.0, "one that is not shows none");
 }
+
+#[test]
+fn rebinding_open_disposes_the_old_toasts_pending_close() {
+    use heca_reactive::{SignalGet as _, SignalUpdate as _};
+
+    let first = heca_reactive::signal(true);
+    let current = heca_reactive::signal(true);
+    let mut toast = Toast::info("Saved").animation(Animation::Fade).open(first);
+    layout_toast(&mut toast);
+    first.set(false);
+
+    let mut toast = toast.open(current);
+    toast.tick(0.0);
+    assert!(current.get_untracked());
+
+    current.set(false);
+    toast.tick(0.0);
+    assert!(toast.presence().is_some_and(|p| p.is_leaving()));
+}

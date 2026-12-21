@@ -5,6 +5,76 @@ use crate::{FormBindings, IntentEmitter};
 use heca_grid_ui::Theme;
 use heca_view::{PropMap, ViewNode, WidgetId};
 
+/// Typed inputs travel with accepted children. The diagnostic path always
+/// refers to the original wire description, even when a sibling is rejected.
+#[derive(Clone, Default)]
+struct Inputs {
+    own: Option<super::describe::Values>,
+    by_retained_index: std::collections::BTreeMap<usize, Inputs>,
+    tooltip: Option<usize>,
+}
+
+pub(super) struct Prepared {
+    pub(super) node: ViewNode,
+    inputs: Inputs,
+}
+
+impl Prepared {
+    /// A virtual list keeps its description and sparse typed inputs together.
+    pub(super) fn retain(node: &ViewNode, cursor: Option<Cursor<'_>>) -> Self {
+        Self {
+            node: node.clone(),
+            inputs: cursor
+                .map(|cursor| cursor.inputs.clone())
+                .unwrap_or_default(),
+        }
+    }
+
+    pub(super) fn root(&self) -> Cursor<'_> {
+        Cursor {
+            node: &self.node,
+            inputs: &self.inputs,
+            stripped: false,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Cursor<'a> {
+    node: &'a ViewNode,
+    inputs: &'a Inputs,
+    stripped: bool,
+}
+
+impl<'a> Cursor<'a> {
+    pub(super) fn values(self) -> Option<super::describe::Values> {
+        self.inputs.own.clone()
+    }
+
+    /// Keep the prepared inputs attached to the exact content passed to a factory.
+    pub(super) fn content(self, node: &'a ViewNode) -> Self {
+        Self {
+            node,
+            stripped: self.inputs.tooltip.is_some(),
+            ..self
+        }
+    }
+
+    pub(super) fn child(self, parent: &ViewNode, index: usize) -> Option<Self> {
+        // A custom factory can supply a replacement tree. Its data must be decoded afresh.
+        if !std::ptr::eq(self.node, parent) {
+            return None;
+        }
+        let skipped = self.inputs.tooltip.is_some_and(|tip| tip <= index) && self.stripped;
+        let retained = index + usize::from(skipped);
+        Some(Self {
+            node: super::described_child(self.node, index)?,
+            stripped: false,
+            inputs: self.inputs.by_retained_index.get(&retained)?,
+        })
+    }
+}
+
 impl WidgetRegistry {
     /// Validate the session's stored factory inputs without creating a widget.
     pub fn validate_factory(
@@ -35,24 +105,30 @@ impl WidgetRegistry {
         factory: &WidgetId,
         args: &PropMap,
         theme: &Theme,
-    ) -> Result<ViewNode, RealizeError> {
-        let mut prepared = factory_node(factory, args);
-        let mut diagnostics = Vec::new();
-        self.prepare_node(&mut prepared, theme, &mut Vec::new(), &mut diagnostics)?;
+    ) -> Result<Prepared, RealizeError> {
+        let (prepared, diagnostics) = self.prepare_tree(factory_node(factory, args), theme)?;
         match diagnostics.into_iter().next() {
             Some(error) => Err(error),
             None => Ok(prepared),
         }
     }
 
-    pub(super) fn prepare(&self, node: &ViewNode, theme: &Theme) -> Result<ViewNode, RealizeError> {
-        let mut prepared = node.clone();
-        let mut diagnostics = Vec::new();
-        self.prepare_node(&mut prepared, theme, &mut Vec::new(), &mut diagnostics)?;
+    pub(super) fn prepare(&self, node: &ViewNode, theme: &Theme) -> Result<Prepared, RealizeError> {
+        let (prepared, diagnostics) = self.prepare_tree(node.clone(), theme)?;
         for diagnostic in &diagnostics {
             (self.diagnostic)(diagnostic);
         }
         Ok(prepared)
+    }
+
+    fn prepare_tree(
+        &self,
+        mut node: ViewNode,
+        theme: &Theme,
+    ) -> Result<(Prepared, Vec<RealizeError>), RealizeError> {
+        let mut diagnostics = Vec::new();
+        let inputs = self.prepare_node(&mut node, theme, &mut Vec::new(), &mut diagnostics)?;
+        Ok((Prepared { node, inputs }, diagnostics))
     }
 
     fn prepare_node(
@@ -61,7 +137,8 @@ impl WidgetRegistry {
         theme: &Theme,
         path: &mut Vec<usize>,
         diagnostics: &mut Vec<RealizeError>,
-    ) -> Result<(), RealizeError> {
+    ) -> Result<Inputs, RealizeError> {
+        let mut inputs = Inputs::default();
         let definition = self.get(&node.kind).ok_or_else(|| RealizeError {
             kind: RealizeErrorKind::UnknownWidget(node.kind.clone()),
             path: path.clone(),
@@ -93,11 +170,18 @@ impl WidgetRegistry {
             }
         }
         // A property every kind takes: a time that does not read is said, never dropped in silence.
-        if let Some(Err(detail)) = node.props.get("tooltip_delay").map(crate::vocab::motion) {
-            let mut error =
-                RealizeError::invalid_property(node.kind.clone(), "tooltip_delay", detail);
+        if let Some(Err(detail)) = node
+            .props
+            .get(crate::vocab::TOOLTIP_DELAY)
+            .map(crate::vocab::motion)
+        {
+            let mut error = RealizeError::invalid_property(
+                node.kind.clone(),
+                crate::vocab::TOOLTIP_DELAY,
+                detail,
+            );
             error.path = path.clone();
-            node.props.remove("tooltip_delay");
+            node.props.remove(crate::vocab::TOOLTIP_DELAY);
             diagnostics.push(error);
         }
         for validate in &definition.validators {
@@ -119,20 +203,41 @@ impl WidgetRegistry {
                 }
             }
         }
+        if let Some(description) = &definition.description {
+            let begin = diagnostics.len();
+            let values = description
+                .read(node, theme, diagnostics)
+                .map_err(|mut error| {
+                    error.path = path.clone();
+                    error
+                })?;
+            for error in &mut diagnostics[begin..] {
+                error.path = path.clone();
+            }
+            inputs.own = Some(values);
+        }
         let children = std::mem::take(&mut node.children);
         for (index, mut child) in children.into_iter().enumerate() {
             path.push(index);
             // Even an unusable child must identify a known implementation/version. No
             // registration or compatibility error is hidden by the parent's child contract.
-            self.prepare_node(&mut child, theme, path, diagnostics)?;
+            let child_inputs = self.prepare_node(&mut child, theme, path, diagnostics)?;
             path.pop();
             // A child in the `tooltip` slot is what the node shows on hover, not one of its
             // children: every kind takes one, whatever children it accepts.
-            if crate::intents::slot_of(&child) == Some(crate::intents::TOOLTIP_SLOT)
+            let tooltip = crate::intents::slot_of(&child) == Some(crate::intents::TOOLTIP_SLOT);
+            if tooltip
                 || metadata.accepts_children
                     && (metadata.child_types.is_empty()
                         || metadata.child_types.contains(&child.kind))
             {
+                let retained = node.children.len();
+                if tooltip {
+                    inputs.tooltip.get_or_insert(retained);
+                }
+                if child_inputs.own.is_some() || !child_inputs.by_retained_index.is_empty() {
+                    inputs.by_retained_index.insert(retained, child_inputs);
+                }
                 node.children.push(child);
             } else {
                 diagnostics.push(RealizeError {
@@ -148,7 +253,7 @@ impl WidgetRegistry {
                 });
             }
         }
-        Ok(())
+        Ok(inputs)
     }
 }
 

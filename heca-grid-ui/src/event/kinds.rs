@@ -424,4 +424,8 @@ impl EventKind {
             EventKind::Click | EventKind::DoubleClick | EventKind::TripleClick
         )
     }
+
+    pub(crate) fn activates_widget(self) -> bool {
+        matches!(self, Self::Click | Self::DoubleClick | Self::Key)
+    }
 }

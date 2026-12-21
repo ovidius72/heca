@@ -1,6 +1,7 @@
 //! Implementation interface shared by the widget, view and lifecycle attribute macros.
 
 use super::Component;
+use super::frame::FrameObservers;
 use super::mount_effects::{EffectQueue, Fields, MountEffects};
 use heca_reactive::{Scope, with_scope};
 use std::any::Any;
@@ -12,6 +13,7 @@ pub(crate) struct WindowMountContext {
     pub(crate) host: Option<Rc<dyn crate::runtime::MountContext>>,
     pub(crate) effects: EffectQueue,
     pub(crate) standalone: bool,
+    pub(crate) observers: FrameObservers,
 }
 
 thread_local! {
@@ -26,15 +28,20 @@ pub(crate) fn set_context(context: WindowMountContext) {
     CONTEXT.replace(context);
 }
 
+pub(super) fn frame_observers() -> Option<FrameObservers> {
+    CONTEXT.with_borrow(|cx| (cx.host.is_some() || cx.standalone).then(|| cx.observers.clone()))
+}
+
 /// Without installed window services, the retained root itself owns the queue. Nested layout
 /// and input passes inherit it rather than treating a subtree as another window.
 pub(crate) fn enter_tree(root: &mut dyn Component) -> impl Drop + use<> {
-    struct Restore(Option<EffectQueue>);
+    struct Restore(Option<(EffectQueue, FrameObservers)>);
     impl Drop for Restore {
         fn drop(&mut self) {
-            if let Some(previous) = self.0.take() {
+            if let Some((effects, observers)) = self.0.take() {
                 CONTEXT.with_borrow_mut(|cx| {
-                    cx.effects = previous;
+                    cx.effects = effects;
+                    cx.observers = observers;
                     cx.standalone = false;
                 });
             }
@@ -42,15 +49,22 @@ pub(crate) fn enter_tree(root: &mut dyn Component) -> impl Drop + use<> {
     }
     Restore(CONTEXT.with_borrow_mut(|cx| {
         if cx.host.is_some() || cx.standalone {
+            cx.observers.connect();
             return None;
         }
-        let queue = root
-            .base_mut()
-            .lifetime
+        let lifetime = &mut root.base_mut().lifetime;
+        let queue = lifetime
             .standalone_queue
             .get_or_insert_with(Default::default);
+        let observers = lifetime
+            .standalone_observers
+            .get_or_insert_with(Default::default);
+        observers.connect();
         cx.standalone = true;
-        Some(std::mem::replace(&mut cx.effects, queue.clone()))
+        Some((
+            std::mem::replace(&mut cx.effects, queue.clone()),
+            std::mem::replace(&mut cx.observers, observers.clone()),
+        ))
     }))
 }
 

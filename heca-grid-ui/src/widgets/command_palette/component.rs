@@ -13,11 +13,6 @@ impl Component for CommandPalette {
         &mut self.base
     }
 
-    // **What a host asks of a layer in front**, answered from whether it is open — the overlay
-    // inside does the covering, the scrim and the keyboard; these only report it.
-    fn overlay_active(&self) -> bool {
-        self.is_open()
-    }
     /// On screen while open, **and while its panel is still dissolving after it closed** — closed
     /// alone, the walk would stop drawing it and the panel's exit would never be seen.
     fn is_shown(&self) -> bool {
@@ -28,10 +23,6 @@ impl Component for CommandPalette {
     /// is.
     fn wraps_surface(&self) -> bool {
         true
-    }
-
-    fn overlay_occludes(&self, _pos: heca_core::layout::Point) -> bool {
-        self.is_open()
     }
 
     fn remeasure(&mut self) {

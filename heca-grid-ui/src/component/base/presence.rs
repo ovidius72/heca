@@ -2,6 +2,9 @@
 
 use super::*;
 
+#[derive(PartialEq)]
+struct OnClose;
+
 impl Base {
     /// **Kept in view while `cursor` is true**, as well as while the keyboard has it — CSS
     /// `scrollIntoView` for the item a list's cursor is on, or the field a caret is in. The
@@ -110,6 +113,15 @@ impl Base {
         self.style.layout.hidden
     }
 
+    /// Before placement, an ancestor may already be hidden by this frame's input.
+    pub(crate) fn hidden_before_layout(&self) -> bool {
+        self.is_hidden()
+            || self
+                .hidden_value
+                .as_ref()
+                .is_some_and(|hidden| hidden.now_untracked())
+    }
+
     /// A transparent wrapper with no participating child has no layout box.
     pub(crate) fn hidden_in_layout(&self) -> bool {
         self.is_hidden()
@@ -126,24 +138,24 @@ impl Base {
         self.open_due.as_ref().and_then(|due| due.take())
     }
 
-    /// **Start hearing this widget close** — on the first tick, when every builder has run, so it
-    /// listens to the `open` the widget ended up with (`.open(signal)` may have replaced it after
-    /// `.on_close(..)` was written). It runs on the change from open to closed, whoever closed it.
-    fn wire_on_close(&mut self) {
-        if self.on_close_wired {
-            return;
-        }
+    pub(crate) fn set_on_close(&mut self, on_close: impl Fn() + 'static) {
+        self.stop_following(&OnClose);
+        self.on_close = Some(std::rc::Rc::new(on_close));
+        self.on_close_wired = false;
+    }
+
+    /// Start listening after the first tick, or replace the listener after its source changes.
+    pub(super) fn wire_on_close(&mut self, previous_open: Option<bool>) {
         let Some(on_close) = self.on_close.clone() else {
             return;
         };
         self.on_close_wired = true;
         let open = self.open;
-        // In the widget's scope: it stops listening when the widget goes.
-        heca_reactive::with_scope(self.scope, || {
+        self.follow_as(OnClose, move || {
             heca_reactive::create_effect(move |was: Option<bool>| {
                 let now = heca_reactive::SignalGet::get(&open);
-                if was == Some(true) && !now {
-                    on_close();
+                if was.or(previous_open) == Some(true) && !now {
+                    heca_reactive::untrack(|| on_close());
                 }
                 now
             });
@@ -174,7 +186,9 @@ impl Base {
         // A widget that follows a host signal for focus catches up here, once a frame, for every
         // widget — see [`Base::follow_focus`].
         self.sync_focus_follow();
-        self.wire_on_close();
+        if !self.on_close_wired {
+            self.wire_on_close(None);
+        }
         // Background work this widget shows has finished ([`layout_wake`](Self::layout_wake)).
         if self
             .arrived

@@ -244,7 +244,8 @@ impl KeyHintGroup {
     /// **change**, never re-derived: a picker that reassigned them each frame would renumber its
     /// targets under the user's fingers whenever anything below it changed.
     fn letter_on_change(base: &mut Base, open: Signal<bool>) {
-        base.on_change(
+        base.on_change_as(
+            crate::builders::live_option::Property::Open,
             move || open.get(),
             |group: &mut Self, open| {
                 group.set_letters(open);
@@ -298,10 +299,8 @@ impl Component for KeyHintGroup {
                 // **Through the one definition of what a pick does**, so this picker and the
                 // app-wide one cannot answer the same declaration differently — including a
                 // declaration that says picking is clicking.
-                if let Some(path) = picked
-                    && let Some(node) = crate::node_at_mut(self, &path)
-                {
-                    crate::component::run_pick(node);
+                if let Some(path) = picked {
+                    crate::hint::deliver_hint(self, &path, false);
                 }
                 Handled::Yes
             }
@@ -366,6 +365,46 @@ mod tests {
         assert_eq!(label_of(&g, 0).as_deref(), Some("a"));
         assert_eq!(label_of(&g, 1).as_deref(), Some("s"));
         assert_eq!(label_of(&g, 2).as_deref(), Some("d"));
+    }
+
+    #[test]
+    fn rebinding_open_preserves_picking_when_the_old_signal_closes() {
+        let first = signal(true);
+        let current = signal(false);
+        let (group, picks) = group(first);
+        let mut group = group.open(current);
+        current.set(true);
+        group.tick(0.0);
+
+        first.set(false);
+        crate::dispatch(&mut group, &Event::TextInput("s".into()));
+
+        assert_eq!(*picks.borrow(), [2]);
+    }
+
+    #[test]
+    fn rebinding_open_reconciles_letters_before_the_first_key() {
+        let first = signal(false);
+        let current = signal(true);
+        let (group, picks) = group(first);
+        let mut group = group.open(current);
+
+        crate::dispatch(&mut group, &Event::TextInput("s".into()));
+
+        assert_eq!(*picks.borrow(), [2]);
+    }
+
+    #[test]
+    fn rebinding_open_to_a_closed_signal_removes_applied_letters() {
+        let first = signal(false);
+        let (mut group, _) = group(first);
+        first.set(true);
+        group.tick(0.0);
+        let mut group = group.open(signal(false));
+
+        group.tick(0.0);
+
+        assert_eq!(label_of(&group, 0), None);
     }
 
     /// **The caller's alphabet, in the caller's order**. Which letters to hand out

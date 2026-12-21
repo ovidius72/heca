@@ -1,13 +1,17 @@
 //! Following live values and invalidating layout or paint.
 
 use super::*;
+use crate::builders::live_option::Property;
+
+#[derive(PartialEq)]
+struct OpenPresence;
 
 impl Base {
     /// Create local reactive values in the widget's storage scope. They are released after
     /// its children when the widget is dropped. For work that must stop upon removal even
     /// when the detached widget is kept, use its intrinsic `on_mount` instead.
     pub fn scoped<T: 'static>(&self, make: impl FnOnce() -> T) -> T {
-        heca_reactive::with_scope(self.scope, make)
+        heca_reactive::with_scope(self.scope, || self.followers.in_window(make))
     }
 
     /// Mark this widget as needing a repaint and ask the host for a frame. Call on
@@ -26,9 +30,12 @@ impl Base {
 
     /// Whether this widget needs repainting.
     pub fn needs_paint(&self) -> bool {
-        // A tooltip's bubble appearing, moving or going is a repaint nobody marked: it happens on a
-        // timed wake (`widgets::tooltip::bubble_changed`).
-        self.needs_paint.get() || crate::widgets::tooltip::bubble_changed(self)
+        self.needs_paint_in_context(true, false)
+    }
+
+    pub(crate) fn needs_paint_in_context(&self, visible: bool, hand_tip_above: bool) -> bool {
+        self.needs_paint.get()
+            || crate::widgets::tooltip::bubble_changed(self, visible, hand_tip_above)
     }
 
     /// Clear the repaint flag — the renderer calls this once the widget is painted.
@@ -153,6 +160,62 @@ impl Base {
         self.reactions.push(reaction)
     }
 
+    pub(crate) fn cancel_reaction(&mut self, field: Property) {
+        self.stop_following(&field);
+        self.reactions.remove_property(field);
+    }
+
+    pub(crate) fn on_change_as<W: 'static, T: Clone + PartialEq + 'static>(
+        &mut self,
+        field: Property,
+        read: impl Fn() -> T + 'static,
+        act: impl Fn(&mut W, T) + 'static,
+    ) -> &mut crate::component::Reaction {
+        self.stop_following(&field);
+        let prior = self.reactions.remove_property(field);
+        let reaction = self.follow_as(field, || {
+            crate::component::Reaction::for_property(field, prior, self.reactions.wake(), read, act)
+        });
+        self.reactions.push(reaction)
+    }
+
+    /// Bind the presentation to the new source, discarding changes pending from the old one.
+    pub(crate) fn bind_open(&mut self, open: Signal<bool>) {
+        if self.open == open {
+            return;
+        }
+        let previous_open = self.on_close_wired.then(|| self.open.get_untracked());
+        self.open = open;
+        if self.open_due.is_some() {
+            self.watch_open();
+            if self.presence.is_open() != open.get_untracked() {
+                request_frame();
+            }
+        } else {
+            self.presence.assume_open(open.get_untracked());
+        }
+        if previous_open.is_some() {
+            self.wire_on_close(previous_open);
+        }
+    }
+
+    fn watch_open(&mut self) {
+        let open = self.open;
+        let due = std::rc::Rc::new(std::cell::Cell::new(None));
+        let said = due.clone();
+        self.follow_as(OpenPresence, move || {
+            crate::component::keep_due(said, move || heca_reactive::SignalGet::get(&open));
+        });
+        self.open_due = Some(due);
+    }
+
+    pub(crate) fn attach_observer_window(&self) {
+        self.followers.attach_window();
+        for range in &self.bound {
+            range.bind_window();
+        }
+    }
+
     /// **Start following what this widget declared it shows** — run by the layout pass the first
     /// time it measures the widget. Not earlier: the values written while a tree is being built
     /// (a button writing its label's text) are not changes, and a widget being built is measured
@@ -160,19 +223,15 @@ impl Base {
     /// values it moves are followed from the same moment, for the same reason.
     pub(crate) fn start_watching(&mut self) {
         let scope = self.scope;
+        self.attach_observer_window();
         if self.open_due.is_none() {
             // **Its open flag drives its arrival and exit**, whoever writes it: the frame walk
             // shows or closes the widget when the flag and its presence disagree. The first value
             // counts too, so a flag raised before the first layout is not lost.
-            let (open, due) = (self.open, std::rc::Rc::new(std::cell::Cell::new(None)));
-            let said = due.clone();
-            heca_reactive::with_scope(scope, || {
-                crate::component::keep_due(said, move || heca_reactive::SignalGet::get(&open));
-            });
-            self.open_due = Some(due);
+            self.watch_open();
         }
-        for start in self.run_starts.drain(..) {
-            heca_reactive::with_scope(scope, start);
+        for start in std::mem::take(&mut self.run_starts) {
+            self.scoped(start);
         }
         for Watch {
             read,
@@ -196,7 +255,7 @@ impl Base {
             };
             match key {
                 Some(key) => self.followers.replace(scope, key, watch),
-                None => heca_reactive::with_scope(scope, watch),
+                None => self.scoped(watch),
             }
         }
     }

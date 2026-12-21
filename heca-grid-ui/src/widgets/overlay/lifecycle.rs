@@ -3,40 +3,54 @@
 use super::*;
 
 impl Overlay {
-    /// **Put it on screen.** If an [`animation`](Overlay::animation) was declared it plays;
-    /// if not, it is simply up. Already up, nothing happens; on its way out, it turns back from
-    /// where it is.
-    ///
-    /// Opening is also where the keyboard is placed, when the surface said where it should go —
-    /// here rather than at construction, because a surface is built once and opened many times.
-    pub fn show(&mut self) {
-        // On its way out, this turns it back from where it is — the rule lives in `Presence`.
-        self.base.open.set(true);
-        self.settle();
-    }
-
-    /// **The one place this surface reacts to becoming open or closed**, whoever asked.
-    ///
-    /// There are two ways in and they must not each carry their own version of what opening means:
-    /// a caller says [`show`](Overlay::show), or the open flag is simply set — by
-    /// [`open`](Overlay::open), by a host binding its own state.
-    /// Reacting in the verb alone is what left the second way half-done: the arrival played,
-    /// because the frame walk follows the flag every frame, but the keyboard was never
-    /// put where the surface said, because that lived in `show` and nothing else called it. A
-    /// surface raised by a signal came up with the keyboard nowhere.
-    ///
-    /// So the rule lives here and is asked at both moments: `show` runs it at once (the keyboard
-    /// must not wait for the next frame), and the frame walk calls `show` when the flag was set
-    /// by anyone else.
-    pub(super) fn settle(&mut self) {
+    /// Reconcile presentation for both a followed open value and the runtime's surface bridge.
+    pub(super) fn change_open(&mut self, open: bool) {
         let was_open = self.base.presence.is_open();
-        let open = self.base.open.get_untracked();
+        self.base.open.set(open);
         self.base.presence.follow(open);
-        if !was_open && self.base.presence.is_open() {
-            // A completed exit hid the surface. Every opening path returns through this edge.
+        if open && !was_open {
             self.base.visible.set(true);
             self.base.mark_needs_paint();
+            self.queue_default_focus();
+        } else if !open && was_open {
+            self.base.lifetime.pending_surface_focus = false;
+            if !self.base.presence.is_leaving() {
+                self.base.mark_needs_paint();
+            }
+        }
+    }
+
+    pub(super) fn settle_placement(&mut self) {
+        if !std::mem::replace(&mut self.base.lifetime.placed_surface, true) {
+            // The first measured and mounted tree reconciles open before it is drawn.
+            let open = self.base.take_open_due().unwrap_or_else(|| self.is_open());
+            if !open {
+                // A surface closed before it was ever drawn has no picture to animate out.
+                self.base.presence.assume_open(false);
+            } else if !self.base.presence.is_open() {
+                self.change_open(true);
+            } else if !self.base.lifetime.placed_surface_focus {
+                self.queue_default_focus();
+            }
+        }
+        if self.base.lifetime.pending_surface_focus
+            && self.base.lifetime.surface_parent_shown
+            && self.is_shown()
+        {
             self.place_default_focus();
+        }
+    }
+
+    fn queue_default_focus(&mut self) {
+        if self.keyboard && self.default_focus.is_some() {
+            self.base.lifetime.pending_surface_focus = true;
+            if self.base.lifetime.placed_surface
+                && self.base.lifetime.surface_parent_shown
+                && self.is_shown()
+                && !self.base.hidden_before_layout()
+            {
+                self.place_default_focus();
+            }
         }
     }
 
@@ -45,29 +59,17 @@ impl Overlay {
     /// `focused` signal by hand leaves the manager's own position unset, so the next Tab is spent
     /// moving to the first control instead of the next one and the first press appears to do
     /// nothing.
-    pub(crate) fn place_default_focus(&mut self) {
-        let Some(name) = self.default_focus.clone() else {
+    pub(super) fn place_default_focus(&mut self) {
+        self.base.lifetime.pending_surface_focus = false;
+        self.base.lifetime.placed_surface_focus = true;
+        if !self.keyboard {
+            return;
+        }
+        let Some(name) = self.default_focus.as_deref() else {
             return;
         };
         if let Some(panel) = self.base.child_in_area(super::PANEL_AREA) {
-            self.focus.focus_named(panel.as_mut(), &name);
-        }
-    }
-
-    /// **Dismiss it.** With an animation this begins the exit and the surface stays on screen,
-    /// inert, until the exit has played out; with none, it is hidden immediately. Closing a
-    /// retained overlay is not unmounting: its panel can disappear and reappear on another open
-    /// without releasing its mount-owned resources.
-    pub fn close(&mut self) {
-        self.base.presence.leave();
-        self.base.open.set(false);
-    }
-
-    /// Open it if it is closed, dismiss it if it is open.
-    pub fn toggle(&mut self) {
-        match self.base.presence.is_open() {
-            true => self.close(),
-            false => self.show(),
+            self.focus.focus_named(panel.as_mut(), name);
         }
     }
 

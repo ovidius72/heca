@@ -62,12 +62,8 @@
 //! `mod.rs` holds only what is genuinely *common*. An animation's own timing and state belong to
 //! that animation, in its own file.
 //!
-//! # Beside `effects`, not inside it
-//!
-//! [`effects`](crate::effects) keeps the *per-widget* decorations — a press
-//! [`Flash`](crate::effects::Flash).
-//! Those are things a widget does to itself while it is present. These are things done to a whole
-//! **surface** as it comes and goes, and they are driven by whoever mounts it.
+//! Event feedback uses [`crate::FlashHandle`]. A press and a semantic pulse share timing
+//! while remaining independent of a surface's arrival and exit.
 
 mod animated;
 mod countdown;
@@ -88,6 +84,7 @@ mod model;
 #[cfg(test)]
 mod moving_tests;
 mod presence;
+pub(crate) mod pulse;
 mod sequence;
 mod slide;
 mod vocabulary;

@@ -2,8 +2,9 @@
 
 use std::{
     cell::RefCell,
+    rc::Rc,
     sync::{
-        Arc,
+        Arc, Weak,
         atomic::{AtomicBool, Ordering},
     },
 };
@@ -54,6 +55,7 @@ impl FrameWake {
 }
 
 thread_local! { static FRAME: RefCell<FrameWake> = RefCell::new(FrameWake::default()); }
+thread_local! { static OBSERVER_OWNER: RefCell<Option<FollowerWindow>> = const { RefCell::new(None) }; }
 
 /// Install this window's redraw callback. It must be safe for a background job to call.
 pub fn install_frame_request(f: impl Fn() + Send + Sync + 'static) {
@@ -79,13 +81,102 @@ pub fn frame_waker() -> FrameWake {
 /// A UI effect requests frames from its observing window, even if another window writes the
 /// signal. The observer doesn't keep a closed window alive or change the current host context.
 pub(crate) fn observe_frame<T: 'static>(observe: impl Fn(Option<T>, &FrameWake) -> T + 'static) {
-    let owner = observing_window();
+    let owner = frame_owner();
     heca_reactive::create_effect(move |previous| observe(previous, &owner()));
 }
 
-fn observing_window() -> impl Fn() -> FrameWake {
-    let owner = FRAME.with_borrow(|wake| wake.0.as_ref().map(Arc::downgrade).unwrap_or_default());
-    move || FrameWake(owner.upgrade())
+#[derive(Default)]
+struct ObservingWindow(Option<Weak<Request>>);
+
+impl ObservingWindow {
+    fn wake(&self) -> FrameWake {
+        FrameWake(self.0.as_ref().and_then(Weak::upgrade))
+    }
+
+    fn is_bound(&self) -> bool {
+        self.0
+            .as_ref()
+            .is_some_and(|request| request.strong_count() > 0)
+    }
+}
+
+fn observing_window() -> ObservingWindow {
+    ObservingWindow(FRAME.with_borrow(|wake| wake.0.as_ref().map(Arc::downgrade)))
+}
+
+/// The weak frame requester shared by a tree, including before its requester is installed.
+#[derive(Clone, Default)]
+pub(crate) struct FrameObservers(Rc<RefCell<ObservingWindow>>);
+
+impl FrameObservers {
+    pub(crate) fn connect(&self) {
+        let current = observing_window();
+        if current.is_bound() {
+            self.0.replace(current);
+        }
+    }
+
+    pub(crate) fn connect_if_unbound(&self) {
+        if !self.0.borrow().is_bound() {
+            self.connect();
+        }
+    }
+
+    fn wake(&self) -> FrameWake {
+        self.0.borrow().wake()
+    }
+}
+
+/// The tree a widget's observers currently follow. Moving the widget changes only this link.
+#[derive(Clone, Default)]
+pub(crate) struct FollowerWindow(Rc<RefCell<FrameObservers>>);
+
+impl FollowerWindow {
+    pub(crate) fn current() -> Self {
+        let owner = Self::default();
+        owner.attach();
+        owner
+    }
+
+    pub(crate) fn attach(&self) {
+        if let Some(tree) = super::intrinsic::frame_observers() {
+            self.0.replace(tree);
+        } else {
+            self.0.borrow().connect();
+        }
+    }
+
+    pub(crate) fn wake(&self) -> FrameWake {
+        self.0.borrow().wake()
+    }
+
+    pub(super) fn with<T>(&self, make: impl FnOnce() -> T) -> T {
+        struct Restore(Option<FollowerWindow>);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                OBSERVER_OWNER.replace(self.0.take());
+            }
+        }
+        let _restore = Restore(OBSERVER_OWNER.replace(Some(self.clone())));
+        make()
+    }
+}
+
+fn frame_owner() -> impl Fn() -> FrameWake {
+    let follower = OBSERVER_OWNER.with_borrow(Clone::clone);
+    let current = observing_window();
+    let pending = (!current.is_bound())
+        .then(super::intrinsic::frame_observers)
+        .flatten();
+    move || {
+        if let Some(follower) = &follower {
+            follower.wake()
+        } else {
+            pending
+                .as_ref()
+                .map_or_else(|| current.wake(), FrameObservers::wake)
+        }
+    }
 }
 
 pub(super) fn observe_changes<T: PartialEq + 'static>(
@@ -93,7 +184,7 @@ pub(super) fn observe_changes<T: PartialEq + 'static>(
     read: impl Fn() -> T + 'static,
     changed: impl Fn(Option<&T>, &T, &FrameWake) + 'static,
 ) {
-    let owner = observing_window();
+    let owner = frame_owner();
     heca_reactive::create_effect_with(initial, read, move |old, value| {
         changed(old, value, &owner())
     });

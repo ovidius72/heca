@@ -2,7 +2,7 @@
 //! until another builder replaces it, including clearing it when its value becomes `None`.
 
 use super::{IntoLive, IntoOption, LiveValue};
-use crate::component::{Component, Reaction};
+use crate::component::Component;
 use heca_reactive::{Memo, Signal, SignalGet};
 
 impl<T: Clone + PartialEq + 'static, V: IntoOption<T>> IntoLive<Option<T>, Option<()>> for V {
@@ -52,6 +52,7 @@ pub(crate) enum Property {
     DragKind,
     AcceptsBeside,
     ButtonVariant,
+    Open,
 }
 
 pub(crate) fn bind<W: Component, T: Clone + PartialEq + 'static>(
@@ -72,15 +73,13 @@ pub(crate) fn bind_value<W: Component, T: Clone + PartialEq + 'static>(
     source: LiveValue<T>,
     apply: fn(&mut W, T),
 ) {
-    let base = widget.base_mut();
-    base.stop_following(&field);
-    base.reactions.remove_property(field);
+    widget.base_mut().cancel_reaction(field);
     apply(widget, source.now_untracked());
     if source.changes() {
-        let base = widget.base_mut();
-        let mut reaction = base.follow_as(field, || {
-            Reaction::new(
-                base.reactions.wake(),
+        widget
+            .base_mut()
+            .on_change_as(
+                field,
                 move || source.now(),
                 move |w: &mut W, value| {
                     apply(w, value);
@@ -93,9 +92,6 @@ pub(crate) fn bind_value<W: Component, T: Clone + PartialEq + 'static>(
                     }
                 },
             )
-        });
-        reaction.property = Some(field);
-        reaction.before_measure();
-        base.reactions.push(reaction);
+            .before_measure();
     }
 }

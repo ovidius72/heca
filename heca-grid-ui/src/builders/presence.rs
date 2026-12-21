@@ -128,12 +128,11 @@ pub trait PresenceExt: LayoutTarget + Sized {
     /// surface's flag.
     ///
     /// ```ignore
-    /// CommandPalette::new().open(true).on_close(move || layer.remove())
+    /// CommandPalette::new().default_open(true).on_close(move || layer.remove())
     /// ```
     #[heca_grid_ui_macros::host_only("behaviour crosses as an Intent, never a callback")]
     fn on_close(mut self, f: impl Fn() + 'static) -> Self {
-        self.layout_target().base_mut().on_close = Some(std::rc::Rc::new(f));
-        self.layout_target().base_mut().on_close_wired = false;
+        self.layout_target().base_mut().set_on_close(f);
         self
     }
 

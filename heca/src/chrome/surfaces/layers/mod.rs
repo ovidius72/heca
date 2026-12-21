@@ -522,7 +522,7 @@ impl LayerRegistry {
     /// The same, **but only while that surface is still in charge**.
     ///
     /// ⚠️ **Presence in the tree is not liveness, and this is the whole of the difference.** Hiding
-    /// a surface calls `node.close()` and leaves it **seated** in the window root —
+    /// a surface clears its open state and leaves it **seated** in the window root —
     /// [`remove_surface`](crate::chrome::remove_surface) runs only when it is destroyed — so the
     /// tree is full of dismissed surfaces, and the exposé and the command palette both declare
     /// `lock` and `modal`. A reader that takes their declarations at face value applies a
@@ -678,6 +678,15 @@ impl LayerRegistry {
         }
     }
 
+    fn request_open(window: &mut heca_grid_ui::widgets::Flex, id: LayerId, open: bool) {
+        use heca_grid_ui::FrameWalk as _;
+        use heca_reactive::SignalUpdate as _;
+        if let Some(node) = crate::chrome::surface_node_mut(window, id) {
+            node.base().open.set(open);
+            node.sync_open();
+        }
+    }
+
     /// Remove a layer entirely — **after its dissolve, if it declared one.**
     ///
     /// A layer that fades is still on screen for those few frames, so taking it out of the registry
@@ -694,9 +703,7 @@ impl LayerRegistry {
         if self.layers.iter().all(|l| l.id != id) {
             return;
         }
-        if let Some(node) = crate::chrome::surface_node_mut(window, id) {
-            node.close();
-        }
+        Self::request_open(window, id, false);
         if self.is_leaving(window, id) {
             if let Some(l) = self.layers.iter_mut().find(|l| l.id == id) {
                 l.doomed = true;
@@ -716,9 +723,7 @@ impl LayerRegistry {
             // its way out — is a rule about surfaces, not about layers, so it lives in the widget
             // (`Presence::show`) and every host gets it for free.
         }
-        if let Some(node) = crate::chrome::surface_node_mut(window, id) {
-            node.show();
-        }
+        Self::request_open(window, id, true);
         // **A modal that arrives becomes the active context**, and only a modal does. That is the
         // coarse mechanism: an exclusive surface makes everything beneath it dormant, while the
         // base context keeps several surfaces live together. A non-modal overlay — a dropdown, a
@@ -735,9 +740,7 @@ impl LayerRegistry {
     /// reads `visible` therefore keeps treating it as up for those few frames, which is right:
     /// while you can still see a modal it is still covering the panes.
     pub(crate) fn hide(&mut self, window: &mut heca_grid_ui::widgets::Flex, id: LayerId) {
-        if let Some(node) = crate::chrome::surface_node_mut(window, id) {
-            node.close();
-        }
+        Self::request_open(window, id, false);
         // Nothing declared to play on the way out ⇒ it goes now.
         let leaving = self.is_leaving(window, id);
         if let Some(l) = self.layers.iter_mut().find(|l| l.id == id)

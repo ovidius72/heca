@@ -190,6 +190,12 @@ impl<'a> EventCx<'a> {
 /// One registered handler: a callback that may take the event.
 type Handler = Box<dyn FnMut(&mut EventCx<'_>)>;
 
+struct Entry {
+    kind: EventKind,
+    owner: Option<std::any::TypeId>,
+    handler: Handler,
+}
+
 /// A widget's registered event handlers, keyed by [`EventKind`].
 ///
 /// Lives behind an `Option<Box<…>>` on [`Base`](crate::component::Base), so a widget that registers none costs one null
@@ -198,19 +204,53 @@ type Handler = Box<dyn FnMut(&mut EventCx<'_>)>;
 /// kind still run — they were registered by the same author, on the same widget).
 #[derive(Default)]
 pub struct Handlers {
-    entries: Vec<(EventKind, Handler)>,
+    entries: Vec<Entry>,
 }
 
 impl Handlers {
     /// Register `f` for `kind`.
     pub fn add(&mut self, kind: EventKind, f: impl FnMut(&mut EventCx<'_>) + 'static) {
-        self.entries.push((kind, Box::new(f)));
+        self.entries.push(Entry {
+            kind,
+            owner: None,
+            handler: Box::new(f),
+        });
+    }
+
+    pub(crate) fn add_owned<K: 'static>(
+        &mut self,
+        kind: EventKind,
+        f: impl FnMut(&mut EventCx<'_>) + 'static,
+    ) {
+        self.entries.push(Entry {
+            kind,
+            owner: Some(std::any::TypeId::of::<K>()),
+            handler: Box::new(f),
+        });
+    }
+
+    /// Remove one framework owner's handlers. Author-supplied handlers are independent of them.
+    /// Returns whether there are no handlers left.
+    pub(crate) fn remove_owned<K: 'static>(&mut self) -> bool {
+        let owner = std::any::TypeId::of::<K>();
+        self.entries.retain(|entry| entry.owner != Some(owner));
+        self.entries.is_empty()
+    }
+
+    pub(crate) fn activates_widget(&self) -> bool {
+        self.entries
+            .iter()
+            .any(|entry| entry.kind.activates_widget())
+    }
+
+    pub(crate) fn presses_widget(&self) -> bool {
+        self.entries.iter().any(|entry| entry.kind.presses_widget())
     }
 
     /// Whether anything is registered for `kind` — the cheap check the router makes before
     /// building an event nobody wants.
     pub fn has(&self, kind: EventKind) -> bool {
-        self.entries.iter().any(|(k, _)| *k == kind)
+        self.entries.iter().any(|entry| entry.kind == kind)
     }
 
     /// Run every handler registered for this event's kind. Returns [`Handled::Yes`] if one of them
@@ -218,9 +258,9 @@ impl Handlers {
     pub fn run(&mut self, ev: &Event) -> HandlerOutcome {
         let kind = ev.kind();
         let mut cx = EventCx::new(ev);
-        for (k, f) in self.entries.iter_mut() {
-            if *k == kind {
-                f(&mut cx);
+        for entry in &mut self.entries {
+            if entry.kind == kind {
+                (entry.handler)(&mut cx);
             }
         }
         HandlerOutcome {
@@ -238,7 +278,7 @@ impl Handlers {
 
 impl std::fmt::Debug for Handlers {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let kinds: Vec<_> = self.entries.iter().map(|(k, _)| k).collect();
+        let kinds: Vec<_> = self.entries.iter().map(|entry| entry.kind).collect();
         f.debug_struct("Handlers").field("kinds", &kinds).finish()
     }
 }

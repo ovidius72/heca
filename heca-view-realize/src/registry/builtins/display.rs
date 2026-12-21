@@ -1,5 +1,6 @@
 //! Registered display factories.
 
+use super::super::state::Inputs;
 use super::*;
 use heca_grid_ui::LayoutExt as _;
 
@@ -97,11 +98,6 @@ pub(super) fn alert(
     )))
 }
 
-#[derive(Default, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub(super) struct DotInputs {
-    status: heca_grid_ui::DotStatus,
-}
-
 /// **`edge_hint`** — pinned in a `scroll` (`slot: "pinned"`), it counts the rows wanting attention
 /// out of sight. It takes no properties: what it shows is the region's.
 pub(super) fn edge_hint(
@@ -122,18 +118,6 @@ pub(super) fn keycap(
         node,
         cx.theme(),
     )))
-}
-
-pub(super) fn status_dot(
-    node: &ViewNode,
-    cx: &mut RealizeCx<'_>,
-) -> Result<heca_grid_ui::WidgetModel, RealizeError> {
-    let mut dot = StatusDot::new(Default::default());
-    let input = cx
-        .live_state::<DotInputs>(node, &mut dot)?
-        .source
-        .read_only();
-    Ok(dot.status(move || input.get().status).into())
 }
 
 pub(super) fn separator(
@@ -272,7 +256,8 @@ pub(super) fn scroll_bar(
     cx: &mut RealizeCx<'_>,
 ) -> Result<heca_grid_ui::WidgetModel, RealizeError> {
     let mut bar = heca_grid_ui::ScrollBar::new();
-    let inputs = cx.live_state::<ScrollBarState>(node, &mut bar)?;
+    let inputs = Inputs::new(cx.state::<ScrollBarState>(node)?);
+    inputs.bind(cx, node, &mut bar);
     let state = inputs.source.read_only();
     let initial = state.get_untracked();
     let name = name_prop(node);

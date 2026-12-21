@@ -4,6 +4,7 @@
 use super::{LayoutEngine, Measure};
 use crate::component::Component;
 use crate::style::WidgetSize;
+use heca_reactive::SignalUpdate as _;
 
 impl LayoutEngine {
     /// Recursively create taffy nodes for `c` and its children.
@@ -80,15 +81,25 @@ impl LayoutEngine {
         // had nothing left to re-resolve. This pass measures it now, so a change it was asked to be
         // measured for is answered here; one asked for from `on_layout`, after this, still repeats
         // the pass.
+        c.base_mut().parent_fills_height = self.from_parent.fill_height;
+        if let Some(parent) = c.base().layout_parent {
+            parent.set(self.from_parent.layout_parent);
+        }
+        if let Some(fill) = c.base().height_fill {
+            fill.set(self.from_parent.fill_height);
+        }
         c.base().clear_needs_layout();
+        if let Some(theme) = &c.base().motion_theme {
+            theme.replace(crate::layout::metrics());
+        }
         c.base_mut().start_watching();
         crate::builders::apply_bound(c.base_mut());
         c.base_mut().apply_hidden_value();
         crate::builders::apply_size_values(c);
         crate::component::run_before_measure(c);
+        let parent = std::mem::take(&mut self.from_parent);
         c.remeasure();
         let mut style = c.taffy_style();
-        let parent = std::mem::take(&mut self.from_parent);
         lay_out_as_its_parent_says(c, parent, &mut style);
         lay_out_inside_its_border(c, &mut style);
         // **A wrapper is out of the layout when what it wraps is** — CSS's `display: contents`
@@ -208,6 +219,13 @@ impl LayoutEngine {
         let weight = c.base().font_weight;
         let reveal_allowed = c.base().reveal_gate;
         let direction = c.base().style.layout.direction;
+        let fill_height_area = c.base().fill_height_area;
+        let layout_parent = c.base().layout_parent_for_children(parent.layout_parent);
+        let fill_wrapped = if parent.fill_height {
+            c.base().wrapped().map(|child| child.base().focus_id())
+        } else {
+            None
+        };
         let mut child_nodes = Vec::with_capacity(child_count);
         for i in 0..child_count {
             // A named area places the child outright; otherwise whatever it said about its own
@@ -233,6 +251,10 @@ impl LayoutEngine {
                 font: Some(font),
                 font_weight: Some(weight),
                 reveal_allowed,
+                layout_parent,
+                fill_height: fill_height_area
+                    .is_some_and(|area| child.base().grid_area.as_deref() == Some(area))
+                    || fill_wrapped.is_some_and(|id| id == child.base().focus_id()),
             };
             child_nodes.push(self.build(child.as_mut(), size)?);
             subtree_changed |= child.base().subtree_layout_changed;
@@ -256,7 +278,10 @@ impl LayoutEngine {
             // An explicitly placed View has its own containing box. Its child's placement
             // resolves *inside* that box; it must not overwrite the parent's `at_rect`.
             if c.base().style.layout.placement.is_none() {
-                style.size = own.size;
+                style.size.width = own.size.width;
+                if !parent.fill_height {
+                    style.size.height = own.size.height;
+                }
                 style.position = own.position;
                 style.inset = own.inset;
             } else {
@@ -412,6 +437,9 @@ pub(super) struct FromParent {
     /// [`reveal_when`](crate::builders::FocusExt::reveal_when), else the one it inherited. `None`
     /// at the root.
     pub(super) reveal_allowed: Option<heca_reactive::Signal<bool>>,
+    /// Whether this area fills its holder's definite height.
+    pub(super) fill_height: bool,
+    pub(super) layout_parent: Option<u64>,
 }
 
 /// **Lay `c` out as its parent says**, on the taffy style it is laid out with — see [`FromParent`].
@@ -440,6 +468,9 @@ pub(super) struct FromParent {
 fn lay_out_as_its_parent_says(c: &dyn Component, parent: FromParent, style: &mut taffy::Style) {
     use taffy::{Dimension, LengthPercentageAuto};
     let own = &c.base().style.layout;
+    if parent.fill_height {
+        style.size.height = Dimension::percent(1.0);
+    }
     if let Some(cell) = parent.cell {
         style.grid_column = crate::style::grid_line(Some((cell.col, cell.col_span)));
         style.grid_row = crate::style::grid_line(Some((cell.row, cell.row_span)));

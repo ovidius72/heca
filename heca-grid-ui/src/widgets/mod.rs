@@ -67,7 +67,6 @@ mod item_group;
 pub(crate) mod key_hint;
 mod key_hint_group;
 mod keycap;
-mod keyed;
 mod label;
 mod landing_slot;
 mod line;
@@ -130,7 +129,6 @@ pub use key_hint::{
 };
 pub use key_hint_group::{DEFAULT_LETTERS, KeyHintGroup};
 pub use keycap::Keycap;
-pub use keyed::Keyed;
 pub use label::{Ellipsis, Label};
 pub use list::List;
 pub use svg::Svg;

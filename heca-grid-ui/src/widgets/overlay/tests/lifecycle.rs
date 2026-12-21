@@ -335,3 +335,108 @@ fn reopened_mid_exit_it_turns_back_and_stays_on_screen() {
         assert!(o.base().visible.get_untracked(), "and it is up");
     }
 }
+
+#[test]
+fn rebinding_open_after_layout_discards_the_old_pending_change() {
+    use crate::runtime::{WindowFrame, WindowTree};
+
+    let first = heca_reactive::signal(true);
+    let current = heca_reactive::signal(true);
+    let overlay = Overlay::new()
+        .animation(Animation::Fade)
+        .open(first)
+        .panel(Label::new("body"));
+    let mut window = WindowTree::new(overlay, crate::Theme::default());
+    let size = Size::new(800.0, 600.0);
+    window.frame(size, 0.0);
+
+    first.set(false);
+    window.interact(|overlay| Component::follow_open(overlay, current));
+    window.frame(size, 0.0);
+    assert!(
+        current.get_untracked(),
+        "the old close cannot write to the new signal"
+    );
+
+    current.set(false);
+    window.frame(size, 0.0);
+    assert!(window.tree().presence().is_some_and(|p| p.is_leaving()));
+}
+
+#[test]
+fn an_overlay_closed_before_layout_has_no_exit_to_paint() {
+    use crate::runtime::{WindowFrame, WindowTree};
+
+    let open = heca_reactive::signal(true);
+    let overlay = Overlay::new()
+        .open(open)
+        .animation(Animation::Fade)
+        .panel(Label::new("body"));
+    let mut window = WindowTree::new(overlay, crate::Theme::default());
+    open.set(false);
+
+    let scene = window.frame(Size::new(800.0, 600.0), 0.0);
+
+    assert!(scene.iter().next().is_none());
+    assert!(!window.tree().presence().is_some_and(|p| p.is_leaving()));
+}
+
+#[test]
+fn replacing_a_derived_open_driver_stops_the_old_source_and_preserves_caller_signals() {
+    use std::{cell::Cell, rc::Rc};
+
+    let derived = heca_reactive::signal(false);
+    let first = heca_reactive::signal(false);
+    let current = heca_reactive::signal(false);
+    let reads = Rc::new(Cell::new(0));
+    let seen = reads.clone();
+    let overlay = Overlay::new()
+        .open(first)
+        .open(move || {
+            seen.set(seen.get() + 1);
+            derived.get()
+        })
+        .open(current);
+    let previous_reads = reads.get();
+
+    derived.set(true);
+
+    assert_eq!(reads.get(), previous_reads);
+    assert!(!first.get_untracked());
+    assert!(!overlay.is_shown());
+}
+
+#[test]
+fn replacing_a_named_open_driver_retires_its_old_action() {
+    let overlay = Overlay::new().open("first.show").open("current.show");
+
+    assert!(!crate::fire_action(&overlay, "first.show"));
+    assert!(crate::fire_action(&overlay, "current.show"));
+    assert!(overlay.is_shown());
+}
+
+#[test]
+fn a_mounted_close_callback_follows_the_replacement_source() {
+    use crate::builders::PresenceExt;
+
+    let first = heca_reactive::signal(true);
+    let next = heca_reactive::signal(true);
+    let closed = std::rc::Rc::new(std::cell::Cell::new(0));
+    let mut surface = Overlay::new().open(first).on_close({
+        let closed = closed.clone();
+        move || closed.set(closed.get() + 1)
+    });
+    surface.tick(0.0);
+    let mut surface = surface.open(next);
+    surface.tick(0.0);
+
+    first.set(false);
+    assert_eq!(closed.get(), 0);
+    next.set(false);
+    assert_eq!(closed.get(), 1);
+
+    next.set(true);
+    let _surface = surface.open(heca_reactive::signal(false));
+    next.set(false);
+    assert_eq!(closed.get(), 2);
+}

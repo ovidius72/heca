@@ -209,7 +209,7 @@ impl Dialog {
 
     /// Follow `open`: the dialog's flag, and its overlay's.
     fn follow_open(mut self, open: Signal<bool>) -> Self {
-        self.base.open = open;
+        self.base.bind_open(open);
         if let Some(surface) = crate::component::wrapped_surface::surface_mut(&mut self.base) {
             surface.follow_open(open);
         }

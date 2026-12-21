@@ -59,7 +59,7 @@ impl<T: Clone + PartialEq + 'static> Controlled<T> {
     /// Only a local draft belongs to this identity. A new external value always wins.
     pub(crate) fn inherit(&self, old: &Self) {
         if self.source.get() == Source::Local && old.source.get() == Source::Local {
-            self.settle(old.current());
+            self.value.set(old.current());
         }
     }
 
@@ -100,11 +100,9 @@ impl<T: Clone + PartialEq + 'static> Controlled<T> {
         super::LiveValue::fixed(initial).show_in(self.value, base);
     }
 
-    /// **The value it shows is `new`, though nobody changed it** — written where the widget may
-    /// write it, and not told to `on_change`: a `<select>` whose value names no option shows, and
-    /// is, its first.
-    pub(crate) fn settle(&self, new: T) {
-        if self.source.get() != Source::ReadOnly && self.value.get_untracked() != new {
+    /// Normalize an uncontrolled value when its widget no longer supports it.
+    pub(crate) fn settle_local(&self, new: T) {
+        if self.source.get() == Source::Local {
             self.value.set(new);
         }
     }
@@ -131,10 +129,10 @@ impl<T: Clone + PartialEq + 'static> Controlled<T> {
 
 /// Declare which local value belongs to a keyed control across a render.
 macro_rules! retain_value {
-    ($field:ident) => {
+    ($($field:ident),+ $(,)?) => {
         fn hand_to(&mut self, kept: &mut dyn crate::Component) {
             if let Some(old) = kept.as_any_mut().downcast_mut::<Self>() {
-                self.$field.inherit(&old.$field);
+                $(self.$field.inherit(&old.$field);)+
                 crate::reconcile::refresh_native(self, old);
             }
         }

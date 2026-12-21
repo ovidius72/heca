@@ -24,9 +24,10 @@ impl Select {
         // One control = one Tab stop: focus never descends into the options.
         base.focus_barrier = true;
         let list_height = signal(Length::Auto);
-        let open = signal(false);
+        let open = crate::builders::Controlled::new(false);
+        let shown_open = open.signal();
         let trigger = signal(heca_core::layout::Rectangle::from_size(Size::new(0.0, 0.0)));
-        let options = Options::new();
+        let options = Options::new(&base);
         // The chosen option, echoed in the trigger: drawn again whenever it changes, whoever moves
         // it.
         let shown = options.clone();
@@ -38,12 +39,13 @@ impl Select {
         // An option is kept in view only after a key moved the cursor to it.
         let by_keyboard = signal(true);
         let highlight = signal(None);
+        let cursor = options.cursor(&base, highlight);
+        let group = Self::group(&options, shown_open, cursor);
         // ScrollRegion reveals during layout, including when a controlled selection
         // moves the cursor before the first explicit navigation.
-        let choices = options.clone();
         base.relayout_on(move || {
-            if open.get() && by_keyboard.get() {
-                let _ = choices.cursor_node(highlight);
+            if shown_open.get() && by_keyboard.get() {
+                let _ = cursor.get();
             }
         });
         let list = ScrollRegion::new()
@@ -67,7 +69,7 @@ impl Select {
             .in_flow()
             .panel_edge(Fill::theme("accent"))
             .panel_glow(list_glow())
-            .open(open)
+            .open(move || shown_open.get())
             .panel(Flex::column().child(list));
         // **The trigger is one line plus its padding**, as a native `<select>` is: its value slot
         // is one line tall and stops short of the chevron, and the layer shares the slot's one cell
@@ -89,8 +91,10 @@ impl Select {
                 .child(crate::WidgetModel::new(cell))
                 .content_area(LIST_AREA),
             options,
+            group,
             open,
             highlight,
+            cursor,
             by_keyboard,
             list_height,
             trigger,
@@ -128,21 +132,21 @@ impl Select {
     /// **How an option belongs to the list**: shown chosen and under the cursor while the list is
     /// open, a row of the list. Its click is
     /// the control's: a press on the list picks the row under the pointer.
-    pub(super) fn group(&self) -> OptionGroup {
-        let (open, shown, options, cursor) = (
-            self.open,
-            self.options.clone(),
-            self.options.clone(),
-            self.highlight,
-        );
-        OptionGroup {
+    fn group(
+        options: &Options,
+        open: heca_reactive::Signal<bool>,
+        cursor: heca_reactive::Memo<Option<(usize, u64)>>,
+    ) -> Rc<OptionGroup> {
+        let shown = options.clone();
+        Rc::new(OptionGroup {
+            owner: options.owner(),
             chosen: Rc::new(move |value| open.get() && shown.shown().as_deref() == Some(value)),
             cursor: Some(Rc::new(move |node| {
-                open.get() && options.cursor_node(cursor) == Some(node)
+                open.get() && cursor.get().is_some_and(|(_, current)| current == node)
             })),
             pick: None,
             look: OptionLook::ListRow,
-        }
+        })
     }
 
     /// **The font size** — a text step (`TextSize::Sm`), a theme measure, or pixels; see
@@ -173,6 +177,21 @@ impl Select {
     #[heca_grid_ui_macros::prop]
     pub fn default_value(self, value: impl Into<String>) -> Self {
         self.options.start_at(value.into(), &self.base);
+        self
+    }
+
+    /// Whether the dropdown is open. A signal is shared with the caller, including dismissal.
+    /// A fixed or derived value controls whether it shows.
+    #[heca_grid_ui_macros::prop]
+    pub fn open(self, open: impl crate::builders::IntoLive<bool>) -> Self {
+        self.open.control(open, &self.base);
+        self
+    }
+
+    /// Whether the dropdown starts open. The user controls it after that.
+    #[heca_grid_ui_macros::prop]
+    pub fn default_open(self, open: bool) -> Self {
+        self.open.start_at(open, &self.base);
         self
     }
 

@@ -3,6 +3,24 @@
 use super::*;
 
 impl Base {
+    /// A transparent wrapper leaves its children in the layout container it inherited.
+    pub(crate) fn layout_parent_for_children(&self, parent: Option<u64>) -> Option<u64> {
+        if self.transparent {
+            parent
+        } else {
+            Some(self.focus_id())
+        }
+    }
+
+    /// Effective height private measurement uses while the authored style stays intact.
+    pub(crate) fn measurement_height(&self) -> crate::Length {
+        if self.parent_fills_height {
+            crate::Length::FULL
+        } else {
+            self.style.layout.height
+        }
+    }
+
     pub(crate) fn observe_window_box(
         &mut self,
         shown: bool,

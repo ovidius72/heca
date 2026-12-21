@@ -17,11 +17,14 @@ impl IntoChildren for BoundChildren {
 
     fn attach(self, base: &mut Base) {
         let start = base.children.len();
-        let binding = base.scoped(self.bind);
+        // A range may move to another slot or be replaced while its parent survives.
+        let scope = heca_reactive::Scope::new();
+        let binding = heca_reactive::with_scope(scope, self.bind);
         base.bound.push(Bound {
             start,
             len: 0,
             binding,
+            scope,
             placed: self.placed,
         });
     }
@@ -52,10 +55,26 @@ pub(crate) struct Bound {
     start: usize,
     len: usize,
     binding: Binding,
+    scope: heca_reactive::Scope,
     placed: Option<fn(&mut Base)>,
 }
 
+impl Drop for Bound {
+    fn drop(&mut self) {
+        self.scope.dispose();
+    }
+}
+
 impl Bound {
+    pub(crate) fn set_attached(&self, attached: bool) {
+        use heca_reactive::SignalUpdate as _;
+        self.binding.attached.set(attached);
+    }
+
+    pub(crate) fn bind_window(&self) {
+        self.binding.window.attach();
+    }
+
     /// Live lists sharing a parent still own distinct key spaces. Fixed siblings
     /// form the parent's own collection, including those between two lists.
     pub(crate) fn collection(ranges: &[Self], index: usize) -> Option<usize> {
@@ -75,11 +94,6 @@ impl Bound {
         }
     }
 
-    /// A removed item is still occupying its slot for its exit animation.
-    pub(crate) fn is_exiting(&self) -> bool {
-        self.binding.exiting.get()
-    }
-
     /// Whether the value changed since the children were last put in step.
     pub(crate) fn is_dirty(&self) -> bool {
         self.binding.dirty.get()
@@ -94,6 +108,11 @@ pub(crate) fn apply(base: &mut Base) {
     for i in 0..base.bound.len() {
         let start = base.bound[i].start.saturating_add_signed(shift);
         base.bound[i].start = start;
+        // A slot default can be restored and immediately covered in one handoff.
+        // Observe again only if it actually returns to the applied tree.
+        if !heca_reactive::SignalGet::get_untracked(&base.bound[i].binding.attached) {
+            base.bound[i].set_attached(true);
+        }
         let dirty = base.bound[i].binding.dirty.replace(false);
         if !dirty && !base.bound[i].binding.exiting.get() {
             continue;
@@ -131,5 +150,21 @@ pub(crate) fn settle_children(base: &mut Base) {
     apply(base);
     for child in base.children.iter_mut() {
         apply_tree(child.as_mut());
+    }
+}
+
+impl Bound {
+    pub(crate) fn placed_len(&self) -> usize {
+        self.len
+    }
+
+    pub(crate) fn offset_by(&mut self, start: usize) {
+        self.start += start;
+    }
+
+    pub(crate) fn remove_before(&mut self, end: usize, count: usize) {
+        if self.start >= end {
+            self.start -= count;
+        }
     }
 }

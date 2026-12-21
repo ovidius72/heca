@@ -19,7 +19,6 @@ pub(crate) struct PanePip {
 
 impl View for PanePip {
     fn render(&self) -> impl Component {
-        let head = self.head;
-        StatusDot::new(heca_grid_ui::DotStatus::default()).status(move || head.get().status)
+        StatusDot::new(self.head.status())
     }
 }
