@@ -89,9 +89,10 @@ fn focus_by_keyboard(widget: &dyn Component) {
 
 #[test]
 fn a_used_control_flashes_once_at_the_theme_strength() {
+    crate::clock::hold();
     let theme = Theme::default();
     let mut probe = Probe::new(Base::new());
-    probe.base.press.trigger();
+    probe.base.trigger_press();
     let d = drawn(&mut probe, &theme);
     assert_eq!(d.flashes.len(), 1, "one flash");
     let strength = theme.colors.widgets.control.flash;
@@ -104,8 +105,9 @@ fn a_used_control_flashes_once_at_the_theme_strength() {
 
 #[test]
 fn a_theme_reload_reweighs_a_press_already_lit() {
+    crate::clock::hold();
     let mut probe = Probe::new(Base::new());
-    probe.base.press.trigger();
+    probe.base.trigger_press();
     let first = Theme::default();
     let mut reloaded = Theme::default();
     reloaded.colors.widgets.control.flash = first.colors.widgets.control.flash / 2.0;
@@ -115,19 +117,28 @@ fn a_theme_reload_reweighs_a_press_already_lit() {
 }
 
 #[test]
-fn the_frame_walk_fades_the_press() {
+fn the_flash_clock_fades_the_press() {
     let theme = Theme::default();
     let mut probe = Probe::new(Base::new());
-    probe.base.press.trigger();
+    crate::clock::hold();
+    probe.base.trigger_press();
+    assert_eq!(drawn(&mut probe, &theme).flashes.len(), 1);
+    assert!(probe.next_redraw().is_some());
+    crate::collect_damage(&probe);
+    probe.base.clear_needs_paint();
+    crate::clock::advance(std::time::Duration::from_secs_f32(FADED));
+    assert_eq!(probe.next_redraw(), Some(0.0));
     probe.tick(FADED);
     assert!(drawn(&mut probe, &theme).flashes.is_empty(), "faded");
+    assert!(crate::collect_damage(&probe).is_some());
+    assert_eq!(probe.next_redraw(), None);
 }
 
 #[test]
 fn a_disabled_widget_that_dims_is_dimmed_once_and_does_not_flash() {
     let theme = Theme::default();
     let mut probe = Probe::new(Base::new().dims_when_disabled(true));
-    probe.base.press.trigger();
+    probe.base.trigger_press();
     probe.base.disabled.set(true);
     let d = drawn(&mut probe, &theme);
     assert_eq!(d.dims.len(), 1, "one dim");
@@ -249,7 +260,7 @@ fn every_control_that_flashes_flashes_once_when_used() {
         if !widget.base().is_control() {
             continue;
         }
-        widget.base_mut().press.trigger();
+        widget.base_mut().trigger_press();
         let want = usize::from(!own_press.contains(&name));
         assert_eq!(drawn(widget.as_mut(), &theme).flashes.len(), want, "{name}");
     }
@@ -272,4 +283,60 @@ fn the_controls_that_dim_are_dimmed_once_and_the_others_not_at_all() {
         let want = usize::from(dimming.contains(&name));
         assert_eq!(drawn(widget.as_mut(), &theme).dims.len(), want, "{name}");
     }
+}
+
+#[test]
+fn picking_books_a_visible_press_but_not_one_hidden_by_its_parent() {
+    use crate::builders::{Parent as _, PresenceExt as _};
+    use crate::runtime::{WindowFrame, WindowTree};
+    use heca_reactive::SignalGet as _;
+    crate::clock::hold();
+    let shown = heca_reactive::signal(true);
+    let hide = heca_reactive::signal(false);
+    let root = crate::Flex::row()
+        .visible(shown)
+        .child(Button::from("Dismiss").on_click(move |_| shown.set(!hide.get_untracked())));
+    let mut window = WindowTree::new(root, Theme::default());
+    window.frame(BOX, 0.);
+    let (letter, _) = crate::hint::collect_hints(window.tree())
+        .into_iter()
+        .next()
+        .unwrap();
+    crate::hint::fire_hint(window.tree_mut(), &letter);
+    window.frame(BOX, 0.);
+    assert!(window.next_redraw().is_some());
+    hide.set(true);
+    crate::hint::fire_hint(window.tree_mut(), &letter);
+    window.frame(BOX, 0.);
+    assert!(!shown.get_untracked());
+    assert_eq!(window.next_redraw(), None);
+}
+
+#[test]
+fn the_paint_theme_can_cut_a_press_after_layout() {
+    crate::clock::hold();
+    let mut probe = Probe::new(Base::new());
+    probe.base.trigger_press();
+    let mut theme = Theme::default();
+    theme.colors.motion.normal = std::time::Duration::ZERO;
+    assert!(drawn(&mut probe, &theme).flashes.is_empty());
+    assert_eq!(probe.next_redraw(), None);
+}
+
+#[test]
+fn a_clipped_echo_preserves_the_visible_press_deadline() {
+    use heca_core::layout::{Point, Rectangle};
+    crate::clock::hold();
+    let mut probe = Probe::new(Base::new());
+    LayoutEngine::new().compute(&mut probe, BOX);
+    probe.base.trigger_press();
+    let mut scene = Scene::new();
+    let theme = Theme::default();
+    let mut cx = PaintCx::new(&mut scene, &theme);
+    crate::paint_child(&probe, &mut cx);
+    let deadline = probe.next_redraw().unwrap();
+    cx.with_clip(Rectangle::new(Point::new(0., BOX.h * 2.), BOX), |cx| {
+        paint_widget(&probe, cx);
+    });
+    assert_eq!(probe.next_redraw(), Some(deadline));
 }

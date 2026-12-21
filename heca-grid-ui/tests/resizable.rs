@@ -1,4 +1,4 @@
-use heca_reactive::SignalGet as _;
+use heca_reactive::{SignalGet as _, SignalUpdate as _};
 mod common;
 
 use heca_grid_ui::FrameWalk as _;
@@ -171,27 +171,209 @@ fn a_custom_grip_draws_its_glyph() {
     );
 }
 
-/// **Content with a height of its own still fills the height the grip chose** — before a drag it
-/// keeps its own height, after one it takes the box's.
 #[test]
-fn content_with_its_own_height_fills_the_dragged_height() {
+fn content_follows_its_authored_height_until_the_grip_is_dragged() {
+    use heca_grid_ui::runtime::{WindowFrame, WindowTree};
+
+    let height = heca_reactive::signal(heca_grid_ui::Length::Px(40.0));
+    let widget = Resizable::new(Input::new().multiline(true).height(height))
+        .width(220.0)
+        .max_height(200.0);
+    let mut window = WindowTree::new(widget, Theme::default());
+    let size = Size::new(500.0, 500.0);
+    window.frame(size, 0.0);
+
+    height.set(heca_grid_ui::Length::Px(60.0));
+    window.frame(size, 0.0);
+    assert_eq!(content_height(window.tree()), 60.0);
+
+    window.interact(|widget| drag(widget, 100.0));
+    height.set(heca_grid_ui::Length::Px(100.0));
+    window.frame(size, 0.0);
+    let box_height = window.tree().base().bounds.size.h;
+    assert_eq!(box_height, 160.0);
+    assert_eq!(content_height(window.tree()), box_height);
+}
+
+#[test]
+fn an_explicit_resizable_height_masks_live_content_height_until_auto() {
+    use heca_grid_ui::Length;
+    use heca_grid_ui::runtime::{WindowFrame, WindowTree};
+
+    let content = heca_reactive::signal(Length::Px(40.0));
+    let height = heca_reactive::signal(Length::Px(160.0));
+    let widget = Resizable::new(Input::new().multiline(true).height(content))
+        .width(220.0)
+        .height(height);
+    let mut window = WindowTree::new(widget, Theme::default());
+    let size = Size::new(500.0, 500.0);
+    window.frame(size, 0.0);
+    assert_eq!(content_height(window.tree()), 160.0);
+
+    content.set(Length::Px(80.0));
+    window.frame(size, 0.0);
+    assert!(
+        !window.was_measured(),
+        "a masked height change does not request layout"
+    );
+
+    height.set(Length::Auto);
+    window.frame(size, 0.0);
+    assert_eq!(content_height(window.tree()), 80.0);
+    assert_eq!(window.tree().base().bounds.size.h, 80.0);
+}
+
+/// Content with a literal height uses it until a drag gives the holder a height of its own.
+#[test]
+fn content_with_a_literal_height_fills_the_dragged_height() {
     let mut widget = Resizable::new(Input::new().multiline(true).height(40.0))
         .width(220.0)
         .max_height(200.0);
     layout(&mut widget);
-    assert_eq!(
-        widget.base().children[0].base().bounds.size.h,
-        40.0,
-        "its own height first"
-    );
+    assert_eq!(content_height(&widget), 40.0);
+
     drag(&mut widget, 100.0);
-    let (box_h, content_h) = (
-        widget.base().bounds.size.h,
-        widget.base().children[0].base().bounds.size.h,
-    );
-    assert!(box_h > 40.0, "the drag made the box taller");
+
+    assert_eq!(content_height(&widget), 140.0);
+}
+
+#[test]
+fn the_holder_still_lays_out_after_its_content_is_dropped() {
+    let mut widget = Resizable::new(Input::new().multiline(true))
+        .width(220.0)
+        .height(100.0);
+    layout(&mut widget);
+    let content = widget
+        .base()
+        .children
+        .iter()
+        .position(|child| child.base().grid_area.as_deref() == Some("content"))
+        .expect("resizable content");
+    drop(heca_grid_ui::unmount_child(&mut widget, content).expect("detached content"));
+
+    layout(&mut widget);
+
+    assert_eq!(widget.base().bounds.size.h, 100.0);
+}
+
+#[test]
+fn detached_content_uses_its_authored_height_even_after_the_holder_is_dropped() {
+    let height = heca_reactive::signal(heca_grid_ui::Length::Px(40.0));
+    let mut widget = Resizable::new(Input::new().multiline(true).height(height))
+        .width(220.0)
+        .height(100.0);
+    layout(&mut widget);
+    let at = widget
+        .base()
+        .children
+        .iter()
+        .position(|child| child.base().grid_area.as_deref() == Some("content"))
+        .expect("resizable content");
+    let mut content = heca_grid_ui::unmount_child(&mut widget, at).expect("detached content");
+    drop(widget);
+    height.set(heca_grid_ui::Length::Px(65.0));
+
+    layout(content.as_mut());
+
+    assert_eq!(content.base().bounds.size.h, 65.0);
+}
+
+#[test]
+fn a_drag_expands_the_editors_scroll_viewport_past_its_natural_line_cap() {
+    let mut widget = Resizable::new(Input::new().multiline(true).max_lines(1).value(
+        "one
+two
+three
+four
+five
+six
+seven
+eight",
+    ))
+    .width(220.0);
+    layout(&mut widget);
+    let viewport_height = |widget: &Resizable| {
+        heca_grid_ui::area(widget, "region")
+            .expect("editor viewport")
+            .base()
+            .bounds
+            .size
+            .h
+    };
+    let before = viewport_height(&widget);
+
+    drag(&mut widget, 100.0);
+
+    assert!(viewport_height(&widget) > before + 50.0);
+}
+
+#[heca_grid_ui::view]
+#[derive(PartialEq)]
+struct AuthoredEditor {}
+
+impl heca_grid_ui::component::View for AuthoredEditor {
+    fn render(&self) -> impl Component {
+        Input::new()
+            .multiline(true)
+            .height(40.0)
+            .area("author-editor")
+    }
+}
+
+#[test]
+fn a_view_in_resizable_fills_its_holder_through_the_transparent_wrapper() {
+    let mut widget = Resizable::new(AuthoredEditor::new())
+        .width(220.0)
+        .height(160.0);
+
+    layout(&mut widget);
+
+    assert_eq!(content_height(&widget), 160.0);
     assert_eq!(
-        content_h, box_h,
-        "the content fills it: its frame takes no layout space"
+        heca_grid_ui::area(&widget, "author-editor")
+            .expect("the rendered editor")
+            .base()
+            .bounds
+            .size
+            .h,
+        160.0
     );
+}
+
+#[test]
+fn a_nested_resizable_passes_its_effective_height_to_the_editor() {
+    let height = heca_reactive::signal(heca_grid_ui::Length::Px(160.0));
+    let editor = Input::new().multiline(true).height(40.0);
+    let mut widget = Resizable::new(Resizable::new(editor))
+        .width(220.0)
+        .height(height);
+
+    layout(&mut widget);
+    let inner_height = |widget: &Resizable| {
+        let inner = heca_grid_ui::area(widget, "content").expect("nested resizable");
+        inner
+            .base()
+            .children
+            .iter()
+            .find_map(|child| heca_grid_ui::area(child.as_ref(), "content"))
+            .expect("nested content")
+            .base()
+            .bounds
+            .size
+            .h
+    };
+    assert_eq!(inner_height(&widget), 160.0);
+
+    height.set(heca_grid_ui::Length::Auto);
+    layout(&mut widget);
+    assert_eq!(inner_height(&widget), 40.0);
+}
+
+fn content_height(widget: &Resizable) -> f64 {
+    heca_grid_ui::area(widget, "content")
+        .expect("resizable content")
+        .base()
+        .bounds
+        .size
+        .h
 }

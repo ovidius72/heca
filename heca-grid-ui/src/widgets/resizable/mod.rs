@@ -43,27 +43,19 @@ pub struct Resizable {
     requested: Signal<Option<f32>>,
     actual: Rc<Cell<f32>>,
     minimum: Rc<Cell<f32>>,
-    /// Whether the height is fixed — dragged to one, or given one — so the content fills it; while
-    /// not, the content keeps its own height. The content follows it.
-    fixed: Rc<Cell<bool>>,
 }
 
 #[heca_grid_ui_macros::props]
 impl Resizable {
     /// Wrap any content. Starts at natural height and preserves the content's pixel minimum.
     pub fn new(content: impl IntoComponent) -> Self {
-        let content = content.into_component();
-        let content_height = content.base().style.layout.height;
-        let fixed = Rc::new(Cell::new(false));
-        let fills = fixed.clone();
-        // It may give up height, and fills a fixed one; otherwise it keeps the height it came with.
-        let content = content.shrink(1.0).height(move || {
-            if fills.get() {
-                Length::FULL
-            } else {
-                content_height
-            }
-        });
+        let grid = Grid::new()
+            .template_column("1fr")
+            .template_row("auto")
+            .template_area([CONTENT_AREA])
+            .keyboard_to(CONTENT_AREA)
+            .align_self("start");
+        let content = content.into_component().shrink(1.0);
         let requested = signal(None::<f32>);
         let actual = Rc::new(Cell::new(0.0));
         let minimum = Rc::new(Cell::new(0.0));
@@ -87,12 +79,7 @@ impl Resizable {
                         ));
                     }),
             );
-        let mut grid = Grid::new()
-            .template_column("1fr")
-            .template_row("auto")
-            .template_area([CONTENT_AREA])
-            .keyboard_to(CONTENT_AREA)
-            .align_self("start")
+        let mut grid = grid
             .child(content.area(CONTENT_AREA))
             .child(handle.row(1).column(1).area(HANDLE_AREA));
         grid.base_mut().relayout_on(requested);
@@ -101,7 +88,6 @@ impl Resizable {
             requested,
             actual,
             minimum,
-            fixed,
         }
     }
 
@@ -158,10 +144,9 @@ impl Component for Resizable {
     }
     fn remeasure(&mut self) {
         self.minimum.set(self.content_minimum());
-        self.fixed.set(
-            self.requested.get_untracked().is_some()
-                || self.base().style.layout.height != Length::Auto,
-        );
+        let fixed = self.requested.get_untracked().is_some()
+            || self.base().measurement_height() != Length::Auto;
+        self.base_mut().fill_height_area = fixed.then_some(CONTENT_AREA);
     }
     fn on_layout(&mut self) {
         // Children now have their resolved theme metrics. Settle a changed floor before painting.

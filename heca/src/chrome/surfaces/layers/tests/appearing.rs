@@ -310,3 +310,19 @@ fn a_rebuild_part_way_through_an_arrival_carries_it_on() {
         "…toward life size, not back to the start"
     );
 }
+
+#[test]
+fn hiding_a_persistent_plain_root_before_show_hides_its_tree() {
+    use heca_reactive::SignalGet as _;
+    let mut reg = LayerRegistry::default();
+    let mut window = crate::chrome::new_window_root();
+    let id = reg.add(
+        None,
+        LayerKind::Persistent,
+        declaring(empty_root(), false, false),
+        &mut window,
+    );
+    reg.hide(&mut window, id);
+    let seated = crate::chrome::surface_node(&window, id).expect("still seated");
+    assert!(!seated.base().visible.get_untracked());
+}

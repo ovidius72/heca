@@ -59,7 +59,7 @@ pub use entry::{
 };
 pub use heca_grid_ui::component::{ComponentInstance, Initial, TreeEvent};
 mod store;
-pub use heca_grid_ui::provider;
+pub use heca_grid_ui::{Describe, provider};
 pub use heca_view::{Intent, PropMap, PropValue};
 pub use heca_view_realize::WidgetDefinition;
 pub use notification::{Notification, NotificationAction};

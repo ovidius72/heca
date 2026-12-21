@@ -3,6 +3,14 @@
 use super::*;
 
 impl Base {
+    fn motion_observer(&mut self) -> crate::animation::run::Observer {
+        self.motion_theme
+            .get_or_insert_with(|| {
+                std::rc::Rc::new(std::cell::RefCell::new(crate::layout::metrics()))
+            })
+            .clone()
+    }
+
     /// **A value moving to each new value of `source`** — CSS `transition`, SwiftUI `.animation(_,
     /// value:)`. Read the handle where the widget draws; the widget is drawn again on every frame
     /// the value moves, and nothing steps it by hand:
@@ -23,10 +31,14 @@ impl Base {
     ) -> crate::animation::Animated<T> {
         use crate::animation::run::{Moving, TransitionRun, follow_source};
         let source = source.into_live();
-        let out = heca_reactive::signal(source.now_untracked());
+        let out = self.scoped(|| heca_reactive::signal(source.now_untracked()));
         self.repaint_on(out);
         if source.changes() {
-            let state = std::rc::Rc::new(std::cell::RefCell::new(Moving::new(out, how)));
+            let state = std::rc::Rc::new(std::cell::RefCell::new(Moving::new(
+                self.motion_observer(),
+                out,
+                how,
+            )));
             let follows = std::rc::Rc::downgrade(&state);
             self.run_starts
                 .push(Box::new(move || follow_source(follows, source)));
@@ -54,11 +66,15 @@ impl Base {
     ) -> crate::animation::Gliding<T> {
         use crate::animation::run::{GlideRun, Settling, follow_glide};
         let source = source.into_live();
-        let out = heca_reactive::signal(source.now_untracked());
-        let snaps = heca_reactive::signal(());
+        let out = self.scoped(|| heca_reactive::signal(source.now_untracked()));
+        let snaps = self.scoped(|| heca_reactive::signal(()));
         self.repaint_on(out);
         if source.changes() {
-            let state = std::rc::Rc::new(std::cell::RefCell::new(Settling::new(out, how)));
+            let state = std::rc::Rc::new(std::cell::RefCell::new(Settling::new(
+                self.motion_observer(),
+                out,
+                how,
+            )));
             let follows = std::rc::Rc::downgrade(&state);
             self.run_starts
                 .push(Box::new(move || follow_glide(follows, source, snaps)));
@@ -112,9 +128,9 @@ impl Base {
     ) -> crate::animation::Timer<T> {
         use crate::animation::run::{Ticking, TimerRun};
         let (first, _) = heca_reactive::untrack(|| read(None));
-        let out = heca_reactive::signal(first);
+        let out = self.scoped(|| heca_reactive::signal(first));
         // Made in the widget's scope: what it follows is let go with the widget.
-        let ticking = heca_reactive::with_scope(self.scope, || Ticking::new(out, read));
+        let ticking = self.scoped(|| Ticking::new(out, read));
         self.runs
             .push(Box::new(TimerRun(std::cell::RefCell::new(ticking))));
         crate::animation::Timer {
@@ -141,12 +157,18 @@ impl Base {
     ) -> crate::animation::Cycling<T> {
         use crate::animation::run::{CycleRun, FirstRun, Looping, follow_control};
         use heca_reactive::SignalGet as _;
-        let out = heca_reactive::signal(from.clone());
+        let out = self.scoped(|| heca_reactive::signal(from.clone()));
         self.repaint_on(out);
-        let state = std::rc::Rc::new(std::cell::RefCell::new(Looping::new(out, from, to, how)));
-        let playing = heca_reactive::signal(true);
-        let paused = heca_reactive::signal(false);
-        let restarts = heca_reactive::signal(());
+        let state = std::rc::Rc::new(std::cell::RefCell::new(Looping::new(
+            self.motion_observer(),
+            out,
+            from,
+            to,
+            how,
+        )));
+        let playing = self.scoped(|| heca_reactive::signal(true));
+        let paused = self.scoped(|| heca_reactive::signal(false));
+        let restarts = self.scoped(|| heca_reactive::signal(()));
         let (plays, holds, restarted) = (
             std::rc::Rc::downgrade(&state),
             std::rc::Rc::downgrade(&state),
@@ -185,13 +207,29 @@ impl Base {
         }
     }
 
+    pub(in crate::component) fn motion_runs(
+        &self,
+    ) -> impl Iterator<Item = &dyn crate::animation::run::Run> {
+        self.runs.iter().map(Box::as_ref).chain(self.paint_runs())
+    }
+
+    pub(in crate::component) fn paint_runs(
+        &self,
+    ) -> impl Iterator<Item = &dyn crate::animation::run::Run> {
+        use crate::animation::run::Run;
+        self.press_run
+            .as_deref()
+            .into_iter()
+            .chain(self.attention_pulse())
+            .map(|pulse| pulse as &dyn Run)
+    }
+
     /// **Step the values it moves by `dt` seconds** — the frame walk's, after presence. `shown`:
     /// this widget and every ancestor are shown, as the walk worked out. `true` while any of them
     /// still moves.
     pub(crate) fn step_runs(&mut self, dt: f32, shown: bool) -> bool {
         self.runs_stepped = true;
-        self.runs
-            .iter()
+        self.motion_runs()
             .fold(false, |moving, run| run.step(dt, shown) | moving)
     }
 }

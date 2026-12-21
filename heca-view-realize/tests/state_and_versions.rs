@@ -1,4 +1,4 @@
-//! Data inputs reach native state through the existing props seam.
+//! Described input updates reach the same native controls and form readers.
 
 use heca_grid_ui::{Label, Theme};
 use heca_view::{PropValue, ViewNode, WidgetId};
@@ -41,6 +41,56 @@ fn a_described_scrollbar_updates_its_existing_native_state_and_form_value() {
         Some(&PropValue::Float(150.0)),
         "the original native signal and form reader must survive the update"
     );
+}
+
+#[test]
+fn a_convenience_realized_widget_can_be_updated_by_a_fresh_registry() {
+    let node = ViewNode::new(WidgetId::ScrollBar)
+        .prop("name", "position".into())
+        .prop("scroll_height", 1000.0.into())
+        .prop("client_height", 100.0.into())
+        .prop("value", 50.0.into());
+    let theme = Theme::default();
+    let mut form = FormBindings::default();
+    let mut widget = heca_view_realize::realize(&node, &theme, &emitter(), &mut form).unwrap();
+    let registry = WidgetRegistry::builtins().unwrap();
+    assert!(
+        registry
+            .update_state(widget.as_mut(), &node.prop("value", 130.0.into()), &theme)
+            .unwrap()
+    );
+    assert_eq!(form.collect().get("position"), Some(&130.0.into()));
+}
+
+#[test]
+fn a_reconciled_native_control_updates_the_replacement_declarations_inputs() {
+    let registry = WidgetRegistry::builtins().unwrap();
+    let node = ViewNode::new(WidgetId::ScrollBar)
+        .prop("key", "named-bar".into())
+        .prop("name", "position".into())
+        .prop("scroll_height", 1000.0.into())
+        .prop("client_height", 100.0.into())
+        .prop("value", 50.0.into());
+    let theme = Theme::default();
+    let mut old_form = FormBindings::default();
+    let old = registry
+        .realize(&node, &theme, &emitter(), &mut old_form)
+        .unwrap();
+    let id = old.base().focus_id();
+    let mut new_form = FormBindings::default();
+    let mut new = registry
+        .realize(&node, &theme, &emitter(), &mut new_form)
+        .unwrap();
+    assert!(heca_grid_ui::reconcile::carry_keyed(old, &mut new));
+    assert_eq!(new.base().focus_id(), id);
+
+    let update = node.prop("value", 150.0.into());
+    registry
+        .clone()
+        .update_state(new.as_mut(), &update, &theme)
+        .unwrap();
+    assert_eq!(new_form.collect().get("position"), Some(&150.0.into()));
+    assert_eq!(old_form.collect().get("position"), Some(&50.0.into()));
 }
 
 /// **The DOM names drive the bar** — `scroll_height`, `client_height`, `scroll_top`.

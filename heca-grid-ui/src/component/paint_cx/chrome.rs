@@ -6,7 +6,7 @@ use crate::style::SpaceExt as _;
 
 impl<'a> PaintCx<'a> {
     /// Queue a theme-tinted "press flash" overlay over `rect`. `amount` is the
-    /// flash strength in `0.0..=1.0` (see [`Flash`](crate::effects::Flash));
+    /// flash strength in `0.0..=1.0` (see [`crate::FlashHandle`]);
     /// `radius` must match the widget's corner radius so the overlay follows a
     /// rounded shape instead of poking square corners past it.
     pub fn flash(&mut self, rect: Rectangle, amount: f32, radius: f32) {

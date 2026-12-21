@@ -54,7 +54,7 @@ mod reconcile;
 mod tests;
 
 use super::IntoComponent;
-use crate::component::{Base, RenderScope};
+use crate::component::{Base, FollowerWindow, RenderScope};
 use heca_reactive::{KeyedVec, Signal, SignalGet};
 use presence::Leaving;
 pub(crate) use range::{Bound, apply, apply_tree, settle_children};
@@ -74,7 +74,9 @@ pub struct BoundChildren {
 }
 
 struct Binding {
+    attached: Signal<bool>,
     dirty: Rc<Cell<bool>>,
+    window: FollowerWindow,
     /// A child is playing its exit: looked at again each frame, to let it go once it has played —
     /// which asks for no layout until it does.
     exiting: Rc<Cell<bool>>,
@@ -138,14 +140,20 @@ impl Binding {
         K: Clone + Eq + Hash + 'static,
         C: IntoComponent,
     {
+        let attached = heca_reactive::signal(true);
         let latest: Rc<RefCell<Option<Vec<T>>>> = Rc::new(RefCell::new(None));
         let dirty = Rc::new(Cell::new(false));
+        let window = FollowerWindow::current();
         {
             let (latest, dirty) = (latest.clone(), dirty.clone());
-            crate::component::observe_frame(move |_, window| {
+            let window = window.clone();
+            heca_reactive::create_effect(move |_| {
+                if !attached.get() {
+                    return;
+                }
                 *latest.borrow_mut() = Some(read());
                 dirty.set(true);
-                window.request();
+                window.wake().request();
             });
         }
         // What is shown, in order: each child's key and the item value it follows, in a scope of
@@ -210,7 +218,9 @@ impl Binding {
             )
         };
         Self {
+            attached,
             dirty,
+            window,
             exiting,
             place: Box::new(place),
         }

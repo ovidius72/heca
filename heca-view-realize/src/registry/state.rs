@@ -2,7 +2,7 @@
 
 use super::RealizeError;
 use heca_grid_ui::Theme;
-use heca_reactive::{Scope, Signal, SignalUpdate, signal, with_scope};
+use heca_reactive::{Scope, Signal, signal, with_scope};
 use heca_view::ViewNode;
 use serde::{Serialize, de::DeserializeOwned};
 use std::rc::Rc;
@@ -14,18 +14,13 @@ pub(super) struct Inputs<T> {
     pub(super) source: Signal<T>,
 }
 
-impl<T: Clone + PartialEq + 'static> Inputs<T> {
-    pub(super) fn bind(value: T, widget: &mut dyn heca_grid_ui::Component) -> Rc<Self> {
+impl<T: 'static> Inputs<T> {
+    pub(super) fn new(value: T) -> Rc<Self> {
         let scope = Scope::new();
-        let inputs = Rc::new(Self {
+        Rc::new(Self {
             scope,
             source: with_scope(scope, || signal(value)),
-        });
-        let owner = inputs.clone();
-        widget.base_mut().props = Some(heca_grid_ui::props::PropsSlot::of(move |next: &T, _| {
-            owner.source.set(next.clone());
-        }));
-        inputs
+        })
     }
 
     pub(super) fn local<V: 'static>(&self, initial: V) -> Signal<V> {
@@ -43,6 +38,8 @@ impl<T: Clone + PartialEq + 'static> Inputs<T> {
         }
     }
 }
+
+pub(super) struct WriteInputs<T>(pub(super) Box<dyn Fn(T)>);
 
 impl<T> Drop for Inputs<T> {
     fn drop(&mut self) {
@@ -92,4 +89,47 @@ pub(super) fn read<T: Default + Serialize + DeserializeOwned>(
     }
     serde_json::from_value(serde_json::Value::Object(fields))
         .map_err(|error| invalid("state", error.to_string()))
+}
+
+impl<T: Clone + PartialEq + 'static> Inputs<T> {
+    /// Keep the source alive exactly as long as its widget or a form reader.
+    pub(super) fn bind(
+        self: &Rc<Self>,
+        cx: &super::RealizeCx<'_>,
+        node: &ViewNode,
+        widget: &mut dyn heca_grid_ui::Component,
+    ) {
+        use heca_reactive::SignalUpdate as _;
+        let owner = self.clone();
+        cx.bind_state(node, widget, move |next: T| owner.source.set(next));
+    }
+
+    pub(super) fn property<U: Clone + PartialEq + 'static>(
+        &self,
+        read: fn(T) -> U,
+    ) -> heca_grid_ui::builders::LiveValue<U> {
+        use heca_grid_ui::builders::IntoLive as _;
+        self.source.into_live().map(read)
+    }
+}
+
+impl super::WidgetDefinition {
+    /// The registered constructor sees typed properties. The registry owns the wire format,
+    /// validation, input lifetime and future updates.
+    pub(super) fn from_props<T, C>(
+        id: heca_view::WidgetId,
+        make: fn(&Inputs<T>) -> C,
+    ) -> Result<Self, RealizeError>
+    where
+        T: Default + Clone + PartialEq + Serialize + DeserializeOwned + 'static,
+        C: heca_grid_ui::Component + 'static,
+    {
+        Self::new(id, move |node, cx| {
+            let props = Inputs::new(cx.state::<T>(node)?);
+            let mut widget = make(&props);
+            props.bind(cx, node, &mut widget);
+            Ok(widget)
+        })
+        .state::<T>()
+    }
 }

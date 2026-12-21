@@ -81,7 +81,7 @@ impl Base {
     /// **How lit its press flash is now**, `0.0` to `1.0` — for a widget that shows its press its
     /// own way (a link's text, a chip's colours) and declares no flash of its own.
     pub fn press_amount(&self) -> f32 {
-        self.press.amount()
+        crate::flash::press_amount(self, crate::layout::metrics().theme())
     }
 
     /// **Declare the weight of its text** — fixed or followed; the layout pass resolves it and

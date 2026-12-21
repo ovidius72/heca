@@ -58,11 +58,14 @@ pub struct StatusDot {
 
 #[heca_grid_ui_macros::props]
 impl StatusDot {
-    /// A new dot with the given `status`.
-    pub fn new(status: DotStatus) -> Self {
+    /// A fixed or live status. There is no native DOM element for a status dot.
+    pub fn new(status: impl crate::builders::IntoLive<DotStatus>) -> Self {
+        let mut base = Base::new();
+        let value = base.scoped(|| signal(DotStatus::default()));
+        status.into_live().paint_in(value, &mut base);
         Self {
-            base: Base::new(),
-            status: signal(status),
+            base,
+            status: value,
         }
         // The theme's dot size, a share of the dot's font — read by name at every layout, so a
         // reloaded theme resizes it.
@@ -74,22 +77,6 @@ impl StatusDot {
         // sliver instead of a dot. It is already the smallest thing on any row it appears in, so
         // there is nothing to win by taking space from it.
         .shrink(0.0)
-    }
-
-    /// **What the dot shows** — a status, or one that changes (a `Signal`, a `Memo`, a function
-    /// reading signals), followed in place:
-    ///
-    /// ```ignore
-    /// StatusDot::online().status(move || pane.get().status)
-    /// ```
-    ///
-    /// No DOM, Flutter or SwiftUI word for it.
-    ///
-    /// No DOM counterpart: a status pip has no web element; the name says it.
-    #[heca_grid_ui_macros::host_only("a value that changes, which static data cannot drive")]
-    pub fn status(mut self, status: impl crate::builders::IntoLive<crate::DotStatus>) -> Self {
-        status.into_live().paint_in(self.status, &mut self.base);
-        self
     }
 
     /// Convenience constructors, one per status.

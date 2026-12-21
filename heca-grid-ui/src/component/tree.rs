@@ -54,6 +54,7 @@ pub fn collect_damage(root: &dyn Component) -> Option<Rectangle> {
         opacity: f32,
         clip: Option<Rectangle>,
         visible: bool,
+        hand_tip_above: bool,
         acc: &mut Option<Rectangle>,
     ) {
         let b = c.base();
@@ -110,9 +111,14 @@ pub fn collect_damage(root: &dyn Component) -> Option<Rectangle> {
                 include(r);
             }
         }
-        if b.needs_paint() {
+        if b.needs_paint_in_context(visible, hand_tip_above) {
             b.clear_needs_paint();
-            let damage = padded(c.damage_bounds());
+            let damage = padded(crate::widgets::tooltip::damage(
+                b,
+                visible,
+                hand_tip_above,
+                c.damage_bounds(),
+            ));
             include(parent.rect(damage));
             if parent != world {
                 include(world.rect(damage));
@@ -127,12 +133,29 @@ pub fn collect_damage(root: &dyn Component) -> Option<Rectangle> {
         // Paint may reserve a scrollbar lane or allow glow beyond the layout box.
         let cut = c.children_clip_rect().map(|cut| world.rect(cut));
         let clip = b.child_clip(clip, cut);
+        let hand_tip_above = hand_tip_above || crate::widgets::tooltip::hand_tip_here(b);
         for ch in &b.children {
-            walk(ch.as_ref(), world, opacity, clip, visible, acc);
+            walk(
+                ch.as_ref(),
+                world,
+                opacity,
+                clip,
+                visible,
+                hand_tip_above,
+                acc,
+            );
         }
     }
     let mut acc = None;
-    walk(root, PaintTransform::IDENTITY, 1., None, true, &mut acc);
+    walk(
+        root,
+        PaintTransform::IDENTITY,
+        1.,
+        None,
+        true,
+        false,
+        &mut acc,
+    );
     acc
 }
 

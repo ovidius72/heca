@@ -67,9 +67,7 @@ fn scale_of(window: &heca_grid_ui::widgets::Flex, id: LayerId) -> f32 {
 
 /// An open layer, built the way `fading_root` builds one.
 fn fading_root_open() -> Overlay {
-    let mut o = Overlay::new().panel(Flex::row());
-    o.show();
-    o
+    Overlay::new().panel(Flex::row()).default_open(true)
 }
 
 mod appearing;

@@ -10,7 +10,14 @@ use std::rc::Rc;
 #[derive(Default)]
 pub(crate) struct Lifetime {
     pub(super) standalone_queue: Option<super::mount_effects::EffectQueue>,
+    pub(super) standalone_observers: Option<super::frame::FrameObservers>,
     pub(crate) mounted: bool,
+    /// The ancestor branch the surface is currently in.
+    pub(crate) surface_parent_shown: bool,
+    /// Initial presentation and focus belong to the retained surface, across a keyed refresh.
+    pub(crate) placed_surface: bool,
+    pub(crate) placed_surface_focus: bool,
+    pub(crate) pending_surface_focus: bool,
     /// Set when layout links a different list of children, not when it only places them.
     pub(crate) children_changed: bool,
     parent: ParentLink,
@@ -18,6 +25,7 @@ pub(crate) struct Lifetime {
     pub(crate) observed_branch: bool,
     painted: Cell<bool>,
     visible: bool,
+    pub(super) before_measure: std::cell::OnceCell<super::reaction::Reaction>,
     hooks: MountedHooks,
     receiver_scope: Option<Rc<super::RenderScope>>,
 }
@@ -48,6 +56,7 @@ fn mount(
     inherited: Option<DispatchHandler>,
     boxes: &mut super::observed_box::BoxChanges,
 ) -> bool {
+    node.base().attach_observer_window();
     boxes.record(node);
     let route = node.base().dispatch_handler.clone().or(inherited);
     node.base_mut().dispatch_to = route.clone();
@@ -69,6 +78,10 @@ fn mount(
             base.lifetime.receiver_scope = base.render_scope.clone();
         }
         base.lifetime.hooks = hooks;
+        // The first layout precedes mount. Settle the initial value before input or paint.
+        if base.lifetime.before_measure.get().is_some() {
+            super::reaction::run_before_measure(node);
+        }
     }
     let base = node.base_mut();
     base.lifetime.observes = base.lifetime.hooks.visibility || !base.presented_owners.is_empty();

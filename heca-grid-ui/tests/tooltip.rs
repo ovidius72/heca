@@ -3,7 +3,7 @@ mod common;
 
 use heca_grid_ui::FrameWalk as _;
 use heca_grid_ui::prelude::*;
-use heca_grid_ui::{DrawCommand, Event, LayoutEngine, PaintCx, Point, Scene, Size, Theme};
+use heca_grid_ui::{Base, DrawCommand, Event, LayoutEngine, PaintCx, Point, Scene, Size, Theme};
 
 #[test]
 fn the_hovered_fields_tooltip_wins_over_its_rows_general_help() {
@@ -41,6 +41,11 @@ fn the_hovered_fields_tooltip_wins_over_its_rows_general_help() {
         assert!(
             !shown(absent),
             "wrong tooltip covered the hovered field: {absent}"
+        );
+        assert_eq!(
+            row.next_redraw(),
+            None,
+            "the covered tooltip does not book frames"
         );
     }
 }
@@ -627,4 +632,134 @@ fn changed_words_repaint_a_stationary_bubble() {
     let damage = heca_grid_ui::collect_damage(&button).expect("new words invalidate the bubble");
     assert_eq!(damage.intersection(initial), Some(initial));
     assert!(heca_grid_ui::collect_damage(&button).is_none());
+    // A paint can change the bubble again before the host collects the next damage.
+    let longer = "git +222 and a longer branch name";
+    words.set(longer.to_owned());
+    let latest = paint(longer);
+    assert!(latest.size.w > initial.size.w);
+    button.base_mut().tooltip = None;
+    let removed = heca_grid_ui::collect_damage(&button).expect("a removed tooltip leaves damage");
+    assert_eq!(removed.intersection(initial), Some(initial));
+    assert_eq!(removed.intersection(latest), Some(latest));
+    assert!(heca_grid_ui::collect_damage(&button).is_none());
+}
+
+#[test]
+fn a_stationary_tooltip_reuses_its_measured_geometry() {
+    use heca_grid_ui::runtime::{WindowFrame, WindowTree};
+    use std::{cell::Cell, rc::Rc};
+
+    struct MeasuredLabel {
+        label: Label,
+        layouts: Rc<Cell<usize>>,
+    }
+
+    impl Component for MeasuredLabel {
+        fn base(&self) -> &Base {
+            self.label.base()
+        }
+
+        fn base_mut(&mut self) -> &mut Base {
+            self.label.base_mut()
+        }
+
+        fn on_layout(&mut self) {
+            self.layouts.set(self.layouts.get() + 1);
+        }
+    }
+
+    let layouts = Rc::new(Cell::new(0));
+    let button = Button::from("Button")
+        .tooltip(MeasuredLabel {
+            label: Label::new("tip").height(20.0).width(40.0),
+            layouts: layouts.clone(),
+        })
+        .tooltip_delay(heca_grid_ui::Motion::Time(std::time::Duration::ZERO));
+    let mut window = WindowTree::new(button, Theme::default());
+    let size = Size::new(600.0, 400.0);
+    window.frame(size, 0.0);
+    let bounds = window.tree().base().bounds;
+    window.handle(&Event::pointer_moved(Point::new(
+        bounds.loc.x + bounds.size.w / 2.0,
+        bounds.loc.y + bounds.size.h / 2.0,
+    )));
+    window.frame(size, 0.0);
+    let first = layouts.get();
+    assert!(first > 0);
+
+    window.next_redraw();
+    heca_grid_ui::collect_damage(window.tree());
+    window.frame(size, 0.0);
+
+    assert_eq!(layouts.get(), first);
+}
+
+#[test]
+fn painting_in_a_smaller_viewport_repositions_a_retained_tooltip() {
+    use heca_grid_ui::TooltipSide;
+    let mut button = Button::from("Button")
+        .margin_top(70.0)
+        .tooltip("HELP")
+        .tooltip_side(TooltipSide::Bottom)
+        .tooltip_delay(heca_grid_ui::Motion::Time(std::time::Duration::ZERO));
+    LayoutEngine::new().compute(&mut button, Size::new(400.0, 400.0));
+    let bounds = button.base().bounds;
+    heca_grid_ui::dispatch(
+        &mut button,
+        &Event::pointer_moved(Point::new(
+            bounds.loc.x + bounds.size.w / 2.0,
+            bounds.loc.y + bounds.size.h / 2.0,
+        )),
+    );
+    let theme = Theme::default();
+    let paint = |viewport| {
+        let mut scene = Scene::new();
+        heca_grid_ui::paint_child(
+            &button,
+            &mut PaintCx::new(&mut scene, &theme).with_viewport(viewport),
+        );
+        scene
+    };
+    let _ = paint(Size::new(400.0, 400.0));
+
+    let smaller = Size::new(400.0, bounds.loc.y + bounds.size.h + 4.0);
+    let scene = paint(smaller);
+    let text = scene.iter().find_map(|draw| match draw {
+        DrawCommand::Text(text) if text.text == "HELP" => Some(text.rect),
+        _ => None,
+    });
+
+    assert!(text.is_some_and(|text| text.loc.y < bounds.loc.y));
+}
+
+#[test]
+fn a_stationary_widget_tooltip_applies_its_pending_style_reaction() {
+    use heca_grid_ui::runtime::{WindowFrame, WindowTree};
+
+    let variant = signal(ButtonVariant::Ghost);
+    let trigger = Button::from("Trigger")
+        .tooltip(Button::from("Action").variant(variant))
+        .tooltip_delay(heca_grid_ui::Motion::Time(std::time::Duration::ZERO));
+    let theme = Theme::default();
+    let mut window = WindowTree::new(trigger, theme.clone());
+    let size = Size::new(300.0, 200.0);
+    window.frame(size, 0.0);
+    let bounds = window.tree().base().bounds;
+    window.handle(&Event::pointer_moved(Point::new(
+        bounds.loc.x + bounds.size.w / 2.0,
+        bounds.loc.y + bounds.size.h / 2.0,
+    )));
+    let filled = |scene: Scene| {
+        scene
+            .iter()
+            .filter(
+                |draw| matches!(draw, DrawCommand::Rect(rect) if rect.fill == theme.colors.surface),
+            )
+            .count()
+    };
+    let before = filled(window.frame(size, 0.0));
+
+    variant.set(ButtonVariant::Primary);
+
+    assert_eq!(filled(window.frame(size, 0.0)), before + 1);
 }

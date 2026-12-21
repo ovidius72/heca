@@ -36,7 +36,6 @@ pub mod color;
 pub mod component;
 pub mod cursor;
 pub mod drag;
-pub mod effects;
 pub mod event;
 mod flash;
 pub mod focus;
@@ -86,7 +85,6 @@ pub use component::{
 };
 pub use cursor::{Cursor, cursor_at};
 pub use drag::{DropAction, DropHit, DropSide, Flow, resolve_at, source_at};
-pub use effects::Flash;
 pub use event::typed_text;
 pub use event::{
     DragEvent, EventCx, EventKind, Handlers, PointerButton, PointerEvent, RawPointer,
@@ -120,7 +118,6 @@ pub use scene::{
     SurfaceAt, TextStyle,
 };
 pub mod prop;
-pub mod props;
 /// Implement only the phases the widget or view needs, in an inherent `impl`. `on_mount(&self)`
 /// may borrow the window's context and return an owned resource. `on_appear`, `on_disappear`
 /// and `on_unmount` take `&self` and return `()`. Removal calls unmount before dropping the
@@ -216,6 +213,8 @@ pub use heca_grid_ui_macros::provider;
 /// for widgets without such hooks. Works with generics; the macro supplies `Drop` to call the
 /// final hooks before any fields are destroyed. A view's `#[view]` already provides its bridge.
 pub use heca_grid_ui_macros::widget;
+#[doc(hidden)]
+pub use heca_grid_ui_macros::{__View, Describe};
 pub use heca_grid_ui_macros::{PropName, prop, props, view};
 /// A theme measure named by its field, checked by the compiler — see [`heca_theme::measure!`].
 pub use heca_theme::{MeasureName, Radius, RadiusToken, measure};

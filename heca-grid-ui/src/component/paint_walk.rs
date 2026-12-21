@@ -79,25 +79,14 @@ fn paint_inherited(c: &dyn Component, cx: &mut PaintCx) {
 
 /// The paint itself, once the inherited hue is in place — see [`paint_child`].
 fn paint_subtree(c: &dyn Component, cx: &mut PaintCx) {
-    // What the widget asks to have drawn over its children (a frame) is landed when its subtree is
-    // done, so it covers its own children and not what is painted after it.
-    let outline = cx.scene.outline_mark();
     // A tooltip written by hand on a hovered widget covers the cut-text tooltips of the labels
     // inside it: they paint (and so decide) before it does. Only one that has something to say —
     // an empty one (a row whose live words are blank now) must not silence a cut label.
     let base = c.base();
-    let hand_tip_here = base.hovered()
-        && base
-            .tooltip
-            .as_ref()
-            .is_some_and(|tip| tip.says_something() && !tip.is_automatic());
+    let hand_tip_here = crate::widgets::tooltip::hand_tip_here(base);
     let above = cx.hand_tip_above;
     cx.hand_tip_above = above || hand_tip_here;
-    with_presence(c, cx, |cx| {
-        paint_frame(c, cx);
-        cx.scene.settle_outline(outline);
-        crate::flash::paint(base, cx);
-    });
+    paint_frame(c, cx);
     cx.hand_tip_above = above;
     crate::widgets::key_hint::paint_hint_label(c, cx);
     crate::widgets::tooltip::paint_tooltip(c, cx);
@@ -119,9 +108,12 @@ fn paint_subtree(c: &dyn Component, cx: &mut PaintCx) {
 pub fn paint_widget(c: &(impl crate::builders::AsWidget + ?Sized), cx: &mut PaintCx) {
     // A manually painted picture (e.g. the selected option in a closed Select's trigger)
     // does not present the original nodes at their place in the window tree.
-    let observe = std::mem::replace(&mut cx.observe_visibility, false);
     let c = c.widget();
-    with_presence(c, cx, |cx| paint_frame(c, cx));
+    if !c.is_shown() {
+        return;
+    }
+    let observe = std::mem::replace(&mut cx.observe_visibility, false);
+    paint_frame(c, cx);
     cx.observe_visibility = observe;
 }
 
@@ -139,6 +131,17 @@ fn with_presence<'a>(c: &dyn Component, cx: &mut PaintCx<'a>, draw: impl FnOnce(
 }
 
 fn paint_frame(c: &dyn Component, cx: &mut PaintCx) {
+    // What the widget asks to have drawn over its children (a frame) is landed when its subtree is
+    // done, so it covers its own children and not what is painted after it.
+    let outline = cx.scene.outline_mark();
+    with_presence(c, cx, |cx| {
+        crate::flash::with_press(c.base(), cx, |cx| paint_control(c, cx));
+        cx.scene.settle_outline(outline);
+        crate::flash::paint(c.base(), cx);
+    });
+}
+
+fn paint_control(c: &dyn Component, cx: &mut PaintCx) {
     cx.record_visibility(c.base());
     c.paint(cx);
     // The cut, opened on an axis the widget does not cut to the clip already in force.
@@ -183,7 +186,7 @@ fn paint_state(c: &dyn Component, cx: &mut PaintCx) {
     let flash = base
         .press_strength
         .filter(|_| c.base().is_control() && !disabled)
-        .map(|strength| base.press.amount() * strength(theme))
+        .map(|strength| base.press_amount() * strength(theme))
         .filter(|amount| *amount > 0.0);
     let dim = disabled && base.dims_when_disabled;
     let ring = (base.focus_ring
@@ -288,11 +291,7 @@ fn paint_drag_image(c: &dyn Component, cx: &mut PaintCx) {
     };
     cx.with_overlay(|cx| {
         frame.apply(cx, pos, |cx| {
-            cx.with_echo(|cx| {
-                let outline = cx.scene.outline_mark();
-                paint_widget(c, cx);
-                cx.scene.settle_outline(outline);
-            });
+            cx.with_echo(|cx| paint_widget(c, cx));
         });
         if crate::drag::DropAction::held().is_swap() {
             let image = PaintTransform::IDENTITY.nested(frame, pos).rect(b.bounds);

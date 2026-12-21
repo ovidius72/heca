@@ -28,12 +28,44 @@
 //! inside tints with the selection and hover automatically, while a child with its own color (a
 //! `Badge::danger`) keeps it.
 
-use crate::builders::{LayoutExt, Parent, ToneExt};
+use crate::builders::{LayoutExt, LiveValue, Parent, ToneExt};
 use crate::component::{Base, Component, PaintCx};
 use crate::style::{Align, Direction, Justify, Space};
 use crate::widgets::Label;
 use crate::widgets::options::{OptionGroup, OptionLook};
 use heca_reactive::{Signal, SignalGet, SignalUpdate as _, signal};
+
+use std::rc::{Rc, Weak};
+
+#[derive(Clone)]
+struct ChoiceParent {
+    group: Weak<OptionGroup>,
+    node: u64,
+    container: u64,
+}
+
+impl PartialEq for ChoiceParent {
+    fn eq(&self, other: &Self) -> bool {
+        self.node == other.node
+            && self.container == other.container
+            && Weak::ptr_eq(&self.group, &other.group)
+    }
+}
+
+impl ChoiceParent {
+    fn belongs_to(&self, layout_parent: Option<u64>) -> bool {
+        layout_parent == Some(self.container) && self.group.strong_count() > 0
+    }
+
+    fn current(&self, layout_parent: Option<u64>) -> Option<(Rc<OptionGroup>, u64)> {
+        self.group
+            .upgrade()
+            .filter(|group| layout_parent == Some(self.container) && group.contains(self.node))
+            .map(|group| (group, self.node))
+    }
+}
+
+struct ParentClick;
 
 /// A selectable option: **a value plus composed content**.
 ///
@@ -68,10 +100,12 @@ pub struct Choice {
     /// `Select`), which moves one cursor over many options. The option draws it, so it is clipped
     /// and scrolled with the option, and asks an enclosing scroll region to keep it in view.
     cursor: Signal<bool>,
-    /// How it sits in the set holding it — what its padding follows.
-    look: Signal<OptionLook>,
-    /// Whether it has joined a set ([`join`](Self::join)) — it joins one once.
-    joined: bool,
+    authored_selected: Signal<bool>,
+    authored_cursor: Signal<bool>,
+    parent: Signal<Option<ChoiceParent>>,
+    layout_parent: Signal<Option<u64>>,
+    /// The standalone event flags restored when the parent's click listener leaves.
+    standalone_click: Option<(bool, bool)>,
 }
 
 #[heca_grid_ui_macros::props]
@@ -81,7 +115,12 @@ impl Choice {
     pub fn new(value: impl Into<String>) -> Self {
         let cursor = signal(false);
         let selected = signal(false);
-        let look = signal(OptionLook::Own);
+        let authored_selected = signal(false);
+        let authored_cursor = signal(false);
+        let parent = signal(None::<ChoiceParent>);
+        let layout_parent = signal(None);
+        let value = value.into();
+        let selection = value.clone();
         let mut base = Base::new()
             .control(true)
             .reveal_while(cursor)
@@ -89,15 +128,49 @@ impl Choice {
             .dims_when_disabled(true);
         // One option = one Tab stop: focus never descends into the composed content.
         base.focus_barrier = true;
+        base.layout_parent = Some(layout_parent);
+        let disabled = base.disabled;
+        base.relayout_on(move || {
+            if parent.get().is_some() {
+                let _ = disabled.get();
+            }
+        });
+        LiveValue::live(move || {
+            parent
+                .get()
+                .and_then(|parent| parent.current(layout_parent.get()))
+                .map_or_else(
+                    || authored_selected.get(),
+                    |(group, _)| (group.chosen)(&selection),
+                )
+        })
+        .paint_in(selected, &mut base);
+        LiveValue::live(move || {
+            parent
+                .get()
+                .and_then(|parent| parent.current(layout_parent.get()))
+                .and_then(|(group, node)| group.cursor.as_ref().map(|cursor| cursor(node)))
+                .unwrap_or_else(|| authored_cursor.get())
+        })
+        .paint_in(cursor, &mut base);
+        let look = move || {
+            parent
+                .get()
+                .and_then(|parent| parent.group.upgrade())
+                .map_or(OptionLook::Own, |group| group.look)
+        };
         // Content is laid out as a centered row. Padding and gap are the theme's, read at the
         // option's own size and font at every layout; the size cascades to the content.
         Self {
             base,
-            value: value.into(),
+            value,
             selected,
             cursor,
-            look,
-            joined: false,
+            authored_selected,
+            authored_cursor,
+            parent,
+            layout_parent,
+            standalone_click: None,
         }
         .direction(Direction::Row)
         .content_style(move |_, cx| {
@@ -112,11 +185,11 @@ impl Choice {
         .padding(Space::Theme(crate::measure!(widgets.choice.base_padding)))
         // A row of a dropdown list starts its content on the trigger's inset and stops short of the
         // chevron and the scrollbar lane; any other option keeps its own padding.
-        .padding_left(move || match look.get() {
+        .padding_left(move || match look() {
             OptionLook::Own => Space::Theme(crate::measure!(widgets.choice.base_padding)),
             OptionLook::ListRow => Space::theme(crate::measure!(widgets.select.padding_x)),
         })
-        .padding_right(move || match look.get() {
+        .padding_right(move || match look() {
             OptionLook::Own => Space::Theme(crate::measure!(widgets.choice.base_padding)),
             OptionLook::ListRow => Space::Calc(heca_theme::Calc::add(
                 heca_theme::Term::Theme(crate::measure!(widgets.select.gutter)),
@@ -148,8 +221,10 @@ impl Choice {
     ///
     /// HTML `<option selected>`.
     #[heca_grid_ui_macros::prop]
-    pub fn selected(mut self, selected: impl crate::builders::IntoLive<bool>) -> Self {
-        selected.into_live().paint_in(self.selected, &mut self.base);
+    pub fn selected(self, selected: impl crate::builders::IntoLive<bool>) -> Self {
+        selected
+            .into_live()
+            .show_in(self.authored_selected, &self.base);
         self
     }
 
@@ -157,38 +232,45 @@ impl Choice {
     /// `move || cursor.get() == index`, and the option draws the cursor and asks to be kept in
     /// view. The same builder a [`Row`](super::Row) takes.
     #[heca_grid_ui_macros::prop]
-    pub fn nav_selected(mut self, on: impl crate::builders::IntoLive<bool>) -> Self {
-        on.into_live().paint_in(self.cursor, &mut self.base);
+    pub fn nav_selected(self, on: impl crate::builders::IntoLive<bool>) -> Self {
+        on.into_live().show_in(self.authored_cursor, &self.base);
         self
     }
 
-    /// **Join a set of options** ([`Tabs`](super::Tabs), [`Select`](super::Select)) — once, the
-    /// first layout that finds it there: it shows chosen and under the cursor from the set's value,
-    /// its click picks its value, and it sits the way the set lays its options. Nothing is written
-    /// into it afterwards.
-    pub(crate) fn join(&mut self, group: &OptionGroup) {
-        if self.joined {
+    /// Follow the current option set. A transfer changes the source and replaces only the
+    /// parent's delegated listener; the choice's own declarations stay with it.
+    pub(crate) fn join(&mut self, group: &Rc<OptionGroup>, container: u64) {
+        let node = self.base.focus_id();
+        let parent = ChoiceParent {
+            group: Rc::downgrade(group),
+            node,
+            container,
+        };
+        if self.parent.get_untracked().as_ref() == Some(&parent) {
             return;
         }
-        self.joined = true;
-        let group = group.clone();
-        let value = self.value.clone();
-        let chosen = group.chosen.clone();
-        crate::builders::LiveValue::live({
-            let value = value.clone();
-            move || chosen(&value)
-        })
-        .paint_in(self.selected, &mut self.base);
-        if let Some(cursor) = group.cursor {
-            let node = self.base.focus_id();
-            crate::builders::LiveValue::live(move || cursor(node))
-                .paint_in(self.cursor, &mut self.base);
+        self.parent.set(Some(parent.clone()));
+        self.release_parent_click();
+        if group.pick.is_some() {
+            self.standalone_click = Some((self.base.activatable, self.base.focusable));
+            let layout_parent = self.layout_parent;
+            crate::builders::listen_owned::<ParentClick>(
+                self,
+                crate::event::EventKind::Click,
+                move |_| {
+                    if let Some((group, node)) = parent.current(layout_parent.get_untracked())
+                        && let Some(pick) = &group.pick
+                    {
+                        pick(node);
+                    }
+                },
+            );
         }
-        if let Some(pick) = group.pick {
-            crate::builders::listen(self, crate::event::EventKind::Click, move |_| pick(&value));
-        }
-        if group.look != OptionLook::Own {
-            self.look.set(group.look);
+    }
+
+    fn release_parent_click(&mut self) {
+        if let Some((activatable, focusable)) = self.standalone_click.take() {
+            crate::builders::release_owned::<ParentClick>(&mut self.base, activatable, focusable);
         }
     }
 
@@ -204,6 +286,26 @@ impl Choice {
     }
 }
 
+#[crate::lifecycle]
+impl Choice {
+    fn on_mount(&self) {
+        let (parent, layout_parent) = (self.parent, self.layout_parent);
+        self.base.when_before_measure::<Self>(
+            move || {
+                let container = layout_parent.get();
+                parent
+                    .get()
+                    .is_some_and(|parent| !parent.belongs_to(container))
+            },
+            |choice| {
+                choice.parent.set(None);
+                choice.release_parent_click();
+            },
+        );
+    }
+}
+
+#[crate::widget]
 impl Component for Choice {
     fn base(&self) -> &Base {
         &self.base
@@ -245,3 +347,21 @@ impl Component for Choice {
 /// Content is children: `.child(..)` appends any component (the [`labeled`](Choice::labeled) sugar
 /// builds the same child).
 impl Parent for Choice {}
+
+#[test]
+fn a_departure_queued_before_removal_cannot_run_on_a_detached_choice() {
+    let mut choice = Choice::new("one");
+    let mut layout = crate::LayoutEngine::new();
+    let size = crate::Size::new(200., 100.);
+    layout.compute(&mut choice, size);
+    choice.parent.set(Some(ChoiceParent {
+        group: Weak::new(),
+        node: choice.base.focus_id(),
+        container: choice.base.focus_id(),
+    }));
+    crate::component::lifecycle::unmount_tree(&mut choice);
+    crate::component::reaction::run_due(&mut choice);
+    assert!(choice.parent.get_untracked().is_some());
+    layout.compute(&mut choice, size);
+    assert!(choice.parent.get_untracked().is_none());
+}

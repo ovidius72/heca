@@ -273,18 +273,13 @@ fn only_renders_with_surviving_nodes_keep_their_values() {
 #[crate::view]
 struct Dynamic {
     bound: bool,
-    deferred: bool,
 }
 
 impl View for Dynamic {
     fn render(&self) -> impl Component {
         use crate::builders::MapChildren;
         let local = signal(String::from("retained"));
-        if self.deferred {
-            let slot = crate::widgets::Keyed::new();
-            slot.show("row", move || Some(Label::new(local).key("dynamic")));
-            Flex::column().child(slot)
-        } else if self.bound {
+        if self.bound {
             let items = signal(vec![1]);
             Flex::column().child(items.keyed(
                 |n| *n,
@@ -300,19 +295,10 @@ impl View for Dynamic {
 
 #[test]
 fn moving_out_of_a_bound_collection_keeps_identity_and_refreshes_content() {
-    check_carried(false, "retained 1");
-}
-
-#[test]
-fn moving_out_of_a_deferred_collection_keeps_identity_and_refreshes_content() {
-    check_carried(true, "retained");
-}
-
-fn check_carried(deferred: bool, expected: &str) {
-    let old = laid_out_any(Dynamic::new(true, deferred).key("view"));
-    assert_eq!(text_at(&old, "dynamic"), expected);
+    let old = laid_out_any(Dynamic::new(true).key("view"));
+    assert_eq!(text_at(&old, "dynamic"), "retained 1");
     let id = keyed(&old, "dynamic").base().focus_id();
-    let mut next = WidgetModel::new(Flex::column().child(Dynamic::new(false, false).key("view")));
+    let mut next = WidgetModel::new(Flex::column().child(Dynamic::new(false).key("view")));
     crate::reconcile::carry_keyed(old, &mut next);
     LayoutEngine::new().compute(next.as_mut(), Size::new(300., 200.));
     assert_eq!(keyed(&next, "dynamic").base().focus_id(), id);
@@ -360,6 +346,13 @@ fn a_retained_button_dispatches_the_new_handler() {
     let id = keyed(&old, "action").base().focus_id();
     let mut next = update(Some(old), 2, second);
     assert_eq!(keyed(&next, "action").base().focus_id(), id);
+    let (letter, _) = crate::hint::collect_hints(next.as_ref())
+        .into_iter()
+        .next()
+        .unwrap();
+    crate::hint::fire_hint(next.as_mut(), &letter);
+    assert!(second.get_untracked());
+    second.set(false);
     click_action(&mut next);
     assert!(second.get_untracked());
     assert!(!first.get_untracked());
@@ -557,6 +550,7 @@ impl crate::component::ParentView for Sheet {}
 
 impl View for Sheet {
     fn render(&self) -> impl Component {
+        RENDERS.with(|n| n.set(n.get() + 1));
         Flex::column()
     }
 }
@@ -575,9 +569,11 @@ fn parent_view_projects_updated_children_and_can_be_emptied_without_changing_pro
     let mut before = sheet("first");
     frame(&mut before);
     let id = keyed(&before, "text").base().focus_id();
+    let rendered = renders();
     let mut next = sheet("second");
     crate::reconcile::carry_keyed(before, &mut next);
     frame(&mut next);
+    assert_eq!(renders(), rendered);
     assert_eq!(text_at(&next, "text"), "second");
     assert_eq!(keyed(&next, "text").base().focus_id(), id);
     // A window can prepare its frame before replacing a seat to restore focus.

@@ -10,25 +10,14 @@ use crate::style::Space;
 use crate::style::SpaceExt as _;
 use heca_core::layout::{Point, Rectangle};
 
-/// A mounted view has no child until layout first renders it. A partial list
-/// cannot answer keyboard navigation or confirm a fallback selection.
-fn pending_choices(children: &[crate::WidgetModel]) -> bool {
-    children.iter().any(|child| {
-        let base = child.base();
-        base.transparent
-            && ((base.node.is_none() && base.children.is_empty())
-                || pending_choices(&base.children))
-    })
-}
-
 impl Select {
     /// Finds the options in the list (each new one joins it once) and records their paths.
     fn gather_options(&mut self) {
-        let (group, options) = (self.group(), self.options.clone());
+        let (group, options) = (self.group.clone(), self.options.clone());
         let mut rows = std::mem::take(&mut self.rows);
         let mut index = 0;
         if let Some(list) = self.list_mut() {
-            options.gather(&mut list.base_mut().children, &group, &mut |_, _, path| {
+            options.refresh(list.base_mut(), &group, &mut |_, path| {
                 if let Some(row) = rows.get_mut(index) {
                     path.clone_into(row);
                 } else {
@@ -44,10 +33,7 @@ impl Select {
     /// The cursor follows the selected value until moved, then the highlighted
     /// value across insertions and reordering. A removed choice releases it.
     fn cursor(&self) -> Option<usize> {
-        self.highlight
-            .get_untracked()
-            .and_then(|value| self.options.index_of(&value))
-            .or_else(|| self.options.shown_index())
+        self.cursor.get_untracked().map(|(index, _)| index)
     }
 
     /// The trigger's inset from its right edge to the chevron, at its own size.
@@ -72,8 +58,7 @@ impl Select {
     }
 
     fn awaiting_choices(&self) -> bool {
-        self.list()
-            .is_some_and(|list| pending_choices(&list.children))
+        self.options.is_pending()
     }
 
     /// Open the list. Picks a direction (below the trigger, or flipped above when there's no room)
@@ -83,20 +68,19 @@ impl Select {
         if self.count() == 0 && !self.awaiting_choices() {
             return;
         }
-        self.open.set(true);
-        // **Focus is not set here.** A list opens either from a click — which focused this widget
-        // through the host's `FocusManager`, clearing whoever held it — or from a key, which this
-        // widget only received because it was focused already. Setting the flag directly instead
-        // made a *second* widget claim focus without releasing the first, and `wants_visible`
-        // defaults to that flag: every enclosing `ScrollRegion` then kept scrolling to a select
-        // that had been opened once and never blurred, so a click anywhere on the page jumped it to
-        // the same spot.
+        self.open.user_changed(true);
+        if !self.is_open() {
+            return;
+        }
+        // The open reaction handles focus and cursor state for both user and caller openings.
+        self.size_list();
+        self.base.mark_needs_layout();
+    }
+
+    pub(super) fn reset_cursor(&self) {
         self.highlight.set(None);
         // Opening shows the chosen row: the list scrolls to it as a keyboard move would.
         self.by_keyboard.set(true);
-
-        self.size_list();
-        self.base.mark_needs_layout();
     }
 
     fn size_list(&self) {
@@ -153,7 +137,11 @@ impl Select {
 
     fn adjacent_row(&self, down: bool) -> Option<usize> {
         let cursor = self.cursor();
-        let mut rows = self.visual_rows(self.list()?).map(|(i, _, _)| i).peekable();
+        let mut rows = self
+            .visual_rows(self.list()?)
+            .map(|(i, _, _)| i)
+            .filter(|&i| self.options.enabled_at(i))
+            .peekable();
         let first = rows.peek().copied();
         let mut previous = None;
         while let Some(row) = rows.next() {
@@ -168,8 +156,7 @@ impl Select {
 
     /// Close the list: it is hidden, keeping its place in the flow (the control's width is its).
     fn close(&mut self) {
-        self.open.set(false);
-        self.base.mark_needs_paint();
+        self.open.user_changed(false);
     }
 
     fn commit(&mut self, i: usize) {
@@ -194,9 +181,11 @@ impl Select {
     /// row scrolled out of the panel is under no point the panel shows.
     fn pointed_row(&self) -> Option<usize> {
         let list = crate::component::area(self, LIST_AREA)?;
-        self.rows
-            .iter()
-            .position(|row| crate::node_at(list, row).is_some_and(|node| node.base().hovered()))
+        self.rows.iter().enumerate().find_map(|(i, row)| {
+            let node = crate::node_at(list, row)?;
+            (node.base().hovered() && self.options.enabled_node_at(i, node.base().focus_id()))
+                .then_some(i)
+        })
     }
 
     /// Whether the pointer is over the open list at all — a row, or the list's own scrollbar.
@@ -205,8 +194,25 @@ impl Select {
     }
 }
 
+#[crate::lifecycle]
+impl Select {
+    fn on_mount(&self) {
+        let open = self.open.signal();
+        self.base.when_before_measure::<Self>(
+            move || open.get(),
+            |select| {
+                select.reset_cursor();
+                if select.base.usable() && !select.base.is_focused() {
+                    select.base.focus(false);
+                }
+            },
+        );
+    }
+}
+
+#[crate::widget]
 impl Component for Select {
-    crate::builders::retain_value!(options);
+    crate::builders::retain_value!(options, open);
 
     fn base(&self) -> &Base {
         &self.base
@@ -229,12 +235,9 @@ impl Component for Select {
 
     fn on_layout(&mut self) {
         self.gather_options();
-        // Only a complete tree can confirm a value or cursor has disappeared.
-        // Before layout, newly mounted views have not rendered their choices.
-        self.options.settle();
         if self.is_open() {
             if self.rows.is_empty() {
-                self.close();
+                self.open.settle_local(false);
             } else if let Some(old) = self.highlight.get_untracked() {
                 let current = self
                     .options
@@ -393,11 +396,17 @@ impl Component for Select {
         if self.base.disabled.get_untracked() {
             return Handled::No;
         }
-        // Dispatch settles live ranges before routing, sometimes before layout.
-        // Match the current options before interpreting a pointer or keyboard index.
-        if self.list().is_some_and(|list| {
-            list.needs_layout() || list.bound.iter().any(crate::builders::Bound::is_exiting)
-        }) {
+        if matches!(
+            ev,
+            Event::PointerDown(_)
+                | Event::Widget(
+                    WidgetIntent::MenuUp | WidgetIntent::MenuDown | WidgetIntent::Activate
+                )
+                | Event::Key {
+                    key: GridKey::Enter | GridKey::Space | GridKey::ArrowDown,
+                    pressed: true
+                }
+        ) {
             self.gather_options();
         }
         match ev {

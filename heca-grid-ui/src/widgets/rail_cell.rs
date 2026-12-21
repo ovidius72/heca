@@ -26,6 +26,15 @@ use heca_reactive::{Signal, SignalGet, signal};
 // Per-widget glow, intended: this widget's own measure, still scaled by `glow_size`.
 
 /// A focusable, selectable square icon cell.
+///
+/// Keep the selection in the caller and pass it to [`Self::current`].
+/// The cell never lends out a writable handle to its internal state.
+///
+/// ```compile_fail,E0599
+/// fn selection(cell: &heca_grid_ui::RailCell) {
+///     let _ = cell.state();
+/// }
+/// ```
 pub struct RailCell {
     base: Base,
     /// Active (current / selected) state — accent tint + border + glow.
@@ -89,11 +98,6 @@ impl RailCell {
     pub fn current(mut self, active: impl crate::builders::IntoLive<bool>) -> Self {
         active.into_live().paint_in(self.active, &mut self.base);
         self
-    }
-
-    /// The active-state signal — bind selection to it reactively.
-    pub fn state(&self) -> Signal<bool> {
-        self.active
     }
 }
 

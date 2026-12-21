@@ -405,11 +405,13 @@ fn a_cycle_follows_whether_it_runs() {
 /// **A restart starts over from its first value.**
 #[test]
 fn a_restart_starts_over() {
+    crate::clock::hold();
     let (mut root, value) = cycling(Cycle::new(millis(200)).repeat_forever());
     lay_out(&mut root);
     root.tick(0.0);
     root.tick(0.15);
     value.restart();
+    crate::clock::advance(std::time::Duration::from_millis(50));
     assert!(near(value.get(), 0.0));
     root.tick(0.05);
     assert!(near(value.get(), 0.25), "{}", value.get());
@@ -484,6 +486,18 @@ fn the_observer_uses_its_own_timing_when_another_window_writes() {
         source,
         Transition::new(heca_theme::Speed::Normal).easing(Easing::Linear),
     );
+    let glide = reader
+        .base_mut()
+        .glide(source, super::Glide::new(heca_theme::Speed::Normal));
+    let playing = signal(false);
+    let cycle = reader
+        .base_mut()
+        .cycle(
+            0_f32,
+            1.,
+            Cycle::new(heca_theme::Speed::Normal).easing(Easing::Linear),
+        )
+        .running(playing);
     let size = Size::new(300., 100.);
     LayoutEngine::new()
         .theme(&observing)
@@ -494,9 +508,12 @@ fn the_observer_uses_its_own_timing_when_another_window_writes() {
         .theme(&writing)
         .compute(&mut Flex::row(), size);
     source.set(1.);
+    playing.set(true);
     window.enter();
     assert!(reader.tick(observing.colors.motion.normal.as_secs_f32() / 2.));
     assert!(near(value.get(), 0.5));
+    assert!(near(cycle.get(), 0.5));
+    assert!(glide.get() > 0. && glide.get() < 1.);
 }
 
 #[test]
@@ -529,4 +546,115 @@ fn a_stepped_cycle_counts_the_sleep_between_wakes() {
     root.tick(0.05);
     assert!(near(value.get(), 0.));
     crate::clock::release();
+}
+
+#[test]
+fn the_first_layout_schedules_a_continuous_cycle() {
+    use crate::runtime::{WindowFrame, WindowTree};
+    let mut window = WindowTree::new(crate::Spinner::new(), crate::Theme::default());
+    window.frame(Size::new(300., 100.), 0.);
+    assert_eq!(window.next_redraw(), Some(0.));
+}
+
+#[test]
+fn motion_handles_end_with_the_widget() {
+    let mut root = Flex::row();
+    let base = root.base_mut();
+    let value = base.animate::<f32>(0_f32, Transition::new(millis(200)));
+    let glide = base.glide(signal(0_f32), super::Glide::new(millis(200)));
+    let cycle = base.cycle(0_f32, 1., Cycle::new(millis(200)));
+    let timer = base.timer(|| (true, None));
+    drop(root);
+    assert!(value.value.try_get_untracked().is_none());
+    assert!(glide.value.try_get_untracked().is_none());
+    assert!(glide.snaps.try_get_untracked().is_none());
+    assert!(timer.value.try_get_untracked().is_none());
+    assert!(cycle.value.try_get_untracked().is_none());
+    assert!(cycle.playing.try_get_untracked().is_none());
+    assert!(cycle.paused.try_get_untracked().is_none());
+    assert!(cycle.restarts.try_get_untracked().is_none());
+}
+
+#[test]
+fn a_timer_beyond_the_clock_range_sleeps() {
+    let mut root = Flex::row();
+    root.base_mut()
+        .timer(|| (true, Some(std::time::Duration::MAX)));
+    lay_out(&mut root);
+    root.tick(0.);
+    assert_eq!(root.next_redraw(), None);
+}
+
+#[test]
+fn the_first_cycle_uses_the_layout_theme_even_if_created_in_another_window() {
+    use crate::runtime::{WindowFrame, WindowTree};
+    let size = Size::new(300., 100.);
+    let normal = crate::Theme::default();
+    let mut cut = normal.clone();
+    cut.colors.motion.normal = std::time::Duration::ZERO;
+    for (ambient, owner, wake) in [(&cut, &normal, Some(0.)), (&normal, &cut, None)] {
+        LayoutEngine::new()
+            .theme(ambient)
+            .compute(&mut Flex::row(), size);
+        let mut reader = Flex::row();
+        reader
+            .base_mut()
+            .cycle(0_f32, 1., Cycle::new(heca_theme::Speed::Normal));
+        let mut window = WindowTree::new(reader, owner.clone());
+        window.frame(size, 0.);
+        assert_eq!(window.next_redraw(), wake);
+    }
+}
+
+#[test]
+fn pausing_from_another_window_preserves_the_observers_restart_period() {
+    crate::clock::hold();
+    let observing = crate::Theme::default();
+    let mut writing = observing.clone();
+    writing.colors.motion.normal = std::time::Duration::ZERO;
+    let paused = signal(false);
+    let mut reader = Flex::row();
+    let cycle = reader
+        .base_mut()
+        .cycle(
+            0_f32,
+            1.,
+            Cycle::new(heca_theme::Speed::Normal)
+                .easing(Easing::Steps(super::Steps::End(2)))
+                .repeat_forever(),
+        )
+        .paused(paused);
+    let size = Size::new(300., 100.);
+    LayoutEngine::new()
+        .theme(&observing)
+        .compute(&mut reader, size);
+    reader.tick(0.);
+    let window = crate::WindowContext::capture();
+    LayoutEngine::new()
+        .theme(&writing)
+        .compute(&mut Flex::row(), size);
+    let period = observing.colors.motion.normal;
+    crate::clock::advance(period);
+    paused.set(true);
+    cycle.restart();
+    paused.set(false);
+    window.enter();
+    assert_eq!(reader.next_redraw(), Some(period.as_secs_f32() / 2.));
+    assert_eq!(cycle.get(), 0.);
+}
+
+#[test]
+fn continuous_cycles_do_not_charge_a_long_pause_to_the_first_frame() {
+    crate::clock::hold();
+    let paused = signal(false);
+    let (mut root, cycle) = cycling(Cycle::new(millis(200)));
+    let cycle = cycle.paused(paused);
+    lay_out(&mut root);
+    root.tick(0.);
+    paused.set(true);
+    crate::clock::advance(std::time::Duration::from_secs(5));
+    paused.set(false);
+    crate::clock::advance(std::time::Duration::from_millis(50));
+    root.tick(5.05);
+    assert!(near(cycle.get(), 0.25));
 }

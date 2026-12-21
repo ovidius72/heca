@@ -11,9 +11,13 @@ pub trait Component: AsAny + 'static {
     /// Mutably borrow this component's base.
     fn base_mut(&mut self) -> &mut Base;
 
-    /// Materialize a deferred layout before projecting or matching its authored children.
+    /// Resolve slot precedence before the move pass indexes declared children.
     #[doc(hidden)]
-    fn projected_container(&mut self, _required: bool) -> &mut Base {
+    fn prepare_projection(&mut self, _previous: Option<&mut dyn Component>) {}
+
+    /// Materialize the layout that receives projected children.
+    #[doc(hidden)]
+    fn projected_container(&mut self) -> &mut Base {
         self.base_mut()
     }
 
@@ -40,20 +44,6 @@ pub trait Component: AsAny + 'static {
     /// it, on a widget and on a [`WidgetModel`] alike.
     fn set_flex(&mut self, parts: f32) {
         self.authored_style_mut().layout.set_flex(parts);
-    }
-
-    /// **Hand this widget new props**: the facts its owner holds, for it to show without being
-    /// rebuilt. `true` when it took them; `false` when it declares no
-    /// [`on_props`](crate::builders::IdentityExt::on_props) or declares one for another type.
-    fn set_props(&mut self, props: &dyn std::any::Any) -> bool {
-        let base = self.base_mut();
-        // The slot is lifted out while it runs: its handler is given the base it lives in.
-        let Some(mut slot) = base.props.take() else {
-            return false;
-        };
-        let took = slot.take(props, base);
-        base.props.get_or_insert(slot);
-        took
     }
 
     /// Whether this component participates in keyboard focus traversal
@@ -263,10 +253,10 @@ pub trait Component: AsAny + 'static {
 
     /// Whether this component currently has an **open overlay** (e.g. a `Select`
     /// dropdown). The host routes pointer/key events to an overlay-active widget
-    /// first, so it can capture clicks/keys outside its layout bounds. Default
-    /// `false`; see [`FocusManager`](crate::focus::FocusManager).
+    /// first, so it can capture clicks/keys outside its layout bounds. Wrappers
+    /// share their surface's open flag, including before its first layout.
     fn overlay_active(&self) -> bool {
-        false
+        self.wraps_surface() && self.base().open.get_untracked()
     }
 
     /// **Does this widget draw its own mark for a drag over it?** Then the framework does not wash
@@ -305,8 +295,11 @@ pub trait Component: AsAny + 'static {
     /// re-anchors) keeps the default. Scan a tree with
     /// [`overlay_occluded_at`]. Default `false` (plain widgets never occlude).
     fn overlay_occludes(&self, pos: Point) -> bool {
-        let _ = pos;
-        false
+        // Until its panel is built, a modal wrapper covers the viewport.
+        self.wraps_surface()
+            && self.overlay_active()
+            && super::wrapped_surface::surface(self.base())
+                .is_none_or(|panel| panel.overlay_occludes(pos))
     }
 
     /// The **plain-text form of this component's content** — its accessible name.
@@ -464,10 +457,9 @@ pub trait Component: AsAny + 'static {
 
     /// The rect (logical px) to repaint when this widget is flagged
     /// [`needs_paint`](Base::needs_paint) — used by [`collect_damage`] in place of `bounds`.
-    /// Overlay widgets that paint **outside** their own bounds (a tooltip bubble, a command-palette
-    /// panel) override it so a redraw covers what they actually drew.
+    /// The framework adds any tooltip extent to this rect.
     fn damage_bounds(&self) -> Rectangle {
-        crate::widgets::tooltip::damage(self.base())
+        self.base().bounds
     }
 
     /// **The shape what this widget holds is cut to** when it [cuts](Base::cuts_children) — its
@@ -601,23 +593,6 @@ pub trait Component: AsAny + 'static {
     /// Do not change sizes here: layout is over, and a size changed now waits for the next one.
     fn on_placed(&mut self) {}
 
-    /// **This widget's own step for one frame**, by `dt` seconds — never its children's, never its
-    /// presence: [`FrameWalk::tick`] does those for every widget, so no widget can leave them out.
-    /// Returns `true` while something of its own is still moving. Default: nothing.
-    ///
-    /// Being emptied: a value a widget follows is read where it is drawn or measured, and an
-    /// animation is the library's, so nothing is left to step here.
-    fn advance(&mut self, _dt: f32) -> bool {
-        false
-    }
-
-    /// **Seconds until this widget itself next changes on its own** (a caret's next blink, a
-    /// clock's next minute) — never its children's: [`FrameWalk::next_redraw`] asks every widget.
-    /// `None`: nothing timed of its own. Default: nothing.
-    fn own_redraw(&self) -> Option<f32> {
-        None
-    }
-
     /// **Can this widget be dragged?** Default reads [`draggable`](crate::component::BaseFields::draggable); a widget whose
     /// draggability changes may override.
     ///
@@ -678,17 +653,29 @@ pub trait Component: AsAny + 'static {
 ///
 /// Implemented once for every [`Component`], so a widget cannot write its own: a widget that once
 /// replaced the walk to follow a value of its own forgot to pass the frame on, and everything it
-/// held stopped moving (a sidebar's rows stayed lit). What a widget adds is its own step,
-/// [`Component::advance`], and its own wake, [`Component::own_redraw`].
+/// held stopped moving (a sidebar's rows stayed lit). Motion and deadlines belong to
+/// the library services registered through [`Base`].
 ///
 /// **Only the code that runs a window calls it** (the host's frame loop, and a test standing in for
 /// it, through `heca_grid_ui::FrameWalk`). It is not in the prelude: a widget or component author
 /// never steps a frame.
+///
+/// A component has no per-frame hooks. Both stepping and wake scheduling belong to the walk.
+///
+/// ```compile_fail,E0599
+/// fn step(widget: &mut dyn heca_grid_ui::Component) {
+///     widget.advance(0.0);
+/// }
+/// ```
+///
+/// ```compile_fail,E0599
+/// fn wake(widget: &dyn heca_grid_ui::Component) {
+///     let _ = widget.own_redraw();
+/// }
+/// ```
 pub trait FrameWalk {
-    /// Advance the whole subtree by `dt` seconds: the widget's presence, every child, then its own
-    /// step — last, so it sees what its children did this frame (a card whose exit just ended is
-    /// dropped now, not on a frame nobody asks for). `true` while anything in it is still moving,
-    /// so the host draws another frame.
+    /// Advance presence and motion, then descendants, and settle the resulting child lists.
+    /// Returns `true` while anything is still moving.
     fn tick(&mut self, dt: f32) -> bool {
         self.tick_shown(dt, true)
     }
@@ -699,13 +686,35 @@ pub trait FrameWalk {
     #[doc(hidden)]
     fn tick_shown(&mut self, dt: f32, shown: bool) -> bool;
 
+    /// Runtime boundary for a host that must inspect focus or exit motion before the next frame.
+    #[doc(hidden)]
+    fn sync_open(&mut self);
+
     /// Seconds until anything in the subtree next needs a timed redraw — a tooltip due, a flash's
     /// next pulse, a widget's own wake — or `None`. The host sleeps until the soonest.
     fn next_redraw(&self) -> Option<f32>;
 }
 
+fn apply_open<C: Component + ?Sized>(widget: &mut C, open: bool) {
+    if open {
+        widget.show();
+    } else {
+        widget.close();
+    }
+}
+
 impl<C: Component + ?Sized> FrameWalk for C {
+    fn sync_open(&mut self) {
+        use heca_reactive::SignalGet as _;
+        // A newly seated surface can receive a request before observation starts.
+        let _ = self.base().take_open_due();
+        apply_open(self, self.base().open.get_untracked());
+    }
+
     fn tick_shown(&mut self, dt: f32, shown: bool) -> bool {
+        if self.base().surface {
+            self.base_mut().lifetime.surface_parent_shown = shown;
+        }
         // Children that follow a value are put in step before anything steps, as the layout pass
         // and the event router do — so a widget opened and stepped before any layout (a dialog
         // raised by its handle) already has the parts its opening acts on.
@@ -720,22 +729,21 @@ impl<C: Component + ?Sized> FrameWalk for C {
                 .is_some_and(crate::animation::Presence::is_open)
                 != open
         {
-            if open {
-                self.show();
-            } else {
-                self.close();
+            if open && self.wraps_surface() {
+                let shown = shown && !self.base().hidden_before_layout();
+                super::wrapped_surface::prepare_focus(self.base_mut(), shown);
             }
+            apply_open(self, open);
         }
         let shown = shown && self.is_shown();
         let mut animating = self.base_mut().tick_presence_shown(dt, shown);
-        // Its press flash fades whatever it shows: the framework lit it, the framework fades it, and
-        // only its own box is drawn again while it does.
-        if self.base_mut().press.tick(dt) {
-            self.base_mut().mark_needs_paint();
-            animating = true;
-        }
         // The values it moves, after presence: an exit that just ended hides them this frame.
-        let shown = shown && self.base().visible.get_untracked() && !self.base().is_hidden();
+        let shown =
+            shown && self.base().visible.get_untracked() && !self.base().hidden_before_layout();
+        if shown && self.base().lifetime.pending_surface_focus {
+            // The placement pass can check final visibility and use the mounted intent route.
+            self.base().mark_needs_layout();
+        }
         animating |= self.base_mut().step_runs(dt, shown);
         // And what the values it moves set off, in the same frame: an action following a moving
         // value acts on this frame's value, before anything is laid out or drawn.
@@ -746,11 +754,11 @@ impl<C: Component + ?Sized> FrameWalk for C {
         // And once they have stepped: a child whose exit ended this frame goes in this frame, not a
         // frame later — so the frame it vanishes is the frame what is around it moves up.
         crate::builders::apply_bound(self.base_mut());
-        animating | self.advance(dt)
+        animating
     }
 
     fn next_redraw(&self) -> Option<f32> {
-        crate::component::soonest_redraw(subtree_next_redraw(self.base()), self.own_redraw())
+        subtree_next_redraw(self.base())
     }
 }
 

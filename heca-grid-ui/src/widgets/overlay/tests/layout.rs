@@ -320,7 +320,9 @@ fn an_anchored_overlay_follows_a_moving_anchor_and_ignores_its_holders_box() {
         Point::new(40.0, 100.0),
         Size::new(8.0, 20.0),
     ));
-    let mut root = Flex::column().width(600.0).height(400.0).child(
+    use crate::runtime::{WindowFrame, WindowTree};
+
+    let root = Flex::column().width(600.0).height(400.0).child(
         Flex::row().width(60.0).height(20.0).child(
             Overlay::new()
                 .blocking(false)
@@ -330,9 +332,8 @@ fn an_anchored_overlay_follows_a_moving_anchor_and_ignores_its_holders_box() {
                 .panel(Flex::column().width(200.0).height(120.0)),
         ),
     );
-    let lay = |root: &mut Flex| {
-        crate::LayoutEngine::new().compute(root, Size::new(600.0, 400.0));
-    };
+    let mut window = WindowTree::new(root, crate::Theme::default());
+    let size = Size::new(600.0, 400.0);
     let panel = |root: &Flex| {
         crate::area(root, super::super::PANEL_AREA)
             .expect("the overlay's panel")
@@ -347,31 +348,60 @@ fn an_anchored_overlay_follows_a_moving_anchor_and_ignores_its_holders_box() {
             .font;
         f64::from(crate::layout::metrics().overlay.anchor_gap.resolve(font))
     };
-    lay(&mut root);
-    let first = panel(&root);
+    window.frame(size, 0.0);
+    let first = panel(window.tree());
     assert_eq!(
         first.size,
         Size::new(200.0, 120.0),
         "whole, not the 60×20 holder"
     );
-    assert_eq!(first.loc.y, 100.0 + 20.0 + gap(&root), "under the anchor");
+    assert_eq!(
+        first.loc.y,
+        100.0 + 20.0 + gap(window.tree()),
+        "under the anchor"
+    );
+    window.frame(size, 0.0);
+    assert!(
+        !window.was_measured(),
+        "the window is idle before the trigger moves"
+    );
     caret.set(Rectangle::new(
         Point::new(90.0, 150.0),
         Size::new(8.0, 20.0),
     ));
-    lay(&mut root);
-    let moved = panel(&root);
+    window.frame(size, 0.0);
+    let moved = panel(window.tree());
     assert_eq!(
         moved.loc,
-        Point::new(90.0, 150.0 + 20.0 + gap(&root)),
+        Point::new(90.0, 150.0 + 20.0 + gap(window.tree())),
         "it followed"
     );
+}
+
+#[test]
+fn an_open_overlay_repositions_after_a_live_point_write() {
+    use crate::runtime::{WindowFrame, WindowTree};
+
+    let point = heca_reactive::signal(Point::new(40.0, 100.0));
+    let overlay = Overlay::new()
+        .at_point_to(point, crate::style::Spacing::S0, false)
+        .default_open(true)
+        .panel(Flex::column().width(120.0).height(80.0));
+    let mut window = WindowTree::new(overlay, crate::Theme::default());
+    let size = Size::new(600.0, 400.0);
+    window.frame(size, 0.0);
+
+    let next = Point::new(120.0, 150.0);
+    point.set(next);
+    window.frame(size, 0.0);
+    assert_eq!(window.tree().panel_bounds().loc, next);
 }
 
 /// **Every floating placement is the overlay's** — beside a rect (a tooltip), at a point (a menu) and
 /// in a corner (notifications) — each placed once layout finishes, from its own rule.
 #[test]
 fn an_overlay_places_beside_at_a_point_and_in_a_corner() {
+    use crate::style::{Space, Spacing};
     use crate::widgets::{BesideSide, ToastPosition};
     use crate::{PropInput, SetProp};
     let place = |o: Overlay| {
@@ -383,19 +413,21 @@ fn an_overlay_places_beside_at_a_point_and_in_a_corner() {
             Rectangle::new(Point::new(300.0, 300.0), Size::new(100.0, 40.0));
         o.viewport.set(Size::new(800.0, 600.0));
         o.on_placed();
-        o.panel_bounds().loc
+        (o.panel_bounds().loc, o.base.font)
     };
     let anchor = Rectangle::new(Point::new(200.0, 200.0), Size::new(50.0, 20.0));
-    let below = place(Overlay::new().beside(anchor, BesideSide::Bottom, 4.0));
+    let gap = Space::Step(Spacing::S1);
+    let (below, font) = place(Overlay::new().beside(anchor, BesideSide::Bottom, gap));
     assert_eq!(
-        below.y, 224.0,
-        "beside, below the rect, 4 px away: {below:?}"
+        below.y,
+        anchor.loc.y + anchor.size.h + f64::from(gap.resolve(font)),
+        "beside and below the anchor"
     );
-    let at = place(Overlay::new().at_point(Point::new(500.0, 100.0), 0.0, false));
+    let (at, _) = place(Overlay::new().at_point(Point::new(500.0, 100.0), Spacing::S0, false));
     assert_eq!(at, Point::new(500.0, 100.0), "at the point");
-    let corner = place(Overlay::new().corner(ToastPosition::BottomRight));
+    let (corner, _) = place(Overlay::new().corner(ToastPosition::BottomRight));
     let described = Overlay::new().set_prop("corner", &PropInput::Text("bottom_right".into()));
-    assert_eq!(place(described), corner);
+    assert_eq!(place(described).0, corner);
     assert!(Overlay::HOST_ONLY_BUILDERS.contains(&"in_flow"));
     // The panel's edge is inside its box, so the panel stands in the corner.
     assert_eq!(
@@ -403,6 +435,29 @@ fn an_overlay_places_beside_at_a_point_and_in_a_corner() {
         Point::new(700.0, 560.0),
         "in the bottom-right corner"
     );
+}
+
+#[test]
+fn the_beside_gap_uses_the_current_theme_step() {
+    use crate::style::{Space, Spacing};
+
+    let anchor = Rectangle::new(Point::new(200.0, 200.0), Size::new(50.0, 20.0));
+    let gap = Space::Step(Spacing::S2);
+    let mut overlay = Overlay::new()
+        .beside(anchor, BesideSide::Bottom, gap)
+        .default_open(true)
+        .panel(Flex::column().child(Label::new("panel")));
+    let mut previous = 0.0;
+    for font in [12.0, 24.0] {
+        let theme = crate::Theme::default().with_font_size(font);
+        crate::LayoutEngine::new()
+            .theme(&theme)
+            .compute(&mut overlay, Size::new(800.0, 600.0));
+        let offset = overlay.panel_bounds().loc.y - anchor.loc.y - anchor.size.h;
+        assert_eq!(offset, f64::from(gap.resolve(overlay.base.font)));
+        assert!(offset > previous);
+        previous = offset;
+    }
 }
 
 /// **Placing the panel where it already was asks for nothing.** Every layout puts the panel back
@@ -555,4 +610,81 @@ fn returning_to_flow_releases_a_live_rect() {
     left.set(Length::Px(60.0));
     engine.compute(&mut layer, viewport);
     assert!(layer.base().style.layout.placement.is_none());
+}
+
+#[test]
+fn a_corner_selector_is_not_read_again_when_only_animation_paints() {
+    use crate::runtime::{WindowFrame, WindowTree};
+    use crate::widgets::ToastPosition;
+    use std::{cell::Cell, rc::Rc};
+
+    let count = Rc::new(Cell::new(0));
+    let calls = count.clone();
+    let open = heca_reactive::signal(false);
+    let overlay = Overlay::new()
+        .corner(move || {
+            calls.set(calls.get() + 1);
+            ToastPosition::BottomRight
+        })
+        .animation(Animation::Zoom.from(0.8))
+        .open(open)
+        .panel(Label::new("body"));
+    let mut window = WindowTree::new(overlay, crate::Theme::default());
+    let size = Size::new(800.0, 600.0);
+    window.frame(size, 0.0);
+    let measured = count.get();
+    assert!(measured > 0);
+
+    open.set(true);
+    window.frame(size, 0.05);
+    assert!(!window.was_measured());
+    assert_ne!(window.tree().presence().unwrap().frame().scale, 1.0);
+    assert_eq!(count.get(), measured);
+}
+
+#[test]
+fn zoom_uses_the_current_panel_center_after_its_tree_shifts() {
+    use crate::runtime::{WindowFrame, WindowTree};
+
+    let open = heca_reactive::signal(false);
+    let overlay = Overlay::new()
+        .anchored(Rectangle::new(
+            Point::new(260.0, 220.0),
+            Size::new(40.0, 20.0),
+        ))
+        .in_flow()
+        .animation(Animation::Zoom.from(0.8))
+        .open(open)
+        .panel(Flex::column().width(100.0).height(80.0));
+    let mut window = WindowTree::new(overlay, crate::Theme::default());
+    let size = Size::new(800.0, 600.0);
+    window.frame(size, 0.0);
+    let before = window.tree().panel_bounds();
+    window.interact(|overlay| {
+        let panel = overlay
+            .base_mut()
+            .child_in_area(Overlay::PANEL)
+            .expect("panel");
+        crate::component::shift_subtree(panel.as_mut(), 0.0, -120.0);
+    });
+    assert_eq!(window.tree().panel_bounds().loc.y, before.loc.y - 120.0);
+
+    open.set(true);
+    let scene = window.frame(size, 0.05);
+    assert!(!window.was_measured());
+    let panel = window.tree().panel_bounds();
+    let drawn = scene
+        .iter()
+        .find_map(|draw| match draw {
+            DrawCommand::Rect(rect) if rect.shadow.is_some() => Some(rect.rect),
+            _ => None,
+        })
+        .expect("the panel frame");
+    let center = |rect: Rectangle| {
+        Point::new(
+            rect.loc.x + rect.size.w / 2.0,
+            rect.loc.y + rect.size.h / 2.0,
+        )
+    };
+    assert!((center(drawn).y - center(panel).y).abs() < 0.001);
 }

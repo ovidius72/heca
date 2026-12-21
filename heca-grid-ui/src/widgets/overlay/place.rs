@@ -97,45 +97,6 @@ impl OverlayPosition {
             _ => 0.0,
         }
     }
-
-    /// The same position at `to` instead — for a point that moves. Only a point position has one.
-    pub(crate) fn with_point(self, to: Point) -> Self {
-        match self {
-            OverlayPosition::AtPoint {
-                inset, centered, ..
-            } => OverlayPosition::AtPoint {
-                point: to,
-                inset,
-                centered,
-            },
-            other => other,
-        }
-    }
-
-    /// The same position in `to` instead — for a corner that changes. Only a corner position has
-    /// one.
-    pub(crate) fn with_corner(self, to: crate::widgets::ToastPosition) -> Self {
-        match self {
-            OverlayPosition::Corner(_) => OverlayPosition::Corner(to),
-            other => other,
-        }
-    }
-
-    /// The same position hung from `anchor` instead — for a rect that moves. A point, a corner
-    /// and a centred layer have no anchor and stay as they are.
-    pub(crate) fn with_anchor(self, rect: Rectangle) -> Self {
-        match self {
-            OverlayPosition::Anchored { gap, .. } => {
-                OverlayPosition::Anchored { anchor: rect, gap }
-            }
-            OverlayPosition::Beside { gap, side, .. } => OverlayPosition::Beside {
-                anchor: rect,
-                gap,
-                side,
-            },
-            other => other,
-        }
-    }
 }
 
 /// **The panel's place for [`Top`](OverlayPosition::Top)**: where layout centred it across, its top

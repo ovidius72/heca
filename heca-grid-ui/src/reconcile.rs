@@ -55,9 +55,8 @@ pub fn reconcile_children<C: crate::builders::IntoComponent>(
     })
 }
 
-/// [`reconcile_children`] for a widget that has only its own [`Base`] — a props handler places its
-/// own children from what it is handed (see [`props`](mod@crate::props)) — and for children that
-/// are rebuilt when **what they were built from** changes.
+/// Like [`reconcile_children`], with a [`Base`] and a version for each child.
+/// A version change requests a fresh child even when its name stays the same.
 ///
 /// Each wanted child is a `(name, version)`: a child that answers to the name and was built from
 /// the same version is kept as it is; one built from another version is dropped and built afresh.
@@ -159,7 +158,7 @@ pub(crate) fn reconcile_matching<W>(
 /// A unique key can move between parents (D24). Repeated names belong to their
 /// respective collections. Never resolve an ambiguous move by traversal order.
 pub fn carry_keyed(mut old: crate::WidgetModel, new: &mut crate::WidgetModel) -> bool {
-    let moved = carry_moves(&mut old, new);
+    let moved = carry_moves(&mut old, new, false);
     carry_places(
         places(std::slice::from_mut(&mut old), &[], false),
         places(std::slice::from_mut(new), &[], true),
@@ -169,62 +168,98 @@ pub fn carry_keyed(mut old: crate::WidgetModel, new: &mut crate::WidgetModel) ->
 // A keyed parent normally reconciles its own children. Match unique moves out of
 // that collection first, while both source and destination still exist.
 struct Location {
-    parent: Option<String>,
+    parent: Option<Key>,
     path: Vec<usize>,
 }
-type Locations = std::collections::HashMap<String, Option<Location>>;
+type Locations = std::collections::HashMap<Key, Option<Location>>;
 
-fn locations(root: &mut crate::WidgetModel, fresh: bool) -> Locations {
+fn at<'a>(
+    root: &'a mut crate::WidgetModel,
+    location: &Location,
+    key: &Key,
+) -> Option<&'a mut crate::WidgetModel> {
+    let node = location.path.iter().try_fold(root, |node, &index| {
+        node.base_mut().child_on_path_mut(index)
+    })?;
+    (explicit_key(node.base()).as_ref() == Some(key)).then_some(node)
+}
+fn locations(
+    root: &mut crate::WidgetModel,
+    previous: Option<(&mut crate::WidgetModel, &Locations)>,
+    within_version: bool,
+) -> Locations {
     fn visit(
         node: &mut crate::WidgetModel,
-        fresh: bool,
-        parent: Option<&str>,
+        mut previous: Option<(&mut crate::WidgetModel, &Locations)>,
+        parent: Option<&Key>,
         path: &mut Vec<usize>,
         found: &mut Locations,
+        within_version: bool,
     ) {
-        if fresh {
-            node.as_mut().projected_container(false);
+        if node.base().range_departing {
+            return;
         }
-        let own = node.base().key.clone();
+        let own = explicit_key(node.base());
+        if node.base().view_render_pending
+            && let Some((old, locations)) = &mut previous
+        {
+            let retained = own.as_ref().and_then(|key| {
+                let location = locations.get(key)?.as_ref()?;
+                Some(at(old, location, key)?.as_mut())
+            });
+            node.as_mut().prepare_projection(retained);
+        }
         if let Some(key) = &own {
             found
                 .entry(key.clone())
                 .and_modify(|slot| *slot = None)
                 .or_insert_with(|| {
                     Some(Location {
-                        parent: parent.map(str::to_owned),
+                        parent: parent.cloned(),
                         path: path.clone(),
                     })
                 });
         }
         let base = node.base_mut();
-        if fresh {
+        // The boundary itself can move. Descendant keys remain local to its version.
+        if base.built_from.is_some() && !(within_version && path.is_empty()) {
+            return;
+        }
+        if previous.is_some() {
             crate::builders::apply_bound(base);
         }
         for (index, child) in base.children.iter_mut().enumerate() {
             path.push(index);
-            visit(child, fresh, own.as_deref().or(parent), path, found);
+            visit(
+                child,
+                previous.as_mut().map(|(root, index)| (&mut **root, *index)),
+                own.as_ref().or(parent),
+                path,
+                found,
+                within_version,
+            );
             path.pop();
         }
     }
     let mut found = Locations::new();
-    visit(root, fresh, None, &mut Vec::new(), &mut found);
+    visit(
+        root,
+        previous,
+        None,
+        &mut Vec::new(),
+        &mut found,
+        within_version,
+    );
     found
 }
 
-fn carry_moves(old: &mut crate::WidgetModel, new: &mut crate::WidgetModel) -> bool {
-    fn at<'a>(
-        root: &'a mut crate::WidgetModel,
-        location: &Location,
-        key: &str,
-    ) -> Option<&'a mut crate::WidgetModel> {
-        let node = location.path.iter().try_fold(root, |node, &index| {
-            node.base_mut().child_on_path_mut(index)
-        })?;
-        (node.base().key.as_deref() == Some(key)).then_some(node)
-    }
-    let mut previous = locations(old, false);
-    let mut moves = locations(new, true)
+fn carry_moves(
+    old: &mut crate::WidgetModel,
+    new: &mut crate::WidgetModel,
+    within_version: bool,
+) -> bool {
+    let mut previous = locations(old, None, within_version);
+    let mut moves = locations(new, Some((old, &previous)), within_version)
         .into_iter()
         .filter_map(|(key, next)| {
             let before = previous.remove(&key)??;
@@ -286,10 +321,41 @@ impl std::hash::Hash for ItemKey {
     }
 }
 
-#[derive(PartialEq, Eq, Hash)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 enum Key {
     Widget(String),
     Row(ItemKey),
+    Versioned {
+        name: Option<String>,
+        version: String,
+    },
+}
+
+fn explicit_key(base: &Base) -> Option<Key> {
+    let name = base.key.clone()?;
+    Some(match &base.built_from {
+        Some(version) => Key::Versioned {
+            name: Some(name),
+            version: version.clone(),
+        },
+        None => Key::Widget(name),
+    })
+}
+
+fn local_key(base: &Base) -> Option<Key> {
+    explicit_key(base)
+        .or_else(|| {
+            base.built_from.as_ref().map(|version| Key::Versioned {
+                name: None,
+                version: version.clone(),
+            })
+        })
+        .or_else(|| base.item_key.clone().map(Key::Row))
+}
+
+/// Whether reconciliation can retain this node and leave it in charge of its children.
+pub(crate) fn has_local_key(base: &Base) -> bool {
+    local_key(base).is_some()
 }
 
 type Places<'a> = std::collections::HashMap<Key, Vec<(Vec<Parent>, &'a mut crate::WidgetModel)>>;
@@ -315,17 +381,14 @@ fn collect<'a>(
 ) {
     let mut ordinal = 0;
     for (index, node) in nodes.iter_mut().enumerate() {
+        if node.base().range_departing {
+            continue;
+        }
         let depth = path.len();
         if let Some(list) = crate::builders::Bound::collection(ranges, index) {
             path.push(Parent::List(list));
         }
-        let key = node
-            .base()
-            .key
-            .clone()
-            .map(Key::Widget)
-            .or_else(|| node.base().item_key.clone().map(Key::Row));
-        if let Some(key) = key {
+        if let Some(key) = local_key(node.base()) {
             found.entry(key).or_default().push((path.clone(), node));
         } else {
             let parent = match node.base().scope_key.clone() {
@@ -379,6 +442,9 @@ fn carry_places(mut previous: Places<'_>, next: Places<'_>) -> bool {
 fn transfer(old: &mut crate::WidgetModel, new: &mut crate::WidgetModel) -> bool {
     if old.as_mut().as_any_mut().type_id() != new.as_mut().as_any_mut().type_id() {
         return false;
+    }
+    if old.base().built_from.is_some() && old.base().built_from == new.base().built_from {
+        carry_moves(old, new, true);
     }
     new.hand_to(old.as_mut());
     std::mem::swap(old, new);

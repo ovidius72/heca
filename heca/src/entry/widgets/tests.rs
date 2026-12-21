@@ -25,8 +25,19 @@ fn a_host_addition_uses_the_apps_actual_entry_point_without_a_dispatcher_edit() 
         RealizeErrorKind::DuplicateWidget(_)
     ));
     freeze();
+    let node: ViewNode = serde_json::from_str(r#"{"kind":"custom.readout"}"#).unwrap();
+    with_registry(|registry| {
+        assert!(registry.ids().any(|id| id == &node.kind));
+        assert!(
+            registry
+                .definitions()
+                .any(|definition| definition.metadata().id == node.kind)
+        );
+        Ok(())
+    })
+    .unwrap();
     let widget = crate::chrome::realize(
-        &ViewNode::new("custom.readout"),
+        &node,
         &Theme::default(),
         &emitter(),
         &mut FormBindings::default(),

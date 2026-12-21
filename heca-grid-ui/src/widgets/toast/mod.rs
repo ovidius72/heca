@@ -423,11 +423,7 @@ impl Toast {
         by.into_open().apply(
             own,
             |mut toast: Self, open| {
-                toast.base.open = open;
-                toast
-                    .base
-                    .presence
-                    .assume_open(heca_reactive::SignalGet::get_untracked(&open));
+                toast.base.bind_open(open);
                 toast
             },
             self,

@@ -303,6 +303,75 @@ pub fn listen(
     kind: crate::event::EventKind,
     f: impl FnMut(&mut crate::event::EventCx<'_>) + 'static,
 ) {
+    prepare_listener(widget, kind);
+    widget
+        .base_mut()
+        .handlers
+        .get_or_insert_with(Default::default)
+        .add(kind, f);
+}
+
+pub(crate) fn listen_owned<K: 'static>(
+    widget: &mut dyn Component,
+    kind: crate::event::EventKind,
+    f: impl FnMut(&mut crate::event::EventCx<'_>) + 'static,
+) {
+    prepare_listener(widget, kind);
+    widget
+        .base_mut()
+        .handlers
+        .get_or_insert_with(Default::default)
+        .add_owned::<K>(kind, f);
+}
+
+/// Release exactly one framework owner's listeners, preserving author handlers.
+pub(crate) fn release_owned<K: 'static>(
+    base: &mut crate::Base,
+    activatable: bool,
+    focusable: bool,
+) {
+    if base
+        .handlers
+        .as_mut()
+        .is_some_and(|handlers| handlers.remove_owned::<K>())
+    {
+        base.handlers = None;
+    }
+    let remaining = base.handlers.as_deref();
+    let activates = remaining.is_some_and(crate::event::Handlers::activates_widget);
+    let presses = remaining.is_some_and(crate::event::Handlers::presses_widget);
+    base.activatable = activatable || activates;
+    base.set_tab_stop(focusable || (base.is_control() && presses));
+}
+
+/// Runtime bridge for a described view. Its own action uses the ordinary click
+/// and keyboard routes. Interactive descendants keep their own targets.
+#[doc(hidden)]
+pub fn bind_view_events(
+    widget: &mut dyn Component,
+    press: Option<heca_view::Intent>,
+    listeners: impl Iterator<Item = (crate::event::EventKind, heca_view::Intent)>,
+    emit: &std::rc::Rc<dyn Fn(heca_view::Intent)>,
+) {
+    struct Declaration;
+    let base = widget.base_mut();
+    base.control = press.is_some();
+    base.whole_press = false;
+    release_owned::<Declaration>(base, false, false);
+    let dispatch = emit.clone();
+    listen_to_dispatch(widget, move |intent| dispatch(intent));
+    if let Some(intent) = press {
+        listen_owned::<Declaration>(widget, crate::event::EventKind::Click, move |ev| {
+            ev.dispatch(intent.clone());
+        });
+    }
+    for (kind, intent) in listeners {
+        let emit = emit.clone();
+        listen_owned::<Declaration>(widget, kind, move |_| emit(intent.clone()));
+    }
+}
+
+fn prepare_listener(widget: &mut dyn Component, kind: crate::event::EventKind) {
     // **Wiring an action is what makes a widget pickable**. Set here, in the one
     // place every generic listener goes through, rather than repeated in `on_click`,
     // `on_double_click`, `on_key_down` and `on_key_up` — a rule in four call sites is a rule in
@@ -310,8 +379,7 @@ pub fn listen(
     //
     // Right-click and middle-click are deliberately absent: a right-click opens a context menu
     // rather than doing the thing, so it should not spend one of the 52 letters.
-    use crate::event::EventKind as K;
-    if matches!(kind, K::Click | K::DoubleClick | K::Key) {
+    if kind.activates_widget() {
         widget.base_mut().activatable = true;
     }
     // **A control with a click is one keyboard stop** — a button, a row — and so one click
@@ -321,9 +389,4 @@ pub fn listen(
     if kind.presses_widget() && widget.base().is_control() {
         widget.base_mut().set_tab_stop(true);
     }
-    widget
-        .base_mut()
-        .handlers
-        .get_or_insert_with(Default::default)
-        .add(kind, f);
 }

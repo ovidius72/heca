@@ -16,7 +16,7 @@
 //!         Flex::row()
 //!             .align("center")
 //!             .gap(Spacing::S2)
-//!             .child(StatusDot::new(DotStatus::default()).status(move || head.get().status))
+//!             .child(StatusDot::new(head.status()))
 //!             .child(Label::new(move || head.get().title))
 //!     }
 //! }
@@ -53,7 +53,9 @@ pub trait View: super::intrinsic::Definition + PartialEq + 'static {
 /// The children are real nodes, never cloned or stored in shared view properties.
 pub trait ParentView: View {}
 
-type Content = Box<dyn FnOnce(&mut Base)>;
+mod projection;
+#[cfg(test)]
+mod projection_tests;
 
 /// **A [`View`] placed in the tree**: its properties and the tree its `render()` made. Transparent
 /// to layout and to the picker, like [`Visibility`](crate::widgets::Visibility): it *is* the tree
@@ -66,8 +68,7 @@ pub struct Mounted<V: View> {
     /// A keyed mount can receive props from a later render than its original base.
     props_scope: Option<Rc<RenderScope>>,
     /// Child builders run before layout, including for a replacement with equal properties.
-    content: Vec<Content>,
-    composed: bool,
+    content: Vec<projection::Slot>,
 }
 
 /// Values created while rendering live as long as any of that render's nodes.
@@ -122,13 +123,13 @@ impl<V: View> Mounted<V> {
     pub fn from_shared(props: Rc<V>) -> Self {
         let mut base = Base::container();
         base.transparent = true;
+        base.view_render_pending = true;
         Self {
             base,
             props,
             handed: None,
             props_scope: None,
             content: Vec::new(),
-            composed: false,
         }
     }
 
@@ -149,6 +150,23 @@ impl<V: View> Mounted<V> {
         self
     }
 
+    fn take_content(&mut self, placed: bool) -> projection::Projection {
+        if self.content.is_empty() {
+            return projection::Projection::default();
+        }
+        let root = if placed {
+            self.base
+                .children
+                .first_mut()
+                .expect("a rendered view has a root")
+                .as_mut()
+                .projected_container()
+        } else {
+            &mut self.base
+        };
+        projection::Projection::take(root, std::mem::take(&mut self.content), placed)
+    }
+
     /// **Render**: the first time, or again from the properties it was handed — the nodes the old
     /// tree held under their keys taking their places in the new one.
     fn render(&mut self) {
@@ -159,22 +177,20 @@ impl<V: View> Mounted<V> {
             .props_scope
             .clone()
             .or_else(|| self.base.render_scope.clone());
+        let next = self.take_content(false);
         let (_, mut tree) = RenderScope::build(parent, || {
             heca_reactive::rendering(component_name::<V>(), || {
-                let mut root = crate::WidgetModel::new(self.props.render());
-                self.composed = !self.content.is_empty();
-                for place in self.content.drain(..) {
-                    place(root.as_mut().projected_container(true));
-                }
-                ((), root)
+                ((), crate::WidgetModel::new(self.props.render()))
             })
         });
         if let Some(old) = std::mem::take(&mut self.base.children).into_iter().next() {
             crate::reconcile::carry_keyed(old, &mut tree);
         }
+        self.content = next.install(&mut tree, projection::Projection::default());
         let layout = tree.base().style.layout;
         super::wrap_transparently_as(&mut self.base, layout);
         tree.attach(&mut self.base);
+        self.base.view_render_pending = false;
     }
 }
 
@@ -187,11 +203,11 @@ fn component_name<V>() -> &'static str {
 
 impl<V: ParentView> crate::builders::Parent for Mounted<V> {
     fn place_content(&mut self, slot: Option<&str>, children: impl crate::builders::IntoChildren) {
-        let slot = slot.map(str::to_owned);
-        let children = children.deferred();
-        self.content.push(Box::new(move |base| {
-            base.fill_content(slot.as_deref(), children)
-        }));
+        self.content.push(projection::Slot::stage(
+            &mut self.base,
+            slot,
+            children.deferred(),
+        ));
     }
 }
 
@@ -209,54 +225,103 @@ impl<V: View> Component for Mounted<V> {
 
     /// Rendered on its first layout, and on the first after it was handed different properties.
     fn remeasure(&mut self) {
-        if self.base.children.is_empty() || self.handed.is_some() {
+        if self.base.view_render_pending {
             self.render();
         }
     }
 
-    fn projected_container(&mut self, required: bool) -> &mut Base {
-        if required || !self.content.is_empty() {
-            self.remeasure();
-            self.composed |= required;
-            return self
+    fn prepare_projection(&mut self, previous: Option<&mut dyn Component>) {
+        if !self.base.view_render_pending || self.content.is_empty() {
+            return;
+        }
+        // A retained view owns reconciliation of its private children. A view with no
+        // key needs to expose them to the enclosing reconciliation even with one fill.
+        if self.content.len() == 1 && crate::reconcile::has_local_key(&self.base) {
+            return;
+        }
+        // Count declarations, including empty fills. Only the layout knows
+        // whether those fills append or replace one another.
+        if let Some(old) = previous.and_then(|view| view.as_any_mut().downcast_mut::<Self>())
+            && (!old.base.view_render_pending || old.handed.is_some())
+            && old.props == self.props
+        {
+            let root = old
                 .base
                 .children
                 .first_mut()
-                .expect("a rendered view has a root")
+                .expect("mounted view root")
                 .as_mut()
-                .projected_container(true);
+                .projected_container();
+            self.content = self.take_content(false).stage(root, &mut self.base);
+        } else {
+            self.remeasure();
         }
-        &mut self.base
+    }
+
+    fn projected_container(&mut self) -> &mut Base {
+        self.remeasure();
+        self.base
+            .children
+            .first_mut()
+            .expect("a rendered view has a root")
+            .as_mut()
+            .projected_container()
     }
 
     fn hand_to(&mut self, kept: &mut dyn Component) {
         let Some(kept) = kept.as_any_mut().downcast_mut::<Self>() else {
             return;
         };
-        let children_changed = self.composed || !self.content.is_empty() || kept.composed;
-        kept.content = std::mem::take(&mut self.content);
-        if children_changed || kept.handed.as_ref().unwrap_or(&kept.props) != &self.props {
-            kept.props_scope = self.base.render_scope.clone();
-            kept.handed =
-                (children_changed || kept.props != self.props).then(|| self.props.clone());
-            kept.base
-                .lifetime
-                .retarget(kept.handed.as_deref().unwrap_or(&kept.props));
-        }
-        // A prepared parent has already attached its incoming children. Preserve
-        // their declaration and reconcile it now, otherwise keep the old tree
-        // until its replacement is rendered on the next layout.
-        if self.composed {
-            super::lifecycle::unmount_node(self);
-            crate::reconcile::carry_children(&mut kept.base, &mut self.base);
-            kept.composed = true;
+        let same = kept.props == self.props;
+        let prepared = !self.base.view_render_pending;
+        let mounted = !kept.base.view_render_pending || kept.handed.is_some();
+        if mounted {
+            let mut next = self.take_content(prepared);
+            let previous = kept.take_content(!kept.base.view_render_pending);
+            if prepared && !same {
+                let old = kept.base.children.pop().expect("mounted view root");
+                let root = self.base.children.first_mut().expect("prepared view root");
+                crate::reconcile::carry_keyed(old, root);
+                kept.props = self.props.clone();
+                kept.handed = None;
+                kept.content = next.install(root, previous);
+            } else if same {
+                kept.handed = None;
+                kept.content = next.install(
+                    kept.base.children.first_mut().expect("mounted view root"),
+                    previous,
+                );
+            } else {
+                kept.handed = Some(self.props.clone());
+                // Stage beside the retained root until layout. Another move before
+                // layout must see the real children, just as on the initial mount.
+                next.reconcile(previous);
+                kept.content = next.attach(&mut kept.base);
+                std::mem::swap(&mut kept.base.bound, &mut self.base.bound);
+            }
+            if !prepared || same {
+                std::mem::swap(&mut kept.base.children, &mut self.base.children);
+            }
+        } else {
+            // The wrapper may be pending while a child moved into it is already mounted.
+            kept.content = if prepared {
+                let next = self.take_content(true);
+                let root = self.base.children.first_mut().expect("prepared view root");
+                next.install(root, kept.take_content(false))
+            } else {
+                crate::reconcile::carry_children(&mut kept.base, &mut self.base);
+                std::mem::take(&mut self.content)
+            };
             kept.props = self.props.clone();
             kept.handed = None;
-        } else {
-            std::mem::swap(&mut kept.base.children, &mut self.base.children);
         }
+        kept.props_scope = self.base.render_scope.clone();
+        kept.base
+            .lifetime
+            .retarget(kept.handed.as_deref().unwrap_or(&kept.props));
         crate::reconcile::inherit_runtime(&mut kept.base, &mut self.base);
         std::mem::swap(&mut kept.base, &mut self.base);
+        kept.base.view_render_pending = (!mounted && !prepared) || kept.handed.is_some();
         if let Some(child) = kept.base.children.first() {
             let layout = child.base().style.layout;
             super::wrap_transparently_as(&mut kept.base, layout);
