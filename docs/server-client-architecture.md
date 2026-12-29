@@ -417,7 +417,8 @@ started the way Restart starts one: the one relaunch path decides each terminal.
   conversation. It starts again as it was only when nothing could have opened one: the pane never
   gave it input (keys, a paste, text sent to it — `PaneRuntime::note_input`, kept as
   `AgentState::typed_into`) and its launch opened none (`AgentDriver::opens_conversation`: no
-  prompt, no conversation chosen or continued — what a resume would drop). Codex and OpenCode left
+  prompt, no conversation chosen or continued — what a resume would drop — and no word after an
+  option the program's grammar does not list, which may be a prompt). Codex and OpenCode left
   alone report nothing yet, so this is how they come back. Otherwise it is treated as a harness that
   cannot be resumed, below, and the notification adds the driver's own `not_reporting` text, which
   says how its program reports.

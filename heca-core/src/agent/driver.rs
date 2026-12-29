@@ -121,10 +121,11 @@ pub trait AgentDriver: Send + Sync {
         None
     }
 
-    /// **Whether `launch` on its own puts the program in a conversation** — it carries a prompt, or
-    /// chooses or continues a conversation — before anyone types into it. The host starts a harness
-    /// that never reported itself again as it was only when nothing could have opened one. The
-    /// default is `true`: this driver cannot tell, so the host assumes a conversation may be there.
+    /// **Whether `launch` on its own puts the program in a conversation, or may** — it carries a
+    /// prompt, chooses or continues a conversation, or holds a word the driver cannot place that
+    /// may be a prompt — before anyone types into it. The host starts a harness that never reported
+    /// itself again as it was only when nothing could have opened one. The default is `true`: this
+    /// driver cannot tell, so the host assumes a conversation may be there.
     fn opens_conversation(&self, _launch: &ProcessLaunch) -> bool {
         true
     }

@@ -8,8 +8,9 @@
 //! [`Grammar`] — plain data — and this is the one place that turns a launch and a grammar into the
 //! resumed launch. A program with no grammar has no resume (`AgentDriver::resume` stays `None`).
 //! The same reading tells whether a launch opens a conversation of its own
-//! (`AgentDriver::opens_conversation`): when a resume would drop something from it, or could not
-//! continue it at all.
+//! (`AgentDriver::opens_conversation`): when a resume would drop something from it, could not
+//! continue it at all, or keeps a word that may be a prompt — the value of an option the grammar
+//! does not list.
 
 use std::ffi::{OsStr, OsString};
 
@@ -172,9 +173,10 @@ impl Grammar {
         })
     }
 
-    /// **Whether `arguments` on their own put the program in a conversation**: everything a resume
-    /// drops opens one — a prompt, a conversation chosen or continued — and so does a launch that is
-    /// not a conversation to continue, which heca cannot read further.
+    /// **Whether `arguments` on their own put the program in a conversation, or may**. Everything a
+    /// resume drops opens one: a prompt, a conversation chosen or continued. A word taken as the
+    /// value of an option the grammar does not list may be a prompt. A launch that is not a
+    /// conversation to continue is one heca cannot read further.
     pub(super) fn opens_conversation(&self, arguments: &[OsString]) -> bool {
         self.read(arguments)
             .is_none_or(|reading| reading.opens_conversation)
@@ -219,7 +221,8 @@ impl Grammar {
 }
 
 /// **A launch, read as far as continuing it goes**: the words a resume keeps — the user's own
-/// options, a place — and whether the rest opens a conversation of its own.
+/// options, a place — and whether the launch opens a conversation of its own: by what a resume
+/// drops, or by a kept word that may be a prompt.
 struct Reading {
     kept: Vec<OsString>,
     opens_conversation: bool,

@@ -14,7 +14,8 @@ use std::collections::BTreeMap;
 /// session on Codex Cloud") and `--env <ENV_ID>` (its saved Cloud environment) among them; the
 /// prompt, attached images (`-i`, for the initial prompt), `--last`/`--all` (which choose a session)
 /// and `--worktree` (a new worktree) are dropped. Any other subcommand (`exec`, `review`, `fork`,
-/// ...) is not a conversation to continue; `cloud`, a subcommand of earlier releases, stays listed.
+/// ...) is not a conversation to continue; `cloud`, `apply` and `a`, subcommands of earlier
+/// releases, stay listed.
 static GRAMMAR: Grammar = Grammar {
     options: &[
         ("-c", One),
@@ -23,6 +24,7 @@ static GRAMMAR: Grammar = Grammar {
         ("--disable", One),
         ("--remote", One),
         ("--remote-auth-token-env", One),
+        ("--env", One),
         ("-m", One),
         ("--model", One),
         ("--local-provider", One),
