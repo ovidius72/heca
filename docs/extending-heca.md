@@ -36,7 +36,7 @@ Its own icon, optional, goes with the name in `RootConfig::icon(include_bytes!(â
 and the Dock's while it runs (a user's `icon.png` beside the config still wins); the installed icon is
 the program's own package's. Nothing here is a second mechanism: each door fills the one heca's own
 parts use, so what is added is reachable from a key, a menu, the palette and RPC with nothing written
-for any of them. A worked, runnable example: `heca/examples/extend_heca.rs`
+for any of them. See the [extension example](../heca/examples/extend_heca/main.rs)
 (`cargo run -p heca --example extend_heca`).
 
 ```rust
@@ -276,8 +276,9 @@ The canonical [Provider and region API reference](widgets.md#providers-and-regio
 how to add, remove and order docks, the required `Provider` methods, placement identity, startup
 cutoff and native/plugin availability. Use that reference for the operation contract.
 
-A complete native implementation is [`heca/examples/extend_heca.rs`](../heca/examples/extend_heca.rs):
-its `Notes` provider contributes a dock containing a label and a Terminal to `sidebar.right`.
+The [`Notes` provider](../heca/examples/extend_heca/notes/mod.rs) builds a dock with a label
+and a Terminal. [The example program](../heca/examples/extend_heca/main.rs) registers it in
+`sidebar.right`.
 
 ## The rules
 
@@ -318,9 +319,9 @@ its `Notes` provider contributes a dock containing a label and a Terminal to `si
 
 Dock and layer factories return ordinary components. For a dock, implement
 `Provider::build_contribution` with `ContainerContribution::new(self, |cx, build| widget)`;
-for a named layer use `demo.layer("details").view(|cx| widget)`. Neither needs author-side boxing,
-casts or storage conversions. The complete compiling program is
-[`extend_heca.rs`](../heca/examples/extend_heca.rs); the shared reference is
+for a named layer use `demo.layer("detail").view(detail::view)`. The
+[layer factory](../heca/examples/extend_heca/detail/mod.rs) returns an `Overlay` directly.
+See the [registration](../heca/examples/extend_heca/main.rs) and the shared reference for
 [Providers and regions](widgets.md#providers-and-regions).
 
 ## Terminal agent drivers

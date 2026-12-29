@@ -212,6 +212,19 @@ fn a_premeasured_child_range_wakes_the_window_that_displays_it() {
     });
 }
 
+#[test]
+fn a_menus_open_reaction_wakes_only_the_window_that_displays_it() {
+    use heca_grid_ui::widgets::{ContextMenu, Menu, MenuItem};
+    use heca_reactive::{SignalUpdate as _, signal};
+
+    let previous = Frames::count();
+    let open = signal(false);
+    let menu = ContextMenu::new("tools")
+        .open(open)
+        .child(Menu::new("Tools", "").child(MenuItem::new().label("after")));
+    assert_premeasured_child_wakes_attached_window(Some(previous), menu, || open.set(true));
+}
+
 fn assert_premeasured_label_wakes_attached_window(previous: Option<Frames>) {
     use heca_grid_ui::Label;
     use heca_reactive::{SignalUpdate as _, signal};

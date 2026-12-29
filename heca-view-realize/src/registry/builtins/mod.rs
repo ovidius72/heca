@@ -29,6 +29,7 @@ mod keyed;
 mod overlays;
 mod status_dot;
 mod surfaces;
+mod toast;
 
 pub(super) fn register(registry: &mut WidgetRegistry) -> Result<(), RealizeError> {
     for definition in [
@@ -254,7 +255,7 @@ pub(super) fn register(registry: &mut WidgetRegistry) -> Result<(), RealizeError
             .properties::<DockFrame>()
             .children()
             .events(&[ViewEvent::Toggle]),
-        WidgetDefinition::new(WidgetId::Toast, overlays::toast)
+        WidgetDefinition::new(WidgetId::Toast, toast::build)
             .names("Toast", "Toast")
             .properties::<Toast>()
             .inputs::<surfaces::ToastInputs>()?

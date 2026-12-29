@@ -20,7 +20,7 @@ BASE="${2:-main}"
 # **THE SYNTAX, before anything else.** THE SYNTAX (docs/components.md) was a rule a reader had to remember, and the
 # same breaks kept coming back in review — a style written by hand, a child found by position, an
 # effect wiring one value into another. A rule a reader has to remember is the bug; this makes the
-# gate say it. Only the lines a branch adds are checked, so old code never blocks a new change.
+# gate say it. D20 covers whole changed files. Line rules check additions.
 if [ "$CMD" = "syntax" ] || [ "$CMD" = "clippy" ]; then
   echo "==> scripts/syntax-check.py --base $BASE"
   if [ -z "${DRY_RUN:-}" ]; then
@@ -132,7 +132,7 @@ fi
 # remember is the bug. `-D warnings` makes the exit code say it.
 #
 # Nothing is allowed through: the one warning this workspace used to carry (a complex type in
-# `toast/stack.rs`) was given a name instead of an exemption.
+# `toast/stack/mod.rs`) was given a name instead of an exemption.
 echo "==> cargo $CMD ${args[*]} --all-targets -- -D warnings"
 [ -n "${DRY_RUN:-}" ] && exit 0
 exec cargo "$CMD" "${args[@]}" --all-targets -- -D warnings

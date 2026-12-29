@@ -68,3 +68,37 @@ fn a_target_with_no_pick_is_not_letterable() {
     assert!(!offer_hint_by_key(&tree, "pane:9", Some("c".into())));
     assert!(!offer_hint_by_key(&tree, "nothing", Some("c".into())));
 }
+
+/// A hidden sibling with its own key is never the recipient of the wrapper's offer.
+/// Changing the visible subtree cannot transfer or strand the earlier assignment.
+#[test]
+fn withdrawing_a_wrappers_letter_reaches_its_original_recipient() {
+    use crate::builders::PresenceExt as _;
+    use crate::widgets::Button;
+    use heca_reactive::{SignalUpdate, signal};
+
+    let hidden = signal(true);
+    let command = Button::from("Restart").on_hint(|| {});
+    let letter = command.base().hint_label;
+    let other = Button::from("Other")
+        .key("other")
+        .hidden(hidden)
+        .on_hint(|| {});
+    let other_letter = other.base().hint_label;
+    let mut root = Flex::row()
+        .key("command")
+        .child(Flex::column().child(command).child(other));
+    let mut engine = crate::LayoutEngine::new();
+    let size = crate::Size::new(460.0, 100.0);
+    engine.compute(&mut root, size);
+    assert!(offer_hint_by_key(&root, "command", Some("a".into())));
+    assert!(offer_hint_by_key(&root, "command", None));
+    assert!(letter.get_untracked().is_none());
+    assert!(offer_hint_by_key(&root, "command", Some("a".into())));
+    hidden.set(false);
+    engine.compute(&mut root, size);
+    assert!(offer_hint_by_key(&root, "other", Some("b".into())));
+    assert!(offer_hint_by_key(&root, "command", None));
+    assert!(letter.get_untracked().is_none());
+    assert_eq!(other_letter.get_untracked().as_deref(), Some("b"));
+}

@@ -20,7 +20,6 @@ fn a_layer_rebuilt_on_its_way_out_keeps_leaving() {
             slot,
             name.clone(),
             None,
-            LayerKind::OnDemand,
             declaring(fading_root(), true, true),
             window,
         )
@@ -180,7 +179,6 @@ fn re_showing_a_visible_layer_does_not_restart_its_zoom() {
         slot,
         name.clone(),
         None,
-        LayerKind::OnDemand,
         declaring(zooming_root(), true, false),
         &mut window,
     );
@@ -202,7 +200,6 @@ fn re_showing_a_visible_layer_does_not_restart_its_zoom() {
         slot,
         name.clone(),
         None,
-        LayerKind::OnDemand,
         declaring(zooming_root(), true, false),
         &mut window,
     );
@@ -280,7 +277,6 @@ fn a_rebuild_part_way_through_an_arrival_carries_it_on() {
         slot,
         name.clone(),
         None,
-        LayerKind::OnDemand,
         declaring(zooming_root(), true, false),
         &mut window,
     );
@@ -295,7 +291,6 @@ fn a_rebuild_part_way_through_an_arrival_carries_it_on() {
         slot,
         name.clone(),
         None,
-        LayerKind::OnDemand,
         declaring(zooming_root(), true, false),
         &mut window,
     );

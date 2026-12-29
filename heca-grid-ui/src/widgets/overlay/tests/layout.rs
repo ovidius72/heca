@@ -3,6 +3,20 @@ use crate::FrameWalk as _;
 use crate::style::SpaceExt as _;
 
 #[test]
+fn an_overlay_uses_its_own_window_after_another_tree_was_laid_out() {
+    let mut layer = Overlay::new()
+        .corner(crate::widgets::ToastPosition::BottomRight)
+        .panel(Label::new("notice"))
+        .default_open(true);
+    crate::LayoutEngine::new().compute(&mut layer, Size::new(800.0, 600.0));
+    let original = layer.panel_bounds();
+    assert!(original.loc.x > 400.0);
+    crate::LayoutEngine::new().compute(&mut Flex::column(), Size::new(380.0, 240.0));
+    layer.on_placed();
+    assert_eq!(layer.panel_bounds(), original);
+}
+
+#[test]
 fn sibling_surfaces_do_not_displace_a_centered_overlay() {
     for viewport in [Size::new(420.0, 400.0), Size::new(900.0, 700.0)] {
         let mut root = Flex::column()
@@ -106,7 +120,7 @@ fn anchored_overlay_places_panel_child_once_layout_finishes() {
     // Simulate a layout pass: taffy placed the panel somewhere with a real size.
     o.base.children[0].base_mut().bounds =
         Rectangle::new(Point::new(300.0, 300.0), Size::new(120.0, 80.0));
-    o.viewport.set(Size::new(800.0, 600.0));
+    o.base.viewport = Size::new(800.0, 600.0);
     o.on_placed();
     let placed = o.panel_bounds();
     assert_eq!(
@@ -260,13 +274,14 @@ fn an_undecorated_overlay_draws_the_scrim_and_no_panel() {
                 _ => None,
             })
             .collect();
-        // The scrim covers the viewport (unbounded here, with no host viewport): known by its tint.
+        // Without a host paint viewport, the scrim still covers exactly the laid-out window.
         let scrim = all.iter().any(|r| {
-            r.fill
-                == theme
-                    .colors
-                    .background
-                    .with_alpha(theme.colors.interaction.scrim)
+            Some(r.rect) == o.hit_bounds()
+                && r.fill
+                    == theme
+                        .colors
+                        .background
+                        .with_alpha(theme.colors.interaction.scrim)
         });
         let panel = all
             .iter()
@@ -411,7 +426,7 @@ fn an_overlay_places_beside_at_a_point_and_in_a_corner() {
             .default_open(true);
         o.base.children[0].base_mut().bounds =
             Rectangle::new(Point::new(300.0, 300.0), Size::new(100.0, 40.0));
-        o.viewport.set(Size::new(800.0, 600.0));
+        o.base.viewport = Size::new(800.0, 600.0);
         o.on_placed();
         (o.panel_bounds().loc, o.base.font)
     };
@@ -478,7 +493,7 @@ fn placing_the_panel_where_it_already_was_asks_for_no_frame() {
         .corner(crate::widgets::ToastPosition::BottomRight)
         .panel(Flex::column().child(Label::new("hi")))
         .default_open(true);
-    o.viewport.set(Size::new(800.0, 600.0));
+    o.base.viewport = Size::new(800.0, 600.0);
     let layout = |o: &mut Overlay| {
         // Each pass is a new frame: the last one was served.
         crate::component::frame_served();

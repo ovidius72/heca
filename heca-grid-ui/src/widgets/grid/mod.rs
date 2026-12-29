@@ -1,0 +1,216 @@
+//! [`Grid`] — a **layout-only** CSS-Grid container.
+//!
+//! Define row and column [tracks](crate::Track) on the grid. Each child declares a
+//! named area or an explicit cell and span. Like [`Flex`](super::Flex), the grid
+//! leaves decoration to the surrounding surface.
+//!
+//! ```
+//! use heca_grid_ui::prelude::*;
+//!
+//! Grid::new()
+//!     .template_column("auto 1fr auto")
+//!     .template_row("auto auto")
+//!     .template_area(["icon title status", "icon subtext ."])
+//!     .child(Icon::new(Glyph::Terminal).area("icon"))
+//!     .child(Label::new("zsh").area("title"))
+//!     .child(StatusDot::online().area("status"))
+//!     .child(Label::new("~/proj").area("subtext"));
+//! ```
+
+use crate::builders::Parent;
+use crate::component::{Base, Component};
+use crate::style::{GridTracks, IntoRows, IntoTracks};
+
+/// A layout-only CSS-Grid container.
+pub struct Grid {
+    base: Base,
+}
+
+impl Grid {
+    /// An empty grid (no tracks). Add tracks with `.template_row(..)` / `.template_column(..)`.
+    pub fn new() -> Self {
+        Self::with_base(Base::container())
+    }
+
+    /// A decorated container can own a grid without inserting an extra layout or pointer node.
+    pub(super) fn with_base(mut base: Base) -> Self {
+        base.grid = Some(Box::default());
+        Self { base }
+    }
+
+    pub(super) fn into_base(self) -> Base {
+        self.base
+    }
+
+    fn tracks(&mut self) -> &mut GridTracks {
+        self.base.grid.get_or_insert_default()
+    }
+
+    /// **The row tracks** — `"auto 1fr"`, or a list: `["auto", "1fr"]`, `[Track::Auto, ..]`.
+    ///
+    /// Named for the axis it sets, because a bare `template` cannot say which axis it means and a
+    /// reader should never have to remember. CSS spells the pair the same way.
+    pub fn template_row(mut self, tracks: impl IntoTracks) -> Self {
+        self.tracks().rows = tracks.into_tracks();
+        self
+    }
+
+    /// **The column tracks.** Same spellings as [`template_row`](Self::template_row).
+    pub fn template_column(mut self, tracks: impl IntoTracks) -> Self {
+        self.tracks().columns = tracks.into_tracks();
+        self
+    }
+
+    /// **Named areas**, as a stylesheet writes `grid-template-areas`: one string per row,
+    /// whitespace-separated cell names, `.` or `_` for an empty cell. One row or a list of them.
+    ///
+    /// ```
+    /// use heca_grid_ui::prelude::*;
+    ///
+    /// Grid::new()
+    ///     .template_area(["title tag", "path ."])
+    ///     .child(Label::new("Editor").area("title"))
+    ///     .child(Badge::success("RUN").area("tag"))
+    ///     .child(Label::new("~/src").area("path"));
+    /// ```
+    ///
+    /// A child says which area it belongs in — [`PlaceExt::area`](crate::builders::PlaceExt::area)
+    /// — exactly as CSS has it. The name is resolved against this template during layout.
+    pub fn template_area(mut self, rows: impl IntoRows) -> Self {
+        self.tracks().areas = rows.into_rows();
+        self
+    }
+}
+
+impl Default for Grid {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Component for Grid {
+    fn base(&self) -> &Base {
+        &self.base
+    }
+    fn base_mut(&mut self) -> &mut Base {
+        &mut self.base
+    }
+}
+
+// Plain `.child()` appends with no placement → grid auto-placement.
+impl Parent for Grid {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::builders::PlaceExt;
+    use crate::style::{GridTemplate, Track};
+
+    fn template(grid: &Grid) -> GridTemplate<'_> {
+        grid.grid_template().expect("a grid always has a template")
+    }
+
+    /// **A track list arrives in whichever shape the caller holds it** — one stylesheet line, or a
+    /// list of strings, numbers or variants. One builder per axis, so there is no plural spelling
+    /// to discover and no way to set the same thing two ways.
+    ///
+    /// ⚠️ Ran red first: the vocabulary lived in `heca-view-realize`, so a described grid said
+    /// `"1fr"` while native code had to write `Track::Fr(1.0)`, one variant per track.
+    #[test]
+    fn a_template_takes_a_line_or_a_list() {
+        let expected = [Track::Auto, Track::Fr(1.0)];
+        for grid in [
+            Grid::new().template_row("auto 1fr"),
+            Grid::new().template_row(["auto", "1fr"]),
+            Grid::new().template_row([Track::Auto, Track::Fr(1.0)]),
+        ] {
+            assert_eq!(template(&grid).rows, expected);
+        }
+
+        assert_eq!(
+            template(&Grid::new().template_column([200, 100])).columns,
+            [Track::Px(200.0), Track::Px(100.0)],
+            "a bare number is pixels, as everywhere else",
+        );
+    }
+
+    /// **Each axis is named**, so a template can never be read as the wrong one. A bare `template`
+    /// could not say which axis it meant, and a caller had to remember.
+    #[test]
+    fn a_template_says_which_axis_it_sets() {
+        let grid = Grid::new().template_row("auto").template_column("1fr 1fr");
+        assert_eq!(template(&grid).rows, [Track::Auto]);
+        assert_eq!(template(&grid).columns, [Track::Fr(1.0), Track::Fr(1.0)]);
+    }
+
+    /// **One template row or a list of them** — a single-row template needs no brackets, and the
+    /// rows are kept as written so a child naming an area is resolved during layout.
+    #[test]
+    fn a_named_area_template_takes_one_row_or_several() {
+        let one = Grid::new().template_area("dot title tag");
+        assert_eq!(
+            template(&one).area("title").map(|c| (c.col, c.row)),
+            Some((2, 1))
+        );
+
+        let two = Grid::new().template_area(["dot title tag", ".   sub   ."]);
+        let sub = template(&two).area("sub").expect("named in row two");
+        assert_eq!((sub.col, sub.row), (2, 2));
+        let dot = template(&two).area("dot").expect("named in row one");
+        assert_eq!((dot.col, dot.row, dot.row_span), (1, 1, 1));
+        assert_eq!(
+            template(&two).area("nothing"),
+            None,
+            "an unknown name places nothing"
+        );
+    }
+
+    /// **A name that spans several cells is the box around them**, as `grid-template-areas` has it.
+    #[test]
+    fn an_area_named_across_cells_is_the_box_around_them() {
+        let grid = Grid::new().template_area(["icon title", "icon sub"]);
+        let icon = template(&grid).area("icon").expect("spans two rows");
+        assert_eq!(
+            (icon.col, icon.row, icon.col_span, icon.row_span),
+            (1, 1, 1, 2)
+        );
+    }
+
+    /// **Children name the area they belong in**, and the name is resolved during layout — so a
+    /// child can be built before the parent that places it.
+    #[test]
+    fn a_child_names_its_own_area_and_is_placed_at_layout() {
+        use crate::LayoutEngine;
+        use crate::widgets::{Flex, Label};
+        use heca_core::layout::Size;
+
+        let mut grid: crate::WidgetModel = crate::WidgetModel::new(
+            Grid::new()
+                .template_column("40px 100px")
+                .template_row("20px 20px")
+                .template_area(["icon title", "icon sub"])
+                .child([
+                    // Stretched into its area, so its box shows the area it took.
+                    crate::WidgetModel::new(Flex::column().area("icon")),
+                    crate::WidgetModel::new(Label::new("t").area("title")),
+                    crate::WidgetModel::new(Label::new("s").area("sub")),
+                ]),
+        );
+        LayoutEngine::new().compute(grid.as_mut(), Size::new(140.0, 40.0));
+
+        let at = |name: &str| {
+            let b = crate::area(grid.as_ref(), name)
+                .expect("placed")
+                .base()
+                .bounds;
+            (b.loc.x, b.loc.y, b.size.h)
+        };
+        assert_eq!(
+            at("icon"),
+            (0.0, 0.0, 40.0),
+            "the icon spans both rows of its column"
+        );
+        assert_eq!(at("title"), (40.0, 0.0, 20.0));
+        assert_eq!(at("sub"), (40.0, 20.0, 20.0));
+    }
+}

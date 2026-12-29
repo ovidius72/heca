@@ -86,9 +86,11 @@ pub(crate) fn register(state: &mut crate::app_state::AppState) -> Option<crate::
     let options = state.session.options.clone();
     // The layer's seat listens for what the map sends (`LayerRegistry::seat`), so the map itself
     // takes no emitter.
-    Some(crate::chrome::register_named_layer(state, &name, |_| {
-        map(&rows, here, &options, &keys, previous)
-    }))
+    Some(crate::app::named_layers::register_named_layer(
+        state,
+        &name,
+        |_| map(&rows, here, &options, &keys, previous),
+    ))
 }
 
 /// Remember the map's cursor on `pane_id` — in its workspace's slot, and as the row it stands in.

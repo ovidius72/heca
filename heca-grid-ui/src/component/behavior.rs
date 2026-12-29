@@ -256,7 +256,7 @@ pub trait Component: AsAny + 'static {
     /// first, so it can capture clicks/keys outside its layout bounds. Wrappers
     /// share their surface's open flag, including before its first layout.
     fn overlay_active(&self) -> bool {
-        self.wraps_surface() && self.base().open.get_untracked()
+        self.base().layer_active() || (self.wraps_surface() && self.base().open.get_untracked())
     }
 
     /// **Does this widget draw its own mark for a drag over it?** Then the framework does not wash
@@ -295,9 +295,11 @@ pub trait Component: AsAny + 'static {
     /// re-anchors) keeps the default. Scan a tree with
     /// [`overlay_occluded_at`]. Default `false` (plain widgets never occlude).
     fn overlay_occludes(&self, pos: Point) -> bool {
+        if !self.wraps_surface() {
+            return self.base().layer_occludes(pos);
+        }
         // Until its panel is built, a modal wrapper covers the viewport.
-        self.wraps_surface()
-            && self.overlay_active()
+        self.overlay_active()
             && super::wrapped_surface::surface(self.base())
                 .is_none_or(|panel| panel.overlay_occludes(pos))
     }
@@ -323,6 +325,9 @@ pub trait Component: AsAny + 'static {
     fn text_summary(&self) -> Option<String> {
         let base = self.base();
         match &base.accessible_name {
+            Some(AccessibleName::Glyph) => {
+                self.glyph_summary().map(|glyph| glyph.name().to_owned())
+            }
             Some(AccessibleName::Literal(name)) => (!name.is_empty()).then(|| name.to_string()),
             Some(AccessibleName::Text(text)) => Some(heca_reactive::SignalGet::get_untracked(text)),
             None => base.children.iter().find_map(|c| c.text_summary()),
@@ -452,7 +457,7 @@ pub trait Component: AsAny + 'static {
     /// [`Overlay`](crate::widgets::Overlay)) reports `None`, which takes its whole subtree out of
     /// the pointer's reach while leaving it laid out.
     fn hit_bounds(&self) -> Option<Rectangle> {
-        Some(self.base().bounds)
+        self.base().input_bounds()
     }
 
     /// The rect (logical px) to repaint when this widget is flagged
@@ -495,7 +500,10 @@ pub trait Component: AsAny + 'static {
     ///
     /// `None` — the default — means "not a grid", and a child's grid placement means nothing.
     fn grid_template(&self) -> Option<crate::style::GridTemplate<'_>> {
-        None
+        self.base()
+            .grid
+            .as_deref()
+            .map(crate::style::GridTracks::template)
     }
 
     /// Called when this component gains keyboard focus. Default: set the focus
@@ -510,12 +518,9 @@ pub trait Component: AsAny + 'static {
         self.base().blur();
     }
 
-    /// The taffy style for this component's layout node. Default: the base
-    /// style mapped via `Style::to_taffy`. Layout containers that need extra
-    /// taffy config (e.g. [`Grid`](crate::widgets::Grid) injecting `display:
-    /// grid` + track templates) override this.
+    /// The container and its children use the same template, even through a wrapper.
     fn taffy_style(&self) -> taffy::Style {
-        self.base().style.layout.to_taffy(self.base().font)
+        self.base().layout_style(self.grid_template())
     }
 
     /// Recompute size from the resolved font ([`BaseFields::font`](crate::component::BaseFields::font)). Widgets whose

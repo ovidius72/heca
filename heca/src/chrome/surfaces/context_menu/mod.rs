@@ -15,7 +15,7 @@
 //! | [`open`](mod@open) | opening a menu, and turning a declarer's identity into a target |
 //! | [`entries`](mod@entries) | the vocabulary every menu writes its entries with |
 //! | [`pane_menu`](mod@pane_menu) | the content pane's own menu — the app's domain |
-//! | [`present`](mod@present) | putting a menu on screen as a layer, with contributed rows merged in |
+//! | [`present`](mod@present) | merging contributed rows and applying floating pane policy |
 
 mod entries;
 mod open;
@@ -28,9 +28,11 @@ mod tests;
 
 use heca_core::layout::PaneId;
 
+pub(crate) use crate::app::context_menu::present_menu;
 pub(crate) use entries::{item_running, menu_from_items};
+pub(crate) use heca_view::DropdownItem;
 pub(crate) use open::target_from_subject;
-pub(crate) use present::{DropdownItem, present_menu};
+pub(crate) use present::merge_contributions;
 pub use registry::MenuBuild;
 pub(crate) use registry::{ContextMenuRegistry, plugin_providers_for};
 

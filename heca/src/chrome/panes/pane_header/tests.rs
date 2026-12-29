@@ -79,7 +79,7 @@ fn header_segments_keep_full_hover_values_and_theme_colours_when_squeezed() {
     use heca_grid_ui::builders::{IntoLive, LiveValue};
     use heca_reactive::{SignalUpdate, signal};
     let path = signal("/a/very/long/path/to/the/project/directory".to_owned());
-    let tag = segmented_bar(&segment_items(&chips, &defs, &facts), |segment| {
+    let tag = segmented_bar(&segment_items(&chips, &defs, &facts), |_, segment| {
         if segment.name == "location" {
             path.into_live()
         } else {
@@ -449,9 +449,12 @@ fn a_zoom_button_focuses_its_pane_then_zooms() {
     let catalog = crate::actions::ActionCatalog::with_builtins();
     let buttons = crate::chrome::panes::pane_items::PaneButtons::default();
     let zoom = buttons.get("zoom").expect("heca ships zoom");
+    let close = buttons.get("close").expect("heca ships close");
+    let chips = super::super::pane_items::PaneChips::default();
+    let defs = [chips.get("location").expect("shipped")];
     let content = PaneHeaderContent {
-        segments: Default::default(),
-        actions: &[zoom],
+        segments: segment_items(&chips, &defs, &facts_for("/a/long/project/path")).into(),
+        actions: &[zoom, close],
         ws_idx: 0,
         col_idx: 0,
         zoomed: false,
@@ -466,6 +469,18 @@ fn a_zoom_button_focuses_its_pane_then_zooms() {
     };
     let mut header = build_pane_header(&content, ctx).expect("a header with a button");
     LayoutEngine::new().compute(&mut header, Size::new(600.0, 40.0));
+    for (action, variant) in [
+        ("zoom_column", ButtonVariant::Ghost),
+        ("close", ButtonVariant::Destructive),
+    ] {
+        let key = crate::chrome::pane_control_key(PaneId(1), action);
+        let button = heca_grid_ui::node_with_key_mut(&mut header, &key)
+            .expect("header action")
+            .as_any_mut()
+            .downcast_mut::<Button>()
+            .expect("action is a button");
+        assert_eq!(button.variant_of(), variant, "{action}");
+    }
     let key = crate::chrome::pane_control_key(PaneId(1), "zoom_column");
     let path = heca_grid_ui::path_with_key(&header, &key).expect("the zoom button is shown");
     let _ = heca_grid_ui::click(&mut header, &path);
@@ -592,56 +607,89 @@ fn the_header_keeps_its_inset_and_its_last_action_inside_the_pane_at_any_width()
     );
     let catalog = crate::actions::ActionCatalog::with_builtins();
     let buttons = crate::chrome::panes::pane_items::PaneButtons::default();
-    let zoom = buttons.get("zoom").expect("heca ships zoom");
-    for width in [160.0_f32, 300.0, 900.0] {
-        let content = PaneHeaderContent {
-            segments: Default::default(),
-            actions: &[zoom],
-            ws_idx: 0,
-            col_idx: 0,
-            zoomed: false,
-            floating: false,
-            shortcuts: &ActionShortcuts::default(),
-            catalog: &catalog,
-        };
-        let ctx = PaneHeaderCtx {
-            pane_id: PaneId(1),
-            ws_idx: 0,
-            col_idx: 0,
-        };
-        let header = build_pane_header(&content, ctx).expect("a header with a button");
-        let terminal = crate::chrome::panes::terminal::Terminal::unbound();
-        let mut pane = heca_grid_ui::widgets::Pane::new()
-            .width(width)
-            .height(200.0)
-            .child(crate::chrome::panes::terminal::content::layout(
-                Some(WidgetModel::new(header)),
-                WidgetModel::new(terminal),
-            ));
-        LayoutEngine::new()
-            .theme(&theme)
-            .compute(&mut pane, Size::new(f64::from(width), 200.0));
-        let band = heca_grid_ui::area(&pane, crate::chrome::panes::terminal::content::HEADER_AREA)
-            .expect("the header")
-            .base()
-            .bounds;
-        // Measured inside the pane's border, which is part of the pane.
-        let border = f64::from(heca_grid_ui::Component::base(&pane).border_width(&theme.colors));
-        assert_eq!(
-            (band.loc.x - border, band.loc.y - border),
-            (inset, inset),
-            "at {width}px the header keeps its own inset"
-        );
-        let key = crate::chrome::pane_control_key(PaneId(1), "zoom_column");
-        let path = heca_grid_ui::path_with_key(&pane, &key).expect("the zoom button is shown");
-        let button = heca_grid_ui::node_at(&pane, &path)
-            .expect("its node")
-            .base()
-            .bounds;
-        assert!(
-            button.loc.x + button.size.w <= f64::from(width) - inset + 0.01,
-            "at {width}px the last action ends at {}, past the header's edge",
-            button.loc.x + button.size.w
-        );
+    use heca_reactive::{SignalUpdate, signal};
+    let actions = ["zoom", "split", "move_left", "move_right", "float", "close"]
+        .map(|name| buttons.get(name).expect("shipped action"));
+    let chips = super::super::pane_items::PaneChips::default();
+    let defs = [chips.get("location").expect("shipped")];
+    let long_path = facts_for("/a/very/long/project/path/that/must/yield/to/the/actions");
+    for actions in [&actions[..1], &actions[..]] {
+        for segments in [Vec::new(), segment_items(&chips, &defs, &long_path)] {
+            let content = PaneHeaderContent {
+                segments: segments.into(),
+                actions,
+                ws_idx: 0,
+                col_idx: 0,
+                zoomed: false,
+                floating: false,
+                shortcuts: &ActionShortcuts::default(),
+                catalog: &catalog,
+            };
+            let ctx = PaneHeaderCtx {
+                pane_id: PaneId(1),
+                ws_idx: 0,
+                col_idx: 0,
+            };
+            let header = build_pane_header(&content, ctx).expect("a header with a button");
+            let terminal = crate::chrome::panes::terminal::Terminal::unbound();
+            let size = signal(Length::Px(900.0));
+            let mut pane = heca_grid_ui::widgets::Pane::new()
+                .width(size)
+                .height(200.0)
+                .child(crate::chrome::panes::terminal::content::layout(
+                    Some(WidgetModel::new(header)),
+                    WidgetModel::new(terminal),
+                ));
+            let mut engine = LayoutEngine::new().theme(&theme);
+            // Resize the same mounted header. Rebuilding it would mask a group stuck in overflow.
+            for width in [900.0_f32, 160.0, 100.0, 60.0, 300.0, 900.0] {
+                size.set(Length::Px(width));
+                heca_grid_ui::testing::settle(|| {
+                    engine.compute(&mut pane, Size::new(f64::from(width), 200.0));
+                    heca_grid_ui::take_needs_layout(&pane)
+                });
+                let band =
+                    heca_grid_ui::area(&pane, crate::chrome::panes::terminal::content::HEADER_AREA)
+                        .expect("the header")
+                        .base()
+                        .bounds;
+                // Measured inside the pane's border, which is part of the pane.
+                let border =
+                    f64::from(heca_grid_ui::Component::base(&pane).border_width(&theme.colors));
+                assert_eq!(
+                    (band.loc.x - border, band.loc.y - border),
+                    (inset, inset),
+                    "at {width}px the header keeps its own inset"
+                );
+                if !content.segments.is_empty() {
+                    let part = |name| {
+                        heca_grid_ui::area(&pane, name)
+                            .expect("header part")
+                            .base()
+                            .bounds
+                    };
+                    let title = part("title");
+                    let group = part("actions");
+                    assert!(
+                        title.loc.x + title.size.w <= group.loc.x,
+                        "the title overlaps the actions at {width}px"
+                    );
+                }
+                for action in actions {
+                    let key = crate::chrome::pane_control_key(PaneId(1), &action.action_name);
+                    let node = heca_grid_ui::node_with_key(&pane, &key).expect("a mounted button");
+                    if width == 900.0 || (actions.len() == 1 && width >= 160.0) {
+                        assert!(node.is_shown(), "{key} should fit at {width}px");
+                    }
+                    if node.is_shown() {
+                        let button = node.base().bounds;
+                        assert!(
+                            button.loc.x + button.size.w <= f64::from(width) - inset + 0.01,
+                            "at {width}px {key} extends past the header's edge"
+                        );
+                    }
+                }
+            }
+        }
     }
 }

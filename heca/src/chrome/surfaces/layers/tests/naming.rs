@@ -18,7 +18,7 @@ fn a_surface_that_names_itself_can_be_reached_by_that_name() {
     let mut root = empty_root();
     root.base_mut().key = Some("confirm".to_string());
     let id = reg.reserve_id();
-    reg.insert(id, None, LayerKind::OnDemand, root, &mut window);
+    reg.insert(id, None, root, &mut window);
 
     assert_eq!(
         reg.by_name("heca.confirm"),
@@ -45,7 +45,7 @@ fn a_surface_that_names_nothing_is_still_a_perfectly_good_surface() {
     let mut window = crate::chrome::new_window_root();
 
     let id = reg.reserve_id();
-    reg.insert(id, None, LayerKind::OnDemand, empty_root(), &mut window);
+    reg.insert(id, None, empty_root(), &mut window);
 
     assert_eq!(reg.name_of(id), None, "no name declared, so none invented");
     reg.show(&mut window, id);
@@ -55,137 +55,65 @@ fn a_surface_that_names_nothing_is_still_a_perfectly_good_surface() {
     );
 }
 
-/// **A described layer can be named, so something can point at it**.
-///
-/// `show_layer` / `hide_layer` address a surface **by name** — that is how a key binding, the
-/// palette or RPC reaches one, none of which could ever know a runtime `LayerId`. Until this,
-/// `add_named` took a native tree and `add_view` took a description and wrote no name at all, so a
-/// plugin could have a surface it could put up and then nothing that could point at it: the two
-/// halves were reachable one at a time and never together.
-#[test]
-fn a_described_layer_can_be_named_so_an_action_can_reach_it() {
-    use heca_view::{ViewNode, WidgetId};
-    let mut reg = LayerRegistry::default();
-    let mut window = crate::chrome::new_window_root();
-
-    let slot = reg.reserve_id();
-    let named = reg.add_view(
-        slot,
-        Some("heca.confirm".to_string()),
-        None,
-        LayerKind::OnDemand,
-        ViewNode::new(WidgetId::Label),
-        declaring(empty_root(), false, true),
-        &mut window,
-    );
-
-    assert_eq!(
-        reg.by_name("heca.confirm"),
-        Some(named),
-        "a described surface answers to its name, so `show_layer heca.confirm` reaches it",
-    );
-    reg.show(&mut window, named);
-    let layers = reg.visible_front_to_back();
-    let layer = layers
-        .iter()
-        .find(|l| l.id == named)
-        .expect("the layer is registered");
-    assert!(
-        layer.node.is_some(),
-        "and naming it did not cost it its description — that is what a theme reload re-realizes \
-         from",
-    );
+fn described_label(text: &str) -> heca_grid_ui::WidgetModel {
+    let node = heca_view::ViewNode::new(heca_view::WidgetId::Label).text(text);
+    let emit: heca_view_realize::IntentEmitter = std::rc::Rc::new(|_| {});
+    let tree = crate::chrome::realize(
+        &node,
+        &heca_grid_ui::Theme::default(),
+        &emit,
+        &mut crate::chrome::FormBindings::default(),
+    )
+    .expect("the described layer is realizable");
+    declaring(tree, false, true)
 }
 
-/// **A described layer is a real layer.** It sorts, shows, hides and covers exactly like a
-/// native one — the arm decides where the tree came from, never how the stack treats it.
 #[test]
-fn a_view_layer_behaves_like_any_other_and_keeps_its_description() {
-    use heca_view::{ViewNode, WidgetId};
+fn a_described_layer_can_be_named_so_an_action_can_reach_it() {
     let mut reg = LayerRegistry::default();
     let mut window = crate::chrome::new_window_root();
-    let native = reg.add(
+    let slot = reg.reserve_id();
+    let named = reg.add_named(
+        slot,
+        "heca.confirm".into(),
         None,
-        LayerKind::Persistent,
+        described_label("Confirm"),
+        &mut window,
+    );
+    assert_eq!(reg.by_name("heca.confirm"), Some(named));
+    assert!(reg.visible_front_to_back().is_empty());
+    reg.show(&mut window, named);
+    assert!(
+        reg.visible_front_to_back()
+            .iter()
+            .any(|layer| layer.id == named)
+    );
+    let mounted = crate::chrome::surface_node(&window, named).expect("named layer is seated");
+    assert_eq!(mounted.text_summary().as_deref(), Some("Confirm"));
+}
+
+#[test]
+fn realized_and_native_layers_share_the_stack_and_the_window_tree() {
+    let mut reg = LayerRegistry::default();
+    let mut window = crate::chrome::new_window_root();
+    let native = reg.reserve_id();
+    reg.insert(
+        native,
+        None,
         declaring(empty_root(), false, false),
         &mut window,
     );
-    let node = ViewNode::new(WidgetId::Label);
-    let slot = reg.reserve_id();
-    let described = reg.add_view(
-        slot,
-        None,
-        None,
-        LayerKind::Persistent,
-        node,
-        declaring(empty_root(), false, true),
-        &mut window,
-    );
-
-    let order: Vec<LayerId> = reg.visible_front_to_back().iter().map(|l| l.id).collect();
-    assert_eq!(
-        order,
-        vec![described, native],
-        "band decides order, not the content arm"
-    );
-    assert!(
-        reg.content_covered(&window),
-        "a described layer declares coverage like any other"
-    );
-
-    // The description is KEPT, not thrown away once realized: it is what a theme reload or a
-    // plugin update re-realizes from.
-    let layer = reg
-        .visible_front_to_back()
-        .into_iter()
-        .find(|l| l.id == described)
-        .expect("the described layer is in the stack");
-    assert!(layer.node.is_some(), "the ViewNode survives realization");
-    assert!(
-        crate::chrome::surface_node(&window, described).is_some(),
-        "and its realized tree is a node in the window root, where the one walk finds it",
-    );
-    assert_eq!(
-        layer.node.as_ref().map(|n| n.kind.clone()),
-        Some(WidgetId::Label),
-    );
-
-    // And a native layer has no description to offer — the arms are not interchangeable.
-    let native_layer = reg
-        .visible_front_to_back()
-        .into_iter()
-        .find(|l| l.id == native)
-        .expect("the native layer is in the stack");
-    assert!(
-        native_layer.node.is_none(),
-        "a natively-built surface was never described"
-    );
-}
-
-/// **The owner half is unforgeable.** An author supplies only the short name, so a plugin has
-/// nowhere to write a prefix — and a short name carrying its own dot is rejected rather than
-/// joined, or `expose.thing` would read as if `docker.expose` owned it.
-#[test]
-fn a_layer_name_is_stamped_from_its_owner_and_cannot_be_forged() {
-    assert_eq!(
-        layer_name("docker", "expose").as_deref(),
-        Some("docker.expose")
-    );
-    assert_eq!(
-        layer_name(HOST_OWNER, "expose").as_deref(),
-        Some("heca.expose")
-    );
-    assert_eq!(
-        layer_name("docker", "expose.thing"),
-        None,
-        "no smuggled second segment"
-    );
-    assert_eq!(
-        layer_name("docker", "heca.expose"),
-        None,
-        "cannot claim another namespace"
-    );
-    assert_eq!(layer_name("docker", ""), None);
+    let described = reg.reserve_id();
+    reg.insert(described, None, described_label("Preview"), &mut window);
+    let order: Vec<_> = reg.visible_front_to_back().iter().map(|l| l.id).collect();
+    assert_eq!(order, [described, native]);
+    assert!(reg.content_covered(&window));
+    let mounted = crate::chrome::surface_node(&window, described).expect("layer is seated");
+    assert_eq!(mounted.text_summary().as_deref(), Some("Preview"));
+    reg.remove(&mut window, described);
+    assert!(crate::chrome::surface_node(&window, described).is_none());
+    assert!(crate::chrome::surface_node(&window, native).is_some());
+    assert!(!reg.content_covered(&window));
 }
 
 /// **The active context follows the exclusive surfaces**, so an overlay knows what to hang
@@ -256,7 +184,6 @@ fn a_named_layer_is_addressable_and_re_registering_replaces_it() {
         slot,
         name.clone(),
         None,
-        LayerKind::OnDemand,
         declaring(empty_root(), false, true),
         &mut window,
     );
@@ -282,7 +209,6 @@ fn a_named_layer_is_addressable_and_re_registering_replaces_it() {
         slot,
         name.clone(),
         None,
-        LayerKind::OnDemand,
         declaring(empty_root(), false, true),
         &mut window,
     );

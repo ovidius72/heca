@@ -148,7 +148,7 @@ fn the_ordinary_picker_stops_at_a_scoped_picker() {
 /// **A surface's own picker letters an ordinary button** — the same rule the global one
 /// follows, because it is now literally the same question.
 ///
-/// The two walks had drifted: `hint::is_target` takes anything actionable, and this one asked
+/// The two walks had drifted: `is_target_of` takes anything actionable, and this one asked
 /// only whether a declaration was present. So "being pickable is not opt-in" held for
 /// `prefix+/` and not for a picker a plugin owns — it could put a panel of buttons behind its
 /// own verb and get no letters, with nothing to say why.
@@ -205,4 +205,44 @@ fn a_target_collected_with_a_scope_is_run_by_its_path() {
     assert_eq!(targets.len(), 1, "{targets:?}");
     assert!(crate::fire_hint(&mut root, &targets[0].0), "the pick ran");
     assert!(ran.get());
+}
+
+/// A letter assigned before the button was disabled cannot run it. Re-enabling it
+/// restores both an explicit pick and a scoped pick that uses the ordinary click.
+#[test]
+fn disabling_a_button_revokes_an_existing_letter_and_prevents_reassignment() {
+    use crate::builders::LayoutExt;
+    use crate::hint::collect_hints_scoped;
+    use heca_reactive::signal;
+
+    let disabled = signal(false);
+    let pressed = signal(0);
+    let mut root = Flex::column()
+        .child(
+            Button::from("Restart")
+                .disabled(disabled)
+                .on_hint(move || pressed.set(1)),
+        )
+        .child(
+            Button::from("Link")
+                .disabled(disabled)
+                .hint_scope(["links"])
+                .on_click(move |_| pressed.set(2)),
+        );
+    lay_out(&mut root);
+    for (scope, expected) in [(None, 1), (Some("links"), 2)] {
+        let targets = collect_hints_scoped(&root, scope);
+        assert_eq!(targets.len(), 1);
+        let path = &targets[0].0;
+        pressed.set(0);
+        disabled.set(true);
+        lay_out(&mut root);
+        assert!(collect_hints_scoped(&root, scope).is_empty());
+        assert!(!crate::fire_hint(&mut root, path));
+        assert_eq!(pressed.get_untracked(), 0);
+        disabled.set(false);
+        lay_out(&mut root);
+        assert!(crate::fire_hint(&mut root, path));
+        assert_eq!(pressed.get_untracked(), expected);
+    }
 }

@@ -16,11 +16,38 @@ use heca_grid_ui::{
     Component, DrawCommand,
     builders::{LayoutExt, Parent},
 };
-use heca_reactive::{SignalGet, SignalUpdate, signal};
+use heca_reactive::{Signal, SignalGet, SignalUpdate, signal};
 
 use crate::chrome::{PaneFacts, panes::pane_items::LineCx};
 
-/// Every tooltip's words in the tree under `node` — where a status's label now lives.
+fn line_context(agent: Signal<Option<AgentState>>, title: Option<&'static str>) -> LineCx {
+    let programs = ProgramsConfig::default();
+    LineCx {
+        read_head: Rc::new(Default::default),
+        facts: Rc::new(move || {
+            PaneFacts::of(
+                PaneId(1),
+                &programs,
+                "shell",
+                title,
+                Some(&crate::chrome::PanePresentation::immediate(PaneRuntime {
+                    agent: agent.get(),
+                    ..Default::default()
+                })),
+            )
+        }),
+        agent_statuses: signal(Rc::new(AgentsConfig::default().statuses)),
+        agent_session_line: signal(Default::default()),
+    }
+}
+
+fn words(root: &mut Flex, width: f64) -> Vec<String> {
+    crate::components::testing::text_runs(root, width, &Theme::default())
+        .into_iter()
+        .map(|run| run.text)
+        .collect()
+}
+
 /// A built-in pane line as the dock builds it: the line and its binding to the pane's facts.
 fn built_in_line(name: &str, cx: &LineCx) -> heca_grid_ui::WidgetModel {
     let line = crate::providers::workspaces::row_lines::builtin_row_lines()
@@ -30,8 +57,8 @@ fn built_in_line(name: &str, cx: &LineCx) -> heca_grid_ui::WidgetModel {
     (line.build)(cx)
 }
 
-fn tooltips(node: &dyn heca_grid_ui::Component) -> Vec<String> {
-    use heca_reactive::SignalGet;
+/// Every tooltip's words in the tree under `node` — where a status's label now lives.
+fn tooltips(node: &dyn Component) -> Vec<String> {
     let mut found: Vec<String> = node
         .base()
         .tooltip
@@ -54,28 +81,10 @@ fn status_icons_and_tones_change_together_without_rebuilding_the_row() {
         "Program",
         AgentStatus::new("working"),
     )));
-    let facts: Rc<dyn Fn() -> PaneFacts> = Rc::new(move || {
-        PaneFacts::of(
-            PaneId(1),
-            &ProgramsConfig::default(),
-            "shell",
-            None,
-            Some(&crate::chrome::PanePresentation::immediate(PaneRuntime {
-                agent: agent.get(),
-                ..Default::default()
-            })),
-        )
-    });
-    let statuses = signal(Rc::new(AgentsConfig::default().statuses));
-    let mut root = Flex::column().width(Length::FULL).child(built_in_line(
-        "agent",
-        &LineCx {
-            read_head: Rc::new(Default::default),
-            facts,
-            agent_statuses: statuses,
-            agent_session_line: signal(Default::default()),
-        },
-    ));
+    let cx = line_context(agent, None);
+    let mut root = Flex::column()
+        .width(Length::FULL)
+        .child(built_in_line("agent", &cx));
     for (state, label, glyph, color) in [
         ("working", "Working", Glyph::Lightning, theme.colors.accent),
         (
@@ -118,7 +127,7 @@ fn status_icons_and_tones_change_together_without_rebuilding_the_row() {
             "wrong icon/tone for {state}: {expected}"
         );
     }
-    statuses.update(|statuses| {
+    cx.agent_statuses.update(|statuses| {
         Rc::make_mut(statuses).insert(
             "custom_ready".into(),
             AgentStatusConfig {
@@ -139,42 +148,15 @@ fn status_icons_and_tones_change_together_without_rebuilding_the_row() {
 
 #[test]
 fn the_line_follows_reports_and_config_without_a_rebuild() {
-    let theme = Theme::default();
-    let agent = signal(None::<AgentState>);
-    let statuses = signal(Rc::new(AgentsConfig::default().statuses));
-    let facts: Rc<dyn Fn() -> PaneFacts> = Rc::new(move || {
-        PaneFacts::of(
-            PaneId(1),
-            &ProgramsConfig::default(),
-            "shell",
-            None,
-            Some(&crate::chrome::PanePresentation::immediate(PaneRuntime {
-                agent: agent.get(),
-                ..Default::default()
-            })),
-        )
-    });
-    let cx = LineCx {
-        read_head: Rc::new(Default::default),
-        facts,
-        agent_statuses: statuses,
-        agent_session_line: signal(Default::default()),
-    };
+    let agent = signal(None);
+    let cx = line_context(agent, None);
     let mut root = Flex::column()
         .width(Length::FULL)
         .child(built_in_line("agent", &cx));
     let mut task = Flex::column()
         .width(Length::FULL)
         .child(built_in_line("agent_task", &cx));
-    let draw = |root: &mut Flex| {
-        crate::chrome::paint_chrome_root(root, 340.0, 240.0, &theme)
-            .iter()
-            .filter_map(|command| match command {
-                DrawCommand::Text(text) => Some(text.text.clone()),
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-    };
+    let draw = |root: &mut Flex| words(root, 340.0);
     assert!(
         draw(&mut root).is_empty(),
         "non-agent panes have no extra line"
@@ -183,6 +165,13 @@ fn the_line_follows_reports_and_config_without_a_rebuild() {
     report.task = Some("Review parser".into());
     agent.set(Some(report));
     let text = draw(&mut root);
+    let primary_id = |root: &Flex| {
+        heca_grid_ui::area(root, "primary")
+            .expect("agent name")
+            .base()
+            .focus_id()
+    };
+    let first = primary_id(&root);
     assert!(text.iter().any(|text| text == "My program"), "{text:?}");
     assert!(
         !text.iter().any(|text| text == "Review parser"),
@@ -201,7 +190,7 @@ fn the_line_follows_reports_and_config_without_a_rebuild() {
         tooltips(&root).iter().any(|tip| tip == "reviewing"),
         "the status's words are its icon's tooltip"
     );
-    statuses.update(|statuses| {
+    cx.agent_statuses.update(|statuses| {
         Rc::make_mut(statuses).insert(
             "reviewing".into(),
             AgentStatusConfig {
@@ -218,6 +207,13 @@ fn the_line_follows_reports_and_config_without_a_rebuild() {
     agent.set(None);
     assert!(draw(&mut root).is_empty());
     assert!(draw(&mut task).is_empty(), "no agent, no task line");
+    agent.set(Some(AgentState::new(
+        "custom",
+        "Next",
+        AgentStatus::new("working"),
+    )));
+    assert!(draw(&mut root).iter().any(|word| word == "Next"));
+    assert_eq!(primary_id(&root), first, "reports retain the same child");
 }
 
 #[test]
@@ -229,27 +225,8 @@ fn long_reported_text_stays_inside_a_narrow_sidebar() {
         AgentStatus::new("working"),
     );
     report.task = Some("A task title long enough to extend far beyond a narrow sidebar".into());
-    let facts: Rc<dyn Fn() -> PaneFacts> = Rc::new(move || {
-        PaneFacts::of(
-            PaneId(1),
-            &ProgramsConfig::default(),
-            "shell",
-            None,
-            Some(&crate::chrome::PanePresentation::immediate(PaneRuntime {
-                agent: Some(report.clone()),
-                ..Default::default()
-            })),
-        )
-    });
-    let line = built_in_line(
-        "agent",
-        &LineCx {
-            read_head: Rc::new(Default::default),
-            facts,
-            agent_statuses: signal(Rc::new(AgentsConfig::default().statuses)),
-            agent_session_line: signal(Default::default()),
-        },
-    );
+    let cx = line_context(signal(Some(report)), None);
+    let line = built_in_line("agent", &cx);
     let mut root = Flex::column().width(Length::FULL).child(line);
     for width in [150.0, 240.0, 420.0] {
         let scene = crate::chrome::paint_chrome_root(&mut root, width, 240.0, &theme);
@@ -275,44 +252,19 @@ fn long_reported_text_stays_inside_a_narrow_sidebar() {
 #[test]
 fn the_identity_is_the_model_else_the_name_and_the_session_line_follows_its_setting() {
     use heca_config::appearance::AgentSessionLine;
-    let theme = Theme::default();
     let agent = signal(Some(AgentState::new(
         "custom",
         "Program",
         AgentStatus::new("working"),
     )));
-    let line = signal(AgentSessionLine::Reported);
-    let facts: Rc<dyn Fn() -> PaneFacts> = Rc::new(move || {
-        PaneFacts::of(
-            PaneId(1),
-            &ProgramsConfig::default(),
-            "shell",
-            Some("My pane"),
-            Some(&crate::chrome::PanePresentation::immediate(PaneRuntime {
-                agent: agent.get(),
-                ..Default::default()
-            })),
-        )
-    });
-    let cx = LineCx {
-        read_head: Rc::new(Default::default),
-        facts,
-        agent_statuses: signal(Rc::new(AgentsConfig::default().statuses)),
-        agent_session_line: line,
-    };
+    let cx = line_context(agent, Some("My pane"));
+    let line = cx.agent_session_line;
+    line.set(AgentSessionLine::Reported);
     let mut root = Flex::column()
         .width(Length::FULL)
         .child(built_in_line("agent", &cx))
         .child(built_in_line("agent_session", &cx));
-    let words = |root: &mut Flex| {
-        crate::chrome::paint_chrome_root(root, 480.0, 240.0, &theme)
-            .iter()
-            .filter_map(|cmd| match cmd {
-                DrawCommand::Text(text) => Some(text.text.clone()),
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-    };
+    let words = |root: &mut Flex| words(root, 480.0);
     let painted = words(&mut root);
     assert!(
         painted.iter().any(|text| text == "Program"),
@@ -367,24 +319,7 @@ fn arbitrary_driver_artwork_uses_the_shared_image_widget_and_clears_in_place() {
         "../../../../../heca-renderer/assets/showcase/image.svg"
     )));
     let agent = signal(Some(report));
-    let facts: Rc<dyn Fn() -> PaneFacts> = Rc::new(move || {
-        PaneFacts::of(
-            PaneId(1),
-            &ProgramsConfig::default(),
-            "shell",
-            None,
-            Some(&crate::chrome::PanePresentation::immediate(PaneRuntime {
-                agent: agent.get(),
-                ..Default::default()
-            })),
-        )
-    });
-    let cx = LineCx {
-        read_head: Rc::new(Default::default),
-        facts,
-        agent_statuses: signal(Rc::new(AgentsConfig::default().statuses)),
-        agent_session_line: signal(Default::default()),
-    };
+    let cx = line_context(agent, None);
     let mut root = Flex::column()
         .width(Length::FULL)
         .child(built_in_line("agent", &cx))
@@ -467,17 +402,6 @@ fn arbitrary_driver_artwork_uses_the_shared_image_widget_and_clears_in_place() {
     );
 }
 
-/// How many times the program's glyph (`Glyph::Folder` here) is drawn by a line placed alone.
-fn program_glyphs(line: heca_grid_ui::component::Mounted<super::AgentLine>) -> usize {
-    use heca_grid_ui::widgets::Glyph;
-    let folder = Glyph::Folder.primary_char().unwrap().to_string();
-    let mut root = Flex::column().width(Length::FULL).child(line);
-    crate::chrome::paint_chrome_root(&mut root, 360.0, 240.0, &Theme::default())
-        .iter()
-        .filter(|cmd| matches!(cmd, DrawCommand::Text(text) if text.text == folder))
-        .count()
-}
-
 /// **The program's glyph stands in for a logo, once**: with no logo it is drawn, and with a logo
 /// that cannot be drawn it is drawn in the logo's place — never twice.
 #[test]
@@ -485,17 +409,23 @@ fn the_programs_glyph_stands_in_for_the_logo_once() {
     use super::{AgentLine, AgentLineProps as _};
     use heca_grid_ui::image::ImageSource;
     use heca_grid_ui::widgets::Glyph;
-    assert_eq!(
-        program_glyphs(AgentLine::new("model", Glyph::Folder)),
-        1,
-        "no logo"
-    );
-    let broken = ImageSource::bytes(b"not a picture".to_vec());
+    let logo = signal(None::<ImageSource>);
+    let mut root = Flex::column()
+        .width(Length::FULL)
+        .child(AgentLine::new("model", Glyph::Folder).logo(logo));
+    let folder = Glyph::Folder.primary_char().unwrap().to_string();
+    let mut program_glyphs = || {
+        words(&mut root, 360.0)
+            .iter()
+            .filter(|text| **text == folder)
+            .count()
+    };
+    assert_eq!(program_glyphs(), 1, "no logo");
+    logo.set(Some(ImageSource::bytes(b"not a picture".to_vec())));
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-    // A picture is loaded off the frame; its failure arrives a moment later.
+    // Keep the same image request alive while its failure arrives off the frame.
     loop {
-        let drawn =
-            program_glyphs(AgentLine::new("model", Glyph::Folder).logo(Some(broken.clone())));
+        let drawn = program_glyphs();
         if drawn == 1 || std::time::Instant::now() > deadline {
             assert_eq!(drawn, 1, "a logo that cannot be drawn");
             break;

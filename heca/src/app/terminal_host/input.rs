@@ -218,7 +218,11 @@ fn on_edge_scroll(
 /// Has a window gesture taken the pointer — a drag in flight, a menu or dialog
 /// that just opened? Then the program does not hear it.
 fn window_gesture_has_it(state: &AppState) -> bool {
-    crate::chrome::drag_in_flight(state) || crate::chrome::top_modal(state).is_some()
+    crate::chrome::drag_in_flight(state)
+        || state
+            .layers
+            .top_modal_id(state.window_root.tree())
+            .is_some()
 }
 
 /// **The left button came up, anywhere.** (A release outside the window reaches no widget, because

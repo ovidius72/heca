@@ -42,7 +42,7 @@ impl ScrollRegion {
             return (None, None);
         };
         let (reach_w, reach_h) = self.raw_extent();
-        let vp = self.base.bounds.size;
+        let vp = self.viewport().size;
         let at = |reach: f64, viewport: f64| share * reach - viewport / 2.0;
         (
             self.scrolls_x().then(|| at(reach_w, vp.w)),
@@ -57,7 +57,7 @@ impl ScrollRegion {
     /// but the keyboard. This is the invariant that cannot be violated by any combination of them:
     /// a quarter of the viewport's worth of content stays on screen, whatever the two parts say.
     pub(super) fn clamp_visible(&self, shift: (f64, f64)) -> (f64, f64) {
-        let vp = self.base.bounds.size;
+        let vp = self.viewport().size;
         let (content_w, content_h) = self.raw_extent();
         let clamp = |s: f64, viewport: f64, content: f64| {
             if viewport <= 0.0 || content <= 0.0 {

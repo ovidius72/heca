@@ -265,7 +265,7 @@ pub(crate) fn rebuild(state: &mut AppState, name: &str) -> bool {
     };
     let theme = crate::chrome::chrome_gui_theme(state);
     let store = state.chrome_state.clone();
-    crate::chrome::register_named_layer(state, name, |emit| {
+    crate::app::named_layers::register_named_layer(state, name, |emit| {
         build(&LayerCx {
             theme: &theme,
             emit,

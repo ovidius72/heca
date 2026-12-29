@@ -2,7 +2,7 @@ use super::*;
 use crate::builders::EventExt;
 use crate::component::{Component, Event, Handled, dispatch};
 use crate::event::WidgetIntent;
-use heca_reactive::{SignalGet as _, SignalUpdate};
+use heca_reactive::SignalUpdate;
 use std::cell::Cell;
 use std::rc::Rc;
 

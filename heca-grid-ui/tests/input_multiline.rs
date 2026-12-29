@@ -24,6 +24,23 @@ fn press(input: &mut Input, key: GridKey, mods: Modifiers) {
 }
 
 #[test]
+fn changing_mode_reflows_the_same_text_and_returns_to_one_line() {
+    let theme = Theme::default();
+    let value = "alpha beta gamma delta epsilon";
+    let mut field = Input::new().width(100.0).default_value(value);
+    layout(&mut field, &theme);
+    let single = field.base().bounds;
+    field = field.multiline(true);
+    layout(&mut field, &theme);
+    assert!(field.base().bounds.size.h > single.size.h);
+    assert_eq!(field.base().bounds.size.w, single.size.w);
+    field = field.multiline(false);
+    layout(&mut field, &theme);
+    assert_eq!(field.base().bounds, single);
+    assert_eq!(field.value_str(), value);
+}
+
+#[test]
 fn both_modes_keep_configured_editing_shortcuts_and_selection_replacement() {
     for multiline in [false, true] {
         let mut input = Input::new()

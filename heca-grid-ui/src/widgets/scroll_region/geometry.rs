@@ -44,17 +44,15 @@ impl ScrollRegion {
             .filter(|child| is_content(child.as_ref()))
     }
 
-    /// Total content extent along the scroll axis — the region's
-    /// [`scroll_size`](crate::component::Base::scroll_size), never less than the viewport height.
-    /// Read now, so it is this layout's even inside the region's own `on_layout`.
+    /// The travel area includes the visible part even when the content is shorter.
     pub(super) fn content_extent(&self) -> f64 {
-        self.base.scroll_size().h
+        self.base.content_size().h.max(self.viewport().size.h)
     }
-    /// The **raw** content extent along each axis — how far the content reaches, with no floor at
-    /// the viewport: the region's `content_size`, the one
-    /// measure the layout pass publishes. [`content_extent`](Self::content_extent) clamps to the
-    /// viewport because that is what the scroll maths wants; centring and an anchor need the
-    /// unclamped truth.
+    pub(super) fn content_extent_x(&self) -> f64 {
+        self.base.content_size().w.max(self.viewport().size.w)
+    }
+
+    /// The actual content reach, before flooring to the visible area.
     pub(super) fn raw_extent(&self) -> (f64, f64) {
         let reach = self.base.content_size();
         (reach.w, reach.h)
@@ -84,7 +82,7 @@ impl ScrollRegion {
         if self.reveal_align != RevealAlign::Center {
             return (0.0, 0.0);
         }
-        let vp = self.base.bounds;
+        let vp = self.viewport();
         let (content_w, content_h) = self.raw_extent();
         // Natural (pre-shift) rect of whatever asked to be seen — or, while nothing is asking, the
         // last thing that did. See `last_reveal_rect`: a grid stops asking while the pointer drives
@@ -124,21 +122,6 @@ impl ScrollRegion {
                 None => (vp_len - content) / 2.0,
             }
         };
-        // Temporary instrumentation: the exposé's content measured 727 in a 730
-        // viewport — fitting — while this pushed it 185px down, which is the "it overflows, follow
-        // the cursor" branch. Six analytic diagnoses in a row have been wrong; this prints what the
-        // decision is actually made on.
-        #[cfg(debug_assertions)]
-        if std::env::var_os("HECA_TRACE_PAD").is_some() {
-            eprintln!(
-                "[heca] center_pad: vp={:.0}x{:.0} content={content_w:.0}x{content_h:.0} \
-                 over={over} target={:?} align={:?}",
-                vp.size.w,
-                vp.size.h,
-                target.map(|r| (r.loc.y, r.size.h)),
-                self.reveal_align,
-            );
-        }
         (
             pad(
                 self.scrolls_x(),
@@ -170,7 +153,10 @@ impl ScrollRegion {
         // nothing off screen, so the wheel carried the whole picture out of the window and there
         // was no way back but the keyboard.
         match self.overscroll && self.scrolls_y() && max > 0.0 {
-            true => (-self.base.bounds.size.h, max + self.base.bounds.size.h),
+            true => {
+                let span = self.viewport().size.h;
+                (-span, max + span)
+            }
             false => (0.0, max),
         }
     }
@@ -178,7 +164,10 @@ impl ScrollRegion {
     pub(super) fn offset_bounds_x(&self) -> (f64, f64) {
         let max = self.max_offset_x();
         match self.overscroll && self.scrolls_x() && max > 0.0 {
-            true => (-self.base.bounds.size.w, max + self.base.bounds.size.w),
+            true => {
+                let span = self.viewport().size.w;
+                (-span, max + span)
+            }
             false => (0.0, max),
         }
     }
@@ -190,17 +179,7 @@ impl ScrollRegion {
         if !self.scrolls_y() {
             return 0.0;
         }
-        let reserve = if self.scrollbars && self.h_overflow() {
-            scrollbar_gutter(self.base.font)
-        } else {
-            0.0
-        };
-        (self.content_extent() + reserve - self.base.bounds.size.h).max(0.0)
-    }
-    /// Total content extent along the **horizontal** axis — the region's
-    /// [`scroll_size`](crate::component::Base::scroll_size), never less than the viewport width.
-    pub(super) fn content_extent_x(&self) -> f64 {
-        self.base.scroll_size().w
+        (self.base.content_size().h - self.viewport().size.h).max(0.0)
     }
     /// Largest valid horizontal offset (≥ 0). Always 0 when the horizontal axis is
     /// disabled. Reserves the vertical bar's gutter (when it shows) so the last
@@ -209,41 +188,64 @@ impl ScrollRegion {
         if !self.scrolls_x() {
             return 0.0;
         }
-        let reserve = if self.scrollbars && self.v_overflow() {
-            scrollbar_gutter(self.base.font)
-        } else {
-            0.0
+        (self.base.content_size().w - self.viewport().size.w).max(0.0)
+    }
+
+    /// First test the full box. One bar can make the other necessary, but bars
+    /// must never keep each other alive once the content fits the full box.
+    pub(super) fn gutters(&self) -> (f64, f64) {
+        if !self.scrollbars {
+            return (0., 0.);
+        }
+        let size = self.base.bounds.size;
+        let content = self.base.content_size();
+        let gutter = scrollbar_gutter(self.base.font);
+        let right = |bottom| {
+            if self.user_scrolls_y() && content.h > size.h - bottom + 0.5 {
+                gutter
+            } else {
+                0.
+            }
         };
-        (self.content_extent_x() + reserve - self.base.bounds.size.w).max(0.0)
+        let bottom = |right| {
+            if self.user_scrolls_x() && content.w > size.w - right + 0.5 {
+                gutter
+            } else {
+                0.
+            }
+        };
+        (right(bottom(0.)), bottom(right(0.)))
     }
-    /// Whether the vertical axis currently overflows (→ a vertical scrollbar shows).
-    /// Independent of the horizontal bar, so each bar can size the other's track
-    /// (leaving the corner empty) without recursing through `thumb_rect`.
-    pub(super) fn v_overflow(&self) -> bool {
-        self.user_scrolls_y() && self.content_extent() > self.base.bounds.size.h + 0.5
+
+    /// The same usable rectangle for painting, revealing, dragging and clamping.
+    pub(super) fn viewport(&self) -> Rectangle {
+        let mut viewport = self.base.bounds;
+        let (right, bottom) = self.gutters();
+        viewport.size.w = (viewport.size.w - right).max(0.);
+        viewport.size.h = (viewport.size.h - bottom).max(0.);
+        viewport
     }
-    /// Whether the horizontal axis currently overflows (→ a horizontal scrollbar shows).
-    pub(super) fn h_overflow(&self) -> bool {
-        self.user_scrolls_x() && self.content_extent_x() > self.base.bounds.size.w + 0.5
+
+    pub(super) fn shows_v_bar(&self) -> bool {
+        self.gutters().0 > 0.
     }
+    pub(super) fn shows_h_bar(&self) -> bool {
+        self.gutters().1 > 0.
+    }
+
     /// The vertical scrollbar thumb rect (in viewport space), or `None` when the
     /// content fits. The track stops short of the horizontal bar's gutter when both
     /// show, so the two never overlap in the bottom-right corner.
     pub(super) fn thumb_rect(&self) -> Option<Rectangle> {
         // `scrollbars(false)` means no bar: no thumb drawn, none to grab, and no gutter reserved.
         // Gating only the gutter left the bar painted — visible, draggable, and taking no space.
-        if !self.scrollbars || !self.v_overflow() {
+        if !self.shows_v_bar() {
             return None;
         }
         let vp = self.base.bounds;
         let content_h = self.content_extent();
-        let track_h = vp.size.h
-            - if self.h_overflow() {
-                scrollbar_gutter(self.base.font)
-            } else {
-                0.0
-            };
-        let thumb_h = ((vp.size.h / content_h) * track_h)
+        let track_h = self.viewport().size.h;
+        let thumb_h = ((track_h / content_h) * track_h)
             .max(f64::from(
                 metrics().scroll_region.min_thumb.resolve(self.base.font),
             ))
@@ -306,18 +308,13 @@ impl ScrollRegion {
     /// The **horizontal** scrollbar thumb rect (bottom edge, viewport space), or
     /// `None` when the content fits horizontally. Mirrors [`thumb_rect`](Self::thumb_rect).
     pub(super) fn h_thumb_rect(&self) -> Option<Rectangle> {
-        if !self.scrollbars || !self.h_overflow() {
+        if !self.shows_h_bar() {
             return None;
         }
         let vp = self.base.bounds;
         let content_w = self.content_extent_x();
-        let track_w = vp.size.w
-            - if self.v_overflow() {
-                scrollbar_gutter(self.base.font)
-            } else {
-                0.0
-            };
-        let thumb_w = ((vp.size.w / content_w) * track_w)
+        let track_w = self.viewport().size.w;
+        let thumb_w = ((track_w / content_w) * track_w)
             .max(f64::from(
                 metrics().scroll_region.min_thumb.resolve(self.base.font),
             ))
@@ -501,35 +498,36 @@ impl ScrollRegion {
                 self.h_thumb_hovered = h_lane_hit;
                 self.base.mark_needs_paint();
             }
-            if let Some(grab) = self.thumb_grab {
-                let content_h = self.content_extent();
-                let max_off = (content_h - vp.size.h).max(0.0);
-                let track_h = vp.size.h;
-                let thumb_h = ((vp.size.h / content_h) * track_h).max(f64::from(
-                    metrics().scroll_region.min_thumb.resolve(self.base.font),
-                ));
-                let thumb_top = pos.y - grab;
-                let frac = if track_h - thumb_h > 0.0 {
-                    ((thumb_top - vp.loc.y) / (track_h - thumb_h)).clamp(0.0, 1.0)
+            let drag = |at: f64, grab: f64, track: f64, thumb: f64, max: f64| {
+                if track > thumb {
+                    (((at - grab) / (track - thumb)).clamp(0., 1.) * max) as f32
                 } else {
-                    0.0
-                };
-                self.set_offset_y((frac * max_off) as f32, Some(cause));
+                    0.
+                }
+            };
+            if let Some(grab) = self.thumb_grab
+                && let Some(thumb) = self.thumb_rect()
+            {
+                let to = drag(
+                    pos.y - vp.loc.y,
+                    grab,
+                    self.viewport().size.h,
+                    thumb.size.h,
+                    self.max_offset(),
+                );
+                self.set_offset_y(to, Some(cause));
                 Handled::Yes
-            } else if let Some(grab) = self.h_thumb_grab {
-                let content_w = self.content_extent_x();
-                let max_off = (content_w - vp.size.w).max(0.0);
-                let track_w = vp.size.w;
-                let thumb_w = ((vp.size.w / content_w) * track_w).max(f64::from(
-                    metrics().scroll_region.min_thumb.resolve(self.base.font),
-                ));
-                let thumb_left = pos.x - grab;
-                let frac = if track_w - thumb_w > 0.0 {
-                    ((thumb_left - vp.loc.x) / (track_w - thumb_w)).clamp(0.0, 1.0)
-                } else {
-                    0.0
-                };
-                self.set_offset_x((frac * max_off) as f32, Some(cause));
+            } else if let Some(grab) = self.h_thumb_grab
+                && let Some(thumb) = self.h_thumb_rect()
+            {
+                let to = drag(
+                    pos.x - vp.loc.x,
+                    grab,
+                    self.viewport().size.w,
+                    thumb.size.w,
+                    self.max_offset_x(),
+                );
+                self.set_offset_x(to, Some(cause));
                 Handled::Yes
             } else if let Some(held) = self.track_repeat.get_untracked() {
                 // A held track press is a grab: track the cursor (the repeat
@@ -553,24 +551,22 @@ impl ScrollRegion {
     }
 
     /// Cap the height at the first [`visible_children`](Self::visible_children) content children,
-    /// measured where this layout put them (no shift is baked in yet), with the same padding
-    /// below them as above. Asks for another layout when the cap moved.
+    /// in visual order. A hidden or positioned child takes no place in that count.
     pub(super) fn fit_visible_children(&mut self) {
-        let Some(count) = self.visible_children.as_ref().map(|n| n.now_untracked()) else {
+        let Some(count) = self.base.visible_rows() else {
             return;
         };
-        let (Some(first), Some(last)) = (self.content().next(), self.content().take(count).last())
-        else {
+        if count == 0 {
+            self.base.measure_rows(Some(0.0));
             return;
-        };
-        let (first, last, own) = (first.base().bounds, last.base().bounds, self.base.bounds);
-        // The space above the first child is the top padding; the same is kept below the last.
-        let pad = first.loc.y - own.loc.y;
-        let height = (last.loc.y + last.size.h - first.loc.y + 2.0 * pad) as f32;
-        let want = Some(Length::Px(height));
-        if count > 0 && self.base.style.layout.max_height != want {
-            self.base.style.layout.max_height = want;
-            self.base.mark_needs_layout();
         }
+        let height = Self::content_extents(&self.base)
+            .take(count)
+            .last()
+            .map(|(_, _, extent)| {
+                let inset = self.base.bounds.size.h - self.base.content_rect().size.h;
+                (extent + inset) as f32
+            });
+        self.base.measure_rows(height);
     }
 }

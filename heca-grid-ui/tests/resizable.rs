@@ -63,6 +63,19 @@ fn an_input_cannot_be_dragged_below_one_readable_line_at_any_theme_font() {
 }
 
 #[test]
+fn zero_padding_stays_zero_when_a_field_is_dragged_to_its_minimum() {
+    let mut field = Resizable::new(Input::new().padding(0.0).key("editor"));
+    layout(&mut field);
+    drag(&mut field, -1000.0);
+    let input = heca_grid_ui::node_with_key(&field, "editor")
+        .expect("editor")
+        .base();
+    let line = f64::from(input.font * heca_grid_ui::font::MONO_LINE_RATIO);
+    let inner = input.bounds.size.h - 2.0 * f64::from(input.border_width(&Theme::default().colors));
+    assert!((inner - line).abs() <= 0.5, "{inner} vs {line}");
+}
+
+#[test]
 fn resizing_respects_both_limits_and_keeps_the_editor_and_scrollbar_alive() {
     let text = heca_reactive::signal("one\ntwo\nthree\nfour\nfive\nsix".to_owned());
     let mut input = Input::new().multiline(true).value(text);

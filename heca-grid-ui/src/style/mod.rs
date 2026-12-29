@@ -8,6 +8,18 @@ use crate::color::Color;
 use crate::scene::Glow;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+/// Layout uses f32. Beyond its consecutive integer range even a one-pixel
+/// edge disappears. Reject such operands before the engine adds tracks or
+/// multiplies a share by its parent, and check resolved theme calculations too.
+fn layout_value(value: f32) -> Option<f32> {
+    const EXACT: f32 = (1_u32 << f32::MANTISSA_DIGITS) as f32;
+    (value.abs() <= EXACT).then_some(value)
+}
+
+fn layout_number(text: &str) -> Option<f32> {
+    layout_value(text.trim().parse().ok()?)
+}
+
 mod flow;
 mod grid;
 mod layout;

@@ -6,20 +6,8 @@ impl Input {
         self.text.get_untracked().chars().count()
     }
 
-    /// The caret's full blink, in seconds, in the window's theme; no time at all is a steady caret.
     pub(super) fn chars_vec(&self) -> Vec<char> {
         self.text.get_untracked().chars().collect()
-    }
-
-    /// Inner padding, the input style's step for its size variant (matches `remeasure` + paint).
-    pub(super) fn pad(&self) -> f64 {
-        let step = self
-            .base
-            .style
-            .layout
-            .size
-            .pick(&self.base.input_style.padding);
-        f64::from(self.base.resolve(step))
     }
 
     /// Remove the selected range (if any) from `chars`, moving the caret to its
@@ -53,6 +41,10 @@ impl Input {
 
     pub(super) fn follow_text(&mut self, text: String) {
         if text != self.caret_text {
+            if let Some(suggest) = &mut self.suggest {
+                suggest.picked.set(None);
+                suggest.follow(&[], 0, false);
+            }
             self.place_caret_at_end(text);
             self.caret.restart();
         }

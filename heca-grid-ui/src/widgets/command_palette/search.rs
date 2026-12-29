@@ -1,8 +1,78 @@
 //! Filtering, selection and query history through SearchModel.
 
+use super::view::Pick;
 use super::*;
 
+/// Identity in the displayed ranking, never an old position into new callbacks.
+pub(super) struct Selection {
+    id: Option<String>,
+    label: String,
+    scope: String,
+}
+
 impl CommandPalette {
+    pub(super) fn selection(&self) -> Option<Selection> {
+        if !self.is_open() {
+            return None;
+        }
+        let index = self.selected_command.get_untracked()?;
+        Some(Selection {
+            id: self.commands.get(index)?.id.clone(),
+            label: self.title_text.get(index)?.get_untracked(),
+            scope: self.active().1,
+        })
+    }
+
+    pub(super) fn restore_selection(&mut self, previous: Option<Selection>) {
+        let Some(previous) = previous.filter(|old| old.scope == self.active().1) else {
+            return;
+        };
+        let results = self.results();
+        let mut matches = results.iter().enumerate().filter(|(_, row)| {
+            let command = &self.commands[row.index];
+            match &previous.id {
+                Some(id) => command.id.as_ref() == Some(id),
+                None => {
+                    command.id.is_none()
+                        && self.title_text[row.index].get_untracked() == previous.label
+                }
+            }
+        });
+        if let Some((at, _)) = matches.next()
+            && matches.next().is_none()
+        {
+            self.selected = at;
+        }
+    }
+
+    pub(super) fn restore_palette(&mut self, previous: &Self) {
+        if !self.is_open() || !previous.is_open() {
+            return;
+        }
+        self.applied_query = self.query_text();
+        if self.applied_query == previous.applied_query {
+            self.restore_selection(previous.selection());
+        }
+        self.sync_marks();
+        self.sync_view();
+    }
+
+    pub(super) fn apply_query(&mut self, text: String) {
+        if text == self.applied_query || !self.is_open() {
+            return;
+        }
+        self.applied_query = text;
+        if self
+            .recalled
+            .take()
+            .is_some_and(|recalled| recalled == self.applied_query)
+        {
+            self.on_query_replaced();
+        } else {
+            self.on_query_changed();
+        }
+    }
+
     /// The current filtered + ranked results — **entirely the model's answer**.
     ///
     /// Matching, smart-case and the ranking by past use all live in
@@ -180,7 +250,8 @@ impl CommandPalette {
             .iter()
             .for_each(|enter| enter.announced.set(false));
         self.named_prefill = None;
-        self.query.set(String::new());
+        self.query.signal().set(String::new());
+        self.applied_query.clear();
         self.selected = 0;
     }
 
@@ -207,5 +278,30 @@ impl CommandPalette {
         self.sync_marks();
         self.sync_view();
         self.announce_mode();
+    }
+
+    /// **A row the pointer moved onto is the selected one** — the list selected it by position.
+    pub(super) fn follow_pointed(&mut self) {
+        if let Some(at) = self.list_selected.get_untracked()
+            && at != self.selected
+        {
+            self.selected = at;
+            self.sync_view();
+        }
+    }
+
+    /// **Run the row the pointer chose** since the last look. `true` when there was something to act on.
+    pub(super) fn take_pick(&mut self) -> bool {
+        let Some(pick) = self.picks.get_untracked() else {
+            return false;
+        };
+        self.picks.set(None);
+        let Pick::Choose(index) = pick;
+        if let Some(at) = self.results().iter().position(|r| r.index == index) {
+            self.selected = at;
+            self.sync_view();
+            self.run_selected();
+        }
+        true
     }
 }

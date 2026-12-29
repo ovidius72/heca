@@ -69,9 +69,16 @@ pub fn dispatch(node: &mut dyn Component, ev: &Event) -> Handled {
     new_click();
     // Children that follow a value are put in step first, as the layout pass does, so an event
     // reaches the tree its values describe — not the one from the last frame.
-    crate::builders::apply_bound_tree(node);
+    let settle = |node: &mut dyn Component| {
+        // Both the root and a newly inserted range can receive input before
+        // their first layout. Only walk the tree again when something joined.
+        if crate::builders::apply_bound_tree(node) {
+            super::lifecycle::mount_tree(node);
+        }
+    };
+    settle(node);
     if super::intrinsic::context().effects.flush() {
-        crate::builders::apply_bound_tree(node);
+        settle(node);
     }
     // An action after a value changed (`on_change`) that is still waiting runs before the event, as
     // a browser has run the last `input` listener before the next key: what the event meets is the
@@ -318,15 +325,16 @@ fn deliver_with_parent(
 ///    handlers it already registered — never a second path that could drift from what the mouse
 ///    does.
 pub(crate) fn run_pick(node: &mut dyn Component) {
+    // Capture can disable the target after delivery began. The scope was decided at collection.
+    if !crate::hint::is_addressable(node) {
+        return;
+    }
     if let Some(hint) = &node.base().hint {
         crate::intent::dispatching_to(node.base().dispatch_to.clone(), || hint.run());
         // A picked control shows it was pressed, as a click on it does.
         if node.base().is_control() {
             node.base_mut().trigger_press();
         }
-        return;
-    }
-    if !crate::hint::is_target(node) {
         return;
     }
     // The centre, so a handler reading the position lands inside the widget it was aimed at.

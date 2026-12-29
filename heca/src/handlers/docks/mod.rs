@@ -459,7 +459,7 @@ pub fn handle_layer_visibility(
     // moment a layer is asked for is the moment its shape must be current. Without this the exposé
     // showed the session as it was at startup, whatever had happened since.
     if show != Some(false) {
-        crate::chrome::rebuild_named_layer(state, name);
+        crate::app::named_layers::rebuild_named_layer(state, name);
     }
     let Some(id) = state.layers.by_name(name) else {
         return Ok(());

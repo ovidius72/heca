@@ -1,30 +1,22 @@
-//! Resolve the identity a menu declarer published into its contribution target.
+//! Convert a declarer's identity and input source into its contribution target.
 
-use heca_core::layout::PaneId;
+use heca_core::layout::{PaneId, Point};
+use heca_grid_ui::widgets::MenuAnchor;
 
 use super::ContextTarget;
-use crate::app_state::AppState;
 
-/// The hyperlink is resolved here rather than by the pane, and that is the one thing this path
-/// still owes to the terminal: whether the clicked cell holds a link is a question about the
-/// terminal's own contents, and until the terminal is a component the only thing that can answer is
-/// the host. A keyboard-opened menu passes no point and so never gets a link entry, which is right
-/// — there is no cell under a keystroke.
+/// A keyboard anchor identifies the pane, but only a pointer identifies a terminal cell.
 pub(crate) fn target_from_subject(
-    state: &AppState,
     subject: Option<&str>,
-    at: Option<heca_core::layout::Point>,
+    anchor: MenuAnchor,
+    link_at: impl FnOnce(PaneId, Point) -> Option<String>,
 ) -> ContextTarget {
-    let Some(pane_id) = subject.and_then(pane_id_from_key) else {
+    let Some(pane_id) = subject.and_then(crate::chrome::pane_id_of_key) else {
         return ContextTarget::Contribution;
     };
-    let hyperlink = at.and_then(|p| {
-        crate::chrome::panes::terminal::of_pane(state, pane_id)?.link_at((p.x as f32, p.y as f32))
-    });
+    let hyperlink = match anchor {
+        MenuAnchor::At(point) => link_at(pane_id, point),
+        MenuAnchor::Center(_) | MenuAnchor::Under(_) => None,
+    };
     ContextTarget::Pane { pane_id, hyperlink }
-}
-
-/// `pane:<id>` → the pane. The identity a pane publishes about itself; anything else is not a pane.
-pub(super) fn pane_id_from_key(key: &str) -> Option<PaneId> {
-    key.strip_prefix("pane:")?.parse().ok().map(PaneId)
 }

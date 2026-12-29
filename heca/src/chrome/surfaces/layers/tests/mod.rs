@@ -5,6 +5,39 @@ use heca_grid_ui::FrameWalk as _;
 use heca_grid_ui::animation::Animation;
 use heca_grid_ui::widgets::{Flex, Overlay};
 
+/// Fixtures can stage a layer without entering its keyboard context.
+pub(crate) enum LayerKind {
+    Persistent,
+    OnDemand,
+}
+
+impl LayerRegistry {
+    pub(crate) fn add(
+        &mut self,
+        parent: Option<LayerId>,
+        kind: LayerKind,
+        root: heca_grid_ui::WidgetModel,
+        window: &mut Flex,
+    ) -> LayerId {
+        let id = self.reserve_id();
+        let mut layer = DynamicLayer::new(id, parent);
+        layer.visible = matches!(kind, LayerKind::Persistent);
+        self.layers.push(layer);
+        self.seat(window, id, root);
+        id
+    }
+
+    fn any_visible(&self) -> bool {
+        self.layers.iter().any(|layer| layer.visible)
+    }
+
+    fn opacity(&self, window: &heca_grid_ui::widgets::Flex, id: LayerId) -> f32 {
+        crate::chrome::surface_node(window, id)
+            .and_then(|n| n.presence())
+            .map_or(1.0, |p| p.frame().opacity)
+    }
+}
+
 /// **One frame, in the order `handle_about_to_wait` runs it.**
 ///
 /// Snapshot who is leaving, let the **tree** tick (the surfaces are its children), then let the

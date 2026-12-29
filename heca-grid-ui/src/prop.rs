@@ -63,9 +63,16 @@ impl PropInput {
         number.filter(|value| value.is_finite())
     }
 
-    /// The number as an `f32` — a size, a share, a colour channel.
+    /// A finite size, share or colour channel. Narrowing a finite `f64` can still overflow.
     pub fn as_f32(&self) -> Option<f32> {
-        self.as_f64().map(|value| value as f32)
+        self.as_f64()
+            .map(|value| value as f32)
+            .filter(|value| value.is_finite())
+    }
+
+    /// A numeric measure, including numbers carried as text by a numeric property.
+    pub(crate) fn numeric_token<S: heca_theme::Scale>(&self) -> Option<heca_theme::Token<S>> {
+        self.as_f32().map(heca_theme::Token::from)
     }
 
     /// The number as a whole number of the builder's type: rounded, and held inside the type's
@@ -222,7 +229,7 @@ impl<S: heca_theme::Scale> FromProp for heca_theme::Token<S> {
     /// measure's name, or pixels with `px` — the same reading a theme file gets.
     fn from_prop(value: &PropInput) -> Option<Self> {
         match value {
-            PropInput::Number(_) => value.as_f32().map(Self::from),
+            PropInput::Number(_) => value.numeric_token(),
             PropInput::Text(text) => text.parse().ok(),
             PropInput::Bool(_) => None,
         }
@@ -342,6 +349,12 @@ mod tests {
     /// above is its largest.
     #[test]
     fn numbers_keep_full_precision_and_narrow_without_wrapping() {
+        assert_eq!(PropInput::Number(f64::MAX).as_f32(), None);
+        assert_eq!(PropInput::Text("-1e100".into()).as_f32(), None);
+        assert_eq!(
+            PropInput::Number(f64::from(f32::MAX)).as_f32(),
+            Some(f32::MAX)
+        );
         let epoch_ms = 1_763_745_123_456.0;
         assert_eq!(PropInput::Number(epoch_ms).as_f64(), Some(epoch_ms));
         assert_eq!(

@@ -11,7 +11,7 @@ fn a_named_action_inside_a_dock_goes_out_seated_on_that_dock() {
     use crate::chrome::{BuildCx, ContainerContribution, Contribution, RegionSet};
     use crate::providers::{ChromeCtx, Provider};
     use heca_grid_ui::builders::{EventExt, HintExt, IdentityExt};
-    use heca_grid_ui::widgets::Row;
+    use heca_grid_ui::widgets::{Label, Row};
     use heca_grid_ui::{LayoutEngine, Size};
     use heca_view::Intent;
 
@@ -30,18 +30,11 @@ fn a_named_action_inside_a_dock_goes_out_seated_on_that_dock() {
             Contribution::Container(ContainerContribution::new(
                 self,
                 |_: &ChromeCtx<'_>, _: &mut BuildCx<'_>| {
+                    let row = |name: &'static str| Row::new().key(name).child(Label::new(name));
                     Flex::column()
-                        .child(
-                            Row::new()
-                                .key("activated")
-                                .on_press(Intent::new("activated")),
-                        )
-                        .child(Row::new().key("picked").on_hint(Intent::new("picked")))
-                        .child(
-                            Row::new()
-                                .key("clicked")
-                                .on_click(|ev| ev.dispatch(Intent::new("clicked"))),
-                        )
+                        .child(row("activated").on_press(Intent::new("activated")))
+                        .child(row("picked").on_hint(Intent::new("picked")))
+                        .child(row("clicked").on_click(|ev| ev.dispatch(Intent::new("clicked"))))
                 },
             ))
         }
@@ -76,9 +69,14 @@ fn a_named_action_inside_a_dock_goes_out_seated_on_that_dock() {
         heca_grid_ui::WidgetModel::new(Flex::column().width(200.0).height(400.0).child(body));
     LayoutEngine::new().compute(region.as_mut(), Size::new(200.0, 400.0));
 
+    let hints = heca_grid_ui::collect_hints(region.as_ref());
     for name in ["activated", "picked", "clicked"] {
         let path =
             heca_grid_ui::path_with_key(region.as_ref(), name).expect("the row is in the dock");
+        assert!(
+            hints.iter().any(|(target, _)| target == &path),
+            "{name} must be offered by the dock before it can fire"
+        );
         assert!(
             heca_grid_ui::fire_hint(region.as_mut(), &path),
             "{name} is a target"

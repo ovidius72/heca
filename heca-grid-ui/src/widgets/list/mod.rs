@@ -29,19 +29,19 @@
 //! - **The height of the items not built is estimated** from the items built so far, so the scroll
 //!   bar and the scroll range are those of the whole list.
 
-mod component;
 mod slot;
+mod viewport;
 mod window;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use crate::builders::{Controlled, EventExt, FocusExt, IntoComponent, LayoutExt, Parent};
-use crate::component::Base;
+use crate::component::{Base, Component, Event, Handled, WidgetIntent};
 use crate::event::EventKind;
-use crate::style::{Direction, Length, Spacing};
+use crate::style::{BorderToken, Direction, Length, Spacing};
 use crate::widgets::{Flex, Row, ScrollRegion};
-use heca_reactive::{Signal, SignalGet, SignalUpdate, signal};
+use heca_reactive::{Signal, SignalGet, SignalUpdate, SignalWith, signal};
 
 use slot::{Measured, Slot};
 
@@ -68,11 +68,11 @@ pub struct List<T: Clone + Eq + std::hash::Hash + 'static> {
     measured: Measured,
     /// The estimated height of one item.
     item_h: f64,
+    /// Keep a keyboard jump by index until its row has actually been measured.
+    pending_row: Option<usize>,
     /// The room above and below the items built.
     above: Signal<f64>,
     below: Signal<f64>,
-    /// How many items it shows before it scrolls, when it says.
-    visible: Option<crate::builders::LiveValue<usize>>,
     /// Whether the selection last moved by the keyboard (or by code) rather than the pointer — a
     /// row brings itself into view only then.
     by_keyboard: Signal<bool>,
@@ -90,7 +90,7 @@ struct RowParts<T> {
     /// What else can be done with an item — declared on its row; see [`item_menu`](List::item_menu).
     menu: RefCell<Option<ItemMenu<T>>>,
     choose: RefCell<Option<Choose>>,
-    border: RefCell<Option<crate::style::BorderToken>>,
+    border: Cell<Option<BorderToken>>,
 }
 
 impl<T> Default for RowParts<T> {
@@ -99,7 +99,7 @@ impl<T> Default for RowParts<T> {
             render: RefCell::default(),
             menu: RefCell::default(),
             choose: RefCell::default(),
-            border: RefCell::default(),
+            border: Cell::default(),
         }
     }
 }
@@ -113,7 +113,7 @@ impl<T: Clone + Eq + std::hash::Hash + 'static> List<T> {
         let selected = Controlled::new(None);
         let (window, above, below) = (signal((0, 0)), signal(0.0), signal(0.0));
         let (by_keyboard, pointed) = (signal(false), Rc::new(Cell::new(false)));
-        let measured: Measured = Rc::new(Cell::new((0.0, 0)));
+        let measured = Measured::default();
         let row_ids: Rc<RefCell<std::collections::HashMap<usize, u64>>> = Rc::default();
         let read = move || {
             let (start, end) = window.get();
@@ -152,7 +152,7 @@ impl<T: Clone + Eq + std::hash::Hash + 'static> List<T> {
                         }
                     })
                     .child(content);
-                if let Some(width) = *rows.border.borrow() {
+                if let Some(width) = rows.border.get() {
                     // syntax-ok: the caller's own `border_width`, handed to each row as written.
                     row = row.border_width(width);
                 }
@@ -185,6 +185,9 @@ impl<T: Clone + Eq + std::hash::Hash + 'static> List<T> {
             .child(room(below));
         let scroll = signal(0.0);
         let region = ScrollRegion::new()
+            // The row already owns its vertical padding. Another inset would
+            // clip the last row of an exactly measured viewport.
+            .padding_y(Spacing::S0)
             .scroll_offset(scroll)
             .width(Length::FULL)
             .shrink(1.0)
@@ -198,21 +201,15 @@ impl<T: Clone + Eq + std::hash::Hash + 'static> List<T> {
             scroll,
             measured,
             item_h: 0.0,
+            pending_row: None,
             above,
             below,
-            visible: None,
             by_keyboard,
             pointed,
             row_ids,
         };
         list.base
             .fill_content(None, crate::WidgetModel::new(region));
-        // A selection that moves brings its row into view (see `follow_selection`).
-        let shown = list.selected.signal();
-        list.base.on_change(
-            move || shown.get(),
-            |list: &mut Self, now| list.follow_selection(now),
-        );
         list.direction(Direction::Column)
             // It gives way in a short box — below its content's height, which is what lets the
             // region inside scroll instead of the list running off the box.
@@ -257,10 +254,14 @@ impl<T: Clone + Eq + std::hash::Hash + 'static> List<T> {
     /// action opens the selected row's menu.
     pub fn selected_item(&self) -> impl Fn() -> Option<u64> + 'static {
         let (selected, ids) = (self.selected.signal(), self.row_ids.clone());
+        let (window, items) = (self.window, self.items);
         move || {
-            selected
-                .get_untracked()
-                .and_then(|at| ids.borrow().get(&at).copied())
+            let at = selected.get_untracked()?;
+            let (start, end) = window.get_untracked();
+            if !(start..end).contains(&at) || items.with_untracked(|items| at >= items.len()) {
+                return None;
+            }
+            ids.borrow().get(&at).copied()
         }
     }
 
@@ -272,8 +273,14 @@ impl<T: Clone + Eq + std::hash::Hash + 'static> List<T> {
 
     /// **The width of the selected row's outline** — the same builder
     /// [`Row::border_width`](crate::widgets::Row::border_width) is. Unset, the theme's ring.
-    pub fn border_width(self, width: impl Into<crate::style::BorderToken>) -> Self {
-        *self.rows.border.borrow_mut() = Some(width.into());
+    pub fn border_width(self, width: impl Into<BorderToken>) -> Self {
+        self.with_border(Some(width.into()))
+    }
+
+    fn with_border(self, width: Option<BorderToken>) -> Self {
+        if width.is_some() {
+            self.rows.border.set(width);
+        }
         self
     }
 
@@ -284,23 +291,25 @@ impl<T: Clone + Eq + std::hash::Hash + 'static> List<T> {
     ///
     /// HTML `<select size>`: how many rows show.
     pub fn visible_items(mut self, count: impl crate::builders::IntoLive<usize>) -> Self {
-        let count = count.into_live();
-        if count.changes() {
-            // The height is that many items: a new count is a new layout.
-            let watched = count.clone();
-            self.base.relayout_on(move || {
-                watched.now();
-            });
-        }
-        self.visible = Some(count);
+        self.base.limit_rows(count.into_live());
         self
+    }
+}
+
+const BORDER_WIDTH: &str = "border_width";
+
+/// The list SDK sends pixels, including when a description carries its numbers as text.
+fn described_border(key: &str, value: &crate::prop::PropInput) -> Option<BorderToken> {
+    match key {
+        BORDER_WIDTH => value.numeric_token(),
+        _ => None,
     }
 }
 
 /// **What a description may set on a list** — written out because the list is generic over its
 /// items, which the generating macro does not take; the same two lists it would produce.
 impl<T: Clone + Eq + std::hash::Hash + 'static> crate::prop::SetProp for List<T> {
-    const PROP_NAMES: &'static [&'static str] = &["border_width"];
+    const PROP_NAMES: &'static [&'static str] = &[BORDER_WIDTH];
     const HOST_ONLY_BUILDERS: &'static [&'static str] = &[
         // A closure; a description's items are its children.
         "render_item",
@@ -311,13 +320,65 @@ impl<T: Clone + Eq + std::hash::Hash + 'static> crate::prop::SetProp for List<T>
     ];
 
     fn set_prop(self, key: &str, value: &crate::prop::PropInput) -> Self {
-        match (key, value.as_f32()) {
-            ("border_width", Some(width)) => self.border_width(width),
-            _ => self,
-        }
+        self.with_border(described_border(key, value))
     }
 
     fn accepts_prop(key: &str, value: &crate::prop::PropInput) -> bool {
-        key == "border_width" && value.as_f32().is_some()
+        described_border(key, value).is_some()
+    }
+}
+
+#[crate::lifecycle]
+impl<T: Clone + Eq + std::hash::Hash + 'static> List<T> {
+    fn on_mount(&self) {
+        crate::component::reaction::follow_before_measure(
+            self,
+            |list| {
+                let shown = list.selected.signal();
+                move || shown.get()
+            },
+            Self::follow_selection,
+        );
+    }
+}
+
+#[crate::widget]
+impl<T: Clone + Eq + std::hash::Hash + 'static> Component for List<T> {
+    crate::builders::retain_value!(selected);
+
+    fn base(&self) -> &Base {
+        &self.base
+    }
+    fn base_mut(&mut self) -> &mut Base {
+        &mut self.base
+    }
+
+    fn remeasure(&mut self) {
+        self.measured.borrow_mut().clear();
+    }
+
+    fn on_layout(&mut self) {
+        self.place_window();
+    }
+
+    /// The arrows and `Ctrl+j`/`Ctrl+k` move the selection, Enter chooses it — when the keyboard is
+    /// in the list, or on anything inside it that leaves them.
+    fn on_event(&mut self, ev: &Event) -> Handled {
+        match ev {
+            Event::Widget(WidgetIntent::MenuDown) => self.step(true),
+            Event::Widget(WidgetIntent::MenuUp) => self.step(false),
+            Event::Widget(WidgetIntent::Activate) => {
+                match (self.selected.current(), self.rows.choose.borrow().as_ref()) {
+                    (Some(at), Some(choose))
+                        if self.items.with_untracked(|items| at < items.len()) =>
+                    {
+                        choose(at)
+                    }
+                    _ => return Handled::No,
+                }
+            }
+            _ => return Handled::No,
+        }
+        Handled::Yes
     }
 }

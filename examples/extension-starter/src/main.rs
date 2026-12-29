@@ -6,9 +6,9 @@
 //!
 //! | what | where | file |
 //! |---|---|---|
-//! | a dock, placed twice | the left and the right sidebar | `dock.rs` |
-//! | a bar item each | the top bar and the bottom bar | `bar.rs` |
-//! | an overlay | over the window, opened by an action | `overlay.rs` |
+//! | a dock, placed twice | the left and the right sidebar | `dock/mod.rs` |
+//! | a bar item each | the top bar and the bottom bar | `bar/mod.rs` |
+//! | an overlay | over the window, opened by an action | `overlay/mod.rs` |
 //! | actions | the palette, a key, a button, a script | `actions.rs` |
 //! | a button, a chip and a line for every pane | the pane header and the sidebar card | `panes.rs` |
 //! | its default keys and settings | heca's merge of defaults and the user's files | `config/` |

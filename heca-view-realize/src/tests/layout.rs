@@ -247,3 +247,104 @@ fn a_node_with_no_properties_changes_nothing() {
         ScrollRegion::new().base().style.layout
     );
 }
+
+#[test]
+fn dimensions_outside_layout_precision_leave_other_properties_intact() {
+    for value in [
+        PropValue::Float(1e100),
+        PropValue::Text("1e100px".into()),
+        PropValue::Text("1e100%".into()),
+        PropValue::Text("1e100em".into()),
+        PropValue::Text("1e100ch".into()),
+        PropValue::Text("calc(1e100 * 1px)".into()),
+    ] {
+        let node = ViewNode::new(WidgetId::Label)
+            .text("First")
+            .prop("width", value)
+            .prop("height", PropValue::Int(24));
+        let tree = realize(
+            &node,
+            &Theme::default(),
+            &noop_emitter(),
+            &mut FormBindings::default(),
+        )
+        .unwrap();
+        let style = &tree.base().style.layout;
+        assert_eq!(style.width, Length::Auto);
+        assert_eq!(style.height, Length::Px(24.));
+    }
+}
+
+#[test]
+fn arithmetic_on_finite_but_unrepresentable_dimensions_keeps_the_layout_finite() {
+    for (property, value) in [
+        ("width", PropValue::Text("3e38%".into())),
+        ("gap", PropValue::Text("3e38em".into())),
+        ("margin", PropValue::Text("calc(1e30 * 1e30px)".into())),
+        ("padding", PropValue::Float(3e38)),
+        ("columns", PropValue::List(vec![PropValue::Float(3e38); 2])),
+    ] {
+        let node = ViewNode::new(WidgetId::Grid)
+            .prop(property, value)
+            .child(ViewNode::new(WidgetId::Label).text("First"))
+            .child(ViewNode::new(WidgetId::Label).text("Second"));
+        assert_finite_layout(&node);
+    }
+}
+
+#[test]
+fn nested_percentages_keep_boxes_and_scroll_reach_finite() {
+    let mut branch = ViewNode::new(WidgetId::Label).text("leaf");
+    for _ in 0..8 {
+        branch = ViewNode::new(WidgetId::VStack)
+            .prop("min_width", PropValue::Text("10000000%".into()))
+            .child(branch);
+    }
+    assert_finite_layout(
+        &ViewNode::new(WidgetId::VStack)
+            .prop("width", PropValue::Int(300))
+            .child(branch),
+    );
+}
+
+#[test]
+fn the_sum_of_valid_tracks_can_exceed_the_precision_of_one_length() {
+    let tracks = PropValue::List(vec![PropValue::Int(9_000_000); 2]);
+    let node = ViewNode::new(WidgetId::Grid)
+        .prop("columns", tracks)
+        .child(ViewNode::new(WidgetId::Label).text("First"))
+        .child(ViewNode::new(WidgetId::Label).text("Second"));
+    assert_eq!(assert_finite_layout(&node).w, 18_000_000.);
+}
+
+fn assert_finite_layout(node: &ViewNode) -> heca_grid_ui::Size {
+    use heca_grid_ui::{Component, LayoutEngine, Size};
+    fn check(component: &dyn Component) {
+        let base = component.base();
+        for b in [base.bounds, base.offset_box()] {
+            assert!(
+                [b.loc.x, b.loc.y, b.size.w, b.size.h]
+                    .into_iter()
+                    .all(f64::is_finite),
+                "{b:?}"
+            );
+        }
+        for size in [base.content_size(), base.scroll_size()] {
+            assert!(size.w.is_finite() && size.h.is_finite(), "{size:?}");
+        }
+        for child in base.children.iter() {
+            check(child.as_ref());
+        }
+    }
+
+    let mut tree = realize(
+        node,
+        &Theme::default(),
+        &noop_emitter(),
+        &mut FormBindings::default(),
+    )
+    .unwrap();
+    LayoutEngine::new().compute(tree.as_mut(), Size::new(300., 80.));
+    check(tree.as_ref());
+    tree.base().bounds.size
+}

@@ -2,7 +2,7 @@ use heca_grid_ui::Component;
 use heca_grid_ui::FrameWalk as _;
 use heca_view::{PropValue, WidgetId};
 
-use super::modal::build_modal_root;
+use super::modal_root::build_modal_root;
 use super::spec::{ModalAction, ModalSpec, OverlayId};
 use crate::app::interaction::{InteractionIntent, InteractionSource};
 use crate::chrome::{ChromeIntentEmitter, FormBindings};

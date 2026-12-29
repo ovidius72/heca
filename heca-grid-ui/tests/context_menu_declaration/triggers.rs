@@ -64,6 +64,7 @@ fn a_rebound_context_menu_still_draws_and_picks_after_the_old_signal_closes() {
     let ran = signal(false);
     let size = Size::new(400.0, 300.0);
     let mut menu = ContextMenu::new("m")
+        .area(ContextMenu::PANEL)
         .child(
             Menu::new("Pane", "Actions").child(
                 MenuItem::new()
@@ -79,6 +80,11 @@ fn a_rebound_context_menu_still_draws_and_picks_after_the_old_signal_closes() {
     first.set(false);
     current.set(true);
     let scene = window.frame(size, 0.0);
+    let active = window.tree();
+    assert!(active.overlay_active());
+    assert_ne!(active.panel_bounds(), active.base().bounds);
+    assert_eq!(active.hit_bounds(), Some(active.panel_bounds()));
+    assert!(!active.overlay_occludes(active.panel_bounds().loc));
     assert!(
         scene
             .iter()
@@ -90,6 +96,7 @@ fn a_rebound_context_menu_still_draws_and_picks_after_the_old_signal_closes() {
         pressed: true,
     });
     assert!(ran.get_untracked());
+    assert_eq!(window.tree().hit_bounds(), None);
 }
 
 /// **An open menu answers the keyboard when it is the root of the dispatch** — which is how a host

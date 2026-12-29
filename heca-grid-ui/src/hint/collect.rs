@@ -13,6 +13,25 @@ pub(crate) fn skip(c: &dyn Component) -> bool {
     !c.is_shown()
 }
 
+/// A retained path can now lead through a hidden parent. Offers and activation both
+/// need the current path visibility. Withdrawing a letter only needs its old address.
+pub(super) fn shown_at<'a>(
+    root: &'a dyn Component,
+    path: &'a [usize],
+) -> Option<(&'a dyn Component, Option<Rectangle>)> {
+    let mut clip = None;
+    for (depth, node) in crate::nodes_on_path(root, path).enumerate() {
+        if skip(node) {
+            return None;
+        }
+        if depth == path.len() {
+            return Some((node, clip));
+        }
+        clip = narrowed(clip, node);
+    }
+    None
+}
+
 /// **What a picker can still see, walking down** — the clip an ancestor imposes on everything
 /// beneath it, narrowed at each widget that [cuts](crate::Base::cuts_children) what it holds on the way.
 ///
@@ -120,11 +139,9 @@ fn holds_target(c: &dyn Component) -> bool {
 ///
 /// [`BaseFields::hint`](crate::component::BaseFields::hint) stays meaningful as the **override**: it says a pick does
 /// something *other* than acting on the widget normally.
-pub(crate) fn is_target(c: &dyn Component) -> bool {
-    is_target_of(c, None)
-}
-
-/// The same question, asked **by a picker with a scope of its own**.
+///
+/// The picker supplies its scope when collecting letters. Delivery checks eligibility again
+/// because a button can become disabled while a picker is open.
 ///
 /// One definition with the scope as a parameter, not two walks each deciding what a target is: they
 /// had drifted, and the global picker lettered an ordinary button where a surface's own picker did
@@ -144,7 +161,7 @@ pub(crate) fn is_target_of(c: &dyn Component, scope: Option<&str>) -> bool {
 /// `prefix+Shift+e` and nothing the ordinary picker should spend a letter on, and it could not be
 /// both until this was separated.
 pub(crate) fn is_addressable(c: &dyn Component) -> bool {
-    c.base().hintable && (c.base().hint.is_some() || actionable(c))
+    c.base().usable() && c.base().hintable && (c.base().hint.is_some() || actionable(c))
 }
 
 /// **Does this target belong to the picker asking?**
@@ -205,7 +222,25 @@ pub fn collect_hints_scoped(
     root: &dyn Component,
     scope: Option<&str>,
 ) -> Vec<(Vec<usize>, Rectangle)> {
-    let mut out = Vec::new();
+    collect(root, scope, None)
+}
+
+/// When resolving a previously assigned letter, keep disabled recipients separate from
+/// active targets. A stale copy must never preempt a usable view of the same identity.
+struct Targets<'a> {
+    active: Vec<Option<(Vec<usize>, Rectangle)>>,
+    withdrawals: Option<&'a mut Vec<Vec<usize>>>,
+}
+
+fn collect(
+    root: &dyn Component,
+    scope: Option<&str>,
+    withdrawals: Option<&mut Vec<Vec<usize>>>,
+) -> Vec<(Vec<usize>, Rectangle)> {
+    let mut targets = Targets {
+        active: Vec::new(),
+        withdrawals,
+    };
     hints_into(
         root,
         &mut Vec::new(),
@@ -213,9 +248,9 @@ pub fn collect_hints_scoped(
         None,
         scope,
         &mut Vec::new(),
-        &mut out,
+        &mut targets,
     );
-    out.into_iter().flatten().collect()
+    targets.active.into_iter().flatten().collect()
 }
 
 /// **One surface's pick targets** — everything a letter could land on inside it, and what the
@@ -339,13 +374,29 @@ fn enclosing_surface(root: &dyn Component, path: &[usize]) -> Vec<usize> {
 /// its letter. Answering with the first match lettered one of them and left the other dark, which
 /// is a bug this codebase has already had once, from an `.any()` in the by-key walk.
 /// A caller that wants one takes the first; a caller handing out a letter takes
-/// them all.
+/// them all. A hidden or disabled widget still wearing a letter follows the active targets so its
+/// owner can withdraw that letter. It cannot accept a new one or run the old pick.
 pub fn hint_targets_of(root: &dyn Component, identity: &str) -> Vec<Vec<usize>> {
-    collect_hints(root)
+    let mut withdrawals = Vec::new();
+    collect(root, None, Some(&mut withdrawals))
         .into_iter()
         .map(|(path, _)| path)
+        .chain(withdrawals)
         .filter(|path| crate::identity_of(root, path).as_deref() == Some(identity))
         .collect()
+}
+
+/// Hidden subtrees are never candidates. An address lookup can still reach a letter
+/// assigned before the subtree was hidden, even if an ancestor no longer has bounds.
+fn held_letters(node: &dyn Component, path: &mut Vec<usize>, out: &mut Vec<Vec<usize>>) {
+    if super::offer::has_letter(node) {
+        out.push(path.clone());
+    }
+    for (index, child) in node.base().children.iter().enumerate() {
+        path.push(index);
+        held_letters(child.as_ref(), path, out);
+        path.pop();
+    }
 }
 
 /// **One letter per THING, not per layer** — the walk, and the whole of the de-duplication rule.
@@ -385,10 +436,19 @@ fn hints_into(
     scope: Option<&str>,
     // `handed`: the widgets an ancestor hands its keyboard to, by path from the root.
     handed: &mut Vec<Vec<usize>>,
-    out: &mut Vec<Option<(Vec<usize>, Rectangle)>>,
+    targets: &mut Targets<'_>,
 ) {
     if skip(node) {
+        if let Some(withdrawals) = &mut targets.withdrawals {
+            held_letters(node, path, withdrawals);
+        }
         return;
+    }
+    if let Some(withdrawals) = &mut targets.withdrawals
+        && super::offer::has_letter(node)
+        && (!node.base().usable() || unseen(node, clip))
+    {
+        withdrawals.push(path.clone());
     }
     // **A surface that owns its own picker keeps its targets.** Walking into it would letter, in
     // the ordinary picker, things that answer to that surface's verb instead.
@@ -416,10 +476,12 @@ fn hints_into(
         let outer_speaks_for_this = matches!(wrapping, Some((_, true))) && !declares;
         if !outer_speaks_for_this {
             if let Some((outer, _)) = wrapping {
-                out[outer] = None;
+                targets.active[outer] = None;
             }
-            out.push(Some((path.clone(), node.base().bounds)));
-            here = Some((out.len() - 1, declares));
+            targets
+                .active
+                .push(Some((path.clone(), node.base().bounds)));
+            here = Some((targets.active.len() - 1, declares));
             lettered_here = true;
         }
     }
@@ -445,7 +507,7 @@ fn hints_into(
     }
     for (i, child) in node.base().children.iter().enumerate() {
         path.push(i);
-        hints_into(child.as_ref(), path, pass, clip, scope, handed, out);
+        hints_into(child.as_ref(), path, pass, clip, scope, handed, targets);
         path.pop();
     }
     if hands.is_some() {

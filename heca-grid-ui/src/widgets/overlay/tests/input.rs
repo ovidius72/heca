@@ -17,6 +17,17 @@ fn closed_overlay_is_inert() {
 }
 
 #[test]
+fn scrim_tracks_the_current_layout_before_paint_and_yields_to_the_panel() {
+    let mut layer = open_overlay();
+    for viewport in [Size::new(380.0, 250.0), Size::new(700.0, 420.0)] {
+        crate::layout::LayoutEngine::new().compute(&mut layer, viewport);
+        assert_eq!(layer.hit_bounds(), Some(Rectangle::from_size(viewport)));
+    }
+    let layer = layer.blocking(false);
+    assert_eq!(layer.hit_bounds(), Some(layer.panel_bounds()));
+}
+
+#[test]
 fn blocking_overlay_occludes_everywhere_and_swallows_outside_input() {
     let mut o = open_overlay();
     assert!(

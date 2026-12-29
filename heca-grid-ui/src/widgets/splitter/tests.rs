@@ -2,7 +2,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use super::Splitter;
-use crate::builders::{EventExt, LayoutExt, Parent};
+use crate::builders::{EventExt, LayoutExt, Parent, PresenceExt};
 use crate::component::dispatch;
 use crate::cursor::{Cursor, cursor_at};
 use crate::event::{Event, PointerButton};
@@ -111,14 +111,34 @@ fn the_cursor_over_an_edge_is_the_resize_cursor_for_its_axis() {
         cursor_at(&root, Point::new(104.0, 50.0)),
         Cursor::ResizeHorizontal
     );
-    let mut stacked = Flex::column()
-        .width(100.0)
-        .height(300.0)
-        .child(Splitter::horizontal().at_rect(0.0, 100.0, 100.0, 8.0));
+    let mut stacked = Flex::column().width(100.0).height(300.0).child(
+        Splitter::vertical()
+            .grab(8.0)
+            .orientation(crate::Orientation::Horizontal)
+            .at_rect(0.0, 100.0, 100.0, 8.0),
+    );
     LayoutEngine::new().compute(&mut stacked, Size::new(100.0, 300.0));
+    for y in [93.0, 104.0, 115.0] {
+        assert_eq!(
+            cursor_at(&stacked, Point::new(50.0, y)),
+            Cursor::ResizeVertical
+        );
+    }
     assert_eq!(
-        cursor_at(&stacked, Point::new(50.0, 104.0)),
-        Cursor::ResizeVertical
+        cursor_at(&stacked, Point::new(50.0, 117.0)),
+        Cursor::Default
+    );
+}
+
+#[test]
+fn widening_the_grip_preserves_an_explicit_cursor() {
+    let splitter = Splitter::horizontal()
+        .cursor(Cursor::Grab)
+        .grab(8.0)
+        .orientation(crate::Orientation::Vertical);
+    assert_eq!(
+        cursor_at(&window(splitter, false), Point::new(93.0, 50.0)),
+        Cursor::Grab
     );
 }
 

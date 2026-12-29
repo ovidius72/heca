@@ -48,7 +48,6 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 mod command;
-mod component;
 mod metrics;
 mod modes;
 mod more_button;
@@ -63,6 +62,7 @@ pub use command::Command;
 pub struct CommandPalette {
     base: Base,
     commands: Vec<Command>,
+    source: Option<crate::builders::LiveValue<Vec<Command>>>,
     /// Sigil → scope, in declaration order; **the first declared is the default mode**, the one a
     /// query with no sigil is in.
     ///
@@ -73,7 +73,10 @@ pub struct CommandPalette {
     /// remains the sole mode selector; editing or replacing it clears this input.
     named_prefill: Option<(String, String)>,
     /// The value of the query [`Input`](crate::widgets::Input).
-    query: Signal<String>,
+    query: crate::builders::Controlled<String>,
+    /// Last applied inputs distinguish an edit or a close from a rebind.
+    applied_query: String,
+    was_open: bool,
     /// The query a history recall just wrote — the one change to the query that keeps the walk
     /// through the history going. Any other change (typed, completed, written by the host) is an
     /// edit and ends it.
@@ -138,7 +141,7 @@ impl CommandPalette {
         let open = base.open;
         let placeholder = signal(String::from("Type a command…"));
         let menu_tip = signal(String::from("Open context menu"));
-        let query = signal(String::new());
+        let query = crate::builders::Controlled::new(String::new());
         let rows = Rc::new(RefCell::new(Vec::new()));
         let shown = signal(Vec::new());
         let selected_command = signal(None);
@@ -153,16 +156,18 @@ impl CommandPalette {
             picks,
             size: panel_size,
             open: base.scoped(|| signal(open)),
-            query,
+            query: query.signal(),
             placeholder,
             menu_tip,
         };
         let view = Rc::new(RefCell::new(view));
         Self::attach_panel(&mut base, &view);
-        Self::act_on_changes(&mut base, open, query, list_selected, picks);
         Self {
             base,
             commands: Vec::new(),
+            source: None,
+            applied_query: String::new(),
+            was_open: open.get_untracked(),
             modes: Vec::new(),
             named_prefill: None,
             query,
@@ -215,17 +220,17 @@ impl CommandPalette {
     pub fn commands(mut self, list: impl crate::builders::IntoLive<Vec<Command>>) -> Self {
         let list = list.into_live();
         self.replace_commands(list.now_untracked());
-        if !list.is_fixed() {
-            self.base.on_change(
-                move || list.now(),
-                |palette: &mut Self, commands| palette.replace_commands(commands),
-            );
-        }
+        self.source = (!list.is_fixed()).then_some(list);
+        crate::component::reaction::rebind(&mut self);
         self
     }
 
     /// Put `commands` in place of the ones shown: their rows are made again, under the same query.
     fn replace_commands(&mut self, commands: Vec<Command>) {
+        let previous = self.selection();
+        for title in &self.title_text {
+            self.base.stop_following(title);
+        }
         self.commands.clear();
         self.rows.borrow_mut().clear();
         self.title_marks.clear();
@@ -239,6 +244,7 @@ impl CommandPalette {
         self.selected = self.selected.min(self.results().len().saturating_sub(1));
         self.sync_marks();
         self.sync_initial_selection();
+        self.restore_selection(previous);
         self.sync_view();
     }
 
@@ -323,10 +329,11 @@ impl CommandPalette {
         self.named_prefill = None;
         let text = text.into_live();
         if text.is_fixed() {
-            self.query.set(text.now_untracked());
+            self.query.signal().set(text.now_untracked());
         } else {
-            text.bind(&self.query, &self.base);
+            self.query.control(text, &self.base);
         }
+        self.applied_query = self.query_text();
         // Mark, place the selection and reflow now, so this does not depend on being called before
         // `open` — properties are order-independent, and a mode set after it would otherwise paint
         // the wrong list once.
@@ -342,9 +349,7 @@ impl CommandPalette {
     pub fn default_open(mut self, open: bool) -> Self {
         self.open.set(open);
         self.base.presence.assume_open(open);
-        if open {
-            Self::reset_on_close(&mut self.base, self.open);
-        }
+        self.was_open |= open;
         // Mark the matches for the (empty) query now, so the first paint is not a frame behind, and
         // place the selection on whichever row asked to start there.
         self.sync_marks();
@@ -389,80 +394,66 @@ impl CommandPalette {
 
     /// The current query text (read from the [`Input`](crate::widgets::Input)).
     fn query_text(&self) -> String {
-        self.query.get_untracked()
+        self.query.current()
+    }
+}
+
+#[crate::lifecycle]
+impl CommandPalette {
+    fn on_mount(&self) {
+        use heca_reactive::Initial;
+        crate::component::reaction::on_mount_before_measure(self, |palette, bindings| {
+            let open = palette.view.borrow().open;
+            bindings.follow(
+                Initial::Run,
+                move || open.get().get(),
+                |palette, open| {
+                    if std::mem::replace(&mut palette.was_open, open) && !open {
+                        palette.reset();
+                    }
+                },
+            );
+            let query = palette.query.signal();
+            bindings.follow(Initial::Run, move || query.get(), Self::apply_query);
+            if let Some(source) = palette.source.clone() {
+                bindings.follow(
+                    Initial::Run,
+                    move || source.now(),
+                    |palette, commands| {
+                        if palette.commands != commands {
+                            palette.replace_commands(commands);
+                        }
+                    },
+                );
+            }
+            let selected = palette.list_selected;
+            bindings.follow(
+                Initial::Skip,
+                move || selected.get(),
+                |palette, _| {
+                    if palette.is_open() {
+                        palette.follow_pointed();
+                    }
+                },
+            );
+            let picks = palette.picks;
+            bindings.follow(
+                Initial::Skip,
+                move || picks.get(),
+                |palette, _| {
+                    if palette.is_open() {
+                        palette.take_pick();
+                    }
+                },
+            );
+        });
     }
 }
 
 impl CommandPalette {
-    /// **What the palette does as its values change** — each once, after the change, never checked
-    /// every frame: typing filters, the pointer moving the list's selection moves the palette's, a
-    /// row chosen (a click, or Enter in the list) runs it, and closing resets it.
-    fn act_on_changes(
-        base: &mut Base,
-        open: Signal<bool>,
-        query: Signal<String>,
-        list_selected: Signal<Option<usize>>,
-        picks: Signal<Option<view::Pick>>,
-    ) {
-        Self::reset_on_close(base, open);
-        base.on_change(
-            move || query.get(),
-            |palette: &mut Self, text| {
-                if palette.is_open() {
-                    if palette
-                        .recalled
-                        .take()
-                        .is_some_and(|recalled| recalled == text)
-                    {
-                        palette.on_query_replaced();
-                    } else {
-                        palette.on_query_changed();
-                    }
-                }
-            },
-        );
-        base.on_change(
-            move || list_selected.get(),
-            |palette: &mut Self, _| {
-                if palette.is_open() {
-                    palette.follow_pointed();
-                }
-            },
-        );
-        base.on_change(
-            move || picks.get(),
-            |palette: &mut Self, _| {
-                if palette.is_open() {
-                    palette.take_pick();
-                }
-            },
-        );
-    }
-
-    /// **Closing resets it, whichever way it closed** — its dismiss key, a choice, a click outside,
-    /// a host writing the signal: one change, so no path forgets the reset.
-    fn reset_on_close(base: &mut Base, open: Signal<bool>) {
-        use crate::builders::live_option::Property;
-        // An open source takes effect immediately, since the palette has no opening reset.
-        if open.get_untracked() {
-            base.cancel_reaction(Property::Open);
-        }
-        base.on_change_as(
-            Property::Open,
-            move || open.get(),
-            |palette: &mut Self, open| {
-                if !open {
-                    palette.reset();
-                }
-            },
-        );
-    }
-
-    /// Follow `open`: the panel is built on it, so it is up exactly while it is true.
+    /// Follow the last declared source without keeping the old one subscribed.
     fn follow_open(mut self, open: Signal<bool>) -> Self {
-        if open != self.open {
-            Self::reset_on_close(&mut self.base, open);
-        }
+        self.was_open |= open.get_untracked();
         self.open = open;
         self.base.bind_open(open);
         self.view.borrow().open.set(open);
@@ -485,5 +476,92 @@ impl CommandPalette {
 impl Default for CommandPalette {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[crate::widget]
+impl Component for CommandPalette {
+    crate::builders::retain_value!(query => restore_palette);
+
+    fn base(&self) -> &Base {
+        &self.base
+    }
+    fn base_mut(&mut self) -> &mut Base {
+        &mut self.base
+    }
+
+    /// On screen while open, **and while its panel is still dissolving after it closed** — closed
+    /// alone, the walk would stop drawing it and the panel's exit would never be seen.
+    fn is_shown(&self) -> bool {
+        self.base.visible.get_untracked() && (self.is_open() || self.panel_shown())
+    }
+    /// **Its arrival and exit are its panel's** — the palette itself has no animation, so a host
+    /// asking whether it is still leaving (to keep its layer drawn) is answered by the panel that
+    /// is.
+    fn wraps_surface(&self) -> bool {
+        true
+    }
+
+    fn remeasure(&mut self) {
+        self.sync_view();
+    }
+
+    fn on_event(&mut self, ev: &Event) -> Handled {
+        // A click on a row bubbles here after the row recorded it: act on it now, not a frame late.
+        if self.is_open() && matches!(ev, Event::Click(_)) && self.take_pick() {
+            return Handled::Yes;
+        }
+        Handled::No
+    }
+
+    fn on_event_capture(&mut self, ev: &Event) -> Handled {
+        if !self.is_open() {
+            return Handled::No;
+        }
+        match ev {
+            Event::Widget(WidgetIntent::Dismiss) => {
+                self.dismiss();
+                Handled::Yes
+            }
+            Event::Widget(WidgetIntent::Activate) => {
+                self.run_selected();
+                Handled::Yes
+            }
+            Event::Widget(WidgetIntent::MenuDown) => {
+                self.select_next();
+                Handled::Yes
+            }
+            Event::Widget(WidgetIntent::MenuUp) => {
+                self.select_prev();
+                Handled::Yes
+            }
+            Event::Widget(WidgetIntent::Complete) => self.complete_selected(),
+            // **Tab completes before it traverses.** The keymap offers a plain key raw first, and
+            // the overlay the palette sits in takes a raw Tab to move focus — so `complete = "Tab"`
+            // would never reach the palette. A selected row with a completion takes it here;
+            // anything else passes on to the overlay's traversal, as the config promises
+            // ("complete a selected suggestion; otherwise normal focus traversal").
+            Event::Key {
+                key: crate::component::GridKey::Tab,
+                pressed: true,
+            } if !crate::event::modifiers().shift => self.complete_selected(),
+            Event::Widget(
+                intent @ (WidgetIntent::MenuHistoryUp | WidgetIntent::MenuHistoryDown),
+            ) => {
+                let (sigil, scope, query) = self.active();
+                let recalled = self.search.with_scope(scope).handle(*intent, &query);
+                if let SearchAction::SetQuery(text) = recalled
+                    && text != query
+                {
+                    // The palette hears it as it hears every change to the query, told it was a
+                    // recall so the walk goes on.
+                    let text = Self::with_sigil(sigil, &text);
+                    self.recalled = Some(text.clone());
+                    self.query.signal().set(text);
+                }
+                Handled::Yes
+            }
+            _ => Handled::No,
+        }
     }
 }

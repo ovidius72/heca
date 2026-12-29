@@ -19,6 +19,10 @@ import re
 import sys
 from pathlib import Path
 
+sys.dont_write_bytecode = True
+from syntax_rust import (block_end, masked_source, module_items, production_code, test_modules,
+                         without_attributes)
+
 ROOT = Path(__file__).resolve().parent.parent
 WIDGETS = ROOT / "heca-grid-ui/src/widgets"
 PAGE = ROOT / "docs/widgets.md"
@@ -33,28 +37,22 @@ def end(widget):
     return f"<!-- /props:{widget} -->"
 
 
-def widget_names():
-    """Every `pub struct` declared under widgets/ — the candidates for a table."""
-    names = set()
-    for path in WIDGETS.rglob("*.rs"):
-        names.update(re.findall(r"^pub struct ([A-Z]\w*)", path.read_text(), re.M))
-    return names
-
-
-def impl_blocks(widget):
-    """The bodies of the widget's own `impl` blocks (never `impl Trait for Widget`)."""
-    pattern = re.compile(rf"^impl(?:<[^>{{]*>)?\s+{widget}(?:<[^>{{]*>)?\s*\{{", re.M)
-    for path in sorted(WIDGETS.rglob("*.rs")):
-        text = path.read_text()
-        cut = text.find("#[cfg(test)]")
-        if cut != -1:
-            text = text[:cut]
-        for start in pattern.finditer(text):
-            depth, i = 1, start.end()
-            while depth and i < len(text):
-                depth += {"{": 1, "}": -1}.get(text[i], 0)
-                i += 1
-            yield text[start.end():i - 1]
+def widget_impls():
+    """Index each widget and its inherent impls across mod.rs and private files in one walk."""
+    types, blocks = set(), {}
+    pattern = re.compile(r"^impl(?:<[^>{]*>)?\s+([A-Z]\w*)(?:<[^>{]*>)?\s*\{", re.M)
+    sources = {p.relative_to(WIDGETS).as_posix(): p.read_text() for p in sorted(WIDGETS.rglob("*.rs"))}
+    tests = test_modules(sources)
+    for path, source in sources.items():
+        if path in tests:
+            continue
+        text = production_code(source, keep_literals=True)
+        code = masked_source(text)
+        types.update(re.findall(r"^pub struct ([A-Z]\w*)", code, re.M))
+        for header in module_items(code, pattern):
+            body = text[header.end():block_end(code, header.end()) - 1]
+            blocks.setdefault(header[1], []).append(without_attributes(body))
+    return {name: blocks.get(name, []) for name in sorted(types)}
 
 
 def summary(doc_lines):
@@ -97,12 +95,12 @@ def signature(params):
     return "(" + ", ".join(names) + ")"
 
 
-def members(widget):
+def members(widget, blocks):
     """`(constructors, properties)`: each a list of `(name(args), summary)` in source order."""
     constructors, properties = [], []
     # Public builders only: a `pub(super)` / `pub(crate)` helper is not something a caller can write.
     fn = re.compile(r"^\s*pub\s+(?:const\s+)?fn\s+(\w+)(?:<[^>]*>)?\s*\(([^)]*)\)\s*->\s*([^{;]+)")
-    for body in impl_blocks(widget):
+    for body in blocks:
         doc, pending = [], ""
         for line in body.split("\n"):
             stripped = line.strip()
@@ -115,7 +113,7 @@ def members(widget):
             if stripped.startswith("///"):
                 doc.append(stripped[3:].removeprefix(" "))
                 continue
-            if stripped.startswith("#[") or not stripped:
+            if not stripped:
                 continue
             if stripped.startswith("pub ") and " fn " in f" {stripped}" and "{" not in stripped and ";" not in stripped:
                 pending = stripped
@@ -134,8 +132,8 @@ def members(widget):
     return constructors, properties
 
 
-def table(widget):
-    constructors, properties = members(widget)
+def table(widget, blocks):
+    constructors, properties = members(widget, blocks)
     if not constructors and not properties:
         return None
     lines = [begin(widget), "", "**Constructors and properties** (from the code):", "",
@@ -155,11 +153,9 @@ def section_end(lines, heading):
 
 
 def rewrite(page):
-    lines = page.split("\n")
-    names = widget_names()
     out = page
-    for widget in sorted(names):
-        generated = table(widget)
+    for widget, blocks in widget_impls().items():
+        generated = table(widget, blocks)
         b, e = begin(widget), end(widget)
         if b in out:
             start = out.index(b)

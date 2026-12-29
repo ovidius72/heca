@@ -93,7 +93,7 @@ impl ScrollRegion {
     /// scroll that axis at all — either the axis is disabled or the content fits. Declining is what
     /// lets a nested region, or the host, get a turn instead of the key dying here.
     pub(super) fn scroll_intent(&mut self, intent: WidgetIntent, cause: &Event) -> Handled {
-        let vp = self.base.bounds;
+        let vp = self.viewport();
         let (vertical, target) = match intent {
             WidgetIntent::ScrollPageUp => (
                 true,
@@ -164,7 +164,7 @@ impl ScrollRegion {
             max_x: self.max_offset_x() as f32,
             max_y: self.max_offset() as f32,
             content: Size::new(self.content_extent_x(), self.content_extent()),
-            viewport: self.base.bounds.size,
+            viewport: self.viewport().size,
             event: cause,
         });
     }
@@ -208,7 +208,7 @@ impl ScrollRegion {
                     return; // thumb reached the cursor — pause
                 };
                 let next =
-                    self.scroll_offset_x.get_untracked() as f64 + dir * self.base.bounds.size.w;
+                    self.scroll_offset_x.get_untracked() as f64 + dir * self.viewport().size.w;
                 self.set_offset_x(next as f32, cause);
             }
         } else if let Some(thumb) = self.thumb_rect() {
@@ -219,7 +219,7 @@ impl ScrollRegion {
             } else {
                 return; // thumb reached the cursor — pause
             };
-            self.scroll_by(dir * self.base.bounds.size.h, cause);
+            self.scroll_by(dir * self.viewport().size.h, cause);
         }
     }
 }

@@ -28,6 +28,7 @@ Read the page before touching what it covers. Each is the one place its subject 
 | write or review a lifecycle hook or a lifetime-bound reaction (including C9) | **[D23: declare it inside the component's own lifecycle methods. No use-site prop, `.watch(..)` or two-argument `.on_change(..)`. Only the runtime invokes hooks.](docs/lifecycle.md#ownership-rule-d23)** |
 | start a native app, mount its root or change how a host draws a frame | [`docs/ui-model.md` § 3.11](docs/ui-model.md#311-the-application-root-exists) |
 | write a widget or a component — THE SYNTAX, THE EVENTS, the recipe | [`docs/components.md`](docs/components.md) |
+| place a widget, component or tree builder in `<name>/mod.rs` | [UI Model §3.9](docs/ui-model.md#39-where-a-component-lives) and [D20 checks](docs/development.md#component-folders) |
 | touch the widget model, `ViewNode`, input handling — RULE ZERO, the event traps | [`docs/widget-architecture.md`](docs/widget-architecture.md) |
 | build any UI (the catalog; the thing you need usually exists) | [`docs/widgets.md`](docs/widgets.md) |
 | arrange anything with more than one part | [`docs/layout.md`](docs/layout.md) |
@@ -79,9 +80,10 @@ reinventing something, and it will be rejected.
      the showcase.
    - **`heca/src/components/`** — app-side compositions shared by a second surface
      (`FolderLine`). Its `mod.rs` carries the widget-vs-component test.
-   - **`heca/src/chrome/<group>/<surface>/`** — components still living beside their only surface
-     (`surfaces/expose/pane_card/`, `providers/workspaces/pane_row.rs`, `panes/pane/shell/`). A component is
-     born next to its surface and moves up the day a **second** caller wants it.
+   - **Surface-local components**, including [PaneCard](heca/src/chrome/surfaces/expose/pane_card/mod.rs),
+     [PaneRow](heca/src/providers/workspaces/pane_row/mod.rs) and the
+     [pane shell](heca/src/chrome/panes/pane/shell/mod.rs). Follow [§3.9](docs/ui-model.md#39-where-a-component-lives)
+     when a second surface needs one.
 
    **Then compose, the way HTML or React is written** — elements nested in elements, each sizing
    and spacing itself:
