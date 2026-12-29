@@ -175,6 +175,12 @@ fn codex_continues_the_session_with_its_resume_command_and_the_users_options() {
         resumed("codex", &last, ID).unwrap(),
         ["resume", ID, "--cd", "/work/project"]
     );
+    // A Codex Cloud session stays one; the prompt after `--cloud` is a prompt, not its value.
+    let cloud = launch("codex", &["--env", "env_42", "--cloud", "fix the build"]);
+    assert_eq!(
+        resumed("codex", &cloud, ID).unwrap(),
+        ["resume", ID, "--env", "env_42", "--cloud"]
+    );
     for other in [
         &["exec", "write docs"][..],
         &["fork", "--last"],
@@ -356,8 +362,9 @@ fn every_harness_reads_back_the_conversation_its_resume_names() {
 }
 
 /// **A launch opens a conversation on its own exactly when it holds what a resume drops** — a
-/// prompt, a conversation chosen or continued — or is not one to continue at all. The user's own
-/// options, and OpenCode's project folder, open none.
+/// prompt, a conversation chosen or continued — or is not one to continue at all, or may hold a
+/// prompt: a word after an option the grammar does not know. The user's own options, and OpenCode's
+/// project folder, open none.
 #[test]
 fn every_harness_tells_a_launch_that_opens_a_conversation_from_one_that_does_not() {
     let all = drivers();
@@ -374,6 +381,13 @@ fn every_harness_tells_a_launch_that_opens_a_conversation_from_one_that_does_not
         ("codex", &["fix it"], true),
         ("codex", &["resume", "--last"], true),
         ("codex", &["exec", "fix it"], true),
+        ("codex", &["--cloud", "--env", "env_42"], false),
+        ("codex", &["--cloud", "fix it"], true),
+        // An option the grammar does not know: the word after it may be a prompt.
+        ("codex", &["--not-a-codex-option", "fix it"], true),
+        ("claude", &["--not-a-claude-option", "fix it"], true),
+        ("claude", &["--not-a-claude-option=value"], false),
+        ("codex", &["--not-a-codex-option", "-m", "gpt-5"], false),
         ("opencode", &["/work/project"], false),
         ("opencode", &["--prompt", "fix it"], true),
         ("pi", &[], false),

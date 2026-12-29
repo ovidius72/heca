@@ -31,7 +31,8 @@ pub(super) enum Arity {
 /// What one program's command line is made of, as far as resuming needs.
 pub(super) struct Grammar {
     /// The options the program documents, with how many words each takes. An option not listed is
-    /// kept as written, and a word after it that is not an option is kept as its value.
+    /// kept as written, and a word after it that is not an option is kept as its value — a guess,
+    /// that word may be a prompt, so the launch counts as opening a conversation.
     pub options: &'static [(&'static str, Arity)],
     /// Words that, as the first non-option word, choose a different command (not a prompt).
     pub subcommands: &'static [&'static str],
@@ -54,7 +55,12 @@ pub(super) struct Grammar {
 
 /// One word, or one option with the words that belong to it, as they were written.
 enum Part {
-    Option { name: String, words: Vec<OsString> },
+    Option {
+        name: String,
+        words: Vec<OsString>,
+        /// A word was taken as its value though the grammar does not list the option.
+        guessed: bool,
+    },
     Word(OsString),
 }
 
@@ -108,6 +114,7 @@ impl Grammar {
             }
             parts.push(Part::Option {
                 name: name.to_owned(),
+                guessed: arity.is_none() && words.len() > 1,
                 words,
             });
         }
@@ -125,7 +132,7 @@ impl Grammar {
         let parts = self.parts(arguments);
         if self.resume.starts_with('-') {
             parts.iter().find_map(|part| match part {
-                Part::Option { name, words } if name == self.resume => {
+                Part::Option { name, words, .. } if name == self.resume => {
                     let first = words.first()?.to_string_lossy().into_owned();
                     match first.split_once('=') {
                         Some((_, value)) => id(OsStr::new(value)),
@@ -187,7 +194,10 @@ impl Grammar {
                 Part::Option { name, .. } if self.replaced.contains(&name.as_str()) => {
                     reading.opens_conversation = true;
                 }
-                Part::Option { words, .. } => reading.kept.extend(words),
+                Part::Option { words, guessed, .. } => {
+                    reading.opens_conversation |= guessed;
+                    reading.kept.extend(words);
+                }
                 Part::Word(word) => {
                     let text = word.to_string_lossy();
                     let first = std::mem::replace(&mut first_word, false);

@@ -7,6 +7,10 @@
     "updatedAt": "2026-12-16T11:59:48.074Z",
     "sessionInfo": [
       {
+        "sessionId": "mcp-process:04f76a0b-7292-4b4a-827a-08620706c58f",
+        "createdAt": "2026-12-29T20:28:53.748Z"
+      },
+      {
         "sessionId": "mcp-process:4b031964-a8d3-4cd1-8c6c-ccfb3f2cd2f8",
         "createdAt": "2026-12-29T13:45:29.554Z"
       },
@@ -65,10 +69,6 @@
       {
         "sessionId": "mcp-process:c5e747e0-b957-4649-9ae0-d5dc3b00230e",
         "createdAt": "2026-12-15T12:59:37.411Z"
-      },
-      {
-        "sessionId": "mcp-process:8141910b-6596-4fc9-b89d-e8dfb9e43574",
-        "createdAt": "2026-12-15T10:05:39.934Z"
       }
     ]
   },

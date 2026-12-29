@@ -150,6 +150,10 @@
   "updatedAt": "2026-12-17T17:35:05.297Z",
   "sessionInfo": [
     {
+      "sessionId": "mcp-process:04f76a0b-7292-4b4a-827a-08620706c58f",
+      "createdAt": "2026-12-29T19:49:04.958Z"
+    },
+    {
       "sessionId": "mcp-process:e0a8af16-d0dc-4120-8320-d1479e346075",
       "createdAt": "2026-12-29T15:38:14.952Z"
     },

@@ -33,7 +33,8 @@
     "68438ac7-a7e8-4e3a-9345-38a0853b6713",
     "1f9ebd45-eb11-4ef5-bb64-1577098fdd98",
     "d8ea9990-1a9d-435c-b9a8-0486b5311ae9",
-    "d378a06b-1835-4060-ae17-28a5135fd6a9"
+    "d378a06b-1835-4060-ae17-28a5135fd6a9",
+    "f5c730cf-843a-41e3-ad0b-0f8aa135ee84"
   ],
   "tasks": [
     {
@@ -953,9 +954,9 @@
       "priority": 14,
       "shortName": "codex-is-not-resumed-at-restar",
       "title": "Codex is not resumed at restart when its hooks were not yet approved",
-      "status": "in-progress",
-      "description": "Moved out of P113(F013)/T583 (was its C8), so that task only holds what it delivered.\n\nWhat happens: after a heca restart, a Codex pane comes back as a fresh Codex, not the conversation it had. Seen 2026-11-30.\n\nWhat is known (read in code, not yet traced end to end):\n- heca learns a Codex conversation's id only from Codex's own reports, which go through heca's hooks; Codex runs those hooks only after the user approves them with `/hooks` (heca-core/src/agent/driver.rs:59-63, `not_reporting`). While they are unapproved, no id is ever recorded.\n- Codex names its conversation only once a turn starts (heca/src/server/run/resume_tests.rs:482-484): a harness that never named one restarts as launched, by design.\n- The id given at launch (`codex resume <id>`) is recorded from the launch itself (heca-core/src/agent/driver.rs:114-119, `session_of`), so a pane that was itself a resume keeps its conversation; a pane started plain does not.\n- Resume grammar: heca/src/agent/drivers/codex.rs:11-16 (`codex resume [OPTIONS] [SESSION_ID]`, codex-cli 0.167.2).\n\nGoal: find a solid way for heca to know which Codex conversation a pane holds even when hooks are not approved, or say plainly (on the pane's agent line and in the docs) that resume needs the hooks approved.\n\nSteps:\n1. Reproduce: a Codex pane with hooks unapproved, one turn, restart heca — confirm nothing is recorded (instrument the record path first; do not guess).\n2. Look for what Codex itself offers to name the conversation without hooks (its session files, `codex resume --last` scoped to the working folder, a launch option) — from `codex --help` and its docs, quoted.\n3. Pick the solid one, or the plain notice if none is solid; propose to Antonio before building.\n4. Tests (sabotaged); eye check: a Codex pane survives a restart into its conversation.\n\nEdge cases: two Codex panes in the same folder (a \"last session in this folder\" guess would swap them — not acceptable); a Codex closed before its first turn; a shared server restarted while the window stays.",
-      "descriptionUpdatedAt": "2026-12-01T12:33:46.374Z",
+      "status": "done",
+      "description": "Moved out of P113(F013)/T583 (was its C8), so that task only holds what it delivered.\n\nWhat happens: after a heca restart, a Codex pane comes back as a fresh Codex, not the conversation it had. Seen 2026-11-30.\n\nWhat is known (read in code, not yet traced end to end):\n- heca learns a Codex conversation's id only from Codex's own reports, which go through heca's hooks; Codex runs those hooks only after the user approves them with `/hooks` (heca-core/src/agent/driver.rs:59-63, `not_reporting`). While they are unapproved, no id is ever recorded.\n- Codex names its conversation only once a turn starts (heca/src/server/run/resume_tests.rs:482-484): a harness that never named one restarts as launched, by design.\n- The id given at launch (`codex resume <id>`) is recorded from the launch itself (heca-core/src/agent/driver.rs:114-119, `session_of`), so a pane that was itself a resume keeps its conversation; a pane started plain does not.\n- Resume grammar: heca/src/agent/drivers/codex.rs:11-16 (`codex resume [OPTIONS] [SESSION_ID]`, codex-cli 0.167.2).\n\nGoal: find a solid way for heca to know which Codex conversation a pane holds even when hooks are not approved, or say plainly (on the pane's agent line and in the docs) that resume needs the hooks approved.\n\nSteps:\n1. Reproduce: a Codex pane with hooks unapproved, one turn, restart heca — confirm nothing is recorded (instrument the record path first; do not guess).\n2. Look for what Codex itself offers to name the conversation without hooks (its session files, `codex resume --last` scoped to the working folder, a launch option) — from `codex --help` and its docs, quoted.\n3. Pick the solid one, or the plain notice if none is solid; propose to Antonio before building.\n4. Tests (sabotaged); eye check: a Codex pane survives a restart into its conversation.\n\nEdge cases: two Codex panes in the same folder (a \"last session in this folder\" guess would swap them — not acceptable); a Codex closed before its first turn; a shared server restarted while the window stays.\n\n---\n**Completion summary:**\nShipped in PR #381 (commit d5bbb140, merged 2026-12-29 as 9903b160).\n\nDelivered: a harness heca started that never reported itself (Codex with unapproved hooks) restarts as launched only when the pane never gave it input (PaneRuntime::note_input -> AgentState::typed_into -> RecordedAgent.typed_into) and its driver says the launch opened no conversation (AgentDriver::opens_conversation, read from the resume Grammar via Grammar::read); otherwise the user's shell plus a notice repeating the driver's not_reporting text. Files: heca-core/src/agent/model.rs, runtime/mod.rs, backend/terminal/{pane,program}.rs, heca/src/server/session/relaunch.rs, heca/src/agent/drivers/resume.rs, heca/src/server/sessions/mod.rs, heca/src/server/persist/mod.rs (older sessions files written back at once on load), config.default.toml (Codex/Claude not_reporting text), docs (sessions, server-client-architecture, configuration, extending-heca).\n\nAlso fixed in the same PR: HECA_CONFIG_DIR is the only user folder when set (heca-theme/src/loader.rs user_dirs); panes no longer inherit NO_COLOR/COLUMNS/LINES (heca-core pty describe_terminal); config errors name the user file that holds them (heca-config loader blame_user_file); shell integration files live in the data folder and are written with integration off too (heca/src/app/backend_factory.rs); heca/tests/headless_server.rs split by subject with shared harness in heca/tests/common.\n\nVerification: heca-review clean (self-review); lint-changed fmt/clippy/test, cargo xwin clippy; every new test fails with its defect restored; Antonio's eye check on an isolated build (C5).\n\nKnown accepted limits: answering Codex's hook-review prompt without a turn counts as input; keys typed before the launch report are not counted. Not done here: Codex resume grammar lacks 0.180's --cloud, --env, queue.",
+      "descriptionUpdatedAt": "2026-12-29T19:03:21.748Z",
       "notes": "",
       "statusLog": [
         {
@@ -965,6 +966,14 @@
           "toStatus": "in-progress",
           "title": "planned → in-progress",
           "description": ""
+        },
+        {
+          "id": "d378a06b-1835-4060-ae17-28a5135fd6a9-check-002-in-progress-done",
+          "date": "2026-12-29T19:03:21.746Z",
+          "fromStatus": "in-progress",
+          "toStatus": "done",
+          "title": "in-progress → done",
+          "description": "Shipped in PR #381 (commit d5bbb140, merged 2026-12-29 as 9903b160).\n\nDelivered: a harness heca started that never reported itself (Codex with unapproved hooks) restarts as launched only when the pane never gave it input (PaneRuntime::note_input -> AgentState::typed_into -> RecordedAgent.typed_into) and its driver says the launch opened no conversation (AgentDriver::opens_conversation, read from the resume Grammar via Grammar::read); otherwise the user's shell plus a notice repeating the driver's not_reporting text. Files: heca-core/src/agent/model.rs, runtime/mod.rs, backend/terminal/{pane,program}.rs, heca/src/server/session/relaunch.rs, heca/src/agent/drivers/resume.rs, heca/src/server/sessions/mod.rs, heca/src/server/persist/mod.rs (older sessions files written back at once on load), config.default.toml (Codex/Claude not_reporting text), docs (sessions, server-client-architecture, configuration, extending-heca).\n\nAlso fixed in the same PR: HECA_CONFIG_DIR is the only user folder when set (heca-theme/src/loader.rs user_dirs); panes no longer inherit NO_COLOR/COLUMNS/LINES (heca-core pty describe_terminal); config errors name the user file that holds them (heca-config loader blame_user_file); shell integration files live in the data folder and are written with integration off too (heca/src/app/backend_factory.rs); heca/tests/headless_server.rs split by subject with shared harness in heca/tests/common.\n\nVerification: heca-review clean (self-review); lint-changed fmt/clippy/test, cargo xwin clippy; every new test fails with its defect restored; Antonio's eye check on an isolated build (C5).\n\nKnown accepted limits: answering Codex's hook-review prompt without a turn counts as input; keys typed before the launch report are not counted. Not done here: Codex resume grammar lacks 0.180's --cloud, --env, queue."
         }
       ],
       "decisions": [],
@@ -1023,20 +1032,86 @@
       "pauseSnapshot": null,
       "pauseHistory": [],
       "startedAt": "2026-12-29T13:59:49.133Z",
-      "completedAt": "",
+      "completedAt": "2026-12-29T19:03:21.746Z",
       "createdAt": "2026-12-01T12:33:46.258Z",
-      "updatedAt": "2026-12-29T18:51:18.892Z",
+      "updatedAt": "2026-12-29T19:03:21.746Z",
       "sessionInfo": [
         {
           "sessionId": "mcp-process:4b031964-a8d3-4cd1-8c6c-ccfb3f2cd2f8",
           "createdAt": "2026-12-29T13:59:48.980Z"
         }
       ],
-      "activeOwnerSession": "mcp-process:4b031964-a8d3-4cd1-8c6c-ccfb3f2cd2f8"
+      "activeOwnerSession": ""
+    },
+    {
+      "id": "f5c730cf-843a-41e3-ad0b-0f8aa135ee84",
+      "phaseId": "bac56b76-b4a6-4326-aa4e-d8f2cabae7b7",
+      "number": 622,
+      "shortId": "WGGJT",
+      "priority": 15,
+      "shortName": "codex-0-180-options-and-unknow",
+      "title": "Codex 0.180 options and unknown launch options in the resume grammar",
+      "status": "in-progress",
+      "description": "Found after T603 (PR #381). The resume grammars are hand-written tables of each harness's options (heca/src/agent/drivers/{codex,claude,pi,opencode}.rs, read by heca/src/agent/drivers/resume.rs).\n\nCurrent state:\n- heca/src/agent/drivers/codex.rs:11-100: GRAMMAR copied from codex-cli 0.167.2. Installed codex-cli 0.180.0 (`codex --help`) adds `--cloud` (flag) and `--env <ENV_ID>`; the `cloud` subcommand of 0.167.2 is gone (kept: older Codex still has it).\n- heca/src/agent/drivers/resume.rs Grammar::parts: an option not listed takes the next word that is not an option as its value (Arity::Optional for unknown). So `codex --cloud \"fix it\"` reads \"fix it\" as --cloud's value: Grammar::read keeps it and does not set opens_conversation. Effect: a reported Codex resumes as `codex resume <id> --cloud \"fix it\"` (prompt sent again); an unreported one never typed into restarts as launched (a new conversation with the same prompt).\n\nDesired:\n1. Codex grammar matches codex-cli 0.180.0: --cloud and --env <ENV_ID> listed with their arity (semantics verified in the Codex source/help, quoted in codex.rs).\n2. For every harness: an option the grammar does not know, followed by a word it took as its value, makes the launch count as opening a conversation (AgentDriver::opens_conversation true) — that word may be a prompt. The resume rebuild is unchanged (the option and its word are still kept as written). An attached value (--x=v) is a value, not a prompt.\n\nSteps: verify --cloud/--env in codex 0.180; update GRAMMAR and its doc; mark a guessed value in resume.rs Part::Option (set in parts(), read in read()); update the Grammar.options doc and docs/server-client-architecture.md / docs/extending-heca.md where opens_conversation is described; tests in heca/src/agent/drivers/resume_tests.rs (every_harness_tells_a_launch_that_opens_a_conversation_from_one_that_does_not), each failing with its defect restored.\n\nOut of scope (separate, not filed): a check that compares each grammar with the installed program's --help.",
+      "descriptionUpdatedAt": "2026-12-29T19:48:57.866Z",
+      "notes": "",
+      "statusLog": [
+        {
+          "id": "884591b7-0bdf-46d9-8f02-f37fd0177952",
+          "date": "2026-12-29T19:49:05.100Z",
+          "fromStatus": "planned",
+          "toStatus": "in-progress",
+          "title": "planned → in-progress",
+          "description": ""
+        }
+      ],
+      "decisions": [],
+      "acceptedDecisions": [],
+      "checklist": [
+        {
+          "id": "f5c730cf-843a-41e3-ad0b-0f8aa135ee84-check-001-codex-grammar-matches-codex-cli-0-180-0-cloud-env-verified-in-its-help",
+          "number": 1,
+          "title": "Codex grammar matches codex-cli 0.180.0 (--cloud, --env), verified in its help",
+          "checked": true
+        },
+        {
+          "id": "f5c730cf-843a-41e3-ad0b-0f8aa135ee84-check-002-an-unknown-option-that-took-a-word-makes-the-launch-open-a-conversation-for-every-harness",
+          "number": 2,
+          "title": "An unknown option that took a word makes the launch open a conversation, for every harness",
+          "checked": true
+        },
+        {
+          "id": "f5c730cf-843a-41e3-ad0b-0f8aa135ee84-check-003-docs-updated-where-opens-conversation-and-the-grammar-are-described",
+          "number": 3,
+          "title": "Docs updated where opens_conversation and the grammar are described",
+          "checked": true
+        },
+        {
+          "id": "f5c730cf-843a-41e3-ad0b-0f8aa135ee84-check-004-tests-each-failing-with-its-defect-restored-heca-review-clean",
+          "number": 4,
+          "title": "Tests, each failing with its defect restored; heca-review clean",
+          "checked": true
+        }
+      ],
+      "subtasks": [],
+      "dependsOn": [],
+      "pauseSnapshot": null,
+      "pauseHistory": [],
+      "startedAt": "2026-12-29T19:49:05.100Z",
+      "completedAt": "",
+      "createdAt": "2026-12-29T19:48:57.781Z",
+      "updatedAt": "2026-12-29T20:48:02.829Z",
+      "sessionInfo": [
+        {
+          "sessionId": "mcp-process:04f76a0b-7292-4b4a-827a-08620706c58f",
+          "createdAt": "2026-12-29T19:49:04.958Z"
+        }
+      ],
+      "activeOwnerSession": "mcp-process:04f76a0b-7292-4b4a-827a-08620706c58f"
     }
   ],
   "createdAt": "2026-11-24T09:48:30.358Z",
-  "updatedAt": "2026-12-29T18:51:18.892Z",
+  "updatedAt": "2026-12-29T20:48:02.829Z",
   "handoff": "",
   "handoffUpdatedAt": "",
   "handoffAudit": null,
@@ -1050,9 +1125,29 @@
       "toStatus": "in-progress",
       "title": "draft → in-progress",
       "description": ""
+    },
+    {
+      "id": "581be62c-6a73-4233-a8a0-074d3fa4d701",
+      "date": "2026-12-29T19:03:21.793Z",
+      "fromStatus": "in-progress",
+      "toStatus": "done",
+      "title": "in-progress → done",
+      "description": ""
+    },
+    {
+      "id": "bd88ce55-c1b4-462a-8920-9a9b440e9893",
+      "date": "2026-12-29T19:49:05.167Z",
+      "fromStatus": "done",
+      "toStatus": "in-progress",
+      "title": "done → in-progress",
+      "description": ""
     }
   ],
   "sessionInfo": [
+    {
+      "sessionId": "mcp-process:04f76a0b-7292-4b4a-827a-08620706c58f",
+      "createdAt": "2026-12-29T19:49:04.958Z"
+    },
     {
       "sessionId": "mcp-process:4b031964-a8d3-4cd1-8c6c-ccfb3f2cd2f8",
       "createdAt": "2026-12-29T13:59:48.980Z"
