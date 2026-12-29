@@ -152,6 +152,34 @@ fn a_growing_list_appends_wrapped_entries_without_replacing_old_widgets() {
     assert!(now[1].1 > now[0].1, "the long one wraps");
 }
 
+#[test]
+fn natural_sizes_follow_the_font_and_yield_to_explicit_dimensions() {
+    for font in [10.0, 20.0] {
+        let theme = Theme::default().with_font_size(font);
+        let height = |mut list: MessageList| {
+            layout(&mut list, &theme);
+            list.base().bounds.size.h
+        };
+        let mut line = Line::new();
+        layout(&mut line, &theme);
+        let single = f64::from(line.base().font * heca_grid_ui::font::MONO_LINE_RATIO);
+        assert_eq!(line.base().bounds.size.w, 600.0);
+        assert!((line.base().bounds.size.h - single).abs() <= 0.5);
+        let list = MessageList::new;
+        assert!((height(list().visible_lines(0)) - single).abs() <= 0.5);
+        assert!((height(list().visible_lines(2)) - 2.0 * single).abs() <= 0.5);
+        assert_eq!(height(list().height(41.0).visible_lines(2)), 41.0);
+        assert_eq!(height(list().visible_lines(2).height(41.0)), 41.0);
+    }
+
+    let mut rule = Separator::horizontal()
+        .height(41.0)
+        .length(25.0)
+        .orientation(Orientation::Vertical);
+    layout(&mut rule, &Theme::default());
+    assert_eq!(rule.base().bounds.size.h, 41.0);
+}
+
 /// **The list's gap is the space between its entries** — set on the list, it reaches the part
 /// that holds them, and `none` leaves no space at all.
 #[test]

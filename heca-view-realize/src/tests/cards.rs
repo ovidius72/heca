@@ -134,6 +134,12 @@ fn a_hint_written_into_any_kind_is_found_by_the_picker() {
             &mut FormBindings::default(),
         )
         .expect("valid described test widget");
+        if kind == WidgetId::Overlay {
+            // A described overlay starts closed. Only its host can make it a pick target.
+            assert!(!heca_grid_ui::fire_hint(widget.as_mut(), &[]));
+            assert!(fired.borrow().is_empty());
+            widget.show();
+        }
         if !heca_grid_ui::fire_hint(widget.as_mut(), &[]) {
             unreachable.push(format!(
                 "{kind:?} (no hint declaration on the realized widget)"

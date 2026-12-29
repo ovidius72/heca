@@ -362,7 +362,7 @@ fn walk(
         if let Some(choice) = child.as_mut().as_any_mut().downcast_mut::<Choice>() {
             f(choice, path, active);
         } else if child.base().transparent {
-            pending |= active && child.base().view_render_pending;
+            pending |= active && child.base().view_phase != crate::component::ViewPhase::Ready;
             pending |= walk(&mut child.base_mut().children, path, active, f);
         }
         path.pop();

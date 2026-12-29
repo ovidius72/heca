@@ -23,7 +23,7 @@ nested in one expression — the shape of SwiftUI and Flutter, with DOM-shaped e
 calls `render()`; nobody else does.
 
 ```rust
-// heca/src/components/pane_card/mod.rs — one component, in its own module, importable by others
+// pane_card/mod.rs — illustrative props for a component beside its surface
 #[heca_grid_ui::view]
 #[derive(PartialEq)]
 pub struct PaneCard {
@@ -85,12 +85,12 @@ around it.
 | D13 | **Every widget takes its state from its caller**, fixed or live, and **writes back** to the same value when the user acts — the shape `Input::value(signal)` has today. No widget keeps an inner state that callers write from outside (`state()`, `nav_state()`), and no widget reports with `on_change( | action | ..)` + `SignalData`. Affected today:`Row`,`MarkerGroup`,`Item`,`ItemGroup`,`Choice`,`Toggle`,`Checkbox`,`Input`,`Tabs`,`Select`,`DockFrame`,`ScrollBar`. | [decided] |
 | D14 | **Live values connect values to widgets.** A property builder takes a value or a value that changes (`Signal`, `Memo`, a closure reading signals); the widget follows it in place. Only the properties that read a changed value update — fine-grained, as in SolidJS and SwiftUI's observation, not React's re-render. **A write to a value repaints / re-measures whoever follows it** — a library guarantee. | builders [exists]; the guarantee [decided] |
 | D15 | **A component's own state is a signal it owns** (SwiftUI `@State`, React `useState`). | [exists] |
-| D16 | **The per-frame walk belongs to the library.** `FrameWalk::tick` / `next_redraw` are implemented once for every `Component`; a widget cannot replace them. Following values and animating are library services; widgets write no per-frame code. | `FrameWalk` [built in P114(F013)/T598, not yet merged]; services [decided] |
+| D16 | **The per-frame walk belongs to the library.** `FrameWalk::tick` / `next_redraw` are implemented once for every `Component`. A widget cannot replace them or write its own per-frame code. Following values and animating are library services. | `FrameWalk` [exists] in P114(F013)/T598. See D27 for the services. |
 | D27 | **The library's time services — what D16 names, one each, no widget writes its own.** **`Transition`** (CSS `transition`, Flutter `AnimatedContainer`, SwiftUI `.animation(_, value:)`): a live value that moves toward its source over a duration instead of jumping; a reversal mid-flight takes the share it undoes; `.repeat_forever()` / `.repeat(n)` and `.steps(n)` (CSS `animation-iteration-count` / `steps()`) cover the spinner, the caret and a pulse. Durations are theme steps — **fast 100 ms, normal 150 ms, slow 300 ms** — and a user may retune with a time and its unit; easings **linear** and **standard** (plus **`Glide`**, `Base::glide`, the settling that follows a target which keeps moving — CSS `scroll-behavior: smooth`, Flutter `ScrollController.animateTo`; `ScrollRegion` runs on it, its scroll offset the target, and `snap()` lands a move the pointer drives). A run with no time is a cut: the value is written at once, shown or not. A run is held by the widget it is handed to and advanced by the library's frame walk, so it ends with that widget; its moving value is reachable only once handed to a widget; nothing running asks for no frame. **`Timer`**: a clock that ticks at a period (Elapsed, the Toast countdown). **`after_frame`**: one-shot work deferred to after the frame (ButtonGroup, MessageList, ToastStack, Overlay, Row). The library schedules value reactions internally; [D23](lifecycle.md#ownership-rule-d23) defines who may declare them. **`FlashHandle`** (on Transition) replaces the press flash and the attention pulse. Position changes the layout resolves animate with `.transition(Property::Bounds, ..)` on the widget (CSS `transition: left/top/width/height`, Flutter `AnimatedPositioned`); a State never animates. `advance` / `own_redraw` leave the trait once nothing needs them. | [decided]; built in P114(F013)/T598 |
 | D17 | **Keyboard first, unchanged.** `KeyHint`, `KeyHintGroup`, `on_hint`, `hint_scope`, `prefix+/` and every picker keep working exactly as today. Every step of the refactoring has a test that picks by letter. | [exists] — constraint |
 | D18 | **Plugins use the same shape**, as descriptions (`heca_view::build`) with a `render()`, `Intent`s for behaviour, `on("event")` for changes. Plugin live values are planned (P085(F003)/T360); the WASM runtime is planned (P022(F003)). | descriptions [exists]; the rest [decided] |
 | D19 | **Old names are removed, never deprecated**: a rename or a new way removes the old one in the same change, and every caller in heca moves with it. heca-pro pins heca by commit and refactors to the new names when it moves its pin; the change says which names went. | [decided] |
-| D20 | **Structure**: every component and every widget in its own folder, **always `<name>/mod.rs`** (private files beside it in that folder), **one component or widget per file** — a function that builds a tree is a component. A composition that repeats is its own component, never inlined into another; it is born beside its surface and moves to `heca/src/components/<name>/mod.rs` when a second surface imports it (section 3.9). Importable by others. **Files aim under 600 lines; 800 is the hard stop** — above it, the split is agreed before anything is added. Enforced by the syntax check. | [decided] |
+| D20 | **Every component and widget has its own folder, always `<name>/mod.rs`.** One component or widget per file. A function that builds a tree counts as a component. Keep private helpers in that folder. Extract a repeated composition once and [place it beside its surface](#39-where-a-component-lives). Move it to `heca/src/components/<name>/mod.rs` when a second surface imports it. Aim for fewer than 600 lines per file. The hard limit is 800. Agree a split before adding to a file over that limit. | [decided] · [THE SYNTAX checks](development.md#component-folders) |
 | D28 | **Layout is CSS, exactly.** border-box (a border is inside the box, an outline — focus ring, selection edge — outside, taking no room); spacing is the author's `gap` / `padding`; the automatic minimum is 0 only for a scroll container (`Overflow::Hidden` / `Scroll`); `.flex(n)` is `flex: n 1 0%`, `.grow` is `flex-grow`; overflow per axis; font size and weight inherit. No rule CSS does not have: where a component needs one, it writes the CSS line itself. | [decided] |
 | D29 | **The design-system scale is rem.** Spacing and container steps are Tailwind's, shares of the UI root font (`Theme::root_font`); only `px` is a pixel. Units `em`, `ch`, `lh`, `calc(a ± b)`, `calc(n * a)`. Widgets name tokens, never numbers. | [decided] |
 | D30 | **A component is created with `Name::new(required)` + builders** (`#[heca_grid_ui::view]` on its props struct; `#[optional]` props get builders; `.key` / `.area` / `.grow` as on any widget). Its props are data — live values for state, `Intent`s for behaviour, never closures — and never app internals (stores, registries, contexts). A row of parts is composed (`Row` + children), never a widget with slot holes. | [decided] |
@@ -128,12 +128,12 @@ Measured on 2026-12-01.
 | **The host writes into widgets.** Docs teach "hold the widget's signal and `.set()` it"; heca lights each dock's cursor by calling `select_key_in_scope` every frame. | docs/widgets.md "Reactive binding"; 3 call sites | D13, D14 |
 | **Widgets report with an enum payload.** `on_change(impl Fn(Action))` + `SignalData`. | 8 widgets; `Action` / `SignalData` removed | D13 |
 | **Pane lines re-run closures.** `pane_line(name, | facts | ..)` is re-run by heca when facts change. | | D10 |
-| **Widgets wrote their own per-frame walk.** 35 widgets replaced `tick`; Pane and Image stopped passing the frame to their children; ~15 never finished their exit. The Pane one froze the sidebar rows (0.1.0-6). | 35 overrides | D16 (built in T598, not yet merged) |
+| **Widgets wrote their own per-frame walk.** 35 widgets replaced `tick`; Pane and Image stopped passing the frame to their children; ~15 never finished their exit. The Pane one froze the sidebar rows (0.1.0-6). | 35 overrides | D16 (T598) |
 | **Manual render paths.** `Keyed::show(key, build)` called every frame; `on_props` / `set_props` handing new facts every frame; the exposé rebuilt whole on every toggle. | | D1, D2 |
 | **Two flash paths.** `Flash` advanced by hand beside `FlashHandle`. | | D16 |
 | **The bars' values are copied every frame.** `sync_bar_state(state)` (`chrome/window/bar_state.rs`) copies the status line, the workspace name, the title and the columns from `AppState` into the store once a frame. | | D8: the values are live where they are born |
 | **The bars and the window are sized by hand.** Each bar gets `.width(px).height(px)` from `effective_top_bar_height()` / `effective_bottom_bar_height()` (0 when hidden); `ChromeConfig` (`chrome/window/division.rs`) and `chrome_root` subtract the bars' heights to find the panes' area. | | a `Grid` `auto 1fr auto`: bars sized by their content, the panes' area read from the laid-out tree |
-| **A bar item is controller and content in one method**, and the status line takes its data **by position** (`segments[0..2]` of a list of strings). | `chrome/bars/builtin/status_line.rs` | D4–D6, values with names (panes, focused pane, mode) |
+| **A bar item is controller and content in one method**, and the status line takes its data **by position** (`segments[0..2]` of a list of strings). | [StatusLine](../heca/src/chrome/bars/builtin/status_line/mod.rs) | D4–D6, values with names (panes, focused pane, mode) |
 | **`Overlay` follows `open` every frame** (`advance` → `settle()` reads `open` and moves the presence). | `widgets/overlay/lifecycle.rs` | D14, D16 |
 | **`Overlay` is commanded from outside**: `show()` / `close()` / `toggle()` called by heca's `LayerRegistry` (`chrome/surfaces/layers/mod.rs:308, 707, 729, 748`) and the setters `set_anchor(..)` / `set_position(..)` — beside the right forms `.open(..)`, `.anchored_to(signal)`, `.at_point_to(signal, ..)`. Two paths. | | D13: open and position are the caller's values |
 | **Numbers in `Overlay`'s API**: `beside(rect, side, gap: f64)`, `at_point(point, inset: f64, ..)`. | | theme steps |
@@ -255,7 +255,9 @@ Lay out, paint into a `Scene`, assert the `DrawCommand`s — or click and assert
 
 ### 3.9 Where a component lives
 
-The folder rules (until now in AGENTS.md § 0b, which points here once rewritten — D26), in this model:
+Give each component and widget its own `<name>/mod.rs`, even if it fits in a few lines.
+This includes a native `impl Component`, a `#[view]` or `impl View`, a dock or bar item,
+and a function that builds a UI tree. The same rule applies in extensions and examples.
 
 ```text
 heca/src/chrome/<group>/<surface>/      the surface: its controller and its own components
@@ -275,10 +277,15 @@ heca/src/components/<name>/mod.rs       a component a SECOND surface needs: move
 heca-grid-ui/src/widgets/<name>/mod.rs  a widget (section 4)
 ```
 
-- One folder per component, even when it contains only `mod.rs`. Its `mod.rs` defines the type
-  and its implementation; the parent module declares the submodule and may re-export the type.
-- Born beside its surface; moved to `heca/src/components/` the day a second surface imports it.
-- Public components are importable by extensions (heca-pro) with a plain `use`.
+- Define the type and its `Component` or `View` implementation in `mod.rs`. A separate tree
+  builder goes in its own module, as in [the detail layer](../heca/examples/extend_heca/detail/mod.rs).
+- Private builders, data, lifecycle methods and tests can live beside `mod.rs`. A second component
+  gets a subfolder. For example, [Input](../heca-grid-ui/src/widgets/input/mod.rs) has private
+  [builders](../heca-grid-ui/src/widgets/input/builders.rs) and a separate
+  [content component](../heca-grid-ui/src/widgets/input/content/mod.rs).
+- Keep a composition beside its first surface. Move it once a second surface imports it.
+  The parent declares the module and re-exports public types so callers keep their imports,
+  including extensions using [`heca::FolderLine`](../heca/src/components/folder_line/mod.rs).
 - **Files aim under 600 lines; 800 is the hard stop** (D20). An oversized file met while doing
   something else is reported and its split proposed.
 

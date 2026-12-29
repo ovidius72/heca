@@ -124,6 +124,10 @@ impl<T: AsRef<str>, const N: usize> IntoRows for [T; N] {
     }
 }
 
+fn track_number(text: &str) -> Result<f32, TrackParseError> {
+    super::layout_number(text).ok_or(TrackParseError)
+}
+
 impl std::str::FromStr for Track {
     type Err = TrackParseError;
 
@@ -155,17 +159,10 @@ impl std::str::FromStr for Track {
             return Ok(Track::MinMax(min, max));
         }
         if let Some(fr) = low.strip_suffix("fr") {
-            return fr
-                .trim()
-                .parse()
-                .map(Track::Fr)
-                .map_err(|_| TrackParseError);
+            return track_number(fr.trim()).map(Track::Fr);
         }
-        // `px` is optional and means the same as no suffix — the rule `Length` and `Space` follow.
         let px = low.strip_suffix("px").map_or(low.as_str(), str::trim_end);
-        px.parse::<f32>()
-            .map(Track::Px)
-            .map_err(|_| TrackParseError)
+        track_number(px).map(Track::Px)
     }
 }
 
@@ -220,7 +217,7 @@ impl From<&String> for Track {
 impl From<f32> for Track {
     /// A bare number is pixels, the same forgiving reading every other size takes.
     fn from(v: f32) -> Self {
-        Track::Px(v)
+        super::layout_value(v).map_or(Track::Auto, Track::Px)
     }
 }
 
@@ -259,13 +256,13 @@ impl<'de> Deserialize<'de> for Track {
                     .map_err(|_| E::custom(format!("not a track size: {v}")))
             }
             fn visit_f64<E: serde::de::Error>(self, v: f64) -> Result<Track, E> {
-                Ok(Track::Px(v as f32))
+                Ok(Track::from(v as f32))
             }
             fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<Track, E> {
-                Ok(Track::Px(v as f32))
+                Ok(Track::from(v as f32))
             }
             fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Track, E> {
-                Ok(Track::Px(v as f32))
+                Ok(Track::from(v as f32))
             }
         }
         d.deserialize_any(V)
@@ -304,24 +301,30 @@ impl Track {
     pub(super) fn to_taffy(self) -> taffy::style::TrackSizingFunction {
         use taffy::prelude::*;
         match self {
-            Track::Px(v) => length(v),
+            Track::Px(v) => super::layout_value(v).map_or_else(auto, length),
             // **A fraction is `minmax(0, <n>fr)`, which is what an author means by it.**
             //
             // A bare `fr` track carries an automatic minimum of its own CONTENT, so a track holding
             // something tall grows past its share and pushes its neighbours out of the box — two
             // docks in one sidebar, and the second one off the bottom. The floor has to go for the
             // fraction to be a fraction, and it goes here so no grid, and no caller, meets it.
-            Track::Fr(v) => minmax(length(0.0_f32), fr(v)),
+            Track::Fr(v) => {
+                super::layout_value(v).map_or_else(auto, |v| minmax(length(0.0_f32), fr(v)))
+            }
             Track::Auto => auto(),
             Track::MinContent => min_content(),
             Track::MaxContent => max_content(),
             Track::MinMax(min, max) => {
                 use taffy::style::{MaxTrackSizingFunction as Max, MinTrackSizingFunction as Min};
                 minmax(
-                    length::<f32, Min>(min),
+                    super::layout_value(min).map_or_else(auto::<Min>, length::<f32, Min>),
                     match max {
-                        TrackMax::Px(v) => length::<f32, Max>(v),
-                        TrackMax::Fr(v) => fr::<f32, Max>(v),
+                        TrackMax::Px(v) => {
+                            super::layout_value(v).map_or_else(auto::<Max>, length::<f32, Max>)
+                        }
+                        TrackMax::Fr(v) => {
+                            super::layout_value(v).map_or_else(auto::<Max>, fr::<f32, Max>)
+                        }
                         TrackMax::Auto => auto::<Max>(),
                         TrackMax::MaxContent => max_content::<Max>(),
                     },
@@ -343,6 +346,24 @@ pub struct GridCell {
     pub col_span: u16,
     /// Number of rows spanned (≥ 1), or [`GridCell::ALL`] for every row there are.
     pub row_span: u16,
+}
+
+/// Owned by the layout container so that any component composing a Grid keeps its tracks.
+#[derive(Default)]
+pub(crate) struct GridTracks {
+    pub(crate) columns: Vec<Track>,
+    pub(crate) rows: Vec<Track>,
+    pub(crate) areas: Vec<String>,
+}
+
+impl GridTracks {
+    pub(crate) fn template(&self) -> GridTemplate<'_> {
+        GridTemplate {
+            columns: &self.columns,
+            rows: &self.rows,
+            areas: &self.areas,
+        }
+    }
 }
 
 /// **A grid's template**, borrowed from the widget that owns it — what a child's placement is

@@ -1,15 +1,17 @@
 """D20 detection of native widgets, views and functions that build widget trees."""
 
 import re
-from pathlib import Path
+from pathlib import PurePosixPath
+
+from syntax_git import physical_lines
 from syntax_rust import (block_end, generic_end, imported_path, imports_in, module_items, module_sources,
                          production_code, widget_identity)
 
 
 TYPE_PATH = r"((?:::)?(?:\w+::)*\w+)"
 VIEW_DECL = re.compile(
-    r"#\[([\w:]+)(?:\(root\))?\]\s*(?:#\[[^\]]+\]\s*)*"
-    r"(?:pub(?:\([\w:]+\))?\s+)?struct\s+(\w+)", re.M)
+    r"(?=#\s*\[\s*([\w:]+)\s*(?:\(\s*root\s*\))?\s*\]\s*(?:#\s*\[[^\]]+\]\s*)*"
+    r"(?:pub(?:\([^)]*\))?\s+)?struct\s+(\w+))", re.M)
 TRAIT_IMPL = re.compile(r"\bimpl\s+" + TYPE_PATH + r"\s+for\s+" + TYPE_PATH)
 INHERENT_IMPL = re.compile(r"\bimpl(?:<[^>]*>)?\s+" + TYPE_PATH + r"\s*(?:<[^{};]*>)?\s*(?:where\b[^{};]*)?\{", re.M)
 # Match the result of the function itself, skipping any callback parameter lists.
@@ -17,10 +19,17 @@ PARAMETERS = r"(?:[^()]|\((?:[^()]|\([^()]*\))*\))*"
 RESULT = r"\s*->\s*(?:\(\s*)?(?:impl\s+)?"
 BOUND = re.compile(r"([\w:']+)\s*")
 PLUS = re.compile(r"\s*\+\s*")
-BUILDS_A_TREE = re.compile(
-    r"\bfn\s+(?:build|render)\s*\(\s*&?(?:mut\s+)?self\b" + PARAMETERS + r"\)" + RESULT
-)
 TREE_FN = re.compile(r"\bfn\s+(\w+)\s*(?:<[^>]*>)?\((" + PARAMETERS + r")\)" + RESULT)
+WRAPPED = re.compile(r"(?:(?:core|std|alloc)::(?:result|option|boxed)::)?"
+                     r"(?:Option|Result|Box|Vec)\s*<\s*(?:(?:impl|dyn)\s+)?")
+CONSTRUCTOR = re.compile(TYPE_PATH + r"::(?:new|from|row|column)\s*\(")
+CHILD = re.compile(r"\.(?:child|panel|leading|trailing|header|footer|action)\s*\(\s*" + CONSTRUCTOR.pattern)
+PARENT = re.compile(TYPE_PATH + r"::new\s*\(" + PARAMETERS + r"\)"
+                    + r"(?:\s*\.\w+\s*\(" + PARAMETERS + r"\))*\s*\.child\s*\(")
+LAYER = re.compile(r"\.layer\s*\(" + PARAMETERS + r"\)\s*(?:\.arg\s*\(" + PARAMETERS
+                   + r"\)\s*)*\.view\s*\(\s*(?:move\s+)?\|")
+WIDGET_TRAITS = {"Component", "View"}
+CONTROLLER_TRAITS = {"BarItem", "Provider"}
 
 
 def ui_symbol(spelling, imports):
@@ -41,28 +50,28 @@ def declarations(text, imports):
             yield match.start(), match[2], "View"
     for match in TRAIT_IMPL.finditer(text):
         trait = ui_symbol(match[1], imports)
-        if trait in {"Component", "View"}:
+        if trait in WIDGET_TRAITS or trait in CONTROLLER_TRAITS:
             yield match.start(), match[2].removeprefix("self::"), trait
 
 
 def widget_types(text):
     return {name.split("::")[-1] for _, _, body in module_sources(production_code(text))
-            for _, name, _ in declarations(body, imports_in(body))}
+            for _, name, kind in declarations(body, imports_in(body)) if kind in WIDGET_TRAITS}
 
 
 ARGUMENT = re.compile(r"\b(\w+)\s*:\s*(?:&\s*(?:mut\s+)?)?(?:impl\s+)?" + TYPE_PATH)
 
 
-def modifies_input(text, fn, resolve, widget):
+def modifies_input(body, fn, resolve, widget):
     """A same-typed argument can also be the child of a newly built tree."""
+    # A trait can forward its receiver or call an injected factory. Only
+    # forwarding bare arguments is transparent, never a new child or wrapper.
+    args = {name for name, _ in ARGUMENT.findall(fn[2])}
+    forward = re.fullmatch(r"(?:return\s+)?self\s*(?:\.\s*clone\s*)?\(([^()]*)\)\s*;?", body.strip())
+    if forward and all(value in args for value in parts(forward[1], ",")):
+        return True
     inputs = {var for var, arg in ARGUMENT.findall(fn[2]) if resolve(arg) == widget}
-    if not inputs:
-        return False
-    start = text.find("{", fn.end())
-    if start < 0:
-        return False
-    body = text[start + 1:block_end(text, start + 1) - 1].strip()
-    return returns_input(body, inputs)
+    return bool(inputs) and returns_input(body, inputs)
 
 
 def parts(text, separator):
@@ -134,9 +143,8 @@ def derived(expression, names):
     return bool(returned and returned[1] in names)
 
 
-def result_widget(text, fn, resolve):
+def result_widget(text, pos, resolve):
     """Resolve each top-level bound, skipping the types inside its generic arguments."""
-    pos = fn.end()
     while bound := BOUND.match(text, pos):
         widget = resolve(bound[1])
         if widget:
@@ -150,16 +158,63 @@ def result_widget(text, fn, resolve):
     return None
 
 
-def builders(text, resolve):
-    """Accept modifiers while checking functions that construct a new root."""
+def constructs_tree(fn, body, resolve, widget, require_constructor):
+    """A modifier or registry adapter may author a new subtree of its own."""
+    if any(resolve(call[1]) for call in CHILD.finditer(body)):
+        return True
+    for name, kind in re.findall(r"\blet\s+(\w+)\s*=\s*" + CONSTRUCTOR.pattern, body):
+        if resolve(kind) and re.search(r"\.child\s*\(\s*" + name + r"\s*\)", body):
+            return True
+    arguments = {name.rsplit("::", 1)[-1] for _, name in ARGUMENT.findall(fn[2])}
+    if {"ViewNode", "RealizeCx"} <= arguments or modifies_input(body, fn, resolve, widget):
+        return False
+    return not require_constructor or any(resolve(call[1]) for call in CONSTRUCTOR.finditer(body))
+
+
+def tree_functions(text, resolve, *, methods=False):
+    """Keep getters, modifiers and registry decoders distinct from authored trees."""
     for fn in module_items(text, TREE_FN):
-        widget = result_widget(text, fn, resolve)
-        if widget and not modifies_input(text, fn, resolve, widget):
-            yield fn.start(), fn[1], "function"
-    for impl in INHERENT_IMPL.finditer(text):
-        end = block_end(text, impl.end())
-        if any(result_widget(text, m, resolve) for m in BUILDS_A_TREE.finditer(text, impl.end(), end)):
-            yield impl.start(), impl[1].removeprefix("self::"), "builder"
+        pos = fn.end()
+        while wrapper := WRAPPED.match(text, pos):
+            pos = wrapper.end()
+        if factory := re.compile(r"Fn(?:Once|Mut)?\s*\(" + PARAMETERS + r"\)" + RESULT).match(text, pos):
+            pos = factory.end()
+        widget = result_widget(text, pos, resolve)
+        if not widget:
+            continue
+        start = text.find("{", fn.end())
+        if start < 0 or ";" in text[fn.end():start]:
+            continue
+        body = text[start + 1:block_end(text, start + 1) - 1]
+        # A getter or fallible decoder can also return an existing widget.
+        require_constructor = pos != fn.end() or (methods and fn[1] not in {"build", "render"})
+        if constructs_tree(fn, body, resolve, widget, require_constructor):
+            yield fn
+
+
+def builders(text, resolve):
+    for fn in tree_functions(text, resolve):
+        yield fn.start(), fn[1], "function"
+    for impl in module_items(text, INHERENT_IMPL):
+        body = text[impl.end():block_end(text, impl.end()) - 1]
+        for index, method in enumerate(tree_functions(body, resolve, methods=True)):
+            owner = impl[1].removeprefix("self::")
+            if index:
+                yield impl.end() + method.start(), owner + "::" + method[1], "function"
+            else:
+                yield impl.start(), owner, "builder"
+    # Local functions and trait defaults can construct a separate tree too.
+    blocks = re.compile(r"\b(?:fn\s+\w+\s*\([^;{}]*?\)|trait\s+\w+|impl\s+[\w:]+\s+for\s+[\w:]+)[^;{}]*\{")
+    for block in blocks.finditer(text):
+        if re.match(r"impl\s+(?:[\w:]+::)?(?:Component|View|BarItem|Provider)\s+for\b", block[0]):
+            continue
+        body = text[block.end():block_end(text, block.end()) - 1]
+        for method in tree_functions(body, resolve, methods=True):
+            yield block.end() + method.start(), method[1], "function"
+    # A layer's inline factory is the component. A reference to a named factory
+    # is only a registration, checked where that factory is defined.
+    for index, layer in enumerate(LAYER.finditer(text), 1):
+        yield layer.start(), f"inline layer {index}", "function"
 
 
 def absolute_target(name, module):
@@ -175,7 +230,7 @@ def absolute_target(name, module):
 
 def exported_target(sources, root, module, name):
     """The named import of a module, as spelled relative to that module."""
-    folder = Path(*root, *module)
+    folder = PurePosixPath(*root, *module)
     candidates = ([folder / "mod.rs", folder.with_suffix(".rs")] if module else
                   [folder / "lib.rs", folder / "main.rs"])
     for candidate in candidates:
@@ -187,7 +242,7 @@ def exported_target(sources, root, module, name):
 def target_identity(name, imports, path, prefix, sources):
     """Normalize an impl target relative to its module, following named re-exports."""
     target = imported_path(name, imports).removeprefix("self::")
-    parts = Path(path).with_suffix("").parts if path else ()
+    parts = PurePosixPath(path).with_suffix("").parts if path else ()
     if "src" not in parts or "::" not in target:
         return target
     root = parts.index("src") + 1
@@ -214,18 +269,57 @@ def definitions(source, widgets, path, sources=None):
     for prefix, offset, text in module_sources(production_code(source)):
         imports = imports_in(text)
         declared = list(declarations(text, imports))
-        local = widgets | {name.split("::")[-1] for _, name, _ in declared}
+        local = widgets | {name.split("::")[-1] for _, name, kind in declared if kind in WIDGET_TRAITS}
+        # Typed parents such as HStack need not have a native type of the same
+        # name. The SDK also exports non-widget data (Command, KeyCap, ...).
+        parents = {imported_path(parent[1], imports) for parent in PARENT.finditer(text)}
+
+        shadowed = set(re.findall(r"\b(?:struct|enum|union)\s+(\w+)", text))
+        shadowed.difference_update(name for _, name, kind in declared if kind in WIDGET_TRAITS)
 
         def resolve(name):
-            return widget_identity(name, imports, local, path)
+            if name in shadowed:
+                return None
+            if sources and imported_path(name, imports).startswith(("super::", "self::", "crate::")):
+                resolved = target_identity(name, imports, path, prefix, sources)
+                if resolved.startswith("crate::heca_grid_ui::"):
+                    return widget_identity(resolved[7:], {}, local, path, parents)
+            return widget_identity(name, imports, local, path, parents)
 
         for start, name, kind in [*declared, *builders(text, resolve)]:
             line = offset + text.count("\n", 0, start) + 1
             if kind != "function":
                 name = target_identity(name, imports, path, prefix, sources)
-            found.setdefault(prefix + name, (line, kind, bool(prefix)))
-    return found
+            found.setdefault(prefix + name, (line, bool(prefix)))
+    return sorted((line, name, nested) for name, (line, nested) in found.items())
 
 
-def components_in(text, widgets=frozenset(), path=""):
-    return sorted((line, name) for name, (line, _, _) in definitions(text, widgets, path).items())
+MAX_LINES = 800
+MODULE_CHECKS = {
+    "one-component-per-module": "more than one component or widget in this file ({names}) — "
+    "one component per file, in its own module (`<name>/mod.rs`), imported where "
+    "it is used; helpers stay in that file or in a module that defines no component",
+    "file-length": "more than 800 lines — split the file by responsibility (D20)",
+    "component-in-own-folder": "a component or widget defined outside its own folder — move the "
+    "definition to `<name>/mod.rs` (D20)",
+}
+
+
+def module_findings(path, source, widgets, baseline="", *, tests=False, sources=None):
+    """Report D20 for the whole module, even when the only change is a rename."""
+    limit = max(MAX_LINES, len(physical_lines(baseline)))
+    if len(physical_lines(source)) > limit:
+        yield limit + 1, "file-length", MODULE_CHECKS["file-length"]
+    if tests:
+        return
+    ordered = definitions(source, widgets, path, sources)
+    if len(ordered) > 1:
+        yield ordered[1][0], "one-component-per-module", MODULE_CHECKS["one-component-per-module"].format(
+            names=", ".join(name for _, name, _ in ordered))
+    # A catalog declares modules. An inline module does not have its own folder.
+    file = PurePosixPath(path)
+    home = file.name == "mod.rs" and file.parent.name not in {"", "src", "widgets", "components"}
+    for line, _, nested in ordered:
+        if not home or nested:
+            yield line, "component-in-own-folder", MODULE_CHECKS["component-in-own-folder"]
+            break

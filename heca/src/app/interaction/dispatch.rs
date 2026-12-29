@@ -4,31 +4,26 @@ use super::route::route_interaction;
 use super::types::{InteractionIntent, InteractionSource, RouteDecision};
 use super::view_intent::{IntentOutcome, dispatch_view_intent};
 use crate::actions::ActionRegistry;
+use crate::app::overlays;
 use crate::app_state::AppState;
-use crate::chrome::Intent as ViewIntent;
+use crate::chrome::{Intent as ViewIntent, LayerRegistry, OverlayId};
 use crate::input::WmAction;
 use crate::keymap::ActionRef;
 
-/// The single public entry point for user-initiated WM actions.
-///
-/// Routes the action through the interaction policy layer. If allowed,
-/// executes via the registry. If blocked, silently discards.
-///
-/// Handler-to-handler calls should use `registry.execute()` directly —
-/// they bypass the router because they're inside an already-allowed
-/// interaction.
-/// The overlay an overlay-control action acts on: the one it names, or — bare, as from a bound key
-/// or an RPC line, which cannot name a runtime id — the front-most visible modal layer. `None` when
-/// nothing is open.
-pub(super) fn target_overlay(
-    state: &AppState,
-    named: Option<crate::chrome::OverlayId>,
-) -> Option<crate::chrome::OverlayId> {
+/// A button answers its own surface. Only a bare key or RPC command targets the front modal.
+fn target_overlay(
+    layers: &LayerRegistry,
+    window: &heca_grid_ui::Flex,
+    source: InteractionSource,
+    named: Option<OverlayId>,
+) -> Option<OverlayId> {
     named.or_else(|| {
-        state
-            .layers
-            .top_modal_id(state.window_root.tree())
-            .map(crate::chrome::OverlayId)
+        let target = match source {
+            // A queued gesture can outlive its surface. It cannot answer another one.
+            InteractionSource::Surface(key) => layers.layer_of_surface(key),
+            _ => layers.top_modal_id(window),
+        };
+        target.map(OverlayId)
     })
 }
 
@@ -39,37 +34,16 @@ pub(super) fn resolve_overlay_control(
     source: InteractionSource,
     action: &WmAction,
 ) {
-    let (named, result) = match action {
+    let (named, answer) = match action {
         WmAction::SubmitOverlay { overlay, action } => (*overlay, Some(action.clone())),
         WmAction::CloseOverlay { overlay } => (*overlay, None),
         _ => return,
     };
-    // **Which overlay, when the call did not say**: the one whose widgets sent it. A dialog's
-    // button sends `submit_overlay` by name, and its layer's listener stamps the call with that
-    // layer (`InteractionSource::Surface`), so the button answers its own dialog — not whichever
-    // modal happens to be in front. Only a call from nowhere in particular falls to the front one.
-    let named = named.or_else(|| match source {
-        InteractionSource::Surface(key) => state
-            .layers
-            .layer_of_surface(key)
-            .map(crate::chrome::OverlayId),
-        _ => None,
-    });
-    let Some(overlay) = target_overlay(state, named) else {
+    let Some(overlay) = target_overlay(&state.layers, state.window_root.tree(), source, named)
+    else {
         return;
     };
-    let result = match result {
-        // Marshal the modal body's named value fields (input/toggle/checkbox) into the result
-        // `data` before the overlay is popped.
-        Some(id) => crate::chrome::ModalResult::Action {
-            id,
-            data: crate::chrome::collect_overlay_form(state, overlay),
-        },
-        // A named host layer (the exposé) has no completion to resolve, so it is simply hidden; an
-        // overlay with one is resolved as a dismissal, which is what pops it and runs its completion.
-        None => crate::chrome::ModalResult::Dismissed,
-    };
-    crate::chrome::resolve_overlay(state, registry, overlay, result);
+    overlays::resolve(state, registry, overlay, answer);
 }
 
 /// **A palette that has closed itself no longer covers anything.** Running a palette row closes the
@@ -86,9 +60,7 @@ fn settle_closed_palette(state: &mut AppState, registry: &ActionRegistry) {
     if heca_reactive::SignalGet::get_untracked(&up.open) {
         return;
     }
-    let id = up.id;
-    state.open_palette = None;
-    crate::chrome::resolve_overlay(state, registry, id, crate::chrome::ModalResult::Dismissed);
+    overlays::resolve(state, registry, up.id, None);
 }
 
 pub(crate) fn dispatch_intent(
@@ -204,6 +176,14 @@ pub(crate) fn focus_container_then_action(
     dispatch_view_intent(state, registry, source, action)
 }
 
+/// The single public entry point for user-initiated WM actions.
+///
+/// Routes the action through the interaction policy layer. If allowed,
+/// executes via the registry. If blocked, silently discards.
+///
+/// Handler-to-handler calls should use `registry.execute()` directly —
+/// they bypass the router because they're inside an already-allowed
+/// interaction.
 pub(crate) fn dispatch_action(
     state: &mut AppState,
     registry: &ActionRegistry,
@@ -264,5 +244,37 @@ pub(super) fn typed(
             }
         }
         other => other,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::chrome::{LayerKind, new_window_root};
+    use heca_grid_ui::{Flex, WidgetModel};
+
+    #[test]
+    fn a_late_button_cannot_answer_the_next_modal() {
+        let mut layers = LayerRegistry::default();
+        let mut window = new_window_root();
+        let mut open = |layers: &mut LayerRegistry| {
+            let mut root = WidgetModel::new(Flex::row());
+            root.base_mut().captures_keyboard = Some(true);
+            layers.add(None, LayerKind::Persistent, root, &mut window)
+        };
+        let first = open(&mut layers);
+        let source = InteractionSource::Surface(layers.surface_key(first));
+        let next = open(&mut layers);
+        let front = Some(OverlayId(next));
+        assert_eq!(
+            target_overlay(&layers, &window, source, None),
+            Some(OverlayId(first))
+        );
+        assert_eq!(target_overlay(&layers, &window, source, front), front);
+        layers.remove(&mut window, first);
+        for bare in [InteractionSource::Keyboard, InteractionSource::Rpc] {
+            assert_eq!(target_overlay(&layers, &window, bare, None), front);
+        }
+        assert_eq!(target_overlay(&layers, &window, source, None), None);
     }
 }

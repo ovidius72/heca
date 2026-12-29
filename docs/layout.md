@@ -136,17 +136,14 @@ says which one it belongs in — CSS's `grid-template-areas` and `grid-area`:
 
 ```rust
 Grid::new()
-    .template_column("22px 1fr auto")
+    .template_column("auto 1fr auto")
     .template_row("auto auto")
-    .template_area(["dot title tag",
-                    ".   sub   ."])
-    .gap("1")
-    .child([
-        Icon::new(Glyph::Terminal).area("dot"),
-        Label::new("nvim").area("title"),
-        Badge::success("RUN").area("tag"),
-        Label::new("~/src").area("sub"),
-    ])
+    .template_area(["dot title tag", ". sub ."])
+    .gap(Spacing::S1)
+    .child(Icon::new(Glyph::Terminal).area("dot"))
+    .child(Label::new("nvim").area("title"))
+    .child(Badge::success("RUN").area("tag"))
+    .child(Label::new("~/src").area("sub"));
 ```
 
 `.` or `_` marks an empty cell, and a name covering several cells is the box around them.

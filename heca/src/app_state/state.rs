@@ -215,11 +215,9 @@ pub struct AppState {
     pub(crate) pane_chips: crate::chrome::PaneChips,
     /// Every sidebar pane-row line there is, by name. Client state, like the buttons and chips.
     pub(crate) pane_lines: crate::chrome::PaneRowLines,
-    /// Host-owned overlay stack: pending modal completions + action metadata keyed by
-    /// [`OverlayId`](crate::chrome::OverlayId). The overlays' *visual* trees live in
-    /// [`layers`](AppState::layers) (Modal band); this holds only the result callbacks the
-    /// overlay-control actions (`SubmitOverlay`/`CloseOverlay`) resolve. See `chrome::surfaces::overlay`.
-    pub overlays: crate::chrome::OverlayHost,
+    /// Pending forms and completions keyed by [`OverlayId`](crate::chrome::OverlayId).
+    /// The window tree owns their widgets. The host resolves or discards each result once.
+    pub overlays: crate::app::overlays::OverlayHost,
     /// Display shortcuts for every bound action, keyed by config name, resolved from
     /// config at load/reload (so tooltips/hints show the user's real, rebindable
     /// keys — never the defaults when overridden). Any chrome button looks its own
@@ -262,7 +260,7 @@ pub struct AppState {
     /// never a per-widget timer the host would have to keep in step.
     pub widget_frame_due: Option<std::time::Instant>,
     // (The right-click context menu + the destructive-confirm prompt are now host-owned overlay
-    // layers opened by `open_modal` (`chrome::surfaces::overlay`) and the context menu presenter
+    // layers opened by `app::overlays::open_modal` and the context menu presenter
     // (`chrome::surfaces::context_menu`) — not bespoke fields here.)
     /// Most recently focused pane (for "go back" behavior).
     pub last_focused: Option<PaneId>,

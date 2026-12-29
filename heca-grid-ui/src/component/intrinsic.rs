@@ -94,7 +94,14 @@ pub struct MountedHooks {
     fields: Option<Rc<RefCell<Fields>>>,
 }
 
-struct MountScope(Scope);
+pub(super) struct MountScope(Scope);
+
+impl MountScope {
+    pub(super) fn run<T: 'static>(make: impl FnOnce() -> T) -> (T, Self) {
+        let scope = Self(Scope::new());
+        (with_scope(scope.0, make), scope)
+    }
+}
 
 impl Drop for MountScope {
     fn drop(&mut self) {
@@ -130,10 +137,8 @@ impl MountedHooks {
     /// Run the declared hook in its own scope. Both it and the value returned live until
     /// after unmount, even if the caller keeps the detached widget.
     pub fn run_mount<T: 'static>(&mut self, mount: impl FnOnce() -> T) {
-        let scope = MountScope(Scope::new());
-        let guard = with_scope(scope.0, mount);
         // Tuple fields drop in order: the guard can still read values created in the hook.
-        self.resource = Some(Box::new((guard, scope)));
+        self.resource = Some(Box::new(MountScope::run(mount)));
     }
 
     /// Lend the hook its instance-owned effects beside any installed window services.

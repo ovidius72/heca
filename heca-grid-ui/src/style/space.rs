@@ -22,10 +22,12 @@ pub trait SpaceExt {
 
 impl<S: heca_theme::Scale> SpaceExt for Token<S> {
     fn resolve(self, font_px: f32) -> f32 {
-        self.resolve_in(font_px, &crate::layout::laid_out().1)
+        super::layout_value(self.resolve_in(font_px, &crate::layout::laid_out().1))
+            .unwrap_or_default()
     }
     fn resolve_at(self, font_px: f32, size: crate::style::WidgetSize) -> f32 {
-        size.pick(&self.resolve_by_size(font_px, &crate::layout::laid_out().1))
+        let px = size.pick(&self.resolve_by_size(font_px, &crate::layout::laid_out().1));
+        super::layout_value(px).unwrap_or_default()
     }
 }
 

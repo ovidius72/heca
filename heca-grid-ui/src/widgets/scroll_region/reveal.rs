@@ -18,7 +18,7 @@ impl ScrollRegion {
     /// it won't jump if the item is already on screen.
     pub fn ensure_visible(&mut self, visual_rect: Rectangle) {
         self.sync_shift();
-        let vp = self.base.bounds;
+        let vp = self.viewport();
         let off = self.applied_offset;
         let natural_top = visual_rect.loc.y + off;
         let natural_bot = natural_top + visual_rect.size.h;
@@ -50,7 +50,7 @@ impl ScrollRegion {
     /// whichever way the cards are laid out.
     pub fn center_on(&mut self, visual_rect: Rectangle) {
         self.sync_shift();
-        let vp = self.base.bounds;
+        let vp = self.viewport();
         if self.scrolls_y() {
             let natural_top = visual_rect.loc.y + self.applied_offset;
             let mid = natural_top + visual_rect.size.h / 2.0;
@@ -87,28 +87,10 @@ impl ScrollRegion {
     /// never shorter, so a region that overflows vertically still overflows once it has reserved
     /// the space.
     pub(super) fn reserve_scrollbar_gutters(&mut self) {
-        // Read the overflow flags before borrowing the layout mutably.
-        let (v_overflow, h_overflow) = (self.v_overflow(), self.h_overflow());
-        // A step is the theme's, and this compares against a fixed gutter — so the authored
-        // padding has to become pixels before the two can be weighed against each other.
-        let font = self.base.font;
-        let layout = &mut self.base.style.layout;
-        // What the other side of each axis already insets by. The bar takes the LARGER of that and
-        // the gutter, never the sum: where the padding is already roomy enough the bar simply sits
-        // in it, both sides stay equal, and nothing looks lopsided. Space is only added when the
-        // bar genuinely needs more than is already there.
-        let base_x = layout.padding_x.unwrap_or(layout.padding).resolve(font);
-        let base_y = layout.padding_y.unwrap_or(layout.padding).resolve(font);
-        let gutter = scrollbar_gutter(font) as f32;
-        // The reservation is a measured number, not an authored step — it is what the bar needs.
-        let want_x = v_overflow.then(|| crate::style::Space::Px(base_x.max(gutter)));
-        let want_y = h_overflow.then(|| crate::style::Space::Px(base_y.max(gutter)));
-        if layout.padding_right != want_x || layout.padding_bottom != want_y {
-            layout.padding_right = want_x;
-            layout.padding_bottom = want_y;
-            self.base.mark_needs_paint();
-        }
+        let (right, bottom) = self.gutters();
+        self.base.reserve_gutters(right as f32, bottom as f32);
     }
+
     /// Keep the descendant that asked to be visible in view — the keyboard's half of scrolling.
     ///
     /// Any widget whose [`Base::wants_visible`](crate::Base::wants_visible) is true (keyboard focus
@@ -141,11 +123,11 @@ impl ScrollRegion {
             .collect();
         let changed = next.first().is_some_and(|request| {
             let previous = self.last_revealed.iter().find(|old| old.0 == request.0);
-            let resized = self.last_reveal_viewport != Some(self.base.bounds.size);
+            let resized = self.last_reveal_viewport != Some(self.viewport().size);
             (previous != Some(request) || resized) && (!self.reveal_paused || previous.is_none())
         });
         self.last_revealed = next;
-        self.last_reveal_viewport = Some(self.base.bounds.size);
+        self.last_reveal_viewport = Some(self.viewport().size);
         let Some((_, rect)) = requests.first().copied() else {
             return;
         };

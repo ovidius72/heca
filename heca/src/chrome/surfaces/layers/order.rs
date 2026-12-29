@@ -81,14 +81,6 @@ impl LayerRegistry {
         out
     }
 
-    /// The currently-visible layers in **back → front** paint order (Background first, Modal
-    /// last on top). Consumed by `paint_layers`.
-    pub(crate) fn visible_back_to_front(&self) -> Vec<&DynamicLayer> {
-        let mut out = self.visible_front_to_back();
-        out.reverse();
-        out
-    }
-
     /// The front-most active modal layer (the one that captures input), **in the order the user
     /// is looking at** — the same order [`visible_front_to_back`](Self::visible_front_to_back)
     /// paints in.

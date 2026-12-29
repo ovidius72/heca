@@ -29,9 +29,7 @@ const BRACKET_DIM_ALPHA: u8 = 80;
 pub struct PaintCx<'a> {
     pub(super) scene: &'a mut Scene,
     pub(super) theme: &'a Theme,
-    /// Visible viewport size in logical px. Widgets that place overlays (e.g. a
-    /// `Select` dropdown) use it to flip/cap against the screen. Defaults to
-    /// "infinite" so non-host callers (tests) keep the open-below behavior.
+    /// Visible viewport in logical pixels, unbounded until supplied by the host.
     pub(super) viewport: Size,
     /// The **inherited content color** for the subtree currently being painted — see
     /// [`with_content_color`](Self::with_content_color). `None` at the root.
@@ -71,7 +69,7 @@ impl<'a> PaintCx<'a> {
         Self {
             scene,
             theme,
-            viewport: Size::new(f64::MAX, f64::MAX),
+            viewport: Base::UNKNOWN_VIEWPORT,
             content_color: None,
             published_accent: None,
             content_glow: None,

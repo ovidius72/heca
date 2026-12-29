@@ -129,10 +129,12 @@ impl<T: Clone + PartialEq + 'static> Controlled<T> {
 
 /// Declare which local value belongs to a keyed control across a render.
 macro_rules! retain_value {
-    ($($field:ident),+ $(,)?) => {
+    ($($field:ident),* $(; $($local:ident),+)? $(=> $restore:ident)? $(,)?) => {
         fn hand_to(&mut self, kept: &mut dyn crate::Component) {
             if let Some(old) = kept.as_any_mut().downcast_mut::<Self>() {
-                $(self.$field.inherit(&old.$field);)+
+                $(self.$field.inherit(&old.$field);)*
+                $($(heca_reactive::SignalUpdate::set(&self.$local, heca_reactive::SignalGet::get_untracked(&old.$local));)+)?
+                $(self.$restore(old);)?
                 crate::reconcile::refresh_native(self, old);
             }
         }

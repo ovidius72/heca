@@ -1,13 +1,13 @@
+use heca_grid_ui::widgets::{Menu, MenuItem};
 use heca_view::{DropdownItem, Intent, PropValue};
+
+use super::super::{merge_contributions, pane_menu::pane_action_items};
 
 use crate::app::interaction::{InteractionIntent, InteractionSource};
 use crate::chrome::ChromeIntentEmitter;
 
 #[test]
 fn a_floating_pane_menu_filters_catalogued_actions_from_every_contributor() {
-    use super::super::{pane_menu::pane_action_items, present::floating_pane_menu};
-    use heca_grid_ui::widgets::{Menu, MenuItem};
-
     let catalog = crate::actions::ActionCatalog::with_builtins();
     let emit = ChromeIntentEmitter::of(InteractionSource::MouseContent, |_, _| {});
     let mut items = pane_action_items(true);
@@ -16,18 +16,16 @@ fn a_floating_pane_menu_filters_catalogued_actions_from_every_contributor() {
         "Plugin zoom",
         Intent::new("zoom_column"),
     ));
-    let contributions =
-        crate::chrome::surfaces::context_menu::menu_from_items("", "", "", items, &catalog, &emit);
-    let assembled = Menu::new("Pane", "")
+    let declared = Menu::new("Pane", "")
         .child(MenuItem::new().label("Refresh content").on_click(|| {}))
         .child(
             MenuItem::new()
                 .label("Content split")
                 .on_intent(Intent::new("split_horizontal"), |_| {}),
-        )
-        .extend(contributions.into_items());
+        );
+    let menu = merge_contributions(declared, items, &catalog, &emit, true);
     assert_eq!(
-        floating_pane_menu(assembled, &catalog).item_labels(),
+        menu.item_labels(),
         [
             "Refresh content",
             "Float / unfloat",
@@ -61,10 +59,8 @@ fn a_contributed_row_carries_the_action_it_runs() {
         }
     });
 
-    let menu = crate::chrome::surfaces::context_menu::menu_from_items(
-        "",
-        "",
-        "",
+    let menu = merge_contributions(
+        Menu::new("Pane", ""),
         vec![heca_view::DropdownItem::with_intent(
             "close",
             "Close pane",
@@ -72,6 +68,7 @@ fn a_contributed_row_carries_the_action_it_runs() {
         )],
         &crate::actions::ActionCatalog::default(),
         &emit,
+        false,
     );
 
     let rows = menu.into_items();

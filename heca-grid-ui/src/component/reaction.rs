@@ -168,37 +168,110 @@ impl Reaction {
     }
 }
 
-impl crate::Base {
-    /// Called by on_mount. The mount scope owns the observer and Lifetime drops any queued
-    /// action on removal, even when the widget itself survives until another mount.
-    pub(crate) fn when_before_measure<W: 'static>(
-        &self,
-        read: impl Fn() -> bool + 'static,
-        act: fn(&mut W),
-    ) {
-        let mut reaction = Reaction::observe(
-            self.reactions.wake(),
-            read,
-            move |widget, active| {
-                if active {
-                    act(widget);
-                }
-            },
-            Initial::Run,
-            None,
-        );
-        reaction.before_measure();
-        assert!(
-            self.lifetime.before_measure.set(reaction).is_ok(),
-            "duplicate mount reaction"
-        );
-    }
+/// A reaction follows the current declaration of a mounted widget. A keyed refresh
+/// replaces its subscription and queued work without calling lifecycle hooks again.
+pub(super) struct MountedReaction {
+    reactions: Vec<Reaction>,
+    _scope: super::intrinsic::MountScope,
+    rebind: DueAction,
+}
 
+pub(crate) fn rebind(widget: &mut dyn super::Component) {
+    if let Some(binding) = widget.base_mut().lifetime.before_measure.take() {
+        let MountedReaction { rebind, .. } = *binding;
+        rebind(widget.as_any_mut());
+    }
+}
+
+/// Declared once in the widget's own on_mount. Read handles from the receiving widget,
+/// never from a captured declaration that may have left the tree.
+pub(crate) fn follow_before_measure<
+    W: super::Component,
+    T: Clone + PartialEq + 'static,
+    R: Fn() -> T + 'static,
+>(
+    owner: &W,
+    source: fn(&W) -> R,
+    act: impl Fn(&mut W, T) + Copy + 'static,
+) {
+    on_mount_before_measure(owner, move |widget, bindings| {
+        bindings.follow(Initial::Run, source(widget), act);
+    });
+}
+
+/// Independent sources share one mount scope. A cursor movement must not
+/// re-read an expensive source such as the list of commands.
+pub(crate) struct Bindings<'a, W> {
+    owner: &'a W,
+    entries: Vec<Reaction>,
+}
+
+impl<W: super::Component> Bindings<'_, W> {
+    pub(crate) fn follow<T: Clone + PartialEq + 'static>(
+        &mut self,
+        initial: Initial,
+        read: impl Fn() -> T + 'static,
+        act: impl Fn(&mut W, T) + 'static,
+    ) {
+        let mut reaction =
+            Reaction::observe(self.owner.base().reactions.wake(), read, act, initial, None);
+        reaction.before_measure();
+        self.entries.push(reaction);
+    }
+}
+
+pub(crate) fn on_mount_before_measure<W: super::Component>(
+    owner: &W,
+    declare: impl Fn(&W, &mut Bindings<'_, W>) + Copy + 'static,
+) {
+    let base = owner.base();
+    let (reactions, scope) = base.scoped(|| {
+        super::intrinsic::MountScope::run(|| {
+            let mut bindings = Bindings {
+                owner,
+                entries: Vec::new(),
+            };
+            declare(owner, &mut bindings);
+            bindings.entries
+        })
+    });
+    let binding = MountedReaction {
+        reactions,
+        _scope: scope,
+        rebind: Box::new(move |next| {
+            let owner = next
+                .downcast_ref::<W>()
+                .expect("a retained widget keeps its type");
+            on_mount_before_measure(owner, declare);
+        }),
+    };
+    assert!(
+        base.lifetime.before_measure.set(Box::new(binding)).is_ok(),
+        "duplicate mount reaction"
+    );
+}
+
+pub(crate) fn when_before_measure<W: super::Component, R: Fn() -> bool + 'static>(
+    owner: &W,
+    source: fn(&W) -> R,
+    act: fn(&mut W),
+) {
+    follow_before_measure(owner, source, move |widget, active| {
+        if active {
+            act(widget);
+        }
+    });
+}
+
+impl crate::Base {
     fn all_reactions(&self) -> impl Iterator<Item = &Reaction> {
-        self.reactions
-            .entries
-            .iter()
-            .chain(self.lifetime.before_measure.get())
+        self.reactions.entries.iter().chain(
+            self.lifetime
+                .before_measure
+                .get()
+                .into_iter()
+                .flat_map(|binding| &binding.reactions),
+        )
     }
 }
 

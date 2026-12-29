@@ -447,7 +447,7 @@ pub(crate) async fn init_state(
         pane_buttons: crate::chrome::PaneButtons::from_startup(),
         pane_chips: crate::chrome::PaneChips::from_startup(),
         pane_lines: crate::chrome::PaneRowLines::from_startup(),
-        overlays: crate::chrome::OverlayHost::default(),
+        overlays: Default::default(),
         // Filled in `resumed`, from the built keymaps, once every layer — including the
         // components' and any plugin's — has actually bound.
         action_shortcuts: crate::chrome::ActionShortcuts::default(),

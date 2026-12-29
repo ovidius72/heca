@@ -69,5 +69,7 @@
 //! assert it never exceeds it**, at several sizes and child counts.
 
 pub(crate) mod folder_line;
+#[cfg(test)]
+pub(crate) mod testing;
 
 pub use folder_line::{FolderLine, FolderLineProps};

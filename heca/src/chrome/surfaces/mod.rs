@@ -3,8 +3,10 @@
 
 pub(crate) mod context_menu;
 pub(crate) mod expose;
-pub(super) mod glue;
 pub(super) mod layers;
 pub(super) mod notifications;
 pub(super) mod overlay;
 pub(super) mod palette;
+
+#[cfg(test)]
+mod tests;

@@ -54,9 +54,9 @@ class SyntaxGit(unittest.TestCase):
         catalog = self.repo / "ui/src/widgets"
         catalog.mkdir(parents=True)
         (catalog / "mod.rs").write_text("impl Component for Alert {}")
-        self.assertIn("[view-module]", self.check_gate(status=1))
+        self.assertIn("[component-in-own-folder]", self.check_gate(status=1))
 
-    def test_parent_reexports_preserve_the_existing_native_widget(self):
+    def test_existing_flat_widgets_and_reexports_still_need_a_folder(self):
         catalog = self.repo / "ui/src/widgets"
         catalog.mkdir(parents=True)
         (catalog / "mod.rs").write_text("mod alert; pub use alert::Alert;")
@@ -65,7 +65,199 @@ class SyntaxGit(unittest.TestCase):
         self.baseline()
         for target in ("super::Alert", "crate::widgets::Alert", "crate::widgets::alert::Alert"):
             widget.write_text("pub struct Alert; impl Component for " + target + " {}")
-            self.check_gate()
+            self.assertIn("[component-in-own-folder]", self.check_gate(status=1))
+        (catalog / "alert").mkdir()
+        widget.rename(catalog / "alert/mod.rs")
+        self.check_gate()
+
+    def test_test_only_modules_do_not_hide_production_siblings(self):
+        self.baseline()
+        src = self.repo / "ui/src"
+        src.mkdir(parents=True)
+        (src / "lib.rs").write_text(
+            "// #[cfg(test)] mod visible;\n"
+            "mod visible;\n"
+            "mod nested { #[cfg(test)] mod visible; }\n"
+            "#[cfg( test )] pub(crate) mod fixtures;\n")
+        for path in ("visible.rs", "nested/visible.rs", "fixtures/mod.rs", "fixtures/one.rs",
+                     "fixtures/more/two.rs", "tests.rs", "tests/demo.rs", "demo_tests.rs"):
+            file = src / path
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text("impl View for Card {}")
+        (src / "only.rs").write_text("#![cfg(test)]\nimpl View for Only {}")
+        for args in ((), ("--all", ".")):
+            log = self.check_gate(*args, status=1)
+            self.assertEqual(log.count("[component-in-own-folder]"), 1, log)
+            self.assertIn("ui/src/visible.rs:1:", log)
+
+    def test_integration_modules_stay_test_only_until_reached_from_production(self):
+        self.baseline()
+        cases = self.repo / "ui/tests/example"
+        cases.mkdir(parents=True)
+        (cases / "main.rs").write_text('#[path = "support.rs"] mod support;')
+        (cases / "support.rs").write_text("mod nested; impl View for Helper {}")
+        (cases / "nested.rs").write_text("impl View for Child {}")
+        src = self.repo / "ui/src"
+        src.mkdir()
+        (src / "lib.rs").write_text("#[cfg(test)] mod isolated;")
+        (src / "isolated.rs").write_text("mod details;")
+        (src / "isolated").mkdir()
+        (src / "isolated/details.rs").write_text("impl View for OnlyInTests {}")
+        self.check_gate("--all", ".")
+        (src / "lib.rs").write_text(
+            '#[cfg(test)] mod isolated;\n#[path = "../tests/example/support.rs"] #[doc="production"] pub mod support;')
+        log = self.check_gate("--all", ".", status=1)
+        self.assertEqual(log.count("[component-in-own-folder]"), 2, log)
+        self.assertIn("ui/tests/example/support.rs", log)
+        self.assertIn("ui/tests/example/nested.rs", log)
+
+    def test_path_aliases_have_their_own_directory_and_guard(self):
+        self.baseline()
+        src = self.repo / "ui/src"
+        (src / "pane").mkdir(parents=True)
+        (src / "pane.rs").write_text("pub mod entry_tests;")
+        for parent in (src, src / "pane"):
+            (parent / "entry_tests.rs").write_text("impl View for Entry {}")
+        for guard, count in (("#[cfg(test)]", 1), ("", 2)):
+            (src / "lib.rs").write_text(
+                f'pub mod pane; {guard} #[path="pane.rs"] pub mod alias;')
+            log = self.check_gate(status=1)
+            self.assertEqual(log.count("[component-in-own-folder]"), count, log)
+            self.assertIn("ui/src/pane/entry_tests.rs", log)
+
+    def test_an_integration_import_does_not_hide_the_library(self):
+        self.baseline()
+        crate = self.repo / "ui"
+        (crate / "tests").mkdir(parents=True)
+        (crate / "src").mkdir()
+        (crate / "src/lib.rs").write_text("impl View for Entry {}")
+        (crate / "tests/sample.rs").write_text('#[path="../src/lib.rs"] mod sample;')
+        self.assertIn("ui/src/lib.rs", self.check_gate(status=1))
+
+    def test_an_integration_import_does_not_hide_binary_roots(self):
+        self.baseline()
+        crate = self.repo / "ui"
+        (crate / "tests").mkdir(parents=True)
+        paths = ["src/main.rs", "src/bin/main.rs", "src/bin/demo.rs", "src/bin/tool/main.rs",
+                 "examples/main.rs", "examples/demo.rs", "examples/tool/main.rs"]
+        for index, name in enumerate(paths):
+            file = crate / name
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text("impl View for Entry {}")
+            (crate / "tests" / f"case{index}.rs").write_text(f'#[path="../{name}"] mod imported;')
+        log = self.check_gate(status=1)
+        for name in paths:
+            self.assertIn(f"ui/{name}:1:", log)
+
+    def test_test_only_paths_can_use_crate_filenames(self):
+        self.baseline()
+        src = self.repo / "ui/src"
+        (src / "fixtures").mkdir(parents=True)
+        for name in ("lib", "main"):
+            (src / "fixtures" / f"{name}.rs").write_text("impl View for Example {}")
+        (src / "lib.rs").write_text(
+            '#[cfg(test)] #[path="fixtures/lib.rs"] mod library;\n'
+            '#[cfg(test)] #[path="fixtures/main.rs"] mod binary;')
+        self.check_gate("--all", ".")
+
+    def test_redirected_inline_module_resolves_nested_children(self):
+        self.baseline()
+        src = self.repo / "ui/src"
+        (src / "cards").mkdir(parents=True)
+        (src / "lib.rs").write_text('#[path="cards"] mod inline {mod nested_tests;}')
+        (src / "cards/nested_tests.rs").write_text("impl View for Card {}")
+        self.assertIn("ui/src/cards/nested_tests.rs", self.check_gate(status=1))
+
+    def test_nested_cfg_and_raw_module_names(self):
+        self.baseline()
+        src = self.repo / "ui/src"
+        src.mkdir(parents=True)
+        (src / "lib.rs").write_text(
+            "#[cfg(all(not(windows), test))] mod helper;\n"
+            "#[cfg(any(test, windows))] mod r#tools_tests;")
+        (src / "helper.rs").write_text("impl View for Internal {}")
+        (src / "tools_tests.rs").write_text("impl View for Public {}")
+        log = self.check_gate(status=1)
+        self.assertEqual(log.count("[component-in-own-folder]"), 1, log)
+        self.assertIn("ui/src/tools_tests.rs", log)
+
+    def test_tree_builder_fails_on_a_pure_rename_even_with_a_line_excuse(self):
+        folder = self.repo / "ui/src/card"
+        folder.mkdir(parents=True)
+        (folder / "mod.rs").write_text(
+            "// syntax-ok: line rules cannot override D20\n"
+            "fn card() -> impl Component { make_card() }\n")
+        self.baseline()
+        self.git("mv", "ui/src/card/mod.rs", "ui/src/card.rs")
+        self.assertIn("ui/src/card.rs:2: [component-in-own-folder]", self.check_gate(status=1))
+
+    def test_test_module_also_reached_from_production(self):
+        src = self.repo / "ui/src"
+        src.mkdir(parents=True)
+        lib = src / "lib.rs"
+        lib.write_text("#[cfg(test)] mod shared;\n#[cfg(test)] mod screen;\n")
+        for module in ("shared", "screen"):
+            (src / f"{module}.rs").write_text("impl View for Info {}")
+        self.baseline()
+        self.check_gate("--all", ".")
+        # Neither component changes. A second target and a non-test declaration
+        # in the original target now make each of them production code.
+        (src / "main.rs").write_text("mod shared;\nfn main() {}")
+        lib.write_text(lib.read_text() + "#[cfg(not(test))] mod screen;\n")
+        for args in ((), ("--all", ".")):
+            log = self.check_gate(*args, status=1)
+            for module in ("shared", "screen"):
+                self.assertIn(f"ui/src/{module}.rs:1: [component-in-own-folder]", log)
+
+    def test_inner_test_attribute_does_not_consume_a_following_view(self):
+        self.baseline()
+        (self.repo / "page.rs").write_text(
+            "mod fixtures { #![cfg(test)] impl View for Dummy {} }\n"
+            "impl View for Page {}\n")
+        log = self.check_gate(status=1)
+        self.assertIn("page.rs:2: [component-in-own-folder]", log)
+        self.assertNotIn("[one-component-per-module]", log)
+
+    def hook_sources(self):
+        widgets = self.repo / "heca-grid-ui/src/widgets"
+        def hook(name):
+            return (f"impl Component for {name} {{\n"
+                    '    fn overlay_active(&self) -> bool {\n'
+                    '        self.matches("}")\n    }\n}\n')
+
+        for name in ("One", "Two", "Three", "Four"):
+            folder = widgets / name.lower()
+            folder.mkdir(parents=True)
+            widget = folder / "mod.rs"
+            widget.write_text(f"pub struct {name};\n" + ("" if name == "Four" else hook(name)))
+        widget = widgets / "four/mod.rs"
+        source = widget.with_name("component.rs")
+        source.write_text(hook("Four"))
+        self.baseline()
+        return source, widget, hook("Four")
+
+    def test_repeated_hook_still_fails_after_moving_into_mod_rs(self):
+        source, widget, code = self.hook_sources()
+        source.unlink()
+        definition = widget.read_text()
+        widget.write_text(definition + code)
+        log = self.check_gate(status=1)
+        self.assertIn("four/mod.rs:3: [missing-library-capability]", log)
+        self.assertEqual(self.check_gate("--all", ".", status=1).count("[missing-library-capability]"), 4)
+        for changed in (code.replace('"}"', '"{"'), code.replace("Four", "Five"),
+                        "use crate::other::Widget as Four;\n" + code):
+            widget.write_text(changed)
+            self.assertIn("[missing-library-capability]", self.check_gate(status=1))
+
+    def test_copy_and_new_folder_still_count_as_new_hooks(self):
+        source, widget, code = self.hook_sources()
+        widget.write_text(widget.read_text() + code)
+        self.assertIn("[missing-library-capability]", self.check_gate(status=1))
+        source.unlink()
+        other = widget.parent.with_name("other") / "mod.rs"
+        other.parent.mkdir()
+        widget.rename(other)
+        self.assertIn("[missing-library-capability]", self.check_gate(status=1))
 
     def test_historical_limit_uses_git_lines_and_literal_paths(self):
         names = ["à b.rs"]

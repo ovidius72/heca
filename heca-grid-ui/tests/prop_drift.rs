@@ -9,110 +9,101 @@
 //! because the defect it guards against is *absence* — and absence is invisible to a test that
 //! only exercises what exists.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-/// Types whose builders are deliberately not reachable from a description, each with the reason.
+/// A separate adapter may use the method markers without a generated `SetProp`.
+/// A host-only block such as CommandPalette's mode helpers cannot take its place.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+enum Builders {
+    WithProps,
+    WithoutProps,
+}
+
+use Builders::{WithProps, WithoutProps};
+
+/// Each entry covers one implementation without `#[props]` and explains why.
 ///
 /// This is an **exceptions** list, so it fails closed: a new widget is required to have a surface
 /// unless someone consciously excuses it here and says why. That is the opposite of the list that
 /// caused the original defect, which required someone to remember to *add* to it.
-const NO_SURFACE_REQUIRED: &[(&str, &str)] = &[
+const NO_SURFACE_REQUIRED: &[(&str, Builders, &str)] = &[
     (
         "ScrollBar",
-        "host-only: its state is live host signals, which static data cannot drive",
+        WithProps,
+        "ScrollBarState binds the live dimensions and offset in the registry",
     ),
-    (
-        "Flex",
-        "layout-only container; everything it takes comes from Style.layout",
-    ),
-    (
-        "Surface",
-        "same — a bare styled box, no properties of its own",
-    ),
-    ("Visibility", "wrapper around a signal"),
-    (
-        "ToastStack",
-        "host-owned queue, driven by the notification store",
-    ),
+    ("Visibility", WithoutProps, "wrapper around a signal"),
     (
         "CommandPalette",
-        "host-owned overlay, fed by the command registry",
+        WithoutProps,
+        "mode callbacks and scope configuration in modes.rs are host-only",
     ),
     (
         "ContextMenu",
+        WithProps,
         "host-owned overlay: it holds a Menu and shows it; the Menu's items are the property surface",
     ),
     (
         "Menu",
+        WithoutProps,
         "its rows are MenuItem values carrying closures, which static data cannot supply — the items are the property surface",
     ),
     (
-        "KeyHint",
-        "host-owned overlay, targets come from the hint registry",
-    ),
-    (
-        "Dialog",
-        "host-owned overlay; body/actions arrive as realized subtrees",
-    ),
-    (
         "Grid",
+        WithoutProps,
         "track templates are List-valued and handled by the Grid arm",
     ),
-    ("Spinner", "no configurable properties"),
     (
         "ToastSpec",
+        WithProps,
         "a value describing a toast, not a widget; the Toast built from it carries the properties",
     ),
     (
         "ToastAction",
+        WithoutProps,
         "one entry in a ToastSpec's list, not a widget. A DESCRIBED toast declares its actions as children (an ordinary described Button per action), so the description path never meets this type",
     ),
-    ("ActiveMarker", "an enum, not a widget"),
     (
         "GridCell",
+        WithoutProps,
         "a value describing one cell, and everything it carries is a live host signal — a selection light and a hover — which static data cannot supply",
     ),
 ];
 
-fn widgets_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("src/widgets")
-}
-
-/// **Every widget source, however it is filed.** A widget family is a folder with one file per
-/// member (`overlay/`, `toast/`), and a walk that read only the top level would quietly stop
-/// checking a widget the day it was split into one — which is the moment its property surface is
-/// most likely to drift. `widgets/mod.rs` is skipped because it only re-exports; a family's own
-/// `mod.rs` is that family's widget and is read like any other file.
-fn widget_sources() -> Vec<(String, String)> {
-    fn walk(dir: &Path, top: bool, out: &mut Vec<(String, String)>) {
-        for entry in std::fs::read_dir(dir).expect("widgets dir") {
-            let path = entry.expect("dir entry").path();
+/// Keep the entire relative path, including nested components and private builder files.
+fn rust_sources(root: &Path, mut visit: impl FnMut(&Path, &str)) {
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(dir).expect("source directory") {
+            let path = entry.expect("source entry").path();
             if path.is_dir() {
-                walk(&path, false, out);
-                continue;
+                stack.push(path);
+            } else if path.extension().is_some_and(|ext| ext == "rs") {
+                let relative = path.strip_prefix(root).expect("source under root");
+                visit(
+                    relative,
+                    &std::fs::read_to_string(&path).expect("Rust source"),
+                );
             }
-            if path.extension().and_then(|e| e.to_str()) != Some("rs") {
-                continue;
-            }
-            let name = path.file_name().unwrap().to_string_lossy().to_string();
-            if top && name == "mod.rs" {
-                continue;
-            }
-            // Name a family member by its folder, so a failure says `toast/stack.rs`.
-            let label = match path.parent().filter(|_| !top).and_then(|p| p.file_name()) {
-                Some(folder) => format!("{}/{name}", folder.to_string_lossy()),
-                None => name,
-            };
-            out.push((
-                label,
-                std::fs::read_to_string(&path).expect("read widget source"),
-            ));
         }
     }
-    let mut out = Vec::new();
-    walk(&widgets_dir(), true, &mut out);
-    out
+}
+
+/// A host-only implementation can coexist with a generated one for the same widget.
+/// A host-only exception can never excuse an orphaned `#[prop]`.
+fn unannotated_builders() -> BTreeMap<(String, Builders), Vec<PathBuf>> {
+    let mut missing = BTreeMap::<_, Vec<_>>::new();
+    let widgets = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/widgets");
+    rust_sources(&widgets, |file, source| {
+        for (ty, builders) in unannotated_blocks(source) {
+            missing
+                .entry((ty.to_owned(), builders))
+                .or_default()
+                .push(file.to_path_buf());
+        }
+    });
+    missing
 }
 
 /// `pub fn name(mut self, ..) -> Self` — the builder shape. Accessors taking `&self` are not part
@@ -124,9 +115,16 @@ fn is_builder(line: &str) -> bool {
         && t.contains("-> Self")
 }
 
-/// Every `impl <Type> {` block that contains at least one builder, and whether it carries a
-/// generated surface.
-fn impl_blocks_with_builders(src: &str) -> Vec<(String, bool)> {
+/// Like the macro, match a bare or qualified attribute by its final path segment.
+fn marker(line: &str, name: &str) -> bool {
+    line.trim()
+        .strip_prefix("#[")
+        .and_then(|attr| attr.split_once(']'))
+        .is_some_and(|(path, _)| path.trim().rsplit("::").next() == Some(name))
+}
+
+/// Check the attributes attached to each inherent impl, independently of its neighbours.
+fn unannotated_blocks(src: &str) -> Vec<(&str, Builders)> {
     let lines: Vec<&str> = src.lines().collect();
     let mut found = Vec::new();
     for (i, line) in lines.iter().enumerate() {
@@ -140,16 +138,48 @@ fn impl_blocks_with_builders(src: &str) -> Vec<(String, bool)> {
         if ty.contains(" for ") || ty.contains('<') || !ty.chars().all(|c| c.is_alphanumeric()) {
             continue;
         }
-        let annotated = i > 0 && lines[i - 1].contains("heca_grid_ui_macros::props");
-        let has_builder = lines[i..]
+        let annotated = lines[..i]
             .iter()
-            .take_while(|l| !l.starts_with('}'))
-            .any(|l| is_builder(l));
-        if has_builder {
-            found.push((ty.to_string(), annotated));
+            .rev()
+            .map(|line| line.trim())
+            .take_while(|line| line.is_empty() || line.starts_with("#[") || line.starts_with("//"))
+            .any(|line| marker(line, "props"));
+        if annotated {
+            continue;
+        }
+        let mut body = lines[i + 1..].iter().take_while(|l| !l.starts_with('}'));
+        if body.clone().any(|line| marker(line, "prop")) {
+            found.push((ty, WithProps));
+        } else if body.any(|line| is_builder(line)) {
+            found.push((ty, WithoutProps));
         }
     }
     found
+}
+
+#[test]
+fn host_only_builders_cannot_mask_an_orphaned_property() {
+    // Distinct owners make a missed attribute and a false match visible even together.
+    let source = r#"
+#[props]
+#[cfg(all())]
+impl Generated {
+    #[prop]
+    pub fn first(self, value: bool) -> Self { self }
+}
+// #[heca_grid_ui_macros::props]
+impl Split {
+    #[heca_grid_ui_macros::prop]
+    pub fn second(self, value: bool) -> Self { self }
+}
+impl Split {
+    pub fn callback(self, f: impl Fn()) -> Self { self }
+}
+"#;
+    assert_eq!(
+        unannotated_blocks(source),
+        [("Split", WithProps), ("Split", WithoutProps)]
+    );
 }
 
 /// Every widget whose builders a description could plausibly want has a generated property
@@ -161,14 +191,17 @@ fn impl_blocks_with_builders(src: &str) -> Vec<(String, bool)> {
 /// why — the reason is the point.
 #[test]
 fn every_builder_bearing_widget_has_a_generated_property_surface() {
-    let excused: BTreeSet<&str> = NO_SURFACE_REQUIRED.iter().map(|(t, _)| *t).collect();
     let mut missing = Vec::new();
-
-    for (file, src) in widget_sources() {
-        for (ty, annotated) in impl_blocks_with_builders(&src) {
-            if !annotated && !excused.contains(ty.as_str()) {
-                missing.push(format!("  {ty} ({file})"));
-            }
+    for ((ty, builders), files) in unannotated_builders() {
+        if files.len() == 1
+            && NO_SURFACE_REQUIRED
+                .iter()
+                .any(|&(name, kind, _)| name == ty && kind == builders)
+        {
+            continue;
+        }
+        for file in files {
+            missing.push(format!("  {ty} ({})", file.display()));
         }
     }
 
@@ -183,24 +216,16 @@ fn every_builder_bearing_widget_has_a_generated_property_surface() {
     );
 }
 
-/// The exceptions list stays honest: every name in it must still exist. A stale entry would
-/// silently excuse a *different* widget later if the name were reused.
+/// Remove an exception as soon as the last unannotated implementation goes away.
 #[test]
-fn every_exception_still_names_a_real_type() {
-    let sources: String = widget_sources().into_iter().map(|(_, src)| src).collect();
-    let stale: Vec<&str> = NO_SURFACE_REQUIRED
-        .iter()
-        .map(|(t, _)| *t)
-        .filter(|t| {
-            !sources.contains(&format!("pub struct {t}"))
-                && !sources.contains(&format!("pub enum {t}"))
-        })
-        .collect();
-    assert!(
-        stale.is_empty(),
-        "NO_SURFACE_REQUIRED names types that no longer exist: {stale:?} — remove them, or a \
-         future type reusing the name would be excused without anyone deciding that.",
-    );
+fn every_exception_still_covers_builders() {
+    let unannotated = unannotated_builders();
+    for &(ty, builders, _) in NO_SURFACE_REQUIRED {
+        assert!(
+            unannotated.contains_key(&(ty.to_owned(), builders)),
+            "Remove the stale NO_SURFACE_REQUIRED entry for {ty}",
+        );
+    }
 }
 
 /// **Nothing writes `style.layout.hidden` by hand.**
@@ -218,29 +243,17 @@ fn every_exception_still_names_a_real_type() {
 fn nothing_sets_hidden_without_asking_for_the_layout_it_needs() {
     let mut offenders = Vec::new();
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut stack = vec![root];
-    while let Some(dir) = stack.pop() {
-        for entry in std::fs::read_dir(&dir).expect("readable") {
-            let path = entry.expect("entry").path();
-            if path.is_dir() {
-                stack.push(path);
-                continue;
-            }
-            if path.extension().is_none_or(|e| e != "rs") {
-                continue;
-            }
-            // `style.rs` defines the field; Base's visibility setters own its writes.
-            if path.ends_with("style.rs") || path.ends_with("component/base/presence.rs") {
-                continue;
-            }
-            let src = std::fs::read_to_string(&path).expect("utf-8");
-            for (i, line) in src.lines().enumerate() {
-                if line.contains("layout.hidden =") {
-                    offenders.push(format!("{}:{}  {}", path.display(), i + 1, line.trim()));
-                }
+    rust_sources(&root, |path, src| {
+        // The style module defines the field. Base owns changes to visibility.
+        if path.ends_with("style.rs") || path.ends_with("component/base/presence.rs") {
+            return;
+        }
+        for (i, line) in src.lines().enumerate() {
+            if line.contains("layout.hidden =") {
+                offenders.push(format!("{}:{}  {}", path.display(), i + 1, line.trim()));
             }
         }
-    }
+    });
     assert!(
         offenders.is_empty(),
         "these write `layout.hidden` directly, so they change the layout without asking for the \

@@ -46,10 +46,8 @@ impl OverlayId {
     }
 }
 
-/// One bottom action button of a modal. The author supplies only id/label/danger; the
-/// [`OverlayHost`](super::OverlayHost) wires the rest through the same centralized path as every chrome button —
-/// a KeyHint target + a tooltip resolved from the action, never a hand-picked shortcut string.
-/// `id` doubles as the action name the tooltip resolves its shortcut from (`action_tooltip`).
+/// A dialog action. [`super::build_modal_root`] binds validation, pick letters and the
+/// action tooltip. The answer id also names the action used to look up its shortcut.
 #[derive(Clone, Debug)]
 pub struct ModalAction {
     /// Comes back in [`ModalResult::Action`]; also the action name for the tooltip's shortcut.
@@ -58,12 +56,29 @@ pub struct ModalAction {
     /// Tint with the danger hue (destructive action).
     pub danger: bool,
     /// If `Some(field)`, this button is **disabled while the named form field is empty** (trimmed)
-    /// — used to block submission until a required [`Input`](heca_grid_ui::Input) has content (e.g.
-    /// a rename dialog's OK). The host binds the button's disabled state to the field's live value.
+    /// or missing. This blocks submission until a required [`Input`](heca_grid_ui::Input) has content (e.g.
+    /// a rename dialog's OK). The button follows the field's live value.
     pub disable_when_empty: Option<String>,
 }
 
 impl ModalAction {
+    /// The button observes this rule and the host checks it again at submission, including RPC.
+    pub(crate) fn disabled(
+        &self,
+        forms: &crate::chrome::FormBindings,
+    ) -> impl Fn() -> bool + use<> {
+        use heca_reactive::SignalWith;
+        let required = self
+            .disable_when_empty
+            .as_ref()
+            .map(|name| forms.text(name));
+        move || {
+            required.is_some_and(|field| {
+                field.is_none_or(|text| text.with(|value| value.trim().is_empty()))
+            })
+        }
+    }
+
     /// A plain action button.
     pub fn new(id: impl Into<String>, label: impl Into<String>) -> Self {
         Self {
@@ -78,7 +93,7 @@ impl ModalAction {
         self.danger = on;
         self
     }
-    /// Disable this button while the named form field is empty (blocks blank submission).
+    /// Disable this button while the named text field is missing or blank.
     pub fn disabled_when_empty(mut self, field: impl Into<String>) -> Self {
         self.disable_when_empty = Some(field.into());
         self

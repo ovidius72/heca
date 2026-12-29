@@ -2,6 +2,99 @@
 
 use super::*;
 
+/// A scrolling viewport knows the height of its rows by estimate or by their actual boxes.
+/// The count is an input. Its last measured extent is only a layout constraint.
+pub(super) struct RowLimit {
+    count: crate::builders::LiveValue<usize>,
+    height: Option<f32>,
+}
+
+#[derive(PartialEq)]
+struct VisibleRows;
+
+impl Base {
+    pub(in crate::component) const UNKNOWN_VIEWPORT: Size = Size::new(f64::MAX, f64::MAX);
+
+    fn known_viewport(size: Size) -> Option<Size> {
+        (size.w.is_finite() && size.h.is_finite() && size.w < f64::MAX && size.h < f64::MAX)
+            .then_some(size)
+    }
+
+    /// The window of this tree. Another tree may have been laid out on the same thread since.
+    pub(crate) fn layout_viewport(&self) -> Option<Size> {
+        Self::known_viewport(self.viewport)
+    }
+
+    pub(crate) fn paint_viewport(&self, cx: &PaintCx) -> Option<Size> {
+        Self::known_viewport(cx.viewport()).or_else(|| self.layout_viewport())
+    }
+
+    pub(crate) fn limit_rows(&mut self, count: crate::builders::LiveValue<usize>) {
+        if count.changes() {
+            let read = count.clone();
+            self.relayout_on_as(VisibleRows, move || {
+                read.now();
+            });
+        } else {
+            self.unfollow(&VisibleRows);
+        }
+        self.row_limit = Some(Box::new(RowLimit {
+            count,
+            height: None,
+        }));
+    }
+
+    pub(crate) fn visible_rows(&self) -> Option<usize> {
+        self.row_limit
+            .as_ref()
+            .map(|limit| limit.count.now_untracked())
+    }
+
+    /// Settle before paint, including when only the limit changed or the last row disappeared.
+    pub(crate) fn measure_rows(&mut self, height: Option<f32>) {
+        if let Some(limit) = &mut self.row_limit
+            && limit.height != height
+        {
+            limit.height = height;
+            self.mark_needs_layout();
+        }
+    }
+
+    pub(crate) fn constrain_rows(&self, style: &mut taffy::Style, vertical_flex: bool) {
+        use taffy::{Dimension, ExpandedDimension, ExpandedLengthPercentageAuto as Bound};
+        let Some(height) = self.row_limit.as_ref().and_then(|limit| limit.height) else {
+            return;
+        };
+        // Combine like units. Only the parent can resolve a percentage, so keep it
+        // on one axis of the constraint and the measured pixels on the other.
+        let cap = match style.max_size.height.expand() {
+            Bound::Length(max) => max.min(height),
+            Bound::Percent(max) => match style.size.height.expand() {
+                ExpandedDimension::Percent(share) => {
+                    style.size.height = Dimension::percent(share.min(max));
+                    height
+                }
+                size => {
+                    let preferred = match size {
+                        ExpandedDimension::Length(px) => px.min(height),
+                        _ => height,
+                    };
+                    style.size.height = Dimension::length(preferred);
+                    // A zero flex basis would discard the measured height. Leave the
+                    // percentage maximum to the parent and allow this row to shrink.
+                    if vertical_flex {
+                        style.flex_basis = Dimension::auto();
+                        style.flex_grow = 0.0;
+                    }
+                    return;
+                }
+            },
+            _ => height,
+        };
+        style.max_size.height = taffy::LengthPercentageAuto::length(cap);
+    }
+}
+
 impl Base {
     /// A transparent wrapper leaves its children in the layout container it inherited.
     pub(crate) fn layout_parent_for_children(&self, parent: Option<u64>) -> Option<u64> {
@@ -173,14 +266,11 @@ impl Base {
         let l = &self.style.layout;
         let font = self.font;
         let border = f64::from(self.border_width(&crate::layout::laid_out().1));
-        let (left, right) = (
-            l.pad_left(font) as f64 + border,
-            l.pad_right(font) as f64 + border,
-        );
-        let (top, bottom) = (
-            l.pad_top(font) as f64 + border,
-            l.pad_bottom(font) as f64 + border,
-        );
+        let (right, bottom) = self.trailing_padding();
+        let left = f64::from(l.pad_left(font)) + border;
+        let top = f64::from(l.pad_top(font)) + border;
+        let right = f64::from(right) + border;
+        let bottom = f64::from(bottom) + border;
         Rectangle::new(
             Point::new(b.loc.x + left, b.loc.y + top),
             Size::new(

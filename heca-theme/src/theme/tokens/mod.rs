@@ -411,6 +411,12 @@ impl<S: Scale> From<i32> for Token<S> {
     }
 }
 
+/// Rust accepts infinities, including those produced by an overflowing exponent.
+/// A measure must remain representable at layout precision.
+fn measure_number(text: &str) -> Option<f32> {
+    text.trim().parse::<f32>().ok().filter(|v| v.is_finite())
+}
+
 impl<S: Scale> std::str::FromStr for Token<S> {
     type Err = TokenParseError;
 
@@ -435,29 +441,15 @@ impl<S: Scale> std::str::FromStr for Token<S> {
                 .map(Token::Calc)
                 .ok_or_else(TokenParseError::of::<S>);
         }
-        // A share of one line's height: `"1lh"`.
+        let number = |value: &str| measure_number(value).ok_or_else(TokenParseError::of::<S>);
         if let Some(share) = t.strip_suffix("lh") {
-            return share
-                .trim_end()
-                .parse::<f32>()
-                .map(Token::Lh)
-                .map_err(|_| TokenParseError::of::<S>());
+            return number(share).map(Token::Lh);
         }
-        // A share of one character's width: `"1ch"`.
         if let Some(share) = t.strip_suffix("ch") {
-            return share
-                .trim_end()
-                .parse::<f32>()
-                .map(Token::Ch)
-                .map_err(|_| TokenParseError::of::<S>());
+            return number(share).map(Token::Ch);
         }
-        // A share of the element's own font: `"0.5em"`.
         if let Some(share) = t.strip_suffix("em") {
-            return share
-                .trim_end()
-                .parse::<f32>()
-                .map(Token::Em)
-                .map_err(|_| TokenParseError::of::<S>());
+            return number(share).map(Token::Em);
         }
         // Pixels: `"8px"`. A bare number is pixels too, except on a scale whose step names are
         // numbers (spacing, sizes), where it would be a guess between a step and pixels.
@@ -467,9 +459,7 @@ impl<S: Scale> std::str::FromStr for Token<S> {
         if S::PIXELS_NEED_UNIT && !unit {
             return Err(TokenParseError::of::<S>());
         }
-        t.parse::<f32>()
-            .map(Token::Px)
-            .map_err(|_| TokenParseError::of::<S>())
+        number(t).map(Token::Px)
     }
 }
 
@@ -479,7 +469,7 @@ impl<S: Scale> Calc<S> {
         let Some((n, length)) = inner.split_once(" * ") else {
             return Self::sum(inner);
         };
-        let n = n.trim().parse::<f32>().ok()?;
+        let n = measure_number(n)?;
         let length = length.trim();
         let calc = match length.strip_prefix('(').and_then(|l| l.strip_suffix(')')) {
             Some(sum) => Self::sum(sum)?,
@@ -627,8 +617,17 @@ pub fn theme_value<'de, D: serde::Deserializer<'de>, T: ThemeValue>(d: D) -> Res
 #[derive(Deserialize)]
 #[serde(untagged)]
 pub(super) enum Written {
-    Num(f32),
+    Num(#[serde(deserialize_with = "finite_measure")] f32),
     Text(String),
+}
+
+fn finite_measure<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    let v = f32::deserialize(d)?;
+    if v.is_finite() {
+        Ok(v)
+    } else {
+        Err(serde::de::Error::custom("expected a finite measure"))
+    }
 }
 
 impl Written {
@@ -636,7 +635,7 @@ impl Written {
     pub(super) fn rem(&self) -> Option<f32> {
         match self {
             Written::Num(_) => None,
-            Written::Text(t) => t.trim().strip_suffix("rem")?.trim().parse().ok(),
+            Written::Text(t) => measure_number(t.trim().strip_suffix("rem")?),
         }
     }
 
@@ -648,7 +647,7 @@ impl Written {
             Written::Text(t) => t
                 .trim()
                 .strip_suffix("px")
-                .and_then(|n| n.trim().parse().ok())
+                .and_then(measure_number)
                 .ok_or_else(told),
         }
     }
@@ -699,18 +698,12 @@ impl<S: Scale> Serialize for Token<S> {
 impl<'de, S: Scale> Deserialize<'de> for Token<S> {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         use serde::de::Error;
-        #[derive(Deserialize)]
-        #[serde(untagged)]
-        enum Repr {
-            Num(f32),
-            Text(String),
-        }
-        match Repr::deserialize(d)? {
+        match Written::deserialize(d)? {
             // A number is pixels here — what a plugin's description sends. A THEME file is
             // stricter about the scales whose steps are numbers: see [`ThemeValue`].
-            Repr::Num(v) => Ok(Token::Px(v)),
+            Written::Num(v) => Ok(Token::Px(v)),
             // **One parser, not a second copy.**
-            Repr::Text(t) => t
+            Written::Text(t) => t
                 .parse::<Token<S>>()
                 .map_err(|e| D::Error::custom(e.to_string())),
         }

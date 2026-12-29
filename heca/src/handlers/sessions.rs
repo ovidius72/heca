@@ -198,7 +198,7 @@ pub(crate) fn handle_rename_session(
         danger: false,
         dismissible: true,
     };
-    let _ = crate::chrome::open_modal(state, spec, move |state, registry, result| {
+    let _ = crate::app::overlays::open_modal(state, spec, move |state, registry, result| {
         if let ModalResult::Action { id, data } = result
             && id == "ok"
             && let Some(name) = data.get("name").and_then(PropValue::as_text)
@@ -258,7 +258,7 @@ pub(crate) fn session_choice(state: &mut AppState, reason: SessionChoice) {
             .label("new_session")
             .unwrap_or_default(),
     );
-    let id = crate::chrome::open_modal(state, spec, move |state, registry, result| {
+    let id = crate::app::overlays::open_modal(state, spec, move |state, registry, result| {
         state.session_dialog = None;
         let ModalResult::Action { id, .. } = result else {
             return;

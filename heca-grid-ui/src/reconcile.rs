@@ -200,7 +200,7 @@ fn locations(
             return;
         }
         let own = explicit_key(node.base());
-        if node.base().view_render_pending
+        if node.base().view_phase.needs_render()
             && let Some((old, locations)) = &mut previous
         {
             let retained = own.as_ref().and_then(|key| {
@@ -467,7 +467,8 @@ pub(crate) fn carry_children(old: &mut Base, new: &mut Base) {
 /// The newly authored bindings and handlers travel together. Move only runtime state
 /// across the boundary, leaving old signal handles with the scope that created them.
 pub(crate) fn refresh_native(fresh: &mut (impl Component + ?Sized), kept: &mut dyn Component) {
-    if kept.base().lifetime.mounted && kept.intrinsic_hooks().declared() {
+    let lifetime = &kept.base().lifetime;
+    if lifetime.mounted && !lifetime.follows_declaration() && kept.intrinsic_hooks().declared() {
         // A mount guard can close over receiver fields. Keep that receiver and
         // the scope that created its fields, refreshing only its declaration.
         let old = kept.base_mut();
@@ -480,6 +481,7 @@ pub(crate) fn refresh_native(fresh: &mut (impl Component + ?Sized), kept: &mut d
     carry_children(kept.base_mut(), fresh.base_mut());
     inherit_runtime(kept.base_mut(), fresh.base_mut());
     fresh.exchange(kept.as_any_mut());
+    crate::component::reaction::rebind(kept);
 }
 
 /// Keep the identity of a mounted instance without retaining its old declaration.

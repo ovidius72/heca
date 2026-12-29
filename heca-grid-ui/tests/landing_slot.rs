@@ -8,6 +8,27 @@ use heca_grid_ui::prelude::*;
 use heca_grid_ui::widgets::LandingSlot;
 use heca_grid_ui::{DrawCommand, Event, LayoutEngine, Point, Size, Theme};
 
+#[test]
+fn a_live_line_extends_the_drop_box_on_the_side_it_marks() {
+    use heca_grid_ui::widgets::EdgeLine;
+    use heca_reactive::{SignalUpdate as _, signal};
+
+    let line = signal(EdgeLine::Upright(0.0));
+    let mut slot = LandingSlot::new().reach(8.0).line(line).edge(true);
+    let room = Size::new(120.0, 60.0);
+    LayoutEngine::new().compute(&mut slot, room);
+    let left = Point::new(-6.0, 20.0);
+    let below = Point::new(60.0, 66.0);
+    let accepts = |slot: &LandingSlot, pos| heca_grid_ui::hit_test(slot, pos).is_some();
+    assert!(accepts(&slot, left));
+    assert!(!accepts(&slot, below));
+    line.set(EdgeLine::Flat(1.0));
+    assert!(!accepts(&slot, left));
+    assert!(accepts(&slot, below));
+    assert!(accepts(&slot, Point::new(1.0, 1.0)));
+    assert!(!accepts(&slot.edge(false), below));
+}
+
 fn move_to(root: &mut dyn Component, pos: Point) {
     let _ = heca_grid_ui::dispatch(root, &Event::pointer_moved(pos));
 }

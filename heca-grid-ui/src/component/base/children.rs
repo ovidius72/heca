@@ -77,7 +77,7 @@ impl Base {
     /// declaration says so once; no caller has to know.
     ///
     /// ```ignore
-    /// // DockFrame's own declaration (dock_frame.rs): its header actions hold one thing.
+    /// // DockFrame declares a single header action slot in dock_frame/mod.rs.
     /// base.single_content_area(Self::ACTIONS, HEADER_ACTIONS_AREA)
     /// self.child_in_slot(Self::ACTIONS, menu)   // in place of what was there
     /// ```

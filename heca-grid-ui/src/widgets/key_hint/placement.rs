@@ -333,7 +333,7 @@ fn fit_into_view(
 ///   host-side to teach.
 pub(crate) fn paint_hint_label(c: &dyn Component, cx: &mut PaintCx) {
     let base = c.base();
-    if !base.visible.get_untracked() {
+    if !base.visible.get_untracked() || !base.usable() {
         return;
     }
     let Some(text) = base.hint_label.get_untracked() else {

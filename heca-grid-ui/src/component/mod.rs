@@ -11,6 +11,7 @@ mod behavior;
 mod content_style;
 pub use content_style::ContentStyle;
 mod dispatch;
+pub(crate) mod edge;
 pub(crate) mod followers;
 #[cfg(test)]
 mod followers_tests;
@@ -57,8 +58,8 @@ pub use reaction::AsAny;
 pub(crate) use reaction::{Reaction, has_before_measure_work, keep_due, run_before_measure};
 pub use stacking::{is_in_flow, is_positioned, stacking_order};
 pub use tree::*;
-pub(crate) use view::RenderScope;
 pub use view::{Mounted, ParentView, View};
+pub(crate) use view::{RenderScope, ViewPhase};
 
 /// **The whole plane** — a rect past any window, for an answer that must not be bounded: a scrim
 /// before the window's size is known, an axis a widget leaves open.

@@ -1,6 +1,7 @@
 //! [`FolderLine`](super::FolderLine)'s tests: laid out and painted, read from what was drawn.
 
 use super::*;
+use crate::components::testing::{assert_live_line, text_runs};
 use heca_grid_ui::builders::PlaceExt as _;
 use heca_grid_ui::scene::TextCmd;
 use heca_grid_ui::widgets::Grid;
@@ -8,22 +9,6 @@ use heca_grid_ui::{DrawCommand, FrameWalk as _, LayoutEngine, PaintCx, Scene, Si
 use heca_reactive::{SignalUpdate as _, signal};
 
 const PATH: &str = "~/projects/heca";
-
-/// Lay `root` out in a box `width` wide, paint it with `theme`, and return every run of text drawn.
-fn painted(root: &mut dyn Component, width: f64, theme: &Theme) -> Vec<TextCmd> {
-    LayoutEngine::new()
-        .base_font(15.0)
-        .compute(root, Size::new(width, 200.0));
-    let mut scene = Scene::new();
-    heca_grid_ui::paint_widget(root, &mut PaintCx::new(&mut scene, theme));
-    scene
-        .iter()
-        .filter_map(|cmd| match cmd {
-            DrawCommand::Text(t) if !t.text.is_empty() => Some(t.clone()),
-            _ => None,
-        })
-        .collect()
-}
 
 fn run<'a>(runs: &'a [TextCmd], text: &str) -> &'a TextCmd {
     runs.iter()
@@ -45,7 +30,7 @@ fn it_draws_a_glyph_and_the_path_smaller_than_the_name() {
     let mut column = Flex::column()
         .child(Label::new("name"))
         .child(FolderLine::new(PATH).size(WidgetSize::Caption));
-    let runs = painted(&mut column, 400.0, &Theme::default());
+    let runs = text_runs(&mut column, 400.0, &Theme::default());
     let (name, path) = (run(&runs, "name"), run(&runs, PATH));
     let glyph = glyph(&runs, &["name", PATH]);
     assert!(
@@ -67,7 +52,7 @@ fn it_draws_a_glyph_and_the_path_smaller_than_the_name() {
 #[test]
 fn the_size_and_the_inset_reach_the_line() {
     let path_of = |mut line: heca_grid_ui::WidgetModel| {
-        run(&painted(line.as_mut(), 400.0, &Theme::default()), PATH).clone()
+        run(&text_runs(line.as_mut(), 400.0, &Theme::default()), PATH).clone()
     };
     let plain = path_of(heca_grid_ui::WidgetModel::new(FolderLine::new(PATH)));
     let large = path_of(heca_grid_ui::WidgetModel::new(
@@ -94,7 +79,7 @@ fn the_size_and_the_inset_reach_the_line() {
 #[test]
 fn a_narrow_line_keeps_the_end_of_the_path() {
     let mut column = Flex::column().child(FolderLine::new("~/projects/a/long/folder/heca"));
-    let runs = painted(&mut column, 80.0, &Theme::default());
+    let runs = text_runs(&mut column, 80.0, &Theme::default());
     let path = runs
         .iter()
         .find(|t| t.text.ends_with("heca"))
@@ -111,7 +96,7 @@ fn a_narrow_line_keeps_the_end_of_the_path() {
     );
     // The glyph is not squeezed with it: as wide as on a line with room to spare.
     let mut at_ease = Flex::column().child(FolderLine::new(PATH));
-    let at_ease = painted(&mut at_ease, 400.0, &Theme::default());
+    let at_ease = text_runs(&mut at_ease, 400.0, &Theme::default());
     assert_eq!(
         glyph(&runs, &[&path.text]).rect.size.w,
         glyph(&at_ease, &[PATH]).rect.size.w,
@@ -174,34 +159,9 @@ fn a_cut_path_offers_the_whole_path_on_hover_and_follows_directory_changes() {
     );
 }
 
-/// **Nothing to say, nothing shown, and no gap spent on it** — and a path that arrives later shows
-/// the line, in place, and follows a `cd`.
 #[test]
 fn an_empty_path_hides_the_line_and_its_gap_until_one_arrives() {
-    let path = signal(String::new());
-    let mut column = Flex::column()
-        .gap(Spacing::S3)
-        .child(Label::new("name"))
-        .child(FolderLine::new(path));
-    let mut bare = Flex::column().gap(Spacing::S3).child(Label::new("name"));
-    painted(&mut bare, 400.0, &Theme::default());
-    assert_eq!(
-        painted(&mut column, 400.0, &Theme::default()).len(),
-        1,
-        "only the name"
-    );
-    assert_eq!(
-        column.base().bounds.size.h,
-        bare.base().bounds.size.h,
-        "an empty line takes no room and no gap"
-    );
-
-    path.set("~/x".into());
-    column.tick(0.0);
-    run(&painted(&mut column, 400.0, &Theme::default()), "~/x");
-    path.set("~/y".into());
-    column.tick(0.0);
-    run(&painted(&mut column, 400.0, &Theme::default()), "~/y");
+    assert_live_line(FolderLine::new);
 }
 
 /// **It is placed like any widget** — here in a grid area, after the name.
@@ -212,7 +172,7 @@ fn it_takes_a_grid_area_like_any_widget() {
         .template_area(["name folder"])
         .child(Label::new("name").area("name"))
         .child(FolderLine::new(PATH).area("folder"));
-    let runs = painted(&mut grid, 400.0, &Theme::default());
+    let runs = text_runs(&mut grid, 400.0, &Theme::default());
     let (name, path) = (run(&runs, "name"), run(&runs, PATH));
     assert!(
         path.rect.loc.x >= name.rect.loc.x + name.rect.size.w,
@@ -228,7 +188,7 @@ fn the_line_follows_the_theme_it_is_painted_with() {
     let colour_under = |line: &mut Flex, foreground| {
         let mut theme = Theme::default();
         theme.colors.foreground = foreground;
-        run(&painted(line, 400.0, &theme), PATH).color
+        run(&text_runs(line, 400.0, &theme), PATH).color
     };
     let (one, two) = (
         heca_grid_ui::Color::rgb(0x11, 0x22, 0x33),

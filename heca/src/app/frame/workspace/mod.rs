@@ -43,17 +43,22 @@ pub(crate) fn mount_workspace(state: &mut AppState) {
         return;
     }
     state.chrome_state.workspace.session_changed(&state.session);
-    let info_bar = !state
-        .pane_chips
-        .shown(&state.appearance.pane.title_segments)
-        .is_empty()
-        || !state
-            .pane_buttons
-            .shown(&state.appearance.pane.title_actions)
-            .is_empty();
+    let pane = &state.appearance.pane;
+    let info_bar = !state.pane_chips.shown(&pane.title_segments).is_empty()
+        || !state.pane_buttons.shown(&pane.title_actions).is_empty();
     let seams = PaneMount {
         pane: crate::chrome::panes::pane::callbacks(state),
-        header_env: info_bar.then(|| crate::chrome::HeaderEnv::of(state)),
+        header_env: info_bar.then(|| {
+            Rc::new(crate::chrome::HeaderEnv {
+                segment_names: pane.title_segments.clone(),
+                action_names: pane.title_actions.clone(),
+                chips: state.pane_chips.clone(),
+                buttons: state.pane_buttons.clone(),
+                programs: state.client.programs.clone(),
+                shortcuts: state.action_shortcuts.clone(),
+                catalog: state.action_catalog.clone(),
+            })
+        }),
         registered: registered_content(state),
     };
     let surface = MountedWorkspace::new(crate::store().workspace(), seams);

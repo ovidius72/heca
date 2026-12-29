@@ -11,7 +11,7 @@ impl CommandPalette {
         else {
             return Handled::No;
         };
-        self.query.set(text);
+        self.query.signal().set(text);
         Handled::Yes
     }
 }

@@ -30,16 +30,9 @@ impl AppState {
             self.terminal_layers.clear();
             self.terminal_zoom = Default::default();
             self.chrome_tree = None;
-            if let Some(overlay) = self.session_dialog.take() {
-                let emit = crate::chrome::ChromeIntentEmitter::new(
-                    &self.event_proxy,
-                    crate::app::interaction::InteractionSource::Keyboard,
-                );
-                overlay.closer(&emit)();
-            }
             if self.session.id != self.client.session.id {
                 self.pending_reload = Some(super::ReloadReason::Session);
-                crate::chrome::discard_overlays(self);
+                crate::app::overlays::discard_overlays(self);
                 self.focused_pane = None;
                 self.last_focused = None;
                 self.last_visited_ws = None;
@@ -47,6 +40,8 @@ impl AppState {
                 self.expose_cursor_per_ws.clear();
                 self.expose_cursor_ws = None;
                 self.selection = super::SelectionState::new();
+            } else {
+                crate::app::overlays::withdraw_session_dialog(self);
             }
             self.notifications.clear();
             self.rebuild_toasts();
@@ -158,7 +153,7 @@ impl AppState {
         }
         let mut intents = Vec::new();
         if update.session_deleted || update.session_detached {
-            crate::chrome::discard_overlays(self);
+            crate::app::overlays::discard_overlays(self);
             self.notifications.clear();
             self.rebuild_toasts();
             crate::handlers::session_choice(

@@ -141,10 +141,14 @@ fn every_fixed_value_set_reaches_its_widget() {
         .expect("valid described test widget")
     };
     let theme = Theme::default();
-    let painted = |node: &ViewNode| {
+    let laid_out = |node: &ViewNode| {
         let mut w = realize_one(node);
         heca_grid_ui::LayoutEngine::new()
             .compute(w.as_mut(), heca_core::layout::Size::new(300.0, 80.0));
+        w
+    };
+    let painted = |node: &ViewNode| {
+        let w = laid_out(node);
         let mut scene = heca_grid_ui::Scene::new();
         {
             let mut cx = heca_grid_ui::PaintCx::new(&mut scene, &theme);
@@ -155,18 +159,18 @@ fn every_fixed_value_set_reaches_its_widget() {
 
     // Orientation shows up in layout: a vertical rule is tall and thin, a horizontal one wide
     // and thin, so the property is visible in the box rather than merely stored.
+    let length = 40.0;
     let rule = |o: ViewOrientation| {
         let n = ViewNode::new(WidgetId::Separator)
             .prop("orientation", o.into())
-            .prop("length", PropValue::Float(40.0));
-        let w = realize_one(&n);
-        format!("{:?}", w.base().style.layout)
+            .prop("length", PropValue::Float(length));
+        laid_out(&n).base().bounds.size
     };
-    assert_ne!(
-        rule(ViewOrientation::Vertical),
-        rule(ViewOrientation::Horizontal),
-        "orientation reached the separator",
-    );
+    let vertical = rule(ViewOrientation::Vertical);
+    let horizontal = rule(ViewOrientation::Horizontal);
+    assert_eq!((vertical.h, horizontal.w), (length, length));
+    assert_eq!(vertical.w, horizontal.h);
+    assert!(vertical.w > 0.0 && vertical.w < length);
 
     // Axes are the region's own state, not a `Layout` field, so ask the widget — the same way
     // `a_scroll_regions_axes_are_authorable` does.

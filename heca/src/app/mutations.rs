@@ -58,7 +58,7 @@ fn refresh_visible_layers(state: &mut AppState) {
         .layers
         .visible_host_layer_names(state.window_root.tree())
     {
-        crate::chrome::rebuild_named_layer(state, &name);
+        crate::app::named_layers::rebuild_named_layer(state, &name);
     }
 }
 

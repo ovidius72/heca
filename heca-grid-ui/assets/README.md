@@ -21,7 +21,7 @@ so italic is synthesized as an oblique skew.
 - **Source:** https://phosphoricons.com — `@phosphor-icons/web` (`src/duotone/`)
 
 The embedded **icon** font. The renderer registers it as a second family and
-selects it for `FontRole::Icon` text runs; the [`Icon`](../src/widgets/icon.rs)
+selects it for `FontRole::Icon` text runs. The [`Icon`](../src/widgets/icon/mod.rs)
 widget renders a glyph from it. Duotone icons are **consecutive codepoint
 pairs** — a secondary (`:before`) layer drawn dimmed and a primary (`secondary +
 1`) layer on top; `Icon` stacks both. The dim factor is the theme-configurable

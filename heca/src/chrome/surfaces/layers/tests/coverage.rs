@@ -12,7 +12,6 @@ fn coverage_is_what_the_surface_declared_not_what_its_place_implies() {
     reg.insert(
         LayerId(7),
         None,
-        LayerKind::OnDemand,
         declaring(empty_root(), true, false),
         &mut window,
     );
@@ -26,7 +25,6 @@ fn coverage_is_what_the_surface_declared_not_what_its_place_implies() {
     reg.insert(
         LayerId(8),
         None,
-        LayerKind::OnDemand,
         declaring(empty_root(), true, true),
         &mut window,
     );

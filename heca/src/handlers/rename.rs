@@ -6,7 +6,7 @@ use crate::input::WmAction;
 use heca_core::layout::PaneId;
 
 /// Open the rename dialog for `target`, pre-filled with `current_name`. A host-owned modal
-/// (`OverlayHost::open_modal`) with a single `Input` field (bound to the `"name"` form field) and
+/// ([`open_modal`](crate::app::overlays::open_modal)) with a single `Input` field (bound to the `"name"` form field) and
 /// **OK / Cancel** buttons; the `Dialog` owns focus/keyboard (Tab / Shift+Tab between the field and
 /// buttons, Enter submits, Esc cancels). On OK the new name is set by the action that names it, the
 /// same one a key, a plugin or RPC runs; Cancel / Esc leaves the item unchanged. Replaces the old
@@ -34,7 +34,7 @@ fn open_rename_dialog(state: &mut AppState, target: RenameTarget, current_name: 
         danger: false,
         dismissible: true,
     };
-    let _ = crate::chrome::open_modal(state, spec, move |state, registry, result| {
+    let _ = crate::app::overlays::open_modal(state, spec, move |state, registry, result| {
         if let crate::chrome::ModalResult::Action { id, data } = result
             && id == "ok"
         {

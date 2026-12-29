@@ -158,3 +158,90 @@ fn a_squeezed_view_still_gives_its_letter_back() {
             .is_none(),
     );
 }
+
+#[test]
+fn a_disabled_button_only_accepts_withdrawal_of_its_existing_letter() {
+    use crate::builders::{HintExt, LayoutExt, Parent};
+    use crate::widgets::Button;
+    use heca_reactive::{SignalUpdate, signal};
+
+    let off = signal(false);
+    for button in [
+        Button::from("Restart").on_hint(|| {}),
+        Button::from("Restart").on_click(|_| {}),
+        Button::from("Restart").on_press(heca_view::Intent::new("restart")),
+    ] {
+        let button = button.key("command").disabled(off);
+        let letter = button.base().hint_label;
+        let mut root = Flex::row().child(button);
+        crate::LayoutEngine::new().compute(&mut root, Size::new(480.0, 100.0));
+        let path = collect_hints(&root).remove(0).0;
+        for via in ["path", "key", "identity", "clear"] {
+            assert!(offer_hint(&root, &path, Some("a".into())));
+            off.set(true);
+            assert!(collect_hints(&root).is_empty());
+            assert!(!offer_hint_by_key(&root, "command", Some("z".into())));
+            match via {
+                "path" => assert!(offer_hint(&root, &path, None)),
+                "key" => assert!(offer_hint_by_key(&root, "command", None)),
+                "identity" => {
+                    let paths = hint_targets_of(&root, "command");
+                    assert_eq!(paths, std::slice::from_ref(&path));
+                    assert!(offer_hint(&root, &paths[0], None));
+                }
+                _ => clear_hints(&root),
+            }
+            off.set(false);
+            assert_eq!(letter.get_untracked(), None, "{via}");
+        }
+    }
+}
+
+/// A retained copy can disappear while another view of the same command remains active.
+#[test]
+fn hiding_a_branch_allows_withdrawal_but_never_activation_of_the_old_letter() {
+    use crate::builders::{HintExt, Parent, PresenceExt};
+    use crate::widgets::Button;
+    use heca_reactive::{SignalUpdate, signal};
+
+    let hidden = signal(false);
+    let clicked = signal(0);
+    let button = |n| {
+        Button::from("Restart")
+            .key("command")
+            .on_hint(move || clicked.set(n))
+    };
+    let mut root = Flex::row()
+        .child(Flex::column().hidden(hidden).child(button(1)))
+        .child(button(2));
+    let mut engine = crate::LayoutEngine::new();
+    for by_key in [false, true] {
+        hidden.set(false);
+        engine.compute(&mut root, Size::new(480.0, 100.0));
+        let paths = hint_targets_of(&root, "command");
+        assert_eq!(paths.len(), 2);
+        for path in &paths {
+            assert!(offer_hint(&root, path, Some("a".into())));
+        }
+        hidden.set(true);
+        engine.compute(&mut root, Size::new(480.0, 100.0));
+        assert!(!fire_hint(&mut root, &paths[0]));
+        assert!(!offer_hint(&root, &paths[0], Some("b".into())));
+        let current = hint_targets_of(&root, "command");
+        assert!(fire_hint(&mut root, &current[0]));
+        assert_eq!(clicked.get_untracked(), 2);
+        if by_key {
+            assert!(offer_hint_by_key(&root, "command", None));
+        } else {
+            for path in &current {
+                assert!(offer_hint(&root, path, None));
+            }
+        }
+        hidden.set(false);
+        engine.compute(&mut root, Size::new(480.0, 100.0));
+        for path in &paths {
+            let node = crate::node_at(&root, path).unwrap();
+            assert!(node.base().hint_label.get_untracked().is_none());
+        }
+    }
+}

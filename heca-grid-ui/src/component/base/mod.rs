@@ -5,11 +5,13 @@ use super::*;
 mod appearance;
 mod children;
 mod geometry;
+mod hit;
 mod init;
 mod interaction;
 mod motion;
 mod observation;
 mod presence;
+mod sizing;
 #[cfg(test)]
 mod tests;
 
@@ -18,6 +20,8 @@ mod tests;
 pub(crate) enum AccessibleName {
     Literal(std::borrow::Cow<'static, str>),
     Text(Signal<String>),
+    /// An icon-only control names the glyph it currently displays.
+    Glyph,
 }
 
 /// Which carried sources a drop target takes, by their identity ([`BaseFields::accepts_from`](crate::component::BaseFields::accepts_from)).
@@ -58,6 +62,14 @@ impl std::ops::DerefMut for Base {
 pub struct BaseFields {
     /// Layout + visual style.
     pub style: Style,
+    /// Absent for flex. Even a grid without explicit tracks has a template.
+    pub(crate) grid: Option<Box<crate::style::GridTracks>>,
+    /// Optional viewport constraint, kept apart from the author's max-height.
+    row_limit: Option<Box<geometry::RowLimit>>,
+    /// Dimensions to use only where the author left the layout automatic.
+    sizing: Option<Box<sizing::Sizing>>,
+    /// An input surface that differs from this node's layout box.
+    hit: Option<Box<hit::Region>>,
     /// **What it draws round its box** — the edges it may paint, read by its paint for their width
     /// and by the layout for the room they take ([`Outline`]). Default:
     /// the border its style carries.
@@ -598,7 +610,7 @@ pub struct BaseFields {
     pub transparent: bool,
     /// An owner waiting for a view's next tree must not mistake the old
     /// children (or their absence) for the next set of options.
-    pub(crate) view_render_pending: bool,
+    pub(crate) view_phase: super::ViewPhase,
     /// Retained for an exit animation after the child left its live range.
     pub(crate) range_departing: bool,
     /// **The letter currently offered for [`hint`](Self::hint)** — `Some("a")` while a picker is
@@ -618,6 +630,8 @@ pub struct BaseFields {
     /// framework offers it a letter, and its own paint puts that letter wherever the widget is.
     /// There is nothing host-side to teach about the plugin's layering.
     pub hint_label: Signal<Option<String>>,
+    /// Only the picker that still owns this assignment can take it back.
+    pub(crate) hint_owner: crate::hint::LetterOwner,
     /// **How this widget's letter is drawn** — where it sits, its size, its colour.
     ///
     /// These were private fields on [`KeyHint`](crate::widgets::KeyHint), which is why a letter
