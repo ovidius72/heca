@@ -202,11 +202,8 @@ fn terminal_backend_options(
     scrollback_size: usize,
     scroll_animations: bool,
 ) -> TerminalBackendOptions {
-    let shell_integration = if shell_integration_enabled {
-        shell_integration_assets()
-    } else {
-        None
-    };
+    // Written either way: with shell integration off they are there to source by hand.
+    let shell_integration = shell_integration_assets().filter(|_| shell_integration_enabled);
     TerminalBackendOptions {
         agents: None,
         palette_defaults: terminal_palette_defaults(theme),
@@ -276,9 +273,11 @@ fn shell_integration_assets() -> Option<ShellIntegrationAssets> {
     }
 }
 
+/// heca writes these files itself at every start, so they live in its data folder — beside its other
+/// files, and in a test run's own folder — never among the user's settings.
 fn materialize_shell_integration_assets() -> Result<ShellIntegrationAssets, String> {
-    let root = heca_config::loader::config_dir()
-        .join("runtime")
+    let root = heca_config::state_file::data_folder("runtime")
+        .ok_or("no data folder")?
         .join("shell-integration");
     ShellIntegrationAssets::write_to(&root).map_err(|err| err.to_string())
 }

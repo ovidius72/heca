@@ -354,3 +354,37 @@ fn every_harness_reads_back_the_conversation_its_resume_names() {
         "the attached spelling"
     );
 }
+
+/// **A launch opens a conversation on its own exactly when it holds what a resume drops** — a
+/// prompt, a conversation chosen or continued — or is not one to continue at all. The user's own
+/// options, and OpenCode's project folder, open none.
+#[test]
+fn every_harness_tells_a_launch_that_opens_a_conversation_from_one_that_does_not() {
+    let all = drivers();
+    let cases = [
+        ("claude", &["--model", "opus"][..], false),
+        ("claude", &["fix the failing tests"], true),
+        ("claude", &["--continue"], true),
+        ("claude", &["-p", "summarise"], true),
+        (
+            "codex",
+            &["-m", "gpt-5", "--sandbox", "workspace-write"],
+            false,
+        ),
+        ("codex", &["fix it"], true),
+        ("codex", &["resume", "--last"], true),
+        ("codex", &["exec", "fix it"], true),
+        ("opencode", &["/work/project"], false),
+        ("opencode", &["--prompt", "fix it"], true),
+        ("pi", &[], false),
+        ("pi", &["fix it"], true),
+    ];
+    for (id, arguments, opens) in cases {
+        let original = launch(id, arguments);
+        assert_eq!(
+            all.driver(id).unwrap().opens_conversation(&original),
+            opens,
+            "{id} {arguments:?}"
+        );
+    }
+}

@@ -1,19 +1,12 @@
 //! The real binary, on every platform: `heca --server`, `heca rpc`, `heca --kill-server`.
 
 mod common;
+use common::Server;
 use std::{
     path::Path,
-    process::{Child, Command, Stdio},
+    process::{Command, Stdio},
     time::{Duration, Instant},
 };
-
-struct Server(Child);
-impl Drop for Server {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}
 
 /// `heca` with its runtime and temp folders inside `root`, so it finds only the server of this test.
 fn heca(root: &Path) -> Command {

@@ -569,3 +569,41 @@ fn the_config_folder_follows_its_variable() {
             .join("heca")
     );
 }
+
+/// **A wrong setting is said of the file that holds it**, though the user's files are merged before
+/// they are checked: a bad key in `keybindings.toml` names that file, not `config.toml`.
+#[test]
+fn a_wrong_setting_names_the_user_file_that_holds_it() {
+    let file = |path: &str, text: &str| (PathBuf::from(path), toml::from_str(text).unwrap());
+    let config = file("config.toml", "[settings]\nresume_harness = true\n");
+    let keys = file("keybindings.toml", "[keys]\nfocus_left = 42\n");
+    let merged = |files: &[(PathBuf, toml::Value)]| {
+        files.iter().fold(embedded_base(), |value, (_, user)| {
+            deep_merge(value, user.clone())
+        })
+    };
+    let blamed = |files: &[(PathBuf, toml::Value)]| {
+        let error = layered(merged(files), None).unwrap_err();
+        match blame_user_file(error, files) {
+            ConfigError::Invalid { path, .. } => path,
+            other => panic!("{other}"),
+        }
+    };
+    assert_eq!(
+        blamed(&[config.clone(), keys.clone()]),
+        PathBuf::from("keybindings.toml")
+    );
+    let wrong = file("config.toml", "[settings]\nresume_harness = 'yes'\n");
+    let right_keys = file("keybindings.toml", "[keys]\nprefix = 'ctrl+a'\n");
+    assert_eq!(blamed(&[wrong, right_keys]), PathBuf::from("config.toml"));
+    // A mistake a later file corrects is not the one: only `focus_left` is wrong once merged.
+    let corrected = file("config.toml", "[keys]\nprefix = 42\n");
+    let keys = file(
+        "keybindings.toml",
+        "[keys]\nprefix = 'ctrl+a'\nfocus_left = 42\n",
+    );
+    assert_eq!(
+        blamed(&[corrected, keys]),
+        PathBuf::from("keybindings.toml")
+    );
+}

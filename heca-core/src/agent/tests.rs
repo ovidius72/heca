@@ -239,3 +239,42 @@ fn omitted_model_and_title_are_preserved_only_within_a_known_session() {
         assert!(changed.model.is_none() && changed.session_title.is_none());
     }
 }
+
+/// **Only the program's own report counts as the program reporting.** heca's launch report stands
+/// for it until then, and survives being saved and read back as what it is.
+#[test]
+fn a_launch_report_is_heca_s_own_until_the_program_reports() {
+    let launched = AgentState::launched("demo", "Demo", AgentStatus::new("waiting_input"));
+    assert!(!launched.program_reported());
+    let saved: AgentState =
+        serde_json::from_slice(&serde_json::to_vec(&launched).unwrap()).unwrap();
+    assert!(!saved.program_reported());
+    for own in [
+        AgentState::new("demo", "Demo", AgentStatus::new("working")),
+        AgentState::new("demo", "Demo", AgentStatus::new("working")).event("SessionStart"),
+    ] {
+        assert!(own.program_reported(), "{own:?}");
+    }
+}
+
+/// **A run stays typed into across its program's reports**, and only its own: a report from another
+/// driver is another program's run.
+#[test]
+fn a_run_typed_into_stays_so_across_its_own_reports_only() {
+    let mut runtime = crate::runtime::PaneRuntime {
+        agent: Some(AgentState::launched(
+            "demo",
+            "Demo",
+            AgentStatus::new("waiting_input"),
+        )),
+        ..Default::default()
+    };
+    runtime.note_input();
+    let typed = runtime.agent.as_ref();
+    assert!(typed.unwrap().typed_into());
+    let next = AgentState::new("demo", "Demo", AgentStatus::new("working"));
+    assert!(next.clone().retain_run(typed).typed_into());
+    let other = AgentState::new("other", "Other", AgentStatus::new("working"));
+    assert!(!other.retain_run(typed).typed_into());
+    assert!(!next.retain_run(None).typed_into());
+}

@@ -1,10 +1,25 @@
-//! Reading the app's own source, for the lints that guard a shape no unit test can reach.
+//! Reading the app's own source, for the lints that guard a shape no unit test can reach, and running
+//! the real binary isolated in a folder of its own.
 
 // Every test file that says `mod common;` compiles its own copy of this module and calls only the
 // part it needs, so in any one of them the rest reads as unused.
 #![allow(dead_code)]
 
 use std::path::{Path, PathBuf};
+
+#[cfg(unix)]
+pub mod headless;
+
+/// **A heca the test started, ended with the test** — killed and reaped when dropped, however the
+/// test ends.
+pub struct Server(pub std::process::Child);
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
 
 /// All the source of the module at `module` — a path under `heca/src` with no extension, such as
 /// `"handlers"` or `"app/events"`.

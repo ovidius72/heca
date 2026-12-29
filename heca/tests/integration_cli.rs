@@ -175,3 +175,52 @@ fn help_comes_from_the_command_declarations() {
     assert!(help.contains("Usage: heca install integration <program> [--json]"));
     assert!(!root.path().join("native").exists());
 }
+
+/// **`HECA_CONFIG_DIR` moves the whole config folder**: set, `config.toml` is read from there and
+/// never from `~/.config/heca`, so a test heca neither reads nor writes the user's own settings.
+#[test]
+fn a_moved_config_folder_is_read_instead_of_the_home_one() {
+    let root = fixture();
+    let moved = root.path().join("moved");
+    fs::create_dir_all(&moved).unwrap();
+    fs::write(
+        moved.join("config.toml"),
+        "[settings.agents.programs.claude]\nname = 'Moved Claude'\n",
+    )
+    .unwrap();
+    let output = common::isolated_heca(root.path())
+        .args(["list", "integrations", "--json"])
+        .env("HOME", root.path())
+        .env("HECA_CONFIG_DIR", &moved)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let statuses: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let claude = statuses
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|status| status["driver"] == "claude")
+        .unwrap();
+    assert_eq!(claude["name"], "Moved Claude");
+}
+
+/// **A setting of the wrong kind is blamed on the file that holds it** — the user's own
+/// `config.toml`, not the system's config folder, where no file was read.
+#[test]
+fn a_setting_of_the_wrong_kind_names_the_file_it_was_read_from() {
+    let root = fixture();
+    let config = root.path().join(".config/heca/config.toml");
+    fs::write(&config, "[settings]\nresume_harness = 'yes'\n").unwrap();
+    let output = invoke(root.path(), &["list", "integrations", "--json"]);
+    assert!(!output.status.success());
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        said.contains(&format!("invalid config in {}", config.display())),
+        "{said}"
+    );
+}

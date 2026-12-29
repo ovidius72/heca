@@ -25,7 +25,7 @@ macOS, `~/.local/share/heca/` on Linux. Two environment variables move them, wit
 
 | Variable | Moves |
 |---|---|
-| `HECA_CONFIG_DIR` | the config folder (`config.toml`, `themes/`, …) |
+| `HECA_CONFIG_DIR` | the config folder (`config.toml`, `keybindings.toml`, `themes/`, …) — set, it is the only one read and written; `~/.config/heca/` is not looked at |
 | `HECA_DATA_DIR` | the data folder — and the running server's socket goes there too, so a heca started this way runs a server of its own and never joins yours |
 
 ```sh
@@ -35,6 +35,11 @@ HECA_CONFIG_DIR=/tmp/test/config HECA_DATA_DIR=/tmp/test/data heca
 A test run keeps your real `HOME`, so the programs it starts in panes find your logins and caches.
 Neither variable is passed on to programs in panes: a heca started inside a pane uses the normal
 folders.
+
+A program in a pane is told heca's own terminal (`TERM=xterm-256color`, `COLORTERM=truecolor`), never
+what the terminal heca was started from said about itself: `NO_COLOR`, `COLUMNS` and `LINES` are not
+passed on, so a heca started from a terminal without colour still gives its panes colour. A shell
+that sets them itself still does.
 
 ## Per-project settings
 
@@ -673,7 +678,7 @@ handler (`open` / `xdg-open` / `start`):
   keys + Enter; `Esc` or an outside-click dismisses. (Right-clicking right on a
   resize seam still starts a right-drag resize.)
 
-When `shell_integration = false`, heca spawns a bare interactive shell and you can source the generated snippets manually from heca's runtime folder (`~/Library/Application Support/heca/runtime/shell-integration/` on macOS, `~/.config/heca/runtime/shell-integration/` on Linux).
+When `shell_integration = false`, heca spawns a bare interactive shell and you can source the generated snippets manually from heca's runtime folder, in its data folder (`~/Library/Application Support/heca/runtime/shell-integration/` on macOS, `~/.local/share/heca/runtime/shell-integration/` on Linux, under `HECA_DATA_DIR` when it is set).
 
 **zsh reads your own files, as in any other terminal.** heca starts zsh with `ZDOTDIR` pointing at its
 folder only so zsh reads heca's `.zshenv`, which points `ZDOTDIR` straight back at yours (or unsets
@@ -974,16 +979,20 @@ The master `[settings.agents] enabled = false` disables all reporting setup. `ma
 the status an agent shows the moment it starts, before its own first report — OpenCode and Codex
 report only once a turn starts, so without it their panes show no agent until then; empty waits for
 the agent. Codex keeps its normal hook-trust review;
-review its installed reporting hooks when prompted. Heca never bypasses that review.
+review its installed reporting hooks when prompted. Heca never bypasses that review, and Codex
+offers heca no other way to know its conversation: until you approve the hooks, a Codex pane you
+typed into is not resumed after a restart (see [Sessions](sessions.md)).
 Native policy can disable user hooks, so installed files alone do not prove that reporting is active.
 See the [Claude hooks](https://code.claude.com/docs/en/hooks),
 [Codex hooks](https://learn.chatgpt.com/docs/hooks), [Pi extensions](https://pi.dev/docs/latest/extensions)
 and [OpenCode CLI plugins](https://dev.opencode.ai/v2/docs/cli/plugins) documentation.
 
 `[settings.agents.programs.<driver>]` sets `enabled`, `name`, `executables`, `enabled_events`, `reports` (native event
-name to status id) and `not_reporting` — what the agent's line says (its tooltip) from launch until the program first
-reports, so a program whose reporting is off says how to turn it on; Codex's says to approve heca's hooks when Codex
-asks, or later with `/hooks`. Built-in and added drivers use the same contract. Status ids are open: additional
+name to status id) and `not_reporting` — how the program reports to heca and what is lost while it
+does not. The agent's line shows it (its tooltip) from launch until the program first reports, and
+the notice of a restart that could not continue a program which never reported repeats it, so it
+is written to read in both places; Codex's says to approve heca's hooks when Codex asks, or later
+with `/hooks`. Built-in and added drivers use the same contract. Status ids are open: additional
 drivers and project settings can introduce their own.
 Added drivers keep their declared name and executables unless those fields are overridden.
 

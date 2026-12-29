@@ -387,8 +387,10 @@ doing, and no terminal output.
 **When it is written.** At once when a session is created, renamed, stopped, started or deleted (a
 deleted session is out of the file immediately). Other changes (layout, names, what runs in a pane, the
 last view) are noticed after any turn of the server and written `session_save_delay_ms` later (default
-1000), at most once per delay; a server nobody touches writes nothing and sets no timer. Everything is
-written when the server stops, before its processes end, and never again after that.
+1000), at most once per delay; a server nobody touches writes nothing and sets no timer. A file read
+at start is written back at once in this build's shape when it was in another (one an older heca
+wrote), so it never stays in its old shape. Everything is written when the server stops, before its
+processes end, and never again after that.
 
 **What restore does.** `ServerLoop::from_config` (the background server and standalone alike) rebuilds
 every saved session with the **same key**, number, name, folder, label, layout and use order. A session
@@ -404,13 +406,22 @@ started the way Restart starts one: the one relaunch path decides each terminal.
   `pi --session <id>` (`heca/src/agent/drivers/resume.rs`, one grammar per program beside its driver).
   A non-interactive launch (`claude -p`, `pi -p`, `codex exec`, `opencode run`) is not resumed.
   A terminal whose switch is off gets the user's normal shell.
-- A harness that reported to heca but never named a conversation had none — Codex and OpenCode name
-  theirs only once a turn starts — and starts again as it was launched, with no notification. (A
-  Codex whose reporting hooks are not approved names nothing either; it then starts fresh, and
-  `/resume` in it brings the old conversation back.) A resumed harness is known to be in its
-  conversation from launch (`AgentDriver::session_of` reads it from the resume words), so it comes
-  back again even if closed before a turn.
-- A harness that cannot be resumed — it never reported at all, its driver has no `resume`, or its
+- A harness that reported to heca itself but never named a conversation had none — Codex and
+  OpenCode name theirs only once a turn starts — and starts again as it was launched, with no
+  notification. A resumed harness is known to be in its conversation from launch
+  (`AgentDriver::session_of` reads it from the resume words), so it comes back again even if closed
+  before a turn.
+- A harness that never reported itself may hold a conversation heca was never told about: heca's own
+  report at its launch is not the program reporting. A Codex whose reporting hooks were not approved
+  is one — Codex runs them only once you approve them, and offers heca no other way to know its
+  conversation. It starts again as it was only when nothing could have opened one: the pane never
+  gave it input (keys, a paste, text sent to it — `PaneRuntime::note_input`, kept as
+  `AgentState::typed_into`) and its launch opened none (`AgentDriver::opens_conversation`: no
+  prompt, no conversation chosen or continued — what a resume would drop). Codex and OpenCode left
+  alone report nothing yet, so this is how they come back. Otherwise it is treated as a harness that
+  cannot be resumed, below, and the notification adds the driver's own `not_reporting` text, which
+  says how its program reports.
+- A harness that cannot be resumed — it never reported itself, its driver has no `resume`, or its
   driver is not registered — gets the user's shell in its folder and a notification says why. It is
   never started as a new conversation in place of one.
 - A folder that is gone gives a shell in the home folder and the usual notification; a program is not
@@ -418,7 +429,8 @@ started the way Restart starts one: the one relaunch path decides each terminal.
 - A file that is missing is a first start. One that is corrupt or from a newer heca starts the server
   with no sessions, is kept beside the original as `heca.sessions.json.unreadable`, and is reported once
   (a notification, held for the first session, and a line on stderr). A session in it that cannot be
-  rebuilt is left out and reported in the same message.
+  rebuilt is left out and reported in the same message; one that cannot be read is gone from the file
+  once it is written back.
 
 **What it does not do.** Terminal output and scrollback are not saved, and a program's own state is not
 restored beyond what a driver's `resume` does. A pane that holds something other than a terminal is

@@ -53,10 +53,6 @@ impl Inbox {
     }
 }
 
-/// The event a launch report carries — heca's own, never a program's, so no `feedback_events` list
-/// names it and starting an agent makes no sound.
-pub(super) const LAUNCHED_EVENT: &str = "heca.launched";
-
 pub(super) struct ReportReader {
     launch: Option<crate::backend::ProcessLaunch>,
     path: PathBuf,
@@ -102,12 +98,11 @@ impl ReportReader {
         if status.is_empty() {
             return None;
         }
-        let mut state = AgentState::new(
+        let mut state = AgentState::launched(
             self.driver.id(),
             self.driver.name(),
             super::AgentStatus::new(status),
         );
-        state.event = Some(LAUNCHED_EVENT.to_owned());
         state.detail = self.driver.not_reporting();
         // A resumed program is already in a conversation: keep it from launch, so it survives
         // however soon the program is closed — even before it reports anything itself.

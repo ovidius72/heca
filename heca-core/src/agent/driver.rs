@@ -56,9 +56,11 @@ pub trait AgentDriver: Send + Sync {
     /// Executable names recognized by this implementation.
     fn programs(&self) -> &[String];
 
-    /// **What the agent's line says until the program first reports** — how to turn its reporting
-    /// on when it never does (Codex runs heca's hooks only once they are approved with `/hooks`).
-    /// Shown from launch and replaced by the first real report, so it is gone once reporting works.
+    /// **How the program reports to heca, and what is lost while it does not** — how to turn its
+    /// reporting on (Codex runs heca's hooks only once they are approved with `/hooks`). The agent's
+    /// line shows it from launch until the program's first own report replaces it, and the notice of
+    /// a restart that could not continue the conversation of a program that never reported repeats
+    /// it — so it must read in both places.
     fn not_reporting(&self) -> Option<String> {
         None
     }
@@ -117,6 +119,14 @@ pub trait AgentDriver: Send + Sync {
     /// conversation it was resumed into, however soon it is closed again. The default is `None`.
     fn session_of(&self, _launch: &ProcessLaunch) -> Option<String> {
         None
+    }
+
+    /// **Whether `launch` on its own puts the program in a conversation** — it carries a prompt, or
+    /// chooses or continues a conversation — before anyone types into it. The host starts a harness
+    /// that never reported itself again as it was only when nothing could have opened one. The
+    /// default is `true`: this driver cannot tell, so the host assumes a conversation may be there.
+    fn opens_conversation(&self, _launch: &ProcessLaunch) -> bool {
+        true
     }
 
     /// Read a status report. Return `None` for unrelated input; do not infer a state from it.
