@@ -7,7 +7,7 @@ use heca::ActionCategory;
 use heca_grid_ui::Handled;
 use heca_grid_ui::widgets::Glyph;
 
-/// The overlay this extension opens — `overlay.rs` registers it under this name.
+/// The overlay this extension opens — `overlay/mod.rs` registers it under this name.
 pub const PANEL: &str = "starter.panel";
 
 pub fn register(starter: &heca::Extension) {

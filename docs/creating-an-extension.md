@@ -22,9 +22,12 @@ my-extension/
 └── src/
     ├── main.rs                      who it is, and the order things are registered
     ├── actions.rs                   what can be done, by name
-    ├── dock.rs                      a dock in a sidebar
-    ├── bar.rs                       items in the top and bottom bars
-    ├── overlay.rs                   a surface over the window
+    ├── dock/mod.rs                  a dock in a sidebar
+    ├── bar/
+    │   ├── mod.rs                   registers the bar items
+    │   ├── greeting/mod.rs          the top bar item
+    │   └── panel_button/mod.rs      the bottom bar item
+    ├── overlay/mod.rs               a surface over the window
     └── panes.rs                     a button, a chip and a line on every pane
 ```
 
@@ -74,17 +77,23 @@ flowchart TB
 |---|---|---|
 | an action | `starter.action("toggle_panel").label(..).run(\|cx, args\| ..)` | `actions.rs` |
 | a default key for it | `"starter.toggle_panel" = "prefix+Shift+s"` in `keybindings.default.toml` | `config/` |
-| a dock in a sidebar | `regions("sidebar.left").append(\|\| Notes::new(..))` — a `Provider` | `dock.rs` |
-| the same dock in the other sidebar | a second `Notes::new(..)` with its own id | `dock.rs` |
-| a bar item | `bars("bar.top").end(\|\| Greeting)` — a `BarItem` (`start` / `center` / `end`) | `bar.rs` |
-| an overlay | `starter.layer("panel").view(\|cx\| Overlay::new()..)`, opened with `toggle_layer name=starter.panel` | `overlay.rs` |
-| a letter in the `prefix+/` picker | `.on_hint(Intent::new("starter.toggle_panel"))` on any widget | `dock.rs` |
+| a dock in a sidebar | `regions("sidebar.left").append(\|\| Notes::new(..))` — a `Provider` | [`dock/mod.rs`][dock] |
+| the same dock in the other sidebar | a second `Notes::new(..)` with its own id | [`dock/mod.rs`][dock] |
+| a bar item | `bars("bar.top").end(\|\| Greeting)` — a `BarItem` (`start` / `center` / `end`) | [`bar/mod.rs`](../examples/extension-starter/src/bar/mod.rs) |
+| an overlay | `starter.layer("panel").view(\|cx\| Overlay::new()..)`, opened with `toggle_layer name=starter.panel` | [`overlay/mod.rs`](../examples/extension-starter/src/overlay/mod.rs) |
+| a letter in the `prefix+/` picker | `.on_press(Intent::new("starter.toggle_panel"))` on any widget | [`dock/mod.rs`][dock] |
 | a button on every pane header | `starter.pane_button("toggle_panel")` — icon, words and tooltip from the action | `panes.rs` |
 | a chip in every pane title | `starter.pane_chip("folder", \|facts\| ..)` | `panes.rs` |
 | a line on every pane's sidebar card | `starter.pane_line("folder", \|facts\| ..)` | `panes.rs` |
-| a terminal of its own | `starter.terminal("shell").title(..).header(true)` — the same shell each time | `dock.rs` |
-| listen for a change | `ctx.on("pane.cwd.changed", \|ev\| ..)` — THE EVENTS | `dock.rs` |
+| a terminal of its own | `starter.terminal("shell").title(..).header(true)` — the same shell each time | [`dock/mod.rs`][dock] |
+| listen for a change | `ctx.on("pane.cwd.changed", \|ev\| ..)` — THE EVENTS | [`dock/mod.rs`][dock] |
 | something that runs inside the server | `starter.service("name", factory)` | see [A service inside the server](extending-heca.md#a-service-inside-the-server) |
+
+[dock]: ../examples/extension-starter/src/dock/mod.rs
+
+Follow [D20](ui-model.md#39-where-a-component-lives) for new items. Each gets its own folder,
+as in [Greeting](../examples/extension-starter/src/bar/greeting/mod.rs) and
+[PanelButton](../examples/extension-starter/src/bar/panel_button/mod.rs).
 
 Where a dock or a bar item ends up is **the user's** choice (`[[docks]]`, `[[bar_items]]` in
 `config.toml`); the lines in your code are only the default.
@@ -101,8 +110,7 @@ Grid::new()
     .child(Label::new("Hello from the starter"))
     .child(
         Button::from("Open the panel")
-            .on_click(|ev| ev.dispatch(Intent::new("starter.toggle_panel")))   // behaviour on the widget
-            .on_hint(Intent::new("starter.toggle_panel")),                     // and on the keyboard
+            .on_press(Intent::new("starter.toggle_panel")),                     // click and keyboard
     )
     .child(starter.terminal("shell").title("Starter shell").header(true))
 ```

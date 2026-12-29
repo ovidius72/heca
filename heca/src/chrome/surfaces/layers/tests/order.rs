@@ -145,7 +145,6 @@ fn re_registering_a_layer_does_not_promote_it_above_a_newer_one() {
         slot,
         name.clone(),
         None,
-        LayerKind::OnDemand,
         declaring(empty_root(), true, false),
         &mut window,
     );
@@ -170,7 +169,6 @@ fn re_registering_a_layer_does_not_promote_it_above_a_newer_one() {
         slot,
         name.clone(),
         None,
-        LayerKind::OnDemand,
         declaring(empty_root(), true, false),
         &mut window,
     );

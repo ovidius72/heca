@@ -494,3 +494,69 @@ fn a_leading_margin_is_part_of_the_popup_height() {
     };
     assert_eq!(height(12.), height(0.) + 12.);
 }
+
+#[test]
+fn withdrawing_a_replacement_preserves_whether_the_previous_choice_was_placed() {
+    use heca_grid_ui::{WidgetModel, reconcile::carry_keyed};
+
+    // Keep the option identity as its label and value change. Without this,
+    // a different value and a different row would release the highlight.
+    #[heca_grid_ui::view]
+    #[derive(PartialEq)]
+    struct Candidate {
+        name: &'static str,
+    }
+
+    impl heca_grid_ui::component::View for Candidate {
+        fn render(&self) -> impl Component {
+            Choice::labeled(self.name, self.name).key("candidate")
+        }
+    }
+
+    for placed in [false, true] {
+        let value = heca_reactive::signal("A".to_owned());
+        let shown = heca_reactive::signal(true);
+        let picker = |name| {
+            WidgetModel::new(
+                Select::new()
+                    .key("picker")
+                    .value(value)
+                    .open(shown)
+                    .child(Choice::labeled("A", "A"))
+                    .child(Candidate::new(name).key("candidate-view")),
+            )
+        };
+        let hand = |old, name| {
+            let mut next = picker(name);
+            assert!(carry_keyed(old, &mut next));
+            next
+        };
+        let mut layout = LayoutEngine::new();
+        let mut root = picker("B");
+        give_keyboard(root.as_mut());
+        layout.compute(root.as_mut(), ROOM);
+        nav(root.as_mut(), WidgetIntent::MenuDown);
+        layout.compute(root.as_mut(), ROOM);
+        root = hand(root, "C");
+        heca_grid_ui::dispatch(
+            root.as_mut(),
+            &Event::Key {
+                key: GridKey::Enter,
+                pressed: false,
+            },
+        );
+        if placed {
+            layout.compute(root.as_mut(), ROOM);
+        }
+        root = hand(hand(root, "D"), "C");
+        nav(root.as_mut(), WidgetIntent::Activate);
+        assert_eq!(shown.get_untracked(), !placed);
+        if !placed {
+            assert_eq!(value.get_untracked(), "A");
+            layout.compute(root.as_mut(), ROOM);
+            nav(root.as_mut(), WidgetIntent::Activate);
+        }
+        assert_eq!(value.get_untracked(), "C");
+        assert!(!shown.get_untracked());
+    }
+}

@@ -26,12 +26,16 @@ pub(crate) struct Lifetime {
     painted: Cell<bool>,
     /// Before the first window paint there is no clip to apply to standalone advances.
     visible: Option<bool>,
-    pub(super) before_measure: std::cell::OnceCell<super::reaction::Reaction>,
+    pub(super) before_measure: std::cell::OnceCell<Box<super::reaction::MountedReaction>>,
     hooks: MountedHooks,
     receiver_scope: Option<Rc<super::RenderScope>>,
 }
 
 impl Lifetime {
+    pub(crate) fn follows_declaration(&self) -> bool {
+        self.before_measure.get().is_some()
+    }
+
     pub(super) fn clipped(&self) -> bool {
         self.visible == Some(false)
     }
@@ -84,7 +88,7 @@ fn mount(
         }
         base.lifetime.hooks = hooks;
         // The first layout precedes mount. Settle the initial value before input or paint.
-        if base.lifetime.before_measure.get().is_some() {
+        if base.lifetime.follows_declaration() {
             super::reaction::run_before_measure(node);
         }
     }

@@ -10,6 +10,7 @@
 //! [`Component::cursor_over`] instead of declaring one.
 
 use crate::component::Component;
+use crate::component::edge::Orientation;
 use crate::pointer::hit_test;
 use heca_core::layout::Point;
 
@@ -47,7 +48,14 @@ pub fn cursor_at(root: &dyn Component, point: Point) -> Cursor {
     };
     let mut declared = None;
     for node in crate::nodes_on_path(root, &path) {
-        if let Some(cursor) = node.cursor_over(point).or(node.base().cursor) {
+        let base = node.base();
+        let resize = || {
+            base.resize_axis().map(|axis| match axis {
+                Orientation::Vertical => Cursor::ResizeHorizontal,
+                Orientation::Horizontal => Cursor::ResizeVertical,
+            })
+        };
+        if let Some(cursor) = node.cursor_over(point).or(base.cursor).or_else(resize) {
             declared = Some(cursor);
         }
     }

@@ -195,10 +195,17 @@ pub fn area<'a>(root: &'a dyn Component, name: &str) -> Option<&'a dyn Component
     if root.base().grid_area.as_deref() == Some(name) {
         return Some(root);
     }
-    root.base()
-        .children
-        .iter()
-        .find_map(|c| area(c.as_ref(), name))
+    root.base().part(name)
+}
+
+impl Base {
+    /// An internal part belongs to a descendant. Its parent may carry the same name
+    /// in an enclosing grid without shadowing it.
+    pub(crate) fn part(&self, name: &str) -> Option<&dyn Component> {
+        self.children
+            .iter()
+            .find_map(|child| area(child.as_ref(), name))
+    }
 }
 
 /// [`area`], for a widget that has to CHANGE the part it finds — hide it, hand it a signal, or

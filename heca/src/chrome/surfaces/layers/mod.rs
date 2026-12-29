@@ -6,22 +6,17 @@
 //! `chrome::active_hint_targets` composes both — built-ins + registered layers — into one
 //! ordered stack and applies the single visibility rule.
 //!
-//! The registry + its ordering, and both content arms: a native `heca_grid_ui::WidgetModel` tree the
-//! host built, or a [`ViewNode`] description realized through the one bridge.
-//!
-//! **This stack is four files**: the registry here, [what a layer is](layer), [where it sits and
-//! who is in charge](order), and its tests.
-
-// The registration and show/hide surface below is what plugins will use (a described layer, named
-// layers); parts have no caller in the app yet.
-#![allow(dead_code)]
+//! Native and described layers enter the same registry as realized trees. The
+//! window owns their content. This module owns registration, [layer] holds the
+//! declarations and [order] resolves the stack.
 
 mod layer;
 mod order;
 
-pub(crate) use layer::{DynamicLayer, HOST_OWNER, LayerId, LayerKind, layer_name};
+#[cfg(test)]
+pub(crate) use tests::LayerKind;
 
-use heca_view::ViewNode;
+pub(crate) use layer::{DynamicLayer, HOST_OWNER, LayerId, layer_name};
 
 /// The key string a surface is known by — its name, or `surface:<n>` for one nobody named.
 ///
@@ -98,21 +93,6 @@ pub(crate) struct LayerRegistry {
 }
 
 impl LayerRegistry {
-    /// Register a new layer and return its id. `Persistent` layers are visible immediately;
-    /// `OnDemand` layers start hidden (show them with [`show`](LayerRegistry::show)).
-    pub(crate) fn add(
-        &mut self,
-        parent: Option<LayerId>,
-        kind: LayerKind,
-        root: heca_grid_ui::WidgetModel,
-        window: &mut heca_grid_ui::widgets::Flex,
-    ) -> LayerId {
-        let id = self.reserve_id();
-        self.push_layer(id, parent, kind, None);
-        self.seat(window, id, root);
-        id
-    }
-
     /// Say where the actions a surface's widgets dispatch go. Called once, at startup.
     pub(crate) fn connect(&mut self, events: crate::app::events::WindowProxy) {
         self.emit_through(move |surface| crate::chrome::layer_emitter(&events, surface));
@@ -154,76 +134,6 @@ impl LayerRegistry {
         }
     }
 
-    /// The one place a `DynamicLayer` is constructed. Every registration path — anonymous, named,
-    /// described — lands here under an id its caller already holds, so an id is never invented in
-    /// two places and a layer's fields can never be initialised two ways.
-    #[allow(clippy::too_many_arguments)] // every field is one of the layer's own declarations
-    fn push_layer(
-        &mut self,
-        id: LayerId,
-        parent: Option<LayerId>,
-        kind: LayerKind,
-        node: Option<ViewNode>,
-    ) {
-        self.layers.push(DynamicLayer {
-            id,
-            parent,
-            doomed: false,
-            kind,
-            visible: matches!(kind, LayerKind::Persistent),
-            name: None,
-            node,
-        });
-    }
-
-    /// Register a layer whose content is a **description**. `realized` must be the tree produced
-    /// from `node` by the one bridge — the caller realizes, because realizing needs the theme, an
-    /// intent emitter, the hint sink and the form bindings, none of which a registry holds.
-    ///
-    /// `id` comes from [`reserve_id`](Self::reserve_id): the realized tree's intent sink has to
-    /// name the layer it lives in (`chrome::layer_emitter`), so the id exists before the tree does.
-    // Every argument is one of the layer's own declarations.
-    #[allow(clippy::too_many_arguments)]
-    /// `name` is what an action, a key binding or RPC addresses it by — build it with
-    /// [`layer_name`] so the owner half is stamped rather than typed. `None` for a surface nobody
-    /// names, exactly as for a native one.
-    ///
-    /// **A described layer once could not be named at all**: this took no `name`
-    /// and [`push_layer`](Self::push_layer) wrote `None`, while [`add_named`](Self::add_named) took
-    /// a native tree. So a plugin got a surface it could put up and then had no way to point at —
-    /// `show_layer` / `hide_layer` address by name, and its layer had none. The two halves were
-    /// reachable one at a time and never together.
-    ///
-    /// The named case goes through `add_named` rather than repeating it, so a described layer
-    /// keeps its place in the stack on a rebuild and carries its visibility and its animation in
-    /// flight — the two bugs that logic exists for are not ones to learn twice.
-    pub(crate) fn add_view(
-        &mut self,
-        id: LayerId,
-        name: Option<String>,
-        parent: Option<LayerId>,
-        kind: LayerKind,
-        node: ViewNode,
-        realized: heca_grid_ui::WidgetModel,
-        window: &mut heca_grid_ui::widgets::Flex,
-    ) -> LayerId {
-        match name {
-            Some(name) => {
-                self.add_named(id, name, parent, kind, realized, window);
-            }
-            None => {
-                self.push_layer(id, parent, kind, None);
-                self.seat(window, id, realized);
-            }
-        }
-        // **The description is kept whichever way it was registered** — it is what a theme reload
-        // or a plugin update re-realizes from.
-        if let Some(l) = self.layers.iter_mut().find(|l| l.id == id) {
-            l.node = Some(node);
-        }
-        id
-    }
-
     /// Register a layer under an addressable [`name`](DynamicLayer#structfield.name), so
     /// `show_layer` / `hide_layer` can reach it without knowing its `LayerId` — which is a runtime
     /// counter no keybinding, config line or RPC call could ever know.
@@ -236,14 +146,11 @@ impl LayerRegistry {
     /// holds it first because the layer's tree carries an intent sink naming the layer it lives in
     /// (`chrome::layer_emitter`), and a rebuild that changed the id would leave every widget in the
     /// new tree naming a layer that no longer exists.
-    // Same as `add_view`: every argument is one of the layer's own declarations.
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn add_named(
         &mut self,
         id: LayerId,
         name: String,
         parent: Option<LayerId>,
-        kind: LayerKind,
         root: heca_grid_ui::WidgetModel,
         window: &mut heca_grid_ui::widgets::Flex,
     ) -> LayerId {
@@ -275,13 +182,12 @@ impl LayerRegistry {
         if let Some(at) = previous {
             self.layers.remove(at);
         }
-        self.push_layer(id, parent, kind, None);
-        // Named before it is seated, so what its widgets dispatch is addressed by this name.
-        if let Some(l) = self.layers.iter_mut().find(|l| l.id == id) {
-            l.name = Some(name);
-        }
+        // A named layer's dispatch sink uses this name during seating.
+        let mut layer = DynamicLayer::new(id, parent);
+        layer.name = Some(name);
+        self.layers.push(layer);
         self.seat(window, id, root);
-        if let Some(l) = self.layers.iter_mut().find(|l| l.id == id)
+        if let Some(l) = self.get_mut(id)
             && let Some((visible, doomed, presence)) = carried
         {
             l.visible = visible;
@@ -327,30 +233,6 @@ impl LayerRegistry {
         }
         self.pointer_seen = now;
         true
-    }
-
-    /// Is any layer participating this frame?
-    ///
-    /// Asked by the renderer rather than "did the layer scene draw anything", because an
-    /// [`Overlay`](heca_grid_ui::Overlay) paints its whole panel into the scene's **overlay** layer
-    /// — its base layer is empty, so a scene-emptiness check silently skipped the flush and the
-    /// exposé drew nothing at all.
-    pub(crate) fn any_visible(&self) -> bool {
-        self.layers.iter().any(|l| l.visible)
-    }
-
-    // **A layer does not declare its animation — its surface does.** `set_fade_out_after` and
-    // `set_zoom` used to live here, and a caller needed three registry calls and a `LayerId` to get
-    // what the exposé had, while knowing the sequencing rule itself. A plugin could reach none of
-    // it. It is now one builder on the widget — `Overlay::new().panel(body).animation(..)` — and
-    // this registry only *drives* it: `show`/`hide` state whether the surface should be open, and
-    // the surface says when its exit has played out (⭐⭐ RULE ZERO).
-
-    /// How opaque a layer should be painted this frame — `1.0` unless it is on its way out.
-    pub(crate) fn opacity(&self, window: &heca_grid_ui::widgets::Flex, id: LayerId) -> f32 {
-        crate::chrome::surface_node(window, id)
-            .and_then(|n| n.presence())
-            .map_or(1.0, |p| p.frame().opacity)
     }
 
     /// **Is this surface still leaving?** Any part of its exit still playing.
@@ -408,7 +290,7 @@ impl LayerRegistry {
             let doomed = self.layers.iter().any(|l| l.id == *id && l.doomed);
             if doomed {
                 crate::chrome::remove_surface(window, &crate::chrome::surface_slot(*id));
-            } else if let Some(l) = self.layers.iter_mut().find(|l| l.id == *id) {
+            } else if let Some(l) = self.get_mut(*id) {
                 l.visible = false;
             }
         }
@@ -430,7 +312,7 @@ impl LayerRegistry {
             // **The frame the whole exit finishes is the frame the surface goes** — and the surface
             // answers for *every* part of its gesture, so nothing retires it while a shrink is
             // still playing under a dissolve that has already ended.
-            if let Some(l) = self.layers.iter_mut().find(|l| l.id == *id) {
+            if let Some(l) = self.get_mut(*id) {
                 l.visible = false;
                 // **And ask for one more frame, to paint its absence.** Without it nothing requests
                 // another, and the last frame drawn is the one before — still faintly visible. The
@@ -585,7 +467,7 @@ impl LayerRegistry {
     }
 
     /// The names of the **host's own** visible layers — what
-    /// [`rebuild_named_layer`](crate::chrome::rebuild_named_layer) can refresh when the session
+    /// [`rebuild_named_layer`](crate::app::named_layers::rebuild_named_layer) can refresh when the session
     /// changes under an open surface.
     ///
     /// Host-owned only, by the [`HOST_OWNER`] prefix the naming scheme already guarantees: a
@@ -614,26 +496,17 @@ impl LayerRegistry {
     }
 
     /// Add a layer under an id previously handed out by [`reserve_id`](Self::reserve_id).
-    /// `Persistent` layers are visible immediately; `OnDemand` layers start visible here
-    /// too (an overlay is shown the moment it's inserted), unlike [`add`](Self::add).
-    #[allow(clippy::too_many_arguments)] // the layer's own declarations, plus where to place it
+    /// The overlay is shown immediately. A named declaration instead waits for `show`.
     pub(crate) fn insert(
         &mut self,
         id: LayerId,
         parent: Option<LayerId>,
-        kind: LayerKind,
         root: heca_grid_ui::WidgetModel,
         window: &mut heca_grid_ui::widgets::Flex,
     ) {
-        self.layers.push(DynamicLayer {
-            id,
-            parent,
-            doomed: false,
-            kind,
-            visible: true,
-            name: None,
-            node: None,
-        });
+        let mut layer = DynamicLayer::new(id, parent);
+        layer.visible = true;
+        self.layers.push(layer);
         // **A surface that named itself is addressable by that name**, read off the node it was
         // just placed in (`seat`) — the same way `lock` and `captures_keyboard` are, and for the
         // same reason: a name passed here as well would be a second answer that can disagree.
@@ -666,7 +539,7 @@ impl LayerRegistry {
         let named = super::layers::layer::layer_name(super::layers::layer::HOST_OWNER, &declared);
         match named {
             Some(name) => {
-                if let Some(l) = self.layers.iter_mut().find(|l| l.id == id)
+                if let Some(l) = self.get_mut(id)
                     && l.name.is_none()
                 {
                     l.name = Some(name);
@@ -705,7 +578,7 @@ impl LayerRegistry {
         }
         Self::request_open(window, id, false);
         if self.is_leaving(window, id) {
-            if let Some(l) = self.layers.iter_mut().find(|l| l.id == id) {
+            if let Some(l) = self.get_mut(id) {
                 l.doomed = true;
             }
             return;
@@ -716,7 +589,7 @@ impl LayerRegistry {
 
     /// Show a layer (bring it into the stack this frame). `ShowLayer` dispatches here.
     pub(crate) fn show(&mut self, window: &mut heca_grid_ui::widgets::Flex, id: LayerId) {
-        if let Some(l) = self.layers.iter_mut().find(|l| l.id == id) {
+        if let Some(l) = self.get_mut(id) {
             l.visible = true;
             // **The surface decides what showing means to it.** Whether this is a real arrival —
             // rather than a rebuild of something already up, or a re-show of something already on
@@ -743,7 +616,7 @@ impl LayerRegistry {
         Self::request_open(window, id, false);
         // Nothing declared to play on the way out ⇒ it goes now.
         let leaving = self.is_leaving(window, id);
-        if let Some(l) = self.layers.iter_mut().find(|l| l.id == id)
+        if let Some(l) = self.get_mut(id)
             && !leaving
         {
             l.visible = false;
@@ -781,9 +654,7 @@ impl LayerRegistry {
         self.layers.iter().find(|l| l.id == id)
     }
 
-    /// The twin of [`get`](Self::get) for a caller that must run something in the layer's tree —
-    /// a hint pick acting on the widget through its own handlers, which are `FnMut`.
-    pub(crate) fn get_mut(&mut self, id: LayerId) -> Option<&mut DynamicLayer> {
+    fn get_mut(&mut self, id: LayerId) -> Option<&mut DynamicLayer> {
         self.layers.iter_mut().find(|l| l.id == id)
     }
 }

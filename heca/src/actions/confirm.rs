@@ -15,7 +15,7 @@ use super::ActionRegistry;
 /// first ask whether a small native action + `Dispatch` is cleaner. It runs *after* the user chose,
 /// so it executes directly and does not re-enter interaction policy; do not use it to smuggle
 /// un-gated destructive work (compose `Dispatch`/`Proceed` for that). Captured state must be
-/// `'static` (the `Rc`), like every [`open_modal`](crate::chrome::open_modal) completion.
+/// `'static` (the `Rc`), like every [`open_modal`](crate::app::overlays::open_modal) completion.
 pub type ConfirmCallback = std::rc::Rc<dyn Fn(&mut crate::app_state::AppState, &ActionRegistry)>;
 
 /// The role of a confirmation response button — drives initial focus (Default/Cancel), the danger

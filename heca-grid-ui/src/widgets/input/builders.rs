@@ -1,56 +1,9 @@
+use super::text_region::text_region;
 use super::*;
 use crate::animation::{Cycle, Easing, Steps};
-use crate::builders::{EventExt, Parent, PlaceExt, PresenceExt, ToneExt, TooltipExt};
+use crate::builders::{EventExt, PresenceExt, ToneExt, TooltipExt};
 use crate::component::{Edge, Outline};
 use heca_theme::Timing;
-
-/// The input's scrolling part, found by name: it holds the text and moves it.
-pub(super) const REGION_AREA: &str = "region";
-
-/// **The scrolling part around the text** — one line that scrolls sideways, or a growing block that
-/// scrolls down when `multiline` — with the view following its offsets.
-fn text_region(
-    view: &std::rc::Rc<std::cell::RefCell<content::View>>,
-    multiline: Signal<bool>,
-) -> crate::WidgetModel {
-    use crate::Overflow;
-    // One line scrolls across; a growing field scrolls down — the same part, following the field.
-    let region = crate::ScrollRegion::new()
-        .overflow_x(move || {
-            if multiline.get() {
-                Overflow::Clip
-            } else {
-                Overflow::Scroll
-            }
-        })
-        .overflow_y(move || {
-            if multiline.get() {
-                Overflow::Scroll
-            } else {
-                Overflow::Clip
-            }
-        });
-    // It takes the field's width and the room left in it, and grows down only as far as the field's
-    // lines allow — a value the field works out at every layout and the region follows.
-    let limit = view.clone();
-    // The offsets are the field's, so the caret it keeps in view moves the region.
-    let (offset_x, offset_y) = {
-        let view = view.borrow();
-        (view.offset_x, view.offset_y)
-    };
-    let region = region
-        .scroll_offset_x(offset_x)
-        .scroll_offset(offset_y)
-        .padding_y("0")
-        .grow(1.0)
-        .width(crate::style::Length::FULL)
-        .max_height(move || limit.borrow().region_max_height);
-    crate::WidgetModel::new(
-        region
-            .child(content::Content::new(view.clone()))
-            .area(REGION_AREA),
-    )
-}
 
 #[heca_grid_ui_macros::props]
 impl Input {
@@ -60,6 +13,12 @@ impl Input {
             .outline(Outline::of(Edge::Theme))
             .radius(heca_theme::RadiusToken::CONTROL)
             .tab_stop(true);
+        base.set_natural_size(
+            Length::theme(crate::measure!(input.width)),
+            Length::Auto,
+            None,
+        );
+        base.min_content_height(crate::style::SizeToken::Lh(1.0));
         let value = crate::builders::Controlled::new(String::new());
         let text = value.signal();
         let placeholder = signal(String::new());
@@ -84,17 +43,16 @@ impl Input {
             placeholder_on_focus,
             caret,
         )));
-        let (cursor, anchor) = {
+        let (cursor, anchor, multiline) = {
             let view = view.borrow();
-            (view.cursor, view.anchor)
+            (view.cursor, view.anchor, view.multiline)
         };
         base.on_change(move || text.get(), Self::follow_text)
             .before_measure();
         // A caret that moves or opens a selection draws the field again.
         base.repaint_on(cursor);
         base.repaint_on(anchor);
-        let multiline = signal(false);
-        let base = base.child(text_region(&view, multiline));
+        let base = base.child(text_region(&view));
         Self {
             base,
             text,
@@ -112,6 +70,7 @@ impl Input {
             clear_requested: std::rc::Rc::new(std::cell::Cell::new(false)),
             suggest: None,
         }
+        .padding(crate::style::Space::theme(crate::measure!(input.padding)))
     }
 
     /// **Suggestions under the caret.** Typing `trigger` at the start of a word opens a list of

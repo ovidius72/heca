@@ -29,7 +29,7 @@ fn a_named_action_inside_a_layer_goes_out_as_that_layers_gesture() {
         Flex::column().child(Row::new().key("open").on_press(Intent::new("open_it"))),
     );
     let id = LayerId(9);
-    reg.insert(id, None, LayerKind::OnDemand, root, &mut window);
+    reg.insert(id, None, root, &mut window);
     LayoutEngine::new().compute(&mut window, Size::new(400.0, 300.0));
 
     let path = heca_grid_ui::path_with_key(&window, "open").expect("the row is in the layer");
@@ -55,7 +55,7 @@ fn a_layer_is_found_from_its_surface_key() {
     let mut window = crate::chrome::new_window_root();
     for raw in [3, 4] {
         let root = heca_grid_ui::WidgetModel::new(Flex::column());
-        reg.insert(LayerId(raw), None, LayerKind::OnDemand, root, &mut window);
+        reg.insert(LayerId(raw), None, root, &mut window);
     }
     for raw in [3, 4] {
         let key = reg.surface_key(LayerId(raw));

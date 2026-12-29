@@ -11,16 +11,26 @@ programs, each serving a different purpose:
 
 The base program calls `heca::Root::new("heca").render(heca::WorkspaceApp::new())`. The extension
 example registers its contributions first, then renders the same workspace. Its source and usage are in
-[`heca/examples/extend_heca.rs`](../heca/examples/extend_heca.rs) and
+[`heca/examples/extend_heca/main.rs`](../heca/examples/extend_heca/main.rs) and
 [Building on Heca](extending-heca.md). The showcase source is
 [`heca-renderer/examples/showcase/main.rs`](../heca-renderer/examples/showcase/main.rs). To add a
 demo, put one `#[heca_grid_ui::view]` in its own `page/<name>/mod.rs` and add it to the
 [catalog](../heca-renderer/examples/showcase/page/catalog/mod.rs). The same D20 check applies
 to nested demo components. A helper that holds only data need not be a View.
 
-D20 checks changed Rust files, including renamed files. Each new component, including a tree-building function, belongs
-in its own folder with a `mod.rs`. The check compares a flat native widget or builder with the same name
-at the same path at the merge base. New files have an 800-line limit, including tests. A file
+## Component folders
+
+[D20](ui-model.md#39-where-a-component-lives) applies to whole changed Rust files, even a pure
+rename. `component-in-own-folder` requires `<name>/mod.rs` for each widget, View and function
+that builds a tree. `one-component-per-module` catches a second component in the same file.
+Both checks cover existing definitions, including a test helper that becomes production code.
+Test-only components are exempt. A `// syntax-ok:` comment only applies to line rules.
+
+Run `./scripts/lint-changed.sh syntax main` for the branch and
+`python3 scripts/test_syntax_git.py` for the Git fixtures. The catalog is generated from
+the builders. Run `python3 scripts/widget-props.py` to refresh it and add `--check` to verify it.
+
+New files have an 800-line limit, including tests. A file
 already over the limit at the merge base cannot grow. If additions leave such a file above
 800 lines, the gate reports its first added line for review even when deletions offset the
 additions. The baseline keeps this notice non-blocking. Agree the split before adding code

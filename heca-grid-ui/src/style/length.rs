@@ -75,7 +75,7 @@ impl From<f32> for Length {
     /// A bare number is pixels, the way `width(12.0)` already reads — so every existing
     /// `margin_left(8.0)` keeps its meaning now that a margin may also be a percentage.
     fn from(v: f32) -> Self {
-        Length::Px(v)
+        super::layout_value(v).map_or(Length::Auto, Length::Px)
     }
 }
 
@@ -83,7 +83,7 @@ impl From<f64> for Length {
     /// `.width(200.0)` — Rust reads a bare decimal as `f64`, so without this the obvious spelling
     /// does not compile and an author has to write `200.0f32` to say two hundred pixels.
     fn from(v: f64) -> Self {
-        Length::Px(v as f32)
+        Length::from(v as f32)
     }
 }
 
@@ -114,18 +114,14 @@ impl std::str::FromStr for Length {
             return Ok(Length::Auto);
         }
         if let Some(pct) = t.strip_suffix('%') {
-            return pct
-                .trim()
-                .parse::<f32>()
+            return super::layout_number(pct)
                 .map(|v| Length::Percent(v / 100.0))
-                .map_err(|_| LengthParseError::Percent);
+                .ok_or(LengthParseError::Percent);
         }
         if let Some(em) = t.strip_suffix("em") {
-            return em
-                .trim()
-                .parse::<f32>()
+            return super::layout_number(em)
                 .map(Length::Em)
-                .map_err(|_| LengthParseError::Em);
+                .ok_or(LengthParseError::Em);
         }
         t.parse::<crate::style::SizeToken>()
             .map(Length::from)
@@ -172,7 +168,7 @@ impl From<crate::style::SizeToken> for Length {
         match size {
             crate::style::Token::Step(step) => Length::Step(step),
             crate::style::Token::Theme(name) => Length::Theme(name),
-            crate::style::Token::Px(px) => Length::Px(px),
+            crate::style::Token::Px(px) => Length::from(px),
             crate::style::Token::Em(share) => Length::Em(share),
             crate::style::Token::Ch(share) => Length::Ch(share),
             crate::style::Token::Lh(share) => Length::Lh(share),
@@ -188,7 +184,7 @@ impl From<crate::style::Space> for Length {
         match space {
             crate::style::Space::Step(step) => Length::Step(crate::style::Size::Space(step)),
             crate::style::Space::Theme(name) => Length::Theme(name),
-            crate::style::Space::Px(px) => Length::Px(px),
+            crate::style::Space::Px(px) => Length::from(px),
             crate::style::Space::Em(share) => Length::Em(share),
             crate::style::Space::Ch(share) => Length::Ch(share),
             crate::style::Space::Lh(share) => Length::Lh(share),
@@ -245,11 +241,11 @@ impl<'de> Deserialize<'de> for Length {
         #[derive(Deserialize)]
         #[serde(untagged)]
         enum Repr {
-            Num(f32),
             Text(String),
+            Measure(crate::style::SizeToken),
         }
         match Repr::deserialize(d)? {
-            Repr::Num(v) => Ok(Length::Px(v)),
+            Repr::Measure(token) => Ok(token.into()),
             // **One parser, not a second copy.** This used to spell the rules out again here, so
             // the wire and native code could drift about what `"50%"` meant with nothing failing.
             Repr::Text(t) => t
@@ -284,8 +280,8 @@ impl Length {
     ///
     /// Nothing of a `whole` that is not a size (zero, or not finite) is nothing: `Percent(0.0)`.
     pub fn percent_of(part: f64, whole: f64) -> Length {
-        let share = part / whole;
-        Length::Percent(if share.is_finite() { share as f32 } else { 0.0 })
+        let share = (part / whole) as f32;
+        Length::Percent(super::layout_value(share).unwrap_or_default())
     }
 
     /// **This length in pixels**, at the widget's font `font_px`, a percentage taken of `whole` —
@@ -303,6 +299,7 @@ impl Length {
             Length::Percent(fraction) => Some(fraction * whole),
             Length::Theme(name) => Some(theme_px(name, font_px)),
         }
+        .and_then(super::layout_value)
     }
 
     /// **This length as the taffy value the field it goes into takes** — a size, a min/max bound or
@@ -315,23 +312,18 @@ impl Length {
             + taffy::style_helpers::TaffyAuto,
     {
         use taffy::prelude::*;
-        match self {
-            Length::Auto => auto(),
-            Length::Px(v) => length(v),
-            Length::Step(step) => length(step_px(step, font_px)),
-            Length::Em(v) => length(v * font_px),
-            Length::Ch(share) => length(token_px(crate::style::SizeToken::Ch(share), font_px)),
-            Length::Lh(share) => length(token_px(crate::style::SizeToken::Lh(share), font_px)),
-            // A calc naming a measure written per size adds the widget's own size's.
+        let px = match self {
+            Length::Auto => return auto(),
+            Length::Percent(p) => return super::layout_value(p).map_or_else(auto, percent),
+            // Theme references and calculations may differ at each widget size.
             Length::Calc(calc) => {
                 let (_, theme) = crate::layout::laid_out();
-                let each = crate::style::SizeToken::Calc(calc).resolve_by_size(font_px, &theme);
-                length(size.pick(&each))
+                size.pick(&crate::style::SizeToken::Calc(calc).resolve_by_size(font_px, &theme))
             }
-            Length::Percent(p) => percent(p),
-            // A measure written per size is the one for the size the widget is laid out at.
-            Length::Theme(name) => length(size.pick(&theme_px_by_size(name, font_px))),
-        }
+            Length::Theme(name) => size.pick(&theme_px_by_size(name, font_px)),
+            _ => return self.resolve(font_px, 0.).map_or_else(auto, length),
+        };
+        super::layout_value(px).map_or_else(auto, length)
     }
 }
 

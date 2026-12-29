@@ -88,7 +88,6 @@ impl ScrollRegion {
             last_revealed: Vec::new(),
             last_reveal_viewport: None,
             reveal_paused: false,
-            visible_children: None,
             anchor: None,
             last_reveal_rect: None,
             wheel_end,
@@ -254,7 +253,7 @@ impl ScrollRegion {
     /// size settles on the next pass.
     #[heca_grid_ui_macros::host_only("a live count, which static data cannot drive")]
     pub fn visible_children(mut self, count: impl crate::builders::IntoLive<usize>) -> Self {
-        self.visible_children = Some(count.into_live());
+        self.base.limit_rows(count.into_live());
         self
     }
 

@@ -1,7 +1,7 @@
 //! A content-sized box with a vertical resize grip, composed from Grid, Line and Splitter.
 
 use crate::builders::{IntoComponent, PlaceExt, PresenceExt};
-use crate::style::{GridTemplate, Length};
+use crate::style::Length;
 use crate::{Base, Component, Glyph, Grid, Icon, LayoutExt, Parent, Splitter};
 use heca_reactive::{Signal, SignalGet, SignalUpdate, signal};
 use std::{cell::Cell, rc::Rc};
@@ -66,7 +66,7 @@ impl Resizable {
             .padding("1")
             .align_self("end")
             .justify_self("end")
-            .child(grip::CornerGrip::new().row(1).column(1).area(GRIP_AREA))
+            .child(grip::corner().row(1).column(1).area(GRIP_AREA))
             .child(
                 Splitter::horizontal()
                     .grab(crate::style::Spacing::S0)
@@ -82,7 +82,7 @@ impl Resizable {
         let mut grid = grid
             .child(content.area(CONTENT_AREA))
             .child(handle.row(1).column(1).area(HANDLE_AREA));
-        grid.base_mut().relayout_on(requested);
+        grid.base_mut().resizable_height(minimum.clone(), requested);
         Self {
             grid,
             requested,
@@ -104,53 +104,26 @@ impl Resizable {
         }
         self
     }
-
-    fn content_minimum(&self) -> f32 {
-        let Some(content) = self.base().child_area(CONTENT_AREA) else {
-            return 0.0;
-        };
-        match content.taffy_style().min_size.height.expand() {
-            taffy::ExpandedLengthPercentageAuto::Length(height) => height.max(0.0),
-            _ => 0.0,
-        }
-    }
 }
 
 impl Component for Resizable {
+    crate::builders::retain_value!(; requested);
+
     fn base(&self) -> &Base {
         self.grid.base()
     }
     fn base_mut(&mut self) -> &mut Base {
         self.grid.base_mut()
     }
-    fn grid_template(&self) -> Option<GridTemplate<'_>> {
-        self.grid.grid_template()
-    }
-    fn taffy_style(&self) -> taffy::Style {
-        let mut style = self.grid.taffy_style();
-        style.min_size.height = match style.min_size.height.expand() {
-            taffy::ExpandedLengthPercentageAuto::Auto => {
-                taffy::LengthPercentageAuto::length(self.minimum.get())
-            }
-            taffy::ExpandedLengthPercentageAuto::Length(height) => {
-                taffy::LengthPercentageAuto::length(height.max(self.minimum.get()))
-            }
-            _ => style.min_size.height,
-        };
-        if let Some(height) = self.requested.get_untracked() {
-            style.size.height = taffy::Dimension::length(height);
-        }
-        style
-    }
     fn remeasure(&mut self) {
-        self.minimum.set(self.content_minimum());
+        self.minimum.set(self.base().child_min_height(CONTENT_AREA));
         let fixed = self.requested.get_untracked().is_some()
             || self.base().measurement_height() != Length::Auto;
         self.base_mut().fill_height_area = fixed.then_some(CONTENT_AREA);
     }
     fn on_layout(&mut self) {
         // Children now have their resolved theme metrics. Settle a changed floor before painting.
-        let minimum = self.content_minimum();
+        let minimum = self.base().child_min_height(CONTENT_AREA);
         if self.minimum.replace(minimum) != minimum {
             self.base_mut().mark_needs_layout();
         }

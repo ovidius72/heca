@@ -40,6 +40,33 @@ use std::rc::Rc;
 use crate::builders::IntoChildren as _;
 use crate::component::{Base, Component};
 
+/// Input can reach a view before layout. Its children can already handle
+/// text then, but a control must not commit an unplaced replacement option.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ViewPhase {
+    /// A handoff can be withdrawn before rendering. Keep the placement
+    /// of the retained tree across any number of pending replacements.
+    NeedsRender {
+        previous_placed: bool,
+    },
+    NeedsLayout,
+    Ready,
+}
+
+impl ViewPhase {
+    pub(crate) fn needs_render(self) -> bool {
+        matches!(self, Self::NeedsRender { .. })
+    }
+
+    fn was_placed(self) -> bool {
+        match self {
+            Self::NeedsRender { previous_placed } => previous_placed,
+            Self::NeedsLayout => false,
+            Self::Ready => true,
+        }
+    }
+}
+
 /// **A component**: its properties, and the tree they make — written as a props struct with
 /// [`#[view]`](crate::view) and a `render()`; the library calls `render()` once per mount and again
 /// only when its holder hands it new properties.
@@ -123,7 +150,9 @@ impl<V: View> Mounted<V> {
     pub fn from_shared(props: Rc<V>) -> Self {
         let mut base = Base::container();
         base.transparent = true;
-        base.view_render_pending = true;
+        base.view_phase = ViewPhase::NeedsRender {
+            previous_placed: false,
+        };
         Self {
             base,
             props,
@@ -190,7 +219,7 @@ impl<V: View> Mounted<V> {
         let layout = tree.base().style.layout;
         super::wrap_transparently_as(&mut self.base, layout);
         tree.attach(&mut self.base);
-        self.base.view_render_pending = false;
+        self.base.view_phase = ViewPhase::NeedsLayout;
     }
 }
 
@@ -223,15 +252,19 @@ impl<V: View> Component for Mounted<V> {
         &mut self.base
     }
 
-    /// Rendered on its first layout, and on the first after it was handed different properties.
+    /// Rendered when layout or input first needs the tree, and again after a property change.
     fn remeasure(&mut self) {
-        if self.base.view_render_pending {
+        if self.base.view_phase.needs_render() {
             self.render();
         }
     }
 
+    fn on_layout(&mut self) {
+        self.base.view_phase = ViewPhase::Ready;
+    }
+
     fn prepare_projection(&mut self, previous: Option<&mut dyn Component>) {
-        if !self.base.view_render_pending || self.content.is_empty() {
+        if !self.base.view_phase.needs_render() || self.content.is_empty() {
             return;
         }
         // A retained view owns reconciliation of its private children. A view with no
@@ -242,7 +275,7 @@ impl<V: View> Component for Mounted<V> {
         // Count declarations, including empty fills. Only the layout knows
         // whether those fills append or replace one another.
         if let Some(old) = previous.and_then(|view| view.as_any_mut().downcast_mut::<Self>())
-            && (!old.base.view_render_pending || old.handed.is_some())
+            && (!old.base.view_phase.needs_render() || old.handed.is_some())
             && old.props == self.props
         {
             let root = old
@@ -273,11 +306,11 @@ impl<V: View> Component for Mounted<V> {
             return;
         };
         let same = kept.props == self.props;
-        let prepared = !self.base.view_render_pending;
-        let mounted = !kept.base.view_render_pending || kept.handed.is_some();
+        let prepared = !self.base.view_phase.needs_render();
+        let mounted = !kept.base.view_phase.needs_render() || kept.handed.is_some();
         if mounted {
             let mut next = self.take_content(prepared);
-            let previous = kept.take_content(!kept.base.view_render_pending);
+            let previous = kept.take_content(!kept.base.view_phase.needs_render());
             if prepared && !same {
                 let old = kept.base.children.pop().expect("mounted view root");
                 let root = self.base.children.first_mut().expect("prepared view root");
@@ -321,7 +354,16 @@ impl<V: View> Component for Mounted<V> {
             .retarget(kept.handed.as_deref().unwrap_or(&kept.props));
         crate::reconcile::inherit_runtime(&mut kept.base, &mut self.base);
         std::mem::swap(&mut kept.base, &mut self.base);
-        kept.base.view_render_pending = (!mounted && !prepared) || kept.handed.is_some();
+        let previous_placed = self.base.view_phase.was_placed();
+        kept.base.view_phase = if (!mounted && !prepared) || kept.handed.is_some() {
+            ViewPhase::NeedsRender { previous_placed }
+        } else if mounted && same && previous_placed {
+            // An unrendered replacement may have been withdrawn. The original
+            // tree is still here, including its private, unkeyed state.
+            ViewPhase::Ready
+        } else {
+            ViewPhase::NeedsLayout
+        };
         if let Some(child) = kept.base.children.first() {
             let layout = child.base().style.layout;
             super::wrap_transparently_as(&mut kept.base, layout);

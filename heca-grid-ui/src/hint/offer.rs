@@ -2,31 +2,113 @@
 //! nothing more: assign the letters and hand each one to the widget that declared the pick, which
 //! draws it in its own paint.
 
-use super::collect::{is_addressable, narrowed, skip, unseen};
+use super::collect::{is_addressable, narrowed, shown_at, skip, unseen};
 use crate::component::Component;
 use heca_core::layout::Rectangle;
-use heca_reactive::SignalUpdate;
+use heca_reactive::{Signal, SignalUpdate, SignalWith};
+use std::cell::{OnceCell, RefCell};
+use std::rc::Rc;
 
-/// **Hand `label` to `node`, unless nothing can see it there.**
-///
-/// The one place a letter is written, so the rule that a view you cannot see does not get one is
-/// stated once per walk rather than at each of the four places a letter is handed out. **Cannot
-/// see** covers both halves — clipped away by an ancestor, or squeezed to nothing of its own
-/// ([`unseen`]).
-///
-/// **Withdrawal is never refused.** `None` takes a letter back and must reach a widget wherever it
-/// has scrolled to since it got one, or the keycap outlives the picker that put it up — the exact
-/// failure [`clear_hints`] exists to prevent.
-///
-/// This filters the **view, not the candidate**, which is the rule the app already follows for a
-/// pane covered by a sidebar (`chrome/hint/letters.rs`): the same pane is shown in several places,
-/// and the letter belongs to the pane. A row past the sidebar's fold simply is not one of the
-/// places that can show it; the pane keeps its letter and its other views still wear it.
-fn give(node: &dyn Component, label: &Option<String>, clip: Option<Rectangle>) -> bool {
-    if label.is_some() && unseen(node, clip) {
+/// Remember who actually received a named offer. The nearest eligible child can
+/// change while the picker is open, so a second search cannot undo that offer.
+#[derive(PartialEq)]
+enum Issuer {
+    Picker(u64),
+    Named(String),
+}
+
+type Ownership = Rc<RefCell<Option<Issuer>>>;
+
+#[derive(Default)]
+pub(crate) struct LetterOwner(OnceCell<Ownership>);
+
+impl LetterOwner {
+    fn assign(&self, issuer: Issuer) -> &Ownership {
+        let current = self.0.get_or_init(Ownership::default);
+        current.replace(Some(issuer));
+        current
+    }
+
+    fn release(&self) {
+        if let Some(current) = self.0.get() {
+            current.take();
+        }
+    }
+}
+
+pub(crate) struct Assignment {
+    current: Ownership,
+    picker: u64,
+    label: Signal<Option<String>>,
+}
+
+impl Drop for Assignment {
+    fn drop(&mut self) {
+        if *self.current.borrow() == Some(Issuer::Picker(self.picker)) {
+            self.current.take();
+            self.label.try_update(|slot| *slot = None);
+        }
+    }
+}
+
+/// A local picker has already filtered its targets through the scoped collector.
+pub(crate) fn assign_letter(node: &dyn Component, letter: char, picker: u64) -> Assignment {
+    let target = node.base();
+    let current = target.hint_owner.assign(Issuer::Picker(picker)).clone();
+    target.hint_label.set(Some(letter.to_string()));
+    Assignment {
+        current,
+        picker,
+        label: target.hint_label,
+    }
+}
+
+pub(super) fn has_letter(node: &dyn Component) -> bool {
+    node.base().hint_label.with_untracked(Option::is_some)
+}
+
+fn clear_letter(node: &dyn Component) {
+    node.base().hint_owner.release();
+    node.base().hint_label.set(None);
+}
+
+/// Path offers name their recipient directly. A named offer may have landed on an
+/// anonymous child or an enclosing declaration. A later local picker owns its own cap.
+fn withdraw(node: &dyn Component, key: Option<&str>) -> bool {
+    if !has_letter(node) {
         return false;
     }
-    node.base().hint_label.set(label.clone());
+    let base = node.base();
+    let current = base.hint_owner.0.get().map(|slot| slot.borrow());
+    let matches_key = || key.is_none_or(|name| base.answers_to(name));
+    match current.as_deref().and_then(Option::as_ref) {
+        Some(Issuer::Picker(_)) => return matches_key(),
+        Some(Issuer::Named(owner)) if key.is_some_and(|key| key != owner) => return false,
+        None if !matches_key() => return false,
+        _ => {}
+    }
+    drop(current);
+    clear_letter(node);
+    true
+}
+
+/// Only a visible, usable recipient may receive a new offer.
+fn give(node: &dyn Component, label: &str, clip: Option<Rectangle>, key: Option<&str>) -> bool {
+    if !is_addressable(node) || unseen(node, clip) {
+        return false;
+    }
+    let owner = &node.base().hint_owner;
+    if let Some(key) = key {
+        let unchanged = owner.0.get().is_some_and(
+            |slot| matches!(slot.borrow().as_ref(), Some(Issuer::Named(name)) if name == key),
+        );
+        if !unchanged {
+            owner.assign(Issuer::Named(key.to_owned()));
+        }
+    } else {
+        owner.release();
+    }
+    node.base().hint_label.set(Some(label.to_owned()));
     true
 }
 
@@ -38,12 +120,24 @@ enum Step<C> {
     Into { ctx: C, hit: bool },
 }
 
+#[derive(Clone, Copy)]
+enum Reach {
+    Shown,
+    Retained,
+}
+
+impl Reach {
+    fn excludes(self, node: &dyn Component) -> bool {
+        matches!(self, Self::Shown) && skip(node)
+    }
+}
+
 /// **The one walk down a tree to the nodes a key names** — what [`offer_hint_by_key`],
 /// [`set_text_by_key`] and [`set_selected_by_key`] all are, each with its own idea of what to do at
 /// a node.
 ///
 /// It owns the two rules every such walk must follow, so they are written once: a subtree that is
-/// [`skip`]ped (hidden, or laid out at nothing) is not visited, and **every** match is visited, not
+/// hidden is visited only for withdrawal, and **every** match is visited, not
 /// the first — one thing may be shown in more than one place, and `||` or `.any()` would stop at
 /// the first and leave the other dark (the sidebar pane listed on both sides). Whatever
 /// a caller needs carried down from its ancestors (the nearest declaration, the clip) travels as
@@ -51,9 +145,10 @@ enum Step<C> {
 fn walk<'a, C: Clone>(
     node: &'a dyn Component,
     ctx: C,
+    reach: Reach,
     visit: &mut dyn FnMut(&'a dyn Component, &C) -> Step<C>,
 ) -> bool {
-    if skip(node) {
+    if reach.excludes(node) {
         return false;
     }
     match visit(node, &ctx) {
@@ -61,7 +156,7 @@ fn walk<'a, C: Clone>(
         Step::Into { ctx, hit } => {
             let mut found = hit;
             for child in &node.base().children {
-                found |= walk(child.as_ref(), ctx.clone(), visit);
+                found |= walk(child.as_ref(), ctx.clone(), reach, visit);
             }
             found
         }
@@ -84,21 +179,12 @@ fn walk<'a, C: Clone>(
 /// Returns `false` when the path no longer leads to a widget that declared a hint — a tree rebuilt
 /// under the letters, which is not an error.
 pub fn offer_hint(root: &dyn Component, path: &[usize], label: Option<String>) -> bool {
-    let mut node = root;
-    let mut clip = None;
-    for step in path {
-        clip = narrowed(clip, node);
-        match node.base().child_on_path(*step) {
-            Some(child) => {
-                node = child.as_ref();
-            }
-            None => return false,
+    match label {
+        Some(text) => {
+            shown_at(root, path).is_some_and(|(node, clip)| give(node, &text, clip, None))
         }
+        None => crate::node_at(root, path).is_some_and(|node| withdraw(node, None)),
     }
-    if !is_addressable(node) {
-        return false;
-    }
-    give(node, &label, clip)
 }
 
 /// **Offer the letter `label` to the hint target declaring `key`.** `None` withdraws it.
@@ -137,6 +223,12 @@ pub fn offer_hint_by_key(root: &dyn Component, key: &str, label: Option<String>)
         clip: Option<Rectangle>,
     }
 
+    let Some(label) = label else {
+        return walk(root, (), Reach::Retained, &mut |node, ()| Step::Into {
+            ctx: (),
+            hit: withdraw(node, Some(key)),
+        });
+    };
     walk(
         root,
         Above {
@@ -144,6 +236,7 @@ pub fn offer_hint_by_key(root: &dyn Component, key: &str, label: Option<String>)
             declaring: None,
             clip: None,
         },
+        Reach::Shown,
         &mut |node, above| {
             // The nearest hint *above* the target, remembered on the way down so it is there if the
             // named node turns out to be inside a wrapper that declared one.
@@ -178,7 +271,7 @@ pub fn offer_hint_by_key(root: &dyn Component, key: &str, label: Option<String>)
             // hand its letter up to the workspace header, which is a wrong letter rather than no
             // letter. The named thing is not visible in this tree, so this tree is not one of the
             // places that can show it.
-            if label.is_some() && unseen(node, clip) {
+            if !node.base().usable() || unseen(node, clip) {
                 return Step::Stop(false);
             }
             // A declaration inside wins first (a dock names itself on the outside and declares the
@@ -195,7 +288,7 @@ pub fn offer_hint_by_key(root: &dyn Component, key: &str, label: Option<String>)
                 return Step::Stop(true);
             }
             if let Some(outer) = declaring
-                && give(outer, &label, clip)
+                && give(outer, &label, clip, Some(key))
             {
                 return Step::Stop(true);
             }
@@ -203,7 +296,7 @@ pub fn offer_hint_by_key(root: &dyn Component, key: &str, label: Option<String>)
                 return Step::Stop(true);
             }
             if let Some(outer) = enclosing
-                && give(outer, &label, clip)
+                && give(outer, &label, clip, Some(key))
             {
                 return Step::Stop(true);
             }
@@ -265,7 +358,7 @@ fn governs_foreign_identity(node: &dyn Component, owner: Option<&str>) -> bool {
 /// caller sees is the same; the letter simply lands on the wrong widget.
 fn label_nearest_matching(
     node: &dyn Component,
-    label: &Option<String>,
+    label: &str,
     clip: Option<Rectangle>,
     pick: &dyn Fn(&dyn Component) -> bool,
     owner: Option<&str>,
@@ -273,7 +366,7 @@ fn label_nearest_matching(
     if skip(node) {
         return false;
     }
-    if is_addressable(node) && pick(node) && give(node, label, clip) {
+    if pick(node) && give(node, label, clip, owner) {
         return true;
     }
     let clip = narrowed(clip, node);
@@ -292,8 +385,8 @@ fn label_nearest_matching(
 /// the picker and closing it still has its letter taken away. A stale keycap left over a card is
 /// the failure this prevents.
 pub fn clear_hints(root: &dyn Component) {
-    if is_addressable(root) {
-        root.base().hint_label.set(None);
+    if has_letter(root) {
+        clear_letter(root);
     }
     for child in &root.base().children {
         clear_hints(child.as_ref());
@@ -315,7 +408,7 @@ pub fn clear_hints(root: &dyn Component) {
 /// Answers `true` if anything took it. Every matching node is written, because one thing may be
 /// shown in more than one place.
 pub fn set_text_by_key(root: &dyn Component, key: &str, text: &str) -> bool {
-    walk(root, (), &mut |node, ()| {
+    walk(root, (), Reach::Shown, &mut |node, ()| {
         if node.base().range_departing {
             return Step::Stop(false);
         }
@@ -350,7 +443,7 @@ pub fn set_text_by_key(root: &dyn Component, key: &str, text: &str) -> bool {
 ///
 /// Returns whether any node took the write.
 pub fn select_key_in_scope(root: &dyn Component, scope: &str, lit: Option<&str>) -> bool {
-    walk(root, false, &mut |node, inside| {
+    walk(root, false, Reach::Shown, &mut |node, inside| {
         let base = node.base();
         let inside = *inside || base.scope_key.as_deref() == Some(scope);
         let hit = match base.key.as_deref() {
@@ -376,7 +469,7 @@ pub fn select_key_in_scope(root: &dyn Component, scope: &str, lit: Option<&str>)
 /// `keys` is every key the container owns, so exactly one ends lit and the rest are cleared in the
 /// same walk — a cursor is single-valued, and clearing separately is how two claims survive at once.
 pub fn set_selected_by_key(root: &dyn Component, keys: &[String], lit: Option<&str>) -> bool {
-    walk(root, (), &mut |node, ()| {
+    walk(root, (), Reach::Shown, &mut |node, ()| {
         let mut hit = false;
         if let Some(k) = node.base().key.as_deref()
             && keys.iter().any(|owned| owned == k)

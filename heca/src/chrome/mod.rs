@@ -69,19 +69,15 @@ pub use state::{PanePresentation, PaneRuntimeStore, SharedChromeState, Workspace
 pub use surfaces::context_menu::MenuBuild;
 pub(crate) use surfaces::context_menu::{ContextMenuRegistry, ContextPath, DropdownItem};
 pub(crate) use surfaces::expose::register_cursor_action as register_expose_cursor;
-pub(crate) use surfaces::glue::{rebuild_named_layer, register_named_layer};
-pub(crate) use surfaces::layers::{
-    HOST_OWNER, LayerId, LayerKind, LayerRegistry, layer_name, surface_key_of,
-};
+#[cfg(test)]
+pub(crate) use surfaces::layers::LayerKind;
+pub(crate) use surfaces::layers::{HOST_OWNER, LayerId, LayerRegistry, layer_name, surface_key_of};
 pub(crate) use surfaces::notifications::{
     mount_notification_stack, surface_key as notification_surface_key,
 };
 // The overlay stack. `OverlayId` is public because `WmAction` carries it.
 pub use surfaces::overlay::OverlayId;
-pub(crate) use surfaces::overlay::{
-    ModalAction, ModalResult, ModalSpec, OverlayHost, collect_form as collect_overlay_form,
-    content_covered, discard_overlays, open_modal, resolve as resolve_overlay, top_modal,
-};
+pub(crate) use surfaces::overlay::{ModalAction, ModalResult, ModalSpec, build_modal_root};
 pub use surfaces::palette::{IntoPaletteItems, PaletteItem, PaletteList, PaletteRow};
 pub(crate) use surfaces::palette::{
     MODE_NOTIFICATION, OpenPalette, ask_action_arguments, open_command_palette,

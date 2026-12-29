@@ -26,7 +26,7 @@ use heca_reactive::SignalGet;
 
 use crate::app::interaction::{InteractionIntent, InteractionSource, dispatch_intent};
 use crate::app_state::AppState;
-use crate::chrome::{ChromeIntentEmitter, LayerKind, ModalResult, OverlayId};
+use crate::chrome::{ChromeIntentEmitter, ModalResult, OverlayId};
 use crate::chrome::{Intent, PropValue};
 use crate::input::WmAction;
 
@@ -162,13 +162,10 @@ pub(crate) fn open_command_palette(
     // Modal + covering: an open palette captures the keyboard for the whole viewport (that is how
     // typing reaches its query line through the widget-keymap path) and nothing behind it should be
     // acted on — `Domain::Overlay` says so for policy, `lock` is the fact it reads.
-    let parent = state.layers.current();
-    state.layers.insert(
-        id.0,
-        parent,
-        LayerKind::OnDemand,
+    crate::app::overlays::mount_registered_overlay(
+        state,
+        id,
         heca_grid_ui::WidgetModel::new(palette),
-        state.window_root.tree_mut(),
     );
 
     state
@@ -183,7 +180,6 @@ pub(crate) fn open_command_palette(
             // Dynamic and fixed rows persist through the same search-store revision check.
             crate::search_state::persist_if_changed(state);
         });
-    state.needs_redraw = true;
     id
 }
 

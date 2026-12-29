@@ -85,7 +85,7 @@ fn the_grab_lane_does_not_reach_over_the_content() {
     // Three 60px children in a 100px viewport ⇒ it overflows, so the bar shows.
     let r = region_with_children(&[60.0, 60.0, 60.0]);
     assert!(
-        r.v_overflow(),
+        r.shows_v_bar(),
         "the fixture must overflow for a bar to exist"
     );
 
@@ -333,4 +333,44 @@ fn a_keyed_region_keeps_local_scroll_but_respects_a_new_binding() {
     let mut controlled = crate::WidgetModel::new(build().scroll_offset(offset));
     crate::reconcile::carry_keyed(next, &mut controlled);
     assert_eq!(offset.get_untracked(), 30.);
+}
+
+#[test]
+fn paging_and_the_wheel_use_the_unobstructed_viewport() {
+    let mut r = laid_out(
+        bare(ScrollRegion::new().both())
+            .width(100)
+            .height(100)
+            .child(
+                crate::widgets::Flex::row()
+                    .width(300)
+                    .height(300)
+                    .shrink(0.),
+            ),
+    );
+    let visible = r.children_clip_rect().unwrap().size;
+    r.on_event(&wheel(1., 1.));
+    let check = |fraction: f64| {
+        let expected = (fraction * visible.w, fraction * visible.h);
+        (expected.0 as f32, expected.1 as f32)
+    };
+    let offsets = |r: &ScrollRegion| {
+        (
+            r.scroll_offset_x.get_untracked(),
+            r.scroll_offset.get_untracked(),
+        )
+    };
+    assert_eq!(offsets(&r), check(metrics().scroll_region.wheel_step_frac));
+    r.scroll_to(0.);
+    r.scroll_to_x(0.);
+    for intent in [WidgetIntent::ScrollPageDown, WidgetIntent::ScrollPageRight] {
+        r.scroll_intent(intent, &Event::Widget(intent));
+    }
+    assert_eq!(offsets(&r), check(metrics().scroll_region.page_step_frac));
+    r.scroll_to(0.);
+    r.scroll_to_x(0.);
+    for horizontal in [false, true] {
+        r.page_toward(horizontal, Point::new(visible.w, visible.h), None);
+    }
+    assert_eq!(offsets(&r), check(1.));
 }

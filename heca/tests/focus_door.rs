@@ -24,14 +24,8 @@ const WRITES: &[&str] = &[
     ".focus_visible.set(",
 ];
 
-fn writes_focus_flag(path: &Path, line: &str) -> bool {
+fn writes_focus_flag(line: &str) -> bool {
     let code = line.split("//").next().unwrap_or("");
-    // Input's private View stores a bool for painting, not Base's focus signal.
-    let code = if path == Path::new("heca-grid-ui/src/widgets/input/component.rs") {
-        code.replace("view.focused = focused;", "")
-    } else {
-        code.to_owned()
-    };
     WRITES.iter().any(|write| code.contains(write))
 }
 
@@ -80,7 +74,7 @@ fn only_the_focus_door_writes_the_focused_flag() {
             continue;
         };
         for (n, line) in text.lines().enumerate() {
-            if writes_focus_flag(relative, line) {
+            if writes_focus_flag(line) {
                 offenders.push(format!("{}:{}: {}", relative.display(), n + 1, line.trim()));
             }
         }
@@ -95,20 +89,18 @@ fn only_the_focus_door_writes_the_focused_flag() {
 }
 
 #[test]
-fn the_input_paint_copy_does_not_hide_focus_signal_writes() {
-    let input = Path::new("heca-grid-ui/src/widgets/input/component.rs");
-    assert!(!writes_focus_flag(input, "view.focused = focused;"));
+fn catches_replacement_and_mutation_of_focus_signals() {
     for write in [
+        "view.focused = focused;",
         "self.base.focused = signal(false);",
         "self.base.focused.set(true);",
         "self.base.focused.update(|value| *value = true);",
         "self.base.focus_visible.set(true);",
-        "view.focused = focused; self.base.focused.set(true);",
     ] {
-        assert!(writes_focus_flag(input, write), "missed: {write}");
+        assert!(writes_focus_flag(write), "missed: {write}");
     }
-    assert!(writes_focus_flag(
-        Path::new("heca/src/other.rs"),
-        "view.focused = focused;"
+    assert!(!writes_focus_flag(
+        "let focused = self.base.focused.get_untracked();"
     ));
+    assert!(!writes_focus_flag("// view.focused = focused;"));
 }

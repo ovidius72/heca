@@ -63,15 +63,16 @@ fn raise_confirm(
             b
         })
         .collect();
-    let _ = crate::chrome::open_modal(state, modal, move |state, registry, result| {
+    let opened = crate::app::overlays::open_modal(state, modal, move |state, registry, result| {
         // Back to Normal, always: chrome focus is not a mode and the container still has the
         // keyboard if it had it before.
         state.input_mode = InputMode::Normal;
         run_outcome(state, registry, &buttons, &resolved, &result);
         state.needs_redraw = true;
     });
-    state.input_mode = InputMode::ConfirmDelete;
-    state.needs_redraw = true;
+    if opened.is_ok() {
+        state.input_mode = InputMode::ConfirmDelete;
+    }
 }
 
 /// The shared mapping from action confirmation data to a composed modal.

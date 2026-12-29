@@ -504,30 +504,38 @@ impl LayoutEngine {
         }
     }
 
+    /// Nested percentages can overflow even with individually valid operands.
+    /// Widen before adding edges. A sum of valid tracks can exceed the range
+    /// of an individual length. Only non-finite results have no geometry.
+    fn local_box(&self, node: taffy::NodeId) -> Option<Rectangle> {
+        let layout = self.tree.layout(node).ok()?;
+        let pixels = |value: f32| {
+            if value.is_finite() {
+                f64::from(value)
+            } else {
+                0.0
+            }
+        };
+        Some(Rectangle::new(
+            Point::new(pixels(layout.location.x), pixels(layout.location.y)),
+            Size::new(pixels(layout.size.width), pixels(layout.size.height)),
+        ))
+    }
+
     /// Recursively copy computed layout into `Base.bounds`, accumulating origin.
     fn assign(&mut self, c: &mut dyn Component, origin: Point) {
         use heca_reactive::SignalGet as _;
         // A component the build did not reach has no node: it keeps the bounds it had.
-        let Some(node) = c.base().node else { return };
-        let Ok(layout) = self.tree.layout(node) else {
+        let Some(offset) = c.base().node.and_then(|node| self.local_box(node)) else {
             return;
         };
-        // A box placed on the window (`position: fixed`) is at the window's corner, wherever its
-        // parent is.
+        // A fixed box starts at the window, wherever its parent is.
         let abs = if c.base().is_fixed() {
             Point::new(0.0, 0.0)
         } else {
-            Point::new(
-                origin.x + layout.location.x as f64,
-                origin.y + layout.location.y as f64,
-            )
+            Point::new(origin.x + offset.loc.x, origin.y + offset.loc.y)
         };
-        let size = Size::new(layout.size.width as f64, layout.size.height as f64);
-        c.base_mut().bounds = Rectangle::new(abs, size);
-        let offset = Rectangle::new(
-            Point::new(layout.location.x as f64, layout.location.y as f64),
-            size,
-        );
+        c.base_mut().bounds = Rectangle::new(abs, offset.size);
         // The values read now, current before this widget's own `on_layout` below; the followed
         // ones are written from the same values, all together once the walk is done.
         c.base_mut().offset_box = offset;
@@ -709,15 +717,11 @@ impl LayoutEngine {
             .children
             .iter()
             .filter(|child| crate::component::is_in_flow(child.as_ref()))
-            .filter_map(|child| self.tree.layout(child.base().node?).ok())
-            .fold(Size::default(), |reach, layout| {
+            .filter_map(|child| self.local_box(child.base().node?))
+            .fold(Size::default(), |reach, offset| {
                 Size::new(
-                    reach
-                        .w
-                        .max(f64::from(layout.location.x + layout.size.width)),
-                    reach
-                        .h
-                        .max(f64::from(layout.location.y + layout.size.height)),
+                    reach.w.max(offset.loc.x + offset.size.w),
+                    reach.h.max(offset.loc.y + offset.size.h),
                 )
             })
     }

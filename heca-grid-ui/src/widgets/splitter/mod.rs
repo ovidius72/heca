@@ -1,6 +1,6 @@
 //! [`Splitter`] — **the edge between two neighbours that a drag moves.**
 //!
-//! It paints nothing: it is a grab zone placed over the gap between two things, with the resize
+//! A grab zone placed over the gap between two things, with an optional line and a resize
 //! cursor, that tells whoever placed it how far the pointer has moved while it is held. The owner
 //! knows what the two neighbours are and what moving the edge means ([`on_resize`](Splitter::on_resize)
 //! hands it the distance and nothing else); the splitter knows nothing of columns, panes or
@@ -10,14 +10,14 @@
 //! floating panel above an edge is not grabbed through, and the cursor over that panel is the
 //! panel's.
 
+use crate::component::edge::EdgeTarget;
 use crate::component::{Base, Component};
-use crate::cursor::Cursor;
 use crate::event::{Event, Handled, PointerButton};
 use crate::style::Space;
 use crate::style::SpaceExt as _;
 use crate::style::Spacing;
 use crate::widgets::Orientation;
-use heca_core::layout::{Point, Rectangle, Size};
+use heca_core::layout::Point;
 use heca_reactive::SignalGet;
 
 /// How far past its own box the grab zone reaches on each side unless [`grab`](Splitter::grab) says
@@ -34,8 +34,6 @@ pub struct Splitter {
     /// Where the pointer was at the last move of the drag in flight, along the drag axis.
     last: Option<f64>,
     on_resize: Option<Box<Moved>>,
-    /// How far the grab zone reaches past the box on each side.
-    grab: Space,
     /// Whether it draws a thin rule along the edge. Off by default: an edge laid over a gap that
     /// something else already draws needs no line of its own.
     line: bool,
@@ -44,23 +42,14 @@ pub struct Splitter {
 #[heca_grid_ui_macros::props]
 impl Splitter {
     fn with(orientation: Orientation) -> Self {
-        let mut splitter = Self {
+        Self {
             base: Base::new(),
             orientation,
             last: None,
             on_resize: None,
-            grab: GRAB.into(),
             line: false,
-        };
-        splitter.base.cursor = Some(splitter.resize_cursor());
-        splitter
-    }
-
-    fn resize_cursor(&self) -> Cursor {
-        match self.orientation {
-            Orientation::Vertical => Cursor::ResizeHorizontal,
-            Orientation::Horizontal => Cursor::ResizeVertical,
         }
+        .orientation(orientation)
     }
 
     /// An edge that runs **up and down** — between two things side by side. It moves left and
@@ -79,7 +68,8 @@ impl Splitter {
     #[heca_grid_ui_macros::prop]
     pub fn orientation(mut self, orientation: Orientation) -> Self {
         self.orientation = orientation;
-        self.base.cursor = Some(self.resize_cursor());
+        self.base
+            .edge_input(Some(EdgeTarget::Sides(orientation)), GRAB);
         self
     }
 
@@ -106,7 +96,7 @@ impl Splitter {
         "a spacing step or pixels, not a scalar a description carries"
     )]
     pub fn grab(mut self, reach: impl Into<Space>) -> Self {
-        self.grab = reach.into();
+        self.base.edge_reach(reach.into());
         self
     }
 
@@ -126,38 +116,19 @@ impl Component for Splitter {
         &mut self.base
     }
 
-    /// The grab zone: the box, widened by its [`grab`](Splitter::grab) across the edge.
-    fn hit_bounds(&self) -> Option<Rectangle> {
-        let b = self.base.bounds;
-        let outset = self.grab.resolve(self.base.font) as f64;
-        Some(match self.orientation {
-            Orientation::Vertical => Rectangle::new(
-                Point::new(b.loc.x - outset, b.loc.y),
-                Size::new(b.size.w + 2.0 * outset, b.size.h),
-            ),
-            Orientation::Horizontal => Rectangle::new(
-                Point::new(b.loc.x, b.loc.y - outset),
-                Size::new(b.size.w, b.size.h + 2.0 * outset),
-            ),
-        })
-    }
-
-    /// The rule along the edge, when it asked for one — centred in its box, one px across.
+    /// The same rule as a separator, centered on the axis that can be dragged.
     fn paint(&self, cx: &mut crate::component::PaintCx) {
         if !self.line || !self.base.visible.get_untracked() {
             return;
         }
-        let b = self.base.bounds;
-        let rule = match self.orientation {
-            Orientation::Vertical => Rectangle::new(
-                Point::new(b.loc.x + (b.size.w - 1.0) / 2.0, b.loc.y),
-                Size::new(1.0, b.size.h),
-            ),
-            Orientation::Horizontal => Rectangle::new(
-                Point::new(b.loc.x, b.loc.y + (b.size.h - 1.0) / 2.0),
-                Size::new(b.size.w, 1.0),
-            ),
-        };
+        let thickness = crate::layout::metrics()
+            .separator
+            .thickness
+            .resolve(self.base.font);
+        let rule = self
+            .orientation
+            .middle()
+            .rect(self.base.bounds, f64::from(thickness));
         let color = cx.theme().colors.border;
         cx.fill(rule, color);
     }

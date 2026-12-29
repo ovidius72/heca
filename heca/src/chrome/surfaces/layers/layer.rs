@@ -3,8 +3,6 @@
 //! The stack that owns them is [`LayerRegistry`](super::LayerRegistry); this file is the data it
 //! keeps, and the questions a single layer can answer on its own.
 
-use heca_view::ViewNode;
-
 /// Build a layer's addressable name: `<owner>.<short>` — `layer_name("docker", "expose")` is
 /// `"docker.expose"`.
 ///
@@ -39,17 +37,6 @@ impl LayerId {
     }
 }
 
-/// Whether a layer is always present or shown on demand — the "panes-like vs exposé-like"
-/// distinction. Only [`OnDemand`](LayerKind::OnDemand) layers are meaningfully driven by
-/// `ShowLayer`/`HideLayer`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum LayerKind {
-    /// Always in the stack, eligible while its context is active (panes, sidebar).
-    Persistent,
-    /// Hidden until shown; becomes the active context while up (exposé, palette).
-    OnDemand,
-}
-
 /// A registered surface's **bookkeeping** — its identity, its nesting, and what it declares about
 /// itself.
 ///
@@ -77,14 +64,12 @@ pub(crate) struct DynamicLayer {
     /// Set while a **removal** is waiting on the dissolve: the layer is gone as far as its owner is
     /// concerned and only the picture is still playing out. The registry's tick drops it.
     pub(crate) doomed: bool,
-    pub(crate) kind: LayerKind,
     // `modal` and `lock` used to sit here. They are now declared by the surface
     // itself — `Base::captures_keyboard` and `Base::lock`, set with one builder on the
     // widget — and read off the node in the one tree. A plugin therefore says what
     // its own overlay obscures without reaching this registry at all, and a host reads it from the
     // tree it already walks rather than from a parallel record it has to keep in step.
-    /// Whether it participates this frame. `Persistent` layers start visible; `OnDemand`
-    /// layers start hidden and are shown via [`LayerRegistry::show`](super::LayerRegistry::show).
+    /// Named declarations start hidden. An inserted overlay participates immediately.
     pub(crate) visible: bool,
     /// The stable name an action addresses this layer by — `"heca.expose"`,
     /// `"docker.expose"` — or `None` for a layer nobody names (an overlay addressed only by the
@@ -100,18 +85,20 @@ pub(crate) struct DynamicLayer {
     /// seating an action means is a separate optional argument, the way `[[keys.component]]` takes
     /// an optional `id` and `focus_dock` an optional `dock`.
     pub(crate) name: Option<String>,
-    /// **The description this surface was described by**, when it was described rather than built.
-    ///
-    /// The source of truth a theme reload or a plugin update re-realizes from. The *live tree* is
-    /// not here: it is a child of the window root, found by
-    /// [`chrome::surface_node`](crate::chrome::surface_node), because a thing on screen is a node in
-    /// the one tree and nowhere else. What remains in this
-    /// struct is what the registry is *for* — the name, the nesting, and what the surface declares
-    /// about itself.
-    pub(crate) node: Option<ViewNode>,
 }
 
 impl DynamicLayer {
+    /// A declaration contains the stack metadata. The window owns the realized tree.
+    pub(super) fn new(id: LayerId, parent: Option<LayerId>) -> Self {
+        Self {
+            id,
+            parent,
+            doomed: false,
+            visible: false,
+            name: None,
+        }
+    }
+
     /// Is this layer **still in charge** — capturing input, covering the panes, answering as the
     /// front-most modal?
     ///

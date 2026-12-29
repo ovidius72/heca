@@ -26,6 +26,7 @@ impl Select {
         let list_height = signal(Length::Auto);
         let open = crate::builders::Controlled::new(false);
         let shown_open = open.signal();
+        base.dropdown_input(LIST_AREA, shown_open);
         let trigger = signal(heca_core::layout::Rectangle::from_size(Size::new(0.0, 0.0)));
         let options = Options::new(&base);
         // The chosen option, echoed in the trigger: drawn again whenever it changes, whoever moves

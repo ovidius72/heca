@@ -1,46 +1,44 @@
-//! Turning the identity a menu's declarer published into the target its providers read.
+//! Resolve the declaring pane once, and only look for links when a pointer supplies a cell.
 
-use crate::chrome::surfaces::context_menu::open::*;
-use crate::chrome::surfaces::context_menu::*;
+use super::super::{ContextTarget, target_from_subject};
+use heca_core::layout::{PaneId, Point, Rectangle, Size};
+use heca_grid_ui::widgets::MenuAnchor;
 
-/// **A menu says what it is about, and the host never hit-tests to find out.** ⚠️ Ran red first.
-///
-/// A pane publishes `pane:<id>` about itself already — the same declaration the keyboard
-/// cursor, the right-click target and a drag all read — so a menu declared on a pane arrives
-/// carrying it, and this is the whole of turning that back into the thing it names. It is what
-/// let the pane's menu stop being hand-built by the mouse handler, and with it went the
-/// ordering that made right-clicking a pane never focus it.
-///
-/// Only the reading is asked here: resolving the hyperlink needs a live terminal, and there is
-/// no headless `AppState` to give it one (see `heca/tests/by_id_actions.rs`, written as a
-/// source lint for exactly that reason).
 #[test]
-fn a_menu_declared_on_a_pane_says_which_pane_it_is_about() {
-    assert_eq!(
-        pane_id_from_key("pane:7"),
-        Some(PaneId(7)),
-        "read from the identity the pane already publishes, not searched for by position",
+fn the_subject_names_the_pane_and_only_a_pointer_can_supply_a_link() {
+    let point = Point::new(8.0, 3.0);
+    let target = target_from_subject(Some("pane:7"), MenuAnchor::At(point), |pane, at| {
+        assert_eq!((pane, at), (PaneId(7), point));
+        Some("file:///notes".into())
+    });
+    assert!(
+        matches!(target, ContextTarget::Pane { pane_id: PaneId(7), hyperlink: Some(url) } if url == "file:///notes")
     );
+    let bounds = Rectangle::from_size(Size::new(32.0, 20.0));
+    for anchor in [MenuAnchor::Center(bounds), MenuAnchor::Under(bounds)] {
+        let target = target_from_subject(Some("pane:7"), anchor, |_, _| panic!("no pointer"));
+        assert!(matches!(
+            target,
+            ContextTarget::Pane {
+                pane_id: PaneId(7),
+                hyperlink: None
+            }
+        ));
+    }
 }
 
-/// **A declarer that publishes no identity, or one that is not a pane's, is a contribution** —
-/// entries that act on app state rather than on a particular thing.
-///
-/// Guarded because the tempting fix for the test above is to require an identity, and `key` is
-/// optional everywhere in this codebase; and because a loose parse would read a sidebar row as
-/// a pane and build it the wrong menu.
 #[test]
-fn an_identity_that_is_not_a_panes_is_never_mistaken_for_one() {
-    assert_eq!(pane_id_from_key("sidebar.row"), None);
-    assert_eq!(
-        pane_id_from_key("pane:"),
+fn unnamed_and_non_pane_menus_need_no_terminal() {
+    for subject in [
         None,
-        "a prefix alone names nothing"
-    );
-    assert_eq!(pane_id_from_key("pane:abc"), None);
-    assert_eq!(
-        pane_id_from_key("workspace:7"),
-        None,
-        "a different kind of thing"
-    );
+        Some("sidebar.row"),
+        Some("pane:"),
+        Some("pane:abc"),
+        Some("workspace:7"),
+    ] {
+        let target = target_from_subject(subject, MenuAnchor::At(Point::default()), |_, _| {
+            panic!("no pane")
+        });
+        assert!(matches!(target, ContextTarget::Contribution));
+    }
 }

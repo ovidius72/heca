@@ -11,32 +11,17 @@
 
 mod common;
 
-/// The surfaces that predate the rule, named by the **function** that registers each one. Each is a
-/// place a thing on screen lives outside the tree, and each one is meant to move into the tree.
-///
-/// Named by function rather than by file, so moving a file into another folder neither breaks this
-/// list nor quietly excuses whatever else ends up in that file.
-///
-/// **The toast stack came off this list**: it is placed in the window root with
-/// `chrome::place_surface`, so the one walk delivers its pointer events and its × works. It is the
-/// worked example for the ones that remain.
-///
-/// **Do not add to this list.** A surface belongs in the tree, and `Overlay` already
-/// gives you modal capture, fall-through, nesting, animation and keyboard.
-const KNOWN_REGISTRY_SURFACES: &[&str] = &[
-    // the command palette
-    "open_command_palette",
-    // OverlayHost: a modal, a dropdown menu, and a layer described as data
-    "open_modal",
-    "insert_menu_layer",
-    "open_view_layer",
-    // the one door a *named* layer is registered through — the exposé, and every layer another
-    // crate adds with an extension's `.layer(..)`
-    "register_named_layer",
+/// LayerRegistry::seat places the widget in the window tree. Only existing surfaces
+/// need registry bookkeeping. Track both the shared entry point and every caller,
+/// so extracting the common mount cannot silently admit a new surface.
+const MOUNT: &str = "mount_registered_overlay";
+const KNOWN_REGISTRATIONS: &[(&str, &str)] = &[
+    ("layers.insert(", MOUNT),
+    ("layers.add_named(", "register_named_layer"),
+    (MOUNT, "open_modal"),
+    (MOUNT, "present_menu"),
+    (MOUNT, "open_command_palette"),
 ];
-
-/// How a surface gets registered instead of placed.
-const REGISTRY_DOORS: &[&str] = &["layers.insert(", "layers.add_named(", "layers.add_view("];
 
 /// The code lines of `src`, numbered from 1, with a method chain joined onto the line it continues.
 ///
@@ -46,16 +31,23 @@ const REGISTRY_DOORS: &[&str] = &["layers.insert(", "layers.add_named(", "layers
 fn code_lines(src: &str) -> Vec<(usize, String)> {
     let mut out: Vec<(usize, String)> = Vec::new();
     for (i, line) in src.lines().enumerate() {
-        let trimmed = line.trim_start();
-        if trimmed.starts_with("//") {
+        // A trailing comment ends at the physical newline, before the next method.
+        let code = line.split_once("//").map_or(line, |(head, _)| head).trim();
+        if code.is_empty() {
             continue;
         }
         match out.last_mut() {
-            Some((_, joined)) if trimmed.starts_with('.') => joined.push_str(trimmed),
-            _ => out.push((i + 1, line.to_string())),
+            Some((_, joined)) if code.starts_with('.') => joined.push_str(code),
+            _ => out.push((i + 1, code.to_owned())),
         }
     }
     out
+}
+
+#[test]
+fn comments_cannot_hide_a_registration_or_create_one() {
+    let source = "// layers.add_named(…)\nstate // owner\n    .layers // target\n    .insert(id);";
+    assert_eq!(code_lines(source), [(2, "state.layers.insert(id);".into())]);
 }
 
 /// The name of the function whose body holds line `line_no` (1-based) of `src`: the nearest
@@ -90,77 +82,62 @@ fn registry_module() -> String {
         .unwrap_or(file)
 }
 
-/// Every registration outside the registry's own module, as (file, line, enclosing function).
-fn registrations() -> Vec<(String, usize, Option<String>)> {
+/// A surface added directly and one going through the shared helper must both
+/// be visible. Count references to the helper as well as calls to catch aliases.
+fn registrations() -> Vec<(String, usize, &'static str, String)> {
     let own = registry_module();
     let mut out = Vec::new();
     for (file, src) in common::all_sources() {
         if file.starts_with(&own) {
             continue;
         }
-        for (line_no, line) in code_lines(&src) {
-            if REGISTRY_DOORS.iter().any(|door| line.contains(door)) {
-                out.push((file.clone(), line_no, enclosing_fn(&src, line_no)));
+        for (line_no, code) in code_lines(&src) {
+            for entry in [
+                "layers.insert(",
+                "layers.add_named(",
+                "layers.add_view(",
+                MOUNT,
+            ] {
+                for (offset, _) in code.match_indices(entry) {
+                    if entry == MOUNT && code[..offset].ends_with("fn ") {
+                        continue;
+                    }
+                    let caller = enclosing_fn(&src, line_no).unwrap_or_default();
+                    out.push((file.clone(), line_no, entry, caller));
+                }
             }
         }
     }
     out
 }
 
-/// **A surface is placed in the tree, not registered.**
-///
-/// The registry is a parallel tree: it stores parent links and re-derives nesting every frame, and
-/// the input walk does not read it. Anything mounted through it is painted and dead to the mouse.
-///
-/// If this fails, you are adding a fifth. The `Overlay` widget already does everything the
-/// registry does except reach outside the chrome tree.
+/// New surfaces belong directly in the tree. No generic exemption for the host.
 #[test]
 fn a_new_surface_is_placed_in_the_tree_not_registered() {
-    let offenders: Vec<String> = registrations()
+    let offenders: Vec<_> = registrations()
         .into_iter()
-        .filter(|(_, _, func)| {
-            !func
-                .as_deref()
-                .is_some_and(|f| KNOWN_REGISTRY_SURFACES.contains(&f))
-        })
-        .map(|(file, line, func)| {
-            format!(
-                "heca/src/{file}:{line} (in {})",
-                func.as_deref().unwrap_or("?")
-            )
-        })
+        .filter(|(_, _, entry, caller)| !KNOWN_REGISTRATIONS.contains(&(*entry, caller.as_str())))
+        .map(|(file, line, entry, caller)| format!("heca/src/{file}:{line} ({entry} in {caller})"))
         .collect();
     assert!(
         offenders.is_empty(),
-        "these register a surface instead of placing it in the tree, so nothing will deliver \
-         pointer events to it — it will paint correctly and be dead to the mouse, with no error:\
-         \n  {}\n\nAn `Overlay` in the tree already gives you \
-         modal capture, fall-through, nesting, animation and keyboard.",
-        offenders.join("\n  "),
+        "Place new surfaces in the tree instead of registering them:\n{}",
+        offenders.join("\n"),
     );
 }
 
-/// **The list above does not grow, and does not go stale.**
-///
-/// An entry naming a file that no longer registers anything is an excuse left lying around for the
-/// next file to reuse the name — the same reasoning `prop_drift.rs` applies to its own allowlist.
+/// Each former surface and its entry point must still correspond one to one.
+/// A stale name could otherwise grant a later surface permission to register.
 #[test]
 fn the_known_surface_list_is_exactly_what_still_registers() {
     let found = registrations();
-    let stale: Vec<&str> = KNOWN_REGISTRY_SURFACES
-        .iter()
-        .copied()
-        .filter(|known| {
-            !found
-                .iter()
-                .any(|(_, _, func)| func.as_deref() == Some(*known))
-        })
-        .collect();
-    assert!(
-        stale.is_empty(),
-        "these no longer register a surface — remove them from KNOWN_REGISTRY_SURFACES so a future \
-         function reusing the name is not excused without anyone deciding that: {stale:?}",
-    );
+    for &(entry, caller) in KNOWN_REGISTRATIONS {
+        let count = found
+            .iter()
+            .filter(|(_, _, used, owner)| *used == entry && owner == caller)
+            .count();
+        assert_eq!(count, 1, "expected exactly one {entry} in {caller}");
+    }
 }
 
 /// **A menu row must be wired by the one conversion, whoever contributed it.**

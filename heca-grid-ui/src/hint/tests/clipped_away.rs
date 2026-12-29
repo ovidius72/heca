@@ -152,3 +152,17 @@ fn a_clipped_away_candidate_is_not_collected() {
         "the rows still in view are still candidates"
     );
 }
+
+#[test]
+fn an_identity_can_withdraw_a_letter_that_scrolled_out_of_view() {
+    let mut region = scrolled_sidebar();
+    let path = hint_targets_of(&region, "pane:5").remove(0);
+    assert!(offer_hint(&region, &path, Some("a".into())));
+    region.scroll_to(0.0);
+    LayoutEngine::new().compute(&mut region, Size::new(200.0, 100.0));
+    assert!(!fire_hint(&mut region, &path));
+    let recipients = hint_targets_of(&region, "pane:5");
+    assert_eq!(recipients, [path]);
+    assert!(offer_hint(&region, &recipients[0], None));
+    assert_eq!(letter(&region, 5), None);
+}

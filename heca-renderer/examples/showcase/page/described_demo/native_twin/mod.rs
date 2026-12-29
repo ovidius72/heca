@@ -28,7 +28,7 @@ impl heca_grid_ui::component::View for NativeTwin {
                     .align("center")
                     .child(Spinner::new())
                     .child(ProgressBar::new().value(0.4))
-                    .child(NfIcon::new(NfGlyph::Command).size(14.0))
+                    .child(NfIcon::new(NfGlyph::Command))
                     .child(Label::new("K")),
             )
             .child(

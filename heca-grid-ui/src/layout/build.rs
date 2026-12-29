@@ -101,6 +101,10 @@ impl LayoutEngine {
         c.remeasure();
         let mut style = c.taffy_style();
         lay_out_as_its_parent_says(c, parent, &mut style);
+        c.base().constrain_rows(
+            &mut style,
+            parent.flex_scale.is_some() && !parent.axis.is_row(),
+        );
         lay_out_inside_its_border(c, &mut style);
         // **A wrapper is out of the layout when what it wraps is** — CSS's `display: contents`
         // around a `display: none` leaves no box. A wrapper that kept its box kept the gap its

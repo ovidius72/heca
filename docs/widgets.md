@@ -2845,9 +2845,9 @@ Pane::new().bordered().background(theme.surface).border(theme.accent, 2.0).paddi
 | `new()` | A new vertical (column) pane with the default `FrameStyle::Bordered`. |
 | `row()` | A horizontal (row) pane. |
 | `.border_style(style)` | The kind of border this pane draws — none, a continuous line, or the corner-bracket reticle. It is a border *style*, the way CSS `border-style` is, which is why it is not called `frame`: a caller who reads `.frame(..)` h… |
-| `.bordered()` | — |
-| `.bracketed()` | — |
-| `.frameless()` | — |
+| `.bordered()` | Shorthand: set frame to `FrameStyle::Bordered`. |
+| `.bracketed()` | Shorthand: set frame to `FrameStyle::Bracketed`. |
+| `.frameless()` | Shorthand: set frame to `FrameStyle::None`. |
 | `.blur(radius)` | Blur what is behind the pane by `radius` — a step of the theme's rhythm, a theme measure by name, or the user's own measure — in scene order, so it blurs what lies under it and nothing of what comes after, its own conten… |
 | `.border_color(color)` | The frame's color, whatever its style: the border of `FrameStyle::Bordered` and the brackets of `FrameStyle::Bracketed`. Unset, a border takes the theme `border` color and brackets the theme `accent`. |
 | `.border_width(width)` | The frame's width (logical px), whatever its style: the border of `FrameStyle::Bordered` and the line under the brackets of `FrameStyle::Bracketed`. Unset, the frame follows the theme's `border_width`. |
@@ -3157,16 +3157,13 @@ per-child placement. Pure layout (no styling) — the building block for rich co
 **Native:**
 
 ```rust
-// icon · title · tag on the top row; subtitle under the title
 Grid::new()
-    .template_column("22px 1fr auto")
-    .template_row("auto auto")
-    .template_area(["dot title tag",
-                    ".   sub   ."])
-    .gap("1")
-    .area(Icon::new(Glyph::Terminal), "dot")
-    .area(Label::new("nvim"), "title")
-    .area(Badge::success("RUN"), "tag");
+    .template_column("auto 1fr auto")
+    .template_area(["dot title tag"])
+    .gap(Spacing::S1)
+    .child(Icon::new(Glyph::Terminal).area("dot"))
+    .child(Label::new("nvim").area("title"))
+    .child(Badge::success("RUN").area("tag"));
 ```
 
 **Declarative:**
@@ -3174,7 +3171,7 @@ Grid::new()
 ```rust
 ViewNode::new(WidgetId::Grid)
     .prop("columns", PropValue::List(vec![           // CSS-like track strings
-        PropValue::Text("22px".into()),
+        PropValue::Text("auto".into()),
         PropValue::Text("1fr".into()),
         PropValue::Text("auto".into()),
     ]))
@@ -3217,10 +3214,9 @@ this vocabulary and plugin authors know it.)
 
 #### The `areas` template defines the structure — `rows` / `columns` only *size* it
 
-`.template_area([...])` is the source of truth for the grid's shape: one string per row, one token per
-column. `.rows(...)` / `.columns(...)` merely give sizes to the tracks the template implies. So if
-the template has **more rows than there are row tracks**, the extra rows still exist — taffy creates
-them **implicitly** (`Auto`-sized). Nothing errors; the grid just has more rows than you declared.
+`.template_area([...])` defines the grid's shape with one string per row and one token per
+column. Use `.template_row(...)` and `.template_column(...)` to size the tracks. Taffy sizes
+additional rows as `Auto` when the template names more rows than the supplied heights.
 
 That is the source of the classic "my text isn't vertically centred" bug:
 
@@ -3231,17 +3227,16 @@ Grid::new()
     .template_row("auto")
     .template_area(["icon title status",
             "icon subtext ."])           // ← this line still creates a row
-    .align(Align::Center)
+    .align(Align::Center);
 
 // RIGHT — one row: one line in the template.
 Grid::new()
     .template_row("auto")
     .template_area(["icon title status"])
-    .align(Align::Center)
+    .align(Align::Center);
 ```
 
-Rule of thumb: **count the lines in `areas` — that is how many rows you have**, regardless of what
-`rows(...)` says.
+Count the strings in `template_area` to see how many rows the named areas require.
 
 #### Aligning items inside their cells (read this — the default surprises people)
 
@@ -3272,31 +3267,27 @@ item fill the cell, and pins a fixed-size one to the start.
 Grid::new()
     .template_column("auto 1fr auto")
     .template_row("auto auto")
-    .template_area(["icon title   status",
-            "icon subtext ."])
-    .gap(8.0)
-    // Vertical: centre every item in its cell. The icon spans both rows, so it centres across the
-    // pair; the status dot centres against the title. Without this they all sit at the cell top.
+    .template_area(["icon title status", "icon subtext ."])
+    .gap(Spacing::S1)
+    // Centre the icon across both rows and the status dot alongside the title.
     .align(Align::Center)
-    .area(Icon::new(Glyph::Terminal), "icon")
-    .area(Label::new("zsh").font_weight(FontWeight::Bold), "title")
-    // Horizontal, for this item only: pin the dot to the right edge of its cell instead of
-    // stretching it across the column.
-    .area(StatusDot::online().justify_self(Align::End), "status")
-    .area(Label::new("~/projects/heca").color(theme.colors.muted), "subtext");
+    .child(Icon::new(Glyph::Terminal).area("icon"))
+    .child(Label::new("zsh").font_weight(FontWeight::Bold).area("title"))
+    .child(StatusDot::online().justify_self(Align::End).area("status"))
+    .child(Label::new("~/projects/heca").area("subtext"));
 ```
 
 **The same, per axis, in isolation:**
 
 ```rust
-Grid::new().align(Align::Center)          // all items: centred vertically in their cell
-Grid::new().justify_items(Align::Center)  // all items: centred horizontally in their cell
-Grid::new().align(Align::Center).justify_items(Align::Center)   // dead centre
+Grid::new().align(Align::Center);
+Grid::new().justify_items(Align::Center);
+Grid::new().align(Align::Center).justify_items(Align::Center);
 
-// One item departing from the grid's default (each axis is independent):
-.area(Badge::success("RUN").align_self(Align::Start), "tag")     // top of its cell
-.area(Badge::success("RUN").justify_self(Align::End), "tag")     // right of its cell
-.area(Icon::new(Glyph::Terminal).align_self(Align::Stretch), "icon")  // fill the cell vertically
+// Each child can override either axis.
+Badge::success("RUN").align_self(Align::Start).area("tag");
+Badge::success("RUN").justify_self(Align::End).area("tag");
+Icon::new(Glyph::Terminal).align_self(Align::Stretch).area("icon");
 ```
 
 **Declarative — the same four knobs are props:**
@@ -3463,9 +3454,9 @@ The standard `.pinned(EdgeHint::new())` and described `edge_hint` need no factor
 | `.scroll_offset_x(offset)` | The horizontal scroll offset, in your signal — as `scroll_offset`, for a region that scrolls sideways. |
 | `.pinned(child)` | Place a widget above the content, fixed to this viewport. An `EdgeHint` takes its region's facts automatically. A custom pin can take them as its factory argument; a plain decoration installs no attention observer. |
 | `.follow_bottom(follow)` | Keep the bottom visible after content grows, only while already at the bottom. Disabled by default. Scrolling up suspends following; returning to the bottom resumes it. |
-| `.vertical()` | — |
-| `.horizontal()` | — |
-| `.both()` | — |
+| `.vertical()` | Scroll down, by the user — `overflow_y: Scroll`, `overflow_x: Clip`. The default. |
+| `.horizontal()` | Scroll across, by the user — `overflow_x: Scroll`, `overflow_y: Clip`. |
+| `.both()` | Scroll both ways, by the user — `overflow: Scroll`. |
 | `.overflow_x(overflow)` | What it does past its box across (CSS `overflow-x`): `Scroll` the user moves it, `Hidden` only code does, `Clip` it does not move. The same as `LayoutExt::overflow_x`, reachable from a description. |
 | `.overflow_y(overflow)` | What it does past its box down (CSS `overflow-y`) — see `overflow_x`. |
 | `.visible_children(count)` | How many of its children it shows before it scrolls: its height is that many of its content children, measured — rows of any height show exactly `count` — with its padding around them. |
@@ -5774,7 +5765,7 @@ zoom.
 | `horizontal()` | An edge that runs left and right — between two things stacked. It moves up and down. |
 | `.orientation(orientation)` | Which way the edge runs — the builder behind `vertical` / `horizontal`, so a described splitter can choose without two kinds. |
 | `.line(line)` | Draw a thin rule along the edge, in the theme's border colour. |
-| `.grab(reach)` | — |
+| `.grab(reach)` | How far the grab zone reaches past the box on each side — a step of the theme's spacing (or pixels), retuned by a theme like every other space. |
 
 <!-- /props:Splitter -->
 
@@ -6145,14 +6136,14 @@ ViewNode::new(WidgetId::Toast)
 | `danger(title)` | — |
 | `.severity(severity)` | Set the severity (hue + default leading glyph) — fixed, or a value that changes, followed. |
 | `.icon(glyph)` | Override the leading glyph — fixed, or a value that changes; `None` is the severity's. |
-| `.no_icon()` | — |
+| `.no_icon()` | Hide the leading icon entirely. |
 | `.body(body)` | The card's body — anything you composed. A `Flex`, a `Grid`, a realized subtree: the card gives it the column under the title and lets the engine lay it out. |
 | `.body_text(body)` | Sugar for the common body: small text that wraps onto as many lines as it needs, up to the card's `max_lines`. It builds the `Label` the caller would have built, so there is one code path and not two. |
 | `.action(action)` | Add an action — a real control, appended to the row under the body. |
 | `.position(position)` | Where this card sits in the box that holds it — a corner or an edge, resolved to auto margins by the engine. Unset, it sits wherever its parent puts it. |
 | `.dismissible(on)` | Whether the × dismiss affordance is shown (default `true`) — fixed, or a value that changes. |
 | `.progress(on)` | Show a countdown bar that depletes over the toast's lifetime (default `false`). |
-| `.countdown(lifetime)` | — |
+| `.countdown(lifetime)` | The lifetime the countdown bar depletes over. Set by the host from its auto-dismiss duration; unset means no timer, so no bar. |
 | `.countdown_paused(paused)` | Bind the hold-still signal the stack reports hover into, so the bar freezes with the deadline while the pointer rests on a card and resumes when it leaves. |
 | `.max_lines(n)` | The most lines the title and the `body_text` may each take; text that needs more ends with `…`. Unset, they take as many as they need. |
 | `.default_open(open)` | Whether it starts on screen. Order-independent with `animation`, exactly as an `Overlay`'s is. |
@@ -6302,7 +6293,7 @@ ViewNode::new(WidgetId::Icon).prop("icon", PropValue::Glyph("git_branch".into())
 | | what it does |
 |---|---|
 | `new(glyph)` | A new icon for a named `Glyph`. |
-| `.glyph(glyph)` | No DOM word; SwiftUI `Image(systemName:)`. |
+| `.glyph(glyph)` | The glyph to show — a `Glyph`, or one that changes (a `Signal<Glyph>`, a `Memo<Glyph>`, a function reading signals), followed in place with no rebuild. |
 | `.size(size)` | Explicit glyph size (overrides the inherited font size): a step (`Size::Icon`), a theme measure (`SizeToken::theme(measure!(widgets.dock_frame.rail_icon_size))`) or pixels, read at every layout. |
 | `.color(c)` | Primary-layer color (default: theme foreground). The secondary layer follows it (dimmed) unless set via `secondary_color`. |
 | `.secondary_color(c)` | Explicit secondary-layer color (default: the primary color at the theme's `icon_secondary_alpha`). |
@@ -6602,7 +6593,7 @@ description carries.
 | `new()` | An empty placeholder: a faint wash with an accent outline. |
 | `.filled(filled)` | Outline something that is already there instead of marking an empty place: no wash, the thing underneath stays readable. |
 | `.edge(edge)` | A line instead of a place: the box is drawn as one thin line along its middle — faint at rest, bright and thicker while a drag is over it — in the theme's `drag_edge_color` (accent when unset) and `drag_edge_width`. |
-| `.reach(reach)` | — |
+| `.reach(reach)` | How far an edge reacts past its line, on each side — a step of the theme's spacing (or pixels), resolved at layout time like the splitter's grab, so a border of no thickness is still a reachable target at any zoom. |
 | `.line(line)` | Where the line runs inside the box — for an edge whose box is the whole area a drop counts in, with the line at one side of it. |
 | `.label(label)` | The letter drawn in the middle — the key that picks this place. |
 | `.accepting(kind)` | Take drops of `kind`, for a place that is only there for the length of a drag — the owner seats it when places open, so it is shown from the start. |
@@ -7764,7 +7755,7 @@ same widget and re-post itself forever.
 |---|---|
 | `new(child)` | Wrap `child`. Say what opens it with `open`. |
 | `.open(by)` | What opens this picker — your `Signal<bool>`, or the name of the action that opens it: |
-| `.letters(letters)` | — |
+| `.letters(letters)` | The letters this picker hands out, in order. Defaults to `DEFAULT_LETTERS`. |
 | `.scope(scope)` | Which scope this picker letters. Unset — the default — means the ordinary set: every target that named no scope, which is how every picker that exists today behaves. |
 
 <!-- /props:KeyHintGroup -->
@@ -8378,18 +8369,18 @@ semantics itself: nested-overlay-first routing, outside-click callback, blocking
 |---|---|
 | `new()` | A new (closed) blocking overlay with an empty panel slot. |
 | `.panel(panel)` | Set the panel — the single child this layer centers and decorates. The caller owns the panel's internal layout (padding, gaps, children); the overlay owns the chrome around it. Replaces any previous panel. |
-| `.panel_size(width, height)` | — |
+| `.panel_size(width, height)` | Give the panel an explicit size instead of letting it hug its content. |
 | `.blocking(blocking)` | Layer policy: `true` (default) = modal — dimming scrim + outside input swallowed; `false` = light layer — no scrim, outside input falls through. |
 | `.blur(blur)` | Blur what is behind this surface. The counterpart of the scrim: a scrim tints what is underneath, a frost takes its detail away, and a surface may want either, both or neither. |
 | `.decorated(decorated)` | Whether the panel is drawn as a panel — its own fill, border and shadow, the material every dialog and menu wears (`paint_panel_chrome`). Default `true`: a dialog is a panel on the dimmed page. |
-| `.position(position)` | — |
+| `.position(position)` | Set the panel placement (default `OverlayPosition::Center`). A description says `"position": "center"` or `"top"`; an anchored placement is native only. |
 | `.anchored(rect)` | Anchor the panel to a trigger `rect` (dropdown/popover placement): below, flipped above when no room, left-edge aligned, clamped into the viewport — see `place_anchored`. Uses the theme's `widgets.overlay.anchor_gap`; |
 | `.panel_edge(edge)` | The colour of the panel's edge, a theme colour by name at a theme opacity (`Fill::theme("accent").alpha("panel_border")`) or a plain colour. Unset, the edge is the theme's neutral border. |
 | `.panel_glow(glow)` | A halo round the panel: the theme's glow scaled by this panel's own multipliers — a `GlowLevel` for the common pairs, or a `PanelGlow` a surface measured for itself. The user's glow size scales the result. |
 | `.panel_elevation(elevation)` | How far the panel is lifted off the page — a full panel, or a bubble just above its target (a smaller shadow). |
 | `.beside(rect, side, gap)` | Put the panel beside `rect`, on `side` — a tooltip's bubble: flipped to the opposite side when there is no room, clamped into the window. `gap` is the air between them. |
 | `.at_point(point, inset, centered)` | Put the panel at `point` — a menu where it was asked for: its top-left there (centred on it when `centered`), `inset` in from the window's edges. |
-| `.in_flow()` | — |
+| `.in_flow()` | Let the panel contribute its width to the holder without taking up any height. The panel still draws over the page at its own height and position. |
 | `.at_point_to(point, inset, centered)` | Put the panel at a point that moves — given as a signal of it (viewport coordinates), followed in place. A menu sets the point before it opens. |
 | `.corner(corner)` | Put the panel in a corner or at an edge of the window — a stack of notifications. A corner, or one that changes (a `Signal`, a function reading signals): the panel moves there on the next layout. |
 | `.anchored_to(rect)` | Anchor the panel to a trigger that moves — a field's caret, a row that scrolls — given as a signal of its rect (viewport coordinates). |
@@ -8845,7 +8836,7 @@ let dialog = Dialog::new("Delete pane?")
 | | what it does |
 |---|---|
 | `new(title)` | A new (closed) dialog titled `title`. Add content with `child` and buttons with `action`, in either order. Content-sized panels start at a preferred `22em` width, grow for larger content, and give way to the viewport cap… |
-| `.panel_size(width, height)` | — |
+| `.panel_size(width, height)` | Give the dialog panel an explicit size instead of letting it hug its content. |
 | `.panel_max_width(width)` | Override the theme's readable width cap. The viewport still limits narrow windows. |
 | `.body(children)` | Compatibility spelling for `child`: body content, one or many children. |
 | `.danger(on)` | A destructive question: the body says its consequence in the theme's danger colour. |
@@ -9532,7 +9523,7 @@ declared, `remove`) or through a signal its author kept. **Not yet:** a handle t
 its methods, index-based access, and `regions(..)` from any thread (its queue is per thread, so a
 call from a background worker or a server-side service is lost) — all planned in F013.
 
-Write a provider, then place it — usually **before `heca::run(..)`**, but a call made while the app
+Write a provider, then place it — usually **before `root.render(..)`**, but a call made while the app
 runs is applied too, at the next frame:
 
 ```rust,ignore
@@ -9546,13 +9537,12 @@ regions("sidebar.right").append(|| MyDock::new("logs").flex(2.0).order(-1));
 regions("sidebar.left").remove("workspaces");
 regions("sidebar.right").retain(|id| id != "notes");
 
-heca::run("heca");
+heca::Root::new("heca").render(heca::WorkspaceApp::new());
 ```
 
-`MyDock` and `MyOtherDock` stand for your types implementing `heca::Provider`; they are not built-in
-widgets. The complete compiling example is
-[`heca/examples/extend_heca.rs`](../heca/examples/extend_heca.rs): its `Notes` provider builds a
-label and a Terminal, then adds that dock to `sidebar.right`.
+`MyDock` and `MyOtherDock` stand for your types implementing `heca::Provider`.
+The [`Notes` provider](../heca/examples/extend_heca/notes/mod.rs) builds a label and a Terminal.
+The [example program](../heca/examples/extend_heca/main.rs) places it in `sidebar.right`.
 
 | What you want | Public API | Meaning |
 |---|---|---|
@@ -9639,9 +9629,9 @@ fn build_contribution(&self, _ctx: &ChromeCtx<'_>) -> Contribution {
 
 A plugin-owned terminal uses the extension handle described in [Terminal](#terminal), preserving
 its owner namespace. Both constructor forms are ordinary children. A named layer likewise accepts
-a plain factory: `demo.layer("detail").view(|cx| Overlay::new().panel(content(cx)))`.
-No author boxing, cast or host registry handle is needed for either factory. The complete
-compiling example is [`extend_heca.rs`](../heca/examples/extend_heca.rs).
+a plain factory. The [example program](../heca/examples/extend_heca/main.rs) registers
+`demo.layer("detail").view(detail::view)`. The [factory](../heca/examples/extend_heca/detail/mod.rs)
+returns an `Overlay` directly.
 
 At runtime, already mounted docks can be moved and reordered through registered actions such as
 `chrome.container.move_to_region`, `chrome.container.reorder_before` and
@@ -10578,8 +10568,11 @@ theme (`theme.colors.control_radius()`), never literals.
 
 For an app-specific composition, start with [a `#[view]` component](components.md#how-to-write-a-component).
 A native widget is appropriate when you need a primitive, such as a reticle that draws its own
-frame. Define its type in `<name>/mod.rs` and re-export the type from the parent module if others
-need it. Usage does not depend on the implementation path:
+frame. Follow [UI Model §3.9](ui-model.md#39-where-a-component-lives). Define its type and
+`impl Component` in `<name>/mod.rs` and re-export the type from the parent module if others
+need it. For example, [`Toast`](../heca-grid-ui/src/widgets/toast/mod.rs) and
+[`ToastStack`](../heca-grid-ui/src/widgets/toast/stack/mod.rs) have separate modules.
+Both are available from `heca_grid_ui::widgets`.
 
 ```rust
 use heca_grid_ui::prelude::*;

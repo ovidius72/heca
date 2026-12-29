@@ -30,17 +30,17 @@ ZERO](widget-architecture.md#8--rule-zero--a-capability-is-one-builder-on-the-wi
 [`widgets.md` → Grid](widgets.md#grid).
 
 
-**Checked by a machine, on the lines you add.** `scripts/syntax-check.py` reads the lines a branch
-adds (old code never blocks a new change) and fails on what it can see — a child found by position,
-a style or a size written by hand, a value read once where it must be followed, and the rest.
+**Automatic checks.** `scripts/syntax-check.py` checks [D20 on whole changed files](development.md#component-folders).
+On added lines it also catches a child found by position, a style or size written by hand
+and a value read once where it must be followed.
 **`scripts/syntax-check.py --rules` prints every rule, what it catches and how to fix it**, from the
 same list the check runs, so the list is never out of date. It runs first in
 `./scripts/lint-changed.sh` and on every pull request in CI. **Every agent runs it before reporting
 work as done**, in the folder it works in (a worktree, not the main checkout):
-`./scripts/lint-changed.sh syntax`, and fixes what it finds first. Tests, the theme and the
-library's own machinery (builders, component, layout, scene, style) are not checked. A deliberate
-exception says why — `// syntax-ok: <reason>` — on the line or in the comment just above it; a
-reason may take several lines, but no code line may come between it and the line it excuses. It
+`./scripts/lint-changed.sh syntax`, and fixes what it finds first. Line rules have individual
+scopes. A deliberate exception to a line rule says why with `// syntax-ok: <reason>` on the
+line or in the comment just above it. A reason may take several lines, with no code between
+the reason and the line it excuses. The checker
 does not see everything — a value copied by hand into a signal, say —
 so the rule above still stands; the check only makes sure the visible breaks never reach review. **A new or
 renamed API arrives with the rules that stop its wrong use**, in the same piece of work: the check
@@ -124,7 +124,10 @@ The same steps heca-pro follows (its AGENTS.md, "How to build a component"). In 
        .template_column("auto 1fr auto")
        .template_area(["status handle program", ". details details"])
        .gap(Spacing::S1)
-       .child([dot.area("status"), name.area("handle"), program.area("program"), details.area("details")])
+       .child(dot.area("status"))
+       .child(name.area("handle"))
+       .child(program.area("program"))
+       .child(details.area("details"))
    ```
 
 3. **The parts are the small widgets**: `Label`, `Icon`, `StatusDot`, `Badge`, `Button`, `Input`.
@@ -155,7 +158,7 @@ crate — move it down, don't keep it up here.
 **Where a component lives — beside the surface that uses it**:
 
 ```
-heca/src/chrome/<group>/<surface>/  ← the surface's own components, one file each
+heca/src/chrome/<group>/<surface>/  ← the surface's own components, one folder each
 ├── mod.rs                surface controller and module declarations
 ├── model.rs              the surface's data, reduced from the session
 └── <thing>_row/mod.rs    the component's type and its render impl
@@ -165,8 +168,9 @@ heca/src/chrome/<group>/<surface>/  ← the surface's own components, one file e
 group whose job it does: `bars/` (the top and bottom bars), `docks/` (placing and running docks), `input/` (a gesture becoming an
 action), `panes/` (what is drawn for the session), `surfaces/` (what is drawn over the panes),
 `window/` (the window tree, scene and theme), `state/` (the shared chrome state), `hint/` (pick
-letters). A module with more than one file is a folder with a `mod.rs` — never a `name.rs` beside a
-`name/`.
+letters). [UI Model §3.9](ui-model.md#39-where-a-component-lives) requires `<name>/mod.rs`
+for every widget, component and tree builder. Keep private helpers beside it. Give a nested
+component its own subfolder.
 
 It moves up to **`heca/src/components/`** the day a **second** surface needs it —
 DRY applied when the duplication is real, not when it is predicted. Until something is shared, a
@@ -262,8 +266,7 @@ recipe: follow it in order. The worked example throughout is the **exposé**
 (`heca/src/chrome/surfaces/expose/`) — the first surface built this way and the one to read
 if a rule below is unclear.
 
-**A surface is a folder, not a function.** One file per component, smallest first, exactly the way a
-React app splits a screen:
+**Give each surface a folder.** Build its components in their own subfolders, smallest first.
 
 ```text
 heca/src/chrome/<group>/<surface>/

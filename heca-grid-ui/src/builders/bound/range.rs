@@ -142,15 +142,23 @@ pub(crate) fn apply(base: &mut Base) {
 /// delivers an event, so an event never arrives at a tree whose children are a frame behind their
 /// values. A palette opened and typed into before the next frame has its field already; without
 /// this the first letters went to a field that did not exist yet.
-pub(crate) fn apply_tree(node: &mut dyn crate::component::Component) {
-    settle_children(node.base_mut());
+/// Returns whether any receiving node still needs to enter the tree.
+pub(crate) fn apply_tree(node: &mut dyn crate::component::Component) -> bool {
+    // A view first reached by input has not necessarily been measured yet.
+    // Materialize its declaration before walking the ranges it contains.
+    if node.base().view_phase.needs_render() {
+        node.remeasure();
+    }
+    settle_children(node.base_mut())
 }
 
-pub(crate) fn settle_children(base: &mut Base) {
+pub(crate) fn settle_children(base: &mut Base) -> bool {
     apply(base);
+    let mut needs_mount = !base.lifetime.mounted;
     for child in base.children.iter_mut() {
-        apply_tree(child.as_mut());
+        needs_mount |= apply_tree(child.as_mut());
     }
+    needs_mount
 }
 
 impl Bound {

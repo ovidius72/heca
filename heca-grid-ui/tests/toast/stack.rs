@@ -29,16 +29,44 @@ fn toast_stack_is_overlay_active_only_when_it_has_toasts() {
     use heca_grid_ui::{ToastSpec, ToastStack};
 
     let items = signal(Vec::<ToastSpec>::new());
-    let mut stack = ToastStack::new(items);
+    let mut stack = ToastStack::new(items).area(ToastStack::CARDS);
     let viewport = Size::new(800.0, 600.0);
     heca_grid_ui::testing::frame(&mut stack, viewport);
     assert!(!stack.overlay_active(), "empty stack doesn't grab input");
+    assert_eq!(stack.hit_bounds(), None);
 
     items.set(vec![ToastSpec::new(1, "Saved"), ToastSpec::new(2, "Done")]);
     heca_grid_ui::testing::frame(&mut stack, viewport);
+    // On arrival the card can still be translated away from its final layout box.
+    let destination = common::centre(stack.cards()[0].base().bounds);
+    assert_eq!(
+        heca_grid_ui::overlay_occluded_at(&stack, destination),
+        heca_grid_ui::hit_test(&stack, destination).is_some(),
+        "the host and pointer must agree while the card is sliding in"
+    );
+    settled_stack(&mut stack, viewport);
     assert!(
         stack.overlay_active(),
         "a non-empty stack is overlay-active"
+    );
+    let [first, second] = stack.cards() else {
+        panic!("the stack must expose the two cards");
+    };
+    let (a, b) = (first.base().bounds, second.base().bounds);
+    assert_eq!(stack.hit_bounds(), Some(a.union(b)));
+    assert!(stack.overlay_occludes(common::centre(a)));
+    assert!(stack.overlay_occludes(common::centre(b)));
+    let gap = Point::new(common::centre(a).x, (a.loc.y + a.size.h + b.loc.y) / 2.0);
+    assert!(!stack.overlay_occludes(gap));
+    assert!(!heca_grid_ui::overlay_occluded_at(&stack, gap));
+    assert!(heca_grid_ui::hit_test(&stack, gap).is_none());
+    assert!(heca_grid_ui::hit_test(&stack, common::centre(a)).is_some());
+    assert_eq!(
+        heca_grid_ui::dispatch(
+            &mut stack,
+            &Event::pointer_pressed(gap, PointerButton::Left)
+        ),
+        Handled::No
     );
 }
 
@@ -171,6 +199,29 @@ fn hovering_a_stacked_cards_action_lights_it_and_claims_the_move() {
     );
 }
 
+#[test]
+fn a_replaced_stack_releases_the_old_hold_and_follows_the_new_cards() {
+    use heca_grid_ui::{ToastSpec, ToastStack};
+
+    let previous = signal(false);
+    let current = signal(false);
+    let items = signal(vec![ToastSpec::new(1, "Saved")]);
+    let stack = |held| ToastStack::new(items).hovered(held);
+    let enter = |stack: &mut ToastStack| {
+        settled_stack(stack, Size::new(800.0, 600.0));
+        let on = common::centre(stack.cards()[0].base().bounds);
+        heca_grid_ui::dispatch(stack, &Event::pointer_moved(on));
+        stack.tick(heca_grid_ui::testing::FRAME_SECONDS);
+    };
+    let mut kept = stack(previous);
+    enter(&mut kept);
+    assert!(previous.get_untracked());
+    stack(current).hand_to(&mut kept);
+    enter(&mut kept);
+    assert!(!previous.get_untracked());
+    assert!(current.get_untracked());
+}
+
 /// **A held countdown resumes once the pointer leaves the card.** The move that leaves a card for
 /// the content below is delivered to that content, never to the stack, so `on_event` never sees the
 /// pointer go — the stack must clear the hover from the framework's own state in its `tick`.
@@ -190,10 +241,7 @@ fn a_held_countdown_resumes_when_the_pointer_leaves_the_card() {
     let card = stack.cards()[0].base().bounds;
 
     // Pointer onto the card → the stack reports it is held.
-    let on = Point::new(
-        card.loc.x + card.size.w / 2.0,
-        card.loc.y + card.size.h / 2.0,
-    );
+    let on = common::centre(card);
     heca_grid_ui::dispatch(&mut stack, &Event::pointer_moved(on));
     stack.tick(heca_grid_ui::testing::FRAME_SECONDS);
     assert!(
@@ -211,6 +259,14 @@ fn a_held_countdown_resumes_when_the_pointer_leaves_the_card() {
     assert!(
         !hovered.get_untracked(),
         "leaving the card clears the hold so the countdown resumes"
+    );
+    heca_grid_ui::dispatch(&mut stack, &Event::pointer_moved(on));
+    stack.tick(heca_grid_ui::testing::FRAME_SECONDS);
+    assert!(hovered.get_untracked());
+    drop(stack);
+    assert!(
+        !hovered.get_untracked(),
+        "unmount releases a held countdown"
     );
 }
 

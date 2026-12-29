@@ -23,6 +23,18 @@ pub(super) fn window(len: usize, item_h: f64, offset: f64, viewport_h: f64) -> (
     (start, end)
 }
 
+/// Measure from the first row in view, skipping overscan. At the end,
+/// count back from the last row so the viewport does not shrink.
+pub(super) fn measured_height(rows: &[f64], mut offset: f64, count: usize) -> Option<f32> {
+    let last = rows.len().checked_sub(count)?;
+    let mut first = 0;
+    while first < last && offset >= rows[first] {
+        offset -= rows[first];
+        first += 1;
+    }
+    Some(rows[first..first + count].iter().sum::<f64>() as f32)
+}
+
 /// The scroll offset that brings item `index` into view, or `None` when it already is.
 pub(super) fn reveal(index: usize, item_h: f64, offset: f64, viewport_h: f64) -> Option<f64> {
     let top = index as f64 * item_h;

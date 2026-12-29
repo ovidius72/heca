@@ -4,21 +4,31 @@ use heca_reactive::{SignalGet as _, SignalUpdate as _};
 #[test]
 fn a_caller_can_open_select_and_dismissal_writes_its_signal() {
     let open = heca_reactive::signal(false);
-    let mut select = Select::from(["LOW", "HIGH"]).open(open);
+    let mut select = Select::from(["LOW", "HIGH"]).area("list").open(open);
     let room = Size::new(300.0, 200.0);
     give_keyboard(&mut select);
     LayoutEngine::new().compute(&mut select, room);
     assert!(!select.overlay_active());
+    assert_eq!(select.hit_bounds(), Some(select.base().bounds));
 
     open.set(true);
     LayoutEngine::new().compute(&mut select, room);
     assert!(select.overlay_active());
+    let trigger = select.base().bounds;
+    let hit = select.hit_bounds().expect("open dropdown");
+    assert!(hit.size.h > trigger.size.h);
+    assert!(!select.overlay_occludes(trigger.loc));
+    assert!(select.overlay_occludes(Point::new(
+        hit.loc.x + hit.size.w / 2.0,
+        hit.loc.y + hit.size.h - 1.0,
+    )));
     heca_grid_ui::dispatch(
         &mut select,
         &Event::Widget(heca_grid_ui::WidgetIntent::Dismiss),
     );
     assert!(!open.get_untracked());
     assert!(!select.overlay_active());
+    assert_eq!(select.hit_bounds(), Some(trigger));
 }
 
 #[test]
@@ -342,4 +352,35 @@ fn opening_a_select_low_on_the_page_does_not_scroll_the_page() {
     LayoutEngine::new().compute(&mut page, viewport);
     assert!(select(&page).overlay_active(), "the press opened the list");
     assert_eq!(offset.get_untracked(), before);
+}
+
+#[test]
+fn an_open_select_keeps_keyboard_selection_when_moved() {
+    use heca_reactive::{SignalGet, signal};
+    let open = signal(true);
+    let quality = signal("low".to_owned());
+    let place = |side: &'static str| {
+        WidgetModel::new(
+            Flex::column().child(
+                Flex::row().key(side).child(
+                    Select::from(["low", "high"])
+                        .key("quality")
+                        .open(open)
+                        .value(quality),
+                ),
+            ),
+        )
+    };
+    let mut before = place("left");
+    let mut layout = LayoutEngine::new();
+    let room = Size::new(460., 310.);
+    layout.compute(before.as_mut(), room);
+    heca_grid_ui::dispatch(before.as_mut(), &Event::Widget(WidgetIntent::MenuDown));
+    layout.compute(before.as_mut(), room);
+    let mut after = place("right");
+    assert!(heca_grid_ui::reconcile::carry_keyed(before, &mut after));
+    layout.compute(after.as_mut(), room);
+    heca_grid_ui::dispatch(after.as_mut(), &Event::Widget(WidgetIntent::Activate));
+    assert_eq!(quality.get_untracked(), "high");
+    assert!(!open.get_untracked());
 }

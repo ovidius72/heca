@@ -241,19 +241,13 @@ it was, which is why nobody remembered they existed.
 press k and it expands correctly. Then I want to collapse. prefix+/ and `j` appears on that button,
 while I was expecting `k`."*
 
-**The letter is currently the index.** `handle_hint_pick` enumerates targets in document order and
-calls `candidate_letter(i)`, over a flat `a…z` then `A…Z`. Add or remove any target earlier in the
-tree and everything after it shifts.
+The original picker assigned letters by index. Adding a target shifted every letter after it.
+[`assign_letters`](../heca/src/handlers/pick/mod.rs) now keeps assignments by target identity
+(§2d) across openings, then fills the gaps. Two views of the same pane share a letter.
 
-**The fix:** remember the assignment across openings, keyed by the target's identity (§2d). Two
-passes — targets that had a letter and are still there keep it, then the rest fill the gaps.
-
-**Home row first.** The order is `asdfghjkl`, then the rest of `a–z`, then the capitals. Two places
-hold it today: `CANDIDATE_ALPHABET` (`heca/src/app/selection.rs`) and `letters()`
-(`key_hint_group.rs:51`) — which is one of the two reasons the labeller becomes caller-supplied.
-
-**Do home row first, stability second**, or the letters get relearned twice: changing the alphabet
-reshuffles everything once.
+**Home row first.** The order is `asdfghjkl`, then the rest of `a–z`, then the capitals.
+The picker and [pane selection](../heca/src/app/selection.rs) share
+[`DEFAULT_LETTERS`](../heca-grid-ui/src/widgets/key_hint_group/mod.rs).
 
 ---
 
@@ -412,10 +406,9 @@ Hint must survive `heca-grid-ui` becoming a standalone reusable UI library.
 `the_pane_you_are_on_gets_no_letter`, and the withdrawal bookkeeping (whoever offers a letter owns it
 until they withdraw it).
 
-**One leak, found 2026-08-17:** `heca-grid-ui/src/widgets/key_hint_group.rs:51` hardcodes
-`('a'..='z').chain('A'..='Z')`. That is policy inside a reusable widget — an outside user cannot
-choose homerow-first ordering, a different layout, or reserve a letter for dismissal. The labeller
-must be caller-supplied, with the current alphabet as the default.
+The original alphabet was hardcoded in the widget. Native callers can now set the order with
+[`KeyHintGroup::letters`](../heca-grid-ui/src/widgets/key_hint_group/mod.rs), for example to
+reserve a letter for dismissal. The default order is shared with the host.
 
 The refactor **loosens** coupling rather than tightening it: what existed before was a *host paint
 pass* in `chrome/` that encoded how heca builds its trees. Mechanism down, policy up.

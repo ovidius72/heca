@@ -47,11 +47,8 @@ impl Overlay {
     /// the panel child's bounds (the same subtree-shift trick `Select`/`ScrollRegion`
     /// use). Idempotent: the target is absolute, so re-running never compounds.
     pub(super) fn place_panel(&mut self, position: OverlayPosition) {
-        // The window as layout knows it — right on the first layout after opening; the size the
-        // last paint saw only before any layout has run.
-        let viewport = match crate::layout::viewport() {
-            known if known.w.is_finite() && known.h.is_finite() => known,
-            _ => self.viewport.get(),
+        let Some(viewport) = self.base.layout_viewport() else {
+            return;
         };
         let area = self.base.bounds;
         let font = self.base.font;
@@ -125,10 +122,7 @@ impl Overlay {
             );
             return Some((room, room));
         }
-        let window = crate::layout::viewport();
-        if !window.w.is_finite() || !window.h.is_finite() {
-            return None;
-        }
+        let window = self.base.layout_viewport()?;
         let air = 2.0 * position.edge_air(self.base.font);
         let room = Size::new((window.w - air).max(0.0), (window.h - air).max(0.0));
         Some((room, window))

@@ -31,8 +31,8 @@
 //!
 //! The surface separates construction, lifecycle, component behavior, panel chrome and placement.
 
+mod builders;
 mod chrome;
-mod component;
 mod lifecycle;
 mod place;
 mod placement;
@@ -76,9 +76,6 @@ pub(crate) const PANEL_AREA: &str = "panel";
 /// ```
 pub struct Overlay {
     base: Base,
-    /// Blocking layer policy: scrim + swallow outside input (modal). `false` ⇒
-    /// no scrim; outside input falls through after the outside-click callback.
-    blocking: bool,
     /// Whether what is behind this surface is blurred — see [`blur`](Overlay::blur).
     blur: bool,
     /// Whether the panel draws its own fill, border and shadow — see
@@ -123,8 +120,6 @@ pub struct Overlay {
     /// Explicit panel size, applied to the panel child's style. `None` (default)
     /// leaves the panel to size itself from its content.
     panel_size: Option<(Length, Length)>,
-    /// Last-seen viewport, cached during paint (scrim rect + anchored placement).
-    viewport: Cell<Size>,
     /// Whether opening takes the keyboard — see [`keyboard`](Overlay::keyboard).
     keyboard: bool,
     /// Where the panel was last placed — so putting it back in the same place after a layout asks
@@ -164,476 +159,14 @@ impl Overlay {
             self.base.follow_focus_modal(open);
         }
     }
-}
-
-#[heca_grid_ui_macros::props]
-impl Overlay {
-    /// A new (closed) blocking overlay with an empty panel slot.
-    pub fn new() -> Self {
-        let mut base = Base::viewport_layer().one_child();
-        // The flag every component carries, not one of this widget's own — see `Base::open`.
-        let open = base.open;
-        // **An open layer holds the keyboard.** Following `open` into `Base::focused`
-        // (`Base::follow_focus_modal`) is the whole of how keys and intents reach a panel: the
-        // framework delivers them down the focus owner's ancestor chain, so an open overlay is on
-        // that path and a closed one is not. It replaces this widget forwarding every key and
-        // intent into its panel by hand — the forwarding that had to exist because the overlay had
-        // taken over its own subtree's walk in the first place. Modal: closing it gives the
-        // keyboard back to the widget that held it when it opened.
-        base.follow_focus_modal(open);
-        Self {
-            base,
-            blocking: true,
-            blur: false,
-            decorated: heca_reactive::signal(true),
-            on_outside_click: None,
-            item_keys: false,
-            panel_limits: None,
-            on_dismiss: None,
-            focus: crate::focus::FocusManager::new(),
-            default_focus: None,
-            position: LiveValue::fixed(OverlayPosition::Center),
-            panel_size: None,
-            viewport: Cell::new(Size::new(f64::INFINITY, f64::INFINITY)),
-            keyboard: true,
-            placed_at: Cell::new(None),
-            look: PanelLook::default(),
-            // No animation until one is declared: a surface that never asked for one is a cut,
-            // costs nothing, and needs no special case anywhere.
-        }
-        .direction(crate::style::Direction::Column)
-        // Fill the viewport and center the panel on both axes — real taffy
-        // centering, so every descendant gets true bounds.
-        .justify(Justify::Center)
-        .align(Align::Center)
-        // Breathing room between the panel and the window edge. It doubles as the
-        // inset for the viewport cap in `apply_panel_size`: the panel's `Percent(1.0)`
-        // max resolves against this padded content box, so even a huge panel keeps
-        // this margin and its border/glow is never shaved by the window edge.
-        .padding(crate::style::Space::theme(crate::measure!(
-            widgets.overlay.viewport_margin
-        )))
-    }
-
-    /// Set the **panel** — the single child this layer centers and decorates.
-    /// The caller owns the panel's internal layout (padding, gaps, children);
-    /// the overlay owns the chrome around it. Replaces any previous panel.
-    #[heca_grid_ui_macros::host_only("composed content — a description uses `children`")]
-    pub fn panel(mut self, panel: impl crate::builders::IntoComponent) -> Self {
-        // The panel's edge is the panel's border, inside its box (`box-sizing: border-box`), worn
-        // while the overlay is decorated; the layer that holds it wears nothing.
-        let mut panel = panel.into_component().area(PANEL_AREA);
-        let decorated = self.decorated;
-        let worn = panel.base().outline.without(Edge::Panel).or(Edge::Panel);
-        let base = panel.base_mut();
-        base.outline = worn.worn_while(decorated);
-        base.relayout_on(move || {
-            heca_reactive::SignalGet::get(&decorated);
-        });
-        self.base.fill_content(None, panel);
-        // A new panel brings its own limits.
-        self.panel_limits = None;
-        self.apply_panel_size();
-        self
-    }
-
-    /// Like [`panel`](Overlay::panel) but takes an already-boxed component —
-    /// for a panel produced by a mapper returning `crate::WidgetModel` (e.g.
-    /// `heca`'s `realize(ViewNode)`).
-    #[heca_grid_ui_macros::host_only("composed content — a description uses `children`")]
-    /// Give the panel an explicit size instead of letting it hug its content.
-    ///
-    /// The main reason to want this: **a [`ScrollRegion`](super::ScrollRegion)
-    /// only scrolls when its parent bounds it.** A panel that sizes to its content
-    /// simply grows with a long body, so nothing ever overflows and no scrollbar
-    /// appears. Give the panel a height and the body can scroll inside it.
-    ///
-    /// `Length::Auto` on an axis means "as before" (hug the content). A
-    /// [`Percent`](Length::Percent) resolves against the **viewport**, because the
-    /// `Overlay` itself fills it — so `Percent(0.8)` is 80% of the viewport, not 80%
-    /// of anything the caller laid out.
-    ///
-    /// Call order does not matter: this is stored on the overlay and re-applied
-    /// whenever the panel is (re)set by [`panel`](Overlay::panel).
-    ///
-    /// ```ignore
-    /// // A modal that is 60% of the viewport wide and 70% tall, whose body scrolls.
-    /// Overlay::new()
-    ///     .panel_size(Length::Percent(0.6), Length::Percent(0.7))
-    ///     .panel(Flex::column().child(ScrollRegion::new().child(long_content)))
-    /// ```
-    #[heca_grid_ui_macros::host_only(
-        "takes more than one value, which a single property cannot carry"
-    )]
-    pub fn panel_size(mut self, width: Length, height: Length) -> Self {
-        self.panel_size = Some((width, height));
-        self.apply_panel_size();
-        self
-    }
-
-    /// Push the configured panel size onto the panel child's style, and **always**
-    /// cap the panel at the viewport.
-    ///
-    /// The cap is unconditional, not part of `panel_size`: the `Overlay` fills the
-    /// viewport, so `Percent(1.0)` here *is* the window. Without it a fixed `Px` panel
-    /// (or a big content-sized one) draws larger than the window and gets cut off
-    /// by the screen edge on both sides — a dialog must never be bigger than the
-    /// thing it is centered in.
-    fn apply_panel_size(&mut self) {
-        let Some(panel) = self.base.child_in_area(PANEL_AREA) else {
-            return;
-        };
-        let style = &mut panel.base_mut().style.layout;
-        style.max_width.get_or_insert(Length::Percent(1.0));
-        style.max_height.get_or_insert(Length::Percent(1.0));
-        if let Some((w, h)) = self.panel_size {
-            style.width = w;
-            style.height = h;
-        }
-    }
-
-    /// Layer policy: `true` (default) = modal — dimming scrim + outside input
-    /// swallowed; `false` = light layer — no scrim, outside input falls through.
-    #[heca_grid_ui_macros::prop]
-    pub fn blocking(mut self, blocking: bool) -> Self {
-        self.blocking = blocking;
-        self
-    }
-
-    /// **Blur what is behind this surface.** The counterpart of the scrim: a scrim tints what is
-    /// underneath, a frost takes its detail away, and a surface may want either, both or neither.
-    ///
-    /// ```ignore
-    /// Overlay::new().blocking(true).blur(true).panel(map)   // the exposé's backdrop
-    /// ```
-    ///
-    /// **Strength is the theme's**, not the caller's — `overlay_frost_radius`, beside the scrim
-    /// alpha it is the counterpart of. A theme that wants a flat backdrop sets it to `0` and every
-    /// blurred surface answers together; nothing is decided at a call site. Same bargain as every
-    /// other token: the caller picks the semantic, the widget owns the pixels.
-    ///
-    /// **It blurs exactly what it occludes** — the viewport when [`blocking`](Overlay::blocking),
-    /// the panel alone when not — and it **fades with the surface that asked for it**, so a
-    /// dissolving overlay's backdrop dissolves with it instead of holding the session out of focus
-    /// and snapping sharp in one frame.
-    ///
-    /// The blur is GPU work, so this widget only **records the request** at its place in the
-    /// drawing order and the host performs it. That is why a
-    /// blurred surface needs nothing from whoever places it — no registry, no declaration, no host
-    /// pass keyed on it.
-    #[heca_grid_ui_macros::prop]
-    pub fn blur(mut self, blur: bool) -> Self {
-        self.blur = blur;
-        self
-    }
-
-    /// **Whether the panel is drawn as a panel** — its own fill, border and shadow, the material
-    /// every dialog and menu wears ([`paint_panel_chrome`]). Default `true`: a dialog is a panel
-    /// on the dimmed page.
-    ///
-    /// `false` draws none of it: the content sits straight on the backdrop (the scrim when
-    /// [`blocking`](Overlay::blocking), the blur when [`blur`](Overlay::blur)). That is the shape
-    /// of a surface that fills the window — the exposé's map, whose "panel" is the whole screen,
-    /// where a panel fill would only lay a second tint over the scrim.
-    ///
-    /// ```ignore
-    /// Overlay::new().blocking(true).panel(dialog)                          // a panel on the page
-    /// Overlay::new().blocking(true).blur(true).decorated(false).panel(map) // content on the page
-    /// ```
-    #[heca_grid_ui_macros::prop]
-    pub fn decorated(self, decorated: impl crate::builders::IntoLive<bool>) -> Self {
-        decorated
-            .into_live()
-            .show_in_scope(self.decorated, heca_reactive::Scope::current());
-        self
-    }
-
-    /// Set the panel placement (default [`OverlayPosition::Center`]). A description says
-    /// `"position": "center"` or `"top"`; an anchored placement is native only.
-    #[heca_grid_ui_macros::host_only(
-        "an anchored placement carries a host-computed trigger rect, which static data cannot \
-         supply; a description names \"center\" or \"top\" through realize"
-    )]
-    pub fn position(self, position: OverlayPosition) -> Self {
-        self.with_position(LiveValue::fixed(position))
-    }
-
-    /// Anchor the panel to a trigger `rect` (dropdown/popover placement): below,
-    /// flipped above when no room, left-edge aligned, clamped into the viewport —
-    /// see [`place_anchored`]. Uses the theme's `widgets.overlay.anchor_gap`; pair with a
-    /// non-[`blocking`](Overlay::blocking) layer for a light-dismiss popover.
-    #[heca_grid_ui_macros::host_only("a host-computed anchor rect, not authorable data")]
-    pub fn anchored(self, rect: Rectangle) -> Self {
-        self.anchor_panel(LiveValue::fixed(rect))
-    }
-
-    /// **The colour of the panel's edge**, a theme colour by name at a theme opacity
-    /// (`Fill::theme("accent").alpha("panel_border")`) or a plain colour. Unset, the edge is the
-    /// theme's neutral border. The user's frame setting still decides whether an edge is drawn.
-    #[heca_grid_ui_macros::host_only("a theme fill, resolved at paint")]
-    pub fn panel_edge(mut self, edge: impl Into<crate::style::Fill>) -> Self {
-        self.look.edge = Some(edge.into());
-        self
-    }
-
-    /// **A halo round the panel**: the theme's glow scaled by this panel's own multipliers — a
-    /// [`GlowLevel`](crate::theme::GlowLevel) for the common pairs, or a [`PanelGlow`] a surface
-    /// measured for itself. The user's glow size scales the result.
-    #[heca_grid_ui_macros::host_only("a theme glow scale, resolved at paint")]
-    pub fn panel_glow(mut self, glow: impl Into<PanelGlow>) -> Self {
-        self.look.glow = Some(glow.into());
-        self
-    }
-
-    /// **How far the panel is lifted off the page** — a full panel, or a bubble just above its
-    /// target (a smaller shadow).
-    #[heca_grid_ui_macros::prop]
-    pub fn panel_elevation(mut self, elevation: PanelElevation) -> Self {
-        self.look.elevation = elevation;
-        self
-    }
-
-    /// **Put the panel beside `rect`, on `side`** — a tooltip's bubble: flipped to the opposite
-    /// side when there is no room, clamped into the window. `gap` is the air between them.
-    #[heca_grid_ui_macros::host_only("a host-computed anchor rect, not authorable data")]
-    pub fn beside(
-        self,
-        rect: Rectangle,
-        side: BesideSide,
-        gap: impl Into<crate::style::Space>,
-    ) -> Self {
-        self.hug_panel(LiveValue::fixed(OverlayPosition::Beside {
-            anchor: rect,
-            gap: gap.into(),
-            side,
-        }))
-    }
-
-    /// **Put the panel at `point`** — a menu where it was asked for: its top-left there (centred on
-    /// it when `centered`), `inset` in from the window's edges.
-    #[heca_grid_ui_macros::host_only("a host-computed point, not authorable data")]
-    pub fn at_point(
-        self,
-        point: Point,
-        inset: impl Into<crate::style::Space>,
-        centered: bool,
-    ) -> Self {
-        self.point_panel(LiveValue::fixed(point), inset.into(), centered)
-    }
-
-    /// **Keep the layer in its holder's flow, for its width** — it takes its panel's width there
-    /// and no height, so the holder is as wide as what the panel holds and as tall as its own
-    /// content, while the panel is still drawn over the page at its own height and placed where its
-    /// position says. What a dropdown uses: a select is as wide as its widest option and one line
-    /// tall, and its options live in the list it opens.
-    ///
-    /// ```ignore
-    /// Overlay::new().blocking(false).keyboard(false).anchored_to(trigger).in_flow().panel(options)
-    /// ```
-    #[heca_grid_ui_macros::host_only(
-        "a seam for a widget that composes an overlay into its own box (a select); a description \
-         places a panel by its position"
-    )]
-    pub fn in_flow(mut self) -> Self {
-        crate::builders::clear_rect(&mut self);
-        // Its panel's width, never what the holder stretches it to, and no height in the flow. The
-        // panel stands across the layer's main axis, so it keeps its own height however short the
-        // layer is, and it is placed outside the holder anyway.
-        self.align_self(crate::style::Align::Start)
-            .direction(crate::style::Direction::Row)
-            .align(crate::style::Align::Start)
-            .max_height(crate::style::Size::S0)
-    }
-
-    /// **Put the panel at a point that moves** — given as a signal of it (viewport coordinates),
-    /// followed in place. A menu sets the point before it opens.
-    ///
-    /// ```ignore
-    /// Overlay::new().blocking(false).at_point_to(anchor, inset, false).panel(rows)
-    /// ```
-    #[heca_grid_ui_macros::host_only("a host-computed point, not authorable data")]
-    pub fn at_point_to(
-        self,
-        point: Signal<Point>,
-        inset: impl Into<crate::style::Space>,
-        centered: bool,
-    ) -> Self {
-        self.point_panel(point.into_live(), inset.into(), centered)
-    }
-
-    /// **Put the panel in a corner or at an edge of the window** — a stack of notifications. A
-    /// corner, or one that changes (a `Signal`, a function reading signals): the panel moves there
-    /// on the next layout.
-    #[heca_grid_ui_macros::prop]
-    pub fn corner(self, corner: impl IntoLive<crate::widgets::ToastPosition>) -> Self {
-        self.hug_panel(corner.into_live().map(OverlayPosition::Corner))
-    }
-
-    /// **Anchor the panel to a trigger that moves** — a field's caret, a row that scrolls — given
-    /// as a signal of its rect (viewport coordinates). The panel follows it in place, with the same
-    /// placement as [`anchored`](Overlay::anchored): below, flipped above when there is no room,
-    /// clamped into the window.
-    ///
-    /// ```ignore
-    /// Overlay::new().blocking(false).keyboard(false).anchored_to(caret).panel(list)
-    /// ```
-    #[heca_grid_ui_macros::host_only("a host-computed anchor rect, not authorable data")]
-    pub fn anchored_to(self, rect: Signal<Rectangle>) -> Self {
-        self.anchor_panel(rect.into_live())
-    }
-
-    /// **Whether opening takes the keyboard** (default `true`).
-    ///
-    /// A dialog, a menu, a palette take it, and give it back on close. A panel shown beside a
-    /// control that keeps the keyboard does not — a field's suggestion list, while you go on typing
-    /// in the field: `false` leaves the keyboard where it is and Tab is not held inside the panel.
-    #[heca_grid_ui_macros::prop]
-    pub fn keyboard(mut self, takes: bool) -> Self {
-        self.keyboard = takes;
-        if !takes {
-            self.base.stop_focus_follow();
-        }
-        self
-    }
-
-    /// **Whether it starts up.** A surface *born* open is already there and plays no arrival.
-    ///
-    /// To follow state you already hold, use [`open`](Overlay::open) instead — this one
-    /// is a starting value, which is all a description can carry.
-    ///
-    /// Order-independent: `.default_open(true).animation(..)` and
-    /// `.animation(..).default_open(true)` are the
-    /// same surface.
-    #[heca_grid_ui_macros::prop]
-    pub fn default_open(mut self, open: bool) -> Self {
-        self.base.open.set(open);
-        self.base.presence.assume_open(open);
-        self
-    }
-
-    /// **What opens this surface** — a signal of your own, or the name of an action that opens it.
-    ///
-    /// ```ignore
-    /// let editing = signal(false);
-    /// Overlay::new().panel(body).open(editing);        // up exactly while `editing` is true
-    /// editing.set(true);                               // it appears
-    ///
-    /// Overlay::new().panel(body).open("notes.show");   // a key, RPC or a plugin opens it
-    /// ```
-    ///
-    /// A description says `"open": "notes.show"` and uses `default_open` to start visible. Closing
-    /// needs no name: the dismiss key, a choice, a click outside, or `close_overlay`. See
-    /// [`IntoOpen`](crate::builders::IntoOpen).
-    ///
-    /// The overlay's keyboard follows whichever signal is in force — that is the whole of how keys
-    /// reach a panel — so adopting yours re-points it rather than leaving it following a signal
-    /// nobody writes any more.
-    #[heca_grid_ui_macros::prop]
-    pub fn open(self, by: impl crate::builders::IntoOpen) -> Self {
-        let own = self.base.open;
-        by.into_open().apply(own, Self::follow_open, self)
-    }
-
-    /// **Which control the keyboard starts on**, by the name that control goes by.
-    ///
-    /// ```ignore
-    /// Overlay::new().panel(body).default_focus("Cancel")
-    /// ```
-    ///
-    /// Yours to decide, because only you know which control is safe: a confirm starts on the
-    /// button that changes nothing, a form on its first field, a menu on neither. Unset leaves the
-    /// keyboard where it was.
-    ///
-    /// **No `key` required.** The name is the control's declared `key` when it has one and the
-    /// words it reads by when it does not — see
-    /// [`FocusManager::focus_named`](crate::focus::FocusManager::focus_named).
-    #[heca_grid_ui_macros::prop]
-    pub fn default_focus(mut self, name: impl Into<String>) -> Self {
-        self.default_focus = Some(name.into());
-        self
-    }
-
-    /// **The arrows across the panel move the keyboard, as Tab does** — `item_next` /
-    /// `item_previous` in `[keys.widgets]` (←/→ and `Ctrl+l`/`Ctrl+h` by default). For a panel
-    /// whose controls are a row of buttons (a dialog's actions); off by default, so a panel whose
-    /// arrows mean something else (a list, a field) keeps them.
-    ///
-    /// ```ignore
-    /// Overlay::new().item_keys(true).panel(Flex::row().child([cancel, confirm]))
-    /// ```
-    #[heca_grid_ui_macros::prop]
-    pub fn item_keys(mut self, on: bool) -> Self {
-        self.item_keys = on;
-        self
-    }
-
-    /// **How this surface arrives and leaves.**
-    ///
-    /// ```ignore
-    /// Overlay::new().panel(body).animation(Animation::Fade)
-    /// Overlay::new().panel(body).animation(Animation::ZoomFade)          // the exposé's gesture
-    /// Overlay::new().panel(body).animation(Animation::Zoom.from(0.8))    // tuned
-    /// Overlay::new().panel(body).animation(Animation::of(MyDrift::new()))// …or one you wrote
-    /// ```
-    ///
-    /// The `Overlay` owns appearing and disappearing as a **concept** — it already owns the scrim,
-    /// the panel chrome, the placement and whether it is open — and hands the *how* to an
-    /// [`Animation`]. So [`show`](Component::show) and [`close`](Component::close) stop being
-    /// instant: a dismissed overlay stays on screen, inert, until its exit has played out.
-    ///
-    /// **One builder, both authors.** A description names the same animation, because
-    /// [`Animation`]'s variants *are* the vocabulary — `{"kind": "overlay", "props":
-    /// {"animation": "zoom_fade"}}`. An unknown name leaves the surface with its default rather
-    /// than failing: the model is untrusted input.
-    ///
-    /// Declared, never decided by whoever dismisses it: whether a surface dissolves or cuts is a
-    /// property *of the surface*. A full-screen map that vanishes mid-keystroke reads as a glitch;
-    /// a context menu that lingers reads as lag.
-    #[heca_grid_ui_macros::prop]
-    pub fn animation(self, animation: Animation) -> Self {
-        crate::PresenceExt::animation(self, animation)
-    }
-
-    /// **What the dismiss key does to this surface.**
-    ///
-    /// ```ignore
-    /// Overlay::new().panel(my_panel).on_dismiss(move || close())
-    /// ```
-    ///
-    /// The keys already arrive — an open overlay holds them. This is what makes one of them mean
-    /// something, and it is on the overlay rather than in each surface built from it, so a
-    /// composed surface closes on Escape without its author writing anything.
-    #[heca_grid_ui_macros::host_only("a callback, not a scalar — behaviour crosses as an Intent")]
-    pub fn on_dismiss(mut self, f: impl Fn() + 'static) -> Self {
-        self.on_dismiss = Some(Box::new(f));
-        self
-    }
-
-    /// **What a press outside the panel does** — on the scrim of a blocking layer, or beside a
-    /// light one. A composed dialog points it at its dismissal.
-    #[heca_grid_ui_macros::host_only("a callback, not a scalar")]
-    pub fn on_outside_click(mut self, f: impl Fn() + 'static) -> Self {
-        self.on_outside_click = Some(Box::new(f));
-        self
-    }
-
-    /// The panel's laid-out bounds (valid after layout; zero before).
-    pub fn panel_bounds(&self) -> Rectangle {
-        self.base
-            .child_area(PANEL_AREA)
-            .map(|c| c.base().bounds)
-            .unwrap_or_else(|| Rectangle::new(Point::new(0.0, 0.0), Size::new(0.0, 0.0)))
-    }
 
     /// **How far a blocking surface reaches** — the whole viewport, or the panel alone before one
     /// has been seen. The scrim and the blurred backdrop are the same reach said twice, so they
     /// read it from one place rather than each deriving it.
-    fn scrim_rect(&self, panel: Rectangle) -> Rectangle {
-        let vp = self.viewport.get();
-        match vp.w.is_finite() {
-            true => Rectangle::new(Point::new(0.0, 0.0), vp),
-            false => panel,
-        }
+    fn scrim_rect(&self, cx: &PaintCx, panel: Rectangle) -> Rectangle {
+        self.base
+            .paint_viewport(cx)
+            .map_or(panel, Rectangle::from_size)
     }
 
     /// The fixed point an animation's scale works about: the middle of this surface, so it grows
@@ -653,6 +186,253 @@ impl Overlay {
 impl Default for Overlay {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+impl Component for Overlay {
+    fn base(&self) -> &Base {
+        &self.base
+    }
+    fn base_mut(&mut self) -> &mut Base {
+        &mut self.base
+    }
+
+    /// Focusable only while open, so a host's overlay scan can route input here
+    /// when the `Overlay` is mounted directly (a composing widget like `Dialog`
+    /// is found first in pre-order and intercepts instead).
+    /// Open, it takes the keyboard — unless it was told to leave it where it is
+    /// ([`keyboard(false)`](Overlay::keyboard)): a press on a select's list or a field's
+    /// suggestions must not take the keyboard from the control that opened them, or the control
+    /// loses focus and closes the list under the press.
+    fn focusable(&self) -> bool {
+        self.keyboard && self.is_open()
+    }
+
+    /// On screen while **present** — open, or dismissed and still leaving. Closed, it keeps its
+    /// box for the next showing and is gone to every walk.
+    fn is_shown(&self) -> bool {
+        self.base.visible.get_untracked() && !self.base.style.layout.hidden && self.is_present()
+    }
+
+    /// Layout just reset the panel to its taffy-computed position. A panel narrowed to the room it
+    /// has asks for another pass; a top panel is placed against its own box.
+    fn on_layout(&mut self) {
+        // A panel narrowed to the room lays out again at its new limits, the next pass.
+        if self.fit_panel_to_room() {
+            self.base.mark_needs_layout();
+            crate::component::request_frame();
+        }
+        let position = self.position.now_untracked();
+        if position == OverlayPosition::Top {
+            self.place_panel(position);
+        }
+    }
+
+    /// **An anchored panel is placed once everything has its final place on screen** — after a
+    /// scrolled page around it has moved its content — so it lands at its trigger, flipped above
+    /// when the window has no room below (idempotent — see `place_panel`).
+    fn on_placed(&mut self) {
+        let position = self.position.now_untracked();
+        if position.places_itself() {
+            self.place_panel(position);
+        }
+        self.settle_placement();
+    }
+
+    fn show(&mut self) {
+        self.change_open(true);
+    }
+
+    /// Named while it is up, the keyboard goes there now; otherwise at its next opening.
+    fn set_default_focus(&mut self, name: &str) {
+        self.default_focus = Some(name.to_string());
+        if self.base.presence.is_open() {
+            self.place_default_focus();
+        }
+    }
+
+    fn follow_open(&mut self, open: Signal<bool>) {
+        self.bind_open(open);
+    }
+
+    fn advance_focus(&mut self, forward: bool) {
+        if let Some(panel) = self.base.child_in_area(PANEL_AREA) {
+            self.focus.advance(panel.as_mut(), forward);
+        }
+    }
+
+    fn focus_first_quiet(&mut self) {
+        if let Some(panel) = self.base.child_in_area(PANEL_AREA) {
+            self.focus.focus_first_quiet(panel.as_mut());
+        }
+    }
+
+    fn close(&mut self) {
+        self.change_open(false);
+    }
+
+    /// Keep the panel's centre fixed during a zoom, including anchored placements.
+    fn animation_origin(&self) -> Point {
+        self.scale_origin()
+    }
+
+    fn paint_backdrop(&self, cx: &mut PaintCx) {
+        if !self.is_present() {
+            return;
+        }
+        let frost_radius = cx.theme().colors.overlay_frost_radius;
+        let panel = self.panel_bounds();
+
+        // **The frost is recorded here, in the BASE segment, before anything this surface draws.**
+        //
+        // Two placements matter and neither is arbitrary:
+        //
+        // - **Not inside `with_overlay`.** Everything this surface draws goes to the deferred
+        //   overlay band so it composites above its siblings; a backdrop must sit in the base
+        //   segment instead, because the host performs it between flushing the base and flushing
+        //   the overlay bands — which is exactly "after everything beneath me, before me".
+        // - **Faded by the animation but NOT scaled.** `frame.apply` also scales and translates,
+        //   and a blurred *region* that zooms is not what "blur what is behind me" means. The
+        //   opacity alone is wanted: it is what makes the backdrop dissolve with the surface that
+        //   asked for it.
+        //
+        // It blurs what it occludes — the viewport when blocking, the panel alone when not —
+        // mirroring `overlay_occludes`, so the frost and the input policy can never disagree about
+        // this surface's reach.
+        if self.blur {
+            let reach = match self.base.has_scrim() {
+                true => self.scrim_rect(cx, panel),
+                false => panel,
+            };
+            cx.backdrop_blur(reach, frost_radius, 0.0, 1.0);
+        }
+    }
+
+    /// **The layer itself and what it holds, in the overlay band** — moved and faded by the
+    /// animation together: the scrim, the panel's chrome, then the panel's children on top of the
+    /// fill. Nothing of it while it is not on screen.
+    fn around_children(&self, cx: &mut PaintCx, children: &mut dyn FnMut(&mut PaintCx)) {
+        if !self.is_present() {
+            return;
+        }
+        let (background, scrim_a) = {
+            let t = cx.theme();
+            (t.colors.background, t.colors.interaction.scrim)
+        };
+        let panel = self.panel_bounds();
+        cx.with_overlay(|cx| {
+            // Scrim over the whole viewport — the visual half of the blocking
+            // layer policy (the event half swallows outside input below).
+            if self.base.has_scrim() {
+                cx.rect(
+                    self.scrim_rect(cx, panel),
+                    background.with_alpha(scrim_a),
+                    None,
+                    0.0,
+                    None,
+                );
+            }
+
+            // Lift the panel, fill it, stamp the shared bracket reticle (same
+            // visual language as Pane / DockFrame) — the base layer takes the
+            // chrome plain; specializations pass their own accents.
+            // The edge is the panel's own, read from what it wears.
+            if let Some(worn) = self
+                .decorated
+                .get_untracked()
+                .then(|| self.base.child_area(PANEL_AREA))
+                .flatten()
+            {
+                let chrome = self.look.chrome(cx);
+                paint_panel_chrome(cx, worn.base(), panel, chrome);
+            }
+
+            // The panel's real children on top of the fill. A nested overlay
+            // painted in here records a DEEPER scene segment → composites above
+            // everything this layer draws (Scene::overlay_segments).
+            children(cx);
+        })
+    }
+
+    /// What the panel did not take. A press here landed on the scrim: it fires
+    /// `on_outside_click`, and a **blocking** layer swallows it (and every other pointer event)
+    /// so nothing behind the modal is driven through it.
+    fn on_event(&mut self, ev: &Event) -> Handled {
+        if !self.is_open() {
+            return Handled::No;
+        }
+        match ev {
+            Event::PointerDown(p) => {
+                if !self.panel_bounds().contains(p.pos)
+                    && let Some(f) = &self.on_outside_click
+                {
+                    f();
+                }
+                self.swallow()
+            }
+            Event::PointerUp(_) | Event::PointerMove(_) | Event::Scroll(_) => self.swallow(),
+            // **The dismiss key, answered where the keys already arrive.**
+            //
+            // An open overlay holds the keyboard — it follows `open`, set in the constructor —
+            // so this key has always been delivered here and was simply dropped. Every surface
+            // built on top wrote its own dismissal instead (`Dialog`, `ContextMenu`,
+            // `CommandPalette`: three copies of one sentence), and a surface **composed** rather
+            // than built had none at all — a plugin's overlay could not be closed from the
+            // keyboard.
+            //
+            // **Unanswered when nothing was declared**, which is what keeps those three exactly as
+            // they were: they set no dismissal on their inner overlay, so the key passes up to
+            // them untouched. A surface that declares one closes on it, whoever composed it.
+            // **Tab moves through the panel, and stays inside it.**
+            //
+            // Universal, so it is not gated on anything being declared: an overlay is a place the
+            // keyboard is contained, and containment is what makes Tab mean something here rather
+            // than wandering into the page behind. `Dialog` did this for itself and nothing else
+            // did, which is why a composed surface — a plugin's — had no traversal at all.
+            Event::Key {
+                key: crate::component::GridKey::Tab,
+                pressed: true,
+            } if self.keyboard => {
+                let forward = !crate::event::modifiers().shift;
+                Component::advance_focus(self, forward);
+                Handled::Yes
+            }
+            Event::Widget(WidgetIntent::ItemNext) if self.item_keys && self.keyboard => {
+                Component::advance_focus(self, true);
+                Handled::Yes
+            }
+            Event::Widget(WidgetIntent::ItemPrevious) if self.item_keys && self.keyboard => {
+                Component::advance_focus(self, false);
+                Handled::Yes
+            }
+            Event::Widget(WidgetIntent::Dismiss) => match &self.on_dismiss {
+                Some(f) => {
+                    f();
+                    Handled::Yes
+                }
+                None => Handled::No,
+            },
+            // A **non-blocking** layer is not on the path of a press beside it, so the press
+            // reaches it as the outside event instead. Same hook, both shapes.
+            Event::PointerDownOutside(_) => {
+                if let Some(f) = &self.on_outside_click {
+                    f();
+                }
+                Handled::No
+            }
+            _ => Handled::No,
+        }
+    }
+}
+
+impl Overlay {
+    /// A blocking layer consumes what nothing in it wanted; a non-blocking one lets it through.
+    fn swallow(&self) -> Handled {
+        if self.base.has_scrim() {
+            Handled::Yes
+        } else {
+            Handled::No
+        }
     }
 }
 

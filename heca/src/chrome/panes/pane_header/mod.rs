@@ -17,7 +17,6 @@ pub(crate) use env::HeaderEnv;
 mod build;
 mod info;
 mod inputs;
-mod live;
 mod segments;
 mod shortcuts;
 #[cfg(test)]
@@ -28,18 +27,3 @@ pub(crate) use info::*;
 pub(crate) use inputs::*;
 pub(crate) use segments::*;
 pub(crate) use shortcuts::*;
-
-impl HeaderEnv {
-    /// Take what a header is built from, as it is now.
-    pub(crate) fn of(state: &crate::app_state::AppState) -> std::rc::Rc<Self> {
-        std::rc::Rc::new(Self {
-            segment_names: state.appearance.pane.title_segments.clone(),
-            action_names: state.appearance.pane.title_actions.clone(),
-            chips: state.pane_chips.clone(),
-            buttons: state.pane_buttons.clone(),
-            programs: state.client.programs.clone(),
-            shortcuts: state.action_shortcuts.clone(),
-            catalog: state.action_catalog.clone(),
-        })
-    }
-}
