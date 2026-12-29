@@ -358,6 +358,13 @@ To let a saved session continue the program's own conversation, implement
 `None`, and then heca says the harness was not resumed and gives the pane the user's shell; it never
 starts a new conversation in its place.
 
+A harness that never reports itself (its hooks were not approved, or not installed) leaves heca
+unsure whether it holds a conversation. heca starts it again as it was only when nothing could have
+opened one: the pane never gave it input, and `AgentDriver::opens_conversation(launch)` says its
+launch opened none — no prompt, no conversation chosen or continued on the command line. The
+default is `true` (the driver cannot tell), and then such a harness gets the user's shell and a
+notice instead.
+
 For persistent setup, implement `AgentDriver::integration(&IntegrationContext)`. Return an
 `AgentIntegration` with a version and `IntegrationResource` entries: owned files, appended JSON/TOML
 array entries, an owned TOML value, or a native TOML feature switch. This method describes the installation; it does not

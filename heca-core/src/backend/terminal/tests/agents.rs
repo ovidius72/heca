@@ -92,3 +92,50 @@ fn enabling_reporting_reaches_the_existing_terminal_and_replays_its_latest_statu
         "a reaped process cannot regain an agent status"
     );
 }
+
+/// **Input the pane passes on marks the agent's run as typed into** — text, a paste, a key — and the
+/// mark outlasts the program's later reports and a reload of reporting, until the run ends.
+#[cfg(unix)]
+#[test]
+fn input_marks_the_agent_s_run_as_typed_into_until_the_run_ends() {
+    let _serial = shell_test_guard();
+    let mut backend = TerminalBackend::with_command(
+        80,
+        24,
+        8.0,
+        16.0,
+        "cat",
+        TerminalBackendOptions {
+            agents: Some(options(true)),
+            shell_override: Some(TEST_SHELL.into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let report = |backend: &mut TerminalBackend, status: &str| {
+        backend.apply_osc_event(OscEvent::Notification(TerminalNotification {
+            code: 9,
+            payload: format!("demo:{status}"),
+        }));
+    };
+    let typed = |backend: &TerminalBackend| backend.runtime().agent.unwrap().typed_into();
+    let key = crate::backend::BackendKeyEvent {
+        code: crate::backend::BackendKeyCode::Char('y'),
+        modifiers: Default::default(),
+    };
+    for input in [
+        &(|backend: &mut TerminalBackend| backend.process_input(b"x")) as &dyn Fn(&mut _),
+        &|backend: &mut TerminalBackend| backend.paste("hello"),
+        &|backend: &mut TerminalBackend| assert!(backend.process_key_event(&key)),
+    ] {
+        backend.apply_osc_event(OscEvent::Program("demo-agent".into()));
+        report(&mut backend, "waiting_input");
+        assert!(!typed(&backend), "a run starts untouched");
+        input(&mut backend);
+        assert!(typed(&backend));
+        report(&mut backend, "working");
+        backend.reload_agent_config(Some(options(true))).unwrap();
+        assert!(typed(&backend), "kept across reports and a reload");
+        backend.apply_osc_event(OscEvent::CommandFinished(0));
+    }
+}

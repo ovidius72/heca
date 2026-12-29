@@ -7,6 +7,9 @@
 //! native session id. What each program calls those, and which of its options take a value, is a
 //! [`Grammar`] — plain data — and this is the one place that turns a launch and a grammar into the
 //! resumed launch. A program with no grammar has no resume (`AgentDriver::resume` stays `None`).
+//! The same reading tells whether a launch opens a conversation of its own
+//! (`AgentDriver::opens_conversation`): when a resume would drop something from it, or could not
+//! continue it at all.
 
 use std::ffi::{OsStr, OsString};
 
@@ -153,35 +156,61 @@ impl Grammar {
         if session_id.is_empty() || session_id.starts_with('-') {
             return None;
         }
-        let mut arguments: Vec<OsString> = Vec::new();
+        let mut arguments = vec![OsString::from(self.resume), OsString::from(session_id)];
+        arguments.extend(self.read(&original.arguments)?.kept);
+        Some(ProcessLaunch {
+            executable: original.executable.clone(),
+            arguments,
+            cwd: original.cwd.clone(),
+        })
+    }
+
+    /// **Whether `arguments` on their own put the program in a conversation**: everything a resume
+    /// drops opens one — a prompt, a conversation chosen or continued — and so does a launch that is
+    /// not a conversation to continue, which heca cannot read further.
+    pub(super) fn opens_conversation(&self, arguments: &[OsString]) -> bool {
+        self.read(arguments)
+            .is_none_or(|reading| reading.opens_conversation)
+    }
+
+    /// The launch read as [`Reading`], or `None` when it is not a conversation to continue: a
+    /// non-interactive run, a listing, another command.
+    fn read(&self, arguments: &[OsString]) -> Option<Reading> {
+        let mut reading = Reading {
+            kept: Vec::new(),
+            opens_conversation: false,
+        };
         let mut first_word = true;
-        for part in self.parts(&original.arguments) {
+        for part in self.parts(arguments) {
             match part {
                 Part::Option { name, .. } if self.refused.contains(&name.as_str()) => return None,
-                Part::Option { name, .. } if self.replaced.contains(&name.as_str()) => {}
-                Part::Option { words, .. } => arguments.extend(words),
+                Part::Option { name, .. } if self.replaced.contains(&name.as_str()) => {
+                    reading.opens_conversation = true;
+                }
+                Part::Option { words, .. } => reading.kept.extend(words),
                 Part::Word(word) => {
                     let text = word.to_string_lossy();
                     let first = std::mem::replace(&mut first_word, false);
                     if first && self.resumes_with == Some(&*text) {
-                        continue;
-                    }
-                    if first && self.subcommands.contains(&&*text) {
+                        reading.opens_conversation = true;
+                    } else if first && self.subcommands.contains(&&*text) {
                         return None;
-                    }
-                    // Everything else is a prompt, a file for one, or the id an earlier resume held.
-                    if first && self.keeps_first_word {
-                        arguments.push(word);
+                    } else if first && self.keeps_first_word {
+                        reading.kept.push(word);
+                    } else {
+                        // A prompt, a file for one, or the id an earlier resume held.
+                        reading.opens_conversation = true;
                     }
                 }
             }
         }
-        let mut resumed = vec![OsString::from(self.resume), OsString::from(session_id)];
-        resumed.extend(arguments);
-        Some(ProcessLaunch {
-            executable: original.executable.clone(),
-            arguments: resumed,
-            cwd: original.cwd.clone(),
-        })
+        Some(reading)
     }
+}
+
+/// **A launch, read as far as continuing it goes**: the words a resume keeps — the user's own
+/// options, a place — and whether the rest opens a conversation of its own.
+struct Reading {
+    kept: Vec<OsString>,
+    opens_conversation: bool,
 }

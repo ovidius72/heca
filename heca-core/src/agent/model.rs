@@ -27,6 +27,10 @@ impl fmt::Display for AgentStatus {
     }
 }
 
+/// The event of the report heca makes at a program's launch — heca's own, never a program's, so no
+/// `feedback_events` list names it and starting an agent makes no sound.
+const LAUNCHED_EVENT: &str = "heca.launched";
+
 /// A complete reported state, independent of a window or renderer.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentState {
@@ -60,6 +64,10 @@ pub struct AgentState {
     /// Native session name/title. The UI uses the pane name until one is available.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_title: Option<String>,
+    /// Whether the pane gave the program input since it started — heca's own knowledge, kept across
+    /// the program's reports ([`typed_into`](Self::typed_into)).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) typed_into: bool,
 }
 
 impl AgentState {
@@ -78,7 +86,32 @@ impl AgentState {
             model: None,
             session_id: None,
             session_title: None,
+            typed_into: false,
         }
+    }
+
+    /// **The report heca makes for a program as it starts**, in `status`. It stands for the program
+    /// until the program's own first report replaces it.
+    pub fn launched(
+        driver: impl Into<String>,
+        name: impl Into<String>,
+        status: AgentStatus,
+    ) -> Self {
+        Self::new(driver, name, status).event(LAUNCHED_EVENT)
+    }
+
+    /// **Whether the program itself has reported**: false while only heca's
+    /// [`launched`](Self::launched) report stands. A program that never reported may still hold a
+    /// conversation heca was never told about.
+    pub fn program_reported(&self) -> bool {
+        self.event.as_deref() != Some(LAUNCHED_EVENT)
+    }
+
+    /// **Whether the pane gave the program input since it started** — keys, a paste, text sent to
+    /// it ([`PaneRuntime::note_input`](crate::runtime::PaneRuntime::note_input)). Until then the
+    /// program can hold no conversation but one its launch opened, whether or not it reports.
+    pub fn typed_into(&self) -> bool {
+        self.typed_into
     }
 
     /// Identify the native event without coupling the driver to a window's presentation.
@@ -103,6 +136,17 @@ impl AgentState {
             if self.launch.is_none() {
                 self.launch.clone_from(&previous.launch);
             }
+        }
+        self
+    }
+
+    /// Keep what the pane knows of the program's run across its reports: a report from the same
+    /// driver is the same run, so input given to it stays given.
+    pub(crate) fn retain_run(mut self, previous: Option<&Self>) -> Self {
+        if let Some(previous) = previous
+            && self.driver == previous.driver
+        {
+            self.typed_into |= previous.typed_into;
         }
         self
     }

@@ -103,5 +103,16 @@ pub struct PaneRuntime {
     pub agent: Option<crate::agent::AgentState>,
 }
 
+impl PaneRuntime {
+    /// **The pane gave its program input** — keys, a paste, text sent to it. A backend says so for
+    /// all input it passes on, so a harness never typed into is known to have opened no conversation
+    /// after its launch ([`AgentState::typed_into`](crate::agent::AgentState::typed_into)).
+    pub fn note_input(&mut self) {
+        if let Some(agent) = &mut self.agent {
+            agent.typed_into = true;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests;

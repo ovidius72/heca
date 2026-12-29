@@ -18,7 +18,10 @@ pub mod theme;
 pub mod unread;
 
 pub use color::Color;
-pub use loader::{available_themes, config_dir, load_theme, load_theme_checked, user_dirs};
+pub use loader::{
+    CONFIG_DIR_ENV, available_themes, config_dir, folder_from_env, load_theme, load_theme_checked,
+    moved_config_dir, user_dirs,
+};
 pub use merge::deep_merge;
 pub use padding::Padding;
 pub use theme::MeasureName;

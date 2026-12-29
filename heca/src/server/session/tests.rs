@@ -154,12 +154,14 @@ fn termination_retains_original_launch_and_native_harness_identity_for_persisten
     agent.launch = Some(original.clone());
     agent.session_id = Some("native-conversation-777".into());
     let mut backend = FakeBackend::new(20, 6);
-    backend.set_runtime(PaneRuntime {
+    let mut typed = PaneRuntime {
         program: Some("harness".into()),
         status: ProcessStatus::Running,
         agent: Some(agent.clone()),
         ..Default::default()
-    });
+    };
+    typed.note_input();
+    backend.set_runtime(typed);
     let mut state = ServerState::for_tests(Default::default());
     let pane = PaneId(7);
     state
@@ -185,7 +187,9 @@ fn termination_retains_original_launch_and_native_harness_identity_for_persisten
         before[0].agent,
         Some(RecordedAgent {
             driver: "custom-driver".into(),
-            session_id: Some("native-conversation-777".into())
+            session_id: Some("native-conversation-777".into()),
+            reported: true,
+            typed_into: true,
         })
     );
 
@@ -203,6 +207,17 @@ fn termination_retains_original_launch_and_native_harness_identity_for_persisten
         Some("native-conversation-777")
     );
     assert_ne!(native.session_id.as_deref(), Some("42"));
+}
+
+/// **A record an older heca wrote never restarts a harness blind**: that heca could not tell a
+/// harness that reported from one only its own launch report stood for, nor one typed into from one
+/// left alone, so it reads as neither reported nor left alone.
+#[test]
+fn a_record_from_an_older_heca_reads_as_a_harness_that_did_not_report() {
+    let old: RecordedAgent =
+        serde_json::from_str(r#"{"driver":"codex","session_id":null}"#).unwrap();
+    assert!(!old.reported);
+    assert!(old.typed_into);
 }
 
 #[test]

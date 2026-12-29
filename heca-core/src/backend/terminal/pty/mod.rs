@@ -177,22 +177,11 @@ impl PtyHandle {
         wake_on_output: Option<WakeCallback>,
     ) -> Result<Self, PtyError> {
         strip_host_only(&mut cmd);
-        cmd.env("TERM", "xterm-256color");
-        cmd.env("COLORTERM", "truecolor");
+        describe_terminal(&mut cmd);
         // A shell with no locale miscounts every non-ASCII character in its prompt — see `locale`.
         if let Some(lang) = super::locale::missing_lang() {
             cmd.env("LANG", lang);
         }
-        // Advertise WezTerm-compatible image support. heca embeds wezterm-term and
-        // genuinely renders the same inline-image protocols WezTerm does (iTerm2
-        // `OSC 1337` + Sixel), but tools pick their image protocol by sniffing the
-        // terminal identity. Without a recognized identity, image viewers like Yazi
-        // fall back to Kitty Unicode placeholders — a mode no WezTerm release
-        // implements either, which renders as garbage. Presenting as WezTerm makes
-        // them choose the iTerm2 protocol heca supports, exactly as they do in real
-        // WezTerm. See `terminal-09`.
-        cmd.env("TERM_PROGRAM", "WezTerm");
-        cmd.env("TERM_PROGRAM_VERSION", "20240203-110809-5046fc22");
 
         let child = pair
             .slave
@@ -388,6 +377,31 @@ fn pty_size(cols: usize, rows: usize, cell_px: (f32, f32)) -> PtySize {
 #[cfg(test)]
 mod tests;
 
+/// **What the terminal heca was started from said about itself** — untrue of the terminal a pane is,
+/// so no program in one inherits it: started from a terminal without colour (`NO_COLOR`) or of
+/// another size (`COLUMNS`, `LINES`), heca would pass that on to every program in every pane.
+const LAUNCHING_TERMINAL_ENV: &[&str] = &["NO_COLOR", "COLUMNS", "LINES"];
+
+/// **Tell a program in a pane the terminal it runs in** — heca's own, never the one heca itself was
+/// started from ([`LAUNCHING_TERMINAL_ENV`]).
+fn describe_terminal(cmd: &mut CommandBuilder) {
+    for name in LAUNCHING_TERMINAL_ENV {
+        cmd.env_remove(name);
+    }
+    cmd.env("TERM", "xterm-256color");
+    cmd.env("COLORTERM", "truecolor");
+    // Advertise WezTerm-compatible image support. heca embeds wezterm-term and
+    // genuinely renders the same inline-image protocols WezTerm does (iTerm2
+    // `OSC 1337` + Sixel), but tools pick their image protocol by sniffing the
+    // terminal identity. Without a recognized identity, image viewers like Yazi
+    // fall back to Kitty Unicode placeholders — a mode no WezTerm release
+    // implements either, which renders as garbage. Presenting as WezTerm makes
+    // them choose the iTerm2 protocol heca supports, exactly as they do in real
+    // WezTerm. See `terminal-09`.
+    cmd.env("TERM_PROGRAM", "WezTerm");
+    cmd.env("TERM_PROGRAM_VERSION", "20240203-110809-5046fc22");
+}
+
 /// The environment variables no program in a pane inherits, as the host named them.
 static HOST_ONLY_ENV: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
 
@@ -424,5 +438,28 @@ mod host_only_tests {
             cmd.get_env("HECA_T588_PASSES").is_some(),
             "the rest passes through"
         );
+    }
+
+    /// **A pane is told heca's terminal, never the one heca was started from** — a launching
+    /// terminal without colour or of another size reaches no program; heca's own `TERM` and
+    /// `COLORTERM` do.
+    #[test]
+    fn a_pane_is_told_heca_s_terminal_not_the_one_heca_was_started_from() {
+        let mut cmd = CommandBuilder::new("sh");
+        for (name, value) in [
+            ("NO_COLOR", "1"),
+            ("COLUMNS", "40"),
+            ("LINES", "10"),
+            ("TERM", "dumb"),
+            ("COLORTERM", ""),
+        ] {
+            cmd.env(name, value);
+        }
+        describe_terminal(&mut cmd);
+        for name in ["NO_COLOR", "COLUMNS", "LINES"] {
+            assert_eq!(cmd.get_env(name), None, "{name}");
+        }
+        assert_eq!(cmd.get_env("TERM").unwrap(), "xterm-256color");
+        assert_eq!(cmd.get_env("COLORTERM").unwrap(), "truecolor");
     }
 }

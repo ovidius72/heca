@@ -103,6 +103,9 @@ impl AgentDriver for ConfiguredDriver {
     fn session_of(&self, launch: &ProcessLaunch) -> Option<String> {
         self.inner.session_of(launch)
     }
+    fn opens_conversation(&self, launch: &ProcessLaunch) -> bool {
+        self.inner.opens_conversation(launch)
+    }
     fn open_elsewhere(&self, original: &ProcessLaunch, session_id: &str) -> Option<String> {
         self.inner.open_elsewhere(original, session_id)
     }

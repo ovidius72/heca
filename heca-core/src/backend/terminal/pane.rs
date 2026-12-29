@@ -48,12 +48,17 @@ impl PaneBackend for TerminalBackend {
     }
 
     fn process_input(&mut self, data: &[u8]) {
+        self.runtime.note_input();
         // Through the emulator's own path, the one keys take, so they cannot overtake each other.
         let _ = self.engine.type_text(&String::from_utf8_lossy(data));
     }
 
     fn process_key_event(&mut self, event: &BackendKeyEvent) -> bool {
-        self.engine.process_key_event(event)
+        let handled = self.engine.process_key_event(event);
+        if handled {
+            self.runtime.note_input();
+        }
+        handled
     }
 
     fn process_mouse_event(&mut self, event: &BackendMouseEvent) -> bool {
@@ -75,6 +80,7 @@ impl PaneBackend for TerminalBackend {
     }
 
     fn paste(&mut self, text: &str) {
+        self.runtime.note_input();
         // Bracketed when the program enabled DECSET 2004, so editors and shells take the whole of
         // it as pasted text (no auto-indent, no running newlines) — through the keys' own path.
         let _ = self.engine.paste(text);
