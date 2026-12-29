@@ -8,12 +8,14 @@ use super::*;
 use serde_json::json;
 use std::collections::BTreeMap;
 
-/// **Resuming**, from `codex --help` and `codex resume --help` (codex-cli 0.167.2): `codex resume
+/// **Resuming**, from `codex --help` and `codex resume --help` (codex-cli 0.180.0): `codex resume
 /// [OPTIONS] [SESSION_ID] [PROMPT]` takes "Session id (UUID) or session name", with the same options
-/// as `codex`. The subcommand and id go first, then the user's own options; the prompt, attached
-/// images (`-i`, for the initial prompt), `--last`/`--all` (which choose a session) and `--worktree`
-/// (a new worktree) are dropped. Any other subcommand (`exec`, `review`, `fork`, ...) is not a
-/// conversation to continue.
+/// as `codex`. The subcommand and id go first, then the user's own options — `--cloud` ("Open the
+/// session on Codex Cloud") and `--env <ENV_ID>` (its saved Cloud environment) among them; the
+/// prompt, attached images (`-i`, for the initial prompt), `--last`/`--all` (which choose a session)
+/// and `--worktree` (a new worktree) are dropped. Any other subcommand (`exec`, `review`, `fork`,
+/// ...) is not a conversation to continue; `cloud`, `apply` and `a`, subcommands of earlier
+/// releases, stay listed.
 static GRAMMAR: Grammar = Grammar {
     options: &[
         ("-c", One),
@@ -22,6 +24,7 @@ static GRAMMAR: Grammar = Grammar {
         ("--disable", One),
         ("--remote", One),
         ("--remote-auth-token-env", One),
+        ("--env", One),
         ("-m", One),
         ("--model", One),
         ("--local-provider", One),
@@ -40,6 +43,7 @@ static GRAMMAR: Grammar = Grammar {
         ("--all", Flag),
         ("--include-non-interactive", Flag),
         ("--strict-config", Flag),
+        ("--cloud", Flag),
         ("--oss", Flag),
         ("--approve-for-me", Flag),
         ("--dangerously-bypass-approvals-and-sandbox", Flag),

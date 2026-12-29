@@ -8,8 +8,9 @@
 //! [`Grammar`] — plain data — and this is the one place that turns a launch and a grammar into the
 //! resumed launch. A program with no grammar has no resume (`AgentDriver::resume` stays `None`).
 //! The same reading tells whether a launch opens a conversation of its own
-//! (`AgentDriver::opens_conversation`): when a resume would drop something from it, or could not
-//! continue it at all.
+//! (`AgentDriver::opens_conversation`): when a resume would drop something from it, could not
+//! continue it at all, or keeps a word that may be a prompt — the value of an option the grammar
+//! does not list.
 
 use std::ffi::{OsStr, OsString};
 
@@ -31,7 +32,8 @@ pub(super) enum Arity {
 /// What one program's command line is made of, as far as resuming needs.
 pub(super) struct Grammar {
     /// The options the program documents, with how many words each takes. An option not listed is
-    /// kept as written, and a word after it that is not an option is kept as its value.
+    /// kept as written, and a word after it that is not an option is kept as its value — a guess,
+    /// that word may be a prompt, so the launch counts as opening a conversation.
     pub options: &'static [(&'static str, Arity)],
     /// Words that, as the first non-option word, choose a different command (not a prompt).
     pub subcommands: &'static [&'static str],
@@ -54,7 +56,12 @@ pub(super) struct Grammar {
 
 /// One word, or one option with the words that belong to it, as they were written.
 enum Part {
-    Option { name: String, words: Vec<OsString> },
+    Option {
+        name: String,
+        words: Vec<OsString>,
+        /// A word was taken as its value though the grammar does not list the option.
+        guessed: bool,
+    },
     Word(OsString),
 }
 
@@ -108,6 +115,7 @@ impl Grammar {
             }
             parts.push(Part::Option {
                 name: name.to_owned(),
+                guessed: arity.is_none() && words.len() > 1,
                 words,
             });
         }
@@ -125,7 +133,7 @@ impl Grammar {
         let parts = self.parts(arguments);
         if self.resume.starts_with('-') {
             parts.iter().find_map(|part| match part {
-                Part::Option { name, words } if name == self.resume => {
+                Part::Option { name, words, .. } if name == self.resume => {
                     let first = words.first()?.to_string_lossy().into_owned();
                     match first.split_once('=') {
                         Some((_, value)) => id(OsStr::new(value)),
@@ -165,9 +173,10 @@ impl Grammar {
         })
     }
 
-    /// **Whether `arguments` on their own put the program in a conversation**: everything a resume
-    /// drops opens one — a prompt, a conversation chosen or continued — and so does a launch that is
-    /// not a conversation to continue, which heca cannot read further.
+    /// **Whether `arguments` on their own put the program in a conversation, or may**. Everything a
+    /// resume drops opens one: a prompt, a conversation chosen or continued. A word taken as the
+    /// value of an option the grammar does not list may be a prompt. A launch that is not a
+    /// conversation to continue is one heca cannot read further.
     pub(super) fn opens_conversation(&self, arguments: &[OsString]) -> bool {
         self.read(arguments)
             .is_none_or(|reading| reading.opens_conversation)
@@ -187,7 +196,10 @@ impl Grammar {
                 Part::Option { name, .. } if self.replaced.contains(&name.as_str()) => {
                     reading.opens_conversation = true;
                 }
-                Part::Option { words, .. } => reading.kept.extend(words),
+                Part::Option { words, guessed, .. } => {
+                    reading.opens_conversation |= guessed;
+                    reading.kept.extend(words);
+                }
                 Part::Word(word) => {
                     let text = word.to_string_lossy();
                     let first = std::mem::replace(&mut first_word, false);
@@ -209,7 +221,8 @@ impl Grammar {
 }
 
 /// **A launch, read as far as continuing it goes**: the words a resume keeps — the user's own
-/// options, a place — and whether the rest opens a conversation of its own.
+/// options, a place — and whether the launch opens a conversation of its own: by what a resume
+/// drops, or by a kept word that may be a prompt.
 struct Reading {
     kept: Vec<OsString>,
     opens_conversation: bool,
