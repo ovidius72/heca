@@ -24,13 +24,18 @@ pub(crate) struct Lifetime {
     observes: bool,
     pub(crate) observed_branch: bool,
     painted: Cell<bool>,
-    visible: bool,
+    /// Before the first window paint there is no clip to apply to standalone advances.
+    visible: Option<bool>,
     pub(super) before_measure: std::cell::OnceCell<super::reaction::Reaction>,
     hooks: MountedHooks,
     receiver_scope: Option<Rc<super::RenderScope>>,
 }
 
 impl Lifetime {
+    pub(super) fn clipped(&self) -> bool {
+        self.visible == Some(false)
+    }
+
     pub(super) fn retarget(&self, next: &(impl intrinsic::Definition + 'static)) {
         self.hooks.retarget(next);
     }
@@ -84,7 +89,9 @@ fn mount(
         }
     }
     let base = node.base_mut();
-    base.lifetime.observes = base.lifetime.hooks.visibility || !base.presented_owners.is_empty();
+    base.lifetime.observes = base.lifetime.hooks.visibility
+        || !base.presented_owners.is_empty()
+        || base.observes_motion();
     let mut observed = base.lifetime.observes || base.lifetime.parent.pending();
     let changed = std::mem::take(&mut base.lifetime.children_changed);
     let mut parent = None;
@@ -105,6 +112,7 @@ pub(crate) fn finish_frame(
     node: &mut dyn Component,
     owners: &mut super::retained_owner::Presentations,
     events: &mut Vec<TreeEvent>,
+    moving: &mut bool,
 ) -> bool {
     let base = node.base_mut();
     if !base.lifetime.observed_branch {
@@ -119,22 +127,22 @@ pub(crate) fn finish_frame(
     }
     let painted = base.lifetime.painted.take();
     if painted {
+        *moving |= base.has_visible_motion();
         owners.seen(&base.presented_owners);
     }
     visibility(node, painted);
     let base = node.base_mut();
     let mut observed = base.lifetime.observes;
     for child in base.children.iter_mut() {
-        observed |= finish_frame(child.as_mut(), owners, events);
+        observed |= finish_frame(child.as_mut(), owners, events, moving);
     }
     base.lifetime.observed_branch = observed;
     observed
 }
 
 fn visibility(node: &mut dyn Component, visible: bool) {
-    if node.base().lifetime.hooks.visibility
-        && std::mem::replace(&mut node.base_mut().lifetime.visible, visible) != visible
-    {
+    let previous = node.base_mut().lifetime.visible.replace(visible);
+    if node.base().lifetime.hooks.visibility && previous.unwrap_or(false) != visible {
         crate::intent::dispatching_to(node.base().dispatch_to.clone(), || {
             MountedHooks::visibility(node.intrinsic_hooks(), visible)
         });
