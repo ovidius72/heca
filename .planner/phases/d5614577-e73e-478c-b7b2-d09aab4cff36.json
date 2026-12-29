@@ -10,8 +10,8 @@
   "contextReady": false,
   "contextReadyReason": "",
   "summary": "heca-grid-ui gets the pieces every component needs: FrameWalk, \"a write updates its followers\", widgets that take state from the caller, View + render().",
-  "description": "## Integrated baseline and agreed execution order\n\nPR #378 was merged at ee0a24ee. This replaces the earlier pre-merge handoff as the operational starting point. Use docs/ui-model.md, docs/lifecycle.md, docs/state.md, docs/components.md and docs/widgets.md in the integrated revision. Preserve T604 lifecycle ownership, T609 Root entry, keyboard picking and T615 multi-window deadlines. T613 is complete. Menu presentation is P115/T620 after T599.\n\n1. Resume T598 from the integrated code. Audit C1–C16 against the current contracts, including the description registry and all consumers. Recover individual missing capabilities only where a regression demonstrates the need. Record checked behaviour separately from native acceptance.\n2. Investigate T614 before further native showcase sessions. Start with headless checks. Native freeze reproduction requires separate authorization and CPU containment.\n3. Reconcile T607 with D20 and the existing view-module check. Protect declarative parity during moves with prop_drift, property_metadata and widget behaviour tests. Coordinate the PaneName decision with T612.\n4. Define the first missing window-scoped state projection with T616 and P115/T599. Agree typed event delivery with T605. Keep projections, repeated events and T617 sample history distinct. This is coordination with the next phase, not a phase start.\n5. T608 follows T598 and T607. Before converting each surface, ensure its T599/T616 projections exist. The whole AppStore migration is not a prerequisite for the inventory. Start with Workspaces. Agree responsibility for the window scene, layers and bars with P117/T601 and T606.\n6. Reconcile T612, then T610 and T611, implementing only the remaining layout, chrome and catalog requirements. Keep T611's native acceptance separate from headless sweeps.\n7. T617 can proceed independently on T604's mounted instance lifetime. T618 and T619 need separate release baselines on the integrated revision. Establish layout invalidation correctness for T618. If input blocking is reproduced, prioritize T619's acquisition path. Preserve all non-frame deadlines.\n\n## Cross-cutting checks\n\nThe extended THE SYNTAX scan at ee0a24ee covered heca/src, heca-grid-ui/src, heca-renderer/examples/showcase, heca-view-realize/src and heca-view/src. Of 208 flagged lines, 96 concern app dependencies, 59 folder placement, 28 shared capabilities and 8 manual rendering. Classify findings by owner before changing code. A full scan is distinct from the PR check on added lines.\n\nUse D19 for agreed public API changes. Announce removed names and migrate all callers, with no deprecated aliases. D29 and the current spacing implementation use rem. The historical fixed-grid decision needs explicit reconciliation before changing the scale. Preserve D23 intrinsic lifecycle, D37 presentation versus feedback, THE SYNTAX, DRY and SOLID. Agree new contracts before implementation. Keep the planner's historical evidence and validate every outstanding checklist item against the integrated revision.",
-  "descriptionUpdatedAt": "2026-12-19T22:57:25.010Z",
+  "description": "## P113 task moves\nT607 moves the widget modules before T582 migrates wrapper constructors and T584 verifies the remaining theme literals against T598. T582 and T584 share KeyHint files but have no mutual prerequisite. Coordinate T611 showcase edits, P117/T457 picker use of KeyHintGroup and P118/T602 final examples. Keep T616 and other independent work unblocked.\n\n## Integrated baseline and agreed execution order\n\nPR #378 was merged at ee0a24ee. This replaces the earlier pre-merge handoff as the operational starting point. Use docs/ui-model.md, docs/lifecycle.md, docs/state.md, docs/components.md and docs/widgets.md in the integrated revision. Preserve T604 lifecycle ownership, T609 Root entry, keyboard picking and T615 multi-window deadlines. T613 is complete. Menu presentation is P115/T620 after T599.\n\n1. Resume T598 from the integrated code. Audit C1–C16 against the current contracts, including the description registry and all consumers. Recover individual missing capabilities only where a regression demonstrates the need. Record checked behaviour separately from native acceptance.\n2. Investigate T614 before further native showcase sessions. Start with headless checks. Native freeze reproduction requires separate authorization and CPU containment.\n3. Reconcile T607 with D20 and the existing view-module check. Protect declarative parity during moves with prop_drift, property_metadata and widget behaviour tests. Coordinate the PaneName decision with T612.\n4. Define the first missing window-scoped state projection with T616 and P115/T599. Agree typed event delivery with T605. Keep projections, repeated events and T617 sample history distinct. This is coordination with the next phase, not a phase start.\n5. T608 follows T598 and T607. Before converting each surface, ensure its T599/T616 projections exist. The whole AppStore migration is not a prerequisite for the inventory. Start with Workspaces. Agree responsibility for the window scene, layers and bars with P117/T601 and T606.\n6. Reconcile T612, then T610 and T611, implementing only the remaining layout, chrome and catalog requirements. Keep T611's native acceptance separate from headless sweeps.\n7. T617 can proceed independently on T604's mounted instance lifetime. T618 and T619 need separate release baselines on the integrated revision. Establish layout invalidation correctness for T618. If input blocking is reproduced, prioritize T619's acquisition path. Preserve all non-frame deadlines.\n\n## Cross-cutting checks\n\nThe extended THE SYNTAX scan at ee0a24ee covered heca/src, heca-grid-ui/src, heca-renderer/examples/showcase, heca-view-realize/src and heca-view/src. Of 208 flagged lines, 96 concern app dependencies, 59 folder placement, 28 shared capabilities and 8 manual rendering. Classify findings by owner before changing code. A full scan is distinct from the PR check on added lines.\n\nUse D19 for agreed public API changes. Announce removed names and migrate all callers, with no deprecated aliases. D29 and the current spacing implementation use rem. The historical fixed-grid decision needs explicit reconciliation before changing the scale. Preserve D23 intrinsic lifecycle, D37 presentation versus feedback, THE SYNTAX, DRY and SOLID. Agree new contracts before implementation. Keep the planner's historical evidence and validate every outstanding checklist item against the integrated revision.",
+  "descriptionUpdatedAt": "2026-12-29T14:03:42.522Z",
   "notes": "**Handoff context update:**\nDesign complete (docs/ui-model.md D1–D26, docs/lifecycle.md, accepted decision on lifecycle). Groundwork (FrameWalk, Label sample, extended syntax check, skills, agent files) uncommitted in T598's worktree, builds and passes the syntax check.\n\n**Remaining work:**\nT598: full tests + clippy, first commit, relayout_on/repaint_on internal, then values-notify, D13 widgets take state from the caller, View with render(). T604: lifecycle builders, internal state-preserving move, every widget and component moved.\n\n---\n**Handoff context update:**\nT604, T609 and T613 are done. T613 is 46/46 in the planner, with the cumulative worktree diff awaiting maintainer review, not merged.\n\n**Remaining work:**\nP114 stays open. Agree the next step before starting work; T598/T607 remain in progress and T611 must be compared against the T613 catalog changes. Menu presentation is P115/T620, dependent on T599.",
   "goals": [],
   "nonGoals": [],
@@ -79,7 +79,9 @@
     "68aa7f39-bf1d-469d-8a7c-7f966e8dc1e0",
     "caca9800-8df4-4352-8bc7-37ec4539ea02",
     "f5ea895a-b6dc-452a-a2e7-a2fe87935785",
-    "357ab089-4012-4388-8899-c25702dd9424"
+    "357ab089-4012-4388-8899-c25702dd9424",
+    "d2132103-db56-44c5-a8ab-f02a8f7a4255",
+    "f8dc8970-3ca3-48b9-8e5f-93471476a10b"
   ],
   "tasks": [
     {
@@ -354,9 +356,9 @@
       "shortName": "every-component-and-widget-in",
       "title": "Every component and widget in its own folder: `<name>/mod.rs`, no flat files",
       "status": "in-progress",
-      "description": "Antonio's rule (mandatory): every component and every widget lives in its own folder as `<name>/mod.rs` (plus private files in that folder). No flat `<name>.rs` component files.\n\nCurrent state (measured 2026-12-03 in worktree heca-114-598): 73 files define a component/widget and are not a `mod.rs`.\n- ~50 flat widget files in heca-grid-ui/src/widgets/ (e.g. alert.rs, avatar.rs, badge.rs, badge_button.rs, button_group.rs, card.rs, card_grid.rs, choice.rs, dock_frame.rs, dot_strip.rs, label.rs, row.rs, tabs.rs, tag.rs, toggle.rs, tooltip.rs, visibility.rs …).\n- ~12 inside a widget folder but not named mod.rs (button/component.rs, select/component.rs, overlay/component.rs, input/component.rs, input/content.rs, scroll_region/component.rs, command_palette/component.rs, context_menu/presenter.rs, dialog/component.rs, checkbox/box_part.rs, list/slot.rs, resizable/grip.rs, toast/stack.rs) — decide per case: the widget's own type moves to mod.rs; a second component in the folder gets its own sub-folder.\n- heca: components/folder_line.rs, components/pane_name.rs (shared by the workspaces dock and the exposé card → heca/src/components/pane_name/mod.rs); providers/workspaces/{column_group, dock_view, pane_row, workspace_frame}.rs; chrome/surfaces/expose/{column_card, empty_card, expose_grid, workspace_row}.rs; chrome/bars/builtin/{column_dots, sidebar_toggle, status_line, version, window_title, workspace_name}.rs and bars/item.rs; chrome/panes/column/shell.rs; chrome/panes/terminal/links.rs.\n- Placement rule (docs/ui-model.md §3.9): a component is born beside its surface (`heca/src/chrome/<group>/<surface>/<name>/mod.rs`) and moves to `heca/src/components/<name>/mod.rs` when a second surface imports it.\n\nSteps:\n1. Move every hit to `<name>/mod.rs` (pure move; module paths and `use` lines updated; no code change). Keep git history readable (one move per file).\n2. Add a syntax-check rule `component-in-own-folder`: a file defining a component/widget (impl Component / impl View / #[view] / tree-building fn) that is not `<name>/mod.rs` (test files exempt) fails; must-catch and must-leave fixtures.\n3. Update D20 and §3.9 in docs/ui-model.md, AGENTS.md pointers if any, docs/widgets.md links: \"always a folder `<name>/mod.rs`\".\n4. Suites, clippy mac + xwin, syntax check clean.\n\nEdge cases: re-exports in widgets/mod.rs and lib.rs keep the same public paths (no API change for heca-pro); doc links pointing at old file paths updated; generated docs (widget-props) regenerated.",
-      "descriptionUpdatedAt": "2026-12-03T18:54:56.771Z",
-      "notes": "After #378, re-inventory D20 before moving files. The extended checker on ee0a24ee reports 59 view-module lines (49 library, 10 app). Reuse the existing view-module rule and fixtures. Verify AgentLine, FolderLine, TaskLine and SessionLine as mounted Views before changing checklist state. Keep mechanical moves separate from behaviour changes. Preserve generated properties in the annotated impl, with prop_drift and property_metadata plus live and static application tests. T612 should verify the column behaviour without recreating the removed PaneName wrapper by default.\n\nPre-flight, 2026-12-29, base 5b189830 (includes #378 and #379).\n1. Reuse mounted FolderLine, AgentLine, AgentText, TaskLine, SessionLine and Label. Keep bindings in row_lines. Preserve the existing generic widgets, their #[props] blocks, public re-exports, registry and runtime. Reuse the syntax_components detector and view-module / one-component-per-module checks. Catalog, shared and surface-local sources searched. Baseline cargo check and headless showcase (11 tests) / line suites (23) pass.\n2. T607 and accepted decision 047b210a own placement and enforcement. Re-inventory reports 58 view-module paths before accounting for BarItem and other gaps. Measure existing diagnostics separately from the branch. Validate the public metadata and static/live described paths as well as native callers.\n3. No new capability or public contract needed. Keep D20 moves separate from behaviour changes. Verify C6–C10 on the mounted tree. No change to layout, scheduling or the planned surface migration.\n\nC6–C10 verified on the mounted dock. T613 already supplied AgentLine::render and the row_lines binding. C10 review pass 1 found a dropped image request in the failure test and repeated setup. Pass 2 verified shared scene/line fixtures and child identity across late reports, removal and return. Both isolated mutations failed as expected and passed on restoration. macOS and Windows cross-Clippy, THE SYNTAX on the diff and heca suites passed (1783 passed, 50 ignored). No public API change.\n\nC1 reviewed at f3352fa0cbb0. 51 byte-identical renames and private extractions for StatusLine parts, the starter's two bar items, the Notes demo and the dialog tree. Cargo still resolves extend_heca. The 58 flat/nested D20 findings fell to 14 nested files, with no change to other baseline diagnostics. prop_drift, property_metadata, live/static realization, picking, the 11 headless showcase tests, scoped macOS/Windows Clippy, doctests and private rustdoc passed. StatusLine data by index remains under T610 and T601. C2 covers remaining nested components, C4 documentation paths.",
+      "description": "Antonio's rule (mandatory): every component and every widget lives in its own folder as `<name>/mod.rs` (plus private files in that folder). No flat `<name>.rs` component files.\n\nCurrent state (measured 2026-12-03 in worktree heca-114-598): 73 files define a component/widget and are not a `mod.rs`.\n- ~50 flat widget files in heca-grid-ui/src/widgets/ (e.g. alert.rs, avatar.rs, badge.rs, badge_button.rs, button_group.rs, card.rs, card_grid.rs, choice.rs, dock_frame.rs, dot_strip.rs, label.rs, row.rs, tabs.rs, tag.rs, toggle.rs, tooltip.rs, visibility.rs …).\n- ~12 inside a widget folder but not named mod.rs (button/component.rs, select/component.rs, overlay/component.rs, input/component.rs, input/content.rs, scroll_region/component.rs, command_palette/component.rs, context_menu/presenter.rs, dialog/component.rs, checkbox/box_part.rs, list/slot.rs, resizable/grip.rs, toast/stack.rs) — decide per case: the widget's own type moves to mod.rs; a second component in the folder gets its own sub-folder.\n- heca: components/folder_line.rs, components/pane_name.rs (shared by the workspaces dock and the exposé card → heca/src/components/pane_name/mod.rs); providers/workspaces/{column_group, dock_view, pane_row, workspace_frame}.rs; chrome/surfaces/expose/{column_card, empty_card, expose_grid, workspace_row}.rs; chrome/bars/builtin/{column_dots, sidebar_toggle, status_line, version, window_title, workspace_name}.rs and bars/item.rs; chrome/panes/column/shell.rs; chrome/panes/terminal/links.rs.\n- Placement rule (docs/ui-model.md §3.9): a component is born beside its surface (`heca/src/chrome/<group>/<surface>/<name>/mod.rs`) and moves to `heca/src/components/<name>/mod.rs` when a second surface imports it.\n\nSteps:\n1. Move every hit to `<name>/mod.rs` (pure move; module paths and `use` lines updated; no code change). Keep git history readable (one move per file).\n2. Add a syntax-check rule `component-in-own-folder`: a file defining a component/widget (impl Component / impl View / #[view] / tree-building fn) that is not `<name>/mod.rs` (test files exempt) fails; must-catch and must-leave fixtures.\n3. Update D20 and §3.9 in docs/ui-model.md, AGENTS.md pointers if any, docs/widgets.md links: \"always a folder `<name>/mod.rs`\".\n4. Suites, clippy mac + xwin, syntax check clean.\n\nEdge cases: re-exports in widgets/mod.rs and lib.rs keep the same public paths (no API change for heca-pro); doc links pointing at old file paths updated; generated docs (widget-props) regenerated.\n\n---\n**Completion summary:**\nVerified 2026-12-29 against main 1c4412be on the uncommitted candidate 536c4d303652. D20 and §3.9 in docs/ui-model.md now require one component or widget per <name>/mod.rs. Migrated flat and nested definitions, preserved public imports and verified the T613 line views with live updates. scripts/syntax_components.py and test fixtures enforce the rule. Updated catalog links and widget metadata checks. Centralized sizing, hit regions, grid declarations and mount-owned reactivity in heca-grid-ui. Moved pending dialog results to heca/src/app/overlays.rs and tested late actions and keyed replacement across windows. Direct final review passed all 263 paths, including new files. Zero syntax findings on changed paths with both checker versions. The 96 remaining findings are outside this diff. cargo check, scoped fmt, Clippy on macOS, Windows xwin Clippy, Rustdoc and scoped tests passed in all five crates (3,764 passed, 0 failed, 277 ignored). Also verified 15 Python tests, mutation checks, 390 signatures and 16 native RPC interactions in isolated Heca, extend_heca and extension-starter. All test processes and sockets were removed. The showcase passed 12 headless tests. No manual visual acceptance or native Windows run. Local implementation complete, awaiting maintainer approval before commit, push or PR.",
+      "descriptionUpdatedAt": "2026-12-29T17:19:46.623Z",
+      "notes": "After #378, re-inventory D20 before moving files. The extended checker on ee0a24ee reports 59 view-module lines (49 library, 10 app). Reuse the existing view-module rule and fixtures. Verify AgentLine, FolderLine, TaskLine and SessionLine as mounted Views before changing checklist state. Keep mechanical moves separate from behaviour changes. Preserve generated properties in the annotated impl, with prop_drift and property_metadata plus live and static application tests. T612 should verify the column behaviour without recreating the removed PaneName wrapper by default.\n\nPre-flight, 2026-12-29, base 5b189830 (includes #378 and #379).\n1. Reuse mounted FolderLine, AgentLine, AgentText, TaskLine, SessionLine and Label. Keep bindings in row_lines. Preserve the existing generic widgets, their #[props] blocks, public re-exports, registry and runtime. Reuse the syntax_components detector and view-module / one-component-per-module checks. Catalog, shared and surface-local sources searched. Baseline cargo check and headless showcase (11 tests) / line suites (23) pass.\n2. T607 and accepted decision 047b210a own placement and enforcement. Re-inventory reports 58 view-module paths before accounting for BarItem and other gaps. Measure existing diagnostics separately from the branch. Validate the public metadata and static/live described paths as well as native callers.\n3. No new capability or public contract needed. Keep D20 moves separate from behaviour changes. Verify C6–C10 on the mounted tree. No change to layout, scheduling or the planned surface migration.\n\nC6–C10 verified on the mounted dock. T613 already supplied AgentLine::render and the row_lines binding. C10 review pass 1 found a dropped image request in the failure test and repeated setup. Pass 2 verified shared scene/line fixtures and child identity across late reports, removal and return. Both isolated mutations failed as expected and passed on restoration. macOS and Windows cross-Clippy, THE SYNTAX on the diff and heca suites passed (1783 passed, 50 ignored). No public API change.\n\nC1 reviewed at f3352fa0cbb0. 51 byte-identical renames and private extractions for StatusLine parts, the starter's two bar items, the Notes demo and the dialog tree. Cargo still resolves extend_heca. The 58 flat/nested D20 findings fell to 14 nested files, with no change to other baseline diagnostics. prop_drift, property_metadata, live/static realization, picking, the 11 headless showcase tests, scoped macOS/Windows Clippy, doctests and private rustdoc passed. StatusLine data by index remains under T610 and T601. C2 covers remaining nested components, C4 documentation paths.\n\nC2 complete on main 1c4412be after #380. Pass 1 exposed relocated hooks counted as new, pass 2 found hidden tree builders plus a Select link, pass 3 found a Toast link, pass 4 separated the demo layer from registration and its chip/line projection. Pass 5 clean at 23c6e2ae2d90. Widget impls live in mod.rs, nested components and layer trees have private modules. No changes to public names or the generated prop contracts. Exact hook relocations keep their baseline, copies and changes fail. 3566 tests passed, 279 ignored, 179 realization tests passed. 12 headless showcase tests including the new clipped-loop coverage, rustdoc, macOS and xwin Clippy, Python tests and isolated example CLI passed. C3 will extend the existing D20 detection, including wrapped results, controller traits and test-only modules.\n\nC3 complete at 87a5ec6caeda. Extended the existing D20 checker as component-in-own-folder. Extracted the Toast factory that composes its own action. Direct review pass 1 found stacked attributes, wrapped results, modifiers adding content, described parents and mixed test/production reachability. Pass 2 verified 53 CLI cases, 82 real compositions moved back to flat paths in memory, 15 Python tests and 9 negative mutations with successful restoration. The diff has no syntax findings. The full repo scan removes all 58 placement findings and leaves the 135 pre-existing diagnostics from other rules unchanged. 3745 Rust tests passed (279 ignored), macOS and xwin Clippy, doctests, widget-props and private rustdoc passed.\n\nC4 complete at e207dd289984 on 1c4412be. D20, §3.9 and placement references updated. 46 links checked, 62 generated tables and 390 signatures unchanged. Pass 1 found a test-only source in the catalog and weak detection of misplaced or commented #[props]. Pass 2 exposed a false positive masking a false negative in the test. Pass 3 clean. Isolated mutation checks now detect both, including CommandPalette’s distinct host block. ScrollBarState, ToastSpec and ContextMenu retain their separate paths. All five crates pass macOS and xwin Clippy, doctests and private rustdoc. 3746 Rust tests passed (279 ignored), 16 Python tests passed.\n\nSuperseded C5 evidence from the first review. The previous verdict was invalidated by the full-file audit.\n2026-12-29 — Implemented on 1c4412be including #378, #379 and #380. Candidate e207dd289984 is verified locally and awaits Antonio’s approval before commit and publication. All ten items checked.\n\nD20 and §3.9 of docs/ui-model.md cover one folder per widget, view, controller or tree builder. Preserved public paths and author-facing calls. Native widget owners and children now live in distinct mod.rs files, for example heca-grid-ui/src/widgets/overlay/mod.rs and heca-grid-ui/src/widgets/toast/stack/mod.rs. Kept shared app components in heca/src/components and surface-specific compositions beside their owners. Checked heca/src/providers/workspaces/row_lines/mod.rs with FolderLine, AgentLine, AgentText, TaskLine and SessionLine on the mounted tree. PaneName stays removed. Updated starters, heca/examples/extend_heca/main.rs, heca-view-realize/src/registry/builtins/toast/mod.rs, syntax_components.py, syntax_rust.py, prop_drift.rs, widget-props.py and linked guides. No public API or protocol changes and no heca-pro migration.\n\nFinal C5 direct heca-review pass 1 clean. Verified all 206 paths including both sides of renames. No pending findings on this diff. Scoped cargo check, git diff --check, lint-changed.sh fmt/clippy/test, macOS and xwin MSVC Clippy for five crates, doctests and private rustdoc passed. 3746 Rust tests passed (279 ignored), including 179 realization tests, 12 headless showcase tests, focus and pick-by-letter coverage. 16 Python tests, 53 isolated CLI cases, 82 reversed component placements, 46 doc links, 62 generated tables and 390 signatures checked. Mutations failed and restoration passed, including child identity, hidden gaps, missing or misplaced #[props] and test-only modules. The full scan went from 193 to 135 existing reports with all 58 placement reports removed. The other rules are unchanged and tracked by their own phase work.\n\nIsolated native Heca, extend_heca and extension starter rendered the workspace and accepted RPC. Verified the expanded and normal sidebar and repeat modal cycles using close_overlay. A second starter.toggle_panel during modal focus is denied by existing action policy. Closing the standalone window before checking server shutdown gave exit 0 for each program. No test process or socket left. No manual pixel acceptance or native Windows run. The native showcase remained closed per T614. No changes to T612, the remaining bar migrations or adjacent task scopes.\n\nC5 correction pre-flight, 2026-12-29\n1. Searched docs/widgets.md, shared components and chrome surfaces. Reuse Base and Component, Grid templates, the layout pass, typed style builders, Overlay panels and the input walk. Use the existing workspace host to project HeaderEnv values. Keep modal actions, pending results and cleanup in their host, with Dialog and the realization bridge for the tree.\n2. T607 C5 owns the correction requested by Antonio for the touched files. The original seven errors and the 28 touched-file findings overlap. Apply the same library fix to all owners of each repeated hook. T608 owns the separate broader conversion of other app surfaces. No change of phase, ownership of T614 or other task priorities.\n3. Keep existing public calls, D23 lifecycle, controlled inputs, the registry, RPC and action policy. No new public contract required. Remove the special-case relocation filter, exercise the failure with a real Git fixture and verify with the unchanged checker as well as a full scan of the reviewed paths.\n\nC5 corrective reviews, 2026-12-29. Removed the relocation exception and verified a real rename still fails on repeated hooks. Shared row limits, Grid tracks, natural size and height constraints now replace all per-widget grid_template and taffy_style overrides. Input shares one multiline signal. List keeps its numeric SDK contract and rejects f32 overflow. Both original and current full scans had 13 of the original 28 findings left before the overlay work. The overlay input and placement now use their own layout viewport. Regression tests failed before each correction, including interleaved surfaces. Latest overlay group passed 1079 focused tests. Still open for remaining input regions, app boundaries and final suites.\n\nC5 corrective review milestone. ContextMenu, Select and ToastStack use declared input geometry and named descendants. Mount-owned reactions release the menu and the host's hover hold. Tested the real context-menu occlusion gate against pointer hits during toast arrival and between cards. Last scoped run 1,080 passing. Current and original checkers agree on 4 remaining T607 findings in pane_header and overlay/modal. Splitter and LandingSlot still override hit_bounds below the detector threshold and will be centralized too. Full validation and C5 pending.\n\nC5 corrective review. Both the main and candidate syntax checkers now report zero findings on all T607 paths, including the original 28 in 17 files. The extra 11 in related owners are fixed too. The 96 remaining findings in 33 unrelated files are identical to the original results. Centralized splitter/drop target hit regions, passed narrow header inputs, moved pending form completions to app::overlays. A real layer registry regression first reproduced a late button targeting a different modal, then passed with explicit ids, keyboard and RPC preserved. 205 focused tests and 3 surface drift checks passed. C5 remains open until the full gates and challenge pass.\n\nC5 reopened on 2026-12-29. The earlier conclusion on e207dd289984 is withdrawn. The original syntax checker reports seven added lines. A full scan of all paths in this change finds 28 violations in 17 files. Verify both checkers and scan the complete contents of every touched file before closing.\n\nCorrective C5 review completed on 2026-12-29. Scope checked in small groups with motius-review and heca-review. Full pass 1 removed the relocation exception. Pass 2 caught a test relying on layout debug output, plus stale menu and toast subscriptions after keyed refresh. A multi-window probe then caught a wake delivered to the previous owner. Pass 3 caught duplicated type complexity, pass 4 caught the Track link and invalid Grid examples. Pass 5 on 536c4d303652 passed. Verified 263/263 old and new paths (198 files after rename detection) including four untracked additions with a temporary Git index. The original and current checkers agree on zero findings in these paths after fixing 39 across 21 paths, including the initial 28 in 17. The remaining 96 in 33 unrelated files are unchanged. Replaced the unused crate-internal open_view_layer helper with coverage of the real layer registry. The splitter uses theme separator thickness. No public Heca or protocol names removed. No commit, push or PR. Awaiting maintainer review.",
       "statusLog": [
         {
           "id": "7c94380e-7a22-49b4-a940-312a0249b996",
@@ -365,6 +367,38 @@
           "toStatus": "in-progress",
           "title": "planned → in-progress",
           "description": ""
+        },
+        {
+          "id": "374f2035-7386-45b2-b7dc-513760868095-check-002-in-progress-done",
+          "date": "2026-12-29T14:28:25.241Z",
+          "fromStatus": "in-progress",
+          "toStatus": "done",
+          "title": "in-progress → done",
+          "description": "2026-12-29 — Implemented on 1c4412be including #378, #379 and #380. Candidate e207dd289984 is verified locally and awaits Antonio’s approval before commit and publication. All ten items checked.\n\nD20 and §3.9 of docs/ui-model.md cover one folder per widget, view, controller or tree builder. Preserved public paths and author-facing calls. Native widget owners and children now live in distinct mod.rs files, for example heca-grid-ui/src/widgets/overlay/mod.rs and heca-grid-ui/src/widgets/toast/stack/mod.rs. Kept shared app components in heca/src/components and surface-specific compositions beside their owners. Checked heca/src/providers/workspaces/row_lines/mod.rs with FolderLine, AgentLine, AgentText, TaskLine and SessionLine on the mounted tree. PaneName stays removed. Updated starters, heca/examples/extend_heca/main.rs, heca-view-realize/src/registry/builtins/toast/mod.rs, syntax_components.py, syntax_rust.py, prop_drift.rs, widget-props.py and linked guides. No public API or protocol changes and no heca-pro migration.\n\nFinal C5 direct heca-review pass 1 clean. Verified all 206 paths including both sides of renames. No pending findings on this diff. Scoped cargo check, git diff --check, lint-changed.sh fmt/clippy/test, macOS and xwin MSVC Clippy for five crates, doctests and private rustdoc passed. 3746 Rust tests passed (279 ignored), including 179 realization tests, 12 headless showcase tests, focus and pick-by-letter coverage. 16 Python tests, 53 isolated CLI cases, 82 reversed component placements, 46 doc links, 62 generated tables and 390 signatures checked. Mutations failed and restoration passed, including child identity, hidden gaps, missing or misplaced #[props] and test-only modules. The full scan went from 193 to 135 existing reports with all 58 placement reports removed. The other rules are unchanged and tracked by their own phase work.\n\nIsolated native Heca, extend_heca and extension starter rendered the workspace and accepted RPC. Verified the expanded and normal sidebar and repeat modal cycles using close_overlay. A second starter.toggle_panel during modal focus is denied by existing action policy. Closing the standalone window before checking server shutdown gave exit 0 for each program. No test process or socket left. No manual pixel acceptance or native Windows run. The native showcase remained closed per T614. No changes to T612, the remaining bar migrations or adjacent task scopes."
+        },
+        {
+          "id": "0fe3fb45-44ff-4bc9-95ea-4ffb4f791ca6",
+          "date": "2026-12-29T15:38:14.262Z",
+          "fromStatus": "done",
+          "toStatus": "in-progress",
+          "title": "done → in-progress (reopened)",
+          "description": "Reopened through the confirmed lifecycle operation; prior completion evidence is retained."
+        },
+        {
+          "id": "374f2035-7386-45b2-b7dc-513760868095-check-004-in-progress-done",
+          "date": "2026-12-29T17:19:46.620Z",
+          "fromStatus": "in-progress",
+          "toStatus": "done",
+          "title": "in-progress → done",
+          "description": "Verified 2026-12-29 against main 1c4412be on the uncommitted candidate 536c4d303652. D20 and §3.9 in docs/ui-model.md now require one component or widget per <name>/mod.rs. Migrated flat and nested definitions, preserved public imports and verified the T613 line views with live updates. scripts/syntax_components.py and test fixtures enforce the rule. Updated catalog links and widget metadata checks. Centralized sizing, hit regions, grid declarations and mount-owned reactivity in heca-grid-ui. Moved pending dialog results to heca/src/app/overlays.rs and tested late actions and keyed replacement across windows. Direct final review passed all 263 paths, including new files. Zero syntax findings on changed paths with both checker versions. The 96 remaining findings are outside this diff. cargo check, scoped fmt, Clippy on macOS, Windows xwin Clippy, Rustdoc and scoped tests passed in all five crates (3,764 passed, 0 failed, 277 ignored). Also verified 15 Python tests, mutation checks, 390 signatures and 16 native RPC interactions in isolated Heca, extend_heca and extension-starter. All test processes and sockets were removed. The showcase passed 12 headless tests. No manual visual acceptance or native Windows run. Local implementation complete, awaiting maintainer approval before commit, push or PR."
+        },
+        {
+          "id": "998b0b1c-4f4f-404a-8f90-3429044e8700",
+          "date": "2026-12-29T18:56:07.181Z",
+          "fromStatus": "done",
+          "toStatus": "in-progress",
+          "title": "done → in-progress (reopened)",
+          "description": "Reopened through the confirmed lifecycle operation; prior completion evidence is retained."
         }
       ],
       "decisions": [],
@@ -374,7 +408,7 @@
           "id": "374f2035-7386-45b2-b7dc-513760868095-check-001-move-all-flat-component-widget-files-to-name-mod-rs",
           "number": 1,
           "title": "Move all flat component/widget files to <name>/mod.rs",
-          "checked": true
+          "checked": false
         },
         {
           "id": "374f2035-7386-45b2-b7dc-513760868095-check-002-resolve-the-in-folder-non-mod-rs-component-files-own-type-to-mod-rs-second-component-to-its-own-folder",
@@ -392,7 +426,7 @@
           "id": "374f2035-7386-45b2-b7dc-513760868095-check-004-update-d20-3-9-in-docs-ui-model-md-and-doc-links",
           "number": 4,
           "title": "Update D20 + §3.9 in docs/ui-model.md and doc links",
-          "checked": false
+          "checked": true
         },
         {
           "id": "374f2035-7386-45b2-b7dc-513760868095-check-005-suites-clippy-mac-xwin-syntax-check",
@@ -438,11 +472,11 @@
       "startedAt": "2026-12-13T19:09:04.360Z",
       "completedAt": "",
       "createdAt": "2026-12-03T18:54:56.606Z",
-      "updatedAt": "2026-12-29T13:13:42.134Z",
+      "updatedAt": "2026-12-29T18:56:14.119Z",
       "sessionInfo": [
         {
           "sessionId": "mcp-process:e0a8af16-d0dc-4120-8320-d1479e346075",
-          "createdAt": "2026-12-29T12:51:52.813Z"
+          "createdAt": "2026-12-29T15:38:14.952Z"
         },
         {
           "sessionId": "mcp-process:3772854c-f9df-4ca2-9ad6-349edda6267d",
@@ -701,8 +735,8 @@
       "shortName": "showcase-rewritten-as-view-com",
       "title": "Showcase rewritten as View components; opens at the top; sweeps test fails on an empty scene",
       "status": "planned",
-      "description": "Depends on P114(F013)/T609 (the library root entry). Read T609's NOTES first: they hold the worked example of the showcase from main.rs (root component, a section component, the host's winit loop) — this task implements that example.\n\n## Why\nThe showcase was never migrated to the UI model: zero `View` / `render()` / `Mounted`; the whole page is one `build_ui` function (`heca-renderer/examples/showcase/page/mod.rs:65`) assembling every demo in one huge expression (in a debug build that function's frame was >1.2 MB — one cause of the stack overflows). Its host lays out and paints by hand (`showcase/gpu/render.rs` `layout_page`, `showcase/scene.rs` `build_scene`); T609 replaces that with the root.\n\n## Steps\n1. Every section of `heca-renderer/examples/showcase/page/` (≈40 demos, ≈80 catalog entries) becomes a component: props struct with `#[heca_grid_ui::view]` (exists: heca-grid-ui-macros/src/lib.rs:341), `render(&self) -> impl Component` (heca-grid-ui/src/component/view.rs:47), built with `Name::new(..)`, each in its own folder `<name>/mod.rs`, one component per file. The page composes them in one THE SYNTAX expression. No numbers/pixels anywhere (comments mention `180px`, `240px` sizes — check the code too).\n2. The host (`showcase/gpu/`, `scene.rs`, `main.rs`) uses the T609 root: created once, asked for the Scene each frame; no LayoutEngine / PaintCx / paint call left in the showcase.\n3. **Opens at the top.** A headless probe showed the page opens scrolled to the end: `ScrollRegion` offset 7209 at 1800×850 — something requests a reveal at mount (`heca-grid-ui/src/widgets/scroll_region/reveal.rs:128 follow_revealed`). Find what asks for it and fix at the root; test that a fresh page's offset is 0.\n4. **`sweeps::clicking_a_visible_control_does_not_move_the_page`** (`showcase/sweeps.rs`) passed while the scene was empty (the host painted only the root). Make it fail on an empty scene; sabotage it.\n5. The other showcase tests (`gpu::render::tests::*`, `sweeps::*`) keep passing: `cargo test -p heca-renderer --example showcase`.\n\n## Rules\nProject Guidelines; Antonio eye-checks the showcase (ask before launching: `cargo run -p heca-renderer --example showcase`; close it after); commit only on his word.\n\n## Estimate\n3–5 h agent time + eye-check.",
-      "descriptionUpdatedAt": "2026-12-03T22:16:06.341Z",
+      "description": "Depends on P114(F013)/T609 (the library root entry). Read T609's NOTES first: they hold the worked example of the showcase from main.rs (root component, a section component, the host's winit loop) — this task implements that example.\n\n## Why\nThe showcase was never migrated to the UI model: zero `View` / `render()` / `Mounted`; the whole page is one `build_ui` function (`heca-renderer/examples/showcase/page/mod.rs:65`) assembling every demo in one huge expression (in a debug build that function's frame was >1.2 MB — one cause of the stack overflows). Its host lays out and paints by hand (`showcase/gpu/render.rs` `layout_page`, `showcase/scene.rs` `build_scene`); T609 replaces that with the root.\n\n## Steps\n1. Every section of `heca-renderer/examples/showcase/page/` (≈40 demos, ≈80 catalog entries) becomes a component: props struct with `#[heca_grid_ui::view]` (exists: heca-grid-ui-macros/src/lib.rs:341), `render(&self) -> impl Component` (heca-grid-ui/src/component/view.rs:47), built with `Name::new(..)`, each in its own folder `<name>/mod.rs`, one component per file. The page composes them in one THE SYNTAX expression. No numbers/pixels anywhere (comments mention `180px`, `240px` sizes — check the code too).\n2. The host (`showcase/gpu/`, `scene.rs`, `main.rs`) uses the T609 root: created once, asked for the Scene each frame; no LayoutEngine / PaintCx / paint call left in the showcase.\n3. **Opens at the top.** A headless probe showed the page opens scrolled to the end: `ScrollRegion` offset 7209 at 1800×850 — something requests a reveal at mount (`heca-grid-ui/src/widgets/scroll_region/reveal.rs:128 follow_revealed`). Find what asks for it and fix at the root; test that a fresh page's offset is 0.\n4. **`sweeps::clicking_a_visible_control_does_not_move_the_page`** (`showcase/sweeps.rs`) passed while the scene was empty (the host painted only the root). Make it fail on an empty scene; sabotage it.\n5. The other showcase tests (`gpu::render::tests::*`, `sweeps::*`) keep passing: `cargo test -p heca-renderer --example showcase`.\n\n## Rules\nProject Guidelines; Antonio eye-checks the showcase (ask before launching: `cargo run -p heca-renderer --example showcase`; close it after); commit only on his word.\n\n## Estimate\n3–5 h agent time + eye-check.\n\n## Coordination after P113\nCoordinate shared showcase examples with P114/T582 (wrapper child builders) and T584 (theme sizes and glow). They own their respective migrations. Check the integrated examples and preserve T614 native-run safeguards.",
+      "descriptionUpdatedAt": "2026-12-29T14:03:30.871Z",
       "notes": "Reconcile the seven criteria against #378 first. The catalog and sweep already check opening at zero and painting the first section. Confirm negative coverage and remaining sections before any rewrite. Run native acceptance only after the T614 safety check and Antonio's go. Menu presentation stays in P115/T620 after T599.",
       "statusLog": [],
       "decisions": [],
@@ -760,7 +794,7 @@
       "startedAt": "",
       "completedAt": "",
       "createdAt": "2026-12-03T22:16:06.203Z",
-      "updatedAt": "2026-12-19T22:56:19.271Z",
+      "updatedAt": "2026-12-29T14:03:30.868Z",
       "sessionInfo": [],
       "activeOwnerSession": ""
     },
@@ -1358,7 +1392,7 @@
       "priority": 6,
       "shortName": "observe-public-application-sta",
       "title": "Observe public application state and receive typed change events without caller-side matching",
-      "status": "in-progress",
+      "status": "planned",
       "description": "Goal: let window controllers and native lifecycle code observe public application state without borrowing raw AppState, keeping per-component history, or filtering a known event twice. Keep two operations distinct: a live read describes what the UI should show (including the initial value); an event describes what happened, even if a projection does not change. Display-only session properties go straight to widget builders, never through an on_update hook or a second signal.\n\nCurrent state: heca/src/entry/mount.rs:18 and heca/src/host.rs:62 accept a string and deliver &ChromeEvent even for one known event. heca/src/providers/mod.rs:481 exposes StateView to controllers; heca/src/host.rs:143 exposes a live sessions selector, but MountCx exposes only the bus. A field without a public projection or published event cannot be observed by an extension. heca/src/chrome/state/shell.rs:108 already compares the old and new session entries by stable key, but heca/src/chrome/state/events.rs:215 publishes only kind and session. On the server, heca/src/server/run/mod.rs:591 fans the change out to services and the RPC stream; see heca/src/entry/service/sessions.rs:176 and heca/src/server/events.rs:42.\n\nPlan: define a read-only, window-scoped observation boundary over the existing public state. Inventory what is already observable and demonstrate at least one currently missing agreed state projection. A controller can supply a live prop for display; lifecycle code can observe a selected public value and receive its previous/current values without a custom named event per component field. Agree the initial value, equality, delivery and cleanup semantics before code. No cloning or observing the native window, GPU or the whole AppState per frame; no direct store mutations. Reuse T604's mounted ownership/reaction mechanism where applicable; do not build a parallel bus or store.\n\nGive a statically known event a typed descriptor on the same on(...) subscription door. Example shape for review, not a frozen spelling: cx.on(events::SESSION_CHANGED, |change| ...). The callback receives the session payload directly, without if let, casts or unwrap. A normal Rust function cannot infer a unique payload type from an arbitrary &str. Preserve the dynamic name and wildcard path for scripts/runtime names. Honor the agreed array-as-OR form with one guard and one call per emission (also with repeated names); genuinely heterogeneous sets deliver a discriminated event. Unknown runtime names and compatibility behaviour must be explicit.\n\nUse session.changed as the vertical slice: previous/current describe the SAME session by key, not the last event any subscriber saw. Creation: None -> Some; rename, stop or restart: Some -> Some; deletion: Some -> None. Capture these at the producer/projection, not in every listener. Preserve or explicitly migrate existing kind/session readers, including the last-known session on deletion; check exact Rust destructuring and JSON consumers in heca-pro, and align server services, window delivery and RPC where this event is already available.\n\nBoundaries: P115(F013)/T599 owns the full AppStore migration and the conversion of remaining selectors; P115(F013)/T605 owns new app lifecycle events. P114(F013)/T604 owns local component lifecycle and reactions. This task does not introduce a component-wide on_update, a live background builder, or a store-wide snapshot of arbitrary private state. No change to those tasks' status or order.",
       "descriptionUpdatedAt": "2026-12-15T13:00:38.689Z",
       "notes": "Agree the first missing window-scoped projection with P115/T599 and the named event contract with T605 before T608 consumes them. Reuse the existing store and mount lifetime. Test initial state, same-value events, keyed sessions, teardown and two windows. T617 samples local history independently.",
@@ -1370,6 +1404,14 @@
           "toStatus": "in-progress",
           "title": "planned → in-progress",
           "description": ""
+        },
+        {
+          "id": "49e0bc83-088e-46d1-9f7f-ab3629122cc1-check-002-in-progress-planned",
+          "date": "2026-12-29T13:42:58.843Z",
+          "fromStatus": "in-progress",
+          "toStatus": "planned",
+          "title": "Antonio ha richiesto di riportare T616 in planned. Analisi preliminare svolta, nessuna modifica al codice.",
+          "description": "Antonio ha richiesto di riportare T616 in planned. Analisi preliminare svolta, nessuna modifica al codice."
         }
       ],
       "decisions": [],
@@ -1413,14 +1455,14 @@
       "startedAt": "2026-12-29T13:25:43.683Z",
       "completedAt": "",
       "createdAt": "2026-12-15T13:00:38.601Z",
-      "updatedAt": "2026-12-29T13:25:43.683Z",
+      "updatedAt": "2026-12-29T13:42:58.843Z",
       "sessionInfo": [
         {
           "sessionId": "mcp-process:4b031964-a8d3-4cd1-8c6c-ccfb3f2cd2f8",
           "createdAt": "2026-12-29T13:25:43.436Z"
         }
       ],
-      "activeOwnerSession": "mcp-process:4b031964-a8d3-4cd1-8c6c-ccfb3f2cd2f8"
+      "activeOwnerSession": ""
     },
     {
       "id": "68aa7f39-bf1d-469d-8a7c-7f966e8dc1e0",
@@ -1673,10 +1715,148 @@
         }
       ],
       "activeOwnerSession": ""
+    },
+    {
+      "id": "d2132103-db56-44c5-a8ab-f02a8f7a4255",
+      "phaseId": "d5614577-e73e-478c-b7b2-d09aab4cff36",
+      "number": 582,
+      "shortId": "DPFPT",
+      "priority": 3,
+      "shortName": "wrappers-take-their-child-with",
+      "title": "Wrappers take their child with .child(..), not in the constructor",
+      "status": "planned",
+      "description": "THE SYNTAX: `Component::new().prop(..).child(..)`. Four wrappers still take the child in `new`:\n- `KeyHint::new(child)` heca-grid-ui/src/widgets/key_hint/mod.rs:61\n- `KeyHintGroup::new(child)` key_hint/mod.rs:103\n- `FocusScope::new(child)` heca-grid-ui/src/widgets/focus_scope (mod.rs:53)\n- `Tooltip::new(child, text)` heca-grid-ui/src/widgets/tooltip.rs:476\n\nFix: `new()` takes the wrapper's own properties only (Tooltip: the text), the child comes through `.child(..)` like every container. Update every call site (app, showcase, examples, the described / plugin form if it mirrors the constructor). This changes a public API that heca-pro may use: check heca-pro's uses and tell Antonio before merging.\n\nCheck: build + tests; no look change.\n\n## Coordination after P113\nAfter T607 lands, use the moved modules for KeyHintGroup and Tooltip and recheck all constructor calls. T582 owns the wrapper migration, including existing showcase and described callers (D19). Coordinate the same showcase examples with T611, picker usage with P117/T457 and final examples with P118/T602. T584 shares KeyHint files; the size audit and child API can proceed independently after T607.",
+      "descriptionUpdatedAt": "2026-12-29T14:03:28.776Z",
+      "notes": "",
+      "statusLog": [
+        {
+          "id": "7d49b31d-62b0-48be-b198-9d6b4c8ca1d9",
+          "date": "2026-12-29T13:56:10.358Z",
+          "fromStatus": "planned",
+          "toStatus": "planned",
+          "title": "moved P113(F013)/T582 → P114(F013)/T582",
+          "description": "Moved from P113(F013)/T582 to P114(F013)/T582; status unchanged."
+        }
+      ],
+      "decisions": [],
+      "acceptedDecisions": [],
+      "checklist": [
+        {
+          "id": "d2132103-db56-44c5-a8ab-f02a8f7a4255-check-001-keyhint-keyhintgroup-focusscope-tooltip-new-child",
+          "number": 1,
+          "title": "KeyHint, KeyHintGroup, FocusScope, Tooltip: new() + .child(..)",
+          "checked": false
+        },
+        {
+          "id": "d2132103-db56-44c5-a8ab-f02a8f7a4255-check-002-every-call-site-app-showcase-examples-described-form",
+          "number": 2,
+          "title": "Every call site: app, showcase, examples, described form",
+          "checked": false
+        },
+        {
+          "id": "d2132103-db56-44c5-a8ab-f02a8f7a4255-check-003-check-heca-pro-uses-tell-antonio",
+          "number": 3,
+          "title": "Check heca-pro uses; tell Antonio",
+          "checked": false
+        },
+        {
+          "id": "d2132103-db56-44c5-a8ab-f02a8f7a4255-check-004-docs-widgets-md-examples-in-the-syntax",
+          "number": 4,
+          "title": "Docs/widgets.md examples in THE SYNTAX",
+          "checked": false
+        }
+      ],
+      "subtasks": [],
+      "dependsOn": [
+        "374f2035-7386-45b2-b7dc-513760868095"
+      ],
+      "pauseSnapshot": null,
+      "pauseHistory": [],
+      "startedAt": "",
+      "completedAt": "",
+      "createdAt": "2026-11-24T09:48:50.536Z",
+      "updatedAt": "2026-12-29T14:03:28.774Z",
+      "sessionInfo": [],
+      "activeOwnerSession": ""
+    },
+    {
+      "id": "f8dc8970-3ca3-48b9-8e5f-93471476a10b",
+      "phaseId": "d5614577-e73e-478c-b7b2-d09aab4cff36",
+      "number": 584,
+      "shortId": "4C7TE",
+      "priority": 5,
+      "shortName": "no-literal-sizes-in-widgets-gl",
+      "title": "No literal sizes in widgets: glow values, bar widths, check and rail icon sizes, Icon::size(px)",
+      "status": "planned",
+      "description": "THE SYNTAX: never a number in the code. Found on main 2026-11-24:\n- Glow `radius:` / `intensity:` literals in heca-grid-ui/src/widgets: row.rs (4), gauge.rs (2), dock_frame.rs (2), spinner.rs (2), context_menu/presenter.rs (2), scroll_bar.rs, scroll_region/component.rs, key_hint/keycap.rs (1 each). Other widgets (button, badge_button, toggle, checkbox, badge, tabs) have glow numbers in other forms — sweep them too.\n- Constants: `BAR_W` alert.rs:16, marker_group.rs:37 (+ `BAR_W_HOVER` :39), row.rs:35; `CHECK_SIZE` row.rs:39; `RAIL_ICON_SIZE` dock_frame.rs:64.\n- `Icon::size(px: f32)` heca-grid-ui/src/widgets/icon.rs:400 — a size in pixels as API.\n\nFix: glow strengths and bar widths come from the theme (one token per meaning, shared by every widget that means it); icon size is said relative to the text (em / a theme step), so `Icon::size` takes that, not pixels. The look must stay identical (cleanup never changes the look): the tokens' defaults are today's numbers.\n\nCheck: tests; Antonio eye check that nothing moved or changed glow.\n\n## Coordination after P113\nAfter T607 lands, audit the moved widget modules against the integrated T598 changes before editing. The November inventory above is historical: Icon::size already accepts SizeToken on main 1c4412be. Verify the remaining literals, including the session-list border noted by P113/T593 and the KeyHint size API. Coordinate KeyHint edits with T582 and showcase checks with T611; preserve existing appearance. P118/T602 reconciles final examples.",
+      "descriptionUpdatedAt": "2026-12-29T14:03:29.279Z",
+      "notes": "Checked on main 2026-11-25: still open — 14 glow radius/intensity literals in heca-grid-ui/src/widgets; BAR_W in alert.rs:16, marker_group.rs:37 (+BAR_W_HOVER :39), row.rs:37; CHECK_SIZE in row.rs:49 AND a second copy in item.rs:54 (not in the description); RAIL_ICON_SIZE dock_frame.rs:66; Icon::size(px) icon.rs:405.\nFound 2026-11-28 (T593): the command palette's list outline is `.border_width(1.0)` (heca-grid-ui/src/widgets/command_palette/view.rs) and `Row::border_width` / `List::border_width` take only an f32 — they need a theme form (the theme already has `border_width`, named) so the palette reads it instead of a literal.",
+      "statusLog": [
+        {
+          "id": "37fb02eb-11af-4a54-8025-97b86eef43f8",
+          "date": "2026-12-29T13:56:10.358Z",
+          "fromStatus": "planned",
+          "toStatus": "planned",
+          "title": "moved P113(F013)/T584 → P114(F013)/T584",
+          "description": "Moved from P113(F013)/T584 to P114(F013)/T584; status unchanged."
+        }
+      ],
+      "decisions": [],
+      "acceptedDecisions": [],
+      "checklist": [
+        {
+          "id": "f8dc8970-3ca3-48b9-8e5f-93471476a10b-check-001-theme-tokens-for-glow-strengths-used-by-every-widget",
+          "number": 1,
+          "title": "Theme tokens for glow strengths, used by every widget",
+          "checked": false
+        },
+        {
+          "id": "f8dc8970-3ca3-48b9-8e5f-93471476a10b-check-002-theme-tokens-for-accent-bar-widths-and-check-size",
+          "number": 2,
+          "title": "Theme tokens for accent bar widths and check size",
+          "checked": false
+        },
+        {
+          "id": "f8dc8970-3ca3-48b9-8e5f-93471476a10b-check-003-icon-size-relative-to-text-icon-size-api-changed-call-sites",
+          "number": 3,
+          "title": "Icon size relative to text; Icon::size API changed + call sites",
+          "checked": false
+        },
+        {
+          "id": "f8dc8970-3ca3-48b9-8e5f-93471476a10b-check-004-rail-icon-size-from-the-same-icon-size",
+          "number": 4,
+          "title": "RAIL_ICON_SIZE from the same icon size",
+          "checked": false
+        },
+        {
+          "id": "f8dc8970-3ca3-48b9-8e5f-93471476a10b-check-005-docs-antonio-eye-check-identical-look",
+          "number": 5,
+          "title": "Docs + Antonio eye check (identical look)",
+          "checked": false
+        },
+        {
+          "id": "f8dc8970-3ca3-48b9-8e5f-93471476a10b-check-006-heca-grid-ui-src-widgets-dot-strip-rs-width-length-em-capacity-pitch-em-a-width-computed-by-hand-syntax-check-size-by-hand-the-line-is-in-p045-s-paused-branch-commit-5cbf1cbf-column-dots-are-widgets-fix-when-that-work-resumes-found-2026-12-01",
+          "number": 6,
+          "title": "heca-grid-ui/src/widgets/dot_strip.rs `.width(Length::Em(CAPACITY * pitch_em()))` — a width computed by hand (syntax-check size-by-hand); the line is in P045's paused branch (commit 5cbf1cbf \"Column dots are widgets\"), fix when that work resumes (found 2026-12-01)",
+          "checked": false
+        }
+      ],
+      "subtasks": [],
+      "dependsOn": [
+        "374f2035-7386-45b2-b7dc-513760868095"
+      ],
+      "pauseSnapshot": null,
+      "pauseHistory": [],
+      "startedAt": "",
+      "completedAt": "",
+      "createdAt": "2026-11-24T09:49:03.283Z",
+      "updatedAt": "2026-12-29T14:03:29.276Z",
+      "sessionInfo": [],
+      "activeOwnerSession": ""
     }
   ],
   "createdAt": "2026-12-01T10:46:22.760Z",
-  "updatedAt": "2026-12-29T13:25:43.683Z",
+  "updatedAt": "2026-12-29T18:56:14.119Z",
   "handoff": "# T613 complete and awaiting review; P114 remains open\n\nCreated at: 2026-12-01T15:58:50.082Z\nUpdated at: 2026-12-17T17:35:05.297Z\nReason: The maintainer requested a phase handoff after reconciling T613. Its uncommitted review work and the menu transfer must survive the session without restarting or duplicating sibling work.\nP114(F013) is **in progress**. T613 is **done, 46/46 checked**, not committed, pushed or merged. The first action is to **review the existing diff in `../heca-114-613` with the maintainer**, not to implement T613 again. No next phase task or commit has been authorized.\n\n## Current and partial state\n- `heca-114-613` is the T613 review branch/worktree (HEAD `7f58c981` at handoff). Its working tree contains the cumulative refactor, including untracked sources. A commit-to-commit diff alone misses the work. Do not reset, clean or reorganize it. `../heca-114-598` is a different, clean checkout at `f6b3f096`; `../heca-114-604` contains other work, including partial T599 AppStore projections. Read planner state only from the main checkout.\n- T613's checklist records the outcomes and evidence. **C21:** the catalog is made of Views and first paint shows the top of the page; only right-click presentation transferred. **C24:** library-owned menu presentation transferred in full. Both transfers are explicitly labelled, not claims that menus shipped. C28–C37 are reconciled dated checkpoints, not ten new tasks; their original wording is preserved in the task history.\n- D37: `.animation(...)` owns subtree presentation (opacity, uniform scale, translation); `.flash(handle)` owns event attention. Clear must not cancel a fade. No `Animation::Pulse`; arbitrary subtree rotation is separate renderer work, not delivered or scheduled here. `.tag(...)` replaces a notification in place; keep the deprecated `.dedup_key(...)` and legacy wire compatibility. See `docs/ui-model.md` and `docs/extending-heca.md` **in the T613 worktree**.\n- Verification on that diff: 4,231 tests/doctests passed; format, THE SYNTAX/widget props, native and xwin MSVC Clippy and Rustdoc passed. Removing `.draggable()` broke the new pane-row test. In an isolated copy, disabling vertical overflow broke the multiline thumb-drag test; restoring it passed. Row attention/Clear and first-attempt Workspaces drag (ALFA below BETA, order persisted) were accepted visually. The showcase was subsequently opened and closed; macOS denied screen capture, so there is no new screenshot sign-off. Test window/server stopped; session build directories removed.\n\n## Options to discuss with Antonio\nReview/integration of T613 and resumption of T598 are distinct decisions. T598 (foundations) and T607 (folder migration) are still in progress; T604 (lifecycle) and T609 (root/frame entry point) are done. The old suggestion to start T609 or reapply a temporary `paint_widget` fix is obsolete. T611 still owns the broader showcase migration; compare its seven criteria with the T613 diff before duplicating or closing any of them. Do not auto-start a sibling.\n\n## Preservation constraints\nUse THE SYNTAX and DOM-shaped events, caller-owned live values, theme measures, no reads of live state in `render()`, no hand placement, no host-specific input router. Respect T607's `<name>/mod.rs` ownership. Preserve heca-pro contracts and approved migration notes. Do not use graphify (stale). One scoped Cargo command at a time; use an isolated temporary `CARGO_TARGET_DIR`, then clean only that build. Any visual heca run uses isolated data; stop both its window and its server, never the user's server.\n\n## Supporting documents\nT613's canonical task contains the detailed closeout. The test entry points are `heca-renderer/examples/showcase/sweeps.rs`, `heca-renderer/examples/showcase/page/pane_cards.rs` and `heca/src/notification/presentation/countdown/tests.rs`. For T598 historical context, retain `.planner/docs/handoff-p114-2026-12-03T19-20-02-557Z.md` and `.planner/docs/p114-t598-cold-start-2026-12-03.md`: the latter identifies the review baseline, the then-unreviewed 66 files and the modifier/bar plan. Reconcile them against today's tree, not the December 3 branch snapshot.\n\n## Blockers and risks\n**P115(F013)/T620 depends on T599.** It owns both hosts' context menus: complete native press/release, focus/anchors/dismissal, and extension/plugin entries from the current window's AppStore. The host sink/queue and showcase right-press handler still exist. Do not add a temporary second presenter or copy another agent's uncommitted AppStore work. PaneName's layout/column defect belongs to T612; the proposed DockFrame header look still needs approval before changing it. T614's post-close CPU/freeze investigation is separate; a successful visual run does not close it.\n\n## How to resume\n1. `/planner load` in the main checkout, then `planner-handoff-show P114(F013)` and the relevant full task. Inspect `git -C ../heca-114-613 status --short --branch` and `git -C ../heca-114-613 diff --stat` before acting.\n2. Obtain approval for the T613 diff before any commit/PR, or agree which open P114 task to resume in its own worktree. Do not change phase or sibling statuses based on this capsule.\n3. If verification is repeated, start with the target the review touches; for the catalog use `cargo test -p heca-renderer --example showcase`. Use the worktree's `scripts/lint-changed.sh` for the integration gates.\n\n## Suggested skills\n`rust-best-practices` for the Rust review; `niri-skills` only if the selected task touches compositor layout or scrolling.",
   "handoffUpdatedAt": "2026-12-17T17:35:05.297Z",
   "handoffAudit": {
@@ -1934,12 +2114,12 @@
   ],
   "sessionInfo": [
     {
-      "sessionId": "mcp-process:4b031964-a8d3-4cd1-8c6c-ccfb3f2cd2f8",
-      "createdAt": "2026-12-29T13:25:43.436Z"
+      "sessionId": "mcp-process:e0a8af16-d0dc-4120-8320-d1479e346075",
+      "createdAt": "2026-12-29T15:38:14.952Z"
     },
     {
-      "sessionId": "mcp-process:e0a8af16-d0dc-4120-8320-d1479e346075",
-      "createdAt": "2026-12-29T12:51:52.813Z"
+      "sessionId": "mcp-process:4b031964-a8d3-4cd1-8c6c-ccfb3f2cd2f8",
+      "createdAt": "2026-12-29T13:25:43.436Z"
     },
     {
       "sessionId": "mcp-process:3c0f2e5d-9087-4f85-a01c-87a7ec99dbef",

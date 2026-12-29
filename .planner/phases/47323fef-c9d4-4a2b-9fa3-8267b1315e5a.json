@@ -10,8 +10,8 @@
   "contextReady": false,
   "contextReadyReason": "",
   "summary": "Every action — heca's, an extension's, a plugin's — declared once by name with label, args, policy and handler; WmAction and its name↔variant tables go.",
-  "description": "Reference: docs/ui-model.md — D11, D12, D19.\n\nCurrent state: a built-in action lives in six places — `WmAction` variant (heca/src/input/action.rs, 182 variants, 808 lines), the name→variant match (`input/build.rs` build_action, `input/names.rs` action_from_name), the handler (`heca/src/handlers/`), the registration by kind (`heca/src/app/registry/actions/mod.rs`, 119 `registry.register` calls), the descriptor (`heca/src/actions/builtins/`), the policy arm (`app/interaction.rs` action_policy). Extensions and plugins use a second path by name (`register_dynamic`, `extension.action(\"x\")…run(..)`, 24 files). An unknown name logs a debug line and does nothing (docs/widgets.md).\n\nWork: declare heca's own actions with the one declaration extensions use (name, label, description, icon, category, args, policy, confirm, handler), category by category; keys, config, RPC, palette and menus resolve by name; at the end remove WmAction, WmActionKind, action_from_name / build_action matching and per-kind registration (two paths coexist only inside this phase). Unknown action: an error naming it from the command line / RPC, a notification in the GUI; key bindings checked after every action is registered (D12). Names and arguments unchanged (`focus_pane`, `focus_dock`, `cursor_to` … — scripts, key files and heca-pro send them). Agree any public type removal with heca-pro first (D19). Related tasks to align: P035(F003)/T058, P022(F003)/T071, P051(F003)/T078, P080(F003)/T335 and T338.",
-  "descriptionUpdatedAt": "2026-12-01T10:46:23.532Z",
+  "description": "## P113 task moves\nT600 establishes the shared confirmation route for actions by name. T594 then uses it for kill_server, including GUI, CLI and RPC. Coordinate with P099/T591 on stopping or restarting a selected server. Keep confirmation behavior in one place.\n\nReference: docs/ui-model.md — D11, D12, D19.\n\nCurrent state: a built-in action lives in six places — `WmAction` variant (heca/src/input/action.rs, 182 variants, 808 lines), the name→variant match (`input/build.rs` build_action, `input/names.rs` action_from_name), the handler (`heca/src/handlers/`), the registration by kind (`heca/src/app/registry/actions/mod.rs`, 119 `registry.register` calls), the descriptor (`heca/src/actions/builtins/`), the policy arm (`app/interaction.rs` action_policy). Extensions and plugins use a second path by name (`register_dynamic`, `extension.action(\"x\")…run(..)`, 24 files). An unknown name logs a debug line and does nothing (docs/widgets.md).\n\nWork: declare heca's own actions with the one declaration extensions use (name, label, description, icon, category, args, policy, confirm, handler), category by category; keys, config, RPC, palette and menus resolve by name; at the end remove WmAction, WmActionKind, action_from_name / build_action matching and per-kind registration (two paths coexist only inside this phase). Unknown action: an error naming it from the command line / RPC, a notification in the GUI; key bindings checked after every action is registered (D12). Names and arguments unchanged (`focus_pane`, `focus_dock`, `cursor_to` … — scripts, key files and heca-pro send them). Agree any public type removal with heca-pro first (D19). Related tasks to align: P035(F003)/T058, P022(F003)/T071, P051(F003)/T078, P080(F003)/T335 and T338.",
+  "descriptionUpdatedAt": "2026-12-29T14:03:42.903Z",
   "notes": "",
   "goals": [],
   "nonGoals": [],
@@ -23,7 +23,8 @@
   "acceptedDecisions": [],
   "completionCriteria": [],
   "taskIds": [
-    "797afa36-c281-42ea-bf1d-a915c733465d"
+    "797afa36-c281-42ea-bf1d-a915c733465d",
+    "a5850917-8e4c-41c4-8468-a737924a120e"
   ],
   "tasks": [
     {
@@ -35,8 +36,8 @@
       "shortName": "actions-by-name-heca-s-actions",
       "title": "Actions by name: heca's actions declared like extensions', WmAction removed, unknown names reported",
       "status": "planned",
-      "description": "Execution task for phase P116(F013) — read the phase description and docs/ui-model.md (D11, D12, D19).\n\nInventory: 182 WmAction variants (heca/src/input/action.rs), 119 registry.register calls (heca/src/app/registry/actions/mod.rs), action_from_name (input/names.rs), build_action (input/build.rs), descriptors (actions/builtins/), action_policy (app/interaction.rs), confirm owner mapping (handlers/confirm.rs, T538 canceled into this). Extensions' path: extension.action(..)…run(..) and register_dynamic. Names and args unchanged. Unknown action: CLI/RPC error naming it, GUI notification; bindings checked once every action is registered.",
-      "descriptionUpdatedAt": "2026-12-01T10:47:21.474Z",
+      "description": "Execution task for phase P116(F013) — read the phase description and docs/ui-model.md (D11, D12, D19).\n\nInventory: 182 WmAction variants (heca/src/input/action.rs), 119 registry.register calls (heca/src/app/registry/actions/mod.rs), action_from_name (input/names.rs), build_action (input/build.rs), descriptors (actions/builtins/), action_policy (app/interaction.rs), confirm owner mapping (handlers/confirm.rs, T538 canceled into this). Extensions' path: extension.action(..)…run(..) and register_dynamic. Names and args unchanged. Unknown action: CLI/RPC error naming it, GUI notification; bindings checked once every action is registered.\n\n## Coordination after P113\nP116/T594 consumes the shared confirmation mechanism for kill_server after this migration. Keep a single confirmation owner across GUI, CLI and RPC; T594 owns the specific prompt, configuration and acceptance. The old WmAction match must not be reintroduced.",
+      "descriptionUpdatedAt": "2026-12-29T14:03:30.350Z",
       "notes": "",
       "statusLog": [],
       "decisions": [],
@@ -80,18 +81,90 @@
       "startedAt": "",
       "completedAt": "",
       "createdAt": "2026-12-01T10:47:21.406Z",
-      "updatedAt": "2026-12-01T10:47:21.406Z",
+      "updatedAt": "2026-12-29T14:03:30.345Z",
+      "sessionInfo": [],
+      "activeOwnerSession": ""
+    },
+    {
+      "id": "a5850917-8e4c-41c4-8468-a737924a120e",
+      "phaseId": "47323fef-c9d4-4a2b-9fa3-8267b1315e5a",
+      "number": 594,
+      "shortId": "EJMCB",
+      "priority": 11,
+      "shortName": "kill-server-asks-for-confirmat",
+      "title": "Kill Server asks for confirmation, as terminating or deleting a session does",
+      "status": "planned",
+      "description": "Found 2026-11-28: `kill_server` (palette \"Kill Server\", key `prefix+Ctrl+s Shift+k`, `heca --kill-server`, `heca rpc kill_server`) stops the server and every session's programs at once, with no confirmation — while `terminate_session` and `delete_session`, which touch one session, both ask.\n\nWhere the confirmations live today:\n- heca/src/actions/confirm.rs: `ConfirmSpec::for_session(owner, words)` maps `terminate_session` / `delete_session` to their message and verb from `[settings.session_text]` (`confirm_terminate`, `confirm_delete`, `terminate`, `delete`); `ConfirmSpec::destructive(owner, verb)`.\n- heca/src/handlers/confirm.rs: the action → config name map (`WmAction::TerminateSession { .. } => Some(\"terminate_session\")`, ~line 216) and the target/name filling (~239, ~282).\n- config.default.toml `[confirm]` (~line 491): `terminate_session = true`, `delete_session = true`.\n- The CLI path asks on the terminal: heca/src/app/cli/confirmation.rs (`ConfirmSpec::for_session(\"terminate_session\", ..)`, `confirm_prompt = \"Confirm? [y/N]: \"`).\n\nFix, in the same places, not a new path:\n- `[settings.session_text]` gains `confirm_kill_server` (\"The server will stop, and with it every session's programs. Sessions are saved and come back at the next start.\") and a verb (`kill_server` / \"Stop\").\n- `for_session` (or its generalisation) maps `kill_server`; the named action declares its confirmation through T600; `[confirm] kill_server = true` in config.default.toml with a comment.\n- `heca --kill-server` asks on the terminal the same way terminate does (`--yes` or the config switch skip it, as today for the others — check what terminate uses).\n- RPC: same rule as `terminate_session` over RPC.\n\nCheck: tests (sabotaged) — the window asks before stopping, `[confirm] kill_server = false` runs it at once, the CLI asks; docs (sessions.md table, configuration docs for `[confirm]`); clippy macOS + Windows; Antonio eye check: palette Kill Server shows the dialog, Cancel keeps everything running.\n\n## Coordination after P113\nT600 owns the common named-action declaration and confirmation routing (D11, D12, D19). Use that result for kill_server. Preserve the GUI, CLI and RPC acceptance above. Check both the current server and the selected-server paths in app/cli/servers.rs and handlers/sessions.rs, including noninteractive calls and cancellation. Coordinate with P099/T591 on restart and stop logging; neither task should introduce a second prompt. P118/T602 should reflect the final action contract.",
+      "descriptionUpdatedAt": "2026-12-29T14:03:29.779Z",
+      "notes": "",
+      "statusLog": [
+        {
+          "id": "01bb7d5f-bbac-49ca-aa18-f10ae3a5c906",
+          "date": "2026-12-29T13:56:10.893Z",
+          "fromStatus": "planned",
+          "toStatus": "planned",
+          "title": "moved P113(F013)/T594 → P116(F013)/T594",
+          "description": "Moved from P113(F013)/T594 to P116(F013)/T594; status unchanged."
+        }
+      ],
+      "decisions": [],
+      "acceptedDecisions": [],
+      "checklist": [
+        {
+          "id": "a5850917-8e4c-41c4-8468-a737924a120e-check-001-confirmation-spec-session-text-words-for-kill-server-confirm-kill-server-true",
+          "number": 1,
+          "title": "Confirmation spec + session_text words for kill_server; [confirm] kill_server = true",
+          "checked": false
+        },
+        {
+          "id": "a5850917-8e4c-41c4-8468-a737924a120e-check-002-window-path-asks-palette-key-cli-kill-server-asks-like-terminate-rpc-follows-the-same-rule",
+          "number": 2,
+          "title": "Window path asks (palette, key); CLI --kill-server asks like terminate; RPC follows the same rule",
+          "checked": false
+        },
+        {
+          "id": "a5850917-8e4c-41c4-8468-a737924a120e-check-003-tests-sabotaged-docs-sessions-md-confirm-docs-clippy-macos-windows-ci",
+          "number": 3,
+          "title": "Tests (sabotaged), docs (sessions.md, [confirm] docs), clippy macOS + Windows, CI",
+          "checked": false
+        },
+        {
+          "id": "a5850917-8e4c-41c4-8468-a737924a120e-check-004-antonio-eye-check",
+          "number": 4,
+          "title": "Antonio eye check",
+          "checked": false
+        }
+      ],
+      "subtasks": [],
+      "dependsOn": [
+        "797afa36-c281-42ea-bf1d-a915c733465d"
+      ],
+      "pauseSnapshot": null,
+      "pauseHistory": [],
+      "startedAt": "",
+      "completedAt": "",
+      "createdAt": "2026-11-28T12:35:24.328Z",
+      "updatedAt": "2026-12-29T14:03:29.778Z",
       "sessionInfo": [],
       "activeOwnerSession": ""
     }
   ],
   "createdAt": "2026-12-01T10:46:23.441Z",
-  "updatedAt": "2026-12-01T10:47:21.406Z",
+  "updatedAt": "2026-12-29T14:03:42.903Z",
   "handoff": "",
   "handoffUpdatedAt": "",
   "handoffAudit": null,
   "handoffReadAt": "",
   "handoffHistory": [],
-  "statusLog": [],
+  "statusLog": [
+    {
+      "id": "166f8c6d-4b16-490b-a3c4-52ccdcd137de",
+      "date": "2026-12-29T13:56:11.154Z",
+      "fromStatus": "draft",
+      "toStatus": "planned",
+      "title": "draft → planned",
+      "description": ""
+    }
+  ],
   "sessionInfo": []
 }
