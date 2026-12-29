@@ -149,6 +149,8 @@ impl Base {
     /// [`Cycling::running`](crate::animation::Cycling::running) plays and stops it,
     /// [`Cycling::restart`](crate::animation::Cycling::restart) starts it over. While the widget is
     /// not shown it does not move and asks for no frame; shown again, it starts from `from`.
+    /// A continuous repeating loop pauses while fully clipped. The first paint back in view
+    /// schedules its next step, even if the clip only reveals part of the widget.
     pub fn cycle<T: crate::animation::Interpolate>(
         &mut self,
         from: T,
@@ -207,10 +209,25 @@ impl Base {
         }
     }
 
-    pub(in crate::component) fn motion_runs(
+    pub(in crate::component) fn observes_motion(&self) -> bool {
+        self.runs.iter().any(|run| run.follows_paint())
+    }
+
+    /// A full frame decides about continuous loops only after the new clips are known.
+    pub(in crate::component) fn has_visible_motion(&self) -> bool {
+        self.runs
+            .iter()
+            .any(|run| run.follows_paint() && run.wake().is_some())
+    }
+
+    /// A clipped loop has no deadline. Other runs on the same owner keep theirs.
+    pub(in crate::component) fn active_runs(
         &self,
     ) -> impl Iterator<Item = &dyn crate::animation::run::Run> {
-        self.runs.iter().map(Box::as_ref).chain(self.paint_runs())
+        self.runs
+            .iter()
+            .map(Box::as_ref)
+            .filter(|run| !self.lifetime.clipped() || !run.follows_paint())
     }
 
     pub(in crate::component) fn paint_runs(
@@ -227,9 +244,26 @@ impl Base {
     /// **Step the values it moves by `dt` seconds** — the frame walk's, after presence. `shown`:
     /// this widget and every ancestor are shown, as the walk worked out. `true` while any of them
     /// still moves.
-    pub(crate) fn step_runs(&mut self, dt: f32, shown: bool) -> bool {
+    pub(in crate::component) fn step_runs(
+        &mut self,
+        dt: f32,
+        shown: bool,
+        pass: FramePass,
+    ) -> bool {
         self.runs_stepped = true;
-        self.motion_runs()
-            .fold(false, |moving, run| run.step(dt, shown) | moving)
+        let mut moving = false;
+        for run in self.runs.iter().map(Box::as_ref).chain(self.paint_runs()) {
+            if run.follows_paint() {
+                // Freeze a running loop, but still deliver hide/reset and first start.
+                // Otherwise a loop mounted hidden could have no wake on reveal.
+                if shown && self.lifetime.clipped() && run.wake().is_some() {
+                    continue;
+                }
+                moving |= run.step(dt, shown) && matches!(pass, FramePass::Advance);
+            } else {
+                moving |= run.step(dt, shown);
+            }
+        }
+        moving
     }
 }

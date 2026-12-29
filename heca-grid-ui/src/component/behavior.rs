@@ -712,53 +712,65 @@ impl<C: Component + ?Sized> FrameWalk for C {
     }
 
     fn tick_shown(&mut self, dt: f32, shown: bool) -> bool {
-        if self.base().surface {
-            self.base_mut().lifetime.surface_parent_shown = shown;
-        }
-        // Children that follow a value are put in step before anything steps, as the layout pass
-        // and the event router do — so a widget opened and stepped before any layout (a dialog
-        // raised by its handle) already has the parts its opening acts on.
-        crate::builders::apply_bound(self.base_mut());
-        // An action after a value changed (`on_change`) runs before anything steps.
-        super::reaction::run_due(self);
-        // The open flag and the presence it drives agree again: the widget's own show / close, so
-        // a surface that does more on the way up (an overlay placing the keyboard) does it here too.
-        if let Some(open) = self.base().take_open_due()
-            && self
-                .presence()
-                .is_some_and(crate::animation::Presence::is_open)
-                != open
-        {
-            if open && self.wraps_surface() {
-                let shown = shown && !self.base().hidden_before_layout();
-                super::wrapped_surface::prepare_focus(self.base_mut(), shown);
-            }
-            apply_open(self, open);
-        }
-        let shown = shown && self.is_shown();
-        let mut animating = self.base_mut().tick_presence_shown(dt, shown);
-        // The values it moves, after presence: an exit that just ended hides them this frame.
-        let shown =
-            shown && self.base().visible.get_untracked() && !self.base().hidden_before_layout();
-        if shown && self.base().lifetime.pending_surface_focus {
-            // The placement pass can check final visibility and use the mounted intent route.
-            self.base().mark_needs_layout();
-        }
-        animating |= self.base_mut().step_runs(dt, shown);
-        // And what the values it moves set off, in the same frame: an action following a moving
-        // value acts on this frame's value, before anything is laid out or drawn.
-        super::reaction::run_due(self);
-        for child in self.base_mut().children.iter_mut() {
-            animating |= child.tick_shown(dt, shown);
-        }
-        // And once they have stepped: a child whose exit ended this frame goes in this frame, not a
-        // frame later — so the frame it vanishes is the frame what is around it moves up.
-        crate::builders::apply_bound(self.base_mut());
-        animating
+        FramePass::Advance.walk(self, dt, shown)
     }
 
     fn next_redraw(&self) -> Option<f32> {
         subtree_next_redraw(self.base())
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum FramePass {
+    Advance,
+    BeforePaint,
+}
+
+impl FramePass {
+    pub(crate) fn walk(self, node: &mut (impl Component + ?Sized), dt: f32, shown: bool) -> bool {
+        if node.base().surface {
+            node.base_mut().lifetime.surface_parent_shown = shown;
+        }
+        // Children that follow a value are put in step before anything steps, as the layout pass
+        // and the event router do — so a widget opened and stepped before any layout (a dialog
+        // raised by its handle) already has the parts its opening acts on.
+        crate::builders::apply_bound(node.base_mut());
+        // An action after a value changed (`on_change`) runs before anything steps.
+        super::reaction::run_due(node);
+        // The open flag and the presence it drives agree again: the widget's own show / close, so
+        // a surface that does more on the way up (an overlay placing the keyboard) does it here too.
+        if let Some(open) = node.base().take_open_due()
+            && node
+                .presence()
+                .is_some_and(crate::animation::Presence::is_open)
+                != open
+        {
+            if open && node.wraps_surface() {
+                let shown = shown && !node.base().hidden_before_layout();
+                super::wrapped_surface::prepare_focus(node.base_mut(), shown);
+            }
+            apply_open(node, open);
+        }
+        let shown = shown && node.is_shown();
+        let mut animating = node.base_mut().tick_presence_shown(dt, shown);
+        // The values it moves, after presence: an exit that just ended hides them this frame.
+        let shown =
+            shown && node.base().visible.get_untracked() && !node.base().hidden_before_layout();
+        if shown && node.base().lifetime.pending_surface_focus {
+            // The placement pass can check final visibility and use the mounted intent route.
+            node.base().mark_needs_layout();
+        }
+        animating |= node.base_mut().step_runs(dt, shown, self);
+        // And what the values it moves set off, in the same frame: an action following a moving
+        // value acts on this frame's value, before anything is laid out or drawn.
+        super::reaction::run_due(node);
+        for child in node.base_mut().children.iter_mut() {
+            animating |= self.walk(child.as_mut(), dt, shown);
+        }
+        // And once they have stepped: a child whose exit ended this frame goes in this frame, not a
+        // frame later — so the frame it vanishes is the frame what is around it moves up.
+        crate::builders::apply_bound(node.base_mut());
+        animating
     }
 }
 
