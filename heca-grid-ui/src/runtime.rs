@@ -1,6 +1,7 @@
 //! The retained tree of one window. The host owns the event loop and the GPU; the library
 //! decides how to advance, measure and paint the tree.
 use crate::builders::{AsWidget, LayoutTarget};
+use crate::component::FramePass;
 use crate::{Component, Event, FrameWalk, Handled, LayoutEngine, PaintCx, Scene, Size, Theme};
 
 /// A native host's context for `on_mount(&self, cx: &C)`. The host installs one per window
@@ -181,7 +182,7 @@ impl<H: WindowHost> WindowFrame for H {
             project(self);
         }
         let root = self.ui_root();
-        root.moving = root.tree.layout_target().tick(elapsed);
+        root.moving = FramePass::BeforePaint.walk(root.tree.layout_target(), elapsed, true);
         root.measure(size);
         let mount = crate::component::intrinsic::context();
         if mount.effects.flush() {
@@ -198,6 +199,7 @@ impl<H: WindowHost> WindowFrame for H {
             root.tree.layout_target(),
             &mut root.presentations,
             &mut events,
+            &mut root.moving,
         );
         root.presentations.finish();
         if !events.is_empty()

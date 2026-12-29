@@ -17,6 +17,11 @@ pub(crate) type Observer = Rc<RefCell<crate::layout::Metrics>>;
 
 /// **One value moving**, as its base keeps it.
 pub(crate) trait Run {
+    /// A continuous loop has no completion or timed jump to deliver while clipped.
+    fn follows_paint(&self) -> bool {
+        false
+    }
+
     /// Timers and cycles start on their own. A transition at rest waits for its source.
     fn starts_on_mount(&self) -> bool {
         false
@@ -604,6 +609,11 @@ pub(crate) fn follow_control<T: Interpolate, V: Clone + PartialEq + 'static>(
 pub(crate) struct CycleRun<T>(pub(crate) Rc<RefCell<Looping<T>>>);
 
 impl<T: Interpolate> Run for CycleRun<T> {
+    fn follows_paint(&self) -> bool {
+        let cycle = self.0.borrow();
+        cycle.repeat == Repeat::Forever && cycle.easing.next_jump(0.).is_none()
+    }
+
     fn starts_on_mount(&self) -> bool {
         true
     }

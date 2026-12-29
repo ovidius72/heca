@@ -1,6 +1,39 @@
 use super::*;
 
 #[test]
+fn the_catalog_sleeps_above_the_animated_examples() {
+    let viewport = Size::new(1400., 900.);
+    let build = |theme: Theme| build_ui(&theme, ThemeCtl::for_theme(&theme));
+    let mut still = Theme::default();
+    still.colors.widgets.spinner.period = Motion::Time(Duration::ZERO);
+    // Keep both pages mounted so the two scenes share the same decoded image handles.
+    let mut control = build(still);
+    let mut catalog = build(Theme::default());
+    let frame = |page: &mut BuiltUi| {
+        page.ui
+            .frame(viewport, heca_grid_ui::testing::FRAME_SECONDS)
+    };
+    for _ in 0..8 {
+        frame(&mut control);
+        frame(&mut catalog);
+    }
+    let immediate = |page: &mut BuiltUi| {
+        (0..20)
+            .filter(|_| {
+                frame(page);
+                page.ui.root.next_redraw() == Some(0.)
+            })
+            .count()
+    };
+    assert_eq!(
+        (immediate(&mut control), immediate(&mut catalog)),
+        (0, 0),
+        "immediate redraws in 20 idle frames"
+    );
+    assert!(frame(&mut catalog).iter().eq(frame(&mut control).iter()));
+}
+
+#[test]
 fn clicking_a_visible_control_does_not_move_the_page() {
     fn visible_controls(node: &dyn Component, viewport: Size, points: &mut Vec<Point>) {
         let b = node.base();

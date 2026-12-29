@@ -24,7 +24,7 @@ fn redraw_with_ancestor_tip(base: &crate::Base, hand_tip_above: bool, shown: boo
     }
     if shown
         && !base.runs_stepped
-        && (base.presence.is_animated() || base.runs.iter().any(|run| run.starts_on_mount()))
+        && (base.presence.is_animated() || base.active_runs().any(|run| run.starts_on_mount()))
     {
         return Some(0.);
     }
@@ -36,7 +36,7 @@ fn redraw_with_ancestor_tip(base: &crate::Base, hand_tip_above: bool, shown: boo
     }
     if shown {
         soonest = soonest_redraw(soonest, crate::widgets::tooltip::wake(base, hand_tip_above));
-        for run in &base.runs {
+        for run in base.active_runs() {
             soonest = soonest_redraw(soonest, run.wake());
         }
     }
