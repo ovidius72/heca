@@ -1051,9 +1051,9 @@
       "priority": 15,
       "shortName": "codex-0-180-options-and-unknow",
       "title": "Codex 0.180 options and unknown launch options in the resume grammar",
-      "status": "in-progress",
-      "description": "Found after T603 (PR #381). The resume grammars are hand-written tables of each harness's options (heca/src/agent/drivers/{codex,claude,pi,opencode}.rs, read by heca/src/agent/drivers/resume.rs).\n\nCurrent state:\n- heca/src/agent/drivers/codex.rs:11-100: GRAMMAR copied from codex-cli 0.167.2. Installed codex-cli 0.180.0 (`codex --help`) adds `--cloud` (flag) and `--env <ENV_ID>`; the `cloud` subcommand of 0.167.2 is gone (kept: older Codex still has it).\n- heca/src/agent/drivers/resume.rs Grammar::parts: an option not listed takes the next word that is not an option as its value (Arity::Optional for unknown). So `codex --cloud \"fix it\"` reads \"fix it\" as --cloud's value: Grammar::read keeps it and does not set opens_conversation. Effect: a reported Codex resumes as `codex resume <id> --cloud \"fix it\"` (prompt sent again); an unreported one never typed into restarts as launched (a new conversation with the same prompt).\n\nDesired:\n1. Codex grammar matches codex-cli 0.180.0: --cloud and --env <ENV_ID> listed with their arity (semantics verified in the Codex source/help, quoted in codex.rs).\n2. For every harness: an option the grammar does not know, followed by a word it took as its value, makes the launch count as opening a conversation (AgentDriver::opens_conversation true) — that word may be a prompt. The resume rebuild is unchanged (the option and its word are still kept as written). An attached value (--x=v) is a value, not a prompt.\n\nSteps: verify --cloud/--env in codex 0.180; update GRAMMAR and its doc; mark a guessed value in resume.rs Part::Option (set in parts(), read in read()); update the Grammar.options doc and docs/server-client-architecture.md / docs/extending-heca.md where opens_conversation is described; tests in heca/src/agent/drivers/resume_tests.rs (every_harness_tells_a_launch_that_opens_a_conversation_from_one_that_does_not), each failing with its defect restored.\n\nOut of scope (separate, not filed): a check that compares each grammar with the installed program's --help.",
-      "descriptionUpdatedAt": "2026-12-29T19:48:57.866Z",
+      "status": "done",
+      "description": "Found after T603 (PR #381). The resume grammars are hand-written tables of each harness's options (heca/src/agent/drivers/{codex,claude,pi,opencode}.rs, read by heca/src/agent/drivers/resume.rs).\n\nCurrent state:\n- heca/src/agent/drivers/codex.rs:11-100: GRAMMAR copied from codex-cli 0.167.2. Installed codex-cli 0.180.0 (`codex --help`) adds `--cloud` (flag) and `--env <ENV_ID>`; the `cloud` subcommand of 0.167.2 is gone (kept: older Codex still has it).\n- heca/src/agent/drivers/resume.rs Grammar::parts: an option not listed takes the next word that is not an option as its value (Arity::Optional for unknown). So `codex --cloud \"fix it\"` reads \"fix it\" as --cloud's value: Grammar::read keeps it and does not set opens_conversation. Effect: a reported Codex resumes as `codex resume <id> --cloud \"fix it\"` (prompt sent again); an unreported one never typed into restarts as launched (a new conversation with the same prompt).\n\nDesired:\n1. Codex grammar matches codex-cli 0.180.0: --cloud and --env <ENV_ID> listed with their arity (semantics verified in the Codex source/help, quoted in codex.rs).\n2. For every harness: an option the grammar does not know, followed by a word it took as its value, makes the launch count as opening a conversation (AgentDriver::opens_conversation true) — that word may be a prompt. The resume rebuild is unchanged (the option and its word are still kept as written). An attached value (--x=v) is a value, not a prompt.\n\nSteps: verify --cloud/--env in codex 0.180; update GRAMMAR and its doc; mark a guessed value in resume.rs Part::Option (set in parts(), read in read()); update the Grammar.options doc and docs/server-client-architecture.md / docs/extending-heca.md where opens_conversation is described; tests in heca/src/agent/drivers/resume_tests.rs (every_harness_tells_a_launch_that_opens_a_conversation_from_one_that_does_not), each failing with its defect restored.\n\nOut of scope (separate, not filed): a check that compares each grammar with the installed program's --help.\n\n---\n**Completion summary:**\nShipped in PR #382 (commit c02c1cfe, merge e3bd3cf9). Codex resume grammar matches codex-cli 0.180.0: --cloud (flag) and --env <ENV_ID> (one value) are the user's own options and stay on resume; cloud/apply/a stay listed as subcommands of earlier releases; option list verified equal to `codex --help` and `codex resume --help` 0.180.0. Every built-in harness: a word taken as the value of an option the grammar does not list is a guess (Part::Option.guessed, set in Grammar::parts, read in Grammar::read) and makes opens_conversation true; resumed launch unchanged; attached --x=value is not a guess. Docs: AgentDriver::opens_conversation comment (heca-core), docs/extending-heca.md, docs/server-client-architecture.md. Files: heca/src/agent/drivers/{codex.rs,resume.rs,resume_tests.rs}, heca-core/src/agent/driver.rs, two docs. Verification: heca-review clean at Pass 3/5 (self-review, not independent); lint-changed fmt/clippy/test (heca 1693, heca-core 325); Windows clippy; cargo doc; 4 sabotages each failing a test; app check on an isolated server with a fake codex through heca's wrapper: -m gpt-5 and --cloud --env env_42 restart as launched, --cloud fixit and an unknown option + word do not. CI: Linux and Windows passed; macOS job never acquired a runner (GitHub capacity), merged on local macOS evidence by Antonio's decision. Unverified: whether a Codex Cloud session resumes with `codex resume <id> --cloud` (needs a real Cloud session); the restart notice was not seen on screen (headless test).",
+      "descriptionUpdatedAt": "2026-12-29T23:37:59.073Z",
       "notes": "",
       "statusLog": [
         {
@@ -1063,6 +1063,14 @@
           "toStatus": "in-progress",
           "title": "planned → in-progress",
           "description": ""
+        },
+        {
+          "id": "f5c730cf-843a-41e3-ad0b-0f8aa135ee84-check-002-in-progress-done",
+          "date": "2026-12-29T23:37:59.071Z",
+          "fromStatus": "in-progress",
+          "toStatus": "done",
+          "title": "in-progress → done",
+          "description": "Shipped in PR #382 (commit c02c1cfe, merge e3bd3cf9). Codex resume grammar matches codex-cli 0.180.0: --cloud (flag) and --env <ENV_ID> (one value) are the user's own options and stay on resume; cloud/apply/a stay listed as subcommands of earlier releases; option list verified equal to `codex --help` and `codex resume --help` 0.180.0. Every built-in harness: a word taken as the value of an option the grammar does not list is a guess (Part::Option.guessed, set in Grammar::parts, read in Grammar::read) and makes opens_conversation true; resumed launch unchanged; attached --x=value is not a guess. Docs: AgentDriver::opens_conversation comment (heca-core), docs/extending-heca.md, docs/server-client-architecture.md. Files: heca/src/agent/drivers/{codex.rs,resume.rs,resume_tests.rs}, heca-core/src/agent/driver.rs, two docs. Verification: heca-review clean at Pass 3/5 (self-review, not independent); lint-changed fmt/clippy/test (heca 1693, heca-core 325); Windows clippy; cargo doc; 4 sabotages each failing a test; app check on an isolated server with a fake codex through heca's wrapper: -m gpt-5 and --cloud --env env_42 restart as launched, --cloud fixit and an unknown option + word do not. CI: Linux and Windows passed; macOS job never acquired a runner (GitHub capacity), merged on local macOS evidence by Antonio's decision. Unverified: whether a Codex Cloud session resumes with `codex resume <id> --cloud` (needs a real Cloud session); the restart notice was not seen on screen (headless test)."
         }
       ],
       "decisions": [],
@@ -1098,20 +1106,20 @@
       "pauseSnapshot": null,
       "pauseHistory": [],
       "startedAt": "2026-12-29T19:49:05.100Z",
-      "completedAt": "",
+      "completedAt": "2026-12-29T23:37:59.071Z",
       "createdAt": "2026-12-29T19:48:57.781Z",
-      "updatedAt": "2026-12-29T20:48:02.829Z",
+      "updatedAt": "2026-12-29T23:37:59.071Z",
       "sessionInfo": [
         {
           "sessionId": "mcp-process:04f76a0b-7292-4b4a-827a-08620706c58f",
           "createdAt": "2026-12-29T19:49:04.958Z"
         }
       ],
-      "activeOwnerSession": "mcp-process:04f76a0b-7292-4b4a-827a-08620706c58f"
+      "activeOwnerSession": ""
     }
   ],
   "createdAt": "2026-11-24T09:48:30.358Z",
-  "updatedAt": "2026-12-29T20:48:02.829Z",
+  "updatedAt": "2026-12-29T23:37:59.071Z",
   "handoff": "",
   "handoffUpdatedAt": "",
   "handoffAudit": null,
@@ -1140,6 +1148,14 @@
       "fromStatus": "done",
       "toStatus": "in-progress",
       "title": "done → in-progress",
+      "description": ""
+    },
+    {
+      "id": "c2f3f006-d6f2-4053-b2c6-5ecc27aab0b7",
+      "date": "2026-12-29T23:37:59.130Z",
+      "fromStatus": "in-progress",
+      "toStatus": "done",
+      "title": "in-progress → done",
       "description": ""
     }
   ],
