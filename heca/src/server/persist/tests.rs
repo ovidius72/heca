@@ -231,20 +231,53 @@ fn a_write_is_due_a_delay_after_the_first_change_and_only_then() {
     );
 }
 
+fn on_disk(store: &SessionStore) -> String {
+    match store.file.read(|text| Ok(text.to_owned())) {
+        heca_config::state_file::Read::Read { value, .. } => value,
+        other => panic!("the file was not written: {other:?}"),
+    }
+}
+
 #[test]
 fn a_file_the_user_deleted_is_written_again_even_when_nothing_changed() {
     let root = tempfile::tempdir().unwrap();
     let mut store = store(root.path(), "").unwrap();
     let all = file(vec![saved(1, "a")]);
     store.save(&all);
-    let text = |store: &SessionStore| match store.file.read(|text| Ok(text.to_owned())) {
-        heca_config::state_file::Read::Read { value, .. } => value,
-        other => panic!("the file was not written: {other:?}"),
-    };
-    let first = text(&store);
+    let first = on_disk(&store);
     store.file.remove().unwrap();
     store.save(&all);
-    assert_eq!(text(&store), first);
+    assert_eq!(on_disk(&store), first);
+}
+
+/// **A file an older heca wrote is written back in this build's shape as soon as it is read**, so it
+/// never stays in the old one: what it lacked is written as it was read.
+#[test]
+fn a_file_in_an_older_shape_is_written_back_in_this_one_as_soon_as_it_is_read() {
+    let root = tempfile::tempdir().unwrap();
+    let mut store = store(root.path(), "").unwrap();
+    let mut session = saved(1, "a");
+    let mut harness = terminal(TerminalOwner::Pane(session.panes().next().unwrap()));
+    harness.agent = Some(crate::server::sessions::RecordedAgent {
+        driver: "codex".into(),
+        session_id: None,
+        reported: false,
+        typed_into: true,
+    });
+    session.terminals = vec![harness];
+    let (current, _) = file(vec![session]).encode().unwrap();
+    let mut older: serde_json::Value = serde_json::from_str(&current).unwrap();
+    let agent = older["sessions"][0]["terminals"][0]["agent"]
+        .as_object_mut()
+        .unwrap();
+    agent.remove("reported");
+    agent.remove("typed_into");
+    let older = serde_json::to_string_pretty(&older).unwrap();
+    store.file.write_bytes(older.as_bytes()).unwrap();
+    assert_ne!(older, current);
+    let loaded = store.load();
+    assert_eq!(loaded.saved.sessions.len(), 1, "{:?}", loaded.problems);
+    assert_eq!(on_disk(&store), current);
 }
 
 #[test]

@@ -26,19 +26,16 @@ use serde::de::DeserializeOwned;
 /// real environment for the programs it starts). Not passed on to programs in panes.
 pub const DATA_DIR_ENV: &str = "HECA_DATA_DIR";
 
-/// The same for the config folder (`crate::loader::config_dir`).
-pub const CONFIG_DIR_ENV: &str = "HECA_CONFIG_DIR";
+/// The same for the config folder, which [`heca_theme::user_dirs`] reads: set, it is the only folder
+/// a user's own files are read from and written to.
+pub use heca_theme::CONFIG_DIR_ENV;
 
 /// **The variables that belong to this heca and to no program it starts** — removed from every
 /// pane's environment, so a heca started inside a pane uses the normal folders.
 pub const HOST_ONLY_ENV: &[&str] = &[CONFIG_DIR_ENV, DATA_DIR_ENV];
 
-/// A folder named by environment variable `name`, when it is set and not empty.
-pub fn folder_from_env(name: &str) -> Option<PathBuf> {
-    std::env::var_os(name)
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-}
+/// A folder named by an environment variable, when it is set and not empty.
+pub use heca_theme::folder_from_env;
 
 /// **heca's data folder** — `HECA_DATA_DIR` when set, else `~/.local/share/heca` on Linux and
 /// `~/Library/Application Support/heca` on macOS. `None` when the platform has no answer.

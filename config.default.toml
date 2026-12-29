@@ -379,7 +379,7 @@ enabled = false
 feedback_events = ["PermissionRequest", "Notification:permission_prompt", "Notification:idle_prompt", "Stop", "StopFailure"]
 name = "Claude Code"
 executables = ["claude"]
-not_reporting = "Claude Code has not reported to heca yet. If this stays once you type, its heca hooks are not installed: run `heca install integration claude`."
+not_reporting = "Claude Code reports to heca only through heca's hooks; if it never does, they are not installed: run `heca install integration claude`. Until it reports, heca cannot bring this conversation back after a restart; `claude --resume` lists it."
 [settings.agents.programs.claude.reports]
 SessionStart = "waiting_input"
 UserPromptSubmit = "working"
@@ -403,9 +403,11 @@ enabled = false
 feedback_events = ["PermissionRequest", "Stop"]
 name = "Codex"
 executables = ["codex"]
-# What the agent's line says until Codex first reports. Codex runs a hook only once you have
-# approved it — it asks when it starts, and again whenever a hook changes.
-not_reporting = "Codex has not reported to heca yet. If this stays once you type, heca's hooks were not approved when Codex started: approve them when Codex asks, or later with /hooks."
+# How Codex reports to heca, shown on the agent's line until Codex first reports, and in the notice
+# of a restart that could not continue its conversation. Codex runs a hook only once you have
+# approved it — it asks when it starts, and again whenever a hook changes — and offers heca no
+# other way to know which conversation a pane holds.
+not_reporting = "Codex reports to heca only through heca's hooks, and runs them once you approve them: when Codex asks at start, or later with /hooks. Until then heca cannot bring this conversation back after a restart; `codex resume` lists it."
 [settings.agents.programs.codex.reports]
 SessionStart = "waiting_input"
 UserPromptSubmit = "working"

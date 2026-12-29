@@ -124,6 +124,10 @@ impl AgentDriver for Driver {
     fn session_of(&self, launch: &ProcessLaunch) -> Option<String> {
         self.resume?.session(&launch.arguments)
     }
+    fn opens_conversation(&self, launch: &ProcessLaunch) -> bool {
+        self.resume
+            .is_none_or(|grammar| grammar.opens_conversation(&launch.arguments))
+    }
     fn open_elsewhere(&self, original: &ProcessLaunch, session_id: &str) -> Option<String> {
         self.resume?.open_elsewhere?(original, session_id)
     }

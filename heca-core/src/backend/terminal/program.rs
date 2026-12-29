@@ -66,7 +66,11 @@ impl TerminalBackend {
     }
 
     fn set_agent(&mut self, state: Option<crate::agent::AgentState>) {
-        let state = state.map(|report| report.retain_session(self.runtime.agent.as_ref()));
+        let state = state.map(|report| {
+            report
+                .retain_session(self.runtime.agent.as_ref())
+                .retain_run(self.runtime.agent.as_ref())
+        });
         if self.runtime.agent == state {
             return;
         }

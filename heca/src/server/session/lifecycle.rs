@@ -62,6 +62,8 @@ impl SessionRuntime {
                         .map(|agent| crate::server::sessions::RecordedAgent {
                             driver: agent.driver.clone(),
                             session_id: agent.session_id.clone(),
+                            reported: agent.program_reported(),
+                            typed_into: agent.typed_into(),
                         });
                 Some(crate::server::sessions::RecordedTerminal {
                     display_title: self.state.backends.custom_title(id).map(str::to_owned),

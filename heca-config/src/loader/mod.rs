@@ -279,6 +279,7 @@ impl AppConfig {
             files.push((path, user));
         }
         let found_user = !files.is_empty();
+        let user_files = files.len();
         // The project's own file goes on last, so any key it sets wins. A broken one is reported
         // and left out: a project's typo must not take the user's whole configuration with it.
         let project = match folder.map_or_else(read_project, read_project_in) {
@@ -295,7 +296,8 @@ impl AppConfig {
         if let Some((path, project)) = &applied {
             files.push((path.clone(), project.clone()));
         }
-        let config = layered(value, applied)?;
+        let config = layered(value, applied)
+            .map_err(|error| blame_user_file(error, &files[..user_files]))?;
         for (path, file) in &files {
             unread::report(path, file, &config);
         }
@@ -333,7 +335,32 @@ fn layered(
             Err(e) => eprintln!("[heca] project settings ignored: {e}"),
         }
     }
-    finish(user, &config_dir().join("config.toml"))
+    let read = user_config_path().unwrap_or_else(|| config_dir().join("config.toml"));
+    finish(user, &read)
+}
+
+/// **An error in the user's merged files, said of the file that holds it.** The files are merged
+/// before the result is checked, so that check cannot tell which one is wrong: each is laid in turn
+/// over the defaults and the files before it, and the first that gives this same error is the one —
+/// an error a later file corrects is not the merged one. Done only on error, so a valid config is
+/// checked once.
+fn blame_user_file(error: ConfigError, files: &[(PathBuf, toml::Value)]) -> ConfigError {
+    let ConfigError::Invalid { message, .. } = &error else {
+        return error;
+    };
+    let mut value = embedded_base();
+    for (path, user) in files {
+        value = deep_merge(value, user.clone());
+        if let Err(ConfigError::Invalid { message: own, .. }) = finish(value.clone(), path)
+            && own == *message
+        {
+            return ConfigError::Invalid {
+                path: path.clone(),
+                message: own,
+            };
+        }
+    }
+    error
 }
 
 /// Turn a merged value into a validated [`Config`]; `blame` names the file an error points at.
@@ -369,8 +396,9 @@ pub fn user_config_path() -> Option<PathBuf> {
 }
 
 /// **Where the user's own file `name` lives**, in priority order — the folders of
-/// [`heca_theme::user_dirs`] (`~/.config/heca`, then the system's config folder), the one search
-/// order every user file shares with the themes.
+/// [`heca_theme::user_dirs`] (the `HECA_CONFIG_DIR` folder alone when it is set; else
+/// `~/.config/heca`, then the system's config folder), the one search order every user file shares
+/// with the themes.
 fn user_file_paths(name: &str) -> [Option<PathBuf>; 2] {
     let mut dirs = heca_theme::user_dirs()
         .into_iter()
@@ -470,22 +498,16 @@ fn validate_config(config: &Config) -> Result<(), String> {
     Ok(())
 }
 
-/// **heca's config folder** — `HECA_CONFIG_DIR` when set, else `heca` in the platform's config
-/// folder (`~/.config/heca`).
+/// **heca's config folder** — `HECA_CONFIG_DIR` when set, else the system's config folder for heca
+/// ([`heca_theme::config_dir`]).
 pub fn config_dir() -> PathBuf {
-    config_dir_given(crate::state_file::folder_from_env(
-        crate::state_file::CONFIG_DIR_ENV,
-    ))
+    config_dir_given(heca_theme::moved_config_dir())
 }
 
 /// [`config_dir`] with the variable's value given, so it can be tested without touching the
 /// process's environment.
 pub(crate) fn config_dir_given(from_env: Option<PathBuf>) -> PathBuf {
-    from_env.unwrap_or_else(|| {
-        dirs::config_dir()
-            .unwrap_or_else(|| PathBuf::from("."))
-            .join("heca")
-    })
+    from_env.unwrap_or_else(heca_theme::config_dir)
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════

@@ -76,9 +76,10 @@ impl SessionStore {
         })
     }
 
-    /// **Read the file.** Total: a file that is missing is no sessions; one that cannot be read at
-    /// all — not JSON, or a version this build does not know — is no sessions and one problem, and
-    /// is moved aside so the next write cannot destroy what a newer heca left there.
+    /// **Read the file**, and write it back at once in this build's shape when it was in another.
+    /// Total: a file that is missing is no sessions; one that cannot be read at all — not JSON, or a
+    /// version this build does not know — is no sessions and one problem, and is moved aside so the
+    /// next write cannot destroy what a newer heca left there.
     pub(crate) fn load(&mut self) -> Loaded {
         let empty = |problems| Loaded {
             saved: Saved {
@@ -94,6 +95,9 @@ impl SessionStore {
                 text,
             } => {
                 self.on_disk = Some(text);
+                // **Written back at once in this build's shape**, so a file an older heca wrote never
+                // stays in its old shape: what it lacked is written as it was read.
+                self.save(&saved);
                 Loaded { saved, problems }
             }
             heca_config::state_file::Read::Unusable(why) => empty(vec![why]),

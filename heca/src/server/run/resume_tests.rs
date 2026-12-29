@@ -493,6 +493,66 @@ fn a_harness_that_never_had_a_conversation_starts_again_as_it_was() {
     assert!(notices(&mut server, "Work").is_empty(), "nothing to report");
 }
 
+/// **A harness that never reported itself is not restarted blind once it was typed into.** Codex
+/// runs heca's hooks only once they are approved; until then the only report is heca's own at launch,
+/// and Codex may hold a conversation heca was never told about. The pane gets the user's shell, never
+/// a new conversation, and the notice gives the driver's own word on how its program reports.
+#[test]
+fn a_harness_that_never_reported_itself_gets_a_shell_and_its_driver_s_word() {
+    let text = "[settings.agents.programs.\"demo.resuming\"]\nenabled = true\nnot_reporting = \"Demo reports only through approved hooks.\"\n";
+    set_harness_run(HarnessRun {
+        reports: false,
+        typed_into: true,
+    });
+    let (mut server, _, agent, _root) = restarted_with(text, None, "demo.resuming");
+    let launches = started_in(&agent);
+    assert!(
+        matches!(launches.as_slice(), [Program::Shell]),
+        "started as {launches:?}"
+    );
+    let shown = notices(&mut server, "Work");
+    let [(title, Some(body))] = shown.as_slice() else {
+        panic!("reported {shown:?}")
+    };
+    assert!(
+        title.starts_with("Demo in pane ") && title.ends_with(" (Work) was not resumed"),
+        "{title}"
+    );
+    for said in [
+        "never reported its own session identity",
+        "A new conversation was not started",
+        "Demo reports only through approved hooks.",
+    ] {
+        assert!(body.contains(said), "missing {said:?}: {body}");
+    }
+}
+
+/// **A harness nothing could have put in a conversation starts again as it was**, reported or not:
+/// never typed into, and launched opening none (a Codex or OpenCode left alone has not reported yet).
+/// One whose launch opened a conversation of its own is still not restarted blind.
+#[test]
+fn a_harness_never_typed_into_starts_again_as_it_was_unless_its_launch_opened_one() {
+    set_harness_run(HarnessRun {
+        reports: false,
+        typed_into: false,
+    });
+    let (mut server, _, agent, _root) = restarted_with(DRIVERS_ON, None, "demo.resuming");
+    let launches = started_in(&agent);
+    assert!(
+        matches!(launches.as_slice(), [Program::Recorded(launch)] if *launch == harness(&agent)),
+        "started again as launched: {launches:?}"
+    );
+    assert!(notices(&mut server, "Work").is_empty(), "nothing to report");
+
+    let (mut server, _, agent, _root) = restarted_with(DRIVERS_ON, None, "demo.plain");
+    let launches = started_in(&agent);
+    assert!(
+        matches!(launches.as_slice(), [Program::Shell]),
+        "its launch opened a conversation: {launches:?}"
+    );
+    assert_eq!(notices(&mut server, "Work").len(), 1);
+}
+
 #[test]
 fn managed_widget_factory_arguments_follow_resume_programs() {
     #[derive(serde::Serialize, serde::Deserialize)]

@@ -160,14 +160,19 @@ ran in each pane. A terminated session stays terminated until Restart; a deleted
 `save_sessions = false` keeps nothing. `resume_programs` and `resume_harness` are independent
 `[settings]` switches, both defaulting to true, for relaunching ordinary programs (with their exact
 arguments) and resuming harnesses through their driver and native session ID. A disabled category,
-and a harness that cannot be resumed (it never reported, or a driver without resume), leaves the pane
-with your normal shell; a harness is never started as a new conversation in place of one, and you are
-told. A harness that never had a conversation (nothing typed in Codex or OpenCode yet) simply starts
-again as it was. A program heca brought back (an agent, or `nvim` typed in a shell) runs as the pane's
-own program, so when it ends the pane gets your shell in its folder — as quitting it did before the
-restart — unless the pane's close policy closes it. A missing folder (a worktree deleted since)
-gives a shell in the nearest folder above it that still exists — your home folder when only the
-root is left — and the notice says where it started.
+and a harness that cannot be resumed (it never reported itself, or a driver without resume), leaves
+the pane with your normal shell; a harness is never started as a new conversation in place of one,
+and you are told. A harness that never had a conversation (nothing typed in Codex or OpenCode yet)
+simply starts again as it was. **Codex tells heca its conversation only through heca's hooks**, and
+runs them only once you approve them — when it asks at start, or later with `/hooks`. Until then
+its line says so, and after a restart a pane you typed into gets your shell and that notice, never
+a new conversation; `codex resume` in it lists the old one. A Codex you never typed into, started
+without a prompt, has no conversation and starts again as it was. A program heca brought back (an
+agent, or `nvim` typed in a shell) runs as the pane's own program, so when it ends the pane gets
+your shell in its folder — as quitting it did before the restart — unless the pane's close policy
+closes it. A missing folder (a worktree deleted since) gives a shell in the nearest folder above it
+that still exists — your home folder when only the root is left — and the notice says where it
+started.
 
 **One conversation, one pane.** A harness conversation already open in another heca pane, in any
 session, is not resumed a second time: the second pane gets your shell. Nor is one that runs

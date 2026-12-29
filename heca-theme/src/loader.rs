@@ -13,10 +13,38 @@ pub fn config_dir() -> PathBuf {
         .join("heca")
 }
 
-/// **The folders a user's own files are read from, in priority order** — `~/.config/heca`, then the
-/// system's configuration folder ([`config_dir`]). The one search order for `config.toml`,
+/// **The environment variable that moves heca's config folder** — set, that folder is the only one a
+/// user's own files are read from and written to ([`user_dirs`]); the platform's folders are not
+/// looked at.
+pub const CONFIG_DIR_ENV: &str = "HECA_CONFIG_DIR";
+
+/// A folder named by environment variable `name`, when it is set and not empty — how every variable
+/// that moves one of heca's folders is read.
+pub fn folder_from_env(name: &str) -> Option<PathBuf> {
+    std::env::var_os(name)
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+}
+
+/// The folder [`CONFIG_DIR_ENV`] moves heca's config to, when it is set.
+pub fn moved_config_dir() -> Option<PathBuf> {
+    folder_from_env(CONFIG_DIR_ENV)
+}
+
+/// **The folders a user's own files are read from, in priority order** — the folder
+/// [`CONFIG_DIR_ENV`] names, alone, when it is set; else `~/.config/heca`, then the system's
+/// configuration folder ([`config_dir`]). The one search order for `config.toml`,
 /// `keybindings.toml`, the icon and the `themes/` folder, so a file is found wherever the others are.
 pub fn user_dirs() -> Vec<PathBuf> {
+    user_dirs_given(moved_config_dir())
+}
+
+/// [`user_dirs`] with the moved folder given, so it can be tested without touching the process's
+/// environment.
+fn user_dirs_given(moved: Option<PathBuf>) -> Vec<PathBuf> {
+    if let Some(moved) = moved {
+        return vec![moved];
+    }
     let mut dirs: Vec<PathBuf> = dirs::home_dir()
         .map(|home| home.join(".config").join("heca"))
         .into_iter()
@@ -305,6 +333,22 @@ mod tests {
         assert!(themes.contains(&"grid_tron".to_string()));
         assert!(themes.contains(&"mocha".to_string()));
         assert!(themes.contains(&"latte".to_string()));
+    }
+
+    /// **A moved config folder is the only one**: with `HECA_CONFIG_DIR` set, no file is read from or
+    /// written to `~/.config/heca` or the system's folder.
+    #[test]
+    fn a_moved_config_folder_is_the_only_user_folder() {
+        let moved = PathBuf::from("/tmp/heca-test-config");
+        assert_eq!(user_dirs_given(Some(moved.clone())), [moved]);
+        let normal = user_dirs_given(None);
+        assert_eq!(
+            normal.first(),
+            dirs::home_dir()
+                .map(|home| home.join(".config").join("heca"))
+                .as_ref()
+        );
+        assert!(normal.contains(&config_dir()));
     }
 }
 

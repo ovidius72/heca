@@ -25,6 +25,10 @@ thread_local! {
     static STARTED: RefCell<Vec<TerminalSpec>> = const { RefCell::new(Vec::new()) };
     /// The native session identity a harness started now reports, and the driver it reports under.
     static HARNESS: RefCell<(Option<String>, String)> = RefCell::new((None, "demo.resuming".into()));
+    /// How a harness started now runs: whether it reports itself, and whether the pane types into it.
+    static HARNESS_RUN: std::cell::Cell<HarnessRun> = const {
+        std::cell::Cell::new(HarnessRun { reports: true, typed_into: true })
+    };
     static CONFIG: RefCell<Option<heca_config::loader::AppConfig>> = const { RefCell::new(None) };
 }
 
@@ -58,10 +62,19 @@ fn recording(
         .is_some_and(|name| name == "harness")
     {
         let (native, driver) = HARNESS.with(|harness| harness.borrow().clone());
-        let mut agent = AgentState::new(driver, "Demo", AgentStatus::new("working"));
+        let run = HARNESS_RUN.get();
+        let status = AgentStatus::new("working");
+        let mut agent = if run.reports {
+            AgentState::new(driver, "Demo", status)
+        } else {
+            AgentState::launched(driver, "Demo", status)
+        };
         agent.launch = Some(launch.clone());
         agent.session_id = native;
         runtime.agent = Some(agent);
+        if run.typed_into {
+            runtime.note_input();
+        }
     }
     let mut backend = FakeBackend::new(spec.grid.0, spec.grid.1);
     backend.set_launch(launch);
@@ -73,10 +86,12 @@ fn project(_: &Path) -> heca_config::loader::AppConfig {
     CONFIG.with(|config| config.borrow().clone().expect("a test booted a server"))
 }
 
-/// A driver `demo.<id>` that continues a conversation by adding `--resume <id>`, or cannot.
+/// A driver `demo.<id>` that continues a conversation by adding `--resume <id>`, or cannot, and whose
+/// launch opens a conversation of its own (as a prompt on the command line does), or none.
 struct Driver {
     id: &'static str,
     resumes: bool,
+    opens: bool,
 }
 
 impl AgentDriver for Driver {
@@ -104,18 +119,24 @@ impl AgentDriver for Driver {
             launch
         })
     }
+    fn opens_conversation(&self, _: &ProcessLaunch) -> bool {
+        self.opens
+    }
 }
 
-/// Declare `demo.resuming` (which can resume) and `demo.plain` (which cannot), for this test.
+/// Declare `demo.resuming` (which can resume, and opens no conversation at launch) and `demo.plain`
+/// (which cannot resume, and opens one), for this test.
 pub(super) fn declare_drivers() {
     let demo = crate::entry::extension("demo");
     demo.agent_driver(Driver {
         id: "resuming",
         resumes: true,
+        opens: false,
     });
     demo.agent_driver(Driver {
         id: "plain",
         resumes: false,
+        opens: true,
     });
 }
 
@@ -124,6 +145,18 @@ pub(super) const DRIVERS_ON: &str = "[settings.agents.programs.\"demo.resuming\"
 
 pub(super) fn set_harness(native: Option<&str>, driver: &str) {
     HARNESS.with(|harness| *harness.borrow_mut() = (native.map(str::to_owned), driver.to_owned()));
+}
+
+/// How a harness started from now on runs: whether it reports itself — or only heca's launch report
+/// stands for it, as for a Codex whose hooks were not approved — and whether the pane types into it.
+#[derive(Clone, Copy)]
+pub(super) struct HarnessRun {
+    pub reports: bool,
+    pub typed_into: bool,
+}
+
+pub(super) fn set_harness_run(run: HarnessRun) {
+    HARNESS_RUN.set(run);
 }
 
 /// The folder a server called `default` keeps its own files in, under `root`.

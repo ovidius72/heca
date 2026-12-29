@@ -123,6 +123,20 @@ pub(crate) struct RecordedTerminal {
 pub(crate) struct RecordedAgent {
     pub driver: String,
     pub session_id: Option<String>,
+    /// Whether the program itself ever reported, so a missing `session_id` means it had no
+    /// conversation yet — not that it never told heca. Missing from a file an older heca wrote, which
+    /// could not tell the two apart: read as not reported, so no harness is restarted blind.
+    #[serde(default)]
+    pub reported: bool,
+    /// Whether the pane gave the program input since it started; one never typed into opened no
+    /// conversation but its launch's. Missing from a file an older heca wrote: read as typed into.
+    #[serde(default = "typed_into_unknown")]
+    pub typed_into: bool,
+}
+
+/// What a record that does not say whether its program was typed into is taken to mean.
+fn typed_into_unknown() -> bool {
+    true
 }
 
 pub(super) fn validate_name(name: &str) -> Result<(), String> {

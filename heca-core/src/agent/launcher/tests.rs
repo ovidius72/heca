@@ -133,9 +133,9 @@ fn a_started_agent_is_reported_before_its_own_first_report() {
         .expect("reported at launch, with nothing written by the agent");
     assert_eq!(first.driver, "demo");
     assert_eq!(first.status.as_str(), "waiting_input");
-    assert_eq!(
-        first.event.as_deref(),
-        Some(super::super::channel::LAUNCHED_EVENT)
+    assert!(
+        !first.program_reported(),
+        "the launch report is heca's own, not the agent's"
     );
     assert!(first.launch.is_some(), "it carries what was launched");
     assert_eq!(
