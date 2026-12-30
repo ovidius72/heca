@@ -1401,8 +1401,8 @@
       "shortName": "observe-public-application-sta",
       "title": "Observe public application state and receive typed change events without caller-side matching",
       "status": "planned",
-      "description": "Goal: let window controllers and native lifecycle code observe public application state without borrowing raw AppState, keeping per-component history, or filtering a known event twice. Keep two operations distinct: a live read describes what the UI should show (including the initial value); an event describes what happened, even if a projection does not change. Display-only session properties go straight to widget builders, never through an on_update hook or a second signal.\n\nCurrent state: heca/src/entry/mount.rs:18 and heca/src/host.rs:62 accept a string and deliver &ChromeEvent even for one known event. heca/src/providers/mod.rs:481 exposes StateView to controllers; heca/src/host.rs:143 exposes a live sessions selector, but MountCx exposes only the bus. A field without a public projection or published event cannot be observed by an extension. heca/src/chrome/state/shell.rs:108 already compares the old and new session entries by stable key, but heca/src/chrome/state/events.rs:215 publishes only kind and session. On the server, heca/src/server/run/mod.rs:591 fans the change out to services and the RPC stream; see heca/src/entry/service/sessions.rs:176 and heca/src/server/events.rs:42.\n\nPlan: define a read-only, window-scoped observation boundary over the existing public state. Inventory what is already observable and demonstrate at least one currently missing agreed state projection. A controller can supply a live prop for display; lifecycle code can observe a selected public value and receive its previous/current values without a custom named event per component field. Agree the initial value, equality, delivery and cleanup semantics before code. No cloning or observing the native window, GPU or the whole AppState per frame; no direct store mutations. Reuse T604's mounted ownership/reaction mechanism where applicable; do not build a parallel bus or store.\n\nGive a statically known event a typed descriptor on the same on(...) subscription door. Example shape for review, not a frozen spelling: cx.on(events::SESSION_CHANGED, |change| ...). The callback receives the session payload directly, without if let, casts or unwrap. A normal Rust function cannot infer a unique payload type from an arbitrary &str. Preserve the dynamic name and wildcard path for scripts/runtime names. Honor the agreed array-as-OR form with one guard and one call per emission (also with repeated names); genuinely heterogeneous sets deliver a discriminated event. Unknown runtime names and compatibility behaviour must be explicit.\n\nUse session.changed as the vertical slice: previous/current describe the SAME session by key, not the last event any subscriber saw. Creation: None -> Some; rename, stop or restart: Some -> Some; deletion: Some -> None. Capture these at the producer/projection, not in every listener. Preserve or explicitly migrate existing kind/session readers, including the last-known session on deletion; check exact Rust destructuring and JSON consumers in heca-pro, and align server services, window delivery and RPC where this event is already available.\n\nBoundaries: P115(F013)/T599 owns the full AppStore migration and the conversion of remaining selectors; P115(F013)/T605 owns new app lifecycle events. P114(F013)/T604 owns local component lifecycle and reactions. This task does not introduce a component-wide on_update, a live background builder, or a store-wide snapshot of arbitrary private state. No change to those tasks' status or order.",
-      "descriptionUpdatedAt": "2026-12-15T13:00:38.689Z",
+      "description": "Goal: let window controllers and native lifecycle code observe public application state without borrowing raw AppState, keeping per-component history, or filtering a known event twice. Keep two operations distinct: a live read describes what the UI should show (including the initial value); an event describes what happened, even if a projection does not change. Display-only session properties go straight to widget builders, never through an on_update hook or a second signal.\n\nCurrent state: heca/src/entry/mount.rs:18 and heca/src/host.rs:62 accept a string and deliver &ChromeEvent even for one known event. heca/src/providers/mod.rs:481 exposes StateView to controllers; heca/src/host.rs:143 exposes a live sessions selector, but MountCx exposes only the bus. A field without a public projection or published event cannot be observed by an extension. heca/src/chrome/state/shell.rs:108 already compares the old and new session entries by stable key, but heca/src/chrome/state/events.rs:215 publishes only kind and session. On the server, heca/src/server/run/mod.rs:591 fans the change out to services and the RPC stream; see heca/src/entry/service/sessions.rs:176 and heca/src/server/events.rs:42.\n\nPlan: define a read-only, window-scoped observation boundary over the existing public state. Inventory what is already observable and demonstrate at least one currently missing agreed state projection. A controller can supply a live prop for display; lifecycle code can observe a selected public value and receive its previous/current values without a custom named event per component field. Agree the initial value, equality, delivery and cleanup semantics before code. No cloning or observing the native window, GPU or the whole AppState per frame; no direct store mutations. Reuse T604's mounted ownership/reaction mechanism where applicable; do not build a parallel bus or store.\n\nGive a statically known event a typed descriptor on the same on(...) subscription door. Example shape for review, not a frozen spelling: cx.on(events::SESSION_CHANGED, |change| ...). The callback receives the session payload directly, without if let, casts or unwrap. A normal Rust function cannot infer a unique payload type from an arbitrary &str. Preserve the dynamic name and wildcard path for scripts/runtime names. Honor the agreed array-as-OR form with one guard and one call per emission (also with repeated names); genuinely heterogeneous sets deliver a discriminated event. Unknown runtime names and compatibility behaviour must be explicit.\n\nUse session.changed as the vertical slice: previous/current describe the SAME session by key, not the last event any subscriber saw. Creation: None -> Some; rename, stop or restart: Some -> Some; deletion: Some -> None. Capture these at the producer/projection, not in every listener. Preserve or explicitly migrate existing kind/session readers, including the last-known session on deletion; check exact Rust destructuring and JSON consumers in heca-pro, and align server services, window delivery and RPC where this event is already available.\n\nBoundaries: P115(F013)/T599 owns the full AppStore migration and the conversion of remaining selectors; P115(F013)/T605 owns new app lifecycle events. P114(F013)/T604 owns local component lifecycle and reactions. This task does not introduce a component-wide on_update, a live background builder, or a store-wide snapshot of arbitrary private state. No change to those tasks' status or order.\n\n## P116 coordination\nP116/T625 handles action outcomes. Keep typed change events distinct from action requests, including cases where a projection does not change.",
+      "descriptionUpdatedAt": "2026-12-30T12:07:33.194Z",
       "notes": "Agree the first missing window-scoped projection with P115/T599 and the named event contract with T605 before T608 consumes them. Reuse the existing store and mount lifetime. Test initial state, same-value events, keyed sessions, teardown and two windows. T617 samples local history independently.",
       "statusLog": [
         {
@@ -1463,7 +1463,7 @@
       "startedAt": "2026-12-29T13:25:43.683Z",
       "completedAt": "",
       "createdAt": "2026-12-15T13:00:38.601Z",
-      "updatedAt": "2026-12-29T13:42:58.843Z",
+      "updatedAt": "2026-12-30T12:07:33.187Z",
       "sessionInfo": [
         {
           "sessionId": "mcp-process:4b031964-a8d3-4cd1-8c6c-ccfb3f2cd2f8",
@@ -1732,10 +1732,10 @@
       "priority": 3,
       "shortName": "wrappers-take-their-child-with",
       "title": "Wrappers take their child with .child(..), not in the constructor",
-      "status": "planned",
-      "description": "THE SYNTAX: `Component::new().prop(..).child(..)`. Four wrappers still take the child in `new`:\n- `KeyHint::new(child)` heca-grid-ui/src/widgets/key_hint/mod.rs:61\n- `KeyHintGroup::new(child)` key_hint/mod.rs:103\n- `FocusScope::new(child)` heca-grid-ui/src/widgets/focus_scope (mod.rs:53)\n- `Tooltip::new(child, text)` heca-grid-ui/src/widgets/tooltip.rs:476\n\nFix: `new()` takes the wrapper's own properties only (Tooltip: the text), the child comes through `.child(..)` like every container. Update every call site (app, showcase, examples, the described / plugin form if it mirrors the constructor). This changes a public API that heca-pro may use: check heca-pro's uses and tell Antonio before merging.\n\nCheck: build + tests; no look change.\n\n## Coordination after P113\nAfter T607 lands, use the moved modules for KeyHintGroup and Tooltip and recheck all constructor calls. T582 owns the wrapper migration, including existing showcase and described callers (D19). Coordinate the same showcase examples with T611, picker usage with P117/T457 and final examples with P118/T602. T584 shares KeyHint files; the size audit and child API can proceed independently after T607.",
-      "descriptionUpdatedAt": "2026-12-29T14:03:28.776Z",
-      "notes": "",
+      "status": "in-progress",
+      "description": "Migrate these four wrappers to THE SYNTAX. The constructor supplies only the wrapper's own properties; the subtree is attached with `.child(..)`:\n\n- `KeyHint::new().child(content)`\n- `KeyHintGroup::new().open(value).child(content)`\n- `FocusScope::new().child(content)`\n- `Tooltip::from(text).child(content)` — confirmed by Antonio; D34 reserves `new()` for no arguments. The text remains fixed or live.\n\nThe accepted contract is recorded in F013's wrapper decision. Reuse shared child placement and transparent layout; use `Visibility` as the existing example. Keep the same layout, focus, picking and tooltip behavior. If replacing a child leaves layout values inherited from the old child, address that in the shared path.\n\nApply D19 in the same change: remove the old constructor signatures and migrate all Heca callers, including the app, showcase, examples, tests and docs. Move the described `FocusScope` builder to `FocusScope::new().child(content)` and migrate the `FocusScope` and `KeyHintGroup` realization adapters. Preserve existing serialized descriptions, including multi-child content. `KeyHint` and `Tooltip` are already describable as properties; no new widget kinds are needed. Check heca-pro uses and report the removed signatures before merge. Update the syntax checks to catch the old forms.\n\nCheck: scoped build and tests, native and described pick-by-letter, focus, tooltip and transparent layout; verify unchanged appearance in the showcase and app.\n\n## Coordination\nT607 is done: use the moved `key_hint_group/mod.rs` and `tooltip/mod.rs` modules. T582 owns these four wrappers, including their current showcase and described callers. Coordinate showcase work with T611, picker work with P117/T457, final examples with P118/T602, and shared KeyHint files with T584 (size audit). `Resizable` and `TagSegment` are outside T582.",
+      "descriptionUpdatedAt": "2026-12-30T11:31:23.927Z",
+      "notes": "Prova visiva con Antonio: Heca standalone e Showcase compilati con Taffy 9d19c45693ce51cfbd27c7be1c9b2e7e69edee2e; Antonio ha riferito «sembra tutto ok». Otto test Heca di scroll verdi; il nuovo caso verifica altezza e posizione della riga successiva a 400/800/400 px, attesi 20/30/20 px. Il primo Heca standalone ha raggiunto il limite CPU; il secondo, con dati/config isolati, e Showcase sono stati chiusi dopo la prova. Server di prova spenti, build e directory temporanee rimosse. La patch Taffy è locale e la review indipendente Taffy è passata 4/5; l'integrazione Heca deve ancora superare la review e avere una fonte Git accessibile a CI. Nessun commit Heca o PR pubblicati.",
       "statusLog": [
         {
           "id": "7d49b31d-62b0-48be-b198-9d6b4c8ca1d9",
@@ -1744,15 +1744,71 @@
           "toStatus": "planned",
           "title": "moved P113(F013)/T582 → P114(F013)/T582",
           "description": "Moved from P113(F013)/T582 to P114(F013)/T582; status unchanged."
+        },
+        {
+          "id": "524e2bcc-0680-4be6-8824-a70443aa1caf",
+          "date": "2026-12-30T11:33:06.104Z",
+          "fromStatus": "planned",
+          "toStatus": "in-progress",
+          "title": "planned → in-progress",
+          "description": ""
+        },
+        {
+          "id": "e763e4a8-51af-4d17-b6b6-924b75333360",
+          "date": "2026-12-30T12:29:52.486Z",
+          "fromStatus": "in-progress",
+          "toStatus": "planned",
+          "title": "in-progress → planned (checkpoint saved)",
+          "description": "Reason: Raggiunto il limite di 5 pass di review indipendente. Pass 5/5 non approvato: due rilievi P2 aperti. Il task non è completato.\nWhat was being done: Migrazione dei quattro wrapper alle firme concordate e verifica di tutti i consumer. Il pass 5 ha coperto 77 percorsi. C3 heca-pro verificato; C1/C2 aperti. Esempi, documentazione e controllo sintattico verificati; app e showcase non avviati, verifica visiva secondo T614 ancora pendente. Sul candidato, 18 test di proiezione, 6 di scroll, 5 di composizione, 2 picker JSON e 12 test dei wrapper passano; i due nuovi rilievi sono da lettura, fuori da quei casi.\nResume location: /Users/antonio/projects/heca-114-582, branch heca-114-582, HEAD 2f9bfe8eb389d415860d2fda52cc5d7b31c69a31; 76 file modificati e heca-grid-ui/src/layout/build/parts.rs nuovo. Diff SHA-256 8588f8217659223c721c6e40c345dd1b7ac3c34f3a8b99770c3ba8b789d721fc; parts.rs SHA-256 0fb399d15711201b78e468b1f42a922748820e9cfb06cf31fac2d98a4c1d593e.\nHow to resume: In un nuovo ciclo autorizzato, riprodurre e correggere centralmente (1) il limite percentuale più stretto dell'altezza dello scroll: max_height(\"5%\") su 400 px, viewport e posizione del fratello devono entrambi rispettare 20 px (heca-grid-ui/src/layout/build/parts.rs e build.rs); (2) le liste multiple di Choice dentro una colonna implicita invisibili alla raccolta di Tabs/Select: conservare il confine dei Flex espliciti e verificare la navigazione da tastiera (heca-grid-ui/src/component/base/children.rs e heca-grid-ui/src/widgets/options.rs). Poi review indipendente e verifica visiva secondo T614, previa autorizzazione. Nessun commit, push o PR."
+        },
+        {
+          "id": "e99c1049-ee48-4627-a421-6d1f618f28ef",
+          "date": "2026-12-30T12:56:12.344Z",
+          "fromStatus": "planned",
+          "toStatus": "in-progress",
+          "title": "planned → in-progress (resume checkpoint)",
+          "description": "Resumed from /Users/antonio/projects/heca-114-582, branch heca-114-582, HEAD 2f9bfe8eb389d415860d2fda52cc5d7b31c69a31; 76 file modificati e heca-grid-ui/src/layout/build/parts.rs nuovo. Diff SHA-256 8588f8217659223c721c6e40c345dd1b7ac3c34f3a8b99770c3ba8b789d721fc; parts.rs SHA-256 0fb399d15711201b78e468b1f42a922748820e9cfb06cf31fac2d98a4c1d593e.. In un nuovo ciclo autorizzato, riprodurre e correggere centralmente (1) il limite percentuale più stretto dell'altezza dello scroll: max_height(\"5%\") su 400 px, viewport e posizione del fratello devono entrambi rispettare 20 px (heca-grid-ui/src/layout/build/parts.rs e build.rs); (2) le liste multiple di Choice dentro una colonna implicita invisibili alla raccolta di Tabs/Select: conservare il confine dei Flex espliciti e verificare la navigazione da tastiera (heca-grid-ui/src/component/base/children.rs e heca-grid-ui/src/widgets/options.rs). Poi review indipendente e verifica visiva secondo T614, previa autorizzazione. Nessun commit, push o PR."
+        },
+        {
+          "id": "b2c15a21-0be7-4f7b-a365-0eb89ab4a4e7",
+          "date": "2026-12-30T13:51:14.314Z",
+          "fromStatus": "in-progress",
+          "toStatus": "planned",
+          "title": "in-progress → planned (checkpoint saved)",
+          "description": "Reason: Limite del secondo ciclo raggiunto. Tentativo 5/5: INCOMPLETE, codice FAILED allo step 4 per un P2. Task aperto; nessuna verifica visiva eseguita.\nWhat was being done: Migrazione quattro wrapper e relativi consumer, checklist C3 e C4 spuntate, C1 e C2 aperte. Corretti e riprodotti nel secondo ciclo scroll/limite interno e opzioni saltate da Tabs/Select, altezza popup raggruppato e regressioni intermedie di combinazione dei limiti e di grow/flex. Il candidato ha 3.868 test passati, 0 falliti, 293 ignorati in 134 suite incl. doctest; cargo check, fmt, THE SYNTAX, proprietà, 19 test Python, Clippy macOS e cargo xwin Windows verdi. Controprova del P2 precedente 10→30 riprodotta in copia isolata.\nResume location: /Users/antonio/projects/heca-114-582; branch heca-114-582, base e HEAD 2f9bfe8eb389d415860d2fda52cc5d7b31c69a31; 81 modifiche tracked più parts.rs untracked, indice vuoto. Diff SHA-256 bb537ffe15c364e4cfa99791bcacc4c86322a6bb0bc36078875e3dab1a124da3; parts.rs SHA-256 31f9006ca4d56e3b4d0c1b2988a16030a089797383f97ea50d09e4d7a29e554e.\nHow to resume: Solo su nuovo ciclo autorizzato: riprodurre il P2 statico in heca-grid-ui/src/layout/build/parts.rs:27–63,121–132 con colonna 400 px, ScrollRegion visible_children(1), height(\"2.5%\"), grow(1.0), due righe da 30 px, FocusScope max_height(\"5%\") e fratello 20 px. Su HEAD il fratello è dedotto a Y20, sul candidato Y30; misurare viewport e fratello in esecuzione. Correggere una volta nel motore condiviso mantenendo distinto il massimo effettivo dalla preferenza e la crescita CSS, combinando limite misurato e limite relativo sul contenitore corretto. Verificare insieme grow, flex e massimi relativi larghi e stretti su viewport diretto e wrapper, non soltanto un caso. La variante con entrambi i vincoli percentuali direttamente sullo scroller era già presente su HEAD. Review step per step in chat, accettazione visiva separata con Antonio. Nessun commit, push o PR."
+        },
+        {
+          "id": "63be84d5-f231-47b5-83c7-0769dca0742a",
+          "date": "2026-12-30T15:15:55.142Z",
+          "fromStatus": "planned",
+          "toStatus": "in-progress",
+          "title": "planned → in-progress (resume checkpoint)",
+          "description": "Resumed from /Users/antonio/projects/heca-114-582; branch heca-114-582, base e HEAD 2f9bfe8eb389d415860d2fda52cc5d7b31c69a31; 81 modifiche tracked più parts.rs untracked, indice vuoto. Diff SHA-256 bb537ffe15c364e4cfa99791bcacc4c86322a6bb0bc36078875e3dab1a124da3; parts.rs SHA-256 31f9006ca4d56e3b4d0c1b2988a16030a089797383f97ea50d09e4d7a29e554e.. Solo su nuovo ciclo autorizzato: riprodurre il P2 statico in heca-grid-ui/src/layout/build/parts.rs:27–63,121–132 con colonna 400 px, ScrollRegion visible_children(1), height(\"2.5%\"), grow(1.0), due righe da 30 px, FocusScope max_height(\"5%\") e fratello 20 px. Su HEAD il fratello è dedotto a Y20, sul candidato Y30; misurare viewport e fratello in esecuzione. Correggere una volta nel motore condiviso mantenendo distinto il massimo effettivo dalla preferenza e la crescita CSS, combinando limite misurato e limite relativo sul contenitore corretto. Verificare insieme grow, flex e massimi relativi larghi e stretti su viewport diretto e wrapper, non soltanto un caso. La variante con entrambi i vincoli percentuali direttamente sullo scroller era già presente su HEAD. Review step per step in chat, accettazione visiva separata con Antonio. Nessun commit, push o PR."
+        },
+        {
+          "id": "d2132103-db56-44c5-a8ab-f02a8f7a4255-check-007-in-progress-waiting",
+          "date": "2026-12-30T15:59:12.446Z",
+          "fromStatus": "in-progress",
+          "toStatus": "waiting",
+          "title": "La build visuale usa un pin file:// alla patch Taffy non pubblicata. Attesa decisione su dove rendere accessibile il commit Taffy prima di aprire una PR Heca compilabile e completare la review d'integrazione.",
+          "description": "La build visuale usa un pin file:// alla patch Taffy non pubblicata. Attesa decisione su dove rendere accessibile il commit Taffy prima di aprire una PR Heca compilabile e completare la review d'integrazione."
+        },
+        {
+          "id": "9cc93ff9-6de6-4a57-bcc3-026df6b9cc9c",
+          "date": "2026-12-30T18:57:52.054Z",
+          "fromStatus": "waiting",
+          "toStatus": "in-progress",
+          "title": "waiting → in-progress",
+          "description": ""
         }
       ],
       "decisions": [],
       "acceptedDecisions": [],
       "checklist": [
         {
-          "id": "d2132103-db56-44c5-a8ab-f02a8f7a4255-check-001-keyhint-keyhintgroup-focusscope-tooltip-new-child",
+          "id": "d2132103-db56-44c5-a8ab-f02a8f7a4255-check-001-keyhint-keyhintgroup-and-focusscope-new-child-tooltip-from-text-child",
           "number": 1,
-          "title": "KeyHint, KeyHintGroup, FocusScope, Tooltip: new() + .child(..)",
+          "title": "KeyHint, KeyHintGroup and FocusScope: new().child(..); Tooltip: from(text).child(..)",
           "checked": false
         },
         {
@@ -1765,13 +1821,13 @@
           "id": "d2132103-db56-44c5-a8ab-f02a8f7a4255-check-003-check-heca-pro-uses-tell-antonio",
           "number": 3,
           "title": "Check heca-pro uses; tell Antonio",
-          "checked": false
+          "checked": true
         },
         {
           "id": "d2132103-db56-44c5-a8ab-f02a8f7a4255-check-004-docs-widgets-md-examples-in-the-syntax",
           "number": 4,
           "title": "Docs/widgets.md examples in THE SYNTAX",
-          "checked": false
+          "checked": true
         }
       ],
       "subtasks": [],
@@ -1779,13 +1835,43 @@
         "374f2035-7386-45b2-b7dc-513760868095"
       ],
       "pauseSnapshot": null,
-      "pauseHistory": [],
-      "startedAt": "",
+      "pauseHistory": [
+        {
+          "id": "2675c123-51b5-4543-9927-eca110edb364",
+          "reason": "Raggiunto il limite di 5 pass di review indipendente. Pass 5/5 non approvato: due rilievi P2 aperti. Il task non è completato.",
+          "whatWasBeingDone": "Migrazione dei quattro wrapper alle firme concordate e verifica di tutti i consumer. Il pass 5 ha coperto 77 percorsi. C3 heca-pro verificato; C1/C2 aperti. Esempi, documentazione e controllo sintattico verificati; app e showcase non avviati, verifica visiva secondo T614 ancora pendente. Sul candidato, 18 test di proiezione, 6 di scroll, 5 di composizione, 2 picker JSON e 12 test dei wrapper passano; i due nuovi rilievi sono da lettura, fuori da quei casi.",
+          "resumeLocation": "/Users/antonio/projects/heca-114-582, branch heca-114-582, HEAD 2f9bfe8eb389d415860d2fda52cc5d7b31c69a31; 76 file modificati e heca-grid-ui/src/layout/build/parts.rs nuovo. Diff SHA-256 8588f8217659223c721c6e40c345dd1b7ac3c34f3a8b99770c3ba8b789d721fc; parts.rs SHA-256 0fb399d15711201b78e468b1f42a922748820e9cfb06cf31fac2d98a4c1d593e.",
+          "howToResume": "In un nuovo ciclo autorizzato, riprodurre e correggere centralmente (1) il limite percentuale più stretto dell'altezza dello scroll: max_height(\"5%\") su 400 px, viewport e posizione del fratello devono entrambi rispettare 20 px (heca-grid-ui/src/layout/build/parts.rs e build.rs); (2) le liste multiple di Choice dentro una colonna implicita invisibili alla raccolta di Tabs/Select: conservare il confine dei Flex espliciti e verificare la navigazione da tastiera (heca-grid-ui/src/component/base/children.rs e heca-grid-ui/src/widgets/options.rs). Poi review indipendente e verifica visiva secondo T614, previa autorizzazione. Nessun commit, push o PR.",
+          "relatedTaskId": "",
+          "pausedAt": "2026-12-30T12:29:52.486Z",
+          "pausedBy": ""
+        },
+        {
+          "id": "18f14965-2949-4133-ba8c-104da87895ae",
+          "reason": "Limite del secondo ciclo raggiunto. Tentativo 5/5: INCOMPLETE, codice FAILED allo step 4 per un P2. Task aperto; nessuna verifica visiva eseguita.",
+          "whatWasBeingDone": "Migrazione quattro wrapper e relativi consumer, checklist C3 e C4 spuntate, C1 e C2 aperte. Corretti e riprodotti nel secondo ciclo scroll/limite interno e opzioni saltate da Tabs/Select, altezza popup raggruppato e regressioni intermedie di combinazione dei limiti e di grow/flex. Il candidato ha 3.868 test passati, 0 falliti, 293 ignorati in 134 suite incl. doctest; cargo check, fmt, THE SYNTAX, proprietà, 19 test Python, Clippy macOS e cargo xwin Windows verdi. Controprova del P2 precedente 10→30 riprodotta in copia isolata.",
+          "resumeLocation": "/Users/antonio/projects/heca-114-582; branch heca-114-582, base e HEAD 2f9bfe8eb389d415860d2fda52cc5d7b31c69a31; 81 modifiche tracked più parts.rs untracked, indice vuoto. Diff SHA-256 bb537ffe15c364e4cfa99791bcacc4c86322a6bb0bc36078875e3dab1a124da3; parts.rs SHA-256 31f9006ca4d56e3b4d0c1b2988a16030a089797383f97ea50d09e4d7a29e554e.",
+          "howToResume": "Solo su nuovo ciclo autorizzato: riprodurre il P2 statico in heca-grid-ui/src/layout/build/parts.rs:27–63,121–132 con colonna 400 px, ScrollRegion visible_children(1), height(\"2.5%\"), grow(1.0), due righe da 30 px, FocusScope max_height(\"5%\") e fratello 20 px. Su HEAD il fratello è dedotto a Y20, sul candidato Y30; misurare viewport e fratello in esecuzione. Correggere una volta nel motore condiviso mantenendo distinto il massimo effettivo dalla preferenza e la crescita CSS, combinando limite misurato e limite relativo sul contenitore corretto. Verificare insieme grow, flex e massimi relativi larghi e stretti su viewport diretto e wrapper, non soltanto un caso. La variante con entrambi i vincoli percentuali direttamente sullo scroller era già presente su HEAD. Review step per step in chat, accettazione visiva separata con Antonio. Nessun commit, push o PR.",
+          "relatedTaskId": "",
+          "pausedAt": "2026-12-30T13:51:14.314Z",
+          "pausedBy": ""
+        }
+      ],
+      "startedAt": "2026-12-30T11:33:06.104Z",
       "completedAt": "",
       "createdAt": "2026-11-24T09:48:50.536Z",
-      "updatedAt": "2026-12-29T14:03:28.774Z",
-      "sessionInfo": [],
-      "activeOwnerSession": ""
+      "updatedAt": "2026-12-30T18:57:52.054Z",
+      "sessionInfo": [
+        {
+          "sessionId": "mcp-process:097eac7c-d491-492a-a887-7e2d4282f833",
+          "createdAt": "2026-12-30T18:57:51.892Z"
+        },
+        {
+          "sessionId": "mcp-process:86fad45b-860f-4903-bc43-dc14e7e101b1",
+          "createdAt": "2026-12-30T15:15:54.982Z"
+        }
+      ],
+      "activeOwnerSession": "mcp-process:097eac7c-d491-492a-a887-7e2d4282f833"
     },
     {
       "id": "f8dc8970-3ca3-48b9-8e5f-93471476a10b",
@@ -1864,7 +1950,7 @@
     }
   ],
   "createdAt": "2026-12-01T10:46:22.760Z",
-  "updatedAt": "2026-12-29T21:06:11.675Z",
+  "updatedAt": "2026-12-30T18:57:52.054Z",
   "handoff": "# T613 complete and awaiting review; P114 remains open\n\nCreated at: 2026-12-01T15:58:50.082Z\nUpdated at: 2026-12-17T17:35:05.297Z\nReason: The maintainer requested a phase handoff after reconciling T613. Its uncommitted review work and the menu transfer must survive the session without restarting or duplicating sibling work.\nP114(F013) is **in progress**. T613 is **done, 46/46 checked**, not committed, pushed or merged. The first action is to **review the existing diff in `../heca-114-613` with the maintainer**, not to implement T613 again. No next phase task or commit has been authorized.\n\n## Current and partial state\n- `heca-114-613` is the T613 review branch/worktree (HEAD `7f58c981` at handoff). Its working tree contains the cumulative refactor, including untracked sources. A commit-to-commit diff alone misses the work. Do not reset, clean or reorganize it. `../heca-114-598` is a different, clean checkout at `f6b3f096`; `../heca-114-604` contains other work, including partial T599 AppStore projections. Read planner state only from the main checkout.\n- T613's checklist records the outcomes and evidence. **C21:** the catalog is made of Views and first paint shows the top of the page; only right-click presentation transferred. **C24:** library-owned menu presentation transferred in full. Both transfers are explicitly labelled, not claims that menus shipped. C28–C37 are reconciled dated checkpoints, not ten new tasks; their original wording is preserved in the task history.\n- D37: `.animation(...)` owns subtree presentation (opacity, uniform scale, translation); `.flash(handle)` owns event attention. Clear must not cancel a fade. No `Animation::Pulse`; arbitrary subtree rotation is separate renderer work, not delivered or scheduled here. `.tag(...)` replaces a notification in place; keep the deprecated `.dedup_key(...)` and legacy wire compatibility. See `docs/ui-model.md` and `docs/extending-heca.md` **in the T613 worktree**.\n- Verification on that diff: 4,231 tests/doctests passed; format, THE SYNTAX/widget props, native and xwin MSVC Clippy and Rustdoc passed. Removing `.draggable()` broke the new pane-row test. In an isolated copy, disabling vertical overflow broke the multiline thumb-drag test; restoring it passed. Row attention/Clear and first-attempt Workspaces drag (ALFA below BETA, order persisted) were accepted visually. The showcase was subsequently opened and closed; macOS denied screen capture, so there is no new screenshot sign-off. Test window/server stopped; session build directories removed.\n\n## Options to discuss with Antonio\nReview/integration of T613 and resumption of T598 are distinct decisions. T598 (foundations) and T607 (folder migration) are still in progress; T604 (lifecycle) and T609 (root/frame entry point) are done. The old suggestion to start T609 or reapply a temporary `paint_widget` fix is obsolete. T611 still owns the broader showcase migration; compare its seven criteria with the T613 diff before duplicating or closing any of them. Do not auto-start a sibling.\n\n## Preservation constraints\nUse THE SYNTAX and DOM-shaped events, caller-owned live values, theme measures, no reads of live state in `render()`, no hand placement, no host-specific input router. Respect T607's `<name>/mod.rs` ownership. Preserve heca-pro contracts and approved migration notes. Do not use graphify (stale). One scoped Cargo command at a time; use an isolated temporary `CARGO_TARGET_DIR`, then clean only that build. Any visual heca run uses isolated data; stop both its window and its server, never the user's server.\n\n## Supporting documents\nT613's canonical task contains the detailed closeout. The test entry points are `heca-renderer/examples/showcase/sweeps.rs`, `heca-renderer/examples/showcase/page/pane_cards.rs` and `heca/src/notification/presentation/countdown/tests.rs`. For T598 historical context, retain `.planner/docs/handoff-p114-2026-12-03T19-20-02-557Z.md` and `.planner/docs/p114-t598-cold-start-2026-12-03.md`: the latter identifies the review baseline, the then-unreviewed 66 files and the modifier/bar plan. Reconcile them against today's tree, not the December 3 branch snapshot.\n\n## Blockers and risks\n**P115(F013)/T620 depends on T599.** It owns both hosts' context menus: complete native press/release, focus/anchors/dismissal, and extension/plugin entries from the current window's AppStore. The host sink/queue and showcase right-press handler still exist. Do not add a temporary second presenter or copy another agent's uncommitted AppStore work. PaneName's layout/column defect belongs to T612; the proposed DockFrame header look still needs approval before changing it. T614's post-close CPU/freeze investigation is separate; a successful visual run does not close it.\n\n## How to resume\n1. `/planner load` in the main checkout, then `planner-handoff-show P114(F013)` and the relevant full task. Inspect `git -C ../heca-114-613 status --short --branch` and `git -C ../heca-114-613 diff --stat` before acting.\n2. Obtain approval for the T613 diff before any commit/PR, or agree which open P114 task to resume in its own worktree. Do not change phase or sibling statuses based on this capsule.\n3. If verification is repeated, start with the target the review touches; for the catalog use `cargo test -p heca-renderer --example showcase`. Use the worktree's `scripts/lint-changed.sh` for the integration gates.\n\n## Suggested skills\n`rust-best-practices` for the Rust review; `niri-skills` only if the selected task touches compositor layout or scrolling.",
   "handoffUpdatedAt": "2026-12-17T17:35:05.297Z",
   "handoffAudit": {
@@ -2121,6 +2207,14 @@
     }
   ],
   "sessionInfo": [
+    {
+      "sessionId": "mcp-process:097eac7c-d491-492a-a887-7e2d4282f833",
+      "createdAt": "2026-12-30T18:57:51.892Z"
+    },
+    {
+      "sessionId": "mcp-process:86fad45b-860f-4903-bc43-dc14e7e101b1",
+      "createdAt": "2026-12-30T15:15:54.982Z"
+    },
     {
       "sessionId": "mcp-process:e0a8af16-d0dc-4120-8320-d1479e346075",
       "createdAt": "2026-12-29T15:38:14.952Z"

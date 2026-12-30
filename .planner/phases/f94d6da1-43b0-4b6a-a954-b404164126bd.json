@@ -37,8 +37,8 @@
       "shortName": "plugin-actions-rpc",
       "title": "Plugin actions in keybindings and RPC",
       "status": "planned",
-      "description": "Esposizione delle action plugin a keybinding, palette e RPC.",
-      "descriptionUpdatedAt": "2026-07-01T18:12:56.212Z",
+      "description": "Esposizione delle action plugin a keybinding, palette e RPC.\n\n## P116 coordination\nVerify plugin bindings and RPC against P116/T623 and T625, including late registration and named errors. Plugin integration stays here.",
+      "descriptionUpdatedAt": "2026-12-30T12:07:28.658Z",
       "notes": "",
       "statusLog": [],
       "decisions": [],
@@ -58,7 +58,7 @@
       "startedAt": "",
       "completedAt": "",
       "createdAt": "2026-07-01T18:12:56.212Z",
-      "updatedAt": "2026-12-01T10:46:44.972Z",
+      "updatedAt": "2026-12-30T12:07:28.656Z",
       "sessionInfo": [],
       "activeOwnerSession": ""
     },
@@ -118,12 +118,21 @@
     }
   ],
   "createdAt": "2026-07-01T18:09:59.861Z",
-  "updatedAt": "2026-12-01T10:46:44.972Z",
+  "updatedAt": "2026-12-30T12:07:28.656Z",
   "handoff": "",
   "handoffUpdatedAt": "",
   "handoffAudit": null,
   "handoffReadAt": "",
   "handoffHistory": [],
-  "statusLog": [],
+  "statusLog": [
+    {
+      "id": "87ff125a-65e6-4b0f-af34-9d49b32ae960",
+      "date": "2026-12-30T12:07:28.721Z",
+      "fromStatus": "draft",
+      "toStatus": "planned",
+      "title": "draft → planned",
+      "description": ""
+    }
+  ],
   "sessionInfo": []
 }

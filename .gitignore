@@ -1,5 +1,6 @@
 /target
-/.pi
+/.pi/*
+!/.pi/settings.json
 book/
 heca-ui/
 .DS_Store

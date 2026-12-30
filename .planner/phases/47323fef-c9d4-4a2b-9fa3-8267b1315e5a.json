@@ -10,8 +10,8 @@
   "contextReady": false,
   "contextReadyReason": "",
   "summary": "Every action — heca's, an extension's, a plugin's — declared once by name with label, args, policy and handler; WmAction and its name↔variant tables go.",
-  "description": "## P113 task moves\nT600 establishes the shared confirmation route for actions by name. T594 then uses it for kill_server, including GUI, CLI and RPC. Coordinate with P099/T591 on stopping or restarting a selected server. Keep confirmation behavior in one place.\n\nReference: docs/ui-model.md — D11, D12, D19.\n\nCurrent state: a built-in action lives in six places — `WmAction` variant (heca/src/input/action.rs, 182 variants, 808 lines), the name→variant match (`input/build.rs` build_action, `input/names.rs` action_from_name), the handler (`heca/src/handlers/`), the registration by kind (`heca/src/app/registry/actions/mod.rs`, 119 `registry.register` calls), the descriptor (`heca/src/actions/builtins/`), the policy arm (`app/interaction.rs` action_policy). Extensions and plugins use a second path by name (`register_dynamic`, `extension.action(\"x\")…run(..)`, 24 files). An unknown name logs a debug line and does nothing (docs/widgets.md).\n\nWork: declare heca's own actions with the one declaration extensions use (name, label, description, icon, category, args, policy, confirm, handler), category by category; keys, config, RPC, palette and menus resolve by name; at the end remove WmAction, WmActionKind, action_from_name / build_action matching and per-kind registration (two paths coexist only inside this phase). Unknown action: an error naming it from the command line / RPC, a notification in the GUI; key bindings checked after every action is registered (D12). Names and arguments unchanged (`focus_pane`, `focus_dock`, `cursor_to` … — scripts, key files and heca-pro send them). Agree any public type removal with heca-pro first (D19). Related tasks to align: P035(F003)/T058, P022(F003)/T071, P051(F003)/T078, P080(F003)/T335 and T338.",
-  "descriptionUpdatedAt": "2026-12-29T14:03:42.903Z",
+  "description": "Approved migration plan (pending implementation). docs/ui-model.md D11, D12, D17, D19, D20; docs/actions.md. One declaration per action: name, metadata, arguments, policy, confirmation, destination and typed handler. Preserve public names and arguments for scripts, keys, RPC and heca-pro. Read the phase decision before work.\n\nExecution order (priority); dependencies record only technical blockers:\n1. T623 declarations, ownership, argument validation and first category.\n2. T624 one versioned action transport independent of WmAction.\n3. T625 execution, policy, errors, startup binding validation and confirmation.\n4. T626 server actions including kill_server with existing behavior.\n5. T627 window navigation, focus, docks and placement.\n6. T628 remaining window actions, notifications and overlays.\n7. T600 integration audit and removal of enum, tables and conversions.\n8. T594 confirmation of kill_server via GUI, CLI and RPC; coordinate T591.\n\nEvery task: separate worktree and independently buildable PR. Pre-flight: identify existing owners, record exact files, baseline names, args, side, policy, confirmation and outcomes. Aim 40 files, re-evaluate at 50; maximum 60 total including changes, additions, removals, tests and docs. Stop and agree a split before exceeding 60. Migrate keys/config, menu, palette, CLI/RPC, chrome, providers and tests with each category. Only different categories may coexist on old/new paths. Remove each old registration immediately. Agree public changes with heca-pro and document removals. No new WASM runtime or store implementation.\n\nVerification: check before/after, test valid, invalid and boundary data and failures; break each new test once and restore. Verify picks, prefix plain/Ctrl, permissions, cancellation, target retention, reconnect and compatibility where applicable. Run changed-crate lint/test, macOS and Windows checks, formatting, syntax and widget metadata checks; update docs and verify final diff. Follow AGENTS.md for isolated app verification and cleanup.\n\nCoordination: P114/T616 events, P115/T599 public dispatch, P117 consumers, P118/T602 final docs. Preserve plugin boundaries T058/T071/T078/T335/T338.",
+  "descriptionUpdatedAt": "2026-12-30T12:06:53.296Z",
   "notes": "",
   "goals": [],
   "nonGoals": [],
@@ -20,11 +20,27 @@
   "risks": [],
   "openQuestions": [],
   "decisions": [],
-  "acceptedDecisions": [],
+  "acceptedDecisions": [
+    {
+      "id": "17e3323e-2318-4f2f-8d62-a2905def0d29",
+      "title": "Actions by name: migration boundaries and compatibility (D11, D12, D19)",
+      "decision": "Approved plan, pending implementation. Eight tasks including T600 and T594. Keep action names and arguments stable for bindings, scripts, RPC and heca-pro. One declaration and one execution path per migrated action, typed handlers per context, data only across the wire. Keep domain-specific identifiers and checked conversions. One versioned transport, no parallel public formats. Preserve caller, request, terminal owner, session, authorization and confirmation target. P116 owns execution; P115/T599 owns heca::dispatch(Intent), coordinated without a blocking dependency. T594 adds kill_server confirmation after T600.\n\nApproved 2026-12-30, pending implementation and verification (T623 C2, preserved by T625): ordinary named calls resolve built-in → visible widget → dynamic action. An explicitly addressed dock action (e.g. heca rpc workspaces.cursor_up --dock workspaces) must reach only the accepted owner at that placement, never a same-named widget or another placement. Preserve policy and confirmation. A dock emitting an ordinary gesture does not by itself make it an explicit request. General policy/confirmation unification stays with T625; focus and picker migration stay with T627.",
+      "rationale": "Each category can land with its callers and tests while other categories migrate independently. Protocol changes precede server migration.",
+      "implementationNotes": "Aim for 40 files, review at 50, maximum 60 including tests, docs, additions and removals per task. Count before starting and at review. Agree any further split before exceeding the limit. Native declaration follows docs/ui-model.md §3.6: app.action(\"focus_session\").label(\"Go to session\").arg(\"key\", ArgKind::Text, true, \"The session to show\").policy(ActionPolicy::Global).run(|store, args| { /* change the store */ });. Preserve the existing extension API and privileges. Agreed syntax, pending implementation. No second registration for a migrated action.",
+      "acceptedAt": "2026-12-30T12:04:53.486Z"
+    }
+  ],
   "completionCriteria": [],
   "taskIds": [
     "797afa36-c281-42ea-bf1d-a915c733465d",
-    "a5850917-8e4c-41c4-8468-a737924a120e"
+    "a5850917-8e4c-41c4-8468-a737924a120e",
+    "e292af6d-55b1-4320-ae17-dc655fcd3ae2",
+    "ba0a6cd2-6fa9-4152-879f-c237c45be22b",
+    "5e9a1263-faca-4a26-addc-7f0423f368ef",
+    "96847a1b-15c3-455f-ac56-3ecb309c5397",
+    "d3ff65eb-e414-40c0-a833-7a91a8f0ac87",
+    "a3257e59-f071-40ce-b4d5-e6e090fb321b",
+    "8511d7df-99f8-4eff-ad51-51f597117584"
   ],
   "tasks": [
     {
@@ -32,56 +48,54 @@
       "phaseId": "47323fef-c9d4-4a2b-9fa3-8267b1315e5a",
       "number": 600,
       "shortId": "9HDY5",
-      "priority": 1,
+      "priority": 7,
       "shortName": "actions-by-name-heca-s-actions",
-      "title": "Actions by name: heca's actions declared like extensions', WmAction removed, unknown names reported",
+      "title": "Finish the named-action migration and remove WmAction and its dispatch tables",
       "status": "planned",
-      "description": "Execution task for phase P116(F013) — read the phase description and docs/ui-model.md (D11, D12, D19).\n\nInventory: 182 WmAction variants (heca/src/input/action.rs), 119 registry.register calls (heca/src/app/registry/actions/mod.rs), action_from_name (input/names.rs), build_action (input/build.rs), descriptors (actions/builtins/), action_policy (app/interaction.rs), confirm owner mapping (handlers/confirm.rs, T538 canceled into this). Extensions' path: extension.action(..)…run(..) and register_dynamic. Names and args unchanged. Unknown action: CLI/RPC error naming it, GUI notification; bindings checked once every action is registered.\n\n## Coordination after P113\nP116/T594 consumes the shared confirmation mechanism for kill_server after this migration. Keep a single confirmation owner across GUI, CLI and RPC; T594 owns the specific prompt, configuration and acceptance. The old WmAction match must not be reintroduced.",
-      "descriptionUpdatedAt": "2026-12-29T14:03:30.350Z",
+      "description": "P116 step 7/8, after T626–T628. T623 owns declarations and arguments, T624 transport, T625 policy, outcomes and confirmation. Audit all remaining callers across bindings, CLI/RPC, chrome, plugins and native extensions. Remove WmAction/WmActionKind (heca/src/input/action/mod.rs:26), variant resolution in input/names.rs and input/build/, ActionRef split (keymap.rs:306), per-kind registration (app/registry/actions/mod.rs:8), classification tables and transitional conversions. Retain names, arguments, authorization and routing behavior; no compatibility aliases. T594 follows for kill_server.\n\n## After T623 (PR #384)\n- The search history/ranking variants are already gone; `scripts/syntax_rules.py` rejects them.\n- Doc inconsistencies found during T623, for the general docs: docs/widgets.md (~10217) has a register example with a non-existent `default_binding` field and a struct literal; docs/widgets.md (~10274) and docs/actions.md say `policy` has no default, while `ActionMeta::new` has a cautious one.",
+      "descriptionUpdatedAt": "2026-12-30T19:11:51.930Z",
       "notes": "",
       "statusLog": [],
       "decisions": [],
       "acceptedDecisions": [],
       "checklist": [
         {
-          "id": "797afa36-c281-42ea-bf1d-a915c733465d-check-001-contract-one-action-declaration-for-heca-extensions-plugins-name-label-args-policy-confirm-handler-agreed-and-told-to-heca-pro",
+          "id": "797afa36-c281-42ea-bf1d-a915c733465d-check-001-inventory-residual-references-including-tests-scripts-and-docs-apply-p116-pre-flight-and-file-gates",
           "number": 1,
-          "title": "Contract: one action declaration for heca, extensions, plugins (name, label, args, policy, confirm, handler) — agreed and told to heca-pro",
+          "title": "Inventory residual references, including tests, scripts and docs. Apply P116 pre-flight and file gates.",
           "checked": false
         },
         {
-          "id": "797afa36-c281-42ea-bf1d-a915c733465d-check-002-migrate-heca-s-actions-category-by-category-keys-config-rpc-palette-menus-resolve-by-name",
+          "id": "797afa36-c281-42ea-bf1d-a915c733465d-check-002-verify-all-names-aliases-defaults-typed-values-list-describe-errors-d12-late-registration-policies-confirmations-pick-and-prefix-parity",
           "number": 2,
-          "title": "Migrate heca's actions category by category; keys/config/RPC/palette/menus resolve by name",
+          "title": "Verify all names, aliases, defaults, typed values, list/describe, errors D12, late registration, policies, confirmations, pick and prefix parity.",
           "checked": false
         },
         {
-          "id": "797afa36-c281-42ea-bf1d-a915c733465d-check-003-unknown-action-cli-error-gui-notification-bindings-validated-after-startup",
+          "id": "797afa36-c281-42ea-bf1d-a915c733465d-check-003-prove-no-residual-dispatch-path-add-syntax-checks-migrate-all-consumers-document-d19-and-heca-pro-pin-impact-coordinate-t602",
           "number": 3,
-          "title": "Unknown action: CLI error / GUI notification; bindings validated after startup",
+          "title": "Prove no residual dispatch path; add syntax checks, migrate all consumers, document D19 and heca-pro pin impact. Coordinate T602.",
           "checked": false
         },
         {
-          "id": "797afa36-c281-42ea-bf1d-a915c733465d-check-004-remove-wmaction-wmactionkind-action-from-name-build-action-matching-per-kind-registration",
+          "id": "797afa36-c281-42ea-bf1d-a915c733465d-check-004-run-p116-checks-and-verify-final-diff-60-files",
           "number": 4,
-          "title": "Remove WmAction, WmActionKind, action_from_name/build_action matching, per-kind registration",
-          "checked": false
-        },
-        {
-          "id": "797afa36-c281-42ea-bf1d-a915c733465d-check-005-align-p035-t058-p022-t071-p051-t078-p080-t335-t338",
-          "number": 5,
-          "title": "Align P035/T058, P022/T071, P051/T078, P080/T335/T338",
+          "title": "Run P116 checks and verify final diff ≤60 files.",
           "checked": false
         }
       ],
       "subtasks": [],
-      "dependsOn": [],
+      "dependsOn": [
+        "96847a1b-15c3-455f-ac56-3ecb309c5397",
+        "d3ff65eb-e414-40c0-a833-7a91a8f0ac87",
+        "a3257e59-f071-40ce-b4d5-e6e090fb321b"
+      ],
       "pauseSnapshot": null,
       "pauseHistory": [],
       "startedAt": "",
       "completedAt": "",
       "createdAt": "2026-12-01T10:47:21.406Z",
-      "updatedAt": "2026-12-29T14:03:30.345Z",
+      "updatedAt": "2026-12-30T19:11:51.927Z",
       "sessionInfo": [],
       "activeOwnerSession": ""
     },
@@ -90,12 +104,12 @@
       "phaseId": "47323fef-c9d4-4a2b-9fa3-8267b1315e5a",
       "number": 594,
       "shortId": "EJMCB",
-      "priority": 11,
+      "priority": 8,
       "shortName": "kill-server-asks-for-confirmat",
       "title": "Kill Server asks for confirmation, as terminating or deleting a session does",
       "status": "planned",
-      "description": "Found 2026-11-28: `kill_server` (palette \"Kill Server\", key `prefix+Ctrl+s Shift+k`, `heca --kill-server`, `heca rpc kill_server`) stops the server and every session's programs at once, with no confirmation — while `terminate_session` and `delete_session`, which touch one session, both ask.\n\nWhere the confirmations live today:\n- heca/src/actions/confirm.rs: `ConfirmSpec::for_session(owner, words)` maps `terminate_session` / `delete_session` to their message and verb from `[settings.session_text]` (`confirm_terminate`, `confirm_delete`, `terminate`, `delete`); `ConfirmSpec::destructive(owner, verb)`.\n- heca/src/handlers/confirm.rs: the action → config name map (`WmAction::TerminateSession { .. } => Some(\"terminate_session\")`, ~line 216) and the target/name filling (~239, ~282).\n- config.default.toml `[confirm]` (~line 491): `terminate_session = true`, `delete_session = true`.\n- The CLI path asks on the terminal: heca/src/app/cli/confirmation.rs (`ConfirmSpec::for_session(\"terminate_session\", ..)`, `confirm_prompt = \"Confirm? [y/N]: \"`).\n\nFix, in the same places, not a new path:\n- `[settings.session_text]` gains `confirm_kill_server` (\"The server will stop, and with it every session's programs. Sessions are saved and come back at the next start.\") and a verb (`kill_server` / \"Stop\").\n- `for_session` (or its generalisation) maps `kill_server`; the named action declares its confirmation through T600; `[confirm] kill_server = true` in config.default.toml with a comment.\n- `heca --kill-server` asks on the terminal the same way terminate does (`--yes` or the config switch skip it, as today for the others — check what terminate uses).\n- RPC: same rule as `terminate_session` over RPC.\n\nCheck: tests (sabotaged) — the window asks before stopping, `[confirm] kill_server = false` runs it at once, the CLI asks; docs (sessions.md table, configuration docs for `[confirm]`); clippy macOS + Windows; Antonio eye check: palette Kill Server shows the dialog, Cancel keeps everything running.\n\n## Coordination after P113\nT600 owns the common named-action declaration and confirmation routing (D11, D12, D19). Use that result for kill_server. Preserve the GUI, CLI and RPC acceptance above. Check both the current server and the selected-server paths in app/cli/servers.rs and handlers/sessions.rs, including noninteractive calls and cancellation. Coordinate with P099/T591 on restart and stop logging; neither task should introduce a second prompt. P118/T602 should reflect the final action contract.",
-      "descriptionUpdatedAt": "2026-12-29T14:03:29.779Z",
+      "description": "Found 2026-11-28: `kill_server` (palette \"Kill Server\", key `prefix+Ctrl+s Shift+k`, `heca --kill-server`, `heca rpc kill_server`) stops the server and every session's programs at once, with no confirmation — while `terminate_session` and `delete_session`, which touch one session, both ask.\n\nWhere the confirmations live today:\n- heca/src/actions/confirm.rs: `ConfirmSpec::for_session(owner, words)` maps `terminate_session` / `delete_session` to their message and verb from `[settings.session_text]` (`confirm_terminate`, `confirm_delete`, `terminate`, `delete`); `ConfirmSpec::destructive(owner, verb)`.\n- heca/src/handlers/confirm.rs: the action → config name map (`WmAction::TerminateSession { .. } => Some(\"terminate_session\")`, ~line 216) and the target/name filling (~239, ~282).\n- config.default.toml `[confirm]` (~line 491): `terminate_session = true`, `delete_session = true`.\n- The CLI path asks on the terminal: heca/src/app/cli/confirmation.rs (`ConfirmSpec::for_session(\"terminate_session\", ..)`, `confirm_prompt = \"Confirm? [y/N]: \"`).\n\nFix, in the same places, not a new path:\n- `[settings.session_text]` gains `confirm_kill_server` (\"The server will stop, and with it every session's programs. Sessions are saved and come back at the next start.\") and a verb (`kill_server` / \"Stop\").\n- `for_session` (or its generalisation) maps `kill_server`; the named action declares its confirmation through the mechanism delivered by T625; `[confirm] kill_server = true` in config.default.toml with a comment.\n- `heca --kill-server` asks on the terminal the same way terminate does (`--yes` or the config switch skip it, as today for the others — check what terminate uses).\n- RPC: same rule as `terminate_session` over RPC.\n\nCheck: tests (sabotaged) — the window asks before stopping, `[confirm] kill_server = false` runs it at once, the CLI asks; docs (sessions.md table, configuration docs for `[confirm]`); clippy macOS + Windows; Antonio eye check: palette Kill Server shows the dialog, Cancel keeps everything running.\n\n## Coordination after P113\nP116 step 8/8, after T600. T623 owns the declaration, T625 the confirmation route, and T626 the server migration (D11, D12, D19). Use that result for kill_server. Preserve the GUI, CLI and RPC acceptance above. Check both the current server and the selected-server paths in app/cli/servers.rs and handlers/sessions.rs, including noninteractive calls and cancellation. Coordinate with P099/T591 on restart and stop logging; neither task should introduce a second prompt. P118/T602 should reflect the final action contract.\n\nApply P116 verification and file limits. Test only isolated servers.",
+      "descriptionUpdatedAt": "2026-12-30T12:06:31.104Z",
       "notes": "",
       "statusLog": [
         {
@@ -144,13 +158,384 @@
       "startedAt": "",
       "completedAt": "",
       "createdAt": "2026-11-28T12:35:24.328Z",
-      "updatedAt": "2026-12-29T14:03:29.778Z",
+      "updatedAt": "2026-12-30T12:06:31.102Z",
+      "sessionInfo": [],
+      "activeOwnerSession": ""
+    },
+    {
+      "id": "e292af6d-55b1-4320-ae17-dc655fcd3ae2",
+      "phaseId": "47323fef-c9d4-4a2b-9fa3-8267b1315e5a",
+      "number": 623,
+      "shortId": "8HSX7",
+      "priority": 1,
+      "shortName": "declare-actions-once-catalog-o",
+      "title": "Declare actions once: catalog, ownership and checked arguments",
+      "status": "in-progress",
+      "description": "P116 step 1/8. Read the P116 decision and gates. heca/src/actions/catalog/mod.rs:141,522 and actions/sides.rs:32 derive types or policy via separate paths. Reuse ActionMeta, ArgSpec, ActionCatalog and ActionRegistry. Use the agreed native syntax in docs/ui-model.md §3.6. Migrate search history/ranking with optional scope end to end. Declare metadata, side, policy, confirm and typed handler together. Move migrated entries off sample variants. Preserve extension namespaces. Fix swallowed replacements at actions/registry/mod.rs:154. Coordinate T338/T071.\n\nAt 2f9bfe8e the two search variants have 5 direct Rust references by file, excluding metadata and infrastructure. Cover actions/registry/tests.rs and input argument contract tests here. Establish the baseline for named actions, including server names used by bindings.\n\n## Pre-flight (base 2f9bfe8e, preparation only)\n1. Reuse ActionMeta/ArgSpec, ActionCatalog, ActionRegistry and Intent, the palette's metadata-based actions and search_state::forget(Queries/Ranking). docs/widgets.md:2340 and chrome/surfaces/palette/actions.rs:45 already consume names. No shared or local UI component is needed. No app launch for this planning check.\n2. T623 owns declarations, checked arguments, registration identity, and the two search actions. T624 owns transport, T625 owns common dispatch/confirmation and D12, T338 binding lifetime and T071 WASM. No additional task needed.\n3. Native call agreed in UI Model §3.6; no change to the public extension call. Preserve extension.action(...).arg(ArgSpec).run(...) and existing extension permissions. Native syntax follows docs/ui-model.md §3.6: app.action(\"clear_search_history\").label(\"Clear Search History\").arg(\"scope\", ArgKind::Text, false, \"Which search surface to forget; omit for all of them.\").policy(ActionPolicy::Global).run(handler). Window context determines Side::Client; handler receives window state and checked arguments, returns ActionResult. Use one shared search declaration for both operations. No new public exports. Native labels/descriptions/category and lack of confirmation unchanged. Absent scope clears all; supplied text including empty targets only that scope. Reject invalid scope types before mutation. Preserve full u64, map and enum values without debug formatting. Same registration owner may replace its own generation, stale retirement cannot remove a newer entry; surface distinct owner collisions and protect built-ins. Preserve mounted instances of the same provider kind.\n\nBaseline: clear_search_history and clear_search_ranking have no default key; both are client/global, optional text scope, no confirmation. Verify custom bindings, palette, direct Intent and RPC, plus unchanged default server actions move_column_up/down. Pre-existing: search_state.rs:292 logs a disk rewrite error after clearing memory. Verify persistence separately. Cargo check -p heca --locked passed on unchanged base.\n\nCandidate inventory (relative to heca/src unless specified; includes tests, potential files to add and consumers to inspect): actions/{mod,declared,sides,described}.rs; actions/builtins/{chrome,mod,tests}.rs; actions/catalog/{mod,tests,snapshot}.rs; actions/registry/{mod,server,tests}.rs; app/interaction/{policy,dispatch,view_intent,tests/view_intent}.rs; app/registry/{names,actions/mod,actions/tests,global/tests}.rs; args.rs; entry/action.rs; handlers/system.rs; input/{action/mod,names,tests,action_tests,build/chrome,build/tests}.rs; providers/{actions,mod}.rs; rpc.rs; search_state.rs; chrome/surfaces/palette/{actions,tests}.rs; server/run/{mod,rpc}.rs; repository docs/{actions,ui-model}.md and scripts/syntax-check.py. Also inspect project_trust.rs, notification/action.rs, chrome/surfaces/expose/wiring.rs, app/cli/queries.rs, entry/extension.rs, actions/confirm.rs, handlers/confirm.rs, chrome/panes/pane_items/buttons.rs, server/run/catalog_tests.rs, server/handlers/move_column.rs and repository keybindings.default.toml. Inspect also heca/src/lib.rs:535–552, app/conflicts.rs:33–41,149–163, client/mod.rs:378, client/local.rs:58, server/session/mod.rs:114 and server/run/restore.rs:120. 58 paths for inspection, including baseline-only reads; review file count at 50, maximum 60 changed paths. Recount additions/changes/removals before code and review. No scope in T600's separate documentation worktree.\n\nPre-flight review corrections (base unchanged). move_column_up (prefix+Ctrl+Shift+k) and move_column_down (prefix+Ctrl+Shift+j): no args, Side::Server, TiledOnly, no confirmation. Move the caller's active column to the end of the preceding/following workspace. No changes at the first/last boundary. See actions/builtins/layout.rs:263–277, app/interaction/policy.rs:76–134, server/handlers/move_column.rs:23–51. Check surface_action_id (app/registry/names.rs:70–92): a valid global named action retains its name, while a local verb such as exposé delete_column without ws_idx resolves locally without spurious diagnostics. Verify CLI list/describe via app/cli/queries.rs:74–112.\n\nInternal implementation detail: add .description(existing_description).category(ActionCategory::Chrome) to the shared native declaration above; label and description come from actions/builtins/chrome.rs:71–96 unchanged. The terminal .run receives a window handler taking mutable window state and borrowed checked arguments; args.optional_text(\"scope\") returns Result<Option<&str>, _>, exposing invalid input before search_state::forget. Reuse existing public extension declarations with ProviderCx. As with DOM events the sender emits intent, Flutter Actions selects the handler by context, and SwiftUI commands share one declaration across input methods. No callback crosses the wire.\n\nRegistration policy proposed: protect native names and the first unrelated owner, report rejected declarations via Conflicts with both owners; same extension duplicate keeps last and reports once (entry/action.rs:271–286, baseline test passed). Preserve one logical provider-kind action across distinct mounts; retiring one cannot remove another. A legitimate remount replaces its prior generation without treating that as a different owner. Verify every registration result including project_trust.rs:129; stale tokens never remove a replacement.\n\nStartup verification: protect native names regardless of registration order. Check the registry copied into the local server before notify, trust and exposé are registered. Test intended visibility in window, local server, remote server and restored sessions without granting window privileges to services. Account for every registration result. Conflicts must accurately report which owner was rejected or replaced and which stayed, including the duplicate-extension case. Client and restore paths are inspection-only unless evidence requires changes. Count the actual diff separately.",
+      "descriptionUpdatedAt": "2026-12-30T12:25:57.806Z",
+      "notes": "PR #384 https://github.com/ovidius72/heca/pull/384 — commit 5765bb1f on branch heca-116-623, base 2f9bfe8e. heca-review Pass 3/5 clean (self-review). Tests 1814 passed / 0 failed / 50 ignored; clippy macOS + Windows, fmt, doc, syntax check passed. Related tasks updated with what this PR changed: T338, T071, T600, T624, T625, T626, T627, T628, T629 (now depends on T623). Remove the worktree after merge.",
+      "statusLog": [
+        {
+          "id": "4d2a4a2b-f57d-4e88-adcb-527293343cbd",
+          "date": "2026-12-30T12:26:19.851Z",
+          "fromStatus": "planned",
+          "toStatus": "in-progress",
+          "title": "planned → in-progress",
+          "description": ""
+        }
+      ],
+      "decisions": [],
+      "acceptedDecisions": [],
+      "checklist": [
+        {
+          "id": "e292af6d-55b1-4320-ae17-dc655fcd3ae2-check-001-record-pre-flight-baseline-behavior-and-file-inventory-recheck-at-50-maximum-60-files-including-tests-and-docs",
+          "number": 1,
+          "title": "Record pre-flight, baseline behavior and file inventory. Recheck at 50; maximum 60 files including tests and docs.",
+          "checked": true
+        },
+        {
+          "id": "e292af6d-55b1-4320-ae17-dc655fcd3ae2-check-002-test-same-owner-remount-conflicting-owners-native-protection-and-stale-removal",
+          "number": 2,
+          "title": "Test same-owner remount, conflicting owners, native protection and stale removal.",
+          "checked": true
+        },
+        {
+          "id": "e292af6d-55b1-4320-ae17-dc655fcd3ae2-check-003-check-defaults-maps-invalid-inputs-aliases-full-u64-range-vs-propvalue-int-i64-and-string-service-ids-no-lossy-conversion",
+          "number": 3,
+          "title": "Check defaults, maps, invalid inputs, aliases, full u64 range vs PropValue::Int(i64) and string service IDs. No lossy conversion.",
+          "checked": true
+        },
+        {
+          "id": "e292af6d-55b1-4320-ae17-dc655fcd3ae2-check-004-migrate-callers-keys-rpc-docs-and-syntax-checks-with-each-action-verify-public-names-args-and-remove-old-registration-run-p116-checks-and-count-the-final-diff",
+          "number": 4,
+          "title": "Migrate callers, keys, RPC, docs and syntax checks with each action. Verify public names/args and remove old registration. Run P116 checks and count the final diff.",
+          "checked": true
+        }
+      ],
+      "subtasks": [],
+      "dependsOn": [],
+      "pauseSnapshot": null,
+      "pauseHistory": [],
+      "startedAt": "2026-12-30T12:26:19.851Z",
+      "completedAt": "",
+      "createdAt": "2026-12-30T12:05:52.660Z",
+      "updatedAt": "2026-12-30T19:12:03.575Z",
+      "sessionInfo": [
+        {
+          "sessionId": "mcp-process:708af27a-f63f-4a93-8510-f8dfb581b11c",
+          "createdAt": "2026-12-30T12:26:19.374Z"
+        },
+        {
+          "sessionId": "mcp-process:86fad45b-860f-4903-bc43-dc14e7e101b1",
+          "createdAt": "2026-12-30T12:12:37.150Z"
+        }
+      ],
+      "activeOwnerSession": "mcp-process:b2c9966a-86fd-4000-b73d-bc59d58456db"
+    },
+    {
+      "id": "ba0a6cd2-6fa9-4152-879f-c237c45be22b",
+      "phaseId": "47323fef-c9d4-4a2b-9fa3-8267b1315e5a",
+      "number": 624,
+      "shortId": "PJ63N",
+      "priority": 2,
+      "shortName": "version-the-client-server-acti",
+      "title": "Version the client/server action protocol independently of WmAction",
+      "status": "planned",
+      "description": "P116 step 2/8. Read the P116 decision and gates. heca/src/server/wire/mod.rs:63,108: Act carries context that Invoke lacks. Move the action payload to stable names and checked arguments, retaining Asker, request_id, terminal_owner and session. Change both ends and attach version together (server/socket/runtime.rs:24). Keep conversion for unmigrated actions internal until T600. No parallel public formats.\n\nInventory boundary with T626: migrate client/mod.rs, client/poll.rs, client/sessions.rs and reconnect/terminal view tests, actions/described.rs, server/wire/{mod,socket_tests}.rs and server/session/{dispatch,tests}.rs off direct variant dependencies for transport and pending requests. Verify the server can still execute unmigrated categories through internal conversion.\n\n## After T623 (PR #384)\n- Native declarations have no `WmAction` variant: the transport carries them by name and arguments only (`clear_search_history`, `clear_search_ranking`; the list is in heca/src/actions/declared.rs).\n- Integers above `i64::MAX` travel as decimal text: `args::unsigned` / `args::read_unsigned` (heca/src/args.rs:176,183). Reuse them instead of casting to `i64`.\n- `intent_args_as_strings` (heca/src/app/interaction/view_intent.rs:301) writes non-text values as JSON.\n- RPC checks native arguments before sending (`rpc::validate_native_call`, heca/src/rpc.rs:210); the server checks them again in `check_server_intent` (heca/src/actions/registry/server.rs:209).",
+      "descriptionUpdatedAt": "2026-12-30T19:11:52.544Z",
+      "notes": "",
+      "statusLog": [],
+      "decisions": [],
+      "acceptedDecisions": [],
+      "checklist": [
+        {
+          "id": "ba0a6cd2-6fa9-4152-879f-c237c45be22b-check-001-record-pre-flight-baseline-behavior-and-file-inventory-recheck-at-50-maximum-60-files-including-tests-and-docs",
+          "number": 1,
+          "title": "Record pre-flight, baseline behavior and file inventory. Recheck at 50; maximum 60 files including tests and docs.",
+          "checked": false
+        },
+        {
+          "id": "ba0a6cd2-6fa9-4152-879f-c237c45be22b-check-002-test-sockets-version-refusal-round-trips-disconnect-reconnect-concurrent-requests-owner-lookup-denied-requests-and-broadcasts-preserve-rpc-lines-and-service-ids-document-heca-pro-migration",
+          "number": 2,
+          "title": "Test sockets, version refusal, round trips, disconnect/reconnect, concurrent requests, owner lookup, denied requests and broadcasts. Preserve RPC lines and service IDs. Document heca-pro migration.",
+          "checked": false
+        },
+        {
+          "id": "ba0a6cd2-6fa9-4152-879f-c237c45be22b-check-003-migrate-callers-keys-rpc-docs-and-syntax-checks-with-each-action-verify-public-names-args-and-remove-old-registration-run-p116-checks-and-count-the-final-diff",
+          "number": 3,
+          "title": "Migrate callers, keys, RPC, docs and syntax checks with each action. Verify public names/args and remove old registration. Run P116 checks and count the final diff.",
+          "checked": false
+        }
+      ],
+      "subtasks": [],
+      "dependsOn": [
+        "e292af6d-55b1-4320-ae17-dc655fcd3ae2"
+      ],
+      "pauseSnapshot": null,
+      "pauseHistory": [],
+      "startedAt": "",
+      "completedAt": "",
+      "createdAt": "2026-12-30T12:06:04.741Z",
+      "updatedAt": "2026-12-30T19:11:52.539Z",
+      "sessionInfo": [],
+      "activeOwnerSession": ""
+    },
+    {
+      "id": "5e9a1263-faca-4a26-addc-7f0423f368ef",
+      "phaseId": "47323fef-c9d4-4a2b-9fa3-8267b1315e5a",
+      "number": 625,
+      "shortId": "FGJA5",
+      "priority": 3,
+      "shortName": "unify-action-execution-policy",
+      "title": "Unify action execution, policy, outcomes and confirmation",
+      "status": "planned",
+      "description": "P116 step 3/8. Read the P116 decision and gates. heca/src/app/interaction/dispatch.rs:66 and view_intent.rs:55 split execution and lose results. Route named calls through one policy and outcome path. Preserve widget precedence, focus, overlay completion and source-specific rules (route.rs:161). Replace both confirm paths and dummy ClosePane (handlers/confirm.rs:50) with declared ConfirmSpec and a resolved target. T599 owns public heca::dispatch; T594 owns kill_server prompts.\n\nInventory boundary with T626: move policy.rs, interaction tests (floating, policy, route, view_intent), handlers/confirm.rs, keymap.rs and affected app/registry global, modes and surface binding tests to the shared name-based checks. Include early config validation and the heca-config/src/keys.rs example. Exercise both migrated and pending categories.\n\n## After T623 (PR #384)\nThe line references above predate T623. Dispatch is now `dispatch_view_intent` (view_intent.rs:33) → `dispatch_at` (:57), with `dynamic_destination` (:135) choosing the placement; `view_intent_allowed` (:206) uses the same choice; `refused_builtin` (:285) names the argument at fault. `focus_container_then_action` (dispatch.rs:154) refuses a `--dock` the action does not accept. A named action's confirmation now carries its placement: `Pending::Intent(Intent, Option<String>)` and `run_confirmed` (handlers/confirm.rs:32,185). The `ClosePane` placeholder is still at handlers/confirm.rs:51 and stays with this task. `ActionCatalog::prepare_call` (actions/catalog/mod.rs:386) checks native arguments for dispatch and pickers alike. The guard that refuses `command_palette` with a misspelt `arguments` is in input/build/chrome.rs:99.",
+      "descriptionUpdatedAt": "2026-12-30T19:11:53.091Z",
+      "notes": "",
+      "statusLog": [],
+      "decisions": [],
+      "acceptedDecisions": [],
+      "checklist": [
+        {
+          "id": "5e9a1263-faca-4a26-addc-7f0423f368ef-check-001-record-pre-flight-baseline-behavior-and-file-inventory-recheck-at-50-maximum-60-files-including-tests-and-docs",
+          "number": 1,
+          "title": "Record pre-flight, baseline behavior and file inventory. Recheck at 50; maximum 60 files including tests and docs.",
+          "checked": false
+        },
+        {
+          "id": "5e9a1263-faca-4a26-addc-7f0423f368ef-check-002-test-denial-cancellation-changed-focus-removed-targets-re-entry-forced-prompts-services-and-headless-callers-test-d12-cli-rpc-error-gui-notification-and-binding-checks-after-registration-reload-distinguish-missing-args-and-unavailable-handlers",
+          "number": 2,
+          "title": "Test denial, cancellation, changed focus, removed targets, re-entry, forced prompts, services and headless callers. Test D12 CLI/RPC error, GUI notification and binding checks after registration/reload; distinguish missing args and unavailable handlers.",
+          "checked": false
+        },
+        {
+          "id": "5e9a1263-faca-4a26-addc-7f0423f368ef-check-003-migrate-callers-keys-rpc-docs-and-syntax-checks-with-each-action-verify-public-names-args-and-remove-old-registration-run-p116-checks-and-count-the-final-diff",
+          "number": 3,
+          "title": "Migrate callers, keys, RPC, docs and syntax checks with each action. Verify public names/args and remove old registration. Run P116 checks and count the final diff.",
+          "checked": false
+        }
+      ],
+      "subtasks": [],
+      "dependsOn": [
+        "e292af6d-55b1-4320-ae17-dc655fcd3ae2"
+      ],
+      "pauseSnapshot": null,
+      "pauseHistory": [],
+      "startedAt": "",
+      "completedAt": "",
+      "createdAt": "2026-12-30T12:06:05.215Z",
+      "updatedAt": "2026-12-30T19:11:53.087Z",
+      "sessionInfo": [],
+      "activeOwnerSession": ""
+    },
+    {
+      "id": "96847a1b-15c3-455f-ac56-3ecb309c5397",
+      "phaseId": "47323fef-c9d4-4a2b-9fa3-8267b1315e5a",
+      "number": 626,
+      "shortId": "G3CQJ",
+      "priority": 4,
+      "shortName": "migrate-server-actions-layout",
+      "title": "Migrate server actions: layout, workspaces, sessions, terminals and processes",
+      "status": "planned",
+      "description": "P116 step 4/8. Read the P116 decision and gates. heca/src/server/mod.rs:157 and server/session/dispatch.rs:86 route by kind and resolve terminal owners. Move server actions and their callers by category to typed handlers, including palette rows and client follow-ups. Replace KillServer matching (server/run/rpc.rs:139) preserving behavior. Leave confirmation to T594. Coordinate selected servers with T591.\n\nSize gate: 69 Rust files at 2f9bfe8e reference one or more of 62 candidate server variants by WmAction[Kind]::Name (includes comments/tests, excludes indirect uses). This is a baseline, not an approved 69-file diff. T623 handles shared contract tests; T624 owns transport and pending requests; T625 owns policy, confirmations and binding routing. Recount all remaining callers plus new files and docs AFTER those PRs. Do not start a >60-file change; agree a split if the actual inventory requires it.\n\n## After T623 (PR #384)\n- The server decides whether an action belongs to a service from its registry (`ActionRegistry::is_service`, used in server/run/mod.rs:234 and server/session/dispatch.rs:259); `ServiceHost::owns` is gone. A service action refused at registration never reaches a service.\n- `ActionCatalog::requires_variant` (actions/catalog/mod.rs:380) says which built-in still needs a `WmAction`. Native names are reserved in the server catalog too, and answer \"not runnable\" there.\n- The native form (UI Model §3.6) exists only for window actions (`WindowActions`, actions/declared.rs); a server-side equivalent does not exist yet.",
+      "descriptionUpdatedAt": "2026-12-30T19:11:53.721Z",
+      "notes": "",
+      "statusLog": [],
+      "decisions": [],
+      "acceptedDecisions": [],
+      "checklist": [
+        {
+          "id": "96847a1b-15c3-455f-ac56-3ecb309c5397-check-001-record-pre-flight-baseline-behavior-and-file-inventory-recheck-at-50-maximum-60-files-including-tests-and-docs",
+          "number": 1,
+          "title": "Record pre-flight, baseline behavior and file inventory. Recheck at 50; maximum 60 files including tests and docs.",
+          "checked": false
+        },
+        {
+          "id": "96847a1b-15c3-455f-ac56-3ecb309c5397-check-002-exercise-isolation-permissions-session-targeting-terminal-ownership-response-correlation-reconnect-broadcasts-and-refusal-agree-d20-split-before-adding-to-server-run-tests-rs-922-lines-at-baseline",
+          "number": 2,
+          "title": "Exercise isolation, permissions, session targeting, terminal ownership, response correlation, reconnect, broadcasts and refusal. Agree D20 split before adding to server/run/tests.rs (922 lines at baseline).",
+          "checked": false
+        },
+        {
+          "id": "96847a1b-15c3-455f-ac56-3ecb309c5397-check-003-migrate-callers-keys-rpc-docs-and-syntax-checks-with-each-action-verify-public-names-args-and-remove-old-registration-run-p116-checks-and-count-the-final-diff",
+          "number": 3,
+          "title": "Migrate callers, keys, RPC, docs and syntax checks with each action. Verify public names/args and remove old registration. Run P116 checks and count the final diff.",
+          "checked": false
+        }
+      ],
+      "subtasks": [],
+      "dependsOn": [
+        "ba0a6cd2-6fa9-4152-879f-c237c45be22b",
+        "5e9a1263-faca-4a26-addc-7f0423f368ef"
+      ],
+      "pauseSnapshot": null,
+      "pauseHistory": [],
+      "startedAt": "",
+      "completedAt": "",
+      "createdAt": "2026-12-30T12:06:05.670Z",
+      "updatedAt": "2026-12-30T19:11:53.717Z",
+      "sessionInfo": [],
+      "activeOwnerSession": ""
+    },
+    {
+      "id": "d3ff65eb-e414-40c0-a833-7a91a8f0ac87",
+      "phaseId": "47323fef-c9d4-4a2b-9fa3-8267b1315e5a",
+      "number": 627,
+      "shortId": "L4E7E",
+      "priority": 5,
+      "shortName": "migrate-window-actions-navigat",
+      "title": "Migrate window actions: navigation, focus, docks and placement",
+      "status": "planned",
+      "description": "P116 step 5/8. Read the P116 decision and gates. heca/src/handlers/docks/mod.rs:112,163 and app/interaction/route.rs:161 distinguish explicit focus, toggle gestures and floating targets. Move navigation, placement, drag/drop and related chrome callers together. Preserve bare focus_dock picking, explicit targets, cursor_to and focus-then-act. Coordinate chrome/window/scene/focus_and_pick/mod.rs:52 with P114.\n\nBaseline 2f9bfe8e: 40 Rust files directly reference the 51 candidate navigation, focus, dock and placement variants, including tests/comments. Recount after T625, including indirect callers and documentation.\n\n## After T623 (PR #384)\n- `ChromeHost::action_mount` (chrome/docks/host/mod.rs:495) chooses among the placements that registered the action: explicit address, then focus, last focus, order. `providers::owning_mount` (providers/actions.rs:165) wraps it.\n- Dock changes go through `ChromeHost::update(DockChange::Mount|Pending|Reload)` (host/placing.rs:116), which also registers and retires the docks' actions.\n- An RPC call to a dock action without `--dock` now goes through `dispatch_view_intent` (widget check, then focus-then-act), no longer through `HecaApp` in lib.rs.\n- `focus_container_then_action` (app/interaction/dispatch.rs:154) refuses an address the action does not accept.",
+      "descriptionUpdatedAt": "2026-12-30T19:11:54.318Z",
+      "notes": "",
+      "statusLog": [],
+      "decisions": [],
+      "acceptedDecisions": [],
+      "checklist": [
+        {
+          "id": "d3ff65eb-e414-40c0-a833-7a91a8f0ac87-check-001-record-pre-flight-baseline-behavior-and-file-inventory-recheck-at-50-maximum-60-files-including-tests-and-docs",
+          "number": 1,
+          "title": "Record pre-flight, baseline behavior and file inventory. Recheck at 50; maximum 60 files including tests and docs.",
+          "checked": false
+        },
+        {
+          "id": "d3ff65eb-e414-40c0-a833-7a91a8f0ac87-check-002-test-focus-vs-toggle-missing-and-multiple-mounts-floating-restrictions-placement-and-stale-events-check-keyboard-mouse-pick-menu-palette-provider-and-rpc-parity",
+          "number": 2,
+          "title": "Test focus vs toggle, missing and multiple mounts, floating restrictions, placement and stale events. Check keyboard, mouse, pick, menu, palette, provider and RPC parity.",
+          "checked": false
+        },
+        {
+          "id": "d3ff65eb-e414-40c0-a833-7a91a8f0ac87-check-003-migrate-callers-keys-rpc-docs-and-syntax-checks-with-each-action-verify-public-names-args-and-remove-old-registration-run-p116-checks-and-count-the-final-diff",
+          "number": 3,
+          "title": "Migrate callers, keys, RPC, docs and syntax checks with each action. Verify public names/args and remove old registration. Run P116 checks and count the final diff.",
+          "checked": false
+        }
+      ],
+      "subtasks": [],
+      "dependsOn": [
+        "5e9a1263-faca-4a26-addc-7f0423f368ef"
+      ],
+      "pauseSnapshot": null,
+      "pauseHistory": [],
+      "startedAt": "",
+      "completedAt": "",
+      "createdAt": "2026-12-30T12:06:06.136Z",
+      "updatedAt": "2026-12-30T19:11:54.316Z",
+      "sessionInfo": [],
+      "activeOwnerSession": ""
+    },
+    {
+      "id": "a3257e59-f071-40ce-b4d5-e6e090fb321b",
+      "phaseId": "47323fef-c9d4-4a2b-9fa3-8267b1315e5a",
+      "number": 628,
+      "shortId": "KEJ9Q",
+      "priority": 6,
+      "shortName": "migrate-window-actions-termina",
+      "title": "Migrate window actions: terminal, selection, scrolling, system, notifications and overlays",
+      "status": "planned",
+      "description": "P116 step 6/8. Read the P116 decision and gates. heca/src/app/interaction/dispatch.rs:30,56 and input/action/classification.rs:13 special-case overlay controls. Migrate remaining window actions and callers including terminal view, selection, scrolling, system commands, notifications, overlays, pickers and palette. Preserve originating surface, completion and arguments. Keep terminal process control on the server.\n\nBaseline 2f9bfe8e: 46 Rust files directly reference the 67 remaining candidate window variants, including overlay control, tests and comments. Recount after T625 and earlier category migrations, including indirect callers and documentation.\n\n## After T623 (PR #384)\nThe native form is `declare_search` (handlers/system.rs:77): each declaring function is added to the list in actions/declared.rs (`WINDOW`, line 26). `notify`, `trust_project` and `expose_cursor_to`, window actions in this task's categories, are still registered with `register_dynamic` through `WINDOW_ACTIONS` (actions/registry/registration.rs:48).",
+      "descriptionUpdatedAt": "2026-12-30T19:11:55.183Z",
+      "notes": "",
+      "statusLog": [],
+      "decisions": [],
+      "acceptedDecisions": [],
+      "checklist": [
+        {
+          "id": "a3257e59-f071-40ce-b4d5-e6e090fb321b-check-001-record-pre-flight-baseline-behavior-and-file-inventory-recheck-at-50-maximum-60-files-including-tests-and-docs",
+          "number": 1,
+          "title": "Record pre-flight, baseline behavior and file inventory. Recheck at 50; maximum 60 files including tests and docs.",
+          "checked": false
+        },
+        {
+          "id": "a3257e59-f071-40ce-b4d5-e6e090fb321b-check-002-test-stale-overlay-answers-escape-prefix-with-plain-and-ctrl-keys-picker-letters-terminal-focus-and-notifications-inventory-residual-enum-references-for-t600",
+          "number": 2,
+          "title": "Test stale overlay answers, escape, prefix with plain and Ctrl keys, picker letters, terminal focus and notifications. Inventory residual enum references for T600.",
+          "checked": false
+        },
+        {
+          "id": "a3257e59-f071-40ce-b4d5-e6e090fb321b-check-003-migrate-callers-keys-rpc-docs-and-syntax-checks-with-each-action-verify-public-names-args-and-remove-old-registration-run-p116-checks-and-count-the-final-diff",
+          "number": 3,
+          "title": "Migrate callers, keys, RPC, docs and syntax checks with each action. Verify public names/args and remove old registration. Run P116 checks and count the final diff.",
+          "checked": false
+        }
+      ],
+      "subtasks": [],
+      "dependsOn": [
+        "5e9a1263-faca-4a26-addc-7f0423f368ef"
+      ],
+      "pauseSnapshot": null,
+      "pauseHistory": [],
+      "startedAt": "",
+      "completedAt": "",
+      "createdAt": "2026-12-30T12:06:06.586Z",
+      "updatedAt": "2026-12-30T19:11:55.181Z",
+      "sessionInfo": [],
+      "activeOwnerSession": ""
+    },
+    {
+      "id": "8511d7df-99f8-4eff-ad51-51f597117584",
+      "phaseId": "47323fef-c9d4-4a2b-9fa3-8267b1315e5a",
+      "number": 629,
+      "shortId": "K62YY",
+      "priority": 9,
+      "shortName": "every-action-without-required",
+      "title": "Every action without required arguments ships with a default key",
+      "status": "planned",
+      "description": "Requested by Antonio on 2026-12-30 during the T623 review. Filed in P116 as agreed.\n\n## The rule being broken\ndocs/keybindings.md:800 (Keybinding System Rules) says: \"Every action without required arguments ships with a key — a direct one or a key sequence after the prefix\". clear_search_history and clear_search_ranking take only an optional `scope` (heca/src/handlers/system.rs:77 `declare_search`, native declarations from T623) and have no default key in keybindings.default.toml, on main or after T623. They were created by P092/T392 without one. No test enforces the rule, so any action can ship without a key and nothing fails.\n\n## Current state\n- keybindings.default.toml:92 `[keys]` — no entry for either action.\n- heca/src/actions/catalog/mod.rs:455 `ActionCatalog::all()` lists every action with its `args` (`ArgSpec::required`).\n- heca/src/app/registry/global/tests.rs:61 `every_default_binding_still_resolves_to_a_builtin_at_load` asserts every default binding resolves to `ActionRef::Builtin`. A default key for a native declaration resolves to `ActionRef::Dynamic`, so this test fails as written.\n\n## Wanted\n1. Give both actions a default key. Following the rule's grouping advice, one leading key for search housekeeping (e.g. a sequence after the prefix); agree the combos with Antonio before writing them, and check `heca --show-keys` reports no conflict.\n2. The fix that removes the class of problem: a test that walks `ActionCatalog::all()` for the default config and fails, naming the action, for any action with no required argument and no default binding. Exceptions (if any are deliberate) are listed in one place with the reason, not scattered.\n3. Update `every_default_binding_still_resolves_to_a_builtin_at_load` so a native declaration (`crate::actions::is_declared`) counts as resolved; a typo must still fail.\n\n## Edge cases\n- Actions declared by extensions/providers (heca/src/providers/actions.rs) are not heca's defaults; decide whether the new test covers only heca's own actions.\n- Actions with only optional args that are surface-only (dock verbs bound under `[[keys.surface]]`) count as bound.\n- Do not add keys in T623; this task runs after it.\n\n## After T623\nThe file:line references above are to the code of T623 (PR #384); on main before its merge `declare_search` does not exist. This task starts after that PR is merged.",
+      "descriptionUpdatedAt": "2026-12-30T19:11:55.660Z",
+      "notes": "",
+      "statusLog": [],
+      "decisions": [],
+      "acceptedDecisions": [],
+      "checklist": [
+        {
+          "id": "8511d7df-99f8-4eff-ad51-51f597117584-check-001-agree-the-default-combos-for-clear-search-history-and-clear-search-ranking-with-antonio",
+          "number": 1,
+          "title": "Agree the default combos for clear_search_history and clear_search_ranking with Antonio",
+          "checked": false
+        },
+        {
+          "id": "8511d7df-99f8-4eff-ad51-51f597117584-check-002-add-the-keys-to-keybindings-default-toml-and-check-heca-show-keys-for-conflicts",
+          "number": 2,
+          "title": "Add the keys to keybindings.default.toml and check heca --show-keys for conflicts",
+          "checked": false
+        },
+        {
+          "id": "8511d7df-99f8-4eff-ad51-51f597117584-check-003-add-a-test-that-fails-for-any-heca-action-with-no-required-argument-and-no-default-binding",
+          "number": 3,
+          "title": "Add a test that fails for any heca action with no required argument and no default binding",
+          "checked": false
+        },
+        {
+          "id": "8511d7df-99f8-4eff-ad51-51f597117584-check-004-let-every-default-binding-still-resolves-to-a-builtin-at-load-accept-native-declarations",
+          "number": 4,
+          "title": "Let every_default_binding_still_resolves_to_a_builtin_at_load accept native declarations",
+          "checked": false
+        },
+        {
+          "id": "8511d7df-99f8-4eff-ad51-51f597117584-check-005-sabotage-each-test-once-and-see-it-fail",
+          "number": 5,
+          "title": "Sabotage each test once and see it fail",
+          "checked": false
+        }
+      ],
+      "subtasks": [],
+      "dependsOn": [
+        "e292af6d-55b1-4320-ae17-dc655fcd3ae2"
+      ],
+      "pauseSnapshot": null,
+      "pauseHistory": [],
+      "startedAt": "",
+      "completedAt": "",
+      "createdAt": "2026-12-30T18:48:20.712Z",
+      "updatedAt": "2026-12-30T19:11:56.995Z",
       "sessionInfo": [],
       "activeOwnerSession": ""
     }
   ],
   "createdAt": "2026-12-01T10:46:23.441Z",
-  "updatedAt": "2026-12-29T14:03:42.903Z",
+  "updatedAt": "2026-12-30T19:12:03.575Z",
   "handoff": "",
   "handoffUpdatedAt": "",
   "handoffAudit": null,
@@ -164,7 +549,24 @@
       "toStatus": "planned",
       "title": "draft → planned",
       "description": ""
+    },
+    {
+      "id": "e1278c64-3c9b-4ba1-ada3-4ff6ddc4498e",
+      "date": "2026-12-30T12:26:20.041Z",
+      "fromStatus": "planned",
+      "toStatus": "in-progress",
+      "title": "planned → in-progress",
+      "description": ""
     }
   ],
-  "sessionInfo": []
+  "sessionInfo": [
+    {
+      "sessionId": "mcp-process:708af27a-f63f-4a93-8510-f8dfb581b11c",
+      "createdAt": "2026-12-30T12:26:19.374Z"
+    },
+    {
+      "sessionId": "mcp-process:86fad45b-860f-4903-bc43-dc14e7e101b1",
+      "createdAt": "2026-12-30T12:12:37.150Z"
+    }
+  ]
 }

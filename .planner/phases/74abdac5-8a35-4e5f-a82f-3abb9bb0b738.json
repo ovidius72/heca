@@ -38,8 +38,8 @@
       "shortName": "host-actions-dispatch",
       "title": "Add app.actions.dispatch to host",
       "status": "planned",
-      "description": "Esporre dispatch di azioni dinamiche via host API.",
-      "descriptionUpdatedAt": "2026-07-01T18:12:25.304Z",
+      "description": "Esporre dispatch di azioni dinamiche via host API.\n\n## P116 coordination\nRoute host calls through P116/T625 using T623 argument rules. Keep WASM host exposure here.",
+      "descriptionUpdatedAt": "2026-12-30T12:07:24.649Z",
       "notes": "",
       "statusLog": [],
       "decisions": [],
@@ -59,7 +59,7 @@
       "startedAt": "",
       "completedAt": "",
       "createdAt": "2026-07-01T18:12:25.304Z",
-      "updatedAt": "2026-12-01T10:46:44.607Z",
+      "updatedAt": "2026-12-30T12:07:24.647Z",
       "sessionInfo": [],
       "activeOwnerSession": ""
     },
@@ -216,7 +216,7 @@
     }
   ],
   "createdAt": "2026-07-01T18:09:59.861Z",
-  "updatedAt": "2026-12-01T10:46:44.607Z",
+  "updatedAt": "2026-12-30T12:07:24.647Z",
   "handoff": "",
   "handoffUpdatedAt": "",
   "handoffAudit": null,

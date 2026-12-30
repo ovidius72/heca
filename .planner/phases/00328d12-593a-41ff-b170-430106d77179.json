@@ -37,8 +37,8 @@
       "shortName": "appstore-every-read-live-per-i",
       "title": "AppStore: every read live, per-id values once, heca::store() and heca::dispatch(), ChromeSignals and chrome_signature removed",
       "status": "planned",
-      "description": "Partial progress — December 17, 2026 (heca-114-604 worktree, uncommitted)\nThe workspace mounts once and uses heca::store().workspace() to follow live column and pane lists, rectangles, and pane titles. It no longer receives the entire workspace model via set_props on every frame. Tiled-to-floating moves and the return to tiling preserve keyboard focus and the unsaved draft; windows retain independent views. In a macOS run with terminal output and unchanged geometry, 18 repaints required no new workspace layout samples. The other chrome selectors, heca::dispatch(), bar and dock projections, and removal of ChromeSignals and chrome_signature remain open.\n\nExecution task for phase P115(F013) — read the phase description and docs/ui-model.md (D4–D6, D8–D10, D14, D19). Depends on P114's \"a write updates its followers\".\n\nAbsorbs P113(F013)/T583 checklist C1–C5 (map ChromeSignals, delete ChromeSignals, remove chrome_signature rebuilds, tests, eye check). Inventory: heca/src/host.rs StateView (30 reads, 10 live); ChromeSignals/chrome_signature 59 uses (heca/src/chrome/window/signals.rs, retained.rs, lib.rs, app/frame/panes.rs, providers/, chrome/state/, chrome/input/dispatch.rs, chrome/docks/, handlers/docks/); `sync_bar_state` (chrome/window/bar_state.rs) per-frame copy; `select_key_in_scope` per-frame cursor push (3 call sites); pane_line closures (D10). heca-pro reads active_workspace() and pane_flash(id) (50+ rows) — per-id values created once (D9). StateView stays deprecated beside the new reads until heca-pro moved.",
-      "descriptionUpdatedAt": "2026-12-17T08:48:20.478Z",
+      "description": "Partial progress — December 17, 2026 (heca-114-604 worktree, uncommitted)\nThe workspace mounts once and uses heca::store().workspace() to follow live column and pane lists, rectangles, and pane titles. It no longer receives the entire workspace model via set_props on every frame. Tiled-to-floating moves and the return to tiling preserve keyboard focus and the unsaved draft; windows retain independent views. In a macOS run with terminal output and unchanged geometry, 18 repaints required no new workspace layout samples. The other chrome selectors, heca::dispatch(), bar and dock projections, and removal of ChromeSignals and chrome_signature remain open.\n\nExecution task for phase P115(F013) — read the phase description and docs/ui-model.md (D4–D6, D8–D10, D14, D19). Depends on P114's \"a write updates its followers\".\n\nAbsorbs P113(F013)/T583 checklist C1–C5 (map ChromeSignals, delete ChromeSignals, remove chrome_signature rebuilds, tests, eye check). Inventory: heca/src/host.rs StateView (30 reads, 10 live); ChromeSignals/chrome_signature 59 uses (heca/src/chrome/window/signals.rs, retained.rs, lib.rs, app/frame/panes.rs, providers/, chrome/state/, chrome/input/dispatch.rs, chrome/docks/, handlers/docks/); `sync_bar_state` (chrome/window/bar_state.rs) per-frame copy; `select_key_in_scope` per-frame cursor push (3 call sites); pane_line closures (D10). heca-pro reads active_workspace() and pane_flash(id) (50+ rows) — per-id values created once (D9). StateView stays deprecated beside the new reads until heca-pro moved.\n\n## P116 coordination\nP116/T625 owns internal execution and errors. This task owns public heca::dispatch(Intent) and store integration. Coordinate the boundary without adding a blocking dependency.",
+      "descriptionUpdatedAt": "2026-12-30T12:07:31.994Z",
       "notes": "Workspace slice only, verified in heca-114-604 (uncommitted). The window controller mounts WorkspaceSurface once with read-only WorkspaceValues from heca::store(); only layout inputs and ongoing/finishing motion sample the core geometry after measurement. Per-ID readers drive at_rect, ordered pane seats and header text. The existing pane subtree transfers before the old seat disappears; no per-frame workspace set_props/on_props. Tests cover first-frame placement of a transparent View, geometry-only changes without a tree borrow, local draft/focus across float moves, title changes without replacing the label, and window isolation. Real isolated macOS run: 18 paints during terminal output at fixed geometry, 0 workspace samples; split, ordinary input, float/retile, reload and second window exercised, client and server stopped. THE SYNTAX against main: 0 findings; 4079 tests/doctests across changed crates, macOS Clippy, cross-Clippy for MSVC and workspace Rustdoc passed. No release performance claim. The rest of T599 (other chrome selectors, bar/dock projections, ChromeSignals/signature and dispatch facade) is not closed by this increment.",
       "statusLog": [],
       "decisions": [],
@@ -94,7 +94,7 @@
       "startedAt": "",
       "completedAt": "",
       "createdAt": "2026-12-01T10:47:21.088Z",
-      "updatedAt": "2026-12-17T08:48:20.474Z",
+      "updatedAt": "2026-12-30T12:07:31.989Z",
       "sessionInfo": [],
       "activeOwnerSession": ""
     },
@@ -212,7 +212,7 @@
     }
   ],
   "createdAt": "2026-12-01T10:46:23.112Z",
-  "updatedAt": "2026-12-17T17:18:54.373Z",
+  "updatedAt": "2026-12-30T12:07:31.989Z",
   "handoff": "",
   "handoffUpdatedAt": "",
   "handoffAudit": null,

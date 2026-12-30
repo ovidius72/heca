@@ -1,0 +1,11 @@
+#!/bin/sh
+# Always use the main checkout, even when the worktree has its own planner copy.
+set -eu
+common=$(git rev-parse --path-format=absolute --git-common-dir)
+AGENT_PLAN_ROOT="$(dirname "$common")/.planner"
+if [ ! -f "$AGENT_PLAN_ROOT/manifest.json" ]; then
+    echo "Missing main checkout planner: $AGENT_PLAN_ROOT/manifest.json" >&2
+    exit 1
+fi
+export AGENT_PLAN_ROOT
+exec npx agent-plan mcp

@@ -186,8 +186,8 @@
       "shortName": "collision-and-policy",
       "title": "Binding collisions + ActionPolicy at dispatch (NEEDS A DECISION)",
       "status": "planned",
-      "description": "⛔ Originally: \"does a contributed default binding LOSE to an existing one, or WIN? Ask the user first.\" **Reconciliation pass 2026-08-04 — two thirds of this is already settled and shipped.**\n\n## 1. The collision decision: MADE, and implemented. Config wins.\n\n`Provider::keybindings()` (`heca/src/providers/mod.rs:196`) states the rule: \"Whatever the user's file says still wins: a registration never overwrites a combo the config already bound, and never adds a second key to an action the user has rebound.\"\n\nEnforced in `register_component_keybinding` (`heca/src/app/registry.rs`): it returns early when the `BindingIndex` already knows the action, and skips any combo the layer already resolves. So a contributed binding **loses**. Do not re-open this.\n\n## 2. `ActionPolicy` at dispatch: HONOURED, no bypass.\n\n`dispatch_action_ref` (`heca/src/app/interaction.rs:918`) sends `ActionRef::Dynamic(intent)` through `dispatch_intent(… InteractionIntent::View(intent) …)` — the same policy-routed door as a built-in. A contributed action is judged exactly like one of heca's own. P085/T358 went further and added `FocusContainerThenAction` so a `ContainerFocused` action is *satisfied* rather than refused.\n\n## 3. What is actually left: the user is never TOLD a binding was refused.\n\nThis is the whole remaining scope. A registration that loses a collision is dropped **silently**, which is the defect the task named (\"never silently dropped\").\n\nIt is a notification producer, so it belongs to **F009 🔔 Notification System**, which is entirely unstarted (0/60). Ordering: P061 model → P056 store → P060 toast rendering → P059 dispatch → P062/P055 producers. Do not build an ad-hoc message for this — it is the same mistake T381 is filed to avoid, and F010 (Improvements) was already noted as covering \"notify about blocked keybindings\".\n\n**When resuming:** the only code to write is the producer call at the point of refusal in `register_component_keybinding`, plus whatever F009 settles as the draft/severity API. Everything else here is done.",
-      "descriptionUpdatedAt": "2026-07-26T11:44:50.918444Z",
+      "description": "⛔ Originally: \"does a contributed default binding LOSE to an existing one, or WIN? Ask the user first.\" **Reconciliation pass 2026-08-04 — two thirds of this is already settled and shipped.**\n\n## 1. The collision decision: MADE, and implemented. Config wins.\n\n`Provider::keybindings()` (`heca/src/providers/mod.rs:196`) states the rule: \"Whatever the user's file says still wins: a registration never overwrites a combo the config already bound, and never adds a second key to an action the user has rebound.\"\n\nEnforced in `register_component_keybinding` (`heca/src/app/registry.rs`): it returns early when the `BindingIndex` already knows the action, and skips any combo the layer already resolves. So a contributed binding **loses**. Do not re-open this.\n\n## 2. `ActionPolicy` at dispatch: HONOURED, no bypass.\n\n`dispatch_action_ref` (`heca/src/app/interaction.rs:918`) sends `ActionRef::Dynamic(intent)` through `dispatch_intent(… InteractionIntent::View(intent) …)` — the same policy-routed door as a built-in. A contributed action is judged exactly like one of heca's own. P085/T358 went further and added `FocusContainerThenAction` so a `ContainerFocused` action is *satisfied* rather than refused.\n\n## 3. What is actually left: the user is never TOLD a binding was refused.\n\nThis is the whole remaining scope. A registration that loses a collision is dropped **silently**, which is the defect the task named (\"never silently dropped\").\n\nIt is a notification producer, so it belongs to **F009 🔔 Notification System**, which is entirely unstarted (0/60). Ordering: P061 model → P056 store → P060 toast rendering → P059 dispatch → P062/P055 producers. Do not build an ad-hoc message for this — it is the same mistake T381 is filed to avoid, and F010 (Improvements) was already noted as covering \"notify about blocked keybindings\".\n\n**When resuming:** the only code to write is the producer call at the point of refusal in `register_component_keybinding`, plus whatever F009 settles as the draft/severity API. Everything else here is done.\n\n## P116 coordination\nSeparate binding conflicts (this task) from registration ownership (P116/T623) and execution policy (T625). Check current notification support before using the historical assessment above.",
+      "descriptionUpdatedAt": "2026-12-30T12:07:29.582Z",
       "notes": "",
       "statusLog": [
         {
@@ -248,7 +248,7 @@
       "startedAt": "",
       "completedAt": "",
       "createdAt": "2026-07-26T11:44:50.918444Z",
-      "updatedAt": "2026-12-01T10:46:45.149Z",
+      "updatedAt": "2026-12-30T12:07:29.573Z",
       "sessionInfo": [],
       "activeOwnerSession": ""
     },
@@ -261,8 +261,8 @@
       "shortName": "unbind-on-unmount",
       "title": "Bindings disappear when their provider does",
       "status": "planned",
-      "description": "`register_dynamic` returns an RAII `ActionHandle` and `unregister_dynamic` withdraws handler + meta. The binding must go the same way, or a dead action keeps a key hostage.",
-      "descriptionUpdatedAt": "2026-07-26T11:44:50.918444Z",
+      "description": "ActionHandle identifies an action. ProviderHandles keeps it and retire_provider_actions explicitly removes metadata and handler (heca/src/providers/actions.rs:118–142). Dropping the handle alone does not unregister it. Release the corresponding binding when the provider goes away.\n\n## P116 coordination\nP116/T623 owns action registration identity. Test that retiring a mount releases its bindings without removing a replacement registration. Coordinate with T071.\n\n## After T623 (PR #384)\nThe references above changed. `retire_provider_actions` no longer exists. The host registers a dock's actions per placement when it commits a dock change (`ChromeHost::update`, heca/src/chrome/docks/host/placing.rs:116, through `sync_actions`, host/mod.rs:467) and retires them when the placement leaves (`unseat_where` collects its handles, host/mod.rs:169). An `ActionHandle` (heca/src/actions/registry/registration.rs) identifies one registration, so a stale handle cannot retire a newer one (tests `only_live_placements_can_retire_their_own_action` and `registered_actions_follow_the_actual_seat_through_move_removal_reload_and_replacement`). What remains here: release the key bindings of a retired action at that same moment (`bind_provider_keybindings`, heca/src/providers/actions.rs).",
+      "descriptionUpdatedAt": "2026-12-30T19:11:56.119Z",
       "notes": "",
       "statusLog": [],
       "decisions": [],
@@ -294,13 +294,13 @@
       "startedAt": "",
       "completedAt": "",
       "createdAt": "2026-07-26T11:44:50.918444Z",
-      "updatedAt": "2026-12-01T10:46:45.331Z",
+      "updatedAt": "2026-12-30T19:11:56.117Z",
       "sessionInfo": [],
       "activeOwnerSession": ""
     }
   ],
   "createdAt": "2026-07-26T08:38:21.132Z",
-  "updatedAt": "2026-12-01T10:46:45.331Z",
+  "updatedAt": "2026-12-30T19:11:56.117Z",
   "handoff": "",
   "handoffUpdatedAt": "",
   "handoffAudit": null,

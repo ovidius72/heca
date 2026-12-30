@@ -1,0 +1,9 @@
+{
+  "packages": [
+    {
+      "source": "npm:@agent-plan/pi-adapter",
+      "autoload": false,
+      "extensions": ["!**/*"]
+    }
+  ]
+}

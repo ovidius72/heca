@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "agent-plan": {
+      "type": "stdio",
+      "command": "sh",
+      "args": [".agents/bin/planner-mcp"]
+    }
+  }
+}
