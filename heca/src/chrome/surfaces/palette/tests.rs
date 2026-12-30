@@ -11,18 +11,13 @@ fn owner(mount: &str, title: &str, focused: bool) -> OwnerInfo {
 }
 
 fn component_action(catalog: &mut ActionCatalog, name: &str, label: &str, owner: &str) {
-    let _ = catalog.insert_dynamic(ActionMeta {
-        name: name.to_string(),
-        label: label.to_string(),
-        description: format!("{label} — what it does."),
-        category: ActionCategory::Chrome,
-        owner: Some(owner.to_string()),
-        icon: None,
-        policy: ActionPolicy::ContainerFocused,
-        args: Vec::new(),
-        show_in_palette: true,
-        confirm: None,
-    });
+    let mut meta = ActionMeta::new(name)
+        .label(label)
+        .description(format!("{label} — what it does."))
+        .category(ActionCategory::Chrome)
+        .policy(ActionPolicy::ContainerFocused);
+    meta.owner = Some(owner.into());
+    catalog.insert_dynamic(meta).unwrap();
 }
 
 fn find<'a>(rows: &'a [PaletteEntry], id: &str) -> &'a PaletteEntry {
@@ -425,6 +420,10 @@ fn a_builtin_carries_no_scope_and_no_focus_step() {
     let entry = find(&rows, "close");
     assert!(!entry.label.contains('›'), "no component owns `close`");
     assert!(matches!(entry.intent, Some(InteractionIntent::View(_))));
+    for name in ["clear_search_history", "clear_search_ranking"] {
+        assert!(matches!(&find(&rows, name).intent,
+            Some(InteractionIntent::View(call)) if call.action == name && call.args.is_empty()));
+    }
 }
 
 #[test]

@@ -35,10 +35,9 @@ use std::rc::Rc;
 use heca_grid_ui::Handled;
 
 use crate::actions::{
-    ActionCatalog, ActionMeta, ActionRegistry, DuplicateAction, register_server_dynamic,
-    register_service_dynamic,
+    ActionCatalog, ActionMeta, ActionRegistry, register_server_dynamic, register_service_dynamic,
 };
-use crate::app::conflicts::{ActionConflict, Conflicts};
+use crate::app::conflicts::Conflicts;
 use crate::chrome::{Intent, SharedChromeState, StartupQueue};
 use crate::providers::ProviderCx;
 
@@ -116,7 +115,7 @@ fn run_once(run: &Run, store: SharedChromeState, intent: &Intent) -> Vec<Intent>
 
 /// Put every queued action into the catalog and registry, and close the queue. Each host calls this
 /// as it starts: the server before its services start (so a factory can see the catalog), and a
-/// window after its mounted components have registered theirs.
+/// window before accepting any local component's actions.
 ///
 /// **Reads the queue, never takes it.** A standalone run is a server and a window in one process
 /// with one queue; taking it would leave whichever started second with nothing. Each host builds
@@ -126,7 +125,6 @@ pub(crate) fn register_queued_actions(
     catalog: &mut ActionCatalog,
     conflicts: &mut Conflicts,
 ) {
-    let mut seen = std::collections::HashSet::new();
     let queued: Vec<(ActionMeta, Rc<Run>)> = QUEUE.with(|q| {
         q.close(|items| {
             items
@@ -136,51 +134,22 @@ pub(crate) fn register_queued_actions(
         })
     });
     for (meta, run) in queued {
-        let id = meta.name.clone();
-        // The registry lets a second registration replace the first (a dock remounting is meant
-        // to). Two actions added under one name by one program is a mistake, so it is said.
-        if !seen.insert(id.clone()) {
-            conflicts.action(ActionConflict {
-                id: id.clone(),
-                kept: "the one added last".to_string(),
-                rejected: "an earlier action of the same name".to_string(),
-                shadows_builtin: false,
-            });
-        }
         let handler = Rc::new(move |store: SharedChromeState, intent: &Intent| {
             run_once(&*run, store, intent)
         });
-        if let Err(duplicate) = register_server_dynamic(registry, catalog, meta, handler) {
-            conflicts.action(ActionConflict {
-                id,
-                kept: match duplicate {
-                    DuplicateAction::ShadowsBuiltin => "the built-in".to_string(),
-                    DuplicateAction::ReplacedDynamic => "the one added last".to_string(),
-                },
-                rejected: "an action added with an extension's `.action(..)`".to_string(),
-                shadows_builtin: matches!(duplicate, DuplicateAction::ShadowsBuiltin),
-            });
-        }
+        conflicts.registration(register_server_dynamic(registry, catalog, meta, handler));
     }
     // A service's actions are refused when their name is taken, by anything: the handler is bound
     // to one service, so replacing it would hand the call to a different owner.
     for declared in super::service::declared() {
-        for meta in declared.action_metas() {
-            let id = meta.name.clone();
-            let refused = |kept: &str, shadows_builtin| ActionConflict {
-                id: id.clone(),
-                kept: kept.to_string(),
-                rejected: format!("an action of the service '{}'", declared.name()),
-                shadows_builtin,
-            };
-            if !seen.insert(id.clone()) || catalog.find(&id).is_some() {
-                conflicts.action(refused(
-                    "the action declared first",
-                    catalog.is_builtin(&id),
-                ));
-            } else if register_service_dynamic(registry, catalog, meta).is_err() {
-                conflicts.action(refused("the built-in", true));
-            }
+        for (index, meta) in declared.action_metas().into_iter().enumerate() {
+            conflicts.registration(register_service_dynamic(
+                registry,
+                catalog,
+                meta,
+                declared.name(),
+                index,
+            ));
         }
     }
 }
@@ -283,7 +252,7 @@ mod tests {
             "Second"
         );
         assert_eq!(conflicts.actions.len(), 1);
-        assert!(!conflicts.actions[0].shadows_builtin);
+        assert!(conflicts.actions[0].replaced);
     }
 
     /// **Metadata built by hand cannot put an action in someone else's namespace.**

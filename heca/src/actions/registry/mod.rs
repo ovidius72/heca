@@ -1,5 +1,5 @@
-//! The registry — what runs when an action fires. Built-ins are keyed by their `WmAction`
-//! variant, name-keyed actions (providers, later plugins) by name; both run through `execute*`,
+//! The registry — what runs when an action fires. Legacy actions use their `WmAction`
+//! variant, native declarations and contributions use their name; both run through `execute*`,
 //! which follows every handler with what every action is followed by.
 
 use super::{ActionCatalog, ActionMeta};
@@ -40,7 +40,7 @@ pub struct ActionRegistry {
     /// enum is closed and a plugin cannot extend it. Their *metadata* lives in the one
     /// [`ActionCatalog`], next to the built-ins; only the handler lives here. One with no handler is declared but
     /// not runnable by the host — its owner is across the plugin boundary.
-    dyn_handlers: HashMap<String, DynamicHandler>,
+    dyn_handlers: HashMap<String, registration::Registration>,
     /// Which side each kind of built-in runs on — what `execute` routes by.
     sides: &'static super::sides::Sides,
 }
@@ -61,31 +61,20 @@ pub(crate) type ServerDynHandler = std::rc::Rc<
 
 #[derive(Clone)]
 enum DynamicHandler {
+    Native(super::declared::Handler),
     Window(DynHandler),
+    Provider,
     Server(ServerDynHandler),
     /// An extension service's action. Its handler is bound to the service and lives with it in the
     /// server's service host; a window forwards the call there.
     Service,
 }
 
-/// Why a name-keyed action's id was already taken.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DuplicateAction {
-    /// A compiled-in action owns the id. The declaration is **rejected**.
-    ShadowsBuiltin,
-    /// Another name-keyed action owned it; this one replaced it.
-    ReplacedDynamic,
-}
-
-/// RAII handle for a registered dynamic action.
-///
-/// Held by the provider that registered the action (in `ProviderHandles`, alongside its event
-/// subscriptions) so that unmounting the provider retires its actions. The handle carries only the
-/// id: the registry and the catalog are reached from `HecaApp`/`AppState`, not from `Drop`; the
-/// host calls [`unregister_dynamic`] with this id when it drops the provider — the same lifetime,
-/// without wrapping the registry in a `RefCell`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ActionHandle(pub String);
+mod registration;
+pub(crate) use registration::{
+    ActionHandle, DuplicateAction, register_provider, register_window_actions, unregister_dynamic,
+};
+use registration::{Owner, register_handler};
 
 /// Register a **name-keyed** action: its metadata joins the one [`ActionCatalog`] (so it gets an
 /// icon, a label, introspection and a declared policy exactly like a built-in) and its handler —
@@ -97,16 +86,22 @@ pub struct ActionHandle(pub String);
 /// alongside `&mut AppState` (the registry). Metadata is still stored exactly once.
 ///
 /// `handler: None` registers an action that is declared but that the host cannot run —
-/// forwarding it to its owner across the plugin boundary is planned. Re-registering the same id
-/// replaces the previous entry (a provider remounting). Returns the [`ActionHandle`] the provider keeps and hands
-/// back to [`unregister_dynamic`] on unmount.
+/// forwarding it to its owner across the plugin boundary is planned. Providers use
+/// `register_provider` so separate placements can retire independently.
 pub fn register_dynamic(
     registry: &mut ActionRegistry,
     catalog: &mut ActionCatalog,
     meta: ActionMeta,
     handler: Option<DynHandler>,
 ) -> Result<ActionHandle, DuplicateAction> {
-    register_handler(registry, catalog, meta, handler.map(DynamicHandler::Window))
+    register_handler(
+        registry,
+        catalog,
+        meta,
+        handler.map(DynamicHandler::Window),
+        Owner::Host,
+        None,
+    )
 }
 
 pub(crate) fn register_server_dynamic(
@@ -120,6 +115,8 @@ pub(crate) fn register_server_dynamic(
         catalog,
         meta,
         Some(DynamicHandler::Server(handler)),
+        Owner::Extension,
+        None,
     )
 }
 
@@ -129,55 +126,25 @@ pub(crate) fn register_service_dynamic(
     registry: &mut ActionRegistry,
     catalog: &mut ActionCatalog,
     meta: ActionMeta,
+    service: &str,
+    index: usize,
 ) -> Result<ActionHandle, DuplicateAction> {
-    register_handler(registry, catalog, meta, Some(DynamicHandler::Service))
-}
-
-fn register_handler(
-    registry: &mut ActionRegistry,
-    catalog: &mut ActionCatalog,
-    meta: ActionMeta,
-    handler: Option<DynamicHandler>,
-) -> Result<ActionHandle, DuplicateAction> {
-    let id = meta.name.clone();
-    let mut meta = meta;
-    // A destructive action's "go ahead" button is worded with its label, as it stands now.
-    if let Some(confirm) = &mut meta.confirm {
-        for button in &mut confirm.buttons {
-            if button.label.is_empty() {
-                button.label = meta.label.clone();
-            }
-        }
-    }
-    // A rejected id must not get a handler either, or the key would run something whose metadata
-    // says it is a different action.
-    if let Err(dup @ DuplicateAction::ShadowsBuiltin) = catalog.insert_dynamic(meta) {
-        return Err(dup);
-    }
-    match handler {
-        Some(h) => {
-            registry.dyn_handlers.insert(id.clone(), h);
-        }
-        None => {
-            registry.dyn_handlers.remove(&id);
-        }
-    }
-    Ok(ActionHandle(id))
-}
-
-/// Retire a name-keyed action — drops both its handler and its metadata. `true` if it was
-/// registered. Built-ins cannot be retired (their names are not removable from the catalog).
-pub fn unregister_dynamic(
-    registry: &mut ActionRegistry,
-    catalog: &mut ActionCatalog,
-    id: &str,
-) -> bool {
-    let had_handler = registry.dyn_handlers.remove(id).is_some();
-    let had_meta = catalog.remove_dynamic(id);
-    had_handler || had_meta
+    register_handler(
+        registry,
+        catalog,
+        meta,
+        Some(DynamicHandler::Service),
+        Owner::Service(service.into(), index),
+        None,
+    )
 }
 
 impl ActionRegistry {
+    /// The handler registered under `id`, if the host can run it.
+    fn named_handler(&self, id: &str) -> Option<&DynamicHandler> {
+        self.dyn_handlers.get(id)?.handler.as_ref()
+    }
+
     /// Create an empty registry.
     pub fn new() -> Self {
         Self {
@@ -187,39 +154,44 @@ impl ActionRegistry {
         }
     }
 
-    /// Run a name-keyed action, passing the intent through so the handler reads its own args.
-    /// `false` when no *handler* is registered under `id` — either the id is unknown, or the action
-    /// is declared with no host handler. Neither is a crash: a binding or
-    /// a menu item may legitimately name an action whose provider is not mounted.
-    pub fn execute_dynamic(
+    /// Run a name-keyed action at the placement `target` names. `None` when no handler is
+    /// registered under its name: the action is declared but the host cannot run it.
+    pub(crate) fn execute_dynamic(
         &self,
-        id: &str,
+        target: &ActionHandle,
         state: &mut crate::app_state::AppState,
-        intent: &crate::chrome::Intent,
-    ) -> bool {
-        let Some(handler) = self.dyn_handlers.get(id) else {
-            return false;
-        };
-        // Clone the `Rc` so the borrow of `self` ends before the handler runs (it takes
-        // `&mut AppState`).
-        let handler = handler.clone();
-        // Extension handlers do not report an outcome yet (`DynHandler` is part of the public
-        // extension API): theirs counts as done.
-        let _ = run_then_follow_up(state, |state| {
+        call: super::catalog::PreparedCall<'_>,
+    ) -> Option<ActionResult> {
+        let intent = call.intent;
+        let handler = self.named_handler(&intent.action)?;
+        Some(run_then_follow_up(state, |state| {
             match handler {
+                DynamicHandler::Native(handler) => {
+                    let args = call.native.ok_or("missing checked arguments")?;
+                    return handler(state, &args);
+                }
                 DynamicHandler::Window(handler) => handler(state, intent),
+                DynamicHandler::Provider => {
+                    let mount = target.mount().ok_or("missing dock")?;
+                    let queued = crate::providers::route_to_owner(
+                        &state.chrome_host,
+                        &state.chrome_state,
+                        mount,
+                        intent,
+                    )?;
+                    crate::providers::emit_queued(state, queued);
+                }
                 DynamicHandler::Server(_) | DynamicHandler::Service => {
                     state.client.invoke(intent.clone())
                 }
             }
             Ok(())
-        });
-        true
+        }))
     }
 
     /// Whether `id` is an extension service's action, which only the server's service host runs.
     pub(crate) fn is_service(&self, id: &str) -> bool {
-        matches!(self.dyn_handlers.get(id), Some(DynamicHandler::Service))
+        matches!(self.named_handler(id), Some(DynamicHandler::Service))
     }
 
     /// Run a server-owned extension with plain store data, without constructing a window.
@@ -229,9 +201,12 @@ impl ActionRegistry {
         store: crate::chrome::SharedChromeState,
         intent: &crate::chrome::Intent,
     ) -> Option<Vec<crate::chrome::Intent>> {
-        match self.dyn_handlers.get(id)? {
+        match self.named_handler(id)? {
             DynamicHandler::Server(handler) => Some(handler(store, intent)),
-            DynamicHandler::Window(_) | DynamicHandler::Service => None,
+            DynamicHandler::Native(_)
+            | DynamicHandler::Window(_)
+            | DynamicHandler::Service
+            | DynamicHandler::Provider => None,
         }
     }
 
@@ -297,7 +272,7 @@ impl ActionRegistry {
     /// declared.
     #[cfg(test)]
     pub fn has_dynamic_handler(&self, id: &str) -> bool {
-        self.dyn_handlers.contains_key(id)
+        self.named_handler(id).is_some()
     }
 }
 

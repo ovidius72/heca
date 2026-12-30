@@ -121,6 +121,7 @@ impl ServiceHost {
         identity: &ServerIdentity,
         wake: &ServerWaker,
         catalog: &crate::actions::ActionCatalogSnapshot,
+        registry: &crate::actions::ActionRegistry,
     ) -> Self {
         let (nudge_tx, nudge) = mpsc::sync_channel(1);
         let server = wake.clone();
@@ -129,6 +130,7 @@ impl ServiceHost {
             let _ = nudge_tx.try_send(());
         });
         let args = StartArgs {
+            registry,
             config,
             identity,
             epoch: new_epoch(),
@@ -214,11 +216,6 @@ impl ServiceHost {
                 .retain(|(_, index), _| !touched.contains(services[*index].extension()));
         }
         changes
-    }
-
-    /// Whether `action` belongs to one of this server's services.
-    pub(crate) fn owns(&self, action: &str) -> bool {
-        self.services.iter().any(|service| service.owns(action))
     }
 
     /// Start a service action as `call`. An immediate answer comes back now; a ticket is the

@@ -3,7 +3,7 @@
 //! between regions is the host's job; dragging inside a dock stays the dock's own.
 //!
 //! A dock enters through [`regions`](fn@crate::chrome::regions), queued until the app starts and applied
-//! by [`ChromeHost::mount_pending`]; the render path then asks each one for its body.
+//! by [`ChromeHost::update`]; the render path then asks each one for its body.
 
 mod mounted;
 mod placing;
@@ -18,10 +18,12 @@ mod tests;
 use std::collections::HashMap;
 
 use super::contribution::ContainerId;
+use crate::actions::{ActionCatalog, ActionHandle, ActionRegistry};
 use crate::chrome::{ChromeEvent, ChromeEventBus, RegionId};
-use crate::providers::{Provider, ProviderHandles};
+use crate::providers::Provider;
 
 pub use mounted::MountedContribution;
+pub(crate) use placing::DockChange;
 
 /// One region's ordered list of mounted containers. (This is placement/ordering state — whether the
 /// region is shown, and a sidebar's size, live on `SharedChromeState`.)
@@ -86,6 +88,7 @@ pub struct ChromeHost {
     events: ChromeEventBus,
     body_revision: u64,
     mounts: heca_grid_ui::component::OwnerPlacements<crate::MountCx>,
+    retired_actions: Vec<ActionHandle>,
 }
 
 impl ChromeHost {
@@ -99,6 +102,7 @@ impl ChromeHost {
             placement: HashMap::new(),
             layouts: Default::default(),
             body_revision: 0,
+            retired_actions: Vec::new(),
             mounts: heca_grid_ui::component::OwnerPlacements::new(crate::MountCx::new(
                 events.clone(),
             )),
@@ -107,7 +111,7 @@ impl ChromeHost {
     }
 
     /// Seat a provider at the end of `region` — the tests' short way in; the app seats through
-    /// [`regions`](fn@crate::chrome::regions) and [`mount_pending`](Self::mount_pending).
+    /// [`regions`](fn@crate::chrome::regions) and [`update`](Self::update).
     #[cfg(test)]
     pub fn register(&mut self, region: RegionId, provider: Box<dyn Provider>) {
         self.seat(region, provider.into(), false);
@@ -137,7 +141,7 @@ impl ChromeHost {
             placement,
             body_order: Default::default(),
             hand_share: None,
-            handles: ProviderHandles::default(),
+            handles: None,
         };
         let list = &mut self.regions[region];
         if front {
@@ -156,11 +160,14 @@ impl ChromeHost {
         let (stay, gone): (Vec<_>, Vec<_>) =
             std::mem::take(list).into_iter().partition(|m| keep(m.id()));
         *list = stay;
-        for m in &gone {
-            self.placement.remove(m.id());
-        }
         if !gone.is_empty() {
             self.body_revision += 1;
+        }
+        for m in gone {
+            self.placement.remove(m.id());
+            if let Some(handles) = m.handles {
+                self.retired_actions.extend(handles.actions);
+            }
         }
         before - self.regions[region].contributions.len()
     }
@@ -455,14 +462,53 @@ impl ChromeHost {
             .map(|m| m.provider())
     }
 
-    /// The mount that holds the action handles for `id`, so its declared actions can be
-    /// retired when it goes away.
-    pub fn handles_mut(&mut self, id: &str) -> Option<&mut ProviderHandles> {
-        self.regions
-            .iter_mut()
-            .flat_map(|r| r.contributions.iter_mut())
-            .find(|m| m.id() == id)
-            .map(|m| m.handles_mut())
+    /// Commit removals before additions, including a replacement in the same batch.
+    /// A move carries its registrations with it and never asks the provider again.
+    fn sync_actions(
+        &mut self,
+        registry: &mut ActionRegistry,
+        catalog: &mut ActionCatalog,
+        conflicts: &mut crate::app::conflicts::Conflicts,
+    ) {
+        for handle in self.retired_actions.drain(..) {
+            crate::actions::unregister_dynamic(registry, catalog, &handle);
+        }
+        for seat in self.regions.iter_mut().flat_map(|r| &mut r.contributions) {
+            if seat.handles.is_some() {
+                continue;
+            }
+            let mut handles = crate::providers::ProviderHandles::default();
+            let kind = seat.provider().kind();
+            for meta in seat.provider().actions() {
+                let result =
+                    crate::actions::register_provider(registry, catalog, meta, kind, seat.id());
+                if let Some(handle) = conflicts.registration(result) {
+                    handles.keep_action(handle);
+                }
+            }
+            seat.handles = Some(handles);
+        }
+    }
+
+    /// An explicit address never falls back to another placement. Without one,
+    /// prefer keyboard focus, then the previous focus, then placement order.
+    pub(crate) fn action_mount(
+        &self,
+        action: &str,
+        named: Option<&str>,
+        focused: Option<&str>,
+        last: Option<&str>,
+    ) -> Option<&str> {
+        let seats = || self.regions.iter().flat_map(|r| &r.contributions);
+        let owning = |id: &str| seats().find(|m| m.id() == id && m.owns(action));
+        let seat = match named {
+            Some(id) => owning(id),
+            None => focused
+                .and_then(owning)
+                .or_else(|| last.and_then(owning))
+                .or_else(|| seats().find(|m| m.owns(action))),
+        };
+        seat.map(MountedContribution::id)
     }
 
     /// Every mounted provider, across every region, in placement order.

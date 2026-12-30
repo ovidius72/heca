@@ -347,6 +347,16 @@ mod tests {
         assert_eq!(palette_arguments_given(Some(words)), chosen);
     }
 
+    /// A misspelt `arguments` must not run the asked action with none: the palette call is refused.
+    #[test]
+    fn malformed_palette_arguments_never_become_a_bare_call() {
+        let args = std::collections::HashMap::from([
+            ("action".into(), "clear_search_ranking".into()),
+            ("argumnts".into(), "scope=commands".into()),
+        ]);
+        assert!(crate::input::resolve_action("command_palette", &args).is_none());
+    }
+
     /// **The rows fit the argument**: a list's words, the mounted docks, true/false, or the typed
     /// text once it reads as the argument's kind.
     #[test]

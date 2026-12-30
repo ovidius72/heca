@@ -278,6 +278,9 @@ Key facts (from the code):
   `build_action`/`action_from_name`) or `Dynamic(Intent)` (a name no built-in owns yet
   — e.g. a provider/plugin action resolved at press time). `register_dynamic`
   (`actions/registry.rs`) wires name-keyed handlers + metadata into the one `ActionCatalog`.
+  A **native declaration** names its arguments, policy and handler once
+  ([`ui-model.md` §3.6](ui-model.md#36-writing-state-an-action)); `clear_search_history` and
+  `clear_search_ranking` are declared this way and have no `WmAction` variant.
 - **Policy is separate from priority** (`app/interaction/policy.rs`): `action_policy()`
   returns one of 8 `ActionPolicy` variants (Global / AlwaysAllowed / TiledOnly /
   FocusedPaneLocal / KeyboardTerminal / WorkspaceLevel / SourceDependent / ContainerFocused), checked

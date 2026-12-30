@@ -375,16 +375,6 @@ impl ClientState {
         self.outbox.send(ClientMsg::Invoke { intent });
     }
 
-    pub(crate) fn install_actions(
-        &mut self,
-        registry: crate::actions::ActionRegistry,
-        catalog: crate::actions::ActionCatalog,
-    ) {
-        if let Some(server) = &mut self.local {
-            server.install_actions(registry, catalog);
-        }
-    }
-
     pub(crate) fn read_lines(
         &mut self,
         terminal: TerminalId,
@@ -488,10 +478,9 @@ impl ClientState {
                     Err(_) => self.backends.resolve_reference(&terminal).map(|id| id.0),
                 }
                 .ok_or_else(|| crate::rpc::RpcError::NotRunnable(intent.action.clone()))?;
-                intent.args.insert(
-                    "terminal".into(),
-                    crate::chrome::PropValue::Int(local as i64),
-                );
+                intent
+                    .args
+                    .insert("terminal".into(), crate::args::unsigned(local));
                 return Ok(());
             }
             _ => None,
@@ -500,10 +489,9 @@ impl ClientState {
             let local = self
                 .local_terminal(server_id)
                 .ok_or_else(|| crate::rpc::RpcError::NotRunnable(intent.action.clone()))?;
-            intent.args.insert(
-                "terminal".into(),
-                crate::chrome::PropValue::Int(local as i64),
-            );
+            intent
+                .args
+                .insert("terminal".into(), crate::args::unsigned(local));
         }
         Ok(())
     }

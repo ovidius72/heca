@@ -70,7 +70,7 @@ pub(crate) use model::{ExposeWorkspace, model};
 pub(crate) use pane_card::{DispatchAction, ExposeCallbacks, ExposeDeleteKeys};
 use wiring::callbacks;
 pub(crate) use wiring::open_on;
-pub(crate) use wiring::register_cursor_action;
+pub(crate) use wiring::{CURSOR_ACTION, register_cursor_action};
 
 /// The surface name the map registers under, and the one a `[[keys.surface]]` entry addresses. One
 /// constant so the layer, the config entry and the key lookup cannot drift apart.

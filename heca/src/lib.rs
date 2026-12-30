@@ -194,25 +194,7 @@ impl HecaApp {
         // One map: the name is looked up in the same catalog every other caller uses.
         let (mut intent, dock) = rpc::parse_rpc(cmd)?.into_intent(&state.action_catalog)?;
         state.client.normalize_server_intent(&mut intent)?;
-        // **Which placement, and does it need the keyboard?**
-        //
-        // `--dock` names the seating outright. Without it, an action a *component* declared
-        // still has to land somewhere, and `owning_mount` is the one rule that says where —
-        // the same answer a click inside the component and a palette entry get.
-        //
-        // Either way the call goes through focus-then-act, so a component's
-        // `ContainerFocused` verb ("act on the row my cursor is on") is reachable from a
-        // script without the script first faking a keypress: the container is focused, as
-        // the user would have done, and the action is then judged by the ordinary policy.
-        // A built-in has no owner and is dispatched straight, exactly as before.
-        let container = dock.or_else(|| {
-            state
-                .action_catalog
-                .find(&intent.action)
-                .and_then(|m| m.owner.as_ref())
-                .and_then(|_| crate::providers::owning_mount(state, &intent.action))
-        });
-        let outcome = match container {
+        let outcome = match dock {
             Some(container) => crate::app::interaction::focus_container_then_action(
                 state,
                 &self.registry,
@@ -327,21 +309,20 @@ impl HecaApp {
                 return Ok(());
             }
             self.app_config = new_config;
-            // A reload re-reads the **file**, so the key collisions it found are stale and are
-            // re-answered from scratch. The action-id collisions are not: components do not
-            // re-register on reload, so those are still exactly as true as they were at startup and
-            // would otherwise vanish from the report the moment the user pressed reload.
-            let mut conflicts = crate::app::conflicts::Conflicts {
-                actions: std::mem::take(&mut self.conflicts.actions),
-                ..Default::default()
-            };
+            // Rebuild key layers against the new placements. Retained docks keep their actions.
+            let mut conflicts = crate::app::conflicts::Conflicts::default();
             self.keymaps = build_keymaps(&self.app_config.config, &mut conflicts);
+            state.chrome_host.update(
+                crate::chrome::DockChange::Reload(&self.app_config.config.docks),
+                &mut self.registry,
+                &mut state.action_catalog,
+                &mut conflicts,
+            );
             // Re-settled from the file, like the keymaps beside it.
             crate::app::conflicts::settle_drag_modifiers(
                 &self.app_config.config.settings,
                 &mut conflicts,
             );
-            self.conflicts = conflicts;
             // The layers were just rebuilt from a file that knows nothing about a plugin mounted
             // afterwards, so a reload would otherwise silently unbind every key it registered.
             crate::providers::bind_provider_keybindings(
@@ -351,7 +332,7 @@ impl HecaApp {
             );
             // After the plugins' keys are back, for the same reason the startup report waits for
             // them: a report taken before everything has bound is not a report.
-            self.conflicts.report();
+            conflicts.report();
             notify_unread_keys();
             notify_theme_problems(&self.app_config);
             state.theme = self.app_config.theme.clone();
@@ -378,11 +359,6 @@ impl HecaApp {
             state
                 .chrome_state
                 .apply_sidebar_width(&self.app_config.config.appearance);
-            // Where docks go follows `[[docks]]` like everything else: a dock whose entry changed
-            // is moved, reordered, taken out or made again.
-            state
-                .chrome_host
-                .reload_docks(&self.app_config.config.docks);
             // Where bar items go follows `[[bar_items]]` the same way.
             state.bars.reload(&self.app_config.config.bar_items);
             state
@@ -528,28 +504,20 @@ impl HecaApp {
         } else {
             &mut later
         };
-        // Every mounted component's **declared** actions join the one catalog and registry here
-        // — after the host has its providers, before any input can reach them. This is the host
-        // half of the declaration: a component never mutates app state, so it cannot register
-        // its own.
-        crate::providers::register_provider_actions(&mut state, &mut registry, conflicts);
-        // What another crate added with an extension's `.action(..)`: the same catalog and registry, so
-        // it is reachable from a key, a menu, the palette and RPC like any built-in.
-        crate::entry::register_queued_actions(&mut registry, &mut state.action_catalog, conflicts);
-        state
-            .client
-            .install_actions(registry.clone(), state.action_catalog.clone());
+        crate::actions::register_window_actions(
+            &mut registry,
+            &mut state.action_catalog,
+            conflicts,
+        );
+        state.chrome_host.update(
+            crate::chrome::DockChange::Mount(&self.app_config.config.docks),
+            &mut registry,
+            &mut state.action_catalog,
+            conflicts,
+        );
         // What another crate added with an extension's `.layer(..)`: registered hidden, under its name,
         // so `toggle_layer` finds it from a key, a menu, the palette and RPC.
         crate::entry::register_queued_layers(&mut state);
-        // `notify` is a host action, not a component's, but it takes the same
-        // name-keyed door because `WmAction` — a closed enum — cannot express "any plugin can
-        // raise a notification". Registered here, once per window, alongside every other declared
-        // action.
-        let _ =
-            crate::notification::register_notify_action(&mut registry, &mut state.action_catalog);
-        crate::project_trust::register_trust_action(&mut registry, &mut state.action_catalog);
-        let _ = crate::chrome::register_expose_cursor(&mut registry, &mut state.action_catalog);
         if first {
             crate::project_trust::notify_if_untrusted_in(state.client.session.folder.as_deref());
             // What the pane headers are asked to show, now that every action a button names exists:
@@ -570,9 +538,7 @@ impl HecaApp {
             crate::shortcut::KeyStyle::Compact,
         );
         if first {
-            // Everything that can register has now registered — config, built-ins and every
-            // mounted component — so this is the first moment the report can be complete.
-            self.conflicts.report();
+            conflicts.report();
             notify_unread_keys();
             notify_theme_problems(&self.app_config);
         }

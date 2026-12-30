@@ -75,7 +75,10 @@ fn notice_for(project: &heca_config::loader::ProjectFile) -> Option<Notification
 /// **It needs a person.** It is confirm-gated, so a script over RPC — or, later, an agent working
 /// inside a cloned repository — cannot trust that repository's file silently. Extensions must not
 /// grant this action to automated callers by default.
-pub(crate) fn register_trust_action(registry: &mut ActionRegistry, catalog: &mut ActionCatalog) {
+pub(crate) fn register_trust_action(
+    registry: &mut ActionRegistry,
+    catalog: &mut ActionCatalog,
+) -> Result<crate::actions::ActionHandle, crate::actions::DuplicateAction> {
     let mut meta = ActionMeta::new(TRUST_PROJECT)
         .label("Trust project settings")
         .description("Trust this project's .heca/config.toml as it is now, so it applies.")
@@ -98,7 +101,6 @@ pub(crate) fn register_trust_action(registry: &mut ActionRegistry, catalog: &mut
                     .to_string(),
             values: Vec::new(),
         });
-    meta.owner = None;
     // The confirm gate asks first, with a verb of its own, on every surface that dispatches it.
     meta.confirm = Some(trust_confirm());
     let handler = Rc::new(|state: &mut crate::app_state::AppState, intent: &Intent| {
@@ -126,7 +128,7 @@ pub(crate) fn register_trust_action(registry: &mut ActionRegistry, catalog: &mut
             Err(e) => eprintln!("[heca] project settings: {e}"),
         }
     });
-    let _ = register_dynamic(registry, catalog, meta, Some(handler));
+    register_dynamic(registry, catalog, meta, Some(handler))
 }
 
 /// **The folder a `trust_project` call is about**: the one it names, else the folder of the session
@@ -223,7 +225,7 @@ mod tests {
     fn trust_project_is_a_registered_action_with_an_optional_folder() {
         let mut registry = ActionRegistry::new();
         let mut catalog = ActionCatalog::with_builtins();
-        register_trust_action(&mut registry, &mut catalog);
+        register_trust_action(&mut registry, &mut catalog).unwrap();
         let meta = catalog.find(TRUST_PROJECT).expect("in the catalog");
         assert_eq!(meta.policy, ActionPolicy::Global);
         let names: Vec<_> = meta.args.iter().map(|a| a.name.as_str()).collect();
@@ -237,7 +239,7 @@ mod tests {
     fn trusting_asks_for_confirmation() {
         let mut registry = ActionRegistry::new();
         let mut catalog = ActionCatalog::with_builtins();
-        register_trust_action(&mut registry, &mut catalog);
+        register_trust_action(&mut registry, &mut catalog).unwrap();
         assert!(
             catalog.destructive(TRUST_PROJECT),
             "the confirm gate asks first"
@@ -260,7 +262,7 @@ mod tests {
         let body = crate::handlers::confirm_message(&spec, &intent);
         assert!(body.contains("/work/repo/.heca/config.toml"), "{body}");
         let mut catalog = ActionCatalog::with_builtins();
-        register_trust_action(&mut ActionRegistry::new(), &mut catalog);
+        register_trust_action(&mut ActionRegistry::new(), &mut catalog).unwrap();
         let listed = catalog
             .describe_all()
             .into_iter()

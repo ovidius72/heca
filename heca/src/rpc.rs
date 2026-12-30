@@ -207,6 +207,19 @@ pub fn parse_rpc(input: &str) -> Result<RpcCall, RpcError> {
     Ok(call)
 }
 
+pub(crate) fn validate_native_call(
+    catalog: &crate::actions::ActionCatalog,
+    intent: &crate::chrome::Intent,
+) -> Result<(), RpcError> {
+    catalog
+        .prepare_call(intent)
+        .map(|_| ())
+        .map_err(|reason| RpcError::WrongArgs {
+            name: intent.action.clone(),
+            problems: vec![reason],
+        })
+}
+
 impl RpcCall {
     /// The [`Intent`](crate::chrome::Intent) this call means, named against the `catalog` — the
     /// same map every other caller of an action uses. Positional values take the action's declared
@@ -219,6 +232,9 @@ impl RpcCall {
         let meta = catalog
             .find(&self.action)
             .ok_or_else(|| RpcError::UnknownCommand(self.action.clone()))?;
+        if self.dock.is_some() && !catalog.accepts_dock(&self.action) {
+            return Err(RpcError::NotRunnable(self.action));
+        }
         if let Some(extra) = self.positional.get(meta.args.len()) {
             return Err(RpcError::UnexpectedArgument {
                 cmd: self.action,
@@ -234,6 +250,7 @@ impl RpcCall {
         );
         // A script writes every value as text; the action reads it as the type it declared.
         intent.args = meta.typed_args(intent.args);
+        validate_native_call(catalog, &intent)?;
         Ok((intent, self.dock))
     }
 }
@@ -255,6 +272,45 @@ mod tests {
 
     fn intent_of(line: &str) -> Result<(crate::chrome::Intent, Option<String>), RpcError> {
         parse_rpc(line)?.into_intent(&ActionCatalog::with_builtins())
+    }
+
+    #[test]
+    fn search_calls_distinguish_omission_empty_text_and_errors() {
+        let catalog = ActionCatalog::with_builtins();
+        for name in ["clear_search_history", "clear_search_ranking"] {
+            let meta = catalog.find(name).unwrap();
+            assert_eq!(meta.policy, crate::app::interaction::ActionPolicy::Global);
+            assert_eq!(
+                crate::actions::builtin_side(name),
+                Some(crate::actions::Side::Client)
+            );
+            assert_eq!(crate::actions::builtin_args(name).unwrap(), meta.args);
+            assert_eq!(meta.category, crate::actions::ActionCategory::Chrome);
+            assert!(meta.confirm.is_none() && catalog.is_builtin(name));
+            assert!(crate::input::resolve_action(name, &Default::default()).is_none());
+            for (suffix, scope) in [
+                ("", None),
+                (" scope=\"\"", Some("")),
+                (" commands", Some("commands")),
+            ] {
+                let (call, _) = intent_of(&format!("{name}{suffix}")).unwrap();
+                let checked = crate::args::CheckedArgs::new(&meta.args, &call.args).unwrap();
+                assert_eq!(checked.optional_text("scope").unwrap(), scope);
+            }
+            // A misspelt name costs only itself, as on every other action.
+            let (call, _) = intent_of(&format!("{name} scpoe=commands")).unwrap();
+            assert!(catalog.prepare_call(&call).unwrap().is_native());
+            let checked = crate::args::CheckedArgs::new(&meta.args, &call.args).unwrap();
+            assert_eq!(checked.optional_text("scope").unwrap(), None);
+            for bad in [
+                PropValue::Int(1),
+                PropValue::Bool(false),
+                PropValue::Map(Default::default()),
+            ] {
+                let call = crate::chrome::Intent::new(name).arg("scope", bad);
+                assert!(catalog.prepare_call(&call).unwrap_err().contains("scope"));
+            }
+        }
     }
 
     /// The value given for `key`, written out — a number arrives as one (`typed_args`), a word as
@@ -304,6 +360,11 @@ mod tests {
             let (intent, _) = parse_rpc(&line)
                 .and_then(|call| call.into_intent(&catalog))
                 .unwrap_or_else(|e| panic!("`{line}` is not a script line heca takes: {e:?}"));
+            if crate::actions::is_declared(&meta.name) {
+                assert!(registry.has_dynamic_handler(&meta.name), "{line}");
+                checked += 1;
+                continue;
+            }
             let args = crate::app::interaction::intent_args_as_strings(&intent);
             let action = crate::input::resolve_action(&meta.name, &args)
                 .unwrap_or_else(|| panic!("`{line}` does not build its action"));

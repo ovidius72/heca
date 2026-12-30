@@ -75,7 +75,12 @@ impl<S: Service> Declaration for Declared<S> {
             .actions
             .borrow()
             .iter()
-            .map(|(meta, run)| (meta.name.clone(), run.clone()))
+            .enumerate()
+            .filter(|(index, (meta, _))| {
+                args.registry
+                    .accepts_service_action(&meta.name, &self.name, *index)
+            })
+            .map(|(_, (meta, run))| (meta.name.clone(), run.clone()))
             .collect();
         let policies = self.policies.borrow().clone();
         let listeners = self.listeners.borrow().clone();

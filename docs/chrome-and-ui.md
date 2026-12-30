@@ -1133,7 +1133,7 @@ pub struct ChromeCtx {
 
 **Lifecycle (state machine).**
 
-1. **seat** — `regions("sidebar.left").append(..)` queues it, and `ChromeHost::mount_pending`
+1. **seat** — `regions("sidebar.left").append(..)` queues it, and `ChromeHost::update`
    seats every queued dock as the app starts, reading its placement metadata
    (`supported_regions`); the region is the one `regions(..)` or `[[docks]]` named. Where it sits among its region's docks is the
    order it was added (`regions(..).append` / `.prepend`), or `.order(..)` on its body — there is

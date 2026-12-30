@@ -9,7 +9,7 @@ use std::collections::HashMap;
 
 /// Resolve a config action **name** (+ its args) to what the key should be bound to.
 ///
-/// Built-in ⇒ [`ActionRef::Builtin`], resolved right here at load, exactly as before: a unit variant
+/// Legacy variant ⇒ [`ActionRef::Builtin`], resolved right here at load: a unit variant
 /// through `action_from_name`, a parameterized one through `build_action` (so a malformed `args`
 /// still fails at load, not at press).
 ///
@@ -89,7 +89,7 @@ pub(crate) fn surface_action_id(
 /// arguments the map's own cards supply. A warning about a name the loader rejected is worse than
 /// no warning, because it sends the user to fix a line that is right.
 pub(super) fn resolves_as_builtin(name: &str, args: &HashMap<String, String>) -> bool {
-    resolve_action(name, args).is_some()
+    resolve_action(name, args).is_some() || crate::actions::is_declared(name)
 }
 
 /// What is wrong with a binding's `args` table, judged against what the action declares it takes.
@@ -133,6 +133,21 @@ mod tests {
     use crate::keymap::{ActionRef, KeyCombo, KeymapRegistry};
 
     use std::collections::HashMap;
+
+    #[test]
+    fn a_search_binding_keeps_its_global_name_and_empty_scope() {
+        let args = HashMap::from([("scope".into(), String::new())]);
+        for name in ["clear_search_history", "clear_search_ranking"] {
+            let (id, action) = component_action("heca.expose", name, &args);
+            assert_eq!(id, name);
+            let ActionRef::Dynamic(call) = action else {
+                panic!("expected a named action")
+            };
+            assert_eq!(call.action, name);
+            assert_eq!(call.args["scope"].as_text(), Some(""));
+            assert!(binding_arg_problems(name, &args).is_empty());
+        }
+    }
 
     /// A binding to an action id that is UNKNOWN at load is **not** an error and is **not** dropped:
     /// it becomes a `Dynamic` ref that resolves at press. This is G3 — config is read before any

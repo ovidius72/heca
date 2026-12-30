@@ -220,7 +220,11 @@ heca::dispatch(Intent::new("focus_session").arg("key", PropValue::Text(key)));  
 // today from code: heca_grid_ui::intent::send(Intent)                                         [exists]
 ```
 
-Declared once, the shape extensions use today:
+Declared once. The native window form exists for `clear_search_history` and
+`clear_search_ranking` in [handlers/system.rs](../heca/src/handlers/system.rs).
+`scope` is optional text. Only omission selects every scope. The handler receives
+window state and checked arguments and returns `ActionResult`. Other categories,
+including the example below, migrate separately. The extension API still takes `ArgSpec`.
 
 ```rust
 app.action("focus_session")                                   // [decided] for heca's own actions

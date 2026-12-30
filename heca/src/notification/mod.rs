@@ -39,7 +39,7 @@ mod runtime;
 mod sink;
 mod store;
 
-pub use action::register_notify_action;
+pub(crate) use action::{NOTIFY, register_notify_action};
 pub use model::*;
 pub(crate) use presentation::countdown::{ReceivedNotification, WireNotification};
 pub(crate) use presentation::toasts_for;

@@ -74,47 +74,41 @@ pub fn handle_reload_config(
     Ok(())
 }
 
-/// Give chrome keyboard focus to a dock — by id, or by letter.
-///
-/// `dock = Some(id)` focuses that container directly (RPC, a menu entry, a script). A bare
-/// `focus_dock` opens the pick: every dock on screen lights a letter and the next keypress focuses
-/// the one chosen ([`InputMode::DockPick`](crate::app_state::InputMode::DockPick), resolved in `app/input.rs`).
-///
-/// The pick is uniform — it is offered even when there is only one dock — because "sometimes a letter
-/// appears and sometimes the key acts immediately" is a rule a user has to learn from surprise.
-/// Nothing mounted, or nothing on screen, means nothing to focus: a no-op.
-/// Forget the past queries every search surface remembers, or just one scope's.
-pub fn handle_clear_search_history(
-    state: &mut AppState,
-    action: &WmAction,
-) -> crate::actions::ActionResult {
-    let scope = match action {
-        WmAction::ClearSearchHistory { scope } => scope.clone(),
-        _ => None,
+pub(crate) fn declare_search(app: &mut crate::actions::WindowActions) {
+    use crate::{
+        actions::ActionCategory, app::interaction::ActionPolicy, args::ArgKind,
+        search_state::Forget,
     };
-    crate::search_state::forget(
-        state,
-        scope.as_deref(),
-        crate::search_state::Forget::Queries,
-    );
-    Ok(())
-}
-
-/// Forget the usage counts that rank a search surface's list.
-pub fn handle_clear_search_ranking(
-    state: &mut AppState,
-    action: &WmAction,
-) -> crate::actions::ActionResult {
-    let scope = match action {
-        WmAction::ClearSearchRanking { scope } => scope.clone(),
-        _ => None,
-    };
-    crate::search_state::forget(
-        state,
-        scope.as_deref(),
-        crate::search_state::Forget::Ranking,
-    );
-    Ok(())
+    for (name, label, description, what) in [
+        (
+            "clear_search_history",
+            "Clear Search History",
+            "Forget the past queries the command palette remembers.",
+            Forget::Queries,
+        ),
+        (
+            "clear_search_ranking",
+            "Clear Search Ranking",
+            "Forget which commands you use, so the palette stops ordering by habit.",
+            Forget::Ranking,
+        ),
+    ] {
+        app.action(name)
+            .label(label)
+            .description(description)
+            .category(ActionCategory::Chrome)
+            .arg(
+                "scope",
+                ArgKind::Text,
+                false,
+                "Which search surface to forget; omit for all of them.",
+            )
+            .policy(ActionPolicy::Global)
+            .run(move |state, args| {
+                crate::search_state::forget(state, args.optional_text("scope")?, what);
+                Ok(())
+            });
+    }
 }
 
 /// Dismiss one notification by id — the toast's own × (a real, automatically-pickable
