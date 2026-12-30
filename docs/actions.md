@@ -20,6 +20,11 @@ Every WM command in heca is an **action**. Actions are the core abstraction — 
 string id (`plugin.docker.restart`). They have no `WmAction` variant — the enum is closed — but they
 are otherwise ordinary actions: same catalog, same metadata, same policy, same dispatch.
 
+**Native declarations** — heca's own commands declared by name, with their arguments, policy and
+handler in one place ([UI Model §3.6](ui-model.md#36-writing-state-an-action)). No `WmAction`
+variant: the handler receives the window state and the checked arguments. `clear_search_history` and
+`clear_search_ranking` are declared this way; the other categories migrate separately.
+
 ## Registry Dispatch
 
 Every action goes through one dispatch door, whatever surface triggered it:
@@ -181,6 +186,20 @@ RPC the moment it is described. There is nothing to add in `heca/src/rpc.rs`.
 surface that triggers them confirms identically, because the guard lives on the **action**, not the
 call site. Users toggle it in the [`[confirm]`](configuration.md#confirmation-prompts) table.
 
+### A native window command
+
+Follow [UI Model §3.6](ui-model.md#36-writing-state-an-action) and
+[`declare_search`](../heca/src/handlers/system.rs): `app.action(name)`, its label, description,
+category, arguments and policy, then `.run(handler)`. The window supplies `Side::Client`; the catalog
+reserves the name before any extension or dock registers. A value of the wrong type is refused
+before the handler runs; an argument the command does not declare costs only itself, as above.
+
+`clear_search_history` and `clear_search_ranking` take an optional text `scope`: omitted, every
+search surface is cleared; given (an empty string included), only that scope. They keep their names,
+their palette entries and custom keys, and have no default key and no confirmation. Removed with
+them: the `WmAction`/`WmActionKind` variants `ClearSearchHistory` and `ClearSearchRanking` and the
+handlers `handle_clear_search_history` and `handle_clear_search_ranking` — send the action names.
+
 ### B. A name-keyed action (provider / plugin)
 
 Registered at runtime, identified by a **stable string id**. Because `WmAction` is closed, this is the
@@ -223,8 +242,15 @@ let handle = register_dynamic(
 );
 
 // At unmount — retires the handler AND the metadata:
-unregister_dynamic(registry, catalog, &handle.0);
+unregister_dynamic(registry, catalog, &handle);
 ```
+
+**Who keeps a name.** Built-ins and native commands are never replaced. A second declaration of the
+same id by the same extension replaces the first and is reported; any other owner asking for a name
+already taken is rejected and reported, and only an accepted declaration runs. A dock's actions are
+registered for each placement and share the declaration of its first accepted placement; a move keeps
+them, and removing the last placement retires them. `--dock` reaches only a placement that registered
+the action.
 
 `policy` is a **required field with no default**. A built-in is forced to classify itself by an
 exhaustive match; a name-keyed action has no variant, so nothing else would force the question — and a

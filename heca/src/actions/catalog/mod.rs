@@ -6,7 +6,7 @@ pub use snapshot::ActionCatalogSnapshot;
 
 use super::builtins::builtins_by_category;
 use super::confirm::builtin_confirm_specs;
-use super::{ConfirmSpec, DuplicateAction, builtins};
+use super::{ConfirmSpec, builtins};
 use crate::args::{ArgSpec, sample_args};
 use heca_grid_ui::Glyph;
 use std::collections::HashMap;
@@ -78,13 +78,7 @@ pub enum Side {
 /// catalog. The zero-copy `&'static ActionDescriptor` form was the deliberate Phase-A shortcut
 /// that deferred this ripple; this is that ripple.
 ///
-/// `policy` is **required, no default**. A built-in gets it from `action_policy`'s exhaustive
-/// `match` — forgetting to classify a new variant there is a *compile error*, and this field is
-/// **computed** from that match at registration, never hand-written, so the match stays the single
-/// authority. A name-keyed action has no variant, so nothing else would force the question; a
-/// permissive default would mean "the author forgot" silently resolves to the most permissive
-/// setting in the system. It is a plain field so an action cannot be registered without answering
-/// it.
+/// Legacy variants use `action_policy`; named actions carry their own declared policy.
 #[derive(Clone)]
 pub struct ActionMeta {
     /// Stable id — the identity used by config bindings, RPC, menus, and `Intent.action`.
@@ -97,7 +91,7 @@ pub struct ActionMeta {
     ///
     /// The *kind*, never a mount id: a component seated twice declares its actions once, and which
     /// **placement** a given call lands on is decided per call by `owning_mount`, not fixed at
-    /// registration. It is stamped by the host in `register_provider_actions`, not written by the
+    /// registration. It is stamped by the host during registration, not written by the
     /// component — an author cannot claim to be someone else, and cannot forget.
     ///
     /// It is what lets the palette label an entry with its scope, and `list-actions` say who owns
@@ -107,12 +101,9 @@ pub struct ActionMeta {
     /// Centralized action icon — the single source of an action's [`Glyph`]. Every surface that
     /// renders this action reads it from here instead of inventing its own.
     pub icon: Option<Glyph>,
-    /// Allow/Block classification for the interaction router. Required — see the type docs.
+    /// The interaction router applies this policy. See [`Self::new`] for the default.
     pub policy: crate::app::interaction::ActionPolicy,
-    /// The arguments this action takes. **Required, and empty means it takes none** — for the same
-    /// reason `policy` has no default: an omitted list would read as "takes nothing" and every
-    /// argument handed to it would be silently unknown, which is the defect this field exists to
-    /// close (action-task-E). `check_args` compares a call against this list at both doors.
+    /// `check_args` compares calls against this list. An empty list declares no arguments.
     pub args: Vec<ArgSpec>,
     pub(crate) show_in_palette: bool,
     /// Declarative confirmation requirement. `Some` means the central
@@ -285,13 +276,26 @@ pub struct ActionCatalog {
     /// Names in stable order (built-ins in [`builtins`](fn@super::builtins::builtins) order, then registration order).
     order: Vec<String>,
     /// The built-in names, so a dynamic action can never shadow or retire one.
-    builtins: std::collections::HashSet<&'static str>,
+    builtins: std::collections::HashSet<String>,
+}
+
+/// The values checked for a native handler travel with that exact call.
+#[derive(Debug)]
+pub(crate) struct PreparedCall<'a> {
+    pub(super) intent: &'a heca_view::Intent,
+    pub(super) native: Option<crate::args::CheckedArgs<'a>>,
+}
+
+impl PreparedCall<'_> {
+    pub(crate) fn is_native(&self) -> bool {
+        self.native.is_some()
+    }
 }
 
 impl ActionCatalog {
     /// Build the catalog seeded from the built-in [`builtins`](fn@super::builtins::builtins) descriptors.
     ///
-    /// Each built-in's `policy` is **computed** from [`action_policy`](crate::app::interaction::action_policy)
+    /// Each remaining variant's `policy` is **computed** from [`action_policy`](crate::app::interaction::action_policy)
     /// via [`builtin_policy`] — never hand-written here — so the exhaustive `match` in
     /// `interaction.rs` remains the only authority on built-in policy and the two cannot drift.
     ///
@@ -302,24 +306,29 @@ impl ActionCatalog {
         let mut catalog = Self {
             by_name: HashMap::new(),
             order: Vec::new(),
-            builtins: builtins().map(|d| d.name).collect(),
+            builtins: builtins().map(|d| d.name.to_owned()).collect(),
         };
         for (category, d) in builtins_by_category() {
             let args: Vec<ArgSpec> = d.args.iter().map(ArgSpec::from_descriptor).collect();
             catalog.insert(ActionMeta {
-                name: d.name.to_string(),
                 label: d.label.to_string(),
                 description: d.description.to_string(),
                 category,
-                // The app's own — a built-in belongs to no component.
-                owner: None,
                 icon: d.icon,
                 policy: builtin_policy(d.name, &args),
                 args,
                 show_in_palette: !super::builtins::HIDDEN_FROM_PALETTE.contains(&d.name),
-                confirm: None,
+                ..ActionMeta::new(d.name)
             });
         }
+        super::declared::each(|d| {
+            assert!(
+                catalog.builtins.insert(d.meta.name.clone()),
+                "native action '{}' is already a built-in",
+                d.meta.name
+            );
+            catalog.insert(d.meta.clone());
+        });
         for (owner_action, spec) in builtin_confirm_specs() {
             if let Some(meta) = catalog.by_name.get_mut(owner_action) {
                 meta.confirm = Some(spec);
@@ -341,25 +350,12 @@ impl ActionCatalog {
         self.by_name.insert(meta.name.clone(), meta);
     }
 
-    /// Insert a **name-keyed** action's metadata, refusing to shadow a built-in.
-    ///
-    /// A built-in's id is compiled in and its label, icon, policy and confirm are what every
-    /// surface renders, so a component taking it over would silently change the meaning of a menu
-    /// entry the component has nothing to do with. `false` means the id was rejected and the
-    /// built-in still owns it; a duplicate between two *dynamic* declarers is allowed (a remount
-    /// legitimately replaces itself) but recorded, because two different components claiming one id
-    /// is a mistake either way.
-    ///
-    /// Returns whether the id was free — the caller records the collision.
-    pub(crate) fn insert_dynamic(&mut self, meta: ActionMeta) -> Result<(), DuplicateAction> {
+    /// Registration checks ownership before publishing a replacement to the catalog.
+    pub(crate) fn insert_dynamic(&mut self, meta: ActionMeta) -> Result<(), &'static str> {
         if self.is_builtin(&meta.name) {
-            return Err(DuplicateAction::ShadowsBuiltin);
+            return Err("the built-in");
         }
-        let replaced = self.by_name.contains_key(&meta.name);
         self.insert(meta);
-        if replaced {
-            return Err(DuplicateAction::ReplacedDynamic);
-        }
         Ok(())
     }
 
@@ -374,9 +370,38 @@ impl ActionCatalog {
         true
     }
 
-    /// Whether `name` is one of the compiled-in built-in actions.
+    /// Reserve every spelling understood by input, including generated aliases
+    /// that have no separate catalog row. Registration and widget precedence agree.
     pub fn is_builtin(&self, name: &str) -> bool {
         self.builtins.contains(name)
+            || crate::input::resolve_action(name, &HashMap::new()).is_some()
+    }
+
+    pub(crate) fn requires_variant(&self, name: &str) -> bool {
+        self.is_builtin(name) && !super::is_declared(name)
+    }
+
+    /// Check the original values before any lossy legacy conversion, even for
+    /// callers such as pickers that only ask whether this call is possible.
+    pub(crate) fn prepare_call<'a>(
+        &self,
+        intent: &'a heca_view::Intent,
+    ) -> Result<PreparedCall<'a>, String> {
+        let native = if super::is_declared(&intent.action) {
+            let meta = self
+                .find(&intent.action)
+                .ok_or("missing native declaration")?;
+            Some(crate::args::CheckedArgs::new(&meta.args, &intent.args)?)
+        } else {
+            None
+        };
+        Ok(PreparedCall { intent, native })
+    }
+
+    /// A built-in may follow a focus request. A free extension or service
+    /// has no dock to address.
+    pub(crate) fn accepts_dock(&self, name: &str) -> bool {
+        self.is_builtin(name) || self.find(name).is_some_and(|meta| meta.owner.is_some())
     }
 
     /// The declarative confirmation spec for an action, by its **action name** — the owner, e.g.
@@ -501,7 +526,10 @@ impl ActionInfo {
 /// The side a **built-in** runs on, from its descriptor — the one place the side is declared.
 /// `None` for anything that is not a built-in.
 pub fn builtin_side(name: &str) -> Option<Side> {
-    builtins().find(|d| d.name == name).map(|d| d.side)
+    builtins()
+        .find(|d| d.name == name)
+        .map(|d| d.side)
+        .or_else(|| super::declared::lookup(name, super::declared::Declaration::side))
 }
 
 /// The interaction policy of a **built-in**, derived from the one authority:
@@ -544,6 +572,7 @@ pub fn builtin_args(name: &str) -> Option<Vec<ArgSpec>> {
     builtins()
         .find(|d| d.name == name)
         .map(|d| d.args.iter().map(ArgSpec::from_descriptor).collect())
+        .or_else(|| super::declared::lookup(name, |d| d.meta.args.clone()))
 }
 
 impl Default for ActionCatalog {

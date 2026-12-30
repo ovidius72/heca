@@ -7,6 +7,7 @@ use crate::input::WmActionKind;
 /// Build the action registry and register individual handlers for all actions.
 pub fn build_registry() -> ActionRegistry {
     let mut registry = ActionRegistry::new();
+    registry.install_declared();
     registry.register(WmActionKind::NewSession, handle_new_session);
     registry.register(WmActionKind::RenameSession, handle_rename_session);
     registry.register(WmActionKind::SwitchSession, handle_switch_session);
@@ -108,14 +109,6 @@ pub fn build_registry() -> ActionRegistry {
     );
     registry.register(WmActionKind::CursorTo, handle_cursor_to);
     registry.register(WmActionKind::ToggleDock, handle_toggle_dock);
-    registry.register(
-        WmActionKind::ClearSearchHistory,
-        crate::handlers::handle_clear_search_history,
-    );
-    registry.register(
-        WmActionKind::ClearSearchRanking,
-        crate::handlers::handle_clear_search_ranking,
-    );
     registry.register(WmActionKind::UnfocusDock, handle_unfocus_dock);
     registry.register(
         WmActionKind::CollapseCurrentWorkspace,

@@ -115,12 +115,6 @@ pub(super) fn action_from_name(name: &str) -> Option<WmAction> {
         "rename_column" => Some(WmAction::RenameColumn),
         "reset_pane_name" => Some(WmAction::ResetPaneName),
         "reset_workspace_name" => Some(WmAction::ResetWorkspaceName),
-        "command_palette" => Some(WmAction::CommandPalette {
-            mode: None,
-            query: None,
-            ask: None,
-            arguments: None,
-        }),
         "close_overlay" => Some(WmAction::CloseOverlay { overlay: None }),
         "show_layer" => Some(WmAction::ShowLayer {
             name: None,
@@ -142,8 +136,6 @@ pub(super) fn action_from_name(name: &str) -> Option<WmAction> {
         "notification_dismiss_last" => Some(WmAction::NotificationDismissLast),
         "notification_pick" => Some(WmAction::NotificationPick),
         "notification_history" => Some(WmAction::NotificationHistory),
-        "clear_search_history" => Some(WmAction::ClearSearchHistory { scope: None }),
-        "clear_search_ranking" => Some(WmAction::ClearSearchRanking { scope: None }),
         // Scrollback
         "scrollback_page_up" => Some(WmAction::ScrollbackPageUp),
         "scrollback_page_down" => Some(WmAction::ScrollbackPageDown),
@@ -227,15 +219,6 @@ mod tests {
             Some(WmAction::ResetWorkspaceName)
         );
         assert_eq!(action_from_name("close"), Some(WmAction::ClosePane));
-        assert_eq!(
-            action_from_name("command_palette"),
-            Some(WmAction::CommandPalette {
-                mode: None,
-                query: None,
-                ask: None,
-                arguments: None
-            })
-        );
         // Font zoom — six names map to two variants with the right step + None pane.
         assert_eq!(
             action_from_name("app_font_increase"),

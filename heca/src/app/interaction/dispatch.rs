@@ -163,6 +163,14 @@ pub(crate) fn focus_container_then_action(
         eprintln!("[heca] interaction: no container mounted as '{container}'");
         return IntentOutcome::NotRunnable;
     }
+    if !state.action_catalog.accepts_dock(&action.action) {
+        return IntentOutcome::NotRunnable;
+    }
+    if !state.action_catalog.is_builtin(&action.action)
+        && registry.target(&action.action, Some(container)).is_none()
+    {
+        return IntentOutcome::NotRunnable;
+    }
     if crate::app::tree_focus::focused_dock(state).as_deref() != Some(container) {
         let _ = dispatch_action(
             state,
@@ -173,7 +181,7 @@ pub(crate) fn focus_container_then_action(
             },
         );
     }
-    dispatch_view_intent(state, registry, source, action)
+    super::view_intent::dispatch_at(state, registry, source, action, Some(container))
 }
 
 /// The single public entry point for user-initiated WM actions.

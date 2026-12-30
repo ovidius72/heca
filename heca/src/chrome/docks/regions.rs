@@ -58,10 +58,9 @@
 //! `regions("bar.top")` is reported and does nothing. A name nobody knows is **said out loud** and
 //! the call does nothing: a plugin's typo must not take the app down, and must not vanish either.
 //!
-//! **Any time.** Calls are queued and the host applies them — as it starts
-//! ([`ChromeHost::mount_pending`](crate::chrome::ChromeHost::mount_pending)) and then on every
-//! frame ([`ChromeHost::apply_pending`](crate::chrome::ChromeHost::apply_pending)), so a plugin may
-//! add or take out a dock while the app runs.
+//! **Any time.** The host applies queued calls at startup and on the next frame
+//! after a change. Each batch updates dock placements and their registered
+//! actions together, so a plugin may add or remove a dock while the app runs.
 //!
 //! **Where a dock goes and in what order is the user's word first.** The config's `[[docks]]`
 //! entries (by kind or by id) give a `location` (a region, or `"none"`) and an `order`; the region a

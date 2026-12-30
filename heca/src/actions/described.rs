@@ -53,10 +53,11 @@ fn prop(value: Value) -> Option<PropValue> {
     Some(match value {
         Value::Null => return None,
         Value::Bool(flag) => PropValue::Bool(flag),
-        Value::Number(number) => number.as_i64().map_or_else(
-            || PropValue::Float(number.as_f64().unwrap_or_default()),
-            PropValue::Int,
-        ),
+        Value::Number(number) => match (number.as_u64(), number.as_i64()) {
+            (Some(id), _) => crate::args::unsigned(id),
+            (_, Some(n)) => PropValue::Int(n),
+            _ => PropValue::Float(number.as_f64().unwrap_or_default()),
+        },
         Value::String(text) => PropValue::Text(text),
         Value::Array(items) => PropValue::List(items.into_iter().filter_map(prop).collect()),
         Value::Object(fields) => PropValue::Map(
@@ -71,6 +72,27 @@ fn prop(value: Value) -> Option<PropValue> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nested_arguments_keep_unsigned_ids() {
+        let args = parse_widget_args(r#"{"data":{"ids":[9223372036854775807,9223372036854775808,18446744073709551615],"service":"00042"}}"#).unwrap();
+        let PropValue::Map(data) = &args["data"] else {
+            panic!("expected map")
+        };
+        assert_eq!(
+            data["ids"],
+            PropValue::List(vec![
+                PropValue::Int(i64::MAX),
+                PropValue::Text("9223372036854775808".into()),
+                PropValue::Text(u64::MAX.to_string()),
+            ])
+        );
+        assert_eq!(data["service"].as_text(), Some("00042"));
+        let (_, fields) = describe(&WmAction::FocusPane {
+            pane_id: heca_core::layout::PaneId(u64::MAX),
+        });
+        assert_eq!(fields["pane_id"], PropValue::Text(u64::MAX.to_string()));
+    }
 
     #[test]
     fn a_unit_action_has_its_catalog_name_and_no_arguments() {

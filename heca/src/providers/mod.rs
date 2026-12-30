@@ -43,7 +43,7 @@ mod actions;
 pub(crate) mod workspaces;
 
 pub(crate) use actions::{
-    SEAT_ARG, bind_provider_keybindings, emit_queued, owning_mount, register_provider_actions,
+    SEAT_ARG, bind_provider_keybindings, emit_queued, owning_mount, route_to_owner,
 };
 
 use crate::chrome::{
@@ -246,9 +246,8 @@ pub struct ProviderHandles {
     /// Dynamic-action handles for everything this mount **declared**, so its actions die with it.
     ///
     /// Unlike the subscriptions beside them these cannot retire themselves on `Drop`: retiring an
-    /// action needs the registry *and* the catalog, which live on `AppState` and are not reachable
-    /// from a destructor. The host retires them explicitly (`retire_provider_actions`) — the same
-    /// lifetime, without wrapping the registry in a `RefCell`.
+    /// action needs both the registry and catalog. The host retires these handles
+    /// when it commits a placement change.
     pub actions: Vec<crate::actions::ActionHandle>,
 }
 
@@ -544,19 +543,13 @@ mod tests {
         }
 
         fn actions(&self) -> Vec<ActionMeta> {
-            vec![ActionMeta {
-                name: "dock.restart_selected".into(),
-                label: "Restart".into(),
-                description: "Restart the selected thing.".into(),
-                category: crate::actions::ActionCategory::Chrome,
-                // The host stamps the owner at registration; a component never writes it.
-                owner: None,
-                icon: None,
-                policy: ActionPolicy::Global,
-                args: Vec::new(),
-                show_in_palette: true,
-                confirm: None,
-            }]
+            vec![
+                ActionMeta::new("dock.restart_selected")
+                    .label("Restart")
+                    .description("Restart the selected thing.")
+                    .category(crate::actions::ActionCategory::Chrome)
+                    .policy(ActionPolicy::Global),
+            ]
         }
 
         fn perform(&self, action: &str, _args: &Intent, cx: &mut ProviderCx<'_>) -> Handled {

@@ -28,7 +28,8 @@ fn open_confirm(state: &mut AppState, spec: crate::actions::ConfirmSpec, resolve
 /// What the prompt, once confirmed, runs: a raw built-in action, or a named action's call.
 pub(crate) enum Pending {
     Wm(WmAction),
-    Intent(crate::chrome::Intent),
+    /// The call, and the dock placement it was aimed at when the prompt was raised.
+    Intent(crate::chrome::Intent, Option<String>),
 }
 
 /// **The one place a confirm prompt is raised**, whatever it guards. Both kinds of action — a
@@ -47,17 +48,17 @@ fn raise_confirm(
     // A raw action's go-ahead is `Outcome::Proceed` (run `resolved`); a named action's runs the call.
     let (resolved, call) = match pending {
         Pending::Wm(wm) => (wm, None),
-        Pending::Intent(intent) => (WmAction::ClosePane, Some(intent)),
+        Pending::Intent(intent, mount) => (WmAction::ClosePane, Some((intent, mount))),
     };
     let buttons: Vec<_> = spec
         .buttons
         .iter()
         .cloned()
         .map(|mut b| {
-            if let (Some(call), Outcome::Proceed) = (&call, &b.outcome) {
-                let call = call.clone();
+            if let (Some((call, mount)), Outcome::Proceed) = (&call, &b.outcome) {
+                let (call, mount) = (call.clone(), mount.clone());
                 b.outcome = Outcome::Callback(std::rc::Rc::new(move |state, registry| {
-                    registry.execute_dynamic(&call.action, state, &call);
+                    run_confirmed(state, registry, &call, mount.as_deref());
                 }));
             }
             b
@@ -152,7 +153,11 @@ pub(crate) fn prompt_needed(spec: &crate::actions::ConfirmSpec, user_enabled: bo
 /// `trust_project`): the same prompt as for a built-in, raised through [`raise_confirm`]. Returns
 /// `true` when it raised the prompt (the caller must not run the action); *go ahead* then runs the
 /// action itself, past this gate.
-pub(crate) fn maybe_confirm_dynamic(state: &mut AppState, intent: &crate::chrome::Intent) -> bool {
+pub(crate) fn maybe_confirm_dynamic(
+    state: &mut AppState,
+    intent: &crate::chrome::Intent,
+    mount: Option<&str>,
+) -> bool {
     let Some(meta) = state.action_catalog.find(&intent.action) else {
         return false;
     };
@@ -166,8 +171,29 @@ pub(crate) fn maybe_confirm_dynamic(state: &mut AppState, intent: &crate::chrome
         return false;
     }
     let body = confirm_message(&spec, intent);
-    raise_confirm(state, title, body, spec, Pending::Intent(intent.clone()));
+    raise_confirm(
+        state,
+        title,
+        body,
+        spec,
+        Pending::Intent(intent.clone(), mount.map(str::to_owned)),
+    );
     true
+}
+
+/// *Go ahead* on a named action: run what is registered under its name at that placement now.
+fn run_confirmed(
+    state: &mut AppState,
+    registry: &crate::actions::ActionRegistry,
+    call: &crate::chrome::Intent,
+    mount: Option<&str>,
+) {
+    let Some(target) = registry.target(&call.action, mount).cloned() else {
+        return;
+    };
+    if let Ok(checked) = state.action_catalog.prepare_call(call) {
+        let _ = registry.execute_dynamic(&target, state, checked);
+    }
 }
 
 /// Does a gate ask for this action's confirm? Used by the test that fails when a spec is declared
@@ -474,7 +500,8 @@ mod gate_coverage_tests {
         crate::project_trust::register_trust_action(
             &mut crate::actions::ActionRegistry::new(),
             &mut catalog,
-        );
+        )
+        .unwrap();
         let _ = crate::actions::register_dynamic(
             &mut crate::actions::ActionRegistry::new(),
             &mut catalog,

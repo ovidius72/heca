@@ -280,6 +280,8 @@ RULES = [
         # moves to what replaced it.
         re.compile(
             r"\bChromeConfig\b|\b(left|right)_sidebar_width\(\)|\byield_to_content\b"
+            r"|\bWmAction(?:Kind)?\s*::\s*ClearSearch(?:History|Ranking)\b"
+            r"|\bhandle_clear_search_(?:history|ranking)\b"
             r"|\bframe_reach\s*:|\.frame_reach\b(?!\s*\()|\bpane_frame_reach\b"
             r"|\btheme\.font_size\b(?!\s*\()|\bset_base_font\b|\bBASE_FONT\b"
             r"|\bgap_ratio\b|\bbadge(_button)?\.font_size\b|\bBase::sized\b|\.sized\(&"
@@ -297,7 +299,8 @@ RULES = [
             r"|\bSignalData\b|\bheca_grid_ui::Action\b|\.align_text\(|\.align\(TextAlign::|\bimpl\s+(?:crate::builders::|heca_grid_ui::builders::)?LayoutExt\s+for\b"
             r"|(?<![\w:.])container\(\)(?!\s*->\s*Self\b)|\bContainer::(column|row)\("
         ),
-        "a name heca removed — `ChromeConfig` is `AppState::window_size()`; a sidebar's pixel "
+        "a name heca removed — send `clear_search_history` or `clear_search_ranking` by name; "
+        "`ChromeConfig` is `AppState::window_size()`; a sidebar's pixel "
         "width (`left_sidebar_width()` / `right_sidebar_width()`, `yield_to_content`) is the "
         "window frame's layout: whether it is on screen is read from the laid-out tree; the pane "
         "layout's `frame_reach` is gone: a pane's frame is its border, inside its box; the theme's "

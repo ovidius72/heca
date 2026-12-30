@@ -681,24 +681,6 @@ pub enum WmAction {
         dock: Option<crate::chrome::ContainerId>,
     },
 
-    /// Forget the past queries a search surface remembers.
-    ///
-    /// `scope` is **optional**, and that is what makes one action serve both doors: bare it forgets
-    /// every search surface's queries, which is what someone binding a key or picking it from the
-    /// palette means; a caller that knows which surface it means says so. A *required* argument
-    /// could not be offered in the palette at all.
-    ClearSearchHistory {
-        scope: Option<String>,
-    },
-
-    /// Forget the usage counts that rank a search surface's list.
-    ///
-    /// Separate from [`ClearSearchHistory`](Self::ClearSearchHistory) because they are different
-    /// intentions: forgetting what you typed is not forgetting what you use.
-    ClearSearchRanking {
-        scope: Option<String>,
-    },
-
     /// Give the keyboard back to the focused pane — chrome focus is released.
     ///
     /// The counterpart of [`FocusDock`](Self::FocusDock), and the reason `Esc` is a *binding* in the

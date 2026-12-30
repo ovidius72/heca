@@ -256,7 +256,7 @@ impl SessionRuntime {
                         crate::server::services::refused(&intent.action, reason);
                         continue;
                     }
-                    if self.services.borrow().owns(&intent.action) {
+                    if self.registry.is_service(&intent.action) {
                         let reply = crate::server::services::Reply::Window {
                             action: intent.action.clone(),
                         };

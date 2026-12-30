@@ -116,6 +116,43 @@ fn a_window_dispatch_hands_the_action_its_declared_types() {
     assert_eq!(action.args.get("n"), Some(&PropValue::Text("1".into())));
 }
 
+/// A palette call whose `arguments` is misspelt is refused by name, not as "missing arguments";
+/// a call that only lacks a required argument still says it is missing one.
+#[test]
+fn a_refused_builtin_names_the_argument_at_fault() {
+    let catalog = crate::actions::ActionCatalog::with_builtins();
+    let refusal = |name: &str, args: &[(&str, &str)]| {
+        let args: std::collections::HashMap<String, String> = args
+            .iter()
+            .map(|(k, v)| ((*k).into(), (*v).into()))
+            .collect();
+        assert!(crate::input::resolve_action(name, &args).is_none());
+        super::super::view_intent::refused_builtin(&crate::args::check_args(
+            &catalog.find(name).unwrap().args,
+            &args,
+        ))
+    };
+
+    let misspelt = refusal(
+        "command_palette",
+        &[
+            ("action", "clear_search_history"),
+            ("argumnts", "scope=commands"),
+        ],
+    );
+    let IntentOutcome::Failed(reason) = misspelt else {
+        panic!("a misspelt argument is named");
+    };
+    assert_eq!(
+        reason,
+        "unknown argument 'argumnts' — did you mean 'arguments'?"
+    );
+    assert!(matches!(
+        refusal("close_pane_by_id", &[]),
+        IntentOutcome::MissingArgs
+    ));
+}
+
 #[test]
 fn a_typed_intent_opens_the_same_registered_factory_as_an_rpc_line() {
     use heca_view::{Intent as ViewIntent, PropMap, PropValue};

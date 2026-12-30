@@ -135,7 +135,7 @@ impl ServerLoop {
     ) {
         let catalog = self.catalog.snapshot();
         *self.services.borrow_mut() =
-            super::services::ServiceHost::start(config, &identity, wake, &catalog);
+            super::services::ServiceHost::start(config, &identity, wake, &catalog, &self.registry);
         self._identity = Some(identity);
     }
 
@@ -143,7 +143,8 @@ impl ServerLoop {
         self.stopped
     }
 
-    pub(crate) fn install_actions(
+    #[cfg(test)]
+    fn install_actions(
         &mut self,
         registry: crate::actions::ActionRegistry,
         catalog: crate::actions::ActionCatalog,
@@ -218,16 +219,19 @@ impl ServerLoop {
     pub(super) fn begin_rpc(&mut self, line: String, reply: std::sync::mpsc::Sender<String>) {
         // A line that cannot be read is answered here: no window or session can add anything to it,
         // and sending it on would leave the asker waiting for an answer the server already has.
-        let parsed = match crate::rpc::parse_rpc(&line) {
-            Ok(command) => command.into_intent(&self.catalog),
-            Err(error) => {
+        let parsed = match crate::rpc::parse_rpc(&line).map(|call| call.into_intent(&self.catalog))
+        {
+            // Only a successfully parsed name absent from this catalog can
+            // belong to a window. An empty line is a parse error.
+            Ok(result @ (Ok(_) | Err(crate::rpc::RpcError::UnknownCommand(_)))) => result,
+            Err(error) | Ok(Err(error)) => {
                 let _ = reply.send(format!("error: {error}"));
                 return;
             }
         };
         // A service's action runs where the service is, whoever is attached.
         if let Ok((intent, None)) = &parsed
-            && self.services.borrow().owns(&intent.action)
+            && self.registry.is_service(&intent.action)
         {
             return self.rpc_service(intent, reply);
         }

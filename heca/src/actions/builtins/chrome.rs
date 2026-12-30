@@ -69,32 +69,6 @@ pub(super) const ACTIONS: &[ActionDescriptor] = &[
         )],
     },
     ActionDescriptor {
-        name: "clear_search_history",
-        side: Side::Client,
-        label: "Clear Search History",
-        description: "Forget the past queries the command palette remembers.",
-        icon: None,
-        // OPTIONAL: bare forgets every search surface, which is what a key or a palette entry
-        // means; a caller that knows which surface it wants names it.
-        args: &[ArgDescriptor::optional(
-            "scope",
-            ArgKind::Text,
-            "Which search surface to forget; omit for all of them.",
-        )],
-    },
-    ActionDescriptor {
-        name: "clear_search_ranking",
-        side: Side::Client,
-        label: "Clear Search Ranking",
-        description: "Forget which commands you use, so the palette stops ordering by habit.",
-        icon: None,
-        args: &[ArgDescriptor::optional(
-            "scope",
-            ArgKind::Text,
-            "Which search surface to forget; omit for all of them.",
-        )],
-    },
-    ActionDescriptor {
         name: "unfocus_dock",
         side: Side::Client,
         label: "Release Dock Focus",

@@ -233,11 +233,6 @@ pub(crate) fn action_policy(action: &WmAction) -> ActionPolicy {
         | WmAction::NotificationActionRelay { .. }
         // Which lines the sidebar's cards show touches nothing else.
         | WmAction::SidebarPaneView { .. } => ActionPolicy::Global,
-        // Forgetting a search memory touches no layout and no pane, so there is no domain in which
-        // it should be refused.
-        WmAction::ClearSearchHistory { .. } | WmAction::ClearSearchRanking { .. } => {
-            ActionPolicy::Global
-        }
         // Opening a URL launches the OS handler — no layout impact, must work from
         // any focus domain (a link in a floating pane opens too).
         WmAction::OpenLink { .. } => ActionPolicy::Global,
