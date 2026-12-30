@@ -777,7 +777,9 @@ The project deliberately uses tmux-style prefix architecture (`Ctrl+B → key`).
 
 ### Keybinding System Rules
 
-- `WmAction` enum: one variant per action. Add new variants as needed.
+- `WmAction` enum: one variant per action. Add new variants as needed. An action that is already a
+  native declaration ([`ui-model.md` §3.6](ui-model.md#36-writing-state-an-action)), such as
+  `clear_search_history`, has no variant: bind it by name.
 - `action_from_name()` (`heca/src/input/names.rs`): maps config string names to actions. Keep in sync.
 - `resolve()` (`heca/src/keymap.rs`): case-insensitive key matching, modifier-exact. Physical key fallback for macOS.
 - **All WM state changes go through `registry.execute()`** — no direct `focus_pane_by_id()` calls outside handlers.

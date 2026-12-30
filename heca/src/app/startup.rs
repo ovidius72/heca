@@ -335,7 +335,7 @@ pub(crate) async fn init_state(
     chrome_state.apply_visibility(&crate::chrome::shown_from_settings(
         &app_config.config.settings,
     ));
-    let mut chrome_host = crate::chrome::ChromeHost::new(chrome_state.events());
+    let chrome_host = crate::chrome::ChromeHost::new(chrome_state.events());
     // Register the first built-in provider, seating the `workspaces` container in
     // `LeftSidebar`. This is not bookkeeping: the render path builds each region's body
     // from whatever the host has seated in it (`chrome::build_region_content`), so this
@@ -348,11 +348,7 @@ pub(crate) async fn init_state(
     // A recipe, so a reload that brings the dock back from `"none"` can make it again.
     regions("sidebar.left").append(|| Workspaces::new("workspaces"));
 
-    // Everything named above is queued — which is the point: a plugin adding a container at load
-    // time writes the same call and does not have to find the host. This applies it, once, with the
-    // user's `[[docks]]` deciding where each dock starts. A `regions(..)` call made later is applied
-    // by the host at the next frame (`apply_pending`), like any other.
-    chrome_host.mount_pending(&app_config.config.docks);
+    // The window applies these declarations together with its action registry.
 
     // The same for the bars: heca's own items go in through the door a plugin uses, then the user's
     // `[[bar_items]]` decides where each starts. A `bars(..)` call after this is applied on the next

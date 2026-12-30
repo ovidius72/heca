@@ -28,6 +28,7 @@ pub use docks::contribution::{
 pub(crate) use docks::drop::dock_drop_action;
 pub(crate) use docks::focus::{dock_candidates, navigable_dock, placement_for, region_on_screen};
 pub use docks::host::ChromeHost;
+pub(crate) use docks::host::DockChange;
 pub use docks::regions::{PlaceDock, RegionMap, regions, shown_from_settings};
 pub(crate) use docks::startup_queue::StartupQueue;
 
@@ -68,7 +69,9 @@ pub use state::{PanePresentation, PaneRuntimeStore, SharedChromeState, Workspace
 // ── surfaces ──
 pub use surfaces::context_menu::MenuBuild;
 pub(crate) use surfaces::context_menu::{ContextMenuRegistry, ContextPath, DropdownItem};
-pub(crate) use surfaces::expose::register_cursor_action as register_expose_cursor;
+pub(crate) use surfaces::expose::{
+    CURSOR_ACTION, register_cursor_action as register_expose_cursor,
+};
 #[cfg(test)]
 pub(crate) use surfaces::layers::LayerKind;
 pub(crate) use surfaces::layers::{HOST_OWNER, LayerId, LayerRegistry, layer_name, surface_key_of};

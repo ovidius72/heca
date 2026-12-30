@@ -29,7 +29,7 @@ pub(super) fn callbacks(keys: ExposeDeleteKeys) -> ExposeCallbacks {
     // Moving the map's highlight is its own action — what an arrow key on the map does — so
     // handing the cursor on before a delete goes through the one door that already exists.
     let cursor_to: std::rc::Rc<dyn Fn(PaneId)> = std::rc::Rc::new(|pane_id: PaneId| {
-        send(Intent::new(CURSOR_ACTION).arg("pane_id", PropValue::Int(pane_id.0 as i64)));
+        send(Intent::new(CURSOR_ACTION).arg("pane_id", crate::args::unsigned(pane_id.0)));
     });
     let choose: std::rc::Rc<dyn Fn(PaneId)> = std::rc::Rc::new(|pane_id: PaneId| {
         // **Choosing a card is activate-and-leave**, the same three-part act the sidebar
@@ -43,7 +43,7 @@ pub(super) fn callbacks(keys: ExposeDeleteKeys) -> ExposeCallbacks {
         // the user asked for, not of a pane being focused (a hint focuses without leaving).
         // Without it the map focused the right pane and the keyboard stayed where it was, so
         // choosing a card looked like it had done nothing at all.
-        send(Intent::new("focus_pane").arg("pane_id", PropValue::Int(pane_id.0 as i64)));
+        send(Intent::new("focus_pane").arg("pane_id", crate::args::unsigned(pane_id.0)));
         send(Intent::new("unfocus_dock"));
         send(Intent::new("close_overlay"));
     });
@@ -122,33 +122,27 @@ pub(crate) fn register_cursor_action(
     crate::actions::register_dynamic(
         registry,
         catalog,
-        crate::actions::ActionMeta {
-            name: CURSOR_ACTION.into(),
-            label: "Exposé: Move Cursor to Pane".into(),
-            description: "Move the exposé map's cursor onto a pane.".into(),
-            category: crate::actions::ActionCategory::Chrome,
-            owner: None,
-            icon: None,
+        crate::actions::ActionMeta::new(CURSOR_ACTION)
+            .label("Exposé: Move Cursor to Pane")
+            .description("Move the exposé map's cursor onto a pane.")
+            .category(crate::actions::ActionCategory::Chrome)
             // The map covers the panes whenever this is used, so refusing it while an overlay is up
             // would refuse it always — the same reason its message was always allowed.
-            policy: crate::app::interaction::ActionPolicy::Global,
-            args: vec![ArgSpec {
+            .policy(crate::app::interaction::ActionPolicy::Global)
+            .arg(ArgSpec {
                 name: "pane_id".into(),
                 kind: ArgKind::Int,
                 required: true,
                 description: "The pane the cursor moves to.".into(),
                 values: Vec::new(),
-            }],
-            show_in_palette: false,
-            confirm: None,
-        },
+            })
+            .show_in_palette(false),
         Some(std::rc::Rc::new(|state, intent| {
-            // Declared `Int`, so it arrives as one from every door (`ActionMeta::typed_args`).
-            let pane = match intent.args.get("pane_id") {
-                Some(heca_view::PropValue::Int(id)) => u64::try_from(*id).ok(),
-                _ => None,
-            };
-            if let Some(pane) = pane {
+            if let Some(pane) = intent
+                .args
+                .get("pane_id")
+                .and_then(crate::args::read_unsigned)
+            {
                 crate::app::expose::record_expose_cursor(state, PaneId(pane));
             }
         })),

@@ -201,7 +201,22 @@ fn test_all_names_unique() {
 #[test]
 fn builtin_metadata_survives_the_owned_ripple_unchanged() {
     let catalog = ActionCatalog::with_builtins();
-    assert_eq!(catalog.all().count(), builtins().count());
+    let mut total = builtins().count();
+    crate::actions::declared::each(|d| {
+        let m = catalog.find(&d.meta.name).unwrap();
+        assert_eq!(
+            (&m.label, &m.description, m.category, m.policy, &m.args),
+            (
+                &d.meta.label,
+                &d.meta.description,
+                d.meta.category,
+                d.meta.policy,
+                &d.meta.args
+            )
+        );
+        total += 1;
+    });
+    assert_eq!(catalog.all().count(), total);
     for (category, d) in builtins_by_category() {
         let m = catalog
             .find(d.name)

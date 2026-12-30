@@ -6,6 +6,8 @@
 mod builtins;
 mod catalog;
 mod confirm;
+mod declared;
+pub(crate) use declared::{WindowActions, is_declared};
 mod described;
 mod registry;
 mod sides;
@@ -32,9 +34,9 @@ pub use catalog::{
 pub use confirm::{ButtonRole, ConfirmSpec, Outcome, ResponseButton};
 pub(crate) use described::{describe, parse_widget_args};
 pub(crate) use registry::server::{ServerGate, ServerInvocation, ServerStep};
-pub use registry::{
+pub(crate) use registry::{
     ActionHandle, ActionRegistry, ActionResult, DuplicateAction, register_dynamic,
-    unregister_dynamic,
+    register_provider, register_window_actions, unregister_dynamic,
 };
 pub(crate) use registry::{register_server_dynamic, register_service_dynamic};
 

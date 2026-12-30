@@ -164,11 +164,79 @@ impl ArgSpec {
             ArgKind::Int | ArgKind::Workspace | ArgKind::Column | ArgKind::Pane => {
                 value.parse::<u64>().is_ok()
             }
-            ArgKind::Float => value.parse::<f64>().is_ok(),
+            ArgKind::Float => value.parse::<f64>().is_ok_and(f64::is_finite),
             ArgKind::Bool => value.parse::<bool>().is_ok(),
             ArgKind::Text | ArgKind::Dock => true,
             ArgKind::Enum => self.values.iter().any(|v| v.eq_ignore_ascii_case(value)),
         }
+    }
+}
+
+/// The wire has no unsigned integer. Above i64::MAX keep the decimal spelling exactly.
+pub(crate) fn unsigned(value: u64) -> heca_view::PropValue {
+    i64::try_from(value).map_or_else(
+        |_| heca_view::PropValue::Text(value.to_string()),
+        heca_view::PropValue::Int,
+    )
+}
+
+pub(crate) fn read_unsigned(value: &heca_view::PropValue) -> Option<u64> {
+    match value {
+        heca_view::PropValue::Int(n) => u64::try_from(*n).ok(),
+        heca_view::PropValue::Text(text) => text.parse().ok(),
+        _ => None,
+    }
+}
+
+/// A checked native call keeps the original values. In particular a map cannot
+/// become a valid text argument by going through the legacy string adapter.
+/// An argument the action does not declare is not refused here: like on every other
+/// action it costs only itself, and the door that dispatches the call reports it.
+#[derive(Debug)]
+pub(crate) struct CheckedArgs<'a>(&'a heca_view::PropMap);
+
+impl<'a> CheckedArgs<'a> {
+    pub(crate) fn new(specs: &[ArgSpec], values: &'a heca_view::PropMap) -> Result<Self, String> {
+        use heca_view::PropValue;
+        let mut problems = validate(specs, values.keys(), |spec| {
+            let value = values.get(&spec.name)?;
+            let valid = match (spec.kind, value) {
+                (ArgKind::Int | ArgKind::Workspace | ArgKind::Column | ArgKind::Pane, _) => {
+                    read_unsigned(value).is_some()
+                }
+                (_, PropValue::Text(text)) => spec.accepts(text),
+                (ArgKind::Bool, PropValue::Bool(_)) => true,
+                (ArgKind::Float, PropValue::Float(n)) => n.is_finite(),
+                (ArgKind::Float, PropValue::Int(_)) => true,
+                _ => false,
+            };
+            Some(if valid {
+                Ok(())
+            } else {
+                Err(serde_json::to_string(value).unwrap_or_else(|_| "invalid value".into()))
+            })
+        });
+        problems.retain(|problem| !matches!(problem, ArgProblem::Unknown { .. }));
+        if problems.is_empty() {
+            Ok(Self(values))
+        } else {
+            Err(problems
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join("; "))
+        }
+    }
+
+    pub(crate) fn optional_text(&self, name: &str) -> Result<Option<&'a str>, String> {
+        self.0
+            .get(name)
+            .map(|value| {
+                value
+                    .as_text()
+                    .ok_or_else(|| format!("expected text for '{name}'"))
+            })
+            .transpose()
     }
 }
 
@@ -232,12 +300,28 @@ pub fn check_args(
     specs: &[ArgSpec],
     supplied: &std::collections::HashMap<String, String>,
 ) -> Vec<ArgProblem> {
+    validate(specs, supplied.keys(), |spec| {
+        supplied.get(&spec.name).map(|value| {
+            if spec.accepts(value) {
+                Ok(())
+            } else {
+                Err(value.clone())
+            }
+        })
+    })
+}
+
+fn validate<'a>(
+    specs: &[ArgSpec],
+    names: impl Iterator<Item = &'a String>,
+    check: impl Fn(&ArgSpec) -> Option<Result<(), String>>,
+) -> Vec<ArgProblem> {
     let mut problems = Vec::new();
     for spec in specs {
-        match supplied.get(&spec.name) {
-            Some(value) if !spec.accepts(value) => problems.push(ArgProblem::BadValue {
+        match check(spec) {
+            Some(Err(value)) => problems.push(ArgProblem::BadValue {
                 name: spec.name.clone(),
-                value: value.clone(),
+                value,
                 expected: describe_expected(spec),
             }),
             None if spec.required => problems.push(ArgProblem::Missing {
@@ -246,7 +330,7 @@ pub fn check_args(
             _ => {}
         }
     }
-    for name in supplied.keys() {
+    for name in names {
         if !specs.iter().any(|s| &s.name == name) {
             problems.push(ArgProblem::Unknown {
                 name: name.clone(),
@@ -347,6 +431,45 @@ pub trait EnumArg: std::str::FromStr {
 mod tests {
     use super::*;
     use crate::actions::builtin_args;
+
+    #[test]
+    fn checked_input_keeps_aliases_and_the_unsigned_domain() {
+        use heca_view::{PropMap, PropValue};
+        let args = builtin_args("set_region_visible").unwrap();
+        let mut values = PropMap::new();
+        assert!(CheckedArgs::new(&args, &values).is_err());
+        for alias in &args[0].values {
+            values.insert("region".into(), PropValue::Text(alias.clone()));
+            let checked = CheckedArgs::new(&args, &values).unwrap();
+            assert_eq!(
+                checked.optional_text("region").unwrap(),
+                Some(alias.as_str())
+            );
+            assert_eq!(checked.optional_text("visible").unwrap(), None);
+        }
+        values.insert("region".into(), PropValue::Text("invalid".into()));
+        assert!(CheckedArgs::new(&args, &values).is_err());
+        let args = builtin_args("focus_pane").unwrap();
+        for id in [0, i64::MAX as u64, i64::MAX as u64 + 1, u64::MAX] {
+            assert_eq!(read_unsigned(&unsigned(id)), Some(id));
+        }
+        let valid = |v| CheckedArgs::new(&args, &PropMap::from([("pane_id".into(), v)])).is_ok();
+        assert!(valid(PropValue::Int(0)));
+        assert!(valid(PropValue::Text(u64::MAX.to_string())));
+        assert!(!valid(PropValue::Text("18446744073709551616".into())));
+        assert!(!valid(PropValue::Int(-1)));
+        assert!(!valid(PropValue::Float(1.0)));
+        let ratio = [ArgSpec {
+            name: "ratio".into(),
+            kind: ArgKind::Float,
+            required: true,
+            description: String::new(),
+            values: Vec::new(),
+        }];
+        let float = |v| CheckedArgs::new(&ratio, &PropMap::from([("ratio".into(), v)])).is_ok();
+        assert!(float(PropValue::Int(1)) && float(PropValue::Float(0.5)));
+        assert!(!float(PropValue::Float(f64::NAN)) && !float(PropValue::Bool(true)));
+    }
 
     #[test]
     fn check_args_names_what_is_wrong() {

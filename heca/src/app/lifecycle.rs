@@ -163,7 +163,7 @@ impl crate::HecaApp {
         }
 
         let state = self.state.as_mut()?;
-        let wake = handle_about_to_wait(state);
+        let wake = handle_about_to_wait(state, &mut self.registry);
         // Report the view after applying this turn's input and server updates.
         let _s = crate::slow_steps::step("wait.report_view");
         state.report_view_if_followed();
@@ -172,7 +172,10 @@ impl crate::HecaApp {
     }
 }
 
-fn handle_about_to_wait(state: &mut AppState) -> Option<Instant> {
+fn handle_about_to_wait(
+    state: &mut AppState,
+    registry: &mut crate::actions::ActionRegistry,
+) -> Option<Instant> {
     // **Take the standing frame request, so the next one gets through.** Widgets coalesce their
     // asks into one (`heca_grid_ui::request_frame`); this is the point at which that one has been
     // received and a fresh ask is meaningful again. Anything marking itself further down this pass
@@ -180,7 +183,14 @@ fn handle_about_to_wait(state: &mut AppState) -> Option<Instant> {
     heca_grid_ui::frame_served();
     // Docks added or taken out with `regions(..)` since the last pass — a plugin may do it while
     // the app runs.
-    if state.chrome_host.apply_pending() {
+    let mut conflicts = crate::app::conflicts::Conflicts::default();
+    if state.chrome_host.update(
+        crate::chrome::DockChange::Pending,
+        registry,
+        &mut state.action_catalog,
+        &mut conflicts,
+    ) {
+        conflicts.report();
         state.mark_full_redraw();
     }
     // The same for the bars: an item added, moved or taken out with `bars(..)` while the app runs.

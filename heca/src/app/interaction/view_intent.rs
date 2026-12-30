@@ -16,12 +16,11 @@ use crate::input::WmAction;
 ///
 /// **This is the one front door** — there is no parallel dispatch path. A name resolves down one of two back ends, and both are policy-routed:
 ///
-/// 1. **Built-in** — [`resolve_action`](crate::input::resolve_action) maps it to a [`WmAction`],
+/// 1. **Legacy** — [`resolve_action`](crate::input::resolve_action) maps it to a [`WmAction`],
 ///    which goes through [`dispatch_action`] exactly like a keypress. Policy comes from
 ///    [`action_policy`](super::policy::action_policy)'s exhaustive match.
-/// 2. **Name-keyed** — an action registered at runtime by a provider/plugin, which has
-///    no `WmAction` variant because the enum is closed. Policy comes from its **declared**
-///    `DynActionMeta.policy`, and both paths converge on the same [`policy_allows`], so a plugin
+/// 2. **Name-keyed** — a native declaration or a contributed action.
+///    Policy comes from `ActionMeta.policy`. Both paths converge on [`policy_allows`], so a plugin
 ///    action is judged by identical rules.
 ///
 /// An unknown name is not a crash: a binding or a menu item may legitimately name an action whose
@@ -37,24 +36,48 @@ pub(crate) fn dispatch_view_intent(
     source: InteractionSource,
     intent: &ViewIntent,
 ) -> IntentOutcome {
-    // 0. Judge the args against what the action DECLARES it takes, and say what is wrong. Without
-    //    this the two failures below are indistinguishable and both silent: a misspelled required
-    //    argument makes `build_action` return `None` (so the intent looks like an unknown action),
-    //    and a misspelled optional one is simply dropped, leaving the action to run with a default
-    //    nobody asked for.
-    let mut args = intent_args_as_strings(intent);
-    // **The seating is an address, not an argument.** A row declares its gesture inside one mounted
-    // container and names it (`SEAT_ARG`) so nothing has to resolve the call back to an instance;
-    // that is the host's business, so it is taken off before the args are judged against what the
-    // action declares — otherwise every addressed call would report an argument the action does not
-    // take. `route_to_owner` takes it off again before `perform`, and `build_action` below never
-    // sees it either.
-    args.remove(crate::providers::SEAT_ARG);
-    report_arg_problems(&state.action_catalog, &intent.action, &args);
+    let name = &intent.action;
+    // A dock emitting an ordinary gesture supplies its origin, not an
+    // explicit destination. Only focus-then-act bypasses local widget verbs.
+    if !state.action_catalog.is_builtin(name) {
+        if crate::chrome::fire_widget_action(state, name) {
+            return IntentOutcome::Ran;
+        }
+        if source == InteractionSource::Rpc
+            && let Some(mount) = crate::providers::owning_mount(state, name)
+        {
+            return super::dispatch::focus_container_then_action(
+                state, registry, source, &mount, intent,
+            );
+        }
+    }
+    dispatch_at(state, registry, source, intent, None)
+}
 
-    // 1. Built-in. Parameterized variants are built from the intent's args (`build_action`, the same
-    //    constructor a config binding uses); unit variants come straight from the name.
-    if let Some(action) = builtin_of(&intent.action, &args) {
+pub(super) fn dispatch_at(
+    state: &mut AppState,
+    registry: &ActionRegistry,
+    source: InteractionSource,
+    intent: &ViewIntent,
+    destination: Option<&str>,
+) -> IntentOutcome {
+    // Judge the args against what the action DECLARES it takes, and say what is wrong. Without
+    // this a misspelled required argument makes `build_action` return `None` (so the intent looks
+    // like an unknown action), and a misspelled optional one is dropped in silence, leaving the
+    // action to run with a default nobody asked for.
+    let call = window_call(intent);
+    let checked = match state.action_catalog.prepare_call(&call) {
+        Ok(args) => args,
+        Err(reason) => {
+            eprintln!("[heca] action '{}': {reason}", intent.action);
+            return IntentOutcome::Failed(reason);
+        }
+    };
+    let args = intent_args_as_strings(&call);
+    let problems = report_arg_problems(&state.action_catalog, &intent.action, &args);
+    if !checked.is_native()
+        && let Some(action) = builtin_of(&intent.action, &args)
+    {
         return match dispatch_action(state, registry, source, &action) {
             Ok(()) => IntentOutcome::Ran,
             Err(reason) => IntentOutcome::Failed(reason),
@@ -66,77 +89,87 @@ pub(crate) fn dispatch_view_intent(
     // hold its metadata, no dynamic handler exists, and the answer came back `NotRunnable` —
     // "component not mounted?" about one of the app's own compiled-in actions. `heca action
     // add_pane_to_column` said that; the palette listing it said nothing at all.
-    if state.action_catalog.is_builtin(&intent.action) {
+    if state.action_catalog.requires_variant(&intent.action) {
         #[cfg(debug_assertions)]
         eprintln!(
-            "[heca] interaction: '{}' is a built-in whose required arguments were not supplied",
+            "[heca] interaction: '{}' is a built-in whose arguments could not be built",
             intent.action
         );
-        return IntentOutcome::MissingArgs;
+        return refused_builtin(&problems);
     }
 
-    // 2. **A widget on screen declares it**. Between the built-ins and the
-    //    provider catalog, because a surface's own verb is the more specific thing the name means
-    //    while that surface is up — the same nearest-declaration rule keys and menus follow.
-    //
-    //    This is the seam a **layer** has and used not to: a dock declares its actions through
-    //    `Provider::actions`, while an overlay could only bind verbs the app had already compiled
-    //    in. It is why the exposé's picker had to borrow the built-in `hint_pick`, and why a plugin
-    //    could contribute targets to heca's picker but never open one of its own.
-    //
-    //    Reachability *is* the gate here, and deliberately so: a widget-declared action is found
-    //    only by walking the **visible** trees, so an unmounted surface's verb resolves to nothing
-    //    exactly as an unmounted provider's does. It needs no policy of its own because it cannot
-    //    be reached when its surface is not on screen.
-    if crate::chrome::fire_widget_action(state, &intent.action) {
+    let mount = match dynamic_destination(state, source, intent, destination) {
+        Ok(mount) => mount,
+        Err(IntentOutcome::Unknown) => {
+            #[cfg(debug_assertions)]
+            eprintln!("[heca] interaction: unknown action '{}'", intent.action);
+            return IntentOutcome::Unknown;
+        }
+        Err(outcome) => return outcome,
+    };
+    let Some(target) = registry.target(&intent.action, mount.as_deref()) else {
+        return IntentOutcome::NotRunnable;
+    };
+    if crate::handlers::maybe_confirm_dynamic(state, &call, target.mount()) {
         return IntentOutcome::Ran;
     }
+    match registry.execute_dynamic(target, state, checked) {
+        Some(Ok(())) => IntentOutcome::Ran,
+        Some(Err(reason)) => IntentOutcome::Failed(reason),
+        None => IntentOutcome::NotRunnable,
+    }
+}
 
-    // 3. Name-keyed (provider/plugin), routed by its DECLARED policy — the same `policy_allows` the
-    //    built-in path reaches through `route_action`, so a plugin action is judged by identical
-    //    rules.
-    let Some(policy) = state.action_catalog.policy(&intent.action) else {
-        #[cfg(debug_assertions)]
-        eprintln!(
-            "[heca] interaction: view intent '{}' did not resolve to a known action",
-            intent.action
-        );
-        return IntentOutcome::Unknown;
-    };
+/// Only a window understands a dock address. Keep the original for routing;
+/// validate and deliver the same application arguments, including on confirmation.
+fn window_call(intent: &ViewIntent) -> std::borrow::Cow<'_, ViewIntent> {
+    let mut call = std::borrow::Cow::Borrowed(intent);
+    if call.args.contains_key(crate::providers::SEAT_ARG) {
+        call.to_mut().args.remove(crate::providers::SEAT_ARG);
+    }
+    call
+}
 
-    // The same gate the built-in path takes through `route_action` — a component's or plugin's
-    // action is judged by identical rules, on the same domain. The `top_modal`
-    // check that used to sit here is gone: a modal covers the tiled area, which `Domain::Overlay`
-    // already refuses.
+/// Pickers and dispatch agree on the destination before a letter or a confirmation
+/// is offered. A free action needs no mount; a bad address cannot fall back to focus.
+fn dynamic_destination(
+    state: &AppState,
+    source: InteractionSource,
+    intent: &ViewIntent,
+    destination: Option<&str>,
+) -> Result<Option<String>, IntentOutcome> {
+    let name = &intent.action;
+    let meta = state
+        .action_catalog
+        .find(name)
+        .ok_or(IntentOutcome::Unknown)?;
     if !policy_allows(
         state.layout(),
         domain_for(state, source),
         source,
-        policy,
+        meta.policy,
         None,
     ) {
-        #[cfg(debug_assertions)]
-        eprintln!(
-            "[heca] interaction: blocked dynamic action '{}' from {source:?}",
-            intent.action
-        );
-        return IntentOutcome::Blocked;
+        return Err(IntentOutcome::Blocked);
     }
-    // A name-keyed action that declares a confirm asks first, here, on every surface that dispatches it.
-    if crate::handlers::maybe_confirm_dynamic(state, intent) {
-        return IntentOutcome::Ran;
+    if meta.owner.is_none() {
+        return Ok(None);
     }
-    if !registry.execute_dynamic(&intent.action, state, intent) {
-        // Declared but host-unrunnable (registered with no handler): its owner lives across the plugin
-        // boundary, and forwarding to it is not built yet. Never a crash.
-        #[cfg(debug_assertions)]
-        eprintln!(
-            "[heca] interaction: action '{}' is declared but has no host handler",
-            intent.action
-        );
-        return IntentOutcome::NotRunnable;
+    let address = match (destination, intent.args.get(crate::providers::SEAT_ARG)) {
+        (Some(id), _) => Some(id),
+        (None, Some(crate::chrome::PropValue::Text(id))) => Some(id.as_str()),
+        (None, Some(_)) => return Err(IntentOutcome::NotRunnable),
+        (None, None) => None,
+    };
+    match address {
+        Some(id) => state
+            .chrome_host
+            .action_mount(name, Some(id), None, None)
+            .map(str::to_owned),
+        None => crate::providers::owning_mount(state, name),
     }
-    IntentOutcome::Ran
+    .map(Some)
+    .ok_or(IntentOutcome::NotRunnable)
 }
 
 /// **The `WmAction` a view-intent name means**, built from its args exactly as a `config.toml`
@@ -160,8 +193,7 @@ pub(super) fn builtin_of(
 /// nothing at all, because `ActionPolicy` correctly refuses a `FocusPane` that does not target the
 /// active float. This is that refusal, asked one moment earlier.
 ///
-/// It is deliberately the **same three arms** [`dispatch_view_intent`] resolves, in the same order,
-/// and it shares [`builtin_of`] with it so the two cannot disagree about what a name means:
+/// This checks catalog policy without invoking a visible widget's local verb:
 ///
 /// 1. a **built-in** → judged by [`route_interaction`], the one gate every surface goes through;
 /// 2. a **name-keyed** action → judged by its declared policy, the same [`policy_allows`] call the
@@ -176,24 +208,23 @@ pub(crate) fn view_intent_allowed(
     source: InteractionSource,
     intent: &ViewIntent,
 ) -> bool {
-    let mut args = intent_args_as_strings(intent);
-    args.remove(crate::providers::SEAT_ARG);
-    if let Some(action) = builtin_of(&intent.action, &args) {
+    let call = window_call(intent);
+    let Ok(checked) = state.action_catalog.prepare_call(&call) else {
+        return false;
+    };
+    if !checked.is_native()
+        && let Some(action) = builtin_of(&intent.action, &intent_args_as_strings(&call))
+    {
         return matches!(
             route_interaction(state, source, InteractionIntent::ActivateAction(action)),
             RouteDecision::Allow(_)
         );
     }
-    match state.action_catalog.policy(&intent.action) {
-        Some(policy) => policy_allows(
-            state.layout(),
-            domain_for(state, source),
-            source,
-            policy,
-            None,
-        ),
-        None => true,
-    }
+    !state.action_catalog.requires_variant(&intent.action)
+        && matches!(
+            dynamic_destination(state, source, intent, None),
+            Ok(_) | Err(IntentOutcome::Unknown)
+        )
 }
 
 /// What became of a dispatched intent — the answer a **scripted** caller needs.
@@ -231,17 +262,36 @@ pub(crate) enum IntentOutcome {
 ///
 /// This reports and does not decide. A missing required argument stops the action anyway (nothing
 /// can build it); an unknown or malformed one costs only itself and the rest of the call still
-/// stands — the rule the declarative UI model already applies to a widget property.
+/// stands — the rule the declarative UI model already applies to a widget property. The problems
+/// are returned so that a built-in whose arguments could not be built names the one at fault.
 pub(super) fn report_arg_problems(
     catalog: &crate::actions::ActionCatalog,
     name: &str,
     args: &std::collections::HashMap<String, String>,
-) {
+) -> Vec<crate::args::ArgProblem> {
     let Some(meta) = catalog.find(name) else {
-        return;
+        return Vec::new();
     };
-    for problem in crate::args::check_args(&meta.args, args) {
+    let problems = crate::args::check_args(&meta.args, args);
+    for problem in &problems {
         eprintln!("[heca] action '{name}': {problem}");
+    }
+    problems
+}
+
+/// **The answer for a built-in whose arguments could not be built.** An unknown or malformed argument
+/// is named — `command_palette action=… argumnts=…` says "did you mean 'arguments'?" — and only a
+/// call with nothing else wrong is reported as missing arguments.
+pub(super) fn refused_builtin(problems: &[crate::args::ArgProblem]) -> IntentOutcome {
+    let named: Vec<String> = problems
+        .iter()
+        .filter(|problem| !matches!(problem, crate::args::ArgProblem::Missing { .. }))
+        .map(ToString::to_string)
+        .collect();
+    if named.is_empty() {
+        IntentOutcome::MissingArgs
+    } else {
+        IntentOutcome::Failed(named.join("; "))
     }
 }
 
@@ -264,7 +314,7 @@ pub(crate) fn intent_args_as_strings(
                 PropValue::Map(fields) => {
                     serde_json::to_string(fields).expect("widget properties are serializable")
                 }
-                other => format!("{other:?}"),
+                other => serde_json::to_string(other).expect("widget properties are serializable"),
             };
             (k.clone(), s)
         })

@@ -55,13 +55,6 @@ impl LocalServer {
     pub(super) fn next_wake(&self) -> Option<std::time::Instant> {
         self.server.next_wake()
     }
-    pub(super) fn install_actions(
-        &mut self,
-        registry: crate::actions::ActionRegistry,
-        catalog: crate::actions::ActionCatalog,
-    ) {
-        self.server.install_actions(registry, catalog);
-    }
 }
 
 impl Drop for LocalServer {

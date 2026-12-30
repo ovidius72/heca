@@ -28,19 +28,6 @@ pub(crate) struct BindingConflict {
     pub(crate) new_source: String,
 }
 
-/// An action id claimed by more than one declarer.
-#[derive(Debug)]
-pub(crate) struct ActionConflict {
-    /// The contested id.
-    pub(crate) id: String,
-    /// Who ends up owning it.
-    pub(crate) kept: String,
-    /// Who asked for it and did not get it (or overwrote the other, for two dynamics).
-    pub(crate) rejected: String,
-    /// Whether the id belongs to a compiled-in action, which no component may take over.
-    pub(crate) shadows_builtin: bool,
-}
-
 /// **One modifier asked to mean two things at once.**
 ///
 /// A drag has a modifier that *starts* it and a modifier that decides what it *does* (move or
@@ -77,7 +64,7 @@ pub(crate) struct WayOutRefused {
 #[derive(Debug, Default)]
 pub(crate) struct Conflicts {
     pub(crate) keys: Vec<BindingConflict>,
-    pub(crate) actions: Vec<ActionConflict>,
+    pub(crate) actions: Vec<crate::actions::DuplicateAction>,
     pub(crate) modifiers: Vec<ModifierConflict>,
     pub(crate) way_outs: Vec<WayOutRefused>,
 }
@@ -101,8 +88,22 @@ impl Conflicts {
     }
 
     /// An id two declarers both wanted.
-    pub(crate) fn action(&mut self, conflict: ActionConflict) {
-        self.actions.push(conflict);
+    pub(crate) fn registration(
+        &mut self,
+        result: Result<crate::actions::ActionHandle, crate::actions::DuplicateAction>,
+    ) -> Option<crate::actions::ActionHandle> {
+        match result {
+            Ok(handle) => {
+                if let Some(replacement) = handle.replacement() {
+                    self.actions.push(replacement);
+                }
+                Some(handle)
+            }
+            Err(reason) => {
+                self.actions.push(reason);
+                None
+            }
+        }
     }
 
     /// One modifier two settings both claimed.
@@ -110,12 +111,8 @@ impl Conflicts {
         self.modifiers.push(conflict);
     }
 
-    /// Print the one report — at startup, and again after a config reload.
-    ///
-    /// **Reload re-answers only half of it.** Rebuilding the keymaps from the file makes the key
-    /// collisions fresh, but components do not re-register, so their action-id collisions are
-    /// carried over rather than recollected: they are still exactly as true as they were, and
-    /// dropping them would mean pressing reload made a real problem disappear from the report.
+    /// Report each batch once: startup in the first window, then each reload or dock change.
+    /// A reload does not replay an earlier rejection, which could name a dock since removed.
     ///
     /// Silent when nothing collided, and in tests — a test that builds a deliberately conflicting
     /// keymap should not spray the harness. Goes to stderr because there is no place in the UI for
@@ -147,17 +144,16 @@ impl Conflicts {
         }
 
         for c in &self.actions {
-            if c.shadows_builtin {
+            if !c.replaced {
                 eprintln!(
-                    "[heca]   action '{}' is built in and cannot be replaced — {} was REJECTED, {} \
-                     still owns it. Give the component's action its own namespaced id \
-                     (e.g. '<kind>.{}').",
-                    c.id, c.rejected, c.kept, c.id,
+                    "[heca]   action '{}': {} was rejected; {} still owns it. \
+                     Use a unique name such as '<kind>.<action>'.",
+                    c.id, c.rejected, c.kept,
                 );
             } else {
                 eprintln!(
-                    "[heca]   action '{}' declared twice — {} replaced {}. Namespace one of them by \
-                     its component kind.",
+                    "[heca]   action '{}' declared twice — {} replaced {}. \
+                     Give each declaration a distinct name.",
                     c.id, c.kept, c.rejected,
                 );
             }
@@ -316,13 +312,15 @@ mod tests {
     #[test]
     fn a_builtin_cannot_be_taken_over() {
         let mut c = Conflicts::default();
-        c.action(ActionConflict {
-            id: "close".into(),
-            kept: "built-in".into(),
-            rejected: "component 'docker'".into(),
-            shadows_builtin: true,
-        });
+        c.registration(crate::actions::register_provider(
+            &mut crate::actions::ActionRegistry::new(),
+            &mut crate::actions::ActionCatalog::with_builtins(),
+            crate::actions::ActionMeta::new("close"),
+            "docker",
+            "left",
+        ));
         assert!(!c.is_empty());
-        assert!(c.actions[0].shadows_builtin);
+        assert_eq!(c.actions[0].kept, "the built-in");
+        assert_eq!(c.actions[0].rejected, "component 'docker' (mount 'left')");
     }
 }

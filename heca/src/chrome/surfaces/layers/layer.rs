@@ -78,7 +78,7 @@ pub(crate) struct DynamicLayer {
     /// **A name is `<owner>.<short>`, and the owner half is never written by the author.** It is
     /// stamped by [`layer_name`] from the registering provider's `kind()`, exactly as
     /// `action_id_for` builds `<component>.<name>`, `ActionMeta.owner` is stamped in
-    /// `register_provider_actions`, and a context path is derived from `kind()`. A plugin therefore
+    /// `ChromeHost::sync_actions`, and a context path is derived from `kind()`. A plugin therefore
     /// cannot claim `heca.*` or another plugin's namespace: the API gives it nowhere to put a dot.
     ///
     /// **Type-level, not per placement.** A component seated twice declares one layer name; which

@@ -4,7 +4,8 @@
 use super::service_tests::{config, server_as};
 use super::*;
 use crate::actions::{
-    ActionCatalog, ActionCatalogSnapshot, ActionMeta, ActionRegistry, register_dynamic,
+    ActionCatalog, ActionCatalogSnapshot, ActionMeta, ActionRegistry, register_provider,
+    register_window_actions,
 };
 use crate::chrome::{Intent, SharedChromeState};
 use crate::entry::service::{
@@ -114,18 +115,41 @@ fn the_snapshot_can_be_read_on_another_thread() {
 #[test]
 fn an_action_only_a_window_declares_is_not_in_the_snapshot() {
     let seen = declare();
-    let mut server = started_as(ServerKind::Standalone);
+    let server = started_as(ServerKind::Standalone);
     let told = seen.snapshots.borrow()[0].clone();
 
     let (mut registry, mut catalog) = (ActionRegistry::new(), ActionCatalog::with_builtins());
-    register_dynamic(
+    let mut conflicts = crate::app::conflicts::Conflicts::default();
+    register_window_actions(&mut registry, &mut catalog, &mut conflicts);
+    register_provider(
         &mut registry,
         &mut catalog,
         ActionMeta::new("dock.restart_selected"),
-        None,
+        "dock",
+        "left",
     )
     .unwrap();
-    server.install_actions(registry, catalog.clone());
+    assert!(
+        register_provider(
+            &mut registry,
+            &mut catalog,
+            ActionMeta::new("demo.mine"),
+            "dock",
+            "left"
+        )
+        .is_err()
+    );
+    for name in [
+        "notify",
+        "trust_project",
+        "expose_cursor_to",
+        "dock.restart_selected",
+    ] {
+        assert!(catalog.find(name).is_some());
+        assert!(server.catalog.find(name).is_none());
+        assert!(told.names().all(|n| n != name));
+    }
+    assert!(registry.is_service("demo.mine") && server.registry.is_service("demo.mine"));
 
     assert!(catalog.snapshot().contains("dock.restart_selected"));
     assert!(
@@ -182,12 +206,11 @@ fn a_standalone_window_still_registers_and_runs_the_plain_actions_after_the_serv
     assert!(out.is_some());
     assert_eq!(seen.ran.get(), 1);
 
-    server.install_actions(registry, catalog);
     assert_eq!(server.rpc("demo.plain"), "ok");
     assert_eq!(
         seen.ran.get(),
         2,
-        "and the server still runs it after the window's install"
+        "and the server runs its own registered handler"
     );
 }
 
@@ -198,4 +221,86 @@ fn two_hosts_reading_the_same_declarations_report_nothing() {
     let _seen = declare();
     assert!(ServerLoop::empty().register_actions().is_empty());
     assert!(ServerLoop::empty().register_actions().is_empty());
+}
+
+fn call(server: &mut ServerLoop, name: &str) -> String {
+    super::service_tests::rpc(server, name).try_recv().unwrap()
+}
+
+#[test]
+fn a_duplicate_service_action_runs_the_handler_published_in_the_catalog() {
+    crate::entry::service::reset();
+    let demo = crate::extension("demo");
+    let service = demo.service("probe", |_| Ok(Quiet));
+    for label in ["first", "second"] {
+        service.action(demo.action("who").label(label), move |_, _, _| {
+            ActionResult::Done(Some(label.into()))
+        });
+    }
+    let mut server = started_as(ServerKind::Background);
+    assert_eq!(server.catalog.label("demo.who"), Some("first"));
+    assert_eq!(call(&mut server, "demo.who"), "first");
+}
+
+#[test]
+fn factory_failure_does_not_transfer_an_action_to_a_rejected_service() {
+    crate::entry::service::reset();
+    let demo = crate::extension("demo");
+    let first = demo.service::<Quiet>("first", |_| Err("offline".into()));
+    first.action(demo.action("who").label("first"), |_, _, _| {
+        ActionResult::Done(None)
+    });
+    let second = demo.service("second", |_| Ok(Quiet));
+    second.action(demo.action("who"), |_, _, _| {
+        ActionResult::Done(Some("second".into()))
+    });
+    let mut server = started_as(ServerKind::Background);
+    assert_eq!(server.catalog.label("demo.who"), Some("first"));
+    let answer = call(&mut server, "demo.who");
+    assert!(answer.starts_with("error:"), "{answer}");
+}
+
+#[test]
+fn window_and_rpc_execute_only_the_accepted_extension_and_report_its_result() {
+    use crate::server::wire::ClientLink;
+    crate::entry::service::reset();
+    let demo = crate::extension("demo");
+    let ran = Rc::new(RefCell::new(Vec::new()));
+    let extension = ran.clone();
+    demo.action("who").run(move |_, _| {
+        extension.borrow_mut().push("extension");
+        heca_grid_ui::Handled::Yes
+    });
+    let rejected = ran.clone();
+    demo.service("probe", |_| Ok(Quiet))
+        .action(demo.action("who"), move |_, _, _| {
+            rejected.borrow_mut().push("service");
+            ActionResult::Done(None)
+        });
+    let mut server = started_as(ServerKind::Standalone);
+    let reply = call(&mut server, "demo.who");
+    let window = super::service_tests::attached(&mut server);
+    window
+        .send(ClientMsg::Invoke {
+            intent: Intent::new("demo.who"),
+        })
+        .unwrap();
+    server.pump(Instant::now());
+    assert_eq!(*ran.borrow(), ["extension", "extension"]);
+    assert_eq!(reply, "ok");
+}
+
+#[test]
+fn a_dock_address_cannot_redirect_a_service_to_an_attached_window() {
+    let _seen = declare();
+    let mut server = started_as(ServerKind::Standalone);
+    let _window = super::service_tests::attached(&mut server);
+    for line in [
+        "demo.mine --dock workspaces",
+        "demo.mine @seat=workspaces",
+        "demo.plain --dock notes",
+    ] {
+        let answer = call(&mut server, line);
+        assert!(answer.starts_with("error:"), "{line}: {answer}");
+    }
 }

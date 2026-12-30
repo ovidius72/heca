@@ -25,7 +25,8 @@ pub struct MountedContribution {
     /// [`arrangement`](super::ChromeHost::arrangement), so resizing does not rebuild the region and
     /// the drag under the pointer survives. Applied over the placed share whenever it is built.
     pub(super) hand_share: Option<f32>,
-    pub(super) handles: ProviderHandles,
+    /// None until the window registers this placement's declarations.
+    pub(super) handles: Option<ProviderHandles>,
 }
 
 impl MountedContribution {
@@ -71,8 +72,9 @@ impl MountedContribution {
         self.provider.present(body)
     }
 
-    /// Host-registered actions are retired separately from the intrinsic mount guard.
-    pub fn handles_mut(&mut self) -> &mut ProviderHandles {
-        &mut self.handles
+    pub(super) fn owns(&self, action: &str) -> bool {
+        self.handles
+            .as_ref()
+            .is_some_and(|handles| handles.actions.iter().any(|h| h.name() == action))
     }
 }

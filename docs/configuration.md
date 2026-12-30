@@ -454,7 +454,7 @@ flex = 2                     # twice its height
 |---|---|
 | `name` | the kind of dock (required) |
 | `id` | one dock of that kind; unset = every dock of the kind |
-| `location` | `"sidebar.left"`, `"sidebar.right"`, or `"none"` (not shown; its keyboard actions still work). A bar is not a dock region: `"bar.top"` / `"bar.bottom"` here is reported and the dock goes where its program says |
+| `location` | `"sidebar.left"`, `"sidebar.right"`, or `"none"` (removes this placement; its actions remain available only through another mounted dock that registered them). A bar is not a dock region: `"bar.top"` / `"bar.bottom"` here is reported and the dock goes where its program says |
 | `order` | where it sits among the region's docks: lower first, ties keep the order the docks were added in (CSS `order`) |
 | `flex` | how much of the region it takes: `2` is twice a dock at `1` (CSS `flex`); unset, equal parts |
 

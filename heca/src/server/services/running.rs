@@ -17,6 +17,7 @@ use crate::server::{ServerWaker, identity::ServerIdentity, wire::service::Servic
 
 /// What a starting server hands every factory.
 pub(crate) struct StartArgs<'a> {
+    pub(crate) registry: &'a crate::actions::ActionRegistry,
     pub(crate) config: &'a AppConfig,
     pub(crate) identity: &'a ServerIdentity,
     pub(crate) epoch: u64,

@@ -216,6 +216,19 @@ fn an_action_is_not_found_by_its_description() {
 }
 
 #[test]
+fn the_search_commands_are_found_by_typing_and_chosen_from_the_keyboard() {
+    for (typed, id) in [
+        ("clear search history", "clear_search_history"),
+        ("clear search ranking", "clear_search_ranking"),
+    ] {
+        let (mut palette, chosen, _) = open(&[], &[], false);
+        type_into(&mut palette, typed);
+        choose(&mut palette);
+        assert_eq!(*chosen.borrow(), [id]);
+    }
+}
+
+#[test]
 fn typing_the_sigil_asks_the_server_for_a_fresh_history_every_time_it_is_entered() {
     let (mut palette, _, fired) = open(&[], &[], false);
     let palette = &mut palette;

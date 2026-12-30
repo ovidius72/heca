@@ -1,4 +1,4 @@
-//! Actions on what is drawn around the panes: containers, docks, layers, the palette, search history, overlays, regions, notifications.
+//! Actions on what is drawn around the panes: containers, docks, layers, the palette, overlays, regions, notifications.
 
 use super::{get_enum, get_enum_or_default, get_optional, get_string, get_u64};
 use crate::input::WmAction;
@@ -96,20 +96,20 @@ pub(super) fn build_chrome(
             arguments: layer_arguments(args),
         }),
 
-        // Both OPTIONAL, and they compose into one prefilled query — see the variant.
-        "command_palette" => Some(WmAction::CommandPalette {
-            mode: get_string(args, "mode"),
-            query: get_string(args, "query"),
-            ask: get_string(args, "action"),
-            arguments: get_string(args, "arguments"),
-        }),
-
-        "clear_search_history" => Some(WmAction::ClearSearchHistory {
-            scope: get_string(args, "scope"),
-        }),
-        "clear_search_ranking" => Some(WmAction::ClearSearchRanking {
-            scope: get_string(args, "scope"),
-        }),
+        "command_palette" => {
+            // A misspelt `arguments` must never run the requested action bare.
+            if args.contains_key("action")
+                && !crate::args::check_args(&crate::actions::builtin_args(name)?, args).is_empty()
+            {
+                return None;
+            }
+            Some(WmAction::CommandPalette {
+                mode: get_string(args, "mode"),
+                query: get_string(args, "query"),
+                ask: get_string(args, "action"),
+                arguments: get_string(args, "arguments"),
+            })
+        }
 
         "submit_overlay" => Some(WmAction::SubmitOverlay {
             overlay: None,

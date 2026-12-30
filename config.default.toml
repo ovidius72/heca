@@ -516,7 +516,7 @@ delete_session = true    # remove the session, never project files
 #   location = "sidebar.left" | "sidebar.right" | "none"
 #   order    = lower first; ties keep the order the docks were added in (optional)
 #   flex     = how much of the region it takes: 2 is twice a dock at 1 (optional)
-# "none" leaves the dock out of the window; its keyboard actions still work. An
+# "none" removes this placement; only other mounted docks can still offer its actions. An
 # entry with an id no dock has adds one of that kind, if the kind allows it (the
 # workspaces dock does); otherwise it does nothing. What an entry does not say
 # is what the program that adds the dock says. A reload (prefix+Shift+r) applies

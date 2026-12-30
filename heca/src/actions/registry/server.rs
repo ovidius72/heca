@@ -206,6 +206,7 @@ fn check_server_intent(
     let meta = catalog
         .find(name)
         .ok_or_else(|| RpcError::UnknownCommand(name.clone()))?;
+    crate::rpc::validate_native_call(catalog, intent)?;
     let args = intent_args_as_strings(intent);
     let problems = crate::args::check_args(&meta.args, &args);
     if !problems.is_empty() {
@@ -216,7 +217,7 @@ fn check_server_intent(
         });
     }
     let action = crate::input::resolve_action(name, &args);
-    if catalog.is_builtin(name) && action.is_none() {
+    if catalog.requires_variant(name) && action.is_none() {
         return Err(RpcError::MissingArgs(name.clone()));
     }
     if !policy_allows_facts(

@@ -29,6 +29,122 @@ fn fresh() -> ChromeHost {
     ChromeHost::new(ChromeEventBus::default())
 }
 
+#[test]
+fn registered_actions_follow_the_actual_seat_through_move_removal_reload_and_replacement() {
+    let mut host = fresh();
+    let mut registry = ActionRegistry::new();
+    let mut catalog = ActionCatalog::with_builtins();
+    let name = "workspaces.cursor_up";
+    let mut conflicts = crate::app::conflicts::Conflicts::default();
+    regions("sidebar.left").append(|| ws("workspaces"));
+    host.update(
+        DockChange::Mount(&[]),
+        &mut registry,
+        &mut catalog,
+        &mut conflicts,
+    );
+    let original = registry.target(name, Some("workspaces")).unwrap().clone();
+    let reload = |location| entries(&[("workspaces", location)]);
+    host.update(
+        DockChange::Reload(&reload("sidebar.right")),
+        &mut registry,
+        &mut catalog,
+        &mut conflicts,
+    );
+    assert_eq!(registry.target(name, Some("workspaces")), Some(&original));
+    host.update(
+        DockChange::Reload(&reload("none")),
+        &mut registry,
+        &mut catalog,
+        &mut conflicts,
+    );
+    assert!(catalog.find(name).is_none());
+    assert!(!registry.has_dynamic_handler(name));
+    host.update(
+        DockChange::Reload(&[]),
+        &mut registry,
+        &mut catalog,
+        &mut conflicts,
+    );
+    let replacement = registry.target(name, Some("workspaces")).unwrap().clone();
+    assert_ne!(replacement, original);
+    regions("sidebar.right").append(ws("workspaces"));
+    host.update(
+        DockChange::Pending,
+        &mut registry,
+        &mut catalog,
+        &mut conflicts,
+    );
+    let right = "workspaces.2";
+    assert_eq!(
+        host.action_mount(name, None, Some(right), None),
+        Some(right)
+    );
+    assert!(registry.target(name, Some(right)).is_some());
+    regions("sidebar.right").retain(|_| false);
+    regions("sidebar.left")
+        .remove("workspaces")
+        .append(ws("workspaces"));
+    host.update(
+        DockChange::Pending,
+        &mut registry,
+        &mut catalog,
+        &mut conflicts,
+    );
+    assert!(conflicts.is_empty(), "{conflicts:?}");
+    assert!(registry.target(name, Some(right)).is_none());
+    assert_ne!(
+        registry.target(name, Some("workspaces")).unwrap(),
+        &replacement
+    );
+}
+
+#[test]
+fn rejected_placements_are_ineligible_even_with_focus_or_an_explicit_address() {
+    let mut host = fresh();
+    let mut registry = ActionRegistry::new();
+    let mut catalog = ActionCatalog::with_builtins();
+    let mut conflicts = crate::app::conflicts::Conflicts::default();
+    let name = "workspaces.cursor_up";
+    regions("sidebar.left").append(ws("accepted"));
+    host.update(
+        DockChange::Mount(&[]),
+        &mut registry,
+        &mut catalog,
+        &mut conflicts,
+    );
+    regions("sidebar.left").prepend(Listening {
+        id: "refused",
+        heard: Default::default(),
+    });
+    host.update(
+        DockChange::Pending,
+        &mut registry,
+        &mut catalog,
+        &mut conflicts,
+    );
+    assert_eq!(conflicts.actions.len(), 1);
+    let refused = Some("refused");
+    assert_eq!(
+        host.action_mount(name, None, refused, refused),
+        Some("accepted")
+    );
+    assert_eq!(
+        host.action_mount(name, refused, Some("accepted"), None),
+        None
+    );
+    assert!(registry.target(name, refused).is_none());
+    regions("sidebar.left").remove("accepted");
+    host.update(
+        DockChange::Pending,
+        &mut registry,
+        &mut catalog,
+        &mut conflicts,
+    );
+    assert_eq!(host.action_mount(name, None, refused, None), None);
+    assert!(catalog.find(name).is_none());
+}
+
 /// **A region is fetched by name and holds a list** — append, prepend, one or several, in the
 /// order the calls were made. The line a plugin author writes.
 #[test]
@@ -170,6 +286,9 @@ struct Listening {
 
 #[crate::provider]
 impl Provider for Listening {
+    fn actions(&self) -> Vec<crate::ActionMeta> {
+        vec![crate::ActionMeta::new("workspaces.cursor_up")]
+    }
     fn id(&self) -> &str {
         self.id
     }

@@ -35,10 +35,7 @@ fn a_dynamic_action_lives_in_the_same_catalog_as_the_builtins() {
         Some(std::rc::Rc::new(|_state, _intent| {})),
     );
 
-    assert_eq!(
-        handle,
-        Ok(ActionHandle("plugin.docker.restart".to_string()))
-    );
+    assert_eq!(handle.unwrap().name(), "plugin.docker.restart");
     assert_eq!(catalog.all().count(), builtins + 1);
     assert_eq!(
         catalog.label("plugin.docker.restart"),
@@ -69,9 +66,8 @@ fn introspection_names_the_component_that_declared_an_action() {
     let mut registry = ActionRegistry::new();
     let mut catalog = ActionCatalog::with_builtins();
     let mut meta = dyn_meta("docker.restart_selected", ActionPolicy::ContainerFocused);
-    // What `register_provider_actions` stamps from the provider being registered.
-    meta.owner = Some("docker".to_string());
-    let _ = register_dynamic(&mut registry, &mut catalog, meta, None);
+    meta.owner = Some("unrelated".to_string());
+    register_provider(&mut registry, &mut catalog, meta, "docker", "left").unwrap();
 
     let info = catalog
         .describe("docker.restart_selected")
@@ -94,44 +90,46 @@ fn unregister_retires_both_the_handler_and_the_metadata() {
     use crate::app::interaction::ActionPolicy;
     let mut registry = ActionRegistry::new();
     let mut catalog = ActionCatalog::with_builtins();
-    let _ = register_dynamic(
+    let handle = register_dynamic(
         &mut registry,
         &mut catalog,
         dyn_meta("plugin.docker.restart", ActionPolicy::TiledOnly),
         Some(std::rc::Rc::new(|_state, _intent| {})),
-    );
+    )
+    .unwrap();
 
-    assert!(unregister_dynamic(
-        &mut registry,
-        &mut catalog,
-        "plugin.docker.restart"
-    ));
+    assert!(unregister_dynamic(&mut registry, &mut catalog, &handle));
     assert!(catalog.find("plugin.docker.restart").is_none());
     assert!(!registry.has_dynamic_handler("plugin.docker.restart"));
     // Idempotent: retiring it twice is not an error.
-    assert!(!unregister_dynamic(
-        &mut registry,
-        &mut catalog,
-        "plugin.docker.restart"
-    ));
+    assert!(!unregister_dynamic(&mut registry, &mut catalog, &handle));
 }
 
-/// Re-registering an id (a provider remounting) REPLACES the entry rather than duplicating it.
+/// A duplicate extension declaration replaces its predecessor, including the retirement token.
 #[test]
 fn re_registering_an_id_replaces_it() {
     use crate::app::interaction::ActionPolicy;
     let mut registry = ActionRegistry::new();
     let mut catalog = ActionCatalog::with_builtins();
     let before = catalog.all().count();
-    let _ = register_dynamic(
+    let first = register_server_dynamic(
         &mut registry,
         &mut catalog,
         dyn_meta("plugin.x", ActionPolicy::Global),
-        None,
-    );
+        std::rc::Rc::new(|_, _| Vec::new()),
+    )
+    .unwrap();
     let mut second = dyn_meta("plugin.x", ActionPolicy::TiledOnly);
     second.label = "Second".to_string();
-    let _ = register_dynamic(&mut registry, &mut catalog, second, None);
+    let current = register_server_dynamic(
+        &mut registry,
+        &mut catalog,
+        second,
+        std::rc::Rc::new(|_, _| Vec::new()),
+    )
+    .unwrap();
+    assert!(first.replacement().is_none() && current.replacement().is_some());
+    assert!(!unregister_dynamic(&mut registry, &mut catalog, &first));
 
     assert_eq!(
         catalog.all().count(),
@@ -140,6 +138,7 @@ fn re_registering_an_id_replaces_it() {
     );
     assert_eq!(catalog.label("plugin.x"), Some("Second"));
     assert_eq!(catalog.policy("plugin.x"), Some(ActionPolicy::TiledOnly));
+    assert!(unregister_dynamic(&mut registry, &mut catalog, &current));
 }
 
 /// A DECLARATIVE action (no host handler — its owner is a WASM plugin) is declared and
@@ -149,12 +148,13 @@ fn a_declarative_action_is_declared_but_has_no_host_handler() {
     use crate::app::interaction::ActionPolicy;
     let mut registry = ActionRegistry::new();
     let mut catalog = ActionCatalog::with_builtins();
-    let _ = register_dynamic(
+    register_dynamic(
         &mut registry,
         &mut catalog,
         dyn_meta("plugin.wasm.thing", ActionPolicy::FocusedPaneLocal),
         None, // no host handler
-    );
+    )
+    .unwrap();
     assert!(catalog.find("plugin.wasm.thing").is_some(), "declared");
     assert!(
         !registry.has_dynamic_handler("plugin.wasm.thing"),
@@ -171,8 +171,110 @@ fn a_declarative_action_is_declared_but_has_no_host_handler() {
 fn a_dynamic_action_cannot_retire_a_builtin() {
     let mut registry = ActionRegistry::new();
     let mut catalog = ActionCatalog::with_builtins();
-    assert!(!unregister_dynamic(&mut registry, &mut catalog, "close"));
+    assert!(matches!(
+        register_dynamic(&mut registry, &mut catalog, ActionMeta::new("close"), None),
+        Err(reason) if reason.kept == "the built-in"
+    ));
     assert!(catalog.find("close").is_some(), "built-in survives");
+}
+
+#[test]
+fn workspace_aliases_take_precedence_over_widgets_and_cannot_be_claimed() {
+    let mut registry = ActionRegistry::new();
+    let mut catalog = ActionCatalog::with_builtins();
+    for alias in [
+        "focus_workspace_1",
+        "focus_workspace_09",
+        "focus_workspace_127",
+    ] {
+        assert!(catalog.is_builtin(alias));
+        assert!(matches!(register_provider(&mut registry, &mut catalog,
+            ActionMeta::new(alias), "rooms", "left"), Err(reason) if reason.kept == "the built-in"));
+        assert!(registry.target(alias, Some("left")).is_none());
+        assert!(catalog.find(alias).is_none());
+    }
+    assert!(!catalog.is_builtin("focus_workspace_0"));
+}
+
+#[test]
+fn only_live_placements_can_retire_their_own_action() {
+    let mut registry = ActionRegistry::new();
+    let mut catalog = ActionCatalog::with_builtins();
+    let mut mount = |kind, seat| {
+        register_provider(
+            &mut registry,
+            &mut catalog,
+            ActionMeta::new("files.open").label(kind),
+            kind,
+            seat,
+        )
+    };
+    let first = mount("files", "left").unwrap();
+    let right = mount("files", "right").unwrap();
+    assert!(mount("files", "left").is_err());
+    assert!(mount("other", "sidebar").is_err());
+    assert_eq!(catalog.label("files.open"), Some("files"));
+    assert!(unregister_dynamic(&mut registry, &mut catalog, &first));
+    let left = register_provider(
+        &mut registry,
+        &mut catalog,
+        ActionMeta::new("files.open").label("files"),
+        "files",
+        "left",
+    )
+    .unwrap();
+    assert!(!unregister_dynamic(&mut registry, &mut catalog, &first));
+    assert!(unregister_dynamic(&mut registry, &mut catalog, &right));
+    assert!(registry.has_dynamic_handler("files.open"));
+    assert!(unregister_dynamic(&mut registry, &mut catalog, &left));
+    assert!(catalog.find("files.open").is_none());
+}
+
+#[test]
+fn a_second_placement_cannot_change_the_first_placements_policy_or_confirmation() {
+    use crate::ActionPolicy;
+    let mut registry = ActionRegistry::new();
+    let mut catalog = ActionCatalog::with_builtins();
+    let action = ActionMeta::new("files.open")
+        .policy(ActionPolicy::TiledOnly)
+        .destructive();
+    register_provider(&mut registry, &mut catalog, action.clone(), "files", "left").unwrap();
+    assert!(
+        register_provider(
+            &mut registry,
+            &mut catalog,
+            ActionMeta::new("files.open"),
+            "files",
+            "left"
+        )
+        .is_err()
+    );
+    for (seat, meta) in [
+        ("right", action.clone().policy(ActionPolicy::Global)),
+        ("other", ActionMeta::new("files.open")),
+    ] {
+        let handle = register_provider(&mut registry, &mut catalog, meta, "files", seat).unwrap();
+        assert_eq!(registry.target("files.open", Some(seat)), Some(&handle));
+    }
+    assert_eq!(catalog.policy("files.open"), Some(ActionPolicy::TiledOnly));
+    assert!(catalog.destructive("files.open"));
+}
+
+#[test]
+fn a_provider_cannot_claim_a_window_action_even_before_startup() {
+    let mut registry = ActionRegistry::new();
+    let mut catalog = ActionCatalog::with_builtins();
+    for name in ["notify", "trust_project", "expose_cursor_to"] {
+        let result = register_provider(
+            &mut registry,
+            &mut catalog,
+            ActionMeta::new(name),
+            "files",
+            "left",
+        );
+        assert!(result.is_err(), "{name}");
+        assert!(catalog.find(name).is_none());
+    }
 }
 
 #[test]
@@ -282,6 +384,30 @@ fn a_wrong_argument_is_named_in_the_refusal() {
         heca_grid_ui::Length::ZERO,
     );
     let text = |value: &str| crate::chrome::PropValue::Text(value.into());
+    for (intent, wrong_args) in [
+        (crate::chrome::Intent::new("clear_search_history"), false),
+        (
+            crate::chrome::Intent::new("clear_search_history")
+                .arg("scope", heca_view::PropValue::Int(1)),
+            true,
+        ),
+    ] {
+        let error = registry
+            .execute_server_with(
+                &catalog,
+                &Default::default(),
+                store.clone(),
+                &mut allow,
+                &intent,
+                &mut |_| panic!("a window action ran on the server"),
+            )
+            .unwrap_err();
+        assert!(matches!(
+            (error, wrong_args),
+            (crate::rpc::RpcError::WrongArgs { .. }, true)
+                | (crate::rpc::RpcError::NotRunnable(_), false)
+        ));
+    }
     let intent = crate::chrome::Intent::new("terminal_rename_to")
         .arg("terminal", text("demo.shell"))
         .arg("name", text("Build"))
@@ -335,14 +461,67 @@ fn a_service_action_receives_its_arguments_in_the_declared_types() {
     super::register_service_dynamic(
         &mut registry,
         &mut catalog,
-        crate::actions::ActionMeta::new("demo.place").arg(count),
+        crate::actions::ActionMeta::new("demo.place")
+            .arg(count)
+            .arg(crate::args::ArgSpec {
+                name: "id".into(),
+                kind: crate::args::ArgKind::Text,
+                required: false,
+                description: String::new(),
+                values: Vec::new(),
+            }),
+        "demo.counter",
+        0,
     )
     .expect("a new service action");
+    for service in ["demo.counter", "demo.other"] {
+        assert!(matches!(
+            register_service_dynamic(&mut registry, &mut catalog, ActionMeta::new("demo.place"), service, 1),
+            Err(reason) if reason.kept == "service 'demo.counter' (declaration 1)"
+                && reason.rejected == format!("service '{service}' (declaration 2)")
+        ));
+    }
     let store = crate::chrome::SharedChromeState::new(
         heca_grid_ui::Length::ZERO,
         heca_grid_ui::Length::ZERO,
     );
     let intent = crate::chrome::Intent::new("demo.place").arg("count", PropValue::Text("3".into()));
+    let addressed = intent
+        .clone()
+        .arg(crate::providers::SEAT_ARG, PropValue::Text("rooms".into()));
+    assert!(matches!(
+        registry.execute_server_with(
+            &catalog,
+            &Default::default(),
+            store.clone(),
+            &mut allow,
+            &addressed,
+            &mut |_| panic!("a window address reached the service"),
+        ),
+        Err(crate::rpc::RpcError::WrongArgs { .. })
+    ));
+    let large = crate::chrome::Intent::new("demo.place")
+        .arg("count", PropValue::Text(u64::MAX.to_string()))
+        .arg("id", PropValue::Text("00042".into()));
+    let mut calls = 0;
+    registry
+        .execute_server_with(
+            &catalog,
+            &Default::default(),
+            store.clone(),
+            &mut allow,
+            &large,
+            &mut |step| {
+                let crate::actions::ServerStep::Service(call) = step else {
+                    panic!("wrong destination")
+                };
+                assert_eq!(call.args, large.args);
+                calls += 1;
+                Ok(Vec::new())
+            },
+        )
+        .unwrap();
+    assert_eq!(calls, 1);
     let mut received = None;
     registry
         .execute_server_with(

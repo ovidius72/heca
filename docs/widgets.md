@@ -10129,12 +10129,13 @@ in a keybinding, or raised by a plugin.
 Every `.on_press(Intent::new("rename"))` above is half a contract. The other half is the **action**
 that id resolves to. An `Intent` is `{ action: String, args: PropMap }` — a name and some data, nothing
 more — which is exactly why the same button works from native code, from a serialized plugin tree, and
-from RPC. Two kinds of id resolve, and both go through **one** dispatch door
+from RPC. Three kinds of id resolve, and all go through **one** dispatch door
 (`dispatch_view_intent`, `heca/src/app/interaction/view_intent.rs`):
 
 | Id | Resolves to | Examples |
 |----|-------------|----------|
 | A **built-in** name | a `WmAction` variant, run by its native handler | `close`, `split_vertical`, `zoom_column`, `chrome.container.move_to_region` |
+| A **native declaration** | a window handler that receives the checked arguments | `clear_search_history`, `clear_search_ranking` |
 | A **name-keyed** id | an action registered at **runtime** by a provider or plugin | `plugin.docker.restart` |
 
 Built-in names are snake_case (`close`, `focus_left`); the chrome container-placement actions are the
@@ -10177,7 +10178,8 @@ against that declaration before it is built — from a widget, from config, from
 ```
 
 A missing required argument stops the action; there is nothing to build. An unknown or malformed one
-costs only itself and the rest of the call still stands — the same rule a widget property follows.
+costs only itself and the rest of the call still stands — the same rule a widget property follows. A
+native declaration refuses a value of the wrong type before its handler runs.
 `describe-action <name>` (below) is how you find out what an action takes without reading its source.
 
 ### Registering a custom (name-keyed) action
@@ -10247,7 +10249,7 @@ let handle = register_dynamic(
 );
 
 // At unmount — retires BOTH halves (handler and metadata), so the id stops resolving.
-unregister_dynamic(registry, catalog, &handle.0);
+unregister_dynamic(registry, catalog, &handle);
 ```
 
 Now any widget can fire it, and the call site looks no different from a built-in:

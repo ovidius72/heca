@@ -260,7 +260,7 @@ mod tests {
             forced: false,
             describe: None,
         });
-        let _ = register_dynamic(&mut registry, &mut catalog, meta, None);
+        register_dynamic(&mut registry, &mut catalog, meta, None).unwrap();
 
         let spec = catalog.confirm_spec("plugin.docker.remove").unwrap();
         assert_eq!(spec.config_name, "plugin.docker.remove");
