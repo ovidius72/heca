@@ -127,9 +127,9 @@ fn node_at<'a>(
 /// extended by hand for every kind that follows.
 ///
 /// The other half of the contract is the declaration's: **an action says what it may do** through
-/// its own `ActionMeta.policy`, which is required and has no permissive default. A verb that
-/// declares `Global` while it focuses a pane will be offered a letter that half works, and that is
-/// the declaration lying — not this function guessing wrong.
+/// its own `ActionMeta.policy`, which starts at the cautious `AlwaysAllowed`, never a permissive
+/// one. A verb that declares `Global` while it focuses a pane will be offered a letter that half
+/// works, and that is the declaration lying — not this function guessing wrong.
 fn candidate_allowed(
     state: &crate::app_state::AppState,
     target: &HintTarget,

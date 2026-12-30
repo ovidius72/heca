@@ -212,6 +212,7 @@ alongside `&mut AppState` (the `ActionRegistry`).
 
 ```rust
 use crate::actions::{register_dynamic, unregister_dynamic, ActionCategory, ActionMeta};
+use crate::args::{ArgKind, ArgSpec};
 use crate::app::interaction::ActionPolicy;
 use crate::chrome::PropValue;
 use heca_grid_ui::Glyph;
@@ -221,15 +222,19 @@ use std::rc::Rc;
 let handle = register_dynamic(
     registry,   // &mut ActionRegistry
     catalog,    // &mut ActionCatalog
-    ActionMeta {
-        name: "plugin.docker.restart".into(),   // the id bindings / menus / RPC name
-        label: "Restart Container".into(),
-        description: "Restart the selected Docker container.".into(),
-        category: ActionCategory::System,
-        default_binding: String::new(),
-        icon: Some(Glyph::Play),
-        policy: ActionPolicy::Global,           // REQUIRED — no permissive default exists
-    },
+    ActionMeta::new("plugin.docker.restart")    // the id bindings / menus / RPC name
+        .label("Restart Container")
+        .description("Restart the selected Docker container.")
+        .category(ActionCategory::System)
+        .icon(Glyph::Play)
+        .policy(ActionPolicy::Global)            // see below: the default is the cautious one
+        .arg(ArgSpec {
+            name: "container".into(),
+            kind: ArgKind::Text,
+            required: true,
+            description: "Id of the container to restart.".into(),
+            values: Vec::new(),
+        }),
     // Receives the Intent, so its args arrive as plain data — no closure ever crosses a plugin
     // boundary. `&mut AppState` is the sanctioned write path for an action.
     Some(Rc::new(|state, intent| {
@@ -252,9 +257,11 @@ registered for each placement and share the declaration of its first accepted pl
 them, and removing the last placement retires them. `--dock` reaches only a placement that registered
 the action.
 
-`policy` is a **required field with no default**. A built-in is forced to classify itself by an
-exhaustive match; a name-keyed action has no variant, so nothing else would force the question — and a
-default would mean "the author forgot" silently resolves to the most permissive setting in the system.
+`policy` **defaults to the cautious one**. A built-in is forced to classify itself by an exhaustive
+match; a name-keyed action has no variant, so `ActionMeta::new` starts it at `AlwaysAllowed`, which is
+refused while a floating pane is active: an author who forgot gets an action blocked where they can
+see it, never one allowed everywhere. Say `.policy(ActionPolicy::Global)` for an app-level action with
+no effect on the layout that must stay reachable there.
 
 Actions appear in the Command Palette by default. On an action declaration from a provider
 or extension, use `ActionMeta::new("demo.refresh_cache").show_in_palette(false)` to omit it

@@ -483,12 +483,12 @@ exactly as heca's own rows are. Two supporting pieces make it honest:
   one closure for its click and its pick; a closure is opaque, so every chrome button escaped the
   filter — the sidebar toggles wore letters while `sidebar_left` was already being refused.
 
-The other half of the contract is the **declaration's**: `ActionMeta.policy` is required and has no
-permissive default, and an action that misdescribes itself is the one thing no mechanism can
-correct. `workspaces.peek_selected` and `workspaces.activate_selected` both declared `Global` — the
-one policy no domain refuses — while both end by focusing a pane; they share one named constant
-(`reaches_a_pane = SourceDependent`) so the rule has one name and no copy is left to be found by
-hand later.
+The other half of the contract is the **declaration's**: `ActionMeta.policy` starts at the cautious
+`AlwaysAllowed`, never a permissive one, and an action that misdescribes itself is the one thing no
+mechanism can correct. `workspaces.peek_selected` and `workspaces.activate_selected` both declared
+`Global` — the one policy no domain refuses — while both end by focusing a pane; they share one named
+constant (`reaches_a_pane = SourceDependent`) so the rule has one name and no copy is left to be found
+by hand later.
 
 **Still standing, deliberately:** the two-direction search in `offer_hint_by_key`. It is only
 deletable once the app's declarations move off their `KeyHint` wrappers onto the widgets themselves,

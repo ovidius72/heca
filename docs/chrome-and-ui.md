@@ -1571,6 +1571,6 @@ Found by auditing this file against the planner on 2026-07-26. Both now exist:
   the window's move key and lands beside another, between two, or in an empty sidebar; the drop is
   a `chrome.container.*` action. No plugin escape hatch is needed: a drag kind is a word the
   component chooses.
-- **Binding and listing contributed actions** → **F003/P018** (plugin-10). `ActionMeta` already
-  carries `default_binding` and `describe_all()` already returns everything a palette needs.
-  Nothing reads either, so a registered action can never be triggered by a key.
+- **Binding and listing contributed actions** → **F003/P018** (plugin-10). Default keys live in the
+  keymap (`ActionMeta::default_binding` is gone, `heca/src/keymap.rs`) and `describe_all()` returns
+  everything a palette needs.

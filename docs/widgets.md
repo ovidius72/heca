@@ -10202,9 +10202,8 @@ Metadata and handler live in two places for a borrow reason, not a design one: a
 `fn(&mut AppState, …)` and gets no registry, so **metadata** must be reachable from `AppState` (the `ActionCatalog`) while the **handler** table must be borrowable alongside `&mut AppState` (the `ActionRegistry`). One call registers both.
 
 ```rust
-use crate::actions::{
-    register_dynamic, unregister_dynamic, ActionCategory, ActionMeta, ArgKind, ArgSpec,
-};
+use crate::actions::{register_dynamic, unregister_dynamic, ActionCategory, ActionMeta};
+use crate::args::{ArgKind, ArgSpec};
 use crate::app::interaction::ActionPolicy;
 use crate::chrome::PropValue;
 use heca_grid_ui::Glyph;
@@ -10214,25 +10213,21 @@ use std::rc::Rc;
 let handle = register_dynamic(
     registry,   // &mut ActionRegistry
     catalog,    // &mut ActionCatalog (lives on AppState)
-    ActionMeta {
-        name: "plugin.docker.restart".into(),  // the id an Intent / a binding / RPC names
-        label: "Restart Container".into(),     // menus, tooltips, the command palette
-        description: "Restart the selected Docker container.".into(),
-        category: ActionCategory::System,
-        default_binding: String::new(),        // no default key; the user may bind it by name
-        icon: Some(Glyph::Play),
-        policy: ActionPolicy::Global,          // REQUIRED — see below
-        // REQUIRED too, and for the same reason: an omitted list would read as "takes nothing",
-        // and every argument the handler reads below would be one nobody declared. Declaring it
-        // is what lets heca tell a caller that `containr` is not `container`.
-        args: vec![ArgSpec {
+    ActionMeta::new("plugin.docker.restart")   // the id an Intent / a binding / RPC names
+        .label("Restart Container")             // menus, tooltips, the command palette
+        .description("Restart the selected Docker container.")
+        .category(ActionCategory::System)
+        .icon(Glyph::Play)
+        .policy(ActionPolicy::Global)           // see below: the default is the cautious one
+        // An action that declares no argument takes none. Declaring it is what lets heca tell a
+        // caller that `containr` is not `container`. No default key: the user may bind it by name.
+        .arg(ArgSpec {
             name: "container".into(),
             kind: ArgKind::Text,
             required: true,
             description: "Id of the container to restart.".into(),
-            values: Vec::new(),                // only an `ArgKind::Enum` fills this
-        }],
-    },
+            values: Vec::new(),                 // only an `ArgKind::Enum` fills this
+        }),
     // The handler receives the Intent, so args arrive as DATA (never a closure across a plugin
     // boundary) — and **as the type declared**: an `ArgKind::Int` arrives as `PropValue::Int`,
     // `Float` as `Float`, `Bool` as `Bool`, whether the call came from code, a script line, a
@@ -10271,12 +10266,13 @@ ViewNode::new(WidgetId::Button)
 "prefix+d" = "plugin.docker.restart"
 ```
 
-#### `policy` is required, and there is no permissive default
+#### `policy` has a cautious default
 
 It answers one question: **should this run while a floating pane owns the focus domain?** For a
 built-in, an exhaustive `match` makes forgetting to answer a *compile error*; a name-keyed action has
-no variant, so the field forces the question instead. A default would mean "the author forgot"
-silently resolves to the most permissive setting in the system.
+no variant, so `ActionMeta::new` starts it at `AlwaysAllowed`, which is refused while a floating pane
+is active. An author who forgot gets an action blocked where they can see it, never one allowed
+everywhere. Say the policy whenever the action must behave otherwise.
 
 | Policy | Use it when |
 |--------|-------------|
@@ -10310,7 +10306,7 @@ prompt at the call site.
 ```rust
 use crate::actions::{ConfirmSpec, ResponseButton};
 
-let mut meta = ActionMeta { /* … name: "plugin.docker.remove", policy, … */ };
+let mut meta = ActionMeta::new("plugin.docker.remove").policy(ActionPolicy::Global);
 meta.confirm = Some(ConfirmSpec {
     message: "Remove the container? This cannot be undone.".into(),
     buttons: vec![

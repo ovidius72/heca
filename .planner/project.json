@@ -8,7 +8,7 @@
     "sessionInfo": [
       {
         "sessionId": "mcp-process:097eac7c-d491-492a-a887-7e2d4282f833",
-        "createdAt": "2026-12-30T18:59:01.297Z"
+        "createdAt": "2026-12-30T19:20:02.350Z"
       },
       {
         "sessionId": "mcp-process:86fad45b-860f-4903-bc43-dc14e7e101b1",
@@ -163,10 +163,10 @@
     },
     {
       "id": "15ec67fc-98f3-4af6-9c0a-ed6b2ab8bfac",
-      "title": "heca's public surface used by heca-pro stays compatible; heca-pro follows the same declarative syntax",
-      "decision": "The surface F012 \"Ready for heca-pro\" delivered (heca as a library and its extension entry point, server/client split and wire protocol, sessions, the RPC line format, extension services, the widgets) stays API-compatible: no silent breaking change — add the new form beside the old, mark the old deprecated, and agree the removal with Antonio and heca-pro. heca-pro itself follows the same declarative syntax (decision 05a2ed0c) and states the same rule in its own AGENTS.md.",
+      "title": "heca's public surface used by heca-pro: every change is said, old names are removed; heca-pro follows the same declarative syntax",
+      "decision": "The surface F012 \"Ready for heca-pro\" delivered (heca as a library and its extension entry point, server/client split and wire protocol, sessions, the RPC line format, extension services, the widgets) never changes silently. A rename or removal of a public type, function or builder, or a change to an RPC line, a wire message or an event's shape, removes the old form in the same change (no deprecated name kept beside the new one, D19 in docs/ui-model.md), moves every heca caller with it, and the change says which names went, so heca-pro refactors when it moves its pin. heca-pro itself follows the same declarative syntax (decision 05a2ed0c) and states the same rule in its own AGENTS.md.",
       "rationale": "Antonio, 2026-11-18: \"La feature ready for heca pro deve mantenere la compatibilità delle api. Heca pro stesso dovrà aderire alla sintassi e riportare nel suo agent.md la stessa regola sulla sintassi del codice.\"",
-      "implementationNotes": "Written into heca's AGENTS.md § 0 (branch docs/declarative-syntax, worktree heca-feat-syntax, next to THE SYNTAX block). heca-pro's own AGENTS.md (/Users/antonio/projects/heca-pro/AGENTS.md) still has to receive the syntax rule.",
+      "implementationNotes": "Written into heca's AGENTS.md (\"heca-pro builds on heca\"). Aligned with D19 on 2026-12-30: the original 2026-11-18 wording \"add the new form beside the old, mark the old deprecated, and agree the removal\" is superseded. heca-pro's AGENTS.md has the syntax rule (\"THE SYNTAX\" section); its paragraph on heca's API was aligned with D19 the same day (uncommitted in heca-pro at the time of writing).",
       "acceptedAt": "2026-11-18T21:43:31.125Z"
     },
     {
