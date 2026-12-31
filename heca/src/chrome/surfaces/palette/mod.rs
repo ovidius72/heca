@@ -385,7 +385,7 @@ fn row_command(
     command
 }
 
-/// **A row's own actions, as its menu** — the ⋯, the right-click and `prefix+F10` on the row (the
+/// **A row's own actions, as its menu** — the ⋯, the right-click and `prefix+Space` on the row (the
 /// palette draws and opens it; see `Command::context_menu`). Choosing an entry closes the palette,
 /// as choosing the row does — what it opens (a rename dialog, a confirmation) comes up over the
 /// window, not over a list that no longer says the truth — then fires its intent through the

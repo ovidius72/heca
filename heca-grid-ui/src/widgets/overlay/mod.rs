@@ -38,6 +38,7 @@ mod place;
 mod placement;
 
 pub use chrome::{PanelChrome, PanelElevation, PanelGlow, PanelLook, paint_panel_chrome};
+pub(crate) use place::{Along, place_beside_in};
 pub use place::{
     AnchorSide, BesideSide, OverlayPosition, place_anchored, place_anchored_on, place_at_point,
     place_beside, place_top,

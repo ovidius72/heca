@@ -49,6 +49,18 @@ NUMBER = r"-?(0*[1-9]\d*(\.\d+)?|0*\.\d*[1-9]\d*)"
 
 LIFECYCLE_HOOK = r"on_(?:mount|appear|disappear|unmount)"
 
+MULTILINE_RULES = [
+    (
+        "wrapper-constructor-child",
+        re.compile(
+            r"\b(?:KeyHint|KeyHintGroup|FocusScope|Resizable)\s*::\s*new\s*\(\s*[^)\s]"
+            r"|\bTooltip\s*::\s*(?:new|new_signal)\s*\("
+        ),
+        "attach wrapper and `Resizable` content with `.child(..)`; use `Tooltip::from(text)` for "
+        "tooltip text",
+    ),
+]
+
 RULES = [
     (
         "plain-fill",
@@ -298,6 +310,7 @@ RULES = [
             r"|\.default_(on|checked|selected|scroll_top)\("
             r"|\bSignalData\b|\bheca_grid_ui::Action\b|\.align_text\(|\.align\(TextAlign::|\bimpl\s+(?:crate::builders::|heca_grid_ui::builders::)?LayoutExt\s+for\b"
             r"|(?<![\w:.])container\(\)(?!\s*->\s*Self\b)|\bContainer::(column|row)\("
+            r"|\b(?:View)?Display::(IconOnly|Full|Auto)\b|\bwrap_transparently\b"
         ),
         "a name heca removed — send `clear_search_history` or `clear_search_ranking` by name; "
         "`ChromeConfig` is `AppState::window_size()`; a sidebar's pixel "
@@ -331,7 +344,10 @@ RULES = [
         "`Button::empty()` is `Button::new()` (no content), and a button that says something is "
         "`Button::from(label)`; the value a user changes is `.value(..)` / `.default_value(..)` on every "
         "widget (`Toggle`, `Checkbox`, `Select`, `Tabs`, `Input`, `ScrollBar`), not `on` / `checked` / "
-        "`selected` / `scroll_top`",
+        "`selected` / `scroll_top`; a `ButtonGroup`'s `.display(Display::..)` is "
+        "`.display_mode(DisplayMode::..)`, described `.display_mode(ViewDisplayMode::..)`; "
+        "`wrap_transparently` and `BaseFields::transparent` are gone: a wrapper has no box of its "
+        "own by `Display::Contents` (`Base::container().contents()`)",
         (),
     ),
 ]

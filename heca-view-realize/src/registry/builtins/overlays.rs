@@ -1,6 +1,7 @@
 //! Registered overlays factories.
 
 use super::*;
+use heca_grid_ui::Parent as _;
 
 pub(super) fn overlay(
     node: &ViewNode,
@@ -9,11 +10,7 @@ pub(super) fn overlay(
     let theme = cx.theme;
     let emit = cx.emit;
     Ok({
-        let panel: heca_grid_ui::WidgetModel = match node.children.len() {
-            1 => cx.child(node, 0)?,
-            _ => attach_children(heca_grid_ui::WidgetModel::new(Flex::column()), node, cx)?,
-        };
-        let mut overlay = with_props(Overlay::new().panel(panel), node, theme);
+        let mut overlay = with_props(Overlay::new().panel(cx.children(node)?), node, theme);
         // Where the panel goes: `"center"` (the default) or `"top"`. An anchored placement needs a
         // trigger rect the host computes, so a description cannot ask for one.
         match node.props.get("position").and_then(PropValue::as_text) {
@@ -41,11 +38,8 @@ pub(super) fn key_hint_group(
 ) -> Result<heca_grid_ui::WidgetModel, RealizeError> {
     let theme = cx.theme;
     Ok({
-        let subtree: heca_grid_ui::WidgetModel = match node.children.len() {
-            1 => cx.child(node, 0)?,
-            _ => attach_children(heca_grid_ui::WidgetModel::new(Flex::column()), node, cx)?,
-        };
-        let mut group = with_props(KeyHintGroup::new(subtree), node, theme);
+        let children = cx.children(node)?;
+        let mut group = with_props(KeyHintGroup::new().child(children), node, theme);
         // `opens_on` is the earlier name of `open`: a description written with it still opens its
         // picker, and is told the new name.
         if let Some(action) = node.props.get("opens_on").and_then(PropValue::as_text)

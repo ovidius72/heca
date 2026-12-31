@@ -103,7 +103,7 @@ impl Component for Dialog {
     fn authored_style(&self) -> &crate::style::Style {
         &self.authored_style
     }
-    fn authored_style_mut(&mut self) -> &mut crate::style::Style {
+    fn authored_style_mut(&mut self, _: crate::style::Authoring) -> &mut crate::style::Style {
         &mut self.authored_style
     }
 

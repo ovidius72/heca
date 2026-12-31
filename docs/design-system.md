@@ -530,14 +530,14 @@ The measures of the `KeyHint` widget.
 | `glyph_advance_frac` | 0.62 | number | Per-glyph advance estimate (fraction of font) for sizing the keycap to its text. |
 | `keycap_glow` | 0.45 | number | Keycap glow intensity (scaled by the theme `glow_size`) — soft, not blazing. |
 | `keycap_min_glyph_contrast` | 0.15 | number | How far a keycap's chip must sit from the theme `background` in luminance for a background-coloured letter to still read on it. Below this the letter takes the contrasting tone instead — see `keycap_glyph_color`. |
-| `hint_font_mul` | 1.05 | number | Keycap font size as a fraction of the wrapped component's resolved font. |
-| `top_inset` | `"0.5"` (2 px) | space step | Inset of a `TopCenter` keycap from the target's top edge. |
-| `right_inset` | `"1.5"` (6 px) | space step | Inset of a `CenterRight` keycap from the target's right edge. |
-| `hint_compact_mul` | 0.85 | number | Keycap font for a **compact** target, as a multiple of the inherited font — smaller, so the chip stays proportional to the little button it captions. |
-| `hint_compact_max_mul` | 2.4 | number | A target no bigger than this on **both** axes cannot hold a cap without hiding its own content, so the cap goes beside it. In units of the inherited font, so it follows a font change. |
-| `hint_adjacent_gap` | `"0.5"` (2 px) | space step | The air between a compact target and its caption. |
-| `hint_band_mul` | 2.8 | number | The band from a large target's top edge that a `HintPlacement::TopLeft` cap is centred in, in units of the inherited font — roughly one list row, so a tall card gets its letter on the top line rather than floating in the middle of the picture. |
-| `left_inset` | `"0.5"` (2 px) | space step | Inset from a target's left edge, so the cap sits just inside it rather than on its border. |
+| `hint_font_mul` | 1.05 | number | Keycap font size as a fraction of the picker's font. |
+| `top_inset` | `"0.5"` (2 px) | space step | Inset of a keycap over its target from the target's top edge. |
+| `right_inset` | `"1.5"` (6 px) | space step | Inset of a keycap over its target from the target's right edge. |
+| `bottom_inset` | `"0.5"` (2 px) | space step | Inset of a keycap over its target from the target's bottom edge. |
+| `hint_compact_mul` | 0.85 | number | Keycap font for a **small** target, as a multiple of the picker's font — smaller, so the chip stays proportional to the little button it captions. |
+| `hint_compact_max_mul` | 2.4 | number | A target no bigger than this on **both** axes is small: its keycap is drawn at `hint_compact_mul`. In units of the picker's font, so it follows a font change. It decides the keycap's size only, never where it goes. |
+| `hint_adjacent_gap` | `"0.5"` (2 px) | space step | The air between a target and a keycap beside it. |
+| `left_inset` | `"0.5"` (2 px) | space step | Inset of a keycap over its target from the target's left edge, so the cap sits just inside it rather than on its border. |
 | `keycap_glow_radius` | `"2"` (8 px) | space step | A keycap's halo — a step; `keycap_glow_share` adapts it. |
 | `keycap_glow_share` | 0.75 | number | The keycap halo's share of its step, at the window's base font: today's 6 px at the default 15, where `sm` is 8 px. |
 

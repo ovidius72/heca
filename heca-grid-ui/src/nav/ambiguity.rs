@@ -42,8 +42,8 @@ pub struct Ambiguity {
 /// the same thing that decides whether the picker offers it a letter. Identity is what a cursor, a
 /// right-click, a drag and a remembered hint letter are kept *on*, and all four need something to
 /// act on: two labels inside one row are that row's content, not two items, and the row above them
-/// is what carries the key. Without this clause the walk reports every transparent wrapper in the
-/// tree — a `KeyHint` around a keyed row inherits the row's name through
+/// is what carries the key. Without this clause the walk reports every wrapper with no box of its
+/// own in the tree — a `KeyHint` around a keyed row inherits the row's name through
 /// [`Component::text_summary`] while carrying no key of its own, so heca's own sidebar came back
 /// with seven findings and not one of them was real. It is the same clause the declarative half
 /// applies by asking for a `press`.
@@ -172,7 +172,7 @@ mod tests {
     /// running app with this check live and silent.
     #[test]
     fn a_control_behind_wrappers_is_still_an_item() {
-        let wrapped = || KeyHint::new(row("×"));
+        let wrapped = || KeyHint::new().child(row("×"));
         let tree = Flex::row().child(wrapped()).child(wrapped());
 
         assert_eq!(
@@ -182,18 +182,19 @@ mod tests {
                 name: "×".into(),
                 count: 2
             }],
-            "the wrapper is transparent; the control inside it is the item",
+            "the wrapper has no box of its own; the control inside it is the item",
         );
     }
 
-    /// **A transparent wrapper is not an item.** `KeyHint` wraps a row without keying itself, and
-    /// `text_summary` is the accessible-name algorithm, so the wrapper answers to the row's name.
+    /// **A wrapper with no box of its own is not an item.** `KeyHint` wraps a row without keying
+    /// itself, and `text_summary` is the accessible-name algorithm, so the wrapper answers to the
+    /// row's name.
     /// It carries no action of its own — the row inside does — which is what keeps it out.
     #[test]
-    fn a_transparent_wrapper_around_a_keyed_row_is_not_an_item() {
+    fn a_wrapper_with_no_box_around_a_keyed_row_is_not_an_item() {
         let tree = Flex::column()
-            .child(KeyHint::new(row("zsh").key("pane:1")))
-            .child(KeyHint::new(row("zsh").key("pane:2")));
+            .child(KeyHint::new().child(row("zsh").key("pane:1")))
+            .child(KeyHint::new().child(row("zsh").key("pane:2")));
 
         assert_eq!(ambiguous_identities(&tree), vec![]);
     }

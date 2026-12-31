@@ -225,7 +225,9 @@ fn a_surface_that_draws_nothing_does_not_take_the_pointer_from_the_chrome() {
     crate::chrome::place_surface(
         &mut window,
         "heca.notifications",
-        heca_grid_ui::WidgetModel::new(KeyHintGroup::new(ToastStack::new(signal(Vec::new())))),
+        heca_grid_ui::WidgetModel::new(
+            KeyHintGroup::new().child(ToastStack::new(signal(Vec::new()))),
+        ),
     );
     LayoutEngine::new().compute(&mut window, viewport);
 

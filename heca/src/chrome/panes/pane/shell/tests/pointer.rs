@@ -67,8 +67,8 @@ fn the_letter_is_centred_over_the_pane() {
     }
     .build();
     assert_eq!(
-        tree.base().hint_style.placement.get_untracked(),
-        HintPlacement::Center
+        tree.base().hint_style.position.get_untracked(),
+        HintPosition::Center
     );
 }
 

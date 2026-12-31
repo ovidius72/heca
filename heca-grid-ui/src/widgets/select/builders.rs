@@ -51,6 +51,8 @@ impl Select {
         });
         let list = ScrollRegion::new()
             .reveal_when(by_keyboard)
+            // As wide scrolling or not: a list capped lower on opening never widens the control.
+            .scrollbar_gutter(crate::widgets::ScrollbarGutter::Stable)
             // syntax-ok: a live Length measured from the laid-out options and available window space.
             .max_height(list_height)
             .padding_y(crate::style::Space::theme(crate::measure!(

@@ -297,7 +297,8 @@ fn every_surface_animation_frame_damages_the_surface_through_its_final_exit() {
 
 #[test]
 fn resizable_paints_one_editor_and_three_grip_lines() {
-    let mut editor = heca_grid_ui::Resizable::new(Input::new().value("editor").multiline(true));
+    let mut editor =
+        heca_grid_ui::Resizable::new().child(Input::new().value("editor").multiline(true));
     LayoutEngine::new().compute(&mut editor, Size::new(400., 300.));
     let scene = common::paint(&editor, &Theme::default());
     let words = scene

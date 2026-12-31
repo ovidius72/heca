@@ -31,7 +31,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True  # Checking a worktree must not create files in it.
 from syntax_git import (added_lines, baseline_sources, git_paths, merge_base, physical_lines,
                         rust_sources, source_text)
-from syntax_rules import COMPONENT_RULES, RULES
+from syntax_rules import COMPONENT_RULES, MULTILINE_RULES, RULES
 from syntax_rust import production_code, test_modules
 from syntax_hooks import component_methods
 from syntax_components import MAX_LINES, MODULE_CHECKS, module_findings, widget_types
@@ -179,21 +179,28 @@ def check(repo, base, roots=None):
             continue
         try:
             source = source_text(Path(repo) / path)
-            whole = physical_lines(production_code(source, keep_literals=True))
         except OSError:
-            whole = []
+            source = None
+        whole = (physical_lines(production_code(source, keep_literals=True)) if source is not None
+                 else numbered(lines))
+        code = production_code(source, keep_literals=False) if source is not None else ""
+        for name, pattern, why in MULTILINE_RULES:
+            for match in pattern.finditer(code):
+                first = code.count("\n", 0, match.start()) + 1
+                last = first + match[0].count("\n")
+                if any(n in lines for n in range(first, last + 1)) and not exempt(
+                    whole, first, last
+                ):
+                    findings.append((path, first, name, why, whole[first - 1].strip()))
         keyed = keyed_call_lines(whole)
         props = view_props(whole)
-        for n, text in sorted(lines.items()):
-            if n <= len(whole):
-                text = whole[n - 1]
-            if not text.strip():
+        for n in sorted(lines):
+            text = whole[n - 1]
+            if not text.strip() or exempt(whole, n):
                 continue
-            code = text.split("//", 1)[0] if "//" in text and not ALLOW.search(text) else text
-            if ALLOW.search(text) or excused(whole, n) or code.strip().startswith(("///", "//!")):
-                continue
-            for name, pattern, why, exempt in RULES:
-                if path.startswith(exempt):
+            code = text.split("//", 1)[0]
+            for name, pattern, why, outside in RULES:
+                if path.startswith(outside):
                     continue
                 if sees(name, pattern, code):
                     findings.append((path, n, name, why, text.strip()))
@@ -259,21 +266,40 @@ def check(repo, base, roots=None):
             if engine_dependency and re.match(r"\s*floem_reactive\s*=", text):
                 findings.append((path, n, "live-values-door", OTHER_CHECKS["live-values-door"],
                                  text.strip()))
-            if LOCAL_PATH.search(text) and not ALLOW.search(text):
+            if LOCAL_PATH.search(text) and not exempt(file_lines(repo, path, lines), n):
                 findings.append((path, n, "local-path", OTHER_CHECKS["local-path"], text.strip()))
     return findings
 
 
-def excused(lines, n):
-    """Whether line `n` (from 1) of `lines` is excused: a `syntax-ok:` reason in the comment block
-    right above it. The reason may take several lines; a code line between it and the line ends the
-    block, so a reason always touches the code it excuses."""
-    at = n - 2
+def exempt(lines, first, last=None):
+    """Whether lines `first` to `last` (from 1; `last` defaults to `first`) of `lines` are excused —
+    the one exemption every line rule honours, on one line or across several. The reason is a
+    `syntax-ok:` comment on one of those lines, or in the comment block right above the first. It may
+    take several lines; a code line between it and the line ends the block, so a reason always
+    touches the code it excuses."""
+    last = first if last is None else last
+    if any(ALLOW.search(line) for line in lines[first - 1:last]):
+        return True
+    at = first - 2
     while at >= 0 and lines[at].strip().startswith("//"):
         if ALLOW.search(lines[at]):
             return True
         at -= 1
     return False
+
+
+def numbered(lines):
+    """Added lines `{n: text}` as a file's lines, blank where nothing was added — what a check
+    reads when the file itself cannot be."""
+    return [lines.get(n, "") for n in range(1, max(lines, default=0) + 1)]
+
+
+def file_lines(repo, path, lines):
+    """Every line of `path`, or its added `lines` when the file cannot be read."""
+    try:
+        return physical_lines(source_text(Path(repo) / path))
+    except OSError:
+        return numbered(lines)
 
 
 def self_test():
@@ -284,13 +310,22 @@ def self_test():
         "    // for its life.",
         "    let text = item.get_untracked();",
     ]
-    assert excused(two_line_reason, 3), "a reason written over two lines excuses the line under it"
+    assert exempt(two_line_reason, 3), "a reason written over two lines excuses the line under it"
     split_by_code = [
         "    // syntax-ok: a reason for something else",
         "    let other = 1;",
         "    let text = item.get_untracked();",
     ]
-    assert not excused(split_by_code, 3), "a code line between a reason and a line ends the reason"
+    assert not exempt(split_by_code, 3), "a code line between a reason and a line ends the reason"
+    same_line = ["let first = row.children[0];  // syntax-ok: the test reads the cell it built"]
+    assert exempt(same_line, 1), "a reason on the line itself excuses it"
+    spanning = [
+        "let _ = Tooltip::new(  // syntax-ok: the old form, kept to show it",
+        "    content,",
+        ");",
+    ]
+    assert exempt(spanning, 1, 3), "a reason on any line of a span excuses the span"
+    assert not exempt(spanning[1:], 1, 2), "a span without a reason is not excused"
     call = [
         "let rows = BoundChildren::keyed::<Item, u32, Row>(",
         "    read,",
@@ -363,6 +398,9 @@ def self_test():
         ("own-style-by-hand", "authored_style.layout.padding = DIALOG_PAD.into();", "self.padding(DIALOG_PAD)"),
         ("own-style-by-hand", "dialog.authored_style.layout.flex_basis = None;", "dialog.basis(Length::Auto)"),
         ("removed-name", "Button::empty().child(row)", "Button::new().child(row)"),
+        ("removed-name", "ButtonGroup::new().display(Display::IconOnly)", "ButtonGroup::new().display_mode(DisplayMode::IconOnly)"),
+        ("removed-name", ".display(heca_view::ViewDisplay::Full)", ".display_mode(heca_view::ViewDisplayMode::Full)"),
+        ("removed-name", "wrap_transparently(&mut base, &child);", "let base = Base::container().contents();"),
         ("removed-name", "Toggle::new().default_on(true)", "Toggle::new().default_value(true)"),
         ("removed-name", "use heca_grid_ui::widgets::Item;", "use heca_grid_ui::widgets::Row;"),
         ("removed-name", "let body = container().child(rows);", "pub fn container() -> Self {"),
@@ -407,6 +445,7 @@ def keyed_call_lines(lines):
 def print_rules():
     """Every rule: its name, then what it catches and how to fix it."""
     named = [(name, why) for name, _, why, _ in RULES]
+    named += [(name, why) for name, _, why in MULTILINE_RULES]
     named += [(name, why) for name, _, why, _ in COMPONENT_RULES]
     named += [(name, why.format(method="<method>", copies="<n>", names="<names>")) for name, why in OTHER_CHECKS.items()]
     for name, why in named:

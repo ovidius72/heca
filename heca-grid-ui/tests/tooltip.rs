@@ -56,13 +56,11 @@ fn tooltip_reveals_after_a_hover_delay_and_hides_on_leave() {
 
     // Reveal is wall-clock timed (like the Input caret), so the test sleeps past a
     // short delay rather than feeding simulated `dt`.
-    let mut tip = Tooltip::new(
-        Row::new().variant(RowVariant::List).child(Label::new("X")),
-        "HELP",
-    )
-    .delay(heca_grid_ui::Motion::Time(
-        std::time::Duration::from_millis(50),
-    ));
+    let mut tip = Tooltip::from("HELP")
+        .child(Row::new().variant(RowVariant::List).child(Label::new("X")))
+        .delay(heca_grid_ui::Motion::Time(
+            std::time::Duration::from_millis(50),
+        ));
 
     // Render + report whether the bubble text was painted.
     let shows_help = |tip: &mut Tooltip| -> bool {
@@ -181,12 +179,11 @@ fn tooltip_is_transparent_to_child_events() {
 
     let clicks = Rc::new(Cell::new(0u32));
     let sink = clicks.clone();
-    let mut tip = Tooltip::new(
+    let mut tip = Tooltip::from("open").child(
         Row::new()
             .variant(RowVariant::List)
             .child(Label::new("file"))
             .on_click(move |_| sink.set(sink.get() + 1)),
-        "open",
     );
     LayoutEngine::new().compute(&mut tip, Size::new(200.0, 60.0));
 
@@ -212,14 +209,12 @@ fn tooltip_flips_to_fit_the_viewport() {
     // A `Bottom` tooltip whose target sits near the viewport's bottom edge has no
     // room below → it must flip above the target.
     let vp = Size::new(300.0, 100.0);
-    let mut tip = Tooltip::new(
-        Row::new().variant(RowVariant::List).child(Label::new("X")),
-        "HELP",
-    )
-    .side(TooltipSide::Bottom)
-    .delay(heca_grid_ui::Motion::Time(
-        std::time::Duration::from_millis(0),
-    ));
+    let mut tip = Tooltip::from("HELP")
+        .child(Row::new().variant(RowVariant::List).child(Label::new("X")))
+        .side(TooltipSide::Bottom)
+        .delay(heca_grid_ui::Motion::Time(
+            std::time::Duration::from_millis(0),
+        ));
     LayoutEngine::new().compute(&mut tip, vp);
 
     // Shove the whole subtree down so the target is near the bottom edge.

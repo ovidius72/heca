@@ -46,7 +46,7 @@ use crate::scene::Glow;
 use crate::style::SpaceExt as _;
 use crate::style::{Space, Spacing, Track};
 use crate::theme::FrameStyle;
-use crate::widgets::{Flex, Glyph, Grid, HintPlacement, Icon, Label, RegionMode, Row, RowVariant};
+use crate::widgets::{Flex, Glyph, Grid, HintPosition, Icon, Label, RegionMode, Row, RowVariant};
 use heca_reactive::{Signal, SignalGet, SignalUpdate, signal};
 
 /// Chevron glyphs for expanded / collapsed states.
@@ -218,9 +218,9 @@ impl DockFrame {
                             // **Its letter sits on the chevron it folds** — geometry only this
                             // widget knows; what the letter MEANS is the caller's
                             // (`fold_hint_tone`).
-                            .hint_placement(move || match variant.get() {
-                                DockFrameVariant::Dock => HintPlacement::TopLeft,
-                                DockFrameVariant::Section => HintPlacement::TopRight,
+                            .hint_position(move || match variant.get() {
+                                DockFrameVariant::Dock => HintPosition::Left,
+                                DockFrameVariant::Section => HintPosition::Right,
                             })
                             .hint_tone(fold_tone)
                             .child([

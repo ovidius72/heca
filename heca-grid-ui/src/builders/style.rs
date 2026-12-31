@@ -3,6 +3,7 @@
 use crate::color::Color;
 use crate::component::Component;
 use crate::scene::Glow;
+use crate::style::StyleField;
 
 /// Visual decoration builders — **surfaces only**.
 pub trait StyleExt: Component + Sized {
@@ -19,7 +20,9 @@ pub trait StyleExt: Component + Sized {
             super::live_option::Property::Background,
             fill.into_live(),
             |w, v| {
-                let visual = &mut w.authored_style_mut().visual;
+                let visual =
+                    &mut crate::style::authored_mut(w, &[StyleField::Fill, StyleField::FillTheme])
+                        .visual;
                 (visual.fill, visual.fill_theme) = match v {
                     Some(crate::style::Fill::Color(c)) => (Some(c), None),
                     Some(crate::style::Fill::Theme(t)) => (None, Some(t)),
@@ -32,13 +35,16 @@ pub trait StyleExt: Component + Sized {
     /// **Its border** — CSS `border`: drawn inside its box and part of it, so what it holds is laid
     /// out inside the border (`box-sizing: border-box`).
     fn border(mut self, c: Color, width: f32) -> Self {
-        self.authored_style_mut().visual.border =
-            Some(crate::style::StyleBorder { color: c, width });
+        crate::style::authored_mut(&mut self, &[StyleField::Border])
+            .visual
+            .border = Some(crate::style::StyleBorder { color: c, width });
         self
     }
     /// Neon outer glow (default radius/intensity).
     fn glow(mut self, c: Color) -> Self {
-        self.authored_style_mut().visual.glow = Some(Glow {
+        crate::style::authored_mut(&mut self, &[StyleField::Glow])
+            .visual
+            .glow = Some(Glow {
             color: c,
             radius: 8.0,
             intensity: 1.0,
@@ -47,7 +53,9 @@ pub trait StyleExt: Component + Sized {
     }
     /// Neon outer glow with explicit falloff radius and intensity.
     fn glow_with(mut self, c: Color, radius: f32, intensity: f32) -> Self {
-        self.authored_style_mut().visual.glow = Some(Glow {
+        crate::style::authored_mut(&mut self, &[StyleField::Glow])
+            .visual
+            .glow = Some(Glow {
             color: c,
             radius,
             intensity,
@@ -58,7 +66,9 @@ pub trait StyleExt: Component + Sized {
     /// (`Radius::Full`, `"full"`), a theme measure (`RadiusToken::theme(MeasureName::CONTROL_RADIUS)`)
     /// or pixels. The framework cuts, flashes, dims and rings the widget with this corner.
     fn radius(mut self, r: impl Into<heca_theme::RadiusToken>) -> Self {
-        self.authored_style_mut().visual.radius = r.into();
+        crate::style::authored_mut(&mut self, &[StyleField::Radius])
+            .visual
+            .radius = r.into();
         self
     }
 

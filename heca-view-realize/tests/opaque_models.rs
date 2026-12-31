@@ -75,7 +75,7 @@ fn specialized_slots_accept_a_realized_tree_without_author_conversions() {
         visible.base().children[0].text_summary().as_deref(),
         Some("Dynamic")
     );
-    let tooltip = Tooltip::new(dynamic_button(), "Details");
+    let tooltip = Tooltip::from("Details").child(dynamic_button());
     assert_eq!(
         tooltip.base().children[0].text_summary().as_deref(),
         Some("Dynamic")

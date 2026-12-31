@@ -291,6 +291,10 @@ impl<'a> PaintCx<'a> {
 
     /// Paint the shared chrome for a component's base (background/border/glow).
     pub fn paint_base(&mut self, base: &Base) {
+        // No box of its own, nothing of a box to draw (CSS `display: contents`).
+        if base.is_contents() {
+            return;
+        }
         let s = &base.style;
         let fill = s.visual.fill_in(self.theme());
         if fill.is_none() && s.visual.border.is_none() && s.visual.glow.is_none() {

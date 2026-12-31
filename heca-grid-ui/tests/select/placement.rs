@@ -202,12 +202,19 @@ fn a_scrolled_trigger_has_the_same_row_cap_as_its_unscrolled_peer() {
 
 #[test]
 fn visual_order_preserves_the_number_of_whole_rows_that_fit() {
-    let height = |order: i32, window: Size, hidden_separator: bool| {
-        let mut select = Select::new()
-            .child(hidden_separator.then(|| Separator::horizontal().hidden(true)))
-            .child(Choice::labeled("A", "A"))
-            .child(Choice::labeled("B", "B").order(order))
-            .child(Choice::labeled("C", "C"));
+    let height = |order: i32, window: Size, hidden_separator: bool, grouped: bool| {
+        let rows = [
+            Choice::labeled("A", "A"),
+            Choice::labeled("B", "B").order(order),
+            Choice::labeled("C", "C"),
+        ];
+        let select =
+            Select::new().child(hidden_separator.then(|| Separator::horizontal().hidden(true)));
+        let mut select = if grouped {
+            select.child(heca_grid_ui::FocusScope::new().child(rows))
+        } else {
+            select.child(rows)
+        };
         LayoutEngine::new().compute(&mut select, window);
         let b = select.base().bounds;
         let point = Point::new(b.loc.x + b.size.w / 2., b.loc.y + b.size.h / 2.);
@@ -220,15 +227,73 @@ fn visual_order_preserves_the_number_of_whole_rows_that_fit() {
             .size
             .h
     };
-    let full = height(0, WINDOW, false);
-    assert_eq!(full, height(1, WINDOW, false));
+    let full = height(0, WINDOW, false, false);
+    assert_eq!(full, height(1, WINDOW, false, false));
     let mut partial = false;
     for h in (60..200).step_by(5) {
         let window = Size::new(WINDOW.w, f64::from(h));
-        let visible = height(0, window, false);
-        assert_eq!(visible, height(0, window, true), "hidden separator at {h}");
+        let visible = height(0, window, false, false);
+        assert_eq!(
+            visible,
+            height(0, window, true, false),
+            "hidden separator at {h}"
+        );
         partial |= visible > full / 2. && visible < full;
-        assert_eq!(visible, height(1, window, false), "window height {h}");
+        assert_eq!(
+            visible,
+            height(1, window, false, false),
+            "window height {h}"
+        );
+        assert_eq!(
+            visible,
+            height(1, window, false, true),
+            "grouped choices at height {h}"
+        );
     }
     assert!(partial, "exercise a panel that fits only some rows");
+}
+
+/// **Opening a list leaves the control as wide as it was** — a long list, and a short one in a
+/// window too low to show it whole. The list gives the control its width, and a list that scrolls
+/// is its scrollbar wider: the room for the bar is kept whether it scrolls or not, so the control
+/// never grows by the bar as it opens and pushes aside what stands next to it.
+#[test]
+fn opening_a_list_keeps_the_controls_width() {
+    for (count, window) in [(20, WINDOW), (3, Size::new(WINDOW.w, 60.0))] {
+        let open = heca_reactive::signal(false);
+        let options = (1..=count).map(|n| format!("WORKSPACE {n:02}"));
+        let mut row = Flex::row()
+            .gap(Spacing::S4)
+            .child(Select::from(options).open(open).key("select"))
+            .child(Label::new("next").key("next"));
+        // A scrollbar takes its room on the pass after the one that finds the list overflowing, so
+        // each state is given the frames a running window would give it, until it asks for none.
+        let placed = |row: &mut Flex| {
+            heca_grid_ui::testing::settle(|| {
+                heca_grid_ui::testing::frame(row, window);
+                heca_grid_ui::take_needs_layout(row)
+            });
+            node_bounds(row)
+        };
+        let closed = placed(&mut row);
+        open.set(true);
+        let opened = placed(&mut row);
+        let panel = heca_grid_ui::area(&row, heca_grid_ui::widgets::Overlay::PANEL)
+            .expect("the open list")
+            .base()
+            .bounds;
+        assert!(
+            panel.size.h < window.h,
+            "{count} options: the list is capped"
+        );
+        assert_eq!(
+            opened, closed,
+            "{count} options: the control and its neighbour stay put"
+        );
+    }
+}
+
+fn node_bounds(row: &Flex) -> (Rectangle, Rectangle) {
+    let at = |key| node_with_key(row, key).unwrap().base().bounds;
+    (at("select"), at("next"))
 }

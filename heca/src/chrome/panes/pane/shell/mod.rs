@@ -9,7 +9,7 @@
 //! plugin's own tree — each is a child, and none of them has anything to do with the letter.
 
 use heca_core::layout::PaneId;
-use heca_grid_ui::widgets::{HintPlacement, Pane as UiPane};
+use heca_grid_ui::widgets::{HintPosition, Pane as UiPane};
 use heca_grid_ui::{
     DragExt, EventExt, HintExt, IdentityExt, LayoutExt, MenuExt, Parent, PlaceExt, PresenceExt,
     StyleExt,
@@ -160,8 +160,8 @@ impl<C: heca_grid_ui::builders::IntoChildren> PaneShell<'_, C> {
                     .child(self.content),
             )
             // Centred over the pane, which is where the letter is today and what the maintainer
-            // expects. `TopCenter` is for compact square targets; a pane is the large-target case.
-            .hint_placement(HintPlacement::Center)
+            // expects. `Top` is for compact square targets; a pane is the large-target case.
+            .hint_position(HintPosition::Center)
             // **The letter is the theme's accent, not the pane's.** A pane publishes its border
             // colour as the accent of what it holds; a letter says "press this to go here", which
             // is not a pane state, so it asks for the theme's own accent by meaning.

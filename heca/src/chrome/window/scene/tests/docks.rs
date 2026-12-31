@@ -354,8 +354,9 @@ fn the_sidebar_border_colour_from_config_reaches_the_frame() {
     );
 }
 
-/// **A dock with a header still fills the share it was given** — the share is passed to the
-/// column and to the body inside it, so the body grows into the room; with no share, neither grows.
+/// **A dock with a header still fills the share it was given** — the column takes the share and
+/// the body inside it grows into the room under the header; with no share, the body does not
+/// grow and the column is as tall as its content.
 #[test]
 fn a_headed_docks_body_fills_its_share() {
     use heca_grid_ui::Flex;
@@ -367,10 +368,17 @@ fn a_headed_docks_body_fills_its_share() {
         false,
         2.0,
     );
-    let body = shared.base().children.last().expect("the body");
+    // The body is the box inside the `Visibility` that folds it.
+    let body = &shared
+        .base()
+        .children
+        .last()
+        .expect("the body")
+        .base()
+        .children[0];
     assert_eq!(
         flex_of(shared.as_ref()),
-        Some(1.0),
+        Some(2.0),
         "the column takes the share"
     );
     assert_eq!(
@@ -386,10 +394,16 @@ fn a_headed_docks_body_fills_its_share() {
         false,
         0.0,
     );
-    let body = natural.base().children.last().expect("the body");
+    let body = &natural
+        .base()
+        .children
+        .last()
+        .expect("the body")
+        .base()
+        .children[0];
     assert_eq!(
         flex_of(natural.as_ref()),
-        None,
+        Some(0.0),
         "no share: the column is content-sized"
     );
     assert_eq!(flex_of(body.as_ref()), None, "and so is the body");

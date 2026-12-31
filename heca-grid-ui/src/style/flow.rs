@@ -172,6 +172,26 @@ pub enum Overflow {
     Scroll,
 }
 
+/// **How a widget lays out what it holds** — CSS `display`. A widget that says nothing has its own
+/// default: a [`Flex`](crate::widgets::Flex) is `Flex`, a [`Grid`](crate::widgets::Grid) is `Grid`,
+/// and a wrapper that only adds behaviour to what it holds (`FocusScope`, `KeyHint`,
+/// `KeyHintGroup`, `Tooltip`, `Visibility`, `Elapsed`) is `Contents`. Out of the layout is
+/// [`hidden`](crate::builders::PresenceExt::hidden), not a value here.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, heca_grid_ui_macros::PropName,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum Display {
+    /// A flex container (CSS `display: flex`).
+    Flex,
+    /// A grid container (CSS `display: grid`).
+    Grid,
+    /// **No box of its own** (CSS `display: contents`): what it holds is laid out in its parent, as
+    /// if written there. Its own size, edges, place, background and border are not used; its hint,
+    /// tooltip and pointer area are the area its children cover.
+    Contents,
+}
+
 impl Overflow {
     /// **Whether what the widget holds is cut to its box** — the one question paint, the pointer and
     /// the picker ask, so they cannot disagree about what is out of sight.

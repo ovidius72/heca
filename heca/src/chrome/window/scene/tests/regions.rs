@@ -238,6 +238,62 @@ fn docks_that_say_nothing_split_the_region_equally_whatever_they_hold() {
     );
 }
 
+/// **A share written in place resizes the dock with nothing rebuilt** — what a drag of the edge
+/// between two docks does on every step: it writes each dock's share where the dock's box is, and
+/// the next layout lays the region out at those shares.
+#[test]
+fn a_share_written_in_place_resizes_the_dock_with_nothing_rebuilt() {
+    use heca_grid_ui::{LayoutEngine, Size};
+
+    let chrome = SharedChromeState::new(
+        heca_grid_ui::Length::Px(280.0),
+        heca_grid_ui::Length::Px(260.0),
+    );
+    let mut host = super::ChromeHost::new(chrome.events());
+    for id in ["first", "second"] {
+        host.register(super::RegionId::LeftSidebar, Box::new(Sized::plain(id, 3)));
+    }
+    let theme = GuiTheme::default();
+    let emit = ChromeIntentEmitter::of(
+        crate::app::interaction::InteractionSource::Keyboard,
+        |_, _| {},
+    );
+    let catalog = crate::actions::ActionCatalog::with_builtins();
+    let ctx = ChromeCtx::for_build(&chrome, &theme, &emit, &catalog);
+    let body = super::build_region_content(
+        &host,
+        super::RegionId::LeftSidebar,
+        &ctx,
+        &mut super::ChromeSignals::default(),
+        &mut super::DragItemRegistry::default(),
+    )
+    .expect("two docks are seated");
+    let mut region: heca_grid_ui::WidgetModel =
+        heca_grid_ui::WidgetModel::new(Flex::column().width(200.0).height(600.0).child(body));
+    let mut engine = LayoutEngine::new();
+    engine.compute(region.as_mut(), Size::new(200.0, 600.0));
+
+    for (id, share) in [("first", 3.0), ("second", 1.0)] {
+        crate::chrome::dock_box_mut(region.as_mut(), id)
+            .expect("the dock's box")
+            .set_flex(share);
+    }
+    engine.compute(region.as_mut(), Size::new(200.0, 600.0));
+    let mut height = |id| {
+        crate::chrome::dock_box_mut(region.as_mut(), id)
+            .expect("the dock's box")
+            .base()
+            .bounds
+            .size
+            .h
+    };
+    let (first, second) = (height("first"), height("second"));
+    assert!(
+        (first / second - 3.0).abs() < 0.1,
+        "3 : 1, laid out at once: {first} / {second}"
+    );
+}
+
 /// **A dock says its own size, on the body it builds, and the region honours it.**
 ///
 /// Two docks in one sidebar, one built with `.flex(3.0)` and one with `.flex(1.0)` — the line a
@@ -403,9 +459,13 @@ fn the_focus_wrappers_do_not_disturb_the_shares() {
         }
         heca_grid_ui::WidgetModel::new(heca_grid_ui::ScrollRegion::new().grow(1.0).child(inner))
     };
-    // The wrapping `focus_and_pick` applies, without needing a render context for it.
-    let wrapped =
-        || -> WidgetModel { heca_grid_ui::WidgetModel::new(FocusScope::new(KeyHint::new(tall()))) };
+    // The wrapping `focus_and_pick` applies, without needing a render context for it; the share
+    // is the body's, the box the wrappers stand for.
+    let wrapped = || -> WidgetModel {
+        heca_grid_ui::WidgetModel::new(
+            FocusScope::new().child(KeyHint::new().child(tall().flex(1.0))),
+        )
+    };
 
     let mut stack = Flex::column().gap(8.0).grow(1.0);
     {
@@ -414,7 +474,7 @@ fn the_focus_wrappers_do_not_disturb_the_shares() {
         layout.flex_shrink = Some(1.0);
     }
     for _ in 0..2 {
-        stack.base_mut().children.push(wrapped().flex(1.0));
+        stack.base_mut().children.push(wrapped());
     }
     let mut body = Flex::column().height(600.0).child(stack);
     LayoutEngine::new().compute(&mut body, CoreSize::new(300.0, 600.0));
@@ -457,10 +517,11 @@ fn a_content_sized_container_keeps_its_height_through_the_wrappers() {
     use heca_grid_ui::LayoutEngine;
     use heca_grid_ui::widgets::{FocusScope, KeyHint};
 
-    let body: WidgetModel = heca_grid_ui::WidgetModel::new(Flex::column().height(120.0));
+    let body: WidgetModel = heca_grid_ui::WidgetModel::new(Flex::column().height(120.0).flex(0.0));
     // What `focus_and_pick` does with `share = 0.0`: wrap, and touch no layout.
-    let wrapped: WidgetModel = heca_grid_ui::WidgetModel::new(FocusScope::new(KeyHint::new(body)));
-    let mut region = Flex::column().height(600.0).child(wrapped.flex(0.0));
+    let wrapped: WidgetModel =
+        heca_grid_ui::WidgetModel::new(FocusScope::new().child(KeyHint::new().child(body)));
+    let mut region = Flex::column().height(600.0).child(wrapped);
     LayoutEngine::new().compute(&mut region, CoreSize::new(300.0, 600.0));
 
     let ring = &region.base().children[0];
@@ -650,11 +711,15 @@ fn docks_sharing_a_region_have_headers_and_fold() {
             "and its header carries that grip"
         );
     }
-    assert_eq!(
-        second.base().style.layout.flex,
-        Some(0.0),
-        "folded: no share"
-    );
+    // The share is the dock's box's: the column inside the wrappers that have none.
+    let share = |seat: &WidgetModel| {
+        let mut dock = seat.as_ref();
+        while dock.base().is_contents() {
+            dock = dock.base().children[0].as_ref();
+        }
+        dock.base().style.layout.flex
+    };
+    assert_eq!(share(second), Some(0.0), "folded: no share");
     // The cursor standing on a header lights it, as it lights any row of the dock.
     assert!(
         heca_grid_ui::select_key_in_scope(
@@ -664,10 +729,7 @@ fn docks_sharing_a_region_have_headers_and_fold() {
         ),
         "the header is a row the dock's cursor lights"
     );
-    assert!(
-        first.base().style.layout.flex.is_some_and(|f| f > 0.0),
-        "open: its share"
-    );
+    assert!(share(first).is_some_and(|f| f > 0.0), "open: its share");
 
     // One dock alone in its region still has its header.
     let mut alone = super::ChromeHost::new(chrome.events());

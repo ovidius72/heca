@@ -25,13 +25,14 @@ impl heca_grid_ui::component::View for RailDemo {
                 .zip(rail_hints)
                 .enumerate()
                 .map(|(i, ((glyph, color), hint))| {
-                    KeyHint::new(
-                        RailCell::new(Icon::new(glyph).color(color))
-                            .current(move || selected_rail.get() == i)
-                            .on_click(move |_| selected_rail.set(i)),
-                    )
-                    .hint(*hint)
-                    .placement(HintPlacement::Center)
+                    KeyHint::new()
+                        .child(
+                            RailCell::new(Icon::new(glyph).color(color))
+                                .current(move || selected_rail.get() == i)
+                                .on_click(move |_| selected_rail.set(i)),
+                        )
+                        .hint(*hint)
+                        .hint_position(HintPosition::Center)
                 })
                 .collect::<Vec<_>>(),
         );

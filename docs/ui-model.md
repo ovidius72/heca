@@ -496,7 +496,7 @@ From docs/widgets.md (the full reference). Grouped by job; each is domain-neutra
 | `List` | a long list that builds only what is on screen, with a selection | `List::new(items).render_item(\|i, _\| ..).on_choose(..)` |
 | `TreeLayout` | a parent over equally shared branches | `TreeLayout::new(root).branch(a).branch(b)` |
 | `Line` | a connection inside a box | `Line::new().arrows(ArrowHeads::End)` |
-| `Resizable` | a box with a resize grip | `Resizable::new(Input::new().multiline(true))` |
+| `Resizable` | a box with a resize grip | `Resizable::new().child(Input::new().multiline(true))` |
 | `MessageList` | a growing list that follows the bottom | `MessageList::new().message("…")` |
 | `Visibility` | show/hide one child with no widget to put `.hidden(..)` on | `Visibility::new().visible(move \|\| ..).child(..)` |
 
@@ -553,9 +553,9 @@ From docs/widgets.md (the full reference). Grouped by job; each is domain-neutra
 | `MarkerGroup` (D13) | rows fronted by a marker bar | `MarkerGroup::new().current(..).child(..)` |
 | `ChromeRegion` | the shell that hosts docks | `ChromeRegion::vertical().dock(..)` |
 | `RailCell` | a square icon cell (not mounted in the app) | `RailCell::new(Icon::new(..))` |
-| `FocusScope` | outlines an area while the keyboard is inside it | `FocusScope::new(child)` |
+| `FocusScope` | outlines an area while the keyboard is inside it | `FocusScope::new().child(child)` |
 | `KeyHint` | a pick letter for a region that is not a widget | prefer `.on_hint(..)` on the widget |
-| `KeyHintGroup` | a picker over a subtree | `KeyHintGroup::new(child).open("panel.pick")` |
+| `KeyHintGroup` | a picker over a subtree | `KeyHintGroup::new().open("panel.pick").child(child)` |
 | `Keyed` | a child rebuilt when its key changes | *(replaced by `render()`, D1–D2)* |
 | `LandingSlot` | a place something can be dropped | `LandingSlot::new().while_dragging("pane")` |
 | `Terminal` | a running shell, placed anywhere | `extension.terminal("shell")` |

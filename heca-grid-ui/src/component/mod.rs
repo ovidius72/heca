@@ -44,7 +44,7 @@ mod view;
 mod view_tests;
 pub(crate) mod wrapped_surface;
 
-pub(crate) use base::AccessibleName;
+pub(crate) use base::{AccessibleName, OwnDisplay};
 pub use base::{Base, BaseFields, PressStrength};
 pub(crate) use behavior::FramePass;
 pub use behavior::{Component, FrameWalk, is_one_click_target};

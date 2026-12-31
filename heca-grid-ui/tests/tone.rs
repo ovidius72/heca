@@ -91,7 +91,7 @@ fn a_control_outside_a_publishing_container_is_unchanged() {
 /// An explicit tone is the control's own decision and outranks the container's.
 #[test]
 fn an_explicit_tone_wins_over_the_container() {
-    use heca_grid_ui::{Color, Glyph, Icon, IconButton, LayoutExt, Length};
+    use heca_grid_ui::{Color, Glyph, Icon, IconButton, LayoutExt, Length, ToneExt};
 
     let own = Color::rgb(10, 200, 120);
     let mut b = IconButton::new(Icon::new(Glyph::Close))
@@ -230,5 +230,54 @@ fn a_widgets_own_hue_outranks_the_one_it_inherits() {
             .iter()
             .any(|&(r, g, b)| (r, g, b) == (outer.r, outer.g, outer.b)),
         "…and the container's hue does not also reach it: {hues:?}",
+    );
+}
+
+/// **An accent named by its meaning is the theme's colour for it, read when drawn** — a button
+/// built before any theme exists can still say "the theme's red": it wins over the hue its
+/// container published, and a theme reload re-tones it with nothing rebuilt.
+#[test]
+fn an_accent_by_meaning_is_the_themes_colour_when_drawn() {
+    use heca_grid_ui::widgets::Surface;
+    use heca_grid_ui::{Button, Color, DrawCommand, LayoutExt, PaintCx, Parent, Scene, ToneExt};
+
+    let outer = Color::rgb(240, 200, 60);
+    let mut card = Surface::new().accent(outer).width(200).height(60).child(
+        Button::primary("Delete")
+            .accent(heca_grid_ui::Tone::Danger)
+            .width(90)
+            .height(28),
+    );
+    LayoutEngine::new().compute(&mut card, Size::new(200.0, 60.0));
+    let hues = |theme: &Theme| {
+        let mut scene = Scene::new();
+        heca_grid_ui::paint_child(&card, &mut PaintCx::new(&mut scene, theme));
+        scene
+            .base_layer()
+            .iter()
+            .filter_map(|c| match c {
+                DrawCommand::Rect(r) => r.border.map(|b| (b.color.r, b.color.g, b.color.b)),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let rgb = |c: Color| (c.r, c.g, c.b);
+    let theme = Theme::default();
+    let drawn = hues(&theme);
+    assert!(
+        drawn.contains(&rgb(theme.colors.danger)),
+        "the theme's danger: {drawn:?}"
+    );
+    assert!(
+        !drawn.contains(&rgb(outer)),
+        "not the container's hue: {drawn:?}"
+    );
+
+    let mut reloaded = Theme::default();
+    reloaded.colors.danger = Color::rgb(200, 0, 120);
+    let drawn = hues(&reloaded);
+    assert!(
+        drawn.contains(&rgb(reloaded.colors.danger)),
+        "the reloaded danger: {drawn:?}"
     );
 }

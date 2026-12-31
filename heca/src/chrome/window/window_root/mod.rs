@@ -141,7 +141,8 @@ mod tests {
     /// A chrome with one dock that keeps the keyboard, as heca builds a navigable dock.
     fn chrome() -> Flex {
         Flex::row().child(
-            FocusScope::new(Button::from("row"))
+            FocusScope::new()
+                .child(Button::from("row"))
                 .scope_key("rooms")
                 .keeps_keyboard(true),
         )

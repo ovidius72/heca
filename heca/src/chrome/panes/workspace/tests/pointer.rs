@@ -267,7 +267,7 @@ fn every_layout_container_over_the_panes_leaves_them_their_presses() {
             heca_grid_ui::WidgetModel::new(Visibility::new().visible(true).child(inner))
         }),
         ("KeyHintGroup", |inner| {
-            heca_grid_ui::WidgetModel::new(KeyHintGroup::new(inner))
+            heca_grid_ui::WidgetModel::new(KeyHintGroup::new().child(inner))
         }),
     ];
 

@@ -160,7 +160,7 @@ fn folded(node: &dyn heca_grid_ui::Component, text: &str, above: bool) -> Option
 fn a_described_button_has_one_icon() {
     use heca_view::build::{self, Parent as _};
     let node: ViewNode = build::ButtonGroup::new()
-        .display(heca_view::ViewDisplay::IconOnly)
+        .display_mode(heca_view::ViewDisplayMode::IconOnly)
         .child(
             build::Button::new()
                 .text("Close")

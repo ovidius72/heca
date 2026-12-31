@@ -6,7 +6,7 @@ fn a_collapsed_group_keeps_the_parent_gap_clear_beside_a_segmented_title() {
     use heca_grid_ui::{Label, Spacing, Tag, TagSegment};
     let group = ButtonGroup::new()
         .size(WidgetSize::Header)
-        .display(Display::IconOnly)
+        .display_mode(DisplayMode::IconOnly)
         .child(Button::from("Split").icon(Glyph::Plus))
         .child(Button::from("Zoom").icon(Glyph::FrameCorners))
         .child(Button::from("Close").icon(Glyph::Minus));
@@ -92,7 +92,7 @@ fn the_group_never_exceeds_the_box_it_is_given() {
 #[test]
 fn a_pinned_display_still_gives_way_when_there_is_no_room() {
     let g = ButtonGroup::new()
-        .display(Display::Full)
+        .display_mode(DisplayMode::Full)
         .child(Button::from("Split").icon(Glyph::Plus))
         .child(Button::from("Zoom").icon(Glyph::FrameCorners))
         .child(Button::from("Close").icon(Glyph::Minus));
@@ -195,7 +195,7 @@ fn the_overflow_trigger_is_never_squeezed_by_a_title_beside_it() {
         let w = i as f64;
         let g = ButtonGroup::new()
             .size(WidgetSize::Header)
-            .display(Display::IconOnly)
+            .display_mode(DisplayMode::IconOnly)
             .child(Button::from("Split").icon(Glyph::Plus))
             .child(Button::from("Zoom").icon(Glyph::FrameCorners))
             .child(Button::from("Close").icon(Glyph::Minus));

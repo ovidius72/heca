@@ -18,15 +18,16 @@ fn enter_and_space_in_a_focused_dock_are_left_to_the_dock() {
     let clicks = Rc::new(RefCell::new(0));
     let seen = clicks.clone();
     let mut dock = heca_grid_ui::WidgetModel::new(
-        FocusScope::new(
-            Flex::column().child(
-                Row::new()
-                    .key("row")
-                    .child(heca_grid_ui::Label::new("pane")),
-            ),
-        )
-        .on_click(move |_| *seen.borrow_mut() += 1)
-        .keeps_keyboard(true),
+        FocusScope::new()
+            .child(
+                Flex::column().child(
+                    Row::new()
+                        .key("row")
+                        .child(heca_grid_ui::Label::new("pane")),
+                ),
+            )
+            .on_click(move |_| *seen.borrow_mut() += 1)
+            .keeps_keyboard(true),
     );
     LayoutEngine::new().compute(dock.as_mut(), Size::new(300.0, 200.0));
     give_keyboard(dock.as_mut());

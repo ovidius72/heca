@@ -469,9 +469,11 @@ fn a_zoom_button_focuses_its_pane_then_zooms() {
     };
     let mut header = build_pane_header(&content, ctx).expect("a header with a button");
     LayoutEngine::new().compute(&mut header, Size::new(600.0, 40.0));
-    for (action, variant) in [
-        ("zoom_column", ButtonVariant::Ghost),
-        ("close", ButtonVariant::Destructive),
+    // **A destructive action is the same button as its neighbours, in the theme's danger hue**:
+    // framed and filling from the bottom like them, red by meaning so a theme reload re-tones it.
+    for (action, accent) in [
+        ("zoom_column", None),
+        ("close", Some(heca_grid_ui::Tone::Danger)),
     ] {
         let key = crate::chrome::pane_control_key(PaneId(1), action);
         let button = heca_grid_ui::node_with_key_mut(&mut header, &key)
@@ -479,7 +481,8 @@ fn a_zoom_button_focuses_its_pane_then_zooms() {
             .as_any_mut()
             .downcast_mut::<Button>()
             .expect("action is a button");
-        assert_eq!(button.variant_of(), variant, "{action}");
+        assert_eq!(button.variant_of(), ButtonVariant::Primary, "{action}");
+        assert_eq!(button.base().style.visual.accent_tone, accent, "{action}");
     }
     let key = crate::chrome::pane_control_key(PaneId(1), "zoom_column");
     let path = heca_grid_ui::path_with_key(&header, &key).expect("the zoom button is shown");

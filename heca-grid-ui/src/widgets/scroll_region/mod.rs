@@ -136,6 +136,20 @@ pub enum RevealAlign {
     Center,
 }
 
+/// **Whether a scroll region keeps room for its scrollbar while nothing scrolls** — CSS
+/// `scrollbar-gutter`. With [`Auto`](Self::Auto) the content gets the bar's room back while it
+/// fits; with [`Stable`](Self::Stable) the room is always kept on a side the user scrolls, so the
+/// region is as wide whether its content scrolls or not — a list that grows past its cap, or is
+/// capped lower in a smaller window, never moves what stands next to it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, heca_grid_ui_macros::PropName)]
+pub enum ScrollbarGutter {
+    /// The room is kept only while the bar shows.
+    #[default]
+    Auto,
+    /// The room is kept whether the bar shows or not.
+    Stable,
+}
+
 /// Where a [`ScrollRegion`] is, and what put it there — the payload of
 /// [`on_scroll_start`](ScrollRegion::on_scroll_start), [`on_scroll`](ScrollRegion::on_scroll) and
 /// [`on_scroll_end`](ScrollRegion::on_scroll_end).
@@ -217,6 +231,8 @@ pub struct ScrollRegion {
     overscroll: bool,
     /// Whether a scrollbar may appear at all. See [`scrollbars`](Self::scrollbars).
     scrollbars: bool,
+    /// When the bar's room is kept. See [`scrollbar_gutter`](Self::scrollbar_gutter).
+    gutter: ScrollbarGutter,
     /// **Where the content wants to sit**, as a shift: the scroll offset less the centring pad,
     /// kept on screen. Written from plain values each time either moves; [`shift`](Self::shift)
     /// follows it.

@@ -28,7 +28,8 @@ pub struct Visual {
     /// [`StyleExt::background`](crate::builders::StyleExt::background) with
     /// [`Fill::theme`](crate::style::Fill::theme) and resolved at paint by
     /// [`fill_in`](Self::fill_in), so it follows a theme reload with no rebuild. A description
-    /// names a token too, but resolves it when the tree is built, so this is not serialized.
+    /// names a token too, but resolves it when the tree is built, so this is not serialized; a
+    /// field skipped here is kept across a description by [`keeping_named`](Self::keeping_named).
     #[serde(skip)]
     pub fill_theme: Option<ThemeFill>,
     pub border: Option<StyleBorder>,
@@ -50,6 +51,12 @@ pub struct Visual {
     /// The alternative it replaces is painting the subtree under a **swapped theme**, which needs a
     /// separate paint call per subtree and is what stops a container from painting its own children.
     pub accent: Option<Color>,
+    /// **The accent named by its meaning** ([`Tone`](crate::Tone)) rather than by a colour, set by
+    /// [`ToneExt::accent`](crate::builders::ToneExt::accent) with a tone and resolved at paint by
+    /// [`accent_in`](Self::accent_in), so it follows a theme reload with no rebuild — the theme
+    /// only exists when the widget is drawn. Not serialized, like [`fill_theme`](Self::fill_theme).
+    #[serde(skip)]
+    pub accent_tone: Option<crate::Tone>,
     /// **Its corner** (CSS `border-radius`): a step of the theme's corners, `full` for a pill (half
     /// the box), a theme measure such as the controls' corner, or pixels. Resolved at paint by
     /// [`Base::corner`](crate::Base::corner), so it follows the theme and the box.
@@ -69,6 +76,7 @@ impl Default for Visual {
             border: None,
             glow: None,
             accent: None,
+            accent_tone: None,
             radius: heca_theme::RadiusToken::default(),
             // 0.0 = inherit the theme's `font_size`; a widget's `.font_size(x)`
             // (x > 0) overrides it. Resolved centrally during layout.
@@ -79,6 +87,23 @@ impl Default for Visual {
 }
 
 impl Visual {
+    /// **`self`, keeping what `before` names for paint to resolve** — the fields a description
+    /// does not carry ([`fill_theme`](Self::fill_theme), [`accent_tone`](Self::accent_tone)),
+    /// which a round trip through a description's words would drop. A colour written beside one
+    /// still wins when drawn.
+    pub fn keeping_named(mut self, before: &Self) -> Self {
+        self.fill_theme = before.fill_theme;
+        self.accent_tone = before.accent_tone;
+        self
+    }
+
+    /// **The accent to paint with this frame**: the colour written, else the theme's colour for
+    /// the tone named, else none — inherit.
+    pub fn accent_in(&self, theme: &crate::theme::Theme) -> Option<Color> {
+        self.accent
+            .or_else(|| self.accent_tone.map(|tone| tone.resolve(theme)))
+    }
+
     /// **The fill to paint with this frame**: the colour written, else the theme colour named,
     /// else none. Every widget that paints its own fill reads it through here.
     pub fn fill_in(&self, theme: &crate::theme::Theme) -> Option<Color> {

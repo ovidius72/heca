@@ -271,11 +271,11 @@ fn each_action_button_declares_the_submit_its_click_would_fire() {
 /// standing in front of it.
 ///
 /// The count alone can't catch a reintroduced wrapper: `collect_hints`'s own "one letter per
-/// thing, not per layer" rule already collapses a transparent `KeyHint` and the single
+/// thing, not per layer" rule already collapses a `KeyHint` with no box of its own and the single
 /// actionable child it holds into one target (`heca-grid-ui/src/hint/collect.rs`), so a
 /// wrapped button and a bare one both report exactly one. What differs is *which node* survives
 /// — the wrapper's declaration outranks the button's mere actionability, so a reintroduced
-/// `KeyHint` would make the surviving target the transparent wrapper, not the button.
+/// `KeyHint` would make the surviving target the wrapper, not the button.
 #[test]
 fn a_modal_button_is_one_pick_target_not_two() {
     let spec = ModalSpec::message("Delete pane?", "Gone forever.")
@@ -308,9 +308,9 @@ fn a_modal_button_is_one_pick_target_not_two() {
         node = node.base().children[step].as_ref();
     }
     assert!(
-        !node.base().transparent,
-        "the pick target must be the button itself, not a transparent KeyHint wrapped \
-         around it",
+        !node.base().is_contents(),
+        "the pick target must be the button itself, not a KeyHint with no box wrapped around \
+         it",
     );
 }
 

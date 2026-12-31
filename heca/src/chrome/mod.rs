@@ -94,6 +94,7 @@ pub(crate) use window::pane_area::PANES_AREA;
 pub(crate) use window::pane_area::panes_box_in;
 pub(crate) use window::retained::{ChromeShape, RetainedChrome};
 pub(crate) use window::scene::build_chrome_root;
+pub(crate) use window::scene::dock_box_mut;
 #[cfg(test)]
 pub(crate) use window::scene::paint_chrome_root;
 pub(crate) use window::signals::{ChromeSignals, sync_chrome_signals, sync_chrome_state};
@@ -128,7 +129,7 @@ use heca_grid_ui::builders::{EventExt, HintExt, IdentityExt, LayoutExt, Parent, 
 use heca_grid_ui::style::{Length, Spacing, WidgetSize};
 use heca_grid_ui::theme::Theme as GuiTheme;
 use heca_grid_ui::widgets::{
-    Flex, FocusScope, Glyph, HintPlacement, Icon, Label, Pane, Surface, Tag, TooltipSide,
+    Flex, FocusScope, Glyph, HintPosition, Icon, Label, Pane, Surface, Tag, TooltipSide,
 };
 use heca_grid_ui::{Color, Component, Event};
 use heca_reactive::SignalGet;

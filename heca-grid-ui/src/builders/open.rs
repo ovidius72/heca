@@ -4,8 +4,8 @@
 //!
 //! ```ignore
 //! let editing = signal(false);
-//! Overlay::new().panel(body).open(editing)          // your state: it follows it
-//! KeyHintGroup::new(cards).open("map.jump")         // an action that opens it: a key, RPC, a plugin
+//! Overlay::new().panel(body).open(editing)            // your state: it follows it
+//! KeyHintGroup::new().child(cards).open("map.jump")   // an action: a key, RPC, a plugin
 //! ```
 //!
 //! - **A signal** is the state, held by whoever wrote it: the surface is up exactly while it is

@@ -14,7 +14,7 @@ fn a_shown_button_is_never_squashed() {
     // Compared **within one display**, because the words coming off is not squashing — it is the
     // group giving up the cheapest thing first, and a narrower icon button is the intended result.
     let roomy = ButtonGroup::new()
-        .display(Display::IconOnly)
+        .display_mode(DisplayMode::IconOnly)
         .size(WidgetSize::Small)
         .child(Button::from("Split").icon(Glyph::Plus))
         .child(Button::from("Zoom").icon(Glyph::FrameCorners))
@@ -22,7 +22,7 @@ fn a_shown_button_is_never_squashed() {
     let wide = widths(&lay(roomy, 900.0));
 
     let tight = ButtonGroup::new()
-        .display(Display::IconOnly)
+        .display_mode(DisplayMode::IconOnly)
         .size(WidgetSize::Small)
         .child(Button::from("Split").icon(Glyph::Plus))
         .child(Button::from("Zoom").icon(Glyph::FrameCorners))
@@ -49,7 +49,7 @@ fn a_shown_button_is_never_squashed() {
 fn in_a_space_between_row_the_group_sits_at_the_far_end() {
     use heca_grid_ui::{Align, Justify};
     let g = ButtonGroup::new()
-        .display(Display::IconOnly)
+        .display_mode(DisplayMode::IconOnly)
         .size(WidgetSize::Small)
         .child(Button::from("Zoom").icon(Glyph::FrameCorners))
         .child(Button::from("Close").icon(Glyph::Minus));
@@ -106,7 +106,7 @@ fn in_a_space_between_row_the_group_sits_at_the_far_end() {
 #[test]
 fn the_buttons_of_a_group_are_visibly_apart() {
     let g = ButtonGroup::new()
-        .display(Display::IconOnly)
+        .display_mode(DisplayMode::IconOnly)
         .size(WidgetSize::Small)
         .child(Button::from("Split").icon(Glyph::Plus))
         .child(Button::from("Zoom").icon(Glyph::FrameCorners))
@@ -135,7 +135,7 @@ fn the_buttons_of_a_group_are_visibly_apart() {
 #[test]
 fn a_group_takes_its_gap_like_any_row() {
     let g = ButtonGroup::new()
-        .display(Display::IconOnly)
+        .display_mode(DisplayMode::IconOnly)
         .size(WidgetSize::Small)
         .gap(8.0)
         .child(Button::from("Zoom").icon(Glyph::FrameCorners))

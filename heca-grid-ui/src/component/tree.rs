@@ -290,6 +290,28 @@ pub(crate) fn path_where(
         })
 }
 
+/// **The way to the first shown node in `node`, itself included, that `found` says yes to**, depth
+/// first — what the keyboard can be put on. `node` itself counts as shown: whether it is, is its
+/// caller's question.
+pub(crate) fn shown_path_where(
+    node: &dyn Component,
+    found: &dyn Fn(&Base) -> bool,
+) -> Option<Vec<usize>> {
+    if found(node.base()) {
+        return Some(Vec::new());
+    }
+    node.base()
+        .children
+        .iter()
+        .enumerate()
+        .filter(|(_, child)| child.is_shown())
+        .find_map(|(i, child)| {
+            let mut path = shown_path_where(child.as_ref(), found)?;
+            path.insert(0, i);
+            Some(path)
+        })
+}
+
 /// **Take every layout request in this tree** — whether any widget needs laying out again, and the
 /// requests used up as it walks, as a host does once a frame. A check that must leave them for the
 /// host reads [`asks_for_layout`] instead.
@@ -392,51 +414,4 @@ pub fn place_floating(c: &mut dyn Component, to: Point) -> bool {
     }
     shift_subtree(c, dx, dy);
     true
-}
-
-/// **Make a wrapper transparent to layout** — the sizing half of "transparent".
-///
-/// A wrapper that decorates without changing the picture ([`KeyHint`](crate::widgets::KeyHint),
-/// [`Visibility`](crate::widgets::Visibility), [`FocusScope`](crate::widgets::FocusScope),
-/// [`KeyHintGroup`](crate::widgets::KeyHintGroup)) hugs its child, so its bounds are the child's —
-/// which is what the decoration is positioned off. Hugging alone is not transparency:
-///
-/// - a child sized as a **share** (`Length::Percent`) resolves that percentage against its parent,
-///   and its parent is now the wrapper. A hugged wrapper is `Auto`, so the share resolves against
-///   nothing and silently falls back to the child's **content** size — the widget stops being a
-///   share and becomes as wide as its text;
-/// - the same for a `max_width` a child sets to keep itself inside its container.
-///
-/// That is why the exposé's cards would not shrink with the window: each card asked for 100% of a
-/// wrapper that asked for 100% of nothing, so a card stayed as wide as the path inside it and every
-/// card's text ran across its neighbours. `expose/mod.rs` already carried a hand-written workaround
-/// — "the room the panel gives it has to be passed on deliberately" — which is one call site fixing
-/// a rule that belongs here.
-///
-/// Adopting whatever the child declares keeps the chain unbroken, and a child that hugs still hugs,
-/// because then there is nothing to adopt.
-pub fn wrap_transparently(base: &mut Base, child: &dyn Component) {
-    wrap_transparently_as(base, child.base().style.layout);
-}
-
-/// [`wrap_transparently`] from the child's layout, for a wrapper that holds the child already.
-pub(crate) fn wrap_transparently_as(base: &mut Base, child: crate::style::Layout) {
-    // **Saying it once, here.** A wrapper is transparent to layout *and* to the picker — it is the
-    // widget inside it, so the two must not disagree about what it is.
-    base.transparent = true;
-    // Its width and height are taken from the child in the layout pass (`layout/build.rs`), once
-    // the child has measured itself with its real font — not here, where it has not yet.
-    base.style.layout.max_width = base.style.layout.max_width.or(child.max_width);
-    base.style.layout.max_height = base.style.layout.max_height.or(child.max_height);
-    // **Whether it may be squeezed is the content's answer too.** Everything gives way by default,
-    // so a wrapper around something that refuses — a `StatusDot`, whose circle has no narrower
-    // version — gave way in its place, and the dot was drawn as a 3px sliver inside a box that had
-    // shrunk around it. The wrapper has no opinion of its own; it *is* the widget inside it.
-    base.style.layout.flex_shrink = base.style.layout.flex_shrink.or(child.flex_shrink);
-    // Nor whether it takes the room left over: a child that grows asked its parent for that room,
-    // and the wrapper is what its parent now holds.
-    if base.style.layout.flex_grow == 0.0 {
-        base.style.layout.flex_grow = child.flex_grow;
-    }
-    base.style.layout.flex = base.style.layout.flex.or(child.flex);
 }

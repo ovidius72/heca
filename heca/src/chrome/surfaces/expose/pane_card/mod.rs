@@ -12,7 +12,7 @@ use heca_core::layout::PaneId;
 use heca_grid_ui::RowVariant;
 use heca_grid_ui::builders::{EventExt, FocusExt as _, HintExt, IdentityExt, LayoutExt, Parent};
 use heca_grid_ui::style::Length;
-use heca_grid_ui::widgets::{Flex, GridCell, HintPlacement, Row};
+use heca_grid_ui::widgets::{Flex, GridCell, Row};
 use heca_reactive::signal;
 
 /// The `key` of a pane's box — the row's one identity, so the cursor, the right-click target
@@ -165,6 +165,8 @@ impl PaneCard<'_> {
                     // cannot be narrower than the longest path inside it, and a narrow window drew
                     // every card's text across its neighbours.
                     .shrink(1.0)
+                    // CSS `max-width: 100%`: never wider than the card, so the name is cut at its
+                    // edge (`docs/widgets.md` → Label → "Where it is cut").
                     .max_width(Length::FULL)
                     // Regular, in the readable foreground the card hands its content; a long name is
                     // cut at its end to the card, as every label is.
@@ -185,18 +187,16 @@ impl PaneCard<'_> {
         // surface may answer them differently. In the sidebar a pick means *look at that one* and
         // keeps the keyboard, while a click means *go there and leave*. In the map both mean choose
         // that pane — the map exists to be left.
-        let card = card
-            .on_hint({
-                let choose = self.cb.choose.clone();
-                let id = self.pane_id;
-                move || choose(id)
-            })
-            // **Top-left, inside the card.** `CenterRight` put the letter on the card's right
-            // border, where it reads as falling out of the box — and it was invisible as a choice
-            // until now, because the deleted host pass drew every large target's cap in a top band
-            // and ignored what the widget declared.
-            .hint_placement(HintPlacement::TopLeft);
-        (card, cell)
+        let card = card.on_hint({
+            let choose = self.cb.choose.clone();
+            let id = self.pane_id;
+            move || choose(id)
+        });
+        // **Top-left, inside the card.** `Right` put the letter on the card's right border, where
+        // it reads as falling out of the box — and it was invisible as a choice until now, because
+        // the deleted host pass drew every large target's cap in a top band and ignored what the
+        // widget declared.
+        (super::card_letter(card), cell)
     }
 }
 

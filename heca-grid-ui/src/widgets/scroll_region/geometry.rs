@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::layout::metrics;
+use std::ops::ControlFlow;
 
 /// **Whether a child of a region is content** — what scrolls — rather than a layer over it: every
 /// child not placed over the region (a [pinned](ScrollRegion::pinned) one is placed), hidden ones
@@ -11,29 +12,20 @@ pub(super) fn is_content(child: &dyn Component) -> bool {
 }
 
 impl ScrollRegion {
-    /// Each content child's tree index, count and cumulative height in visual order.
-    /// Hidden and positioned children take no space in the flow.
-    pub(crate) fn content_extents(base: &Base) -> impl Iterator<Item = (usize, usize, f64)> + '_ {
-        let ordered = crate::order::ordered_children(&base.children);
-        let plain = base.children.iter().enumerate().take(if ordered.is_some() {
-            0
-        } else {
-            base.children.len()
-        });
-        // Offset boxes include the first margin but never the current scroll shift.
+    /// Visit each projected content row's path, count and cumulative height in visual order.
+    /// The caller can stop once the next row will not fit in the viewport.
+    pub(crate) fn visit_projected_content(
+        base: &Base,
+        mut visit: impl FnMut(&[usize], usize, f64) -> ControlFlow<()>,
+    ) {
         let top = base.content_rect().loc.y - base.bounds.loc.y;
         let mut bottom = top;
-        ordered
-            .into_iter()
-            .flatten()
-            .chain(plain)
-            .filter(|(_, child)| crate::component::is_in_flow(child.as_ref()))
-            .enumerate()
-            .map(move |(n, (index, child))| {
-                let bounds = child.base().offset_box();
-                bottom = bottom.max(bounds.loc.y + bounds.size.h);
-                (index, n + 1, bottom - top)
-            })
+        let mut count = 0;
+        let _ = visit_content_rows(base, 0.0, top, &mut Vec::new(), &mut |path, edge| {
+            bottom = bottom.max(edge);
+            count += 1;
+            visit(path, count, bottom - top)
+        });
     }
 
     /// The content children — what scrolls: every child that [is content](is_content).
@@ -193,28 +185,36 @@ impl ScrollRegion {
 
     /// First test the full box. One bar can make the other necessary, but bars
     /// must never keep each other alive once the content fits the full box.
+    /// The room kept on the right and at the bottom: each bar's that shows, and the right one
+    /// always while the gutter is [stable](ScrollbarGutter::Stable).
     pub(super) fn gutters(&self) -> (f64, f64) {
+        let (right, bottom) = self.bars();
+        let kept = |kept: bool| match kept {
+            true => scrollbar_gutter(self.base.font),
+            false => 0.,
+        };
+        (kept(right || self.keeps_right_gutter()), kept(bottom))
+    }
+
+    /// Whether the right gutter is kept with no bar in it.
+    fn keeps_right_gutter(&self) -> bool {
+        self.scrollbars && self.gutter == ScrollbarGutter::Stable && self.user_scrolls_y()
+    }
+
+    /// **Which bars show** — the right one and the bottom one — each where its content overflows
+    /// the room the other leaves.
+    fn bars(&self) -> (bool, bool) {
         if !self.scrollbars {
-            return (0., 0.);
+            return (false, false);
         }
         let size = self.base.bounds.size;
         let content = self.base.content_size();
         let gutter = scrollbar_gutter(self.base.font);
-        let right = |bottom| {
-            if self.user_scrolls_y() && content.h > size.h - bottom + 0.5 {
-                gutter
-            } else {
-                0.
-            }
-        };
-        let bottom = |right| {
-            if self.user_scrolls_x() && content.w > size.w - right + 0.5 {
-                gutter
-            } else {
-                0.
-            }
-        };
-        (right(bottom(0.)), bottom(right(0.)))
+        let room = |shown: bool| if shown { gutter } else { 0. };
+        let right = |bottom| self.user_scrolls_y() && content.h > size.h - room(bottom) + 0.5;
+        let bottom = |right| self.user_scrolls_x() && content.w > size.w - room(right) + 0.5;
+        let stable = self.keeps_right_gutter();
+        (right(bottom(stable)), bottom(stable || right(false)))
     }
 
     /// The same usable rectangle for painting, revealing, dragging and clamping.
@@ -227,10 +227,10 @@ impl ScrollRegion {
     }
 
     pub(super) fn shows_v_bar(&self) -> bool {
-        self.gutters().0 > 0.
+        self.bars().0
     }
     pub(super) fn shows_h_bar(&self) -> bool {
-        self.gutters().1 > 0.
+        self.bars().1
     }
 
     /// The vertical scrollbar thumb rect (in viewport space), or `None` when the
@@ -560,13 +560,52 @@ impl ScrollRegion {
             self.base.measure_rows(Some(0.0));
             return;
         }
-        let height = Self::content_extents(&self.base)
+        let content = self.base.content_rect();
+        let top = content.loc.y - self.base.bounds.loc.y;
+        let inset = self.base.bounds.size.h - content.size.h;
+        let height = self
+            .base
+            .laid_out_boxes()
+            .iter()
             .take(count)
-            .last()
-            .map(|(_, _, extent)| {
-                let inset = self.base.bounds.size.h - self.base.content_rect().size.h;
-                (extent + inset) as f32
-            });
+            .map(|(_, child)| {
+                let bounds = child.base().offset_box();
+                bounds.loc.y + bounds.size.h
+            })
+            .reduce(f64::max)
+            .map(|bottom| ((bottom - top).max(0.0) + inset) as f32);
         self.base.measure_rows(height);
     }
+}
+
+fn visit_content_rows(
+    base: &Base,
+    origin: f64,
+    last_edge: f64,
+    path: &mut Vec<usize>,
+    visit: &mut impl FnMut(&[usize], f64) -> ControlFlow<()>,
+) -> ControlFlow<()> {
+    let rows = base.laid_out_boxes();
+    let mut rows = rows.iter().peekable();
+    while let Some((steps, child)) = rows.next() {
+        let child = child.base();
+        let bounds = child.offset_box();
+        let origin = origin + bounds.loc.y;
+        let edge = origin + bounds.size.h;
+        let edge = if rows.peek().is_none() {
+            edge.max(last_edge)
+        } else {
+            edge
+        };
+        let depth = path.len();
+        path.extend(steps);
+        // A column holding a list where one thing goes is a box of its own: its rows are in it.
+        if child.projects_children() {
+            visit_content_rows(child, origin, edge, path, visit)?;
+        } else {
+            visit(path, edge)?;
+        }
+        path.truncate(depth);
+    }
+    ControlFlow::Continue(())
 }

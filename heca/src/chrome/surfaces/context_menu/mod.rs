@@ -42,7 +42,7 @@ pub(crate) use registry::{ContextMenuRegistry, plugin_providers_for};
 pub struct ContextPath(pub String);
 
 impl ContextPath {
-    /// A content pane (right-click on a pane, or keyboard `OpenContextMenu` from Normal).
+    /// A content pane (Shift+right-click on a pane, or the keyboard's `OpenPaneMenu`).
     pub const PANE: &'static str = "pane";
 }
 

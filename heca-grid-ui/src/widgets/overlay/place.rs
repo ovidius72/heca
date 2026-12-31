@@ -307,13 +307,35 @@ impl BesideSide {
         }
     }
 
-    /// Whether a `panel`-sized rect fits on this side of `anchor` within `viewport`.
-    fn fits(self, anchor: Rectangle, panel: Size, viewport: Size, gap: f64) -> bool {
+    /// Whether a `panel`-sized rect fits on this side of `anchor` within `room`.
+    fn fits(self, anchor: Rectangle, panel: Size, room: Rectangle, gap: f64) -> bool {
         match self {
-            Self::Top => anchor.loc.y - panel.h - gap >= 0.0,
-            Self::Bottom => anchor.loc.y + anchor.size.h + panel.h + gap <= viewport.h,
-            Self::Left => anchor.loc.x - panel.w - gap >= 0.0,
-            Self::Right => anchor.loc.x + anchor.size.w + panel.w + gap <= viewport.w,
+            Self::Top => anchor.loc.y - panel.h - gap >= room.loc.y,
+            Self::Bottom => {
+                anchor.loc.y + anchor.size.h + panel.h + gap <= room.loc.y + room.size.h
+            }
+            Self::Left => anchor.loc.x - panel.w - gap >= room.loc.x,
+            Self::Right => anchor.loc.x + anchor.size.w + panel.w + gap <= room.loc.x + room.size.w,
+        }
+    }
+}
+
+/// **Where along its side a panel beside an anchor sits**: centred on the anchor, or lined up with
+/// its start or its end edge — CSS `position-area`'s `span-` forms.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Along {
+    Start,
+    Center,
+    End,
+}
+
+impl Along {
+    /// Where a panel `panel` long starts along an anchor edge from `start`, `anchor` long.
+    fn at(self, start: f64, anchor: f64, panel: f64) -> f64 {
+        match self {
+            Self::Start => start,
+            Self::Center => start + (anchor - panel) / 2.0,
+            Self::End => start + anchor - panel,
         }
     }
 }
@@ -375,41 +397,56 @@ pub fn place_beside(
     gap: f64,
     side: BesideSide,
 ) -> Rectangle {
+    let room = Rectangle::new(Point::new(0.0, 0.0), viewport);
+    place_beside_in(anchor, panel, room, gap, side, Along::Center)
+}
+
+/// [`place_beside`] within any `room`, not only the window, and lined up `along` the side — the
+/// one rule a tooltip's bubble and a hint letter beside its target both follow.
+pub(crate) fn place_beside_in(
+    anchor: Rectangle,
+    panel: Size,
+    room: Rectangle,
+    gap: f64,
+    side: BesideSide,
+    along: Along,
+) -> Rectangle {
     // Keep the preferred side unless it does not fit and the opposite one does.
     let opposite = side.opposite();
-    let flip =
-        !side.fits(anchor, panel, viewport, gap) && opposite.fits(anchor, panel, viewport, gap);
+    let flip = !side.fits(anchor, panel, room, gap) && opposite.fits(anchor, panel, room, gap);
     let side = if flip { opposite } else { side };
 
     let (mut x, mut y) = match side {
         BesideSide::Top => (
-            anchor.loc.x + (anchor.size.w - panel.w) / 2.0,
+            along.at(anchor.loc.x, anchor.size.w, panel.w),
             anchor.loc.y - panel.h - gap,
         ),
         BesideSide::Bottom => (
-            anchor.loc.x + (anchor.size.w - panel.w) / 2.0,
+            along.at(anchor.loc.x, anchor.size.w, panel.w),
             anchor.loc.y + anchor.size.h + gap,
         ),
         BesideSide::Left => (
             anchor.loc.x - panel.w - gap,
-            anchor.loc.y + (anchor.size.h - panel.h) / 2.0,
+            along.at(anchor.loc.y, anchor.size.h, panel.h),
         ),
         BesideSide::Right => (
             anchor.loc.x + anchor.size.w + gap,
-            anchor.loc.y + (anchor.size.h - panel.h) / 2.0,
+            along.at(anchor.loc.y, anchor.size.h, panel.h),
         ),
     };
     // Clamp the cross axis only — see "Not clamped on the main axis" above. **Kept the same gap
-    // away from the window's edge as from the anchor**: flush against the edge, the panel's border
-    // and halo are drawn on the window's edge and cut by it, which reads as the panel running off
-    // the screen. A panel too big for the window and both gaps starts at one gap.
-    let inside = |at: f64, size: f64, room: f64| at.clamp(gap, (room - size - gap).max(gap));
+    // away from the room's edge as from the anchor**: flush against the edge, the panel's border
+    // and halo are drawn on the edge and cut by it, which reads as the panel running off the
+    // screen. A panel too big for the room and both gaps starts at one gap.
+    let inside = |at: f64, size: f64, from: f64, room: f64| {
+        at.clamp(from + gap, (from + room - size - gap).max(from + gap))
+    };
     match side {
-        BesideSide::Top | BesideSide::Bottom if viewport.w.is_finite() => {
-            x = inside(x, panel.w, viewport.w)
+        BesideSide::Top | BesideSide::Bottom if room.size.w.is_finite() => {
+            x = inside(x, panel.w, room.loc.x, room.size.w)
         }
-        BesideSide::Left | BesideSide::Right if viewport.h.is_finite() => {
-            y = inside(y, panel.h, viewport.h)
+        BesideSide::Left | BesideSide::Right if room.size.h.is_finite() => {
+            y = inside(y, panel.h, room.loc.y, room.size.h)
         }
         _ => {}
     }

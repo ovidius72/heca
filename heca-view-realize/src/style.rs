@@ -59,7 +59,14 @@ pub(crate) fn reserved_property(fields: &[String]) -> Option<&str> {
     })
 }
 
-pub(crate) fn merge_style_half<T>(node: &ViewNode, theme: &Theme, current: T) -> Option<T>
+/// **`current` with the description's properties for this half laid on it**, and the names of the
+/// properties taken — a value this half rejects costs only itself and is not among them. `None`
+/// when the description sets nothing here.
+pub(crate) fn merge_style_half<T>(
+    node: &ViewNode,
+    theme: &Theme,
+    current: T,
+) -> Option<(T, Vec<String>)>
 where
     T: serde::Serialize + serde::de::DeserializeOwned,
 {
@@ -87,17 +94,21 @@ where
     // Fast path: everything fits. Otherwise fall back to applying one key at a time so a single
     // bad value costs only itself.
     if let Ok(whole) = serde_json::from_value::<T>(serde_json::Value::Object(merged)) {
-        return Some(whole);
+        return Some((whole, incoming.into_iter().map(|(key, _)| key).collect()));
     }
     let mut acc = current;
+    let mut taken = Vec::new();
     for (key, value) in incoming {
         let mut candidate = acc.clone();
         candidate.insert(key.clone(), value);
         if serde_json::from_value::<T>(serde_json::Value::Object(candidate.clone())).is_ok() {
             acc = candidate;
+            taken.push(key);
         }
     }
-    serde_json::from_value::<T>(serde_json::Value::Object(acc)).ok()
+    serde_json::from_value::<T>(serde_json::Value::Object(acc))
+        .ok()
+        .map(|whole| (whole, taken))
 }
 
 /// A [`PropValue`] as the JSON scalar its field expects — the enums travel as their

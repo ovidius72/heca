@@ -60,10 +60,12 @@ impl Base {
         }
     }
 
-    pub(crate) fn constrain_rows(&self, style: &mut taffy::Style, vertical_flex: bool) {
+    /// Cap a measured row window at its rows. Returns whether it keeps its measured height
+    /// instead of taking a part of its column.
+    pub(crate) fn constrain_rows(&self, style: &mut taffy::Style, vertical_flex: bool) -> bool {
         use taffy::{Dimension, ExpandedDimension, ExpandedLengthPercentageAuto as Bound};
         let Some(height) = self.row_limit.as_ref().and_then(|limit| limit.height) else {
-            return;
+            return false;
         };
         // Combine like units. Only the parent can resolve a percentage, so keep it
         // on one axis of the constraint and the measured pixels on the other.
@@ -86,19 +88,20 @@ impl Base {
                         style.flex_basis = Dimension::auto();
                         style.flex_grow = 0.0;
                     }
-                    return;
+                    return vertical_flex;
                 }
             },
             _ => height,
         };
         style.max_size.height = taffy::LengthPercentageAuto::length(cap);
+        false
     }
 }
 
 impl Base {
-    /// A transparent wrapper leaves its children in the layout container it inherited.
+    /// Projected children keep the membership of the layout container that received them.
     pub(crate) fn layout_parent_for_children(&self, parent: Option<u64>) -> Option<u64> {
-        if self.transparent {
+        if self.projects_children() {
             parent
         } else {
             Some(self.focus_id())
@@ -335,11 +338,18 @@ impl Base {
         )
     }
 
-    /// The one child a transparent wrapper represents for layout, paint and input.
+    /// **The one widget a widget with no box of its own stands for**, for the picker, paint and
+    /// input — when it holds exactly one. A list has independent members even when only one is
+    /// currently materialized.
     pub(crate) fn wrapped(&self) -> Option<&dyn Component> {
-        self.transparent
-            .then(|| self.children.last().map(|child| child.as_ref()))
-            .flatten()
+        if self.is_contents()
+            && self.bound.is_empty()
+            && let [child] = &self.children[..]
+        {
+            Some(child.as_ref())
+        } else {
+            None
+        }
     }
 
     /// A view rendering a fixed layer is itself positioned on the window.

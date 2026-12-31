@@ -369,7 +369,8 @@ fn a_region_that_held_nothing_gives_the_keyboard_to_its_first_control() {
 #[test]
 fn a_region_that_keeps_the_keyboard_never_hands_it_inside() {
     let mut root = Flex::row().child(
-        crate::widgets::FocusScope::new(Flex::column().child(Control::new()).child(Control::new()))
+        crate::widgets::FocusScope::new()
+            .child(Flex::column().child(Control::new()).child(Control::new()))
             .keeps_keyboard(true)
             .scope_key("rows"),
     );

@@ -78,7 +78,9 @@ fn the_size_and_the_inset_reach_the_line() {
 /// **Cut from the front**: in a box too narrow for it, the end of the path is what survives.
 #[test]
 fn a_narrow_line_keeps_the_end_of_the_path() {
-    let mut column = Flex::column().child(FolderLine::new("~/projects/a/long/folder/heca"));
+    let mut column = Flex::column()
+        .width(80)
+        .child(FolderLine::new("~/projects/a/long/folder/heca"));
     let runs = text_runs(&mut column, 80.0, &Theme::default());
     let path = runs
         .iter()

@@ -66,6 +66,7 @@ impl ScrollRegion {
             reveal_align: RevealAlign::default(),
             overscroll: false,
             scrollbars: true,
+            gutter: ScrollbarGutter::default(),
             aim,
             shift,
             glides: false,
@@ -337,6 +338,18 @@ impl ScrollRegion {
     /// Whether a scrollbar may appear.
     pub fn clone_scrollbars(&self) -> bool {
         self.scrollbars
+    }
+    /// **Keep the scrollbar's room while nothing scrolls** (CSS `scrollbar-gutter`; default
+    /// [`ScrollbarGutter::Auto`]). [`Stable`](ScrollbarGutter::Stable) keeps it on a side the user
+    /// scrolls, so the region is as wide whether its content scrolls or not.
+    #[heca_grid_ui_macros::prop]
+    pub fn scrollbar_gutter(mut self, gutter: ScrollbarGutter) -> Self {
+        self.gutter = gutter;
+        self
+    }
+    /// When the region keeps its scrollbar's room.
+    pub fn clone_scrollbar_gutter(&self) -> ScrollbarGutter {
+        self.gutter
     }
     /// **Glide the view to where it is going**, instead of jumping there — CSS
     /// `scroll-behavior: smooth`. How quickly is the theme's `widgets.scroll_region.glide`.

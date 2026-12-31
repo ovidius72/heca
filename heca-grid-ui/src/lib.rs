@@ -220,7 +220,7 @@ pub use heca_grid_ui_macros::{PropName, prop, props, view};
 pub use heca_theme::{MeasureName, Radius, RadiusToken, measure};
 pub use prop::{FromProp, PropInput, PropName, SetProp};
 pub use style::{
-    Align, Direction, Fill, FontWeight, GridCell, Justify, Layout, Length, LetterSpacing,
+    Align, Direction, Display, Fill, FontWeight, GridCell, Justify, Layout, Length, LetterSpacing,
     LineHeight, Overflow, Spacing, Style, TextTransform, ThemeFill, Track, Visual, WidgetSize,
 };
 pub use theme::{FrameStyle, GlowLevel, Intensity, Motion, Speed, Theme, Timing};
@@ -229,12 +229,12 @@ pub use widgets::{
     ActiveMarker, Alert, AlertVariant, Avatar, Badge, BadgeButton, BadgeVariant, Button,
     ButtonVariant, Caption, Card, Checkbox, Choice, ChromeRegion, Command, CommandPalette,
     CursorLook, Dialog, DockFrame, DockFrameVariant, DotStatus, DotStrip, DotStripState, Elapsed,
-    ElapsedFormat, Ellipsis, Flex, FocusScope, Gauge, Glyph, Grid, HintPlacement, Icon, IconButton,
+    ElapsedFormat, Ellipsis, Flex, FocusScope, Gauge, Glyph, Grid, HintPosition, Icon, IconButton,
     Image, ImageFit, ImageState, Input, ItemGroup, KeyCap, KeyHint, KeyHintGroup, Keycap,
     KeycapVariant, Label, LabelSide, LandingSlot, Line, MarkerGroup, MessageList, NfGlyph, NfIcon,
     Orientation, Overlay, OverlayPosition, Pane, Panel, ProgressBar, RailCell, RegionMode,
-    Resizable, RevealAlign, Row, RowVariant, ScrollBar, ScrollInfo, ScrollRegion, Select,
-    Separator, Spinner, Splitter, StatusDot, Surface, Svg, Tabs, Tag, TagSegment, Toast,
+    Resizable, RevealAlign, Row, RowVariant, ScrollBar, ScrollInfo, ScrollRegion, ScrollbarGutter,
+    Select, Separator, Spinner, Splitter, StatusDot, Surface, Svg, Tabs, Tag, TagSegment, Toast,
     ToastAction, ToastClock, ToastPosition, ToastSeverity, ToastSpec, ToastStack, Toggle, Tooltip,
     TooltipSide, TreeLayout, Visibility, keycap_size, keycap_size_nf, paint_keycap,
     paint_keycap_nf,
@@ -266,8 +266,8 @@ pub mod prelude {
     pub use crate::nav::{child_name, collect_keys, identity_of, key_at, node_with_key};
     pub use crate::scene::{TextAlign, TextStyle};
     pub use crate::style::{
-        Align, Direction, Fill, FontWeight, GridCell, Justify, Length, LetterSpacing, LineHeight,
-        SpaceExt as _, Spacing, TextTransform, ThemeFill, Track, WidgetSize,
+        Align, Direction, Display, Fill, FontWeight, GridCell, Justify, Length, LetterSpacing,
+        LineHeight, SpaceExt as _, Spacing, TextTransform, ThemeFill, Track, WidgetSize,
     };
     pub use crate::theme::{FrameStyle, GlowLevel, Intensity, Motion, Speed, Theme, Timing};
     pub use crate::tone::Tone;
@@ -276,12 +276,12 @@ pub mod prelude {
         ButtonGroup, ButtonVariant, Caption, Card, Checkbox, Choice, ChromeRegion, Command,
         CommandPalette, ContextMenu, Dialog, DockFrame, DockFrameVariant, DotStatus, DotStrip,
         DotStripState, Elapsed, ElapsedFormat, Ellipsis, Flex, FocusScope, Gauge, Glyph, Grid,
-        HintPlacement, Icon, IconButton, Input, ItemGroup, KeyHint, KeyHintGroup, Keycap, Label,
+        HintPosition, Icon, IconButton, Input, ItemGroup, KeyHint, KeyHintGroup, Keycap, Label,
         LabelSide, LandingSlot, Line, MarkerGroup, MenuEntry, MenuItem, MessageList, NfGlyph,
         NfIcon, Orientation, Pane, ProgressBar, RailCell, RegionMode, Resizable, RevealAlign, Row,
-        RowVariant, ScrollBar, ScrollInfo, ScrollRegion, Select, Separator, Spinner, StatusDot,
-        Surface, Tabs, Tag, TagSegment, Toast, ToastAction, ToastPosition, ToastSeverity,
-        ToastSpec, ToastStack, Toggle, Tooltip, TooltipSide, TreeLayout, Visibility,
+        RowVariant, ScrollBar, ScrollInfo, ScrollRegion, ScrollbarGutter, Select, Separator,
+        Spinner, StatusDot, Surface, Tabs, Tag, TagSegment, Toast, ToastAction, ToastPosition,
+        ToastSeverity, ToastSpec, ToastStack, Toggle, Tooltip, TooltipSide, TreeLayout, Visibility,
     };
 }
 

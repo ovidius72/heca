@@ -92,7 +92,7 @@ impl View for Catalog {
             .child(icon_glow_demo::IconGlowDemo::new(self.theme.clone()))
             .child(DemoCaption::new("ButtonGroup · fits the space it is given"))
             .child(button_overflow_demo::ButtonOverflowDemo::new(self.theme.clone()))
-            .child(DemoCaption::new("ButtonGroup · Display::IconOnly"))
+            .child(DemoCaption::new("ButtonGroup · DisplayMode::IconOnly"))
             .child(icon_buttons_demo::IconButtonsDemo::new(self.theme.clone()))
             .child(DemoCaption::new("IconButton · Tooltip"))
             .child(tooltips_demo::TooltipsDemo::new(self.theme.clone()))

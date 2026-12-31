@@ -104,7 +104,7 @@ pub use alert::{Alert, AlertVariant};
 pub use badge::{Badge, BadgeVariant};
 pub use badge_button::BadgeButton;
 pub use button::{Button, ButtonVariant};
-pub use button_group::{ButtonGroup, Display};
+pub use button_group::{ButtonGroup, DisplayMode};
 pub use card::Card;
 pub use card_grid::{CardGrid, GridCell};
 pub use checkbox::{Checkbox, LabelSide};
@@ -124,7 +124,7 @@ pub use image::{Image, ImageFit, ImageState};
 pub use input::Input;
 pub use item_group::ItemGroup;
 pub use key_hint::{
-    HintPlacement, HintStyle, KeyCap, KeyHint, KeycapVariant, keycap_size, keycap_size_nf,
+    HintPosition, HintStyle, KeyCap, KeyHint, KeycapVariant, keycap_size, keycap_size_nf,
     paint_keycap, paint_keycap_nf,
 };
 pub use key_hint_group::{DEFAULT_LETTERS, KeyHintGroup};
@@ -151,7 +151,9 @@ pub use rail_cell::RailCell;
 pub use resizable::Resizable;
 pub use row::{CursorLook, Row, RowVariant};
 pub use scroll_bar::ScrollBar;
-pub use scroll_region::{IntoPinned, PinnedScroll, RevealAlign, ScrollInfo, ScrollRegion};
+pub use scroll_region::{
+    IntoPinned, PinnedScroll, RevealAlign, ScrollInfo, ScrollRegion, ScrollbarGutter,
+};
 mod edge_hint;
 pub use avatar::Avatar;
 pub use dot_strip::{DotStrip, DotStripState};

@@ -3,7 +3,6 @@
 
 use super::*;
 use crate::builders::PresenceExt as _;
-use crate::color::Color;
 use crate::component::Component;
 use crate::component::{Edge, Outline};
 use crate::style::{Align, Direction, Justify, Space};
@@ -24,6 +23,10 @@ impl Button {
             .tab_stop(true);
         // One control = one Tab stop: focus never descends into composed content.
         base.focus_barrier = true;
+        // **Its letter is a caption under it**, so its words and its icon stay readable — its own
+        // default, which an author's `hint_position` / `hint_outside` replaces.
+        base.hint_style
+            .by_default(crate::widgets::HintPosition::Bottom, true);
         // An even pace toward the lit state (`:hover:enabled`), from wherever it is.
         let hover = base.animate_flag(
             base.hover_lit(),
@@ -118,19 +121,6 @@ impl Button {
     /// [`ButtonGroup::variant`](crate::widgets::ButtonGroup::variant).
     pub fn variant_of(&self) -> ButtonVariant {
         self.variant
-    }
-
-    /// **The hue this button reads in**, overriding what its variant would use — its content, its
-    /// hover wash and its held-on frame.
-    ///
-    /// The same builder [`IconButton::accent`](crate::widgets::IconButton::accent) has, and for the
-    /// same reason: a button can be *about* something dangerous without being drawn as a boxed
-    /// destructive control. In a row of quiet ghost buttons, a `Destructive` variant is the odd one
-    /// out — it carries a border the others do not — where a ghost button in the danger hue reads
-    /// as a cue.
-    #[heca_grid_ui_macros::prop]
-    pub fn accent(self, c: impl crate::builders::IntoLive<Color>) -> Self {
-        crate::builders::ToneExt::accent(self, c)
     }
 
     /// **Show only the icon, keeping the words.** The label is not drawn and takes no space, and

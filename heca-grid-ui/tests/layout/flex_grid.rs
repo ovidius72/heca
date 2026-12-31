@@ -460,3 +460,28 @@ fn a_clipping_box_keeps_its_content_minimum() {
         "the clipping part keeps its content height: {start}"
     );
 }
+
+/// **`flex` wins over `grow` on the same child**, in either order: the child takes its parts of
+/// the whole row, not a weight of what is left over.
+#[test]
+fn flex_wins_over_grow_written_on_the_same_child() {
+    for (first, second) in [
+        (Flex::row().grow(5.0).flex(1.0), Flex::row().flex(3.0)),
+        (Flex::row().flex(1.0).grow(5.0), Flex::row().flex(3.0)),
+    ] {
+        let mut row = Flex::row()
+            .width(400.0)
+            .child(first.area("first"))
+            .child(second.area("second"));
+        LayoutEngine::new().compute(&mut row, Size::new(400.0, 40.0));
+        let width = |area| {
+            heca_grid_ui::area(&row, area)
+                .expect(area)
+                .base()
+                .bounds
+                .size
+                .w
+        };
+        assert_eq!((width("first"), width("second")), (100.0, 300.0));
+    }
+}

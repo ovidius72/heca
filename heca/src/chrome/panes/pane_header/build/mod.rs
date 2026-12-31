@@ -2,6 +2,7 @@
 
 use super::*;
 use heca_grid_ui::builders::PlaceExt as _;
+use heca_grid_ui::builders::ToneExt as _;
 use heca_grid_ui::widgets::Grid;
 
 /// The theme measure for the header's distance from the pane's frame.
@@ -204,24 +205,23 @@ pub(super) fn header_with_words(
         // them to a seven-pixel sliver while the title beside them ellipsed correctly. **Icons,
         // always.** A pane's header is a strip, not a toolbar with room for words — the labels are
         // still carried, and they are what each button says on hover and what its row reads once
-        // the group has to put it in the menu.
+        // the group has to put it in the menu. **The library's default look**, framed with the
+        // fill rising on hover; a destructive one in the theme's danger hue.
         let mut group = ButtonGroup::new()
             .size(WidgetSize::Header)
-            .variant(ButtonVariant::Ghost)
-            .display(heca_grid_ui::widgets::Display::IconOnly);
+            .variant(ButtonVariant::Primary)
+            .display_mode(heca_grid_ui::widgets::DisplayMode::IconOnly);
         for spec in specs {
-            // Close is destructive → its glyph + hover/press use the theme danger
-            // hue; the rest use the foreground glyph with an accent hover. The danger
-            // glyph is softened toward the header surface so the red reads as a cue,
-            // not an alarm (full-intensity danger was too vibrant).
-            // **A destructive action says so as a variant** — the semantic the library already has,
-            // not a colour chosen here. Which actions are destructive is the action's own
-            // declaration, read from the catalog; what a destructive button looks like is the
-            // widget's business and the theme's.
+            // **A destructive action is the group's button in the theme's danger hue** — the same
+            // variant as its neighbours, so it is framed and fills from the bottom on hover like
+            // them, in red. The hue is named by meaning and resolved when drawn, so it follows a
+            // theme reload and is not the pane's published colour. Which actions are destructive is
+            // the action's own declaration, read from the catalog.
+            let button = Button::from(spec.label.clone());
             let button = if spec.destructive {
-                Button::destructive(spec.label.clone())
+                button.accent(heca_grid_ui::Tone::Danger)
             } else {
-                Button::from(spec.label.clone())
+                button
             };
             let pane_id = ctx.pane_id;
             let action = spec.emit.clone();

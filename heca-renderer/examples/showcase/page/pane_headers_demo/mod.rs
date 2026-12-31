@@ -95,29 +95,25 @@ impl heca_grid_ui::component::View for PaneHeadersDemo {
                                     .align("center")
                                     .gap(Spacing::Px)
                                     .child(
-                                        Tooltip::new(
-                                            IconButton::new(
-                                                Icon::new(Glyph::SquareSplitVertical)
-                                                    .color(theme.colors.foreground)
-                                                    .size(SizeStep::S4),
-                                            )
-                                            .cell(heca_grid_ui::style::Size::S6),
-                                            "Add pane  ⌃B V",
+                                        IconButton::new(
+                                            Icon::new(Glyph::SquareSplitVertical)
+                                                .color(theme.colors.foreground)
+                                                .size(SizeStep::S4),
                                         )
-                                        .side(TooltipSide::Bottom),
+                                        .cell(heca_grid_ui::style::Size::S6)
+                                        .tooltip("Add pane  ⌃B V")
+                                        .tooltip_side(TooltipSide::Bottom),
                                     )
                                     .child(
-                                        Tooltip::new(
-                                            IconButton::new(
-                                                Icon::new(Glyph::XSquare)
-                                                    .color(theme.colors.danger)
-                                                    .size(SizeStep::S4),
-                                            )
-                                            .cell(heca_grid_ui::style::Size::S6)
-                                            .accent(theme.colors.danger),
-                                            "Close  ⌃B X",
+                                        IconButton::new(
+                                            Icon::new(Glyph::XSquare)
+                                                .color(theme.colors.danger)
+                                                .size(SizeStep::S4),
                                         )
-                                        .side(TooltipSide::Bottom),
+                                        .cell(heca_grid_ui::style::Size::S6)
+                                        .accent(heca_grid_ui::Tone::Danger)
+                                        .tooltip("Close  ⌃B X")
+                                        .tooltip_side(TooltipSide::Bottom),
                                     ),
                             ),
                     )

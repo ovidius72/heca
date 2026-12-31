@@ -2,7 +2,7 @@
 use super::*;
 use crate::builders::{IdentityExt, IntoComponent, MapChildren, Parent, PlaceExt};
 use crate::{Flex, Input, Label, Size, WidgetModel};
-use heca_reactive::signal;
+use heca_reactive::{SignalUpdate as _, signal};
 
 #[derive(PartialEq)]
 #[crate::view]
@@ -57,6 +57,51 @@ fn id(tree: &mut WidgetModel, key: &str) -> u64 {
         .expect("projected child")
         .base()
         .focus_id()
+}
+
+#[derive(PartialEq)]
+#[crate::view]
+struct WrappedPanel {
+    keeps_keyboard: bool,
+}
+
+impl ParentView for WrappedPanel {}
+
+impl View for WrappedPanel {
+    fn render(&self) -> impl Component {
+        crate::FocusScope::new().keeps_keyboard(self.keeps_keyboard)
+    }
+}
+
+#[test]
+fn a_wrapping_view_keeps_projected_siblings_during_a_new_render() {
+    let panel = |keeps_keyboard| {
+        WrappedPanel::new(keeps_keyboard)
+            .key("panel")
+            .child([Label::new("one").key("one"), Label::new("two").key("two")])
+    };
+    let mut tree = panel(false).into_component();
+    frame(&mut tree);
+    let before = (id(&mut tree, "one"), id(&mut tree, "two"));
+    let mut next = refresh(tree, panel(true));
+    assert_eq!((id(&mut next, "one"), id(&mut next, "two")), before);
+}
+
+#[test]
+fn a_wrapping_view_keeps_projected_live_members_during_a_new_render() {
+    let rows = signal(vec!["one", "two"]);
+    let panel = |keeps_keyboard| {
+        WrappedPanel::new(keeps_keyboard)
+            .key("panel")
+            .child(rows.map(|name| Label::new(*name).key(*name)))
+    };
+    let mut tree = panel(false).into_component();
+    frame(&mut tree);
+    let first = id(&mut tree, "one");
+    let mut next = refresh(tree, panel(true));
+    rows.set(vec!["one"]);
+    frame(&mut next);
+    assert_eq!(id(&mut next, "one"), first);
 }
 
 #[derive(PartialEq)]

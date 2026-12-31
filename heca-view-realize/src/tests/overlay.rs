@@ -107,3 +107,41 @@ fn a_described_overlay_can_ask_for_the_frost_behind_it() {
         "and one that did not ask pays for no pass"
     );
 }
+
+/// **A described overlay with several children has them in one panel, in order** — the library
+/// makes the column; the description is not counted to decide it. One child is the panel itself.
+#[test]
+fn a_described_overlay_holds_one_child_as_its_panel_and_several_in_one_column() {
+    let emit: IntentEmitter = Rc::new(|_| {});
+    let mut forms = FormBindings::default();
+    let theme = Theme::default();
+    let panel_of = |labels: &[&str], forms: &mut FormBindings| {
+        let node = labels
+            .iter()
+            .fold(ViewNode::new(WidgetId::Overlay), |node, text| {
+                node.child(ViewNode::new(WidgetId::Label).text(*text))
+            });
+        let w = realize(&node, &theme, &emit, forms).expect("valid described test widget");
+        fn panel(node: &dyn heca_grid_ui::Component) -> Option<usize> {
+            if node.base().grid_area.as_deref() == Some("panel") {
+                return Some(node.base().children.len());
+            }
+            node.base()
+                .children
+                .iter()
+                .find_map(|child| panel(child.as_ref()))
+        }
+        panel(w.as_ref()).expect("the overlay has a panel")
+    };
+
+    assert_eq!(
+        panel_of(&["MAP"], &mut forms),
+        0,
+        "one child is the panel itself"
+    );
+    assert_eq!(
+        panel_of(&["MAP", "KEY"], &mut forms),
+        2,
+        "several are one column"
+    );
+}

@@ -24,15 +24,16 @@ they apply**; all five go through the same keymap and the same action registry.
 | `["prefix+h", "prefix+ArrowLeft"]` or `"prefix+h, prefix+ArrowLeft"` | several keys for one action |
 
 Letters match whatever their case (`Enter` and `enter` are one key); a shifted symbol is written as
-the symbol itself (`prefix+#`, `prefix+>`). Named keys: `Enter`, `Escape`, `Tab`, `Space`,
-`Backspace`, `Delete`, `ArrowLeft`/`ArrowRight`/`ArrowUp`/`ArrowDown`, `Home`, `End`, `PageUp`,
-`PageDown`, `F1`…`F12`. After the prefix, heca waits `[keys] prefix_timeout_ms` (default 1000) for
-the next key.
+the symbol itself (`prefix+#`, not `prefix+Shift+3`). Named keys: `Enter`, `Escape`, `Tab`,
+`Space`, `Backspace`, `Delete`, `ArrowLeft`/`ArrowRight`/`ArrowUp`/`ArrowDown`, `Home`, `End`,
+`PageUp`, `PageDown`, `F1`…`F12`. After the prefix, heca waits `[keys] prefix_timeout_ms` (default
+1000) for the next key.
 
-By default, `prefix+>` opens the Heca menu of the active pane, and `prefix+F10` opens
-the context menu of the focused component. Rebind them through `open_context_menu` and
-`open_content_context_menu`, respectively. Native menu keys remain available to the
-focused application unless explicitly bound in Heca.
+By default, `prefix+Space` opens the context menu of what the keyboard is on — the same menu a
+right-click there opens — and `prefix+Ctrl+Space` opens the Heca menu of the active pane, the
+keyboard's Shift+right-click. Rebind them through `open_context_menu` and `open_pane_menu`,
+respectively. Native menu keys remain available to the focused application unless explicitly
+bound in Heca.
 
 **Key sequences** start after the prefix (`[keys]` and `[[keys.bind]]`); a sequence of direct keys is
 refused with a note on stderr, because it would hold back every key typed into a terminal. After a key
@@ -442,9 +443,9 @@ args   = { command = "lazygit", float = "true" }
 
 **While a surface holds the keyboard**, the app's own bindings behind it are refused — `prefix+j`
 does not move the pane behind the map — except for actions that are app-level in every context
-(`reload_config`, `close_overlay`, the `prefix+/` picker, `prefix+>`). Which those are is a property
-of the **action**, not of the binding, because the same action is reached from a key, a menu entry,
-the palette, a button and RPC.
+(`reload_config`, `close_overlay`, the `prefix+/` picker, `prefix+Space`). Which those are is a
+property of the **action**, not of the binding, because the same action is reached from a key, a
+menu entry, the palette, a button and RPC.
 
 `name` says which surface — a **field**, not the table name, so a surface may be called `unbind` or
 `widgets` without colliding with a config keyword. An overlay declares its keys the same way,

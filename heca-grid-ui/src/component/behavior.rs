@@ -33,8 +33,9 @@ pub trait Component: AsAny + 'static {
         &self.base().style
     }
 
-    /// Mutable counterpart of [`authored_style`](Self::authored_style).
-    fn authored_style_mut(&mut self) -> &mut crate::style::Style {
+    /// Mutable counterpart of [`authored_style`](Self::authored_style), to override. Only builders
+    /// call it, with an [`Authoring`](crate::style::Authoring) only they make: each write is noted.
+    fn authored_style_mut(&mut self, _: crate::style::Authoring) -> &mut crate::style::Style {
         &mut self.base_mut().style
     }
 
@@ -43,7 +44,9 @@ pub trait Component: AsAny + 'static {
     /// The one place a share is written: [`LayoutExt::flex`](crate::builders::LayoutExt::flex) calls
     /// it, on a widget and on a [`WidgetModel`] alike.
     fn set_flex(&mut self, parts: f32) {
-        self.authored_style_mut().layout.set_flex(parts);
+        crate::style::authored_mut(self, &[crate::style::StyleField::Flex])
+            .layout
+            .set_flex(parts);
     }
 
     /// Whether this component participates in keyboard focus traversal

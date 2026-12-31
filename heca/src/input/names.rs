@@ -21,7 +21,7 @@ pub(super) fn action_from_name(name: &str) -> Option<WmAction> {
         "split_vertical" => Some(WmAction::SplitVertical),
         "zoom_column" => Some(WmAction::ZoomColumn),
         "open_context_menu" => Some(WmAction::OpenContextMenu),
-        "open_content_context_menu" => Some(WmAction::OpenContentContextMenu),
+        "open_pane_menu" => Some(WmAction::OpenPaneMenu),
         "scroll_view_left" => Some(WmAction::ScrollViewLeft),
         "scroll_view_right" => Some(WmAction::ScrollViewRight),
         "float" => Some(WmAction::Float),

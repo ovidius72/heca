@@ -157,17 +157,18 @@ fn a_letter_reaches_the_fixed_panel_outside_the_scroll_clip() {
                 .child(Flex::column().height(Length::Px(200.)).shrink(0.))
                 .child(Button::from("Below the fold")),
         );
-    let root = KeyHintGroup::new(
-        Flex::column().child(
-            ScrollRegion::new()
-                .width(Length::FULL)
-                .height(Length::Px(50.))
-                .child(Label::new("page"))
-                .child(layer),
-        ),
-    )
-    .open(open)
-    .letters(['x']);
+    let root = KeyHintGroup::new()
+        .child(
+            Flex::column().child(
+                ScrollRegion::new()
+                    .width(Length::FULL)
+                    .height(Length::Px(50.))
+                    .child(Label::new("page"))
+                    .child(layer),
+            ),
+        )
+        .open(open)
+        .letters(['x']);
     let mut window = WindowTree::new(root, crate::Theme::default());
     window.frame(WINDOW, 0.0);
     layer_open.set(true);

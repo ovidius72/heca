@@ -48,20 +48,23 @@ impl Overlay {
         )))
     }
 
-    /// Set the **panel** — the single child this layer centers and decorates.
-    /// The caller owns the panel's internal layout (padding, gaps, children);
+    /// Set the **panel** — the single child this layer centers and decorates; a list becomes one
+    /// column. The caller owns the panel's internal layout (padding, gaps, children);
     /// the overlay owns the chrome around it. Replaces any previous panel.
     #[heca_grid_ui_macros::host_only("composed content — a description uses `children`")]
-    pub fn panel(mut self, panel: impl crate::builders::IntoComponent) -> Self {
+    pub fn panel(mut self, panel: impl crate::builders::IntoChildren) -> Self {
         // The panel's edge is the panel's border, inside its box (`box-sizing: border-box`), worn
         // while the overlay is decorated; the layer that holds it wears nothing.
-        let mut panel = panel.into_component().area(PANEL_AREA);
         let decorated = self.decorated;
-        let worn = panel.base().outline.without(Edge::Panel).or(Edge::Panel);
-        let base = panel.base_mut();
-        base.outline = worn.worn_while(decorated);
-        base.relayout_on(move || {
-            heca_reactive::SignalGet::get(&decorated);
+        let panel = Base::one_of(panel).map(|panel| {
+            let mut panel = panel.area(PANEL_AREA);
+            let worn = panel.base().outline.without(Edge::Panel).or(Edge::Panel);
+            let base = panel.base_mut();
+            base.outline = worn.worn_while(decorated);
+            base.relayout_on(move || {
+                heca_reactive::SignalGet::get(&decorated);
+            });
+            panel
         });
         self.base.fill_content(None, panel);
         // A new panel brings its own limits.

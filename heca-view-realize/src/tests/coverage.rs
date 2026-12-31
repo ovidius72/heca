@@ -135,7 +135,7 @@ fn every_library_widget_is_describable_or_deliberately_not() {
         published.len(),
     );
 
-    // The value types (`ButtonVariant`, `Glyph`, `Display`, …) are vocabularies a widget reads,
+    // The value types (`ButtonVariant`, `Glyph`, `DisplayMode`, …) are vocabularies a widget reads,
     // not widgets. They are told apart by being named in a kind's properties rather than by a
     // list here, which would be one more thing to keep in step.
     let kinds: std::collections::BTreeSet<String> = WidgetRegistry::builtins()
@@ -182,9 +182,9 @@ const VALUE_TYPES: &[&str] = &[
     "ToastPosition",
     "ToastSeverity",
     "ToastSpec",
-    "Display",
+    "DisplayMode",
     "TooltipSide",
-    "HintPlacement",
+    "HintPosition",
     "KeyCap",
     "KeycapVariant",
     "HintStyle",

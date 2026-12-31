@@ -347,8 +347,8 @@ pub fn handle_resize_container(
     // rebuilt and a drag of the edge goes on under the pointer.
     for ((id, _), share) in open.iter().zip(shares) {
         state.chrome_host.set_share(id, share);
-        if let Some(seat) = heca_grid_ui::node_with_key_mut(state.window_root.tree_mut(), id) {
-            seat.set_flex(share);
+        if let Some(dock) = crate::chrome::dock_box_mut(state.window_root.tree_mut(), id) {
+            dock.set_flex(share);
         }
     }
     Ok(())

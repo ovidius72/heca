@@ -8,12 +8,16 @@
 
 use super::{Component, WidgetModel};
 
-/// Placed at a rect of its own, out of the flow (CSS `position: absolute`) — or a wrapper
-/// transparent to layout around such a child (a component whose `render()` is a layer), which is
-/// out of the flow with it.
+/// Placed at a rect of its own, out of the flow (CSS `position: absolute`) — or, with no box of its
+/// own, standing for one such child (a component whose `render()` is a layer), which is out of the
+/// flow with it. A place written on a widget with no box does nothing: only a box is placed.
 pub fn is_positioned(child: &dyn Component) -> bool {
-    child.base().style.layout.placement.is_some()
-        || child.base().wrapped().is_some_and(is_positioned)
+    let base = child.base();
+    if base.is_contents() {
+        base.wrapped().is_some_and(is_positioned)
+    } else {
+        base.style.layout.placement.is_some()
+    }
 }
 
 /// Laid out by its container: not positioned and not hidden — what takes room from its siblings

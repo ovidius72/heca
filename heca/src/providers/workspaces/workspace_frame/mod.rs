@@ -18,7 +18,7 @@ use heca_grid_ui::Tone;
 use heca_grid_ui::builders::{DragExt, HintExt, IdentityExt, LayoutExt, MenuExt, Parent};
 use heca_grid_ui::builders::{PresenceExt, ToneExt};
 use heca_grid_ui::style::Spacing;
-use heca_grid_ui::widgets::{Badge, BadgeVariant, DockFrame, Flex, HintPlacement, Label};
+use heca_grid_ui::widgets::{Badge, BadgeVariant, DockFrame, Flex, HintPosition, Label};
 use std::rc::Rc;
 
 /// A `.frameless(true)` [`DockFrame`] whose header carries the workspace's total pane count, and
@@ -159,12 +159,13 @@ impl WorkspaceFrame<'_> {
         // for any widget carrying one — so wrapping bought a node in the tree and nothing else.
         //
         // The tone says what the target IS and the theme colours it: a workspace reads distinctly
-        // from a pane, without this file naming a colour. Top-right like the pane cards, placed
-        // against the dock's header row, so the layout lines it up with the name.
+        // from a pane, without this file naming a colour. On the right and centred down the dock's
+        // header row, like the pane rows' letters below it, so the layout lines it up with the
+        // name.
         dock.child(cols)
             .on_hint(seams.picks(row_hint(workspace_key(ws_id))))
             .hint_tone(Tone::Warning)
-            .hint_placement(HintPlacement::TopRight)
+            .hint_position(HintPosition::Right)
             .hint_anchor(DockFrame::HEADER)
     }
 }

@@ -354,7 +354,8 @@ configurable under `[appearance.terminal] show_scrollbar`):
 | Names | `Shift+u` then `p` / `w` | Give the pane / the workspace back its program's name |
 | Install the `heca` command | `Shift+a` then `i` | Put `heca` on the command line |
 | Pane map (exposé) | `Tab` | Toggle the exposé layer |
-| Context menu | `>` | Open the context menu of whatever the keyboard is on — with the palette open, its selected row's |
+| Context menu | `Space` | Open the context menu of whatever the keyboard is on — with the palette open, its selected row's |
+| Pane menu | `Ctrl+Space` | Open Heca's menu for the active pane, as a Shift+right-click on it would |
 | Scroll view left / right | `Shift+Left` / `Shift+Right` | Pan the horizontal view to reach off-screen columns |
 
 ### Selection, clipboard and notifications

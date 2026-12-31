@@ -39,7 +39,7 @@ use heca_reactive::Signal;
 use heca_view::{Intent, PropMap, PropValue, ViewNode};
 
 use crate::style::{merge_style_half, resolve_color};
-use crate::vocab::{hint_placement, hint_tone, tooltip_side};
+use crate::vocab::{hint_position, hint_tone, tooltip_side};
 
 /// Where a realized tree's intents go: a widget fires the node's own [`Intent`], and the host
 /// wraps it in whatever it dispatches (the app wraps it as `InteractionIntent::View`).
@@ -226,14 +226,21 @@ pub(crate) fn apply_common_props(
     //
     // Both halves: the theme is the default, not a wall. `Visual` used to be
     // unserializable precisely so appearance could not be reached — that is the rule this replaced.
+    // Only what was taken counts as written: a value rejected sets nothing, so it is not laid on a
+    // `View`'s root nor reported as ignored.
     // syntax-ok: this is the description's builder — every style property, by name, for every kind
-    let style = realized.authored_style_mut();
-    if let Some(merged) = merge_style_half(node, theme, style.layout) {
-        style.layout = merged;
-    }
-    if let Some(merged) = merge_style_half(node, theme, style.visual) {
-        style.visual = merged;
-    }
+    heca_grid_ui::style::author_described(realized, |style| {
+        let mut taken = Vec::new();
+        if let Some((merged, names)) = merge_style_half(node, theme, style.layout) {
+            style.layout = merged;
+            taken.extend(names);
+        }
+        if let Some((merged, names)) = merge_style_half(node, theme, style.visual) {
+            style.visual = merged.keeping_named(&style.visual);
+            taken.extend(names);
+        }
+        taken
+    });
     if let Some(animation) = node.props.get(vocab::ANIMATION).and_then(vocab::animation) {
         realized.set_animation(animation);
     }
@@ -344,11 +351,11 @@ pub(crate) fn apply_common_props(
     let style = &mut realized.base_mut().hint_style;
     if let Some(name) = node
         .props
-        .get(crate::vocab::HINT_PLACEMENT)
+        .get(crate::vocab::HINT_POSITION)
         .and_then(PropValue::as_text)
-        && let Some(placement) = hint_placement(name)
+        && let Some(position) = hint_position(name)
     {
-        heca_reactive::SignalUpdate::set(&style.placement, placement);
+        style.set_position(position);
     }
     if let Some(px) = node
         .props
@@ -366,14 +373,18 @@ pub(crate) fn apply_common_props(
         heca_reactive::SignalUpdate::set(&style.tone, Some(tone));
     }
 
-    // A step or pixels, read by the one conversion every space setting goes through.
-    if let Some(offset) = node
-        .props
-        .get(crate::vocab::HINT_OFFSET_Y)
-        .and_then(|value| style::prop_to_input(value, theme))
-        .and_then(|value| heca_grid_ui::FromProp::from_prop(&value))
-    {
-        style.offset_y = offset;
+    // Steps or pixels, read by the one conversion every space setting goes through.
+    let offset = |name: &str| {
+        node.props
+            .get(name)
+            .and_then(|value| style::prop_to_input(value, theme))
+            .and_then(|value| heca_grid_ui::FromProp::from_prop(&value))
+    };
+    if let Some(x) = offset(crate::vocab::HINT_OFFSET_X) {
+        style.offset_x = x;
+    }
+    if let Some(y) = offset(crate::vocab::HINT_OFFSET_Y) {
+        style.offset_y = y;
     }
     if let Some(area) = node
         .props
@@ -387,7 +398,7 @@ pub(crate) fn apply_common_props(
         .get(crate::vocab::HINT_OUTSIDE)
         .and_then(PropValue::as_bool)
     {
-        style.outside = Some(outside);
+        style.set_outside(outside);
     }
 
     // **Which pickers this target answers to** — read for every kind, like the placement above.

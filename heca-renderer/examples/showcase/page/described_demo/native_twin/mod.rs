@@ -13,7 +13,7 @@ impl heca_grid_ui::component::View for NativeTwin {
                     .tooltip("Running · 3 days")
                     .tooltip_side(TooltipSide::Bottom)
                     // One builder on the widget — no `KeyHint` wrapper, which is the point.
-                    .hint_placement(HintPlacement::CenterRight)
+                    .hint_position(HintPosition::Right)
                     .child(Label::new("nginx"))
                     .child(Badge::new("UP")),
             )
@@ -33,7 +33,7 @@ impl heca_grid_ui::component::View for NativeTwin {
             )
             .child(
                 ButtonGroup::new()
-                    .display(heca_grid_ui::widgets::Display::IconOnly)
+                    .display_mode(heca_grid_ui::widgets::DisplayMode::IconOnly)
                     .child(
                         Button::from("Close")
                             .icon(Glyph::Close)

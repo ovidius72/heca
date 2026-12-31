@@ -31,7 +31,7 @@
 //! The functions split by job: `collect` gathers the navigable rows and hit-tests a point,
 //! `identity` names a widget and finds one by name, and `ambiguity` reports a collection whose
 //! items were never keyed. The two walks every group shares — skipping hidden subtrees, and
-//! descending through transparent wrappers — live here.
+//! descending through wrappers with no box of their own — live here.
 
 use crate::component::Component;
 
@@ -49,7 +49,8 @@ fn skip(c: &dyn Component) -> bool {
     !c.is_shown()
 }
 
-/// **Down through transparent wrappers to the node that actually carries the identity.**
+/// **Down through wrappers with no box of their own to the node that actually carries the
+/// identity.**
 ///
 /// A control is rarely the node you are handed. A chrome button is
 /// `Tooltip(KeyHint(IconButton))`, and the picker addresses the node that *declared the hint* —

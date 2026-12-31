@@ -366,3 +366,23 @@ fn every_widgets_style_reads_back_as_it_is_written() {
         unreadable.join("\n")
     );
 }
+
+/// **A described property keeps a colour named natively by its meaning** — a description's words
+/// carry no tone, so laying them on a widget must not drop the tone it was given.
+#[test]
+fn a_described_property_keeps_an_accent_named_by_its_meaning() {
+    use heca_grid_ui::ToneExt as _;
+    let mut widget = Flex::row().accent(heca_grid_ui::Tone::Danger);
+    let node = ViewNode::new(WidgetId::HStack).prop("fill", PropValue::Color("#ff8800".into()));
+    crate::apply_common_props(
+        &mut widget,
+        &node,
+        &Theme::default(),
+        &noop_emitter(),
+        &mut FormBindings::default(),
+    );
+    assert_eq!(
+        widget.base().style.visual.accent_tone,
+        Some(heca_grid_ui::Tone::Danger)
+    );
+}

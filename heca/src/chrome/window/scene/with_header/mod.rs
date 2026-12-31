@@ -1,5 +1,9 @@
 use crate::chrome::*;
-use heca_grid_ui::{builders::DragExt, style::Overflow, widgets::DockFrame};
+use heca_grid_ui::{
+    builders::{DragExt, PlaceExt},
+    style::Overflow,
+    widgets::DockFrame,
+};
 
 /// **A dock's header**: the grip it is dragged by, its name, and the fold at the end —
 /// then the body, hidden while folded. A `Row` (the row a dock's
@@ -12,6 +16,14 @@ pub(super) fn with_header(
     folded: bool,
     parts: f32,
 ) -> WidgetModel {
+    // With a share, the body fills what is left under the header; with none ("size me to my
+    // content") it does not grow — a zero base size inside a content-sized parent would collapse it
+    // to nothing. Said on the body itself: the `Visibility` round it has no box of its own.
+    let body = if parts > 0.0 {
+        body.flex(1.0).overflow_y(Overflow::Hidden)
+    } else {
+        body
+    };
     // A folded dock is its header alone: the body is not shown.
     let body = heca_grid_ui::widgets::Visibility::new()
         .visible(!folded)
@@ -36,16 +48,27 @@ pub(super) fn with_header(
         .child(Label::new(DockFrame::GRIP).drag_handle())
         .child(Label::new(title).grow(1.0))
         .child(Icon::new(caret));
-    // With a share, the body fills what is left under the header and the column fills the dock's
-    // slot; with none ("size me to my content") neither grows — a zero base size inside a
-    // content-sized parent would collapse it to nothing.
-    let column = Flex::column().child(header);
-    WidgetModel::new(if parts > 0.0 {
-        column
-            .flex(1.0)
+    // The dock's slot in its region: `parts` of it, and never held open by what it holds.
+    WidgetModel::new(
+        Flex::column()
+            .area(DOCK_BOX)
+            .flex(parts)
             .min_height(Length::ZERO)
-            .child(body.flex(1.0).overflow_y(Overflow::Hidden))
-    } else {
-        column.child(body)
-    })
+            .child(header)
+            .child(body),
+    )
+}
+
+/// The name of the column [`with_header`] builds: the dock's box, which takes its share.
+const DOCK_BOX: &str = "dock";
+
+/// **Where a seated dock's share is written** — the column [`with_header`] builds, by its name,
+/// inside the seat found by the dock's id: the wrappers round it have no box of their own
+/// (`display: contents`). What a resize writes the share on, in place.
+pub(crate) fn dock_box_mut<'a>(
+    tree: &'a mut dyn heca_grid_ui::Component,
+    id: &str,
+) -> Option<&'a mut dyn heca_grid_ui::Component> {
+    let seat = heca_grid_ui::node_with_key_mut(tree, id)?;
+    heca_grid_ui::area_slot(seat.base_mut(), DOCK_BOX).map(|dock| dock.as_mut())
 }

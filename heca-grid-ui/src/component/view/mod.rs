@@ -149,7 +149,7 @@ impl<V: View> Mounted<V> {
     /// and scope. No widget state or handlers are copied between windows.
     pub fn from_shared(props: Rc<V>) -> Self {
         let mut base = Base::container();
-        base.transparent = true;
+        base.own_display = crate::component::OwnDisplay::View(component_name::<V>());
         base.view_phase = ViewPhase::NeedsRender {
             previous_placed: false,
         };
@@ -216,11 +216,16 @@ impl<V: View> Mounted<V> {
             crate::reconcile::carry_keyed(old, &mut tree);
         }
         self.content = next.install(&mut tree, projection::Projection::default());
-        let layout = tree.base().style.layout;
-        super::wrap_transparently_as(&mut self.base, layout);
         tree.attach(&mut self.base);
         self.base.view_phase = ViewPhase::NeedsLayout;
     }
+}
+
+/// Whether `before` and `after` were given the same properties where the `View` is placed — the
+/// same ones, whatever their values.
+fn same_given(before: &Base, after: &Base) -> bool {
+    !after.style.gives_up(&before.style)
+        && (after.grid_area.is_some() || before.grid_area.is_none())
 }
 
 /// The component's own name, as an error names it: `PaneTitle`, not its module path.
@@ -352,10 +357,13 @@ impl<V: View> Component for Mounted<V> {
         kept.base
             .lifetime
             .retarget(kept.handed.as_deref().unwrap_or(&kept.props));
+        // What it was given where it is placed lies on its root; a property no longer given there
+        // is the root's own again only from a fresh render.
+        let given_less = !same_given(&kept.base, &self.base);
         crate::reconcile::inherit_runtime(&mut kept.base, &mut self.base);
         std::mem::swap(&mut kept.base, &mut self.base);
         let previous_placed = self.base.view_phase.was_placed();
-        kept.base.view_phase = if (!mounted && !prepared) || kept.handed.is_some() {
+        kept.base.view_phase = if (!mounted && !prepared) || kept.handed.is_some() || given_less {
             ViewPhase::NeedsRender { previous_placed }
         } else if mounted && same && previous_placed {
             // An unrendered replacement may have been withdrawn. The original
@@ -364,10 +372,6 @@ impl<V: View> Component for Mounted<V> {
         } else {
             ViewPhase::NeedsLayout
         };
-        if let Some(child) = kept.base.children.first() {
-            let layout = child.base().style.layout;
-            super::wrap_transparently_as(&mut kept.base, layout);
-        }
     }
 }
 

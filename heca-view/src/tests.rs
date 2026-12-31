@@ -287,14 +287,16 @@ fn a_value_sets_name_matches_how_it_serializes() {
     check(ViewOrientation::ALL, ViewOrientation::name);
     check(ViewOverflow::ALL, ViewOverflow::name);
     check(ViewRevealAlign::ALL, ViewRevealAlign::name);
+    check(ViewScrollbarGutter::ALL, ViewScrollbarGutter::name);
+    check(ViewDisplay::ALL, ViewDisplay::name);
     check(ViewAnimation::ALL, ViewAnimation::name);
     check(ViewSeverity::ALL, ViewSeverity::name);
     check(ViewLabelSide::ALL, ViewLabelSide::name);
     check(ViewTooltipSide::ALL, ViewTooltipSide::name);
-    check(ViewHintPlacement::ALL, ViewHintPlacement::name);
+    check(ViewHintPosition::ALL, ViewHintPosition::name);
     check(ViewKeycapVariant::ALL, ViewKeycapVariant::name);
     check(ViewNfGlyph::ALL, ViewNfGlyph::name);
-    check(ViewDisplay::ALL, ViewDisplay::name);
+    check(ViewDisplayMode::ALL, ViewDisplayMode::name);
     check(ViewSpacing::ALL, ViewSpacing::name);
     check(ViewMarker::ALL, ViewMarker::name);
     check(ViewTextAlign::ALL, ViewTextAlign::name);

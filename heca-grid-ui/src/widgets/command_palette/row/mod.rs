@@ -24,6 +24,10 @@ pub(super) fn row(
     menu_tip: Signal<String>,
 ) -> Grid {
     let is_selected = move || selected.get() == Some(index);
+    // **A part that sits on the title's first line**: one line tall, its content centred in it.
+    // The row's columns start at its top, so a description can run on beneath the title; a
+    // smaller icon or key cap placed at that top stood above the title's middle, not beside it.
+    let on_a_line = || Flex::row().min_height(Length::LINE).align("center");
     let title = Label::new(data.title)
         .marks(data.title_marks)
         .truncate(Ellipsis::End);
@@ -56,12 +60,12 @@ pub(super) fn row(
     });
     // **One shortcut per line**, right-aligned: side by side, `^h ^← λh λ←` read as one long
     // chord, and nobody could tell where one binding ended and the next began. A shortcut of
-    // several keys stays together on its line.
+    // several keys stays together on its line, centred on it as the title is.
     let shortcuts = data
         .chords
         .iter()
         .map(|chord| {
-            Flex::row().gap(Spacing::S1).child(
+            on_a_line().gap(Spacing::S1).child(
                 chord
                     .iter()
                     .map(|key| {
@@ -79,7 +83,10 @@ pub(super) fn row(
         .align("start")
         .gap(Spacing::S2)
         .width(Length::FULL)
-        .child(data.icon.map(|glyph| Icon::new(glyph).area(ICON)))
+        .child(
+            data.icon
+                .map(|glyph| on_a_line().area(ICON).child(Icon::new(glyph))),
+        )
         // The text column may be handed less than its text is wide (the layout pass gives every
         // child a minimum width of zero), so a long title is cut and a description cut or reflowed
         // instead of running into the shortcuts' column.

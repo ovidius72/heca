@@ -95,19 +95,20 @@ value_set! {
 }
 
 value_set! {
-    /// Where a node's hint letter sits over it — mirrors grid-ui `HintPlacement`.
+    /// Where a node's hint letter sits on it — mirrors grid-ui `HintPosition`: one of the nine
+    /// places of its box, over it, or beside it with `hint_outside`.
     ///
-    /// The picker draws the cap itself; this only says where. `TopLeft` is what the picker drew for
-    /// every large target before letters became the widget's own to place, and it is kept as a variant
-    /// because that rule was right for a card or a content pane: out of the way of what the target
-    /// shows, and never on its border.
-    pub enum ViewHintPlacement {
-        TopCenter => "top_center",
+    /// The picker draws the cap itself; this only says where.
+    pub enum ViewHintPosition {
+        Top => "top",
+        Bottom => "bottom",
+        Left => "left",
+        Right => "right",
         Center => "center",
-        CenterRight => "center_right",
-        TopRight => "top_right",
         TopLeft => "top_left",
-        TopLeftCorner => "top_left_corner",
+        TopRight => "top_right",
+        BottomLeft => "bottom_left",
+        BottomRight => "bottom_right",
     }
 }
 

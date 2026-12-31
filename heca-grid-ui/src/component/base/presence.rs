@@ -122,10 +122,10 @@ impl Base {
                 .is_some_and(|hidden| hidden.now_untracked())
     }
 
-    /// A transparent wrapper with no participating child has no layout box.
+    /// Hidden, or with no box of its own and every child out of the layout.
     pub(crate) fn hidden_in_layout(&self) -> bool {
         self.is_hidden()
-            || (self.transparent
+            || (self.is_contents()
                 && !self.children.is_empty()
                 && self
                     .children

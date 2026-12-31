@@ -1,6 +1,7 @@
 use super::{Parent, Style};
 use crate::{
-    PropValue, ViewAnimation, ViewMarker, ViewNode, ViewOverflow, ViewRevealAlign, WidgetId,
+    PropValue, ViewAnimation, ViewMarker, ViewNode, ViewOverflow, ViewRevealAlign,
+    ViewScrollbarGutter, WidgetId,
 };
 
 builder!(
@@ -111,7 +112,7 @@ builder!(
 
 builder!(
     /// **A picker over its own children.** Open it and everything pickable beneath wears a letter;
-    /// typing one runs that node's `hint`. A transparent wrapper the rest of the time.
+    /// typing one runs that node's `hint`. A wrapper with no box of its own the rest of the time.
     ///
     /// [`open`](KeyHintGroup::open) is the whole of it — see there for why a picker needs no key of
     /// its own and no state from the host.
@@ -507,6 +508,11 @@ impl Scroll {
     /// Whether a scrollbar may appear (default `true`); off also gives back its gutter.
     pub fn scrollbars(self, on: bool) -> Self {
         self.prop("scrollbars", PropValue::Bool(on))
+    }
+    /// Keep the scrollbar's room while nothing scrolls (CSS `scrollbar-gutter`), so the region is
+    /// as wide whether its content scrolls or not.
+    pub fn scrollbar_gutter(self, gutter: ViewScrollbarGutter) -> Self {
+        self.prop("scrollbar_gutter", gutter)
     }
     /// Let the view move past the ends of its content, so a centred target still reaches the
     /// middle when there is nothing on one side of it.

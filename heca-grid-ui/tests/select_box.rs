@@ -84,8 +84,9 @@ fn an_empty_select_keeps_the_themes_width_and_a_short_one_hugs_its_options() {
 }
 
 /// **Every row spans the list and starts its content on the control's inset** — a row of the list
-/// is as wide as the list (its pill and hover tint reach the edges), and its content sits
-/// `widgets.select.padding_x` in, as the trigger's own text does, whatever the row's length.
+/// is as wide as the list beside its scrollbar's room (its pill and hover tint reach from the left
+/// edge to that room), and its content sits `widgets.select.padding_x` in, as the trigger's own
+/// text does, whatever the row's length.
 #[test]
 fn every_row_spans_the_list_and_starts_its_content_on_the_inset() {
     let theme = heca_theme::Theme::default();
@@ -98,12 +99,14 @@ fn every_row_spans_the_list_and_starts_its_content_on_the_inset() {
             .pick(&theme.widgets.select.padding_x)
             .resolve_in(font, &theme),
     );
-    let width = list.base().bounds.size.w;
+    // The list keeps its scrollbar's room whether it scrolls or not; a row spans the rest.
+    let width = list.base().content_rect().size.w;
+    assert!(width < list.base().bounds.size.w, "the bar's room is kept");
     for row in &list.base().children {
         let (bounds, content) = (row.base().bounds, row.base().children[0].base().bounds);
         assert!(
             (bounds.size.w - width).abs() < 0.5,
-            "a row spans the list: {} vs {width}",
+            "a row spans the list beside the bar's room: {} vs {width}",
             bounds.size.w
         );
         assert!(

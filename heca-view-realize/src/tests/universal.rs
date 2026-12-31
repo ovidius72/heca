@@ -228,7 +228,7 @@ fn a_described_action_row_carries_its_actions_into_the_overflow_menu() {
             .on_press(Intent::new(format!("pane.{}", name.to_lowercase())))
     };
     let node = ViewNode::new(WidgetId::ButtonGroup)
-        .prop("display", PropValue::Text("icon_only".into()))
+        .prop("display_mode", PropValue::Text("icon_only".into()))
         .child(action("Close", "close"))
         .child(action("Split", "square_split_horizontal"));
 
@@ -281,8 +281,9 @@ fn where_a_letter_sits_is_declarable_on_any_kind() {
     for kind in registered_ids() {
         let (emit, _fired) = recording_emitter();
         let node = sample_node(kind.clone())
-            .prop("hint_placement", PropValue::Text("center_right".into()))
+            .prop("hint_position", PropValue::Text("right".into()))
             .prop("hint_size", PropValue::Int(18))
+            .prop("hint_offset_x", PropValue::Text("2".into()))
             .prop("hint_offset_y", PropValue::Text("1".into()))
             .prop("hint_outside", PropValue::Bool(true))
             .prop("hint_anchor", PropValue::Text("header".into()))
@@ -291,21 +292,34 @@ fn where_a_letter_sits_is_declarable_on_any_kind() {
         let widget = realize(&node, &theme, &emit, &mut FormBindings::default())
             .expect("valid described test widget");
         let style = widget.base().hint_style.clone();
-        if style.placement != heca_grid_ui::widgets::HintPlacement::CenterRight {
-            missing.push(format!("{kind:?} (placement ignored)"));
+        if style.position != heca_grid_ui::widgets::HintPosition::Right {
+            missing.push(format!("{kind:?} (position ignored)"));
         }
         // An integer size is the same number of pixels as a fraction to whoever wrote it.
         if style.size != Some(18.0) {
             missing.push(format!("{kind:?} (size ignored: {:?})", style.size));
         }
-        if style.offset_y != heca_grid_ui::style::Space::Step(heca_grid_ui::style::Spacing::S1) {
-            missing.push(format!("{kind:?} (offset ignored: {:?})", style.offset_y));
+        use heca_grid_ui::style::{Space, Spacing};
+        if (style.offset_x, style.offset_y) != (Space::Step(Spacing::S2), Space::Step(Spacing::S1))
+        {
+            missing.push(format!(
+                "{kind:?} (offset ignored: {:?}, {:?})",
+                style.offset_x, style.offset_y
+            ));
         }
         if style.anchor.as_deref() != Some("header") {
             missing.push(format!("{kind:?} (anchor ignored: {:?})", style.anchor));
         }
-        if style.outside != Some(true) {
-            missing.push(format!("{kind:?} (outside ignored: {:?})", style.outside));
+        // Both ways: a button's own default is beside, every other kind's is over.
+        let over = realize(
+            &sample_node(kind.clone()).prop("hint_outside", PropValue::Bool(false)),
+            &theme,
+            &emit,
+            &mut FormBindings::default(),
+        )
+        .expect("valid described test widget");
+        if !style.outside() || over.base().hint_style.outside() {
+            missing.push(format!("{kind:?} (outside ignored)"));
         }
         // A **token name**, resolved against the live theme — never a hex literal written into
         // the description, so a letter follows a theme change with nothing rewritten.

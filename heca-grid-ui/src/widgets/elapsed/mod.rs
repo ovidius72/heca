@@ -104,11 +104,10 @@ impl Elapsed {
         });
         // The words follow the library's clock: worked out again when they change — once a second
         // for the first minute, then once a minute, an hour, a day — and the host sleeps between.
-        let mut base = Base::container();
+        let mut base = Base::container().contents();
         let reads = said.clone();
         let words = base.timer(move || reads.words());
         let label = label.text(move || words.get());
-        crate::component::wrap_transparently(&mut base, &label);
         Self {
             base: base.child(label),
             said,

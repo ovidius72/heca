@@ -1,6 +1,6 @@
 //! A content-sized box with a vertical resize grip, composed from Grid, Line and Splitter.
 
-use crate::builders::{IntoComponent, PlaceExt, PresenceExt};
+use crate::builders::{IntoChildren, PlaceExt, PresenceExt};
 use crate::style::Length;
 use crate::{Base, Component, Glyph, Grid, Icon, LayoutExt, Parent, Splitter};
 use heca_reactive::{Signal, SignalGet, SignalUpdate, signal};
@@ -19,15 +19,17 @@ const GRIP_AREA: &str = "grip";
 /// The content's pixel minimum is preserved, so an Input retains a complete readable line.
 ///
 /// ```
-/// use heca_grid_ui::{Input, Resizable, LayoutExt};
-/// let editor = Resizable::new(Input::new().multiline(true))
+/// use heca_grid_ui::{Input, Resizable, LayoutExt, Parent};
+/// let editor = Resizable::new()
+///     .child(Input::new().multiline(true))
 ///     .min_height(60.0).max_height(240.0).width("100%");
 /// ```
 ///
 /// The default grip is three diagonal corner strokes, at the inherited font size. Override with
 /// [`grip`](Self::grip). There are no new key bindings; Splitter owns pointer capture.
 /// The grip overlays the bottom-right corner with the theme's `xs` inset; it adds no footer row.
-/// Described children form the content (several children are stacked in a column).
+/// Its children are its content: one box, or a column holding them when there are several — on
+/// both authoring paths.
 ///
 /// ```ignore
 /// use heca_view::{ViewNode, WidgetId, PropValue};
@@ -43,19 +45,22 @@ pub struct Resizable {
     requested: Signal<Option<f32>>,
     actual: Rc<Cell<f32>>,
     minimum: Rc<Cell<f32>>,
+    /// The area a lone content box named itself before it was placed as the content: given back
+    /// when a later `child` puts it beside others in the content's column.
+    lone_area: Option<Option<String>>,
 }
 
 #[heca_grid_ui_macros::props]
 impl Resizable {
-    /// Wrap any content. Starts at natural height and preserves the content's pixel minimum.
-    pub fn new(content: impl IntoComponent) -> Self {
+    /// An empty resizable box; [`child`](Parent::child) gives it its content. Starts at natural
+    /// height and preserves the content's pixel minimum.
+    pub fn new() -> Self {
         let grid = Grid::new()
             .template_column("1fr")
             .template_row("auto")
             .template_area([CONTENT_AREA])
             .keyboard_to(CONTENT_AREA)
             .align_self("start");
-        let content = content.into_component().shrink(1.0);
         let requested = signal(None::<f32>);
         let actual = Rc::new(Cell::new(0.0));
         let minimum = Rc::new(Cell::new(0.0));
@@ -79,15 +84,14 @@ impl Resizable {
                         ));
                     }),
             );
-        let mut grid = grid
-            .child(content.area(CONTENT_AREA))
-            .child(handle.row(1).column(1).area(HANDLE_AREA));
+        let mut grid = grid.child(handle.row(1).column(1).area(HANDLE_AREA));
         grid.base_mut().resizable_height(minimum.clone(), requested);
         Self {
             grid,
             requested,
             actual,
             minimum,
+            lone_area: None,
         }
     }
 
@@ -103,6 +107,40 @@ impl Resizable {
             *grip = crate::WidgetModel::new(Icon::new(glyph).row(1).column(1).area(GRIP_AREA));
         }
         self
+    }
+}
+
+impl Default for Resizable {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Its children are one box, the content: a `child` that follows another adds to it.
+impl Parent for Resizable {
+    fn place_content(&mut self, slot: Option<&str>, children: impl IntoChildren) {
+        debug_assert!(slot.is_none(), "a resizable has no slot named {slot:?}");
+        let parts = &mut self.grid.base_mut().children;
+        let held = parts
+            .iter()
+            .position(|part| part.base().grid_area.as_deref() == Some(CONTENT_AREA))
+            .map(|at| parts.remove(at))
+            .map(|mut held| {
+                // Only the content's box is placed: a lone box held so far is itself again.
+                if let Some(area) = self.lone_area.take() {
+                    held.base_mut().grid_area = area;
+                }
+                held
+            });
+        if let Some(content) = Base::added_to_one(held, children) {
+            if !content.base().implicit_slot_column {
+                self.lone_area = Some(content.base().grid_area.clone());
+            }
+            self.grid
+                .base_mut()
+                .children
+                .insert(0, content.area(CONTENT_AREA));
+        }
     }
 }
 

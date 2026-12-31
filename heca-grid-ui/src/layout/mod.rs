@@ -163,6 +163,8 @@ pub(crate) struct RetainedLayout {
     live: HashSet<taffy::NodeId>,
     /// How long published boxes have kept asking for another layout — see [`BoxFeedback`].
     feedback: BoxFeedback,
+    /// The box a root with no box of its own lays out what it holds in, once it holds several.
+    window_box: Option<taffy::NodeId>,
 }
 
 /// **Published boxes that never settle.** A follower of a box that changes the layout runs the
@@ -224,6 +226,7 @@ impl RetainedLayout {
             id,
             live: HashSet::new(),
             feedback: BoxFeedback::default(),
+            window_box: None,
         }
     }
 }
@@ -260,6 +263,11 @@ pub struct LayoutEngine {
     /// What the node being built is laid out with that only its parent knows, set by its parent
     /// just before building it (see `FromParent` in `build.rs`).
     from_parent: build::FromParent,
+    /// What a `View` was given where it was placed, set by the `View` just before its root is
+    /// built (see `ViewPatch` in `build/contents.rs`).
+    view_patch: Option<build::ViewPatch>,
+    /// The retained tree's [`window_box`](RetainedLayout::window_box), moved in with it.
+    window_box: Option<taffy::NodeId>,
 }
 
 impl LayoutEngine {
@@ -276,6 +284,8 @@ impl LayoutEngine {
             last_published: Vec::new(),
             feedback: BoxFeedback::default(),
             from_parent: build::FromParent::default(),
+            view_patch: None,
+            window_box: None,
             base_font: None,
             input_style: heca_theme::InputStyle::default(),
             dialog_style: heca_theme::DialogStyle::default(),
@@ -352,11 +362,13 @@ impl LayoutEngine {
             id,
             live,
             feedback,
+            window_box,
         } = *retained;
         self.tree = tree;
         self.tree_id = id;
         self.live = live;
         self.feedback = feedback;
+        self.window_box = window_box;
         let laid_out = self.settle(root, available);
         if laid_out {
             self.hold_back_box_feedback(root);
@@ -372,6 +384,7 @@ impl LayoutEngine {
                 id,
                 live,
                 feedback,
+                window_box: self.window_box.take(),
             })
         });
         if let Some(previous) = restore {
@@ -396,8 +409,8 @@ impl LayoutEngine {
         // firing, a widget revealed. This only closes the case where the layout is what prompted
         // it.
         //
-        // ⚠️ **Bounded, because a widget may genuinely never settle.** `Display::Auto` is the known
-        // case: taking the words off makes the row narrower, so it then fits, which is the
+        // ⚠️ **Bounded, because a widget may genuinely never settle.** `DisplayMode::Auto` is the
+        // known case: taking the words off makes the row narrower, so it then fits, which is the
         // condition for putting them back. A cap turns that into a fixed cost per frame instead of
         // a hang, and leaves it looking exactly as it does today.
         for _ in 0..Self::SETTLE_PASSES {
@@ -524,7 +537,9 @@ impl LayoutEngine {
 
     /// Recursively copy computed layout into `Base.bounds`, accumulating origin.
     fn assign(&mut self, c: &mut dyn Component, origin: Point) {
-        use heca_reactive::SignalGet as _;
+        if c.base().is_contents() {
+            return self.assign_contents(c, origin);
+        }
         // A component the build did not reach has no node: it keeps the bounds it had.
         let Some(offset) = c.base().node.and_then(|node| self.local_box(node)) else {
             return;
@@ -539,7 +554,45 @@ impl LayoutEngine {
         // The values read now, current before this widget's own `on_layout` below; the followed
         // ones are written from the same values, all together once the walk is done.
         c.base_mut().offset_box = offset;
-        c.base_mut().content_size = self.content_reach(c);
+        c.base_mut().content_size = build::reach(c, &|node| self.local_box(node));
+        self.publish_box(c, offset);
+        let child_count = c.base().children.len();
+        for i in 0..child_count {
+            let child = &mut c.base_mut().children[i];
+            self.assign(child.as_mut(), abs);
+        }
+        // Post-order: this node's bounds and all descendants' are now freshly
+        // computed, so a widget can reset layout-derived state (e.g. a scroll
+        // viewport clears the shift baked into its children's bounds).
+        c.on_layout();
+    }
+
+    /// **A widget with no box of its own**: what it holds was laid out in its parent's box, so it
+    /// is placed from the same origin, and its rect is the area that covers.
+    fn assign_contents(&mut self, c: &mut dyn Component, origin: Point) {
+        if c.base().node.is_none() {
+            return;
+        }
+        let child_count = c.base().children.len();
+        for i in 0..child_count {
+            let child = &mut c.base_mut().children[i];
+            self.assign(child.as_mut(), origin);
+        }
+        let covered = build::covered_box(c).unwrap_or(Rectangle::new(origin, Size::default()));
+        let offset = Rectangle::new(
+            Point::new(covered.loc.x - origin.x, covered.loc.y - origin.y),
+            covered.size,
+        );
+        c.base_mut().bounds = covered;
+        c.base_mut().offset_box = offset;
+        c.base_mut().content_size = covered.size;
+        self.publish_box(c, offset);
+        c.on_layout();
+    }
+
+    /// Offer the box and the sizes `c` publishes, as this pass found them.
+    fn publish_box(&mut self, c: &dyn Component, offset: Rectangle) {
+        use heca_reactive::SignalGet as _;
         if let Some(published) = c.base().published_box() {
             let changed = published.get_untracked() != offset;
             self.offer(Published::Box(published, offset), changed);
@@ -554,15 +607,6 @@ impl LayoutEngine {
                 self.offer(Published::Size(published, now), changed);
             }
         }
-        let child_count = c.base().children.len();
-        for i in 0..child_count {
-            let child = &mut c.base_mut().children[i];
-            self.assign(child.as_mut(), abs);
-        }
-        // Post-order: this node's bounds and all descendants' are now freshly
-        // computed, so a widget can reset layout-derived state (e.g. a scroll
-        // viewport clears the shift baked into its children's bounds).
-        c.on_layout();
     }
 }
 
@@ -709,21 +753,6 @@ impl LayoutEngine {
             }
         }
         feedback.forced = 0;
-    }
-
-    /// How far `c`'s in-flow children reach from its top-left — not floored at its own size.
-    fn content_reach(&self, c: &dyn Component) -> Size {
-        c.base()
-            .children
-            .iter()
-            .filter(|child| crate::component::is_in_flow(child.as_ref()))
-            .filter_map(|child| self.local_box(child.base().node?))
-            .fold(Size::default(), |reach, offset| {
-                Size::new(
-                    reach.w.max(offset.loc.x + offset.size.w),
-                    reach.h.max(offset.loc.y + offset.size.h),
-                )
-            })
     }
 }
 

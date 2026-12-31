@@ -1,6 +1,6 @@
 //! **The options a value chooses from** — what [`Tabs`](super::Tabs) and
 //! [`Select`](super::Select) hold. Their options are their [`Choice`] children, found by type at
-//! each layout (inside a wrapper transparent to layout too), so they are given as any children are:
+//! each layout (inside a widget with no box of its own too), so they are given as any children are:
 //! `.child(..)`, also a list that changes. The value is the chosen option's `value` — a `String`,
 //! not a position — controlled or uncontrolled as every value the user changes
 //! ([`Controlled`]).
@@ -342,8 +342,7 @@ fn highlighted_index(values: &[OptionId], previous: &OptionId) -> Option<usize> 
         .position(|row| row.value == previous.value && row.enabled())
 }
 
-/// Every [`Choice`] among `children`, in order, looking inside a wrapper transparent to layout —
-/// to the layout it *is* the widget it wraps.
+/// Every [`Choice`] among `children`, in order, including choices projected through slots.
 fn walk(
     children: &mut [crate::WidgetModel],
     path: &mut Vec<usize>,
@@ -361,7 +360,7 @@ fn walk(
         path.push(index);
         if let Some(choice) = child.as_mut().as_any_mut().downcast_mut::<Choice>() {
             f(choice, path, active);
-        } else if child.base().transparent {
+        } else if child.base().projects_children() {
             pending |= active && child.base().view_phase != crate::component::ViewPhase::Ready;
             pending |= walk(&mut child.base_mut().children, path, active, f);
         }

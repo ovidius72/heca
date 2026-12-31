@@ -66,3 +66,38 @@ fn item_keys_move_the_keyboard_across_a_row_only_when_asked() {
         );
     }
 }
+
+/// **A panel given as several is one box** — a list, fixed or following a value, is one column
+/// holding its members in order; the layer decorates and places that column, not each member.
+#[test]
+fn a_panel_given_as_a_list_is_one_column_of_them() {
+    let row = |key: &'static str| Flex::row().height(20.0).key(key);
+    let names = heca_reactive::signal(vec!["first", "second"]);
+    for mut overlay in [
+        Overlay::new()
+            .panel([row("first"), row("second")])
+            .default_open(true),
+        Overlay::new()
+            .panel(names.map(move |name| row(name)))
+            .default_open(true),
+    ] {
+        LayoutEngine::new().compute(&mut overlay, Size::new(400.0, 300.0));
+        let panel = heca_grid_ui::area(&overlay, Overlay::PANEL)
+            .expect("one panel")
+            .base()
+            .content_rect();
+        let at = |key| {
+            heca_grid_ui::node_with_key(&overlay, key)
+                .expect(key)
+                .base()
+                .bounds
+        };
+        let (first, second) = (at("first"), at("second"));
+        assert_eq!(second.loc.y - first.loc.y, 20.0, "stacked, in order");
+        assert_eq!(
+            (first.loc.y, second.loc.y + second.size.h),
+            (panel.loc.y, panel.loc.y + panel.size.h),
+            "inside the panel's edge, it holds both"
+        );
+    }
+}

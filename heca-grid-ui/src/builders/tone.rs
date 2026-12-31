@@ -30,9 +30,14 @@ pub trait ToneExt: LayoutTarget + Sized {
     /// **Override the accent — for this widget and everything inside it.**
     ///
     /// ```ignore
-    /// Surface::new().accent(theme.colors.danger)   // this card is a danger card
+    /// Surface::new().accent(Tone::Danger)          // this card is a danger card
     ///     .child(Button::from("Delete"))            // …and this follows, without being told
     /// ```
+    ///
+    /// **A colour or a meaning.** A [`Tone`](crate::Tone) names the theme's colour for a meaning
+    /// and is resolved when the widget is drawn, so it follows a theme reload — the way to say
+    /// "the theme's red" from a widget built before any theme exists. A colour is that colour,
+    /// fixed or live.
     ///
     /// **The theme is always first.** Set nothing and every widget reads the theme's accent, which
     /// is what almost everything should do. The order is: **this widget's own → the nearest
@@ -55,7 +60,8 @@ pub trait ToneExt: LayoutTarget + Sized {
     /// reader has only this note.
     ///
     /// ⚠️ **A literal colour does not follow a theme reload**, the same trade every other colour
-    /// override makes. A `Signal<Color>`, memo or closure instead supplies a live accent.
+    /// override makes: name a [`Tone`](crate::Tone) for the theme's colour. A `Signal<Color>`, memo
+    /// or closure supplies a live accent.
     /// Changing it repaints the subtree without layout; a later declaration replaces its source.
     ///
     /// **Why it exists.** A subtree that needed its own accent used to get one by being painted
@@ -66,23 +72,15 @@ pub trait ToneExt: LayoutTarget + Sized {
     ///
     /// Read back with [`PaintCx::accent`](crate::component::PaintCx::accent), which applies the
     /// whole order above. Applied to the subtree by `paint_child`, so nothing opts in.
-    fn accent(mut self, c: impl super::IntoLive<Color>) -> Self {
-        #[derive(PartialEq)]
-        struct Accent;
-        let value = c.into_live();
+    fn accent<M>(mut self, accent: impl IntoAccent<M>) -> Self {
         let base = self.layout_target().base_mut();
-        if value.changes() {
-            let watched = value.clone();
-            base.repaint_on_as(Accent, move || {
-                watched.now();
-            });
-            base.style.visual.accent = None;
-            base.live_accent = Some(value);
-        } else {
-            base.unfollow(&Accent);
-            base.live_accent = None;
-            base.style.visual.accent = Some(value.now_untracked());
-        }
+        // Written, fixed, live or by meaning: on a `View`, it replaces its root's own accent. One
+        // property in two slots, so writing one clears the other.
+        base.style.author(&[
+            crate::style::StyleField::Accent,
+            crate::style::StyleField::AccentTone,
+        ]);
+        accent.write_accent(base);
         self
     }
 
@@ -113,6 +111,45 @@ pub trait ToneExt: LayoutTarget + Sized {
 }
 
 impl<T: Component + Sized> ToneExt for T {}
+
+/// **What [`accent`](ToneExt::accent) takes**: a colour — fixed, a `Signal`, a `Memo` or a function
+/// — or a [`Tone`](crate::Tone), the theme's colour for a meaning, resolved when drawn.
+pub trait IntoAccent<M> {
+    #[doc(hidden)]
+    fn write_accent(self, base: &mut crate::Base);
+}
+
+/// The key a live accent repaints under.
+#[derive(PartialEq)]
+struct LiveAccent;
+
+impl<T: super::IntoLive<Color, S>, S> IntoAccent<(S,)> for T {
+    fn write_accent(self, base: &mut crate::Base) {
+        let value = self.into_live();
+        base.style.visual.accent_tone = None;
+        if value.changes() {
+            let watched = value.clone();
+            base.repaint_on_as(LiveAccent, move || {
+                watched.now();
+            });
+            base.style.visual.accent = None;
+            base.live_accent = Some(value);
+        } else {
+            base.unfollow(&LiveAccent);
+            base.live_accent = None;
+            base.style.visual.accent = Some(value.now_untracked());
+        }
+    }
+}
+
+impl IntoAccent<crate::Tone> for crate::Tone {
+    fn write_accent(self, base: &mut crate::Base) {
+        base.unfollow(&LiveAccent);
+        base.live_accent = None;
+        base.style.visual.accent = None;
+        base.style.visual.accent_tone = Some(self);
+    }
+}
 
 impl ToneExt for crate::WidgetModel {}
 

@@ -2,7 +2,7 @@
 
 use heca_grid_ui::builders::{LayoutExt, LiveValue, Parent, PresenceExt};
 use heca_grid_ui::component::{Component, View};
-use heca_grid_ui::style::Spacing;
+use heca_grid_ui::style::{Length, Spacing};
 use heca_grid_ui::widgets::{Ellipsis, Flex, Glyph, Icon, Label};
 
 /// **Where something is** — a folder glyph and a path beside it, cut from the front so the end of
@@ -49,6 +49,12 @@ impl View for FolderLine {
             .align("center")
             .gap(Spacing::S1_5)
             .padding_x(self.indent.unwrap_or(Spacing::S0))
+            // **Never wider than what holds it** — CSS `max-width: 100%` — so the path is cut at
+            // its holder's edge. A row sized by its content is as wide as the whole path (text that
+            // does not wrap counts all of it), so where the holder does not stretch it — a column
+            // that centres it (the exposé's card), one with no width of its own — it grew past the
+            // holder instead of being cut. See `docs/widgets.md` → Label → "Where it is cut".
+            .max_width(Length::FULL)
             .child(Icon::new(Glyph::Folder))
             // **Cut from the FRONT, so the tail survives**: `…/projects/heca` says more than
             // `~/projects/he…`, and a path's last components are the ones that tell two apart.

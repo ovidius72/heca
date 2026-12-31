@@ -1,9 +1,11 @@
 use super::*;
+use crate::builders::LayoutExt as _;
 use crate::component::WidgetIntent;
 use crate::component::{Event, Handled};
 use crate::event::PointerButton;
 use crate::layout::LayoutEngine;
 use crate::scene::{DrawCommand, RectCmd, Scene};
+use crate::style::Length;
 use crate::theme::Theme;
 use crate::widgets::Flex;
 use heca_core::layout::Size;
@@ -33,13 +35,13 @@ fn child() -> Flex {
 fn scope_holding_keyboard() -> FocusScope {
     let inner = child();
     inner.base().focus(true);
-    FocusScope::new(inner)
+    FocusScope::new().child(inner)
 }
 
 #[test]
 fn an_unfocused_wrapper_draws_nothing_of_its_own() {
     let theme = Theme::default();
-    let mut ring = FocusScope::new(child());
+    let mut ring = FocusScope::new().child(child());
     assert!(
         painted(&mut ring, &theme).is_empty(),
         "a wrapper that has no focus must be invisible",
@@ -63,7 +65,7 @@ fn a_wrapper_with_the_keyboard_inside_outlines_the_child_in_the_themes_focus_col
 #[test]
 fn the_outline_follows_the_keyboard_without_a_rebuild() {
     let theme = Theme::default();
-    let mut ring = FocusScope::new(child());
+    let mut ring = FocusScope::new().child(child());
     assert!(painted(&mut ring, &theme).is_empty());
     ring.base().children[0].base().focus(true);
     assert!(
@@ -108,7 +110,7 @@ fn the_wrapper_hugs_its_child_so_the_outline_lands_on_it() {
     assert_eq!(
         (outer.size.w, outer.size.h),
         (inner.size.w, inner.size.h),
-        "a transparent wrapper measures exactly its child",
+        "a wrapper with no box of its own is the area its child covers",
     );
 }
 
@@ -157,7 +159,7 @@ impl Component for Probe {
 /// A scope that holds the keyboard **itself**, around content that does not.
 fn scope(focused: bool) -> (FocusScope, std::rc::Rc<std::cell::RefCell<Vec<String>>>) {
     let (probe, seen) = Probe::new();
-    let scope = FocusScope::new(probe);
+    let scope = FocusScope::new().child(probe);
     if focused {
         scope.base().focus(true);
     }
@@ -171,7 +173,7 @@ fn dock(focused: bool) -> (FocusScope, std::rc::Rc<std::cell::RefCell<Vec<String
     if focused {
         probe.base().focus(true);
     }
-    (FocusScope::new(probe), seen)
+    (FocusScope::new().child(probe), seen)
 }
 
 /// A widget intent reaches the widget that holds the keyboard.
@@ -299,7 +301,7 @@ fn a_boxed_subtree_can_be_wrapped() {
     let inner = child();
     inner.base().focus(true);
     let body: crate::WidgetModel = crate::WidgetModel::new(inner);
-    let mut ring = FocusScope::new(body);
+    let mut ring = FocusScope::new().child(body);
     let theme = Theme::default();
     assert!(!painted(&mut ring, &theme).is_empty());
 }
@@ -309,7 +311,7 @@ fn a_boxed_subtree_can_be_wrapped() {
 /// inside it takes the keyboard.
 #[test]
 fn the_keyboard_arriving_inside_asks_for_the_ring() {
-    let mut scope = FocusScope::new(child());
+    let mut scope = FocusScope::new().child(child());
     LayoutEngine::new().compute(&mut scope, Size::new(200.0, 100.0));
     scope.base().clear_needs_paint();
     crate::node_at(&scope, &[0])

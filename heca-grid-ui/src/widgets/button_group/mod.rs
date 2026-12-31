@@ -36,10 +36,10 @@ pub(super) const OVERFLOW_AREA: &str = "overflow";
 /// **How much of each button is shown**, before the group has to give any of them up.
 ///
 /// It governs stages 1 and 2 only. Collapsing into the menu still happens whenever the buttons
-/// genuinely do not fit, whichever display is pinned — otherwise pinning [`Full`](Display::Full)
-/// would bring back the squashing this widget exists to end.
+/// genuinely do not fit, whichever display is pinned — otherwise pinning
+/// [`Full`](DisplayMode::Full) would bring back the squashing this widget exists to end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, heca_grid_ui_macros::PropName)]
-pub enum Display {
+pub enum DisplayMode {
     /// Words while there is room for them, icons once there is not.
     ///
     /// ⚠️ **Not settled.** Taking the words off makes the row narrower, so the row then fits — and
@@ -89,7 +89,7 @@ use trigger::trigger;
 /// A row of related actions that fits the space it is given.
 pub struct ButtonGroup {
     base: Base,
-    display: Display,
+    display_mode: DisplayMode,
     /// The variant its buttons take unless they name their own — see [`variant`](Self::variant).
     variant: Signal<Option<ButtonVariant>>,
     /// **How many leading buttons are shown.** The rest are in the menu. Each button follows it —
@@ -132,7 +132,7 @@ impl ButtonGroup {
             .content_before(OVERFLOW_AREA);
         Self {
             base,
-            display: Display::default(),
+            display_mode: DisplayMode::default(),
             variant,
             shown,
             wanted_with_words: Cell::new(0.0),
@@ -223,14 +223,14 @@ impl ButtonGroup {
         self
     }
 
-    /// Whether the buttons show their words (default [`Display::Auto`]).
+    /// Whether the buttons show their words (default [`DisplayMode::IconOnly`]).
     #[heca_grid_ui_macros::prop]
-    pub fn display(mut self, display: Display) -> Self {
-        self.display = display;
+    pub fn display_mode(mut self, mode: DisplayMode) -> Self {
+        self.display_mode = mode;
         // **Start in the mode that was asked for**, so a group pinned to icons never renders its
         // words even once. Starting in the other one and correcting on the next pass is a visible
         // flash on the first frame, and a second one on every rebuild.
-        self.words.set(display != Display::IconOnly);
+        self.words.set(mode != DisplayMode::IconOnly);
         self
     }
 
@@ -304,10 +304,10 @@ impl Component for ButtonGroup {
             }
         }
 
-        let words = match self.display {
-            Display::Full => true,
-            Display::IconOnly => false,
-            Display::Auto => {
+        let words = match self.display_mode {
+            DisplayMode::Full => true,
+            DisplayMode::IconOnly => false,
+            DisplayMode::Auto => {
                 if self.buttons().any(|b| b.glyph_summary().is_none()) {
                     // Nothing to fall back to; hiding the words would leave empty boxes.
                     true
@@ -475,12 +475,14 @@ impl ButtonGroup {
     fn apply_words(&mut self) {
         let count = self.buttons.get_untracked();
         let shown = self.shown.get_untracked().min(count);
-        let words = match self.display {
-            Display::Full => true,
-            Display::IconOnly => false,
+        let words = match self.display_mode {
+            DisplayMode::Full => true,
+            DisplayMode::IconOnly => false,
             // A button with no icon has nothing to fall back to, so words stay: dropping them
             // would leave an empty box.
-            Display::Auto => shown == count && self.buttons().all(|b| b.glyph_summary().is_some()),
+            DisplayMode::Auto => {
+                shown == count && self.buttons().all(|b| b.glyph_summary().is_some())
+            }
         };
         if self.words.get_untracked() != words {
             self.words.set(words);

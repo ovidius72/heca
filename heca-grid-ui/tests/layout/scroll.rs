@@ -1,16 +1,251 @@
 use super::*;
+use heca_grid_ui::style::Display;
+
+fn measured_rows(count: impl heca_grid_ui::builders::IntoLive<usize>) -> ScrollRegion {
+    ScrollRegion::new()
+        .padding(0)
+        .gap(0)
+        .visible_children(count)
+        .child([Flex::row().height(30), Flex::row().height(30)])
+}
+
+#[test]
+fn a_growing_row_window_can_exceed_its_preferred_height() {
+    let short = Length::Percent(0.025);
+    for (height, maximum, grow, flex, expected) in [
+        (Length::Px(20.0), Length::Auto, 0.0, None, 20.0),
+        (Length::Px(20.0), Length::Auto, 1.0, None, 30.0),
+        (short, Length::Auto, 0.0, None, 10.0),
+        (short, Length::Auto, 1.0, None, 30.0),
+        (short, Length::Percent(0.75), 0.0, None, 10.0),
+        (short, Length::Percent(0.75), 1.0, None, 30.0),
+        (short, Length::Px(20.0), 1.0, None, 20.0),
+        (short, Length::Auto, 0.0, Some(1.0), 30.0),
+        (short, Length::Percent(0.75), 0.0, Some(1.0), 30.0),
+        (short, Length::Px(20.0), 0.0, Some(1.0), 20.0),
+        (Length::Auto, Length::Percent(0.05), 0.0, Some(1.0), 20.0),
+    ] {
+        for wrapped in [false, true] {
+            let mut rows = measured_rows(1)
+                .height(height)
+                .max_height(maximum)
+                .grow(grow)
+                .key("rows");
+            if let Some(part) = flex {
+                rows = rows.flex(part);
+            }
+            let root = Flex::column().height(400);
+            let root = if wrapped {
+                root.child(
+                    heca_grid_ui::FocusScope::new().child(heca_grid_ui::KeyHint::new().child(rows)),
+                )
+            } else {
+                root.child(rows)
+            };
+            let mut root = root.child(Flex::row().height(20).key("after"));
+            LayoutEngine::new().compute(&mut root, Size::new(200.0, 400.0));
+            let rows = node_with_key(&root, "rows").expect("the scroll viewport");
+            let after = node_with_key(&root, "after").expect("the following row");
+            assert_eq!(
+                (rows.base().bounds.size.h, after.base().bounds.loc.y),
+                (expected, expected),
+                "height {height:?}, maximum {maximum:?}, grow {grow}, flex {flex:?}, wrapped {wrapped}"
+            );
+        }
+    }
+}
+
+/// **A row window in wrappers with no box of their own is laid out as it is unwrapped** — its
+/// minimum, its margins and its shares are of the column, whatever wraps it.
+#[test]
+fn a_row_window_in_wrappers_without_a_box_is_laid_out_as_unwrapped() {
+    type Rows = fn() -> ScrollRegion;
+    type Wrap = fn(ScrollRegion) -> heca_grid_ui::WidgetModel;
+    let cases: [(&str, Rows); 6] = [
+        ("a relative minimum", || measured_rows(1).min_height("25%")),
+        ("a margin", || measured_rows(1).min_height("25%").margin(5)),
+        ("a relative margin", || {
+            measured_rows(1)
+                .margin_top(Length::Percent(0.05))
+                .margin_bottom(Length::Percent(0.05))
+        }),
+        ("a preferred share", || measured_rows(1).height("5%")),
+        ("a capped share", || {
+            measured_rows(2).height(Length::HALF).max_height("5%")
+        }),
+        ("a share that grows", || {
+            measured_rows(1).height("2.5%").grow(1.0)
+        }),
+    ];
+    let wrappers: [(&str, Wrap); 2] = [
+        ("one wrapper", |rows| {
+            heca_grid_ui::WidgetModel::new(heca_grid_ui::FocusScope::new().child(rows))
+        }),
+        ("two wrappers", |rows| {
+            heca_grid_ui::WidgetModel::new(
+                heca_grid_ui::FocusScope::new().child(heca_grid_ui::KeyHint::new().child(rows)),
+            )
+        }),
+    ];
+    for (name, rows) in cases {
+        for height in [400.0, 800.0] {
+            let place = |rows: heca_grid_ui::WidgetModel| {
+                let mut root = Flex::column()
+                    .height(height)
+                    .child(rows)
+                    .child(Flex::row().height(20).key("after"));
+                LayoutEngine::new().compute(&mut root, Size::new(200.0, height));
+                let rows = node_with_key(&root, "rows").expect("the scroll viewport");
+                let after = node_with_key(&root, "after").expect("the following row");
+                (rows.base().bounds, after.base().bounds.loc.y)
+            };
+            let plain = place(heca_grid_ui::WidgetModel::new(rows().key("rows")));
+            for (wrapped, wrap) in wrappers {
+                assert_eq!(
+                    place(wrap(rows().key("rows"))),
+                    plain,
+                    "{name} in {wrapped}, column {height}"
+                );
+            }
+        }
+    }
+}
+
+/// **A wrapper with a box of its own holds a row window as any box does** — its limits, its
+/// minimum and its padding are its box's, and what the rows ask in shares is of that box.
+#[test]
+fn a_wrapper_with_its_own_box_holds_a_row_window_as_a_box_does() {
+    type Wrap = fn(ScrollRegion) -> heca_grid_ui::FocusScope;
+    // The rows' top and height, the wrapper's height, and where the next row starts.
+    let cases: [(&str, Wrap, (f64, f64), f64); 6] = [
+        (
+            "a maximum",
+            |rows| {
+                heca_grid_ui::FocusScope::new()
+                    .display(Display::Flex)
+                    .max_height(20)
+                    .child(rows)
+            },
+            (0., 20.),
+            20.,
+        ),
+        (
+            "a relative maximum",
+            |rows| {
+                heca_grid_ui::FocusScope::new()
+                    .display(Display::Flex)
+                    .max_height("5%")
+                    .child(rows)
+            },
+            (0., 20.),
+            20.,
+        ),
+        (
+            "a minimum",
+            |rows| {
+                heca_grid_ui::FocusScope::new()
+                    .display(Display::Flex)
+                    .min_height(100)
+                    .child(rows)
+            },
+            (0., 30.),
+            100.,
+        ),
+        (
+            "padding",
+            |rows| {
+                heca_grid_ui::FocusScope::new()
+                    .display(Display::Flex)
+                    .padding_y(10)
+                    .child(rows)
+            },
+            (10., 30.),
+            50.,
+        ),
+        (
+            "a share of the wrapper",
+            |rows| {
+                heca_grid_ui::FocusScope::new()
+                    .display(Display::Flex)
+                    .height(100)
+                    .child(rows.min_height("50%"))
+            },
+            (0., 50.),
+            100.,
+        ),
+        (
+            "a nested box",
+            |rows| {
+                heca_grid_ui::FocusScope::new().child(
+                    heca_grid_ui::KeyHint::new()
+                        .display(Display::Flex)
+                        .padding_y(10)
+                        .max_height(20)
+                        .child(rows),
+                )
+            },
+            (10., 0.),
+            20.,
+        ),
+    ];
+    for (name, wrap, (top, height), outer) in cases {
+        let mut root = Flex::column()
+            .height(400)
+            .child(wrap(measured_rows(1).key("rows")).key("wrapper"))
+            .child(Flex::row().height(20).key("after"));
+        LayoutEngine::new().compute(&mut root, Size::new(200.0, 400.0));
+        let bounds = |key| node_with_key(&root, key).expect(key).base().bounds;
+        let (rows, wrapper, after) = (bounds("rows"), bounds("wrapper"), bounds("after"));
+        assert_eq!(
+            (rows.loc.y, rows.size.h, wrapper.size.h, after.loc.y),
+            (top, height, outer, outer),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_wrapped_row_window_reserves_space_for_its_edges() {
+    for (width, padding, margin, max_height, viewport, following) in [
+        (200., 5, Length::Px(0.), Length::Auto, 30., 40.),
+        (200., 20, Length::Px(0.), Length::Auto, 30., 70.),
+        (200., 0, Length::Px(5.), Length::Auto, 30., 40.),
+        (200., 5, Length::Px(5.), Length::Percent(0.10), 20., 40.),
+        (200., 5, Length::Percent(0.05), Length::Auto, 30., 60.),
+        (300., 5, Length::Percent(0.05), Length::Auto, 30., 70.),
+    ] {
+        let rows = measured_rows(1)
+            .margin_top(margin)
+            .margin_bottom(margin)
+            .key("rows");
+        let mut root = Flex::column()
+            .width(width)
+            .height(400)
+            .align("stretch")
+            .child(
+                heca_grid_ui::FocusScope::new()
+                    .display(Display::Flex)
+                    .padding_y(padding)
+                    .max_height(max_height)
+                    .child(rows),
+            )
+            .child(Flex::row().height(20).key("after"));
+        LayoutEngine::new().compute(&mut root, Size::new(width, 400.));
+        let rows = node_with_key(&root, "rows").expect("the scroll viewport");
+        let after = node_with_key(&root, "after").expect("the following row");
+        assert_eq!(
+            (rows.base().bounds.size.h, after.base().bounds.loc.y),
+            (viewport, following),
+            "width {width}, padding {padding}, margin {margin:?}, maximum {max_height:?}",
+        );
+    }
+}
 
 #[test]
 fn visible_children_wakes_layout_and_releases_the_old_measurement() {
     use heca_reactive::{SignalUpdate as _, signal};
     let count = signal(1usize);
-    let rows = || {
-        ScrollRegion::new()
-            .padding(0)
-            .gap(0)
-            .visible_children(count)
-            .child([Flex::row().height(30), Flex::row().height(30)])
-    };
+    let rows = || measured_rows(count);
     let mut region = rows().max_height(50);
     let mut layout = LayoutEngine::new();
     let room = Size::new(200.0, 100.0);

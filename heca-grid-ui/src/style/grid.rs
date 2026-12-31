@@ -384,25 +384,7 @@ impl GridTemplate<'_> {
     /// **Where a named area sits** — the bounding box of every cell carrying that name. `.` and `_`
     /// mark an empty cell and name nothing.
     pub fn area(&self, name: &str) -> Option<GridCell> {
-        let mut found: Option<(u16, u16, u16, u16)> = None; // min_c, max_c, min_r, max_r
-        for (r, line) in self.areas.iter().enumerate() {
-            for (c, token) in line.split_whitespace().enumerate() {
-                if token != name {
-                    continue;
-                }
-                let (col, row) = (c as u16 + 1, r as u16 + 1);
-                found = Some(match found {
-                    None => (col, col, row, row),
-                    Some((c0, c1, r0, r1)) => (c0.min(col), c1.max(col), r0.min(row), r1.max(row)),
-                });
-            }
-        }
-        found.map(|(c0, c1, r0, r1)| GridCell {
-            col: c0,
-            row: r0,
-            col_span: c1 - c0 + 1,
-            row_span: r1 - r0 + 1,
-        })
+        named_area(self.areas, name)
     }
 
     /// How many columns and rows there are — what [`GridCell::ALL`] resolves to.
@@ -412,6 +394,30 @@ impl GridTemplate<'_> {
             self.rows.len().max(1) as u16,
         )
     }
+}
+
+/// **Where the area `name` sits among `areas`** (one string per row, as written) — the bounding
+/// box of every cell carrying that name. `.` and `_` mark an empty cell and name nothing.
+pub(crate) fn named_area(areas: &[String], name: &str) -> Option<GridCell> {
+    let mut found: Option<(u16, u16, u16, u16)> = None; // min_c, max_c, min_r, max_r
+    for (r, line) in areas.iter().enumerate() {
+        for (c, token) in line.split_whitespace().enumerate() {
+            if token != name {
+                continue;
+            }
+            let (col, row) = (c as u16 + 1, r as u16 + 1);
+            found = Some(match found {
+                None => (col, col, row, row),
+                Some((c0, c1, r0, r1)) => (c0.min(col), c1.max(col), r0.min(row), r1.max(row)),
+            });
+        }
+    }
+    found.map(|(c0, c1, r0, r1)| GridCell {
+        col: c0,
+        row: r0,
+        col_span: c1 - c0 + 1,
+        row_span: r1 - r0 + 1,
+    })
 }
 
 /// **How many tracks a grid item covers** — a count, or every one there is.

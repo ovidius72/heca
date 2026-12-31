@@ -64,7 +64,8 @@ fn a_scoped_target_is_not_in_the_ordinary_picker() {
 #[test]
 fn a_scoped_picker_letters_only_what_named_it() {
     let open = heca_reactive::signal(false);
-    let mut group = KeyHintGroup::new(card_and_close())
+    let mut group = KeyHintGroup::new()
+        .child(card_and_close())
         .scope("close")
         .open(open);
     lay_out(&mut group);
@@ -78,7 +79,7 @@ fn a_scoped_picker_letters_only_what_named_it() {
 #[test]
 fn an_unscoped_picker_letters_the_unscoped_targets() {
     let open = heca_reactive::signal(false);
-    let mut group = KeyHintGroup::new(card_and_close()).open(open);
+    let mut group = KeyHintGroup::new().child(card_and_close()).open(open);
     lay_out(&mut group);
     open.set(true);
     group.tick(0.0);
@@ -95,7 +96,8 @@ fn an_unscoped_picker_letters_the_unscoped_targets() {
 #[test]
 fn a_picker_that_matches_nothing_letters_nothing() {
     let open = heca_reactive::signal(false);
-    let mut group = KeyHintGroup::new(card_and_close())
+    let mut group = KeyHintGroup::new()
+        .child(card_and_close())
         .scope("nobody")
         .open(open);
     lay_out(&mut group);
@@ -113,14 +115,17 @@ fn a_picker_that_matches_nothing_letters_nothing() {
 /// with the stop deleted, which is exactly what sabotaging it revealed.
 #[test]
 fn a_picker_stops_at_another_pickers_subtree() {
-    let inner = KeyHintGroup::new(Button::from("theirs").on_hint(|| {})).scope("other");
+    let inner = KeyHintGroup::new()
+        .child(Button::from("theirs").on_hint(|| {}))
+        .scope("other");
     let open = heca_reactive::signal(false);
-    let mut outer = KeyHintGroup::new(
-        Flex::column()
-            .child(Button::from("mine").on_hint(|| {}))
-            .child(inner),
-    )
-    .open(open);
+    let mut outer = KeyHintGroup::new()
+        .child(
+            Flex::column()
+                .child(Button::from("mine").on_hint(|| {}))
+                .child(inner),
+        )
+        .open(open);
     lay_out(&mut outer);
     open.set(true);
     outer.tick(0.0);
@@ -136,7 +141,11 @@ fn a_picker_stops_at_another_pickers_subtree() {
 fn the_ordinary_picker_stops_at_a_scoped_picker() {
     let mut tree = Flex::column()
         .child(Button::from("mine").on_click(|_| {}))
-        .child(KeyHintGroup::new(Button::from("theirs").on_hint(|| {})).scope("other"));
+        .child(
+            KeyHintGroup::new()
+                .child(Button::from("theirs").on_hint(|| {}))
+                .scope("other"),
+        );
     lay_out(&mut tree);
     assert_eq!(
         crate::collect_hints(&tree).len(),
@@ -155,12 +164,13 @@ fn the_ordinary_picker_stops_at_a_scoped_picker() {
 #[test]
 fn a_surfaces_own_picker_letters_an_ordinary_button() {
     let open = heca_reactive::signal(false);
-    let mut group = KeyHintGroup::new(
-        Flex::column()
-            .child(Button::from("act").on_click(|_| {}))
-            .child(Label::new("just text")),
-    )
-    .open(open);
+    let mut group = KeyHintGroup::new()
+        .child(
+            Flex::column()
+                .child(Button::from("act").on_click(|_| {}))
+                .child(Label::new("just text")),
+        )
+        .open(open);
     lay_out(&mut group);
     open.set(true);
     group.tick(0.0);

@@ -1,11 +1,11 @@
-//! [`Visibility`] — a signal-driven wrapper that hides or shows one child
+//! [`Visibility`] — a signal-driven wrapper that hides or shows its content
 //! without rebuilding the tree.
 
-use crate::builders::PresenceExt as _;
+use crate::builders::{Parent, PresenceExt as _};
 use crate::component::{Base, Component};
 use heca_reactive::{Signal, SignalGet, signal};
 
-/// A wrapper that toggles one child's layout and paint presence from a boolean signal.
+/// A wrapper that toggles its content's layout and paint presence from a boolean signal.
 ///
 /// # Attach it always
 ///
@@ -33,15 +33,15 @@ impl Default for Visibility {
 }
 
 impl Visibility {
-    /// An empty wrapper, shown. Give it its child with [`child`](Self::child) and say whether it
-    /// shows with [`visible`](Self::visible):
+    /// An empty wrapper, shown. Give it what it shows and hides with [`child`](Parent::child) —
+    /// each call adds, and what it holds is laid out in its parent — and say whether it shows with
+    /// [`visible`](Self::visible):
     ///
     /// ```ignore
     /// Visibility::new().visible(cwd.is_some()).child(folder_line)
     /// ```
     pub fn new() -> Self {
-        let mut base = Base::container().one_child();
-        base.transparent = true;
+        let base = Base::container().contents();
         let visible = signal(true);
         // Out of the layout while it does not show (`display: none`) — the library follows it.
         Self { base, visible }.hidden(move || !visible.get())
@@ -60,19 +60,9 @@ impl Visibility {
         visible.into_live().show_in(self.visible, &self.base);
         self
     }
-
-    /// **The one widget it shows and hides.** A second call replaces the first: a `Visibility`
-    /// wraps one thing — wrap a `Flex` to hide several together.
-    pub fn child(mut self, child: impl crate::builders::IntoComponent) -> Self {
-        // Hidden, the wrapper takes its child with it: out of the layout, the paint and the
-        // picker's letters — a row of four status dots showing one is one dot wide.
-        let child: crate::WidgetModel = child.into_component();
-        // Transparent to layout as well as to paint: see `component::wrap_transparently`.
-        crate::component::wrap_transparently(&mut self.base, child.as_ref());
-        self.base.fill_content(None, child);
-        self
-    }
 }
+
+impl Parent for Visibility {}
 
 impl Component for Visibility {
     fn base(&self) -> &Base {

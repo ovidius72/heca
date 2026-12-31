@@ -16,8 +16,10 @@
 //!   back there.
 
 use super::door::Claim;
+use super::within::kept_by;
 use super::{at, at_mut, blur_widget, focus_widget};
 use crate::component::Component;
+use crate::component::shown_path_where;
 use heca_reactive::SignalGet;
 
 /// A node that has something to say to the next settle.
@@ -61,31 +63,11 @@ fn gather(node: &dyn Component, path: &mut Vec<usize>, shown: bool, out: &mut Ve
 /// took it without being a control (a dock a host focused by name). Asking them to be focusable now
 /// would leave the keyboard with nobody when a dialog over such a region closes.
 fn find_focusable(root: &dyn Component, scope: &[usize], id: u64) -> Option<Vec<usize>> {
-    fn walk(
-        node: &dyn Component,
-        path: &mut Vec<usize>,
-        scope_len: usize,
-        id: u64,
-    ) -> Option<Vec<usize>> {
-        let base = node.base();
-        let shown = path.len() == scope_len || node.is_shown();
-        if !shown {
-            return None;
-        }
-        if base.focus_door.id.get() == id {
-            return (!base.disabled.get_untracked()).then(|| path.clone());
-        }
-        for (i, child) in base.children.iter().enumerate() {
-            path.push(i);
-            let found = walk(child.as_ref(), path, scope_len, id);
-            path.pop();
-            if found.is_some() {
-                return found;
-            }
-        }
-        None
-    }
-    walk(at(root, scope), &mut scope.to_vec(), scope.len(), id)
+    let mut path = shown_path_where(at(root, scope), &|base| {
+        base.focus_door.id.get() == id && !base.disabled.get_untracked()
+    })?;
+    path.splice(0..0, scope.iter().copied());
+    Some(path)
 }
 
 /// Tell the widget at `path` it now has the keyboard (hook, then event), as this settle's own
@@ -290,13 +272,8 @@ pub(crate) fn focus_on_press(root: &mut dyn Component, hit: &[usize]) {
     }) else {
         return;
     };
-    let target = target.as_slice();
     // A region that keeps the keyboard takes it in place of the control inside it.
-    let target = (0..target.len())
-        .rev()
-        .map(|depth| &target[..depth])
-        .find(|path| at(root, path).base().keeps_keyboard)
-        .unwrap_or(target);
+    let target = kept_by(root, &target, 0);
     let holder = holder_path(root);
     if holder.as_deref().is_some_and(|h| h.starts_with(target)) {
         return;

@@ -489,12 +489,15 @@ fn the_sidebar_view_has_a_default_key_and_an_rpc_door() {
 
 /// **No key without the prefix opens a menu by default.** heca holds other programs: a global
 /// `Shift+F10` or Menu key would be taken before the program in the focused pane ever saw it. The
-/// context menu is `prefix+>`.
+/// context menu is `prefix+Space`, the active pane's menu `prefix+Ctrl+Space` — each read from a
+/// Space press as the keyboard sends it, not parsed from text.
 #[test]
 fn the_shipped_context_menu_key_is_behind_the_prefix_only() {
     use crate::keymap::{DIRECT_LAYER, LEADER_LAYER};
+    use winit::keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey};
     let config = heca_config::theme::Config::default();
-    let keymap = build_keymap(&config, &mut Conflicts::default(), &mut BindingIndex::new());
+    let mut conflicts = Conflicts::default();
+    let keymap = build_keymap(&config, &mut conflicts, &mut BindingIndex::new());
     for key in ["Shift+F10", "ContextMenu"] {
         assert!(
             keymap
@@ -503,14 +506,34 @@ fn the_shipped_context_menu_key_is_behind_the_prefix_only() {
             "{key} must reach the focused program"
         );
     }
+    let space = |modifiers| {
+        crate::app::keyboard::build_event_combo(
+            &Key::Named(NamedKey::Space),
+            &PhysicalKey::Code(KeyCode::Space),
+            " ",
+            modifiers,
+        )
+    };
     assert_eq!(
-        keymap.resolve_builtin(LEADER_LAYER, &KeyCombo::parse(">")),
+        keymap.resolve_builtin(LEADER_LAYER, &space(ModifiersState::empty())),
         Some(&WmAction::OpenContextMenu)
     );
     assert_eq!(
-        keymap.resolve_builtin(LEADER_LAYER, &KeyCombo::parse("F10")),
-        Some(&WmAction::OpenContentContextMenu)
+        keymap.resolve_builtin(LEADER_LAYER, &space(ModifiersState::CONTROL)),
+        Some(&WmAction::OpenPaneMenu)
     );
+    assert_eq!(
+        keymap.resolve_builtin(LEADER_LAYER, &KeyCombo::parse("F10")),
+        None,
+        "F10 is not bound: `prefix+Space` is the keyboard's right-click"
+    );
+    for written in ["Space", "Ctrl+Space"] {
+        let combo = KeyCombo::parse(written);
+        assert!(
+            !conflicts.keys.iter().any(|c| c.combo == combo),
+            "prefix+{written} is bound once by default"
+        );
+    }
 }
 
 /// **A sequence is bound as its keys in order, and only after the prefix** — `prefix+Ctrl+s r`

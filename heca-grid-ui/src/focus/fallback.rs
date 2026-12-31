@@ -91,7 +91,8 @@ mod tests {
         let mut root = Flex::column()
             .child(Input::new().focus_fallback(true))
             .child(
-                FocusScope::new(Button::from("Dock row"))
+                FocusScope::new()
+                    .child(Button::from("Dock row"))
                     .scope_key("dock")
                     .keeps_keyboard(true),
             );

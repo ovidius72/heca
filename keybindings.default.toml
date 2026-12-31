@@ -108,8 +108,8 @@ focus_down  = ["prefix+j", "prefix+ArrowDown"]
 split_horizontal = "prefix+Enter"   # New column to the right
 split_vertical   = "prefix+v"       # New pane in current column
 zoom_column      = "prefix+z"       # Toggle active column full-width
-open_context_menu = "prefix+>"     # Heca menu for the active pane
-open_content_context_menu = "prefix+F10" # Context menu of the focused content
+open_context_menu = "prefix+Space"       # Context menu of what the keyboard is on (its right-click)
+open_pane_menu    = "prefix+Ctrl+Space"  # Heca menu for the active pane (its Shift+right-click)
 
 # ── Horizontal view scroll (pan to reach off-screen / overflowing columns) ──
 scroll_view_left  = "prefix+Shift+ArrowLeft"
@@ -340,7 +340,7 @@ args   = { mode = "workspace" }
 keys   = "prefix+#"
 action = "list_sessions"
 
-# The context menu of whatever the keyboard is on is `prefix+>` above. Deliberately no global
+# The context menu of whatever the keyboard is on is `prefix+Space` above. Deliberately no global
 # `Shift+F10` or Menu key: heca holds other programs, and a key bound without the prefix never
 # reaches the program in the focused pane. Bind one yourself with `[[keys.bind]]` if you want it.
 
