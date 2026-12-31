@@ -374,3 +374,32 @@ fn paging_and_the_wheel_use_the_unobstructed_viewport() {
     }
     assert_eq!(offsets(&r), check(1.));
 }
+
+/// **A stable gutter keeps the bar's room while nothing scrolls** (CSS `scrollbar-gutter:
+/// stable`): content that fits is laid out as narrow as content that scrolls, and no bar is drawn
+/// in the room kept for it.
+#[test]
+fn a_stable_gutter_keeps_the_bars_room_while_nothing_scrolls() {
+    let mut fits = region_with_children(&[40.0, 40.0]);
+    assert_eq!(
+        fits.viewport().size.w,
+        fits.base.bounds.size.w,
+        "auto: the room is given back"
+    );
+    fits.gutter = ScrollbarGutter::Stable;
+    let scrolls = {
+        let mut r = region_with_children(&[60.0, 60.0, 60.0]);
+        r.gutter = ScrollbarGutter::Stable;
+        r
+    };
+    assert_eq!(
+        fits.viewport().size.w,
+        scrolls.viewport().size.w,
+        "as wide either way"
+    );
+    assert!(
+        !fits.shows_v_bar() && fits.thumb_rect().is_none(),
+        "no bar in the kept room"
+    );
+    assert!(scrolls.shows_v_bar());
+}

@@ -107,7 +107,7 @@ pub struct Select {
     /// the list hangs from it — below, flipped above when there is no room — wherever the control
     /// was scrolled to.
     trigger: Signal<heca_core::layout::Rectangle>,
-    /// One path per Choice in Options::gather order, including transparent wrappers.
+    /// One path per Choice in Options::gather order, including wrappers with no box of their own.
     rows: Vec<Vec<usize>>,
 }
 

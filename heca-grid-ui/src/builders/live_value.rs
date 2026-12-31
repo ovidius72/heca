@@ -311,7 +311,7 @@ own_value!(
     crate::widgets::Glyph,
     Option<crate::widgets::Glyph>,
     crate::widgets::ToastSeverity,
-    crate::widgets::HintPlacement,
+    crate::widgets::HintPosition,
     crate::widgets::DotStripState,
     crate::widgets::EdgeLine,
     crate::widgets::RegionMode,
@@ -563,6 +563,37 @@ pub(crate) enum LayoutField {
     Rigid,
 }
 
+impl LayoutField {
+    /// The property of the style it writes — what its author is recorded as having written.
+    fn written(self) -> crate::style::StyleField {
+        use crate::style::StyleField as F;
+        match self {
+            Self::Placement => F::Placement,
+            Self::Size(field) => match field {
+                SizeField::Width => F::Width,
+                SizeField::Height => F::Height,
+                SizeField::MaxWidth => F::MaxWidth,
+                SizeField::MaxHeight => F::MaxHeight,
+                SizeField::MinWidth => F::MinWidth,
+                SizeField::MinHeight => F::MinHeight,
+            },
+            Self::Space(field) => match field {
+                SpaceField::Gap => F::Gap,
+                SpaceField::Padding => F::Padding,
+                SpaceField::PaddingX => F::PaddingX,
+                SpaceField::PaddingY => F::PaddingY,
+                SpaceField::PaddingLeft => F::PaddingLeft,
+                SpaceField::PaddingRight => F::PaddingRight,
+            },
+            Self::OverflowX => F::OverflowX,
+            Self::OverflowY => F::OverflowY,
+            Self::Justify => F::Justify,
+            Self::Align => F::Align,
+            Self::Rigid => F::FlexShrink,
+        }
+    }
+}
+
 /// **Set a layout field on `widget`** — fixed, written now; or followed, written now and again by
 /// every layout pass while it changes ([`apply_size_values`]). Set again, it replaces what it
 /// followed: an old value is never followed beside it. The one way every layout builder that takes
@@ -578,7 +609,7 @@ pub(crate) fn set_layout_value<C, T>(
 {
     let value = value.into_live();
     write(
-        &mut widget.authored_style_mut().layout,
+        &mut crate::style::authored_mut(widget, &[field.written()]).layout,
         value.now_untracked(),
     );
     let base = widget.base_mut();
@@ -614,7 +645,7 @@ pub(crate) fn apply_size_values(widget: &mut dyn crate::component::Component) {
         return;
     }
     let follows = widget.base().layout_values.clone();
-    let layout = &mut widget.authored_style_mut().layout;
+    let layout = &mut crate::style::authored_rewritten(widget).layout;
     for followed in &follows {
         (followed.write)(layout);
     }
@@ -627,7 +658,14 @@ pub(crate) fn set_font_size<C: crate::component::Component + ?Sized>(
     widget: &mut C,
     size: impl Into<heca_theme::TextToken>,
 ) {
-    let visual = &mut widget.authored_style_mut().visual;
+    let visual = &mut crate::style::authored_mut(
+        widget,
+        &[
+            crate::style::StyleField::FontSize,
+            crate::style::StyleField::TextSize,
+        ],
+    )
+    .visual;
     match size.into() {
         heca_theme::Token::Px(px) => {
             visual.font_size = px;
@@ -650,7 +688,11 @@ pub(crate) fn set_size_variant<C: crate::component::Component + ?Sized>(
 ) {
     let value = value.into_live();
     // The widget's own layout, not a panel it may lay out instead: what it holds inherits it.
-    write_size_variant(&mut widget.base_mut().style, value.now_untracked());
+    let style = &mut widget.base_mut().style;
+    write_size_variant(
+        style.author(&[crate::style::StyleField::Size]),
+        value.now_untracked(),
+    );
     if value.changes() {
         let watched = value.clone();
         widget.base_mut().relayout_on(move || {

@@ -9,30 +9,28 @@ impl heca_grid_ui::component::View for TooltipOptionsDemo {
         Flex::row()
             .gap(Spacing::S2)
             .align("center")
-            .child(Tooltip::new(
-                Button::secondary("TOP").on_click(|_| {}),
-                "Above the target",
-            ))
             .child(
-                Tooltip::new(
-                    Button::secondary("BOTTOM").on_click(|_| {}),
-                    "Below the target",
-                )
-                .side(TooltipSide::Bottom),
+                Button::secondary("TOP")
+                    .on_click(|_| {})
+                    .tooltip("Above the target"),
             )
             .child(
-                Tooltip::new(
-                    Button::secondary("LEFT").on_click(|_| {}),
-                    "Left of the target",
-                )
-                .side(TooltipSide::Left),
+                Button::secondary("BOTTOM")
+                    .on_click(|_| {})
+                    .tooltip("Below the target")
+                    .tooltip_side(TooltipSide::Bottom),
             )
             .child(
-                Tooltip::new(
-                    Button::secondary("RIGHT").on_click(|_| {}),
-                    "Right of the target",
-                )
-                .side(TooltipSide::Right),
+                Button::secondary("LEFT")
+                    .on_click(|_| {})
+                    .tooltip("Left of the target")
+                    .tooltip_side(TooltipSide::Left),
+            )
+            .child(
+                Button::secondary("RIGHT")
+                    .on_click(|_| {})
+                    .tooltip("Right of the target")
+                    .tooltip_side(TooltipSide::Right),
             )
     }
 }

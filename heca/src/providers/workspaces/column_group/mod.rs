@@ -13,7 +13,7 @@ use crate::chrome::ChromeDragItem;
 use heca_grid_ui::Tone;
 use heca_grid_ui::builders::{DragExt, HintExt, IdentityExt, LayoutExt, MenuExt, Parent};
 use heca_grid_ui::style::Spacing;
-use heca_grid_ui::widgets::{HintPlacement, MarkerGroup};
+use heca_grid_ui::widgets::{HintPosition, MarkerGroup};
 
 /// A generic [`MarkerGroup`] (left marker bar + grip gutter) holding the column's stacked pane
 /// cards — no per-column header row, because columns are spatial groupings whose only user-facing
@@ -95,7 +95,7 @@ impl ColumnGroup<'_> {
             // The tone says what the target IS; the theme colours it, so this file names no
             // colour and a column still reads distinctly from a pane and a workspace.
             .hint_tone(Tone::Success)
-            .hint_placement(HintPlacement::CenterRight)
+            .hint_position(HintPosition::Right)
     }
 }
 

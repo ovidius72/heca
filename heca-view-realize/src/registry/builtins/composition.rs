@@ -1,8 +1,8 @@
 //! Generic native composition wrappers, available to described trees without host plumbing.
 
 use super::{RealizeCx, RealizeError, with_props};
-use heca_grid_ui::builders::{IntoComponent, Parent};
-use heca_grid_ui::{ChromeRegion, Component, Flex, FocusScope, Pane};
+use heca_grid_ui::builders::Parent;
+use heca_grid_ui::{ChromeRegion, Component, FocusScope, Pane};
 use heca_view::{ViewNode, ViewOrientation};
 use serde::{Deserialize, Serialize};
 
@@ -16,12 +16,12 @@ pub(super) fn focus_scope(
     node: &ViewNode,
     cx: &mut RealizeCx<'_>,
 ) -> Result<FocusScope, RealizeError> {
-    let child = if node.children.len() == 1 {
-        cx.child(node, 0)?
-    } else {
-        Flex::column().child(cx.children(node)?).into_component()
-    };
-    Ok(with_props(FocusScope::new(child), node, cx.theme()))
+    let children = cx.children(node)?;
+    Ok(with_props(
+        FocusScope::new().child(children),
+        node,
+        cx.theme(),
+    ))
 }
 
 #[derive(Serialize, Deserialize)]

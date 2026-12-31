@@ -33,7 +33,7 @@ fn a_clock_then_the_title_stepped_in() {
 #[test]
 fn a_narrow_line_cuts_the_title_and_keeps_the_clock() {
     let long = "a session title far too long for a narrow sidebar";
-    let mut row = Flex::column().child(SessionLine::new(long));
+    let mut row = Flex::column().width(120).child(SessionLine::new(long));
     let runs = text_runs(&mut row, 120.0, &Theme::default());
     let title = runs
         .iter()

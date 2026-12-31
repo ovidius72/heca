@@ -6,8 +6,24 @@ use crate::component::Component;
 use crate::style::WidgetSize;
 use heca_reactive::SignalUpdate as _;
 
+mod contents;
+mod parts;
+
+use contents::GridPlacement;
+pub(in crate::layout) use contents::ViewPatch;
+pub(super) use contents::{covered_box, reach};
+use parts::ParentSizing;
+
+/// **A box a widget puts in its parent's layout** — its own, or, for a widget with no box of its
+/// own, one of what it holds — with what the parent needs to lay it out among its siblings.
+pub(super) struct Laid {
+    node: taffy::NodeId,
+    sizing: ParentSizing,
+    order: Option<crate::order::Order>,
+}
+
 impl LayoutEngine {
-    /// Recursively create taffy nodes for `c` and its children.
+    /// Recursively create taffy nodes for `c` and its children; the node the tree is laid out from.
     ///
     /// `inherited_size` is the size variant flowing down from the parent (see
     /// [`Layout::size_explicit`](crate::style::Layout::size_explicit)). The root starts at the
@@ -17,8 +33,42 @@ impl LayoutEngine {
         c: &mut dyn Component,
         inherited_size: WidgetSize,
     ) -> Result<taffy::NodeId, taffy::TaffyError> {
+        let mut laid = Vec::with_capacity(1);
+        // A root with no box of its own lays out what it holds in the window's column.
+        if c.base().is_contents() {
+            self.from_parent = FromParent::window();
+        }
+        self.build_subtree(c, inherited_size, &mut laid)?;
+        match laid[..] {
+            [Laid { node, .. }] => Ok(node),
+            // A root with no box of its own holding several: they need a box to be laid out in,
+            // the window's.
+            _ => self.window_box(&mut laid),
+        }
+    }
+
+    /// **Build `c`'s subtree and add the boxes it lays out in its parent to `laid`** — its own, or,
+    /// with no box of its own, those of what it holds.
+    pub(super) fn build_subtree(
+        &mut self,
+        c: &mut dyn Component,
+        inherited_size: WidgetSize,
+        laid: &mut Vec<Laid>,
+    ) -> Result<(), taffy::TaffyError> {
         let before = self.updated;
         let mut subtree_changed = c.base().needs_layout();
+        // **A `View` is its root**: the properties written where it was placed are laid on the
+        // element its `render()` returned, before anything here reads them.
+        // A `View` placed as that root passes it on to its own root instead, under its own.
+        let patch = self.view_patch.take();
+        let lay_patch = |c: &mut dyn Component| {
+            if let Some(patch) = &patch
+                && c.base().view_name().is_none()
+            {
+                patch.lay_on(c);
+            }
+        };
+        lay_patch(c);
         // Resolve the size variant *before* the font: a widget that didn't choose one adopts its
         // parent's, so a control's composed content (`Icon`/`Label`, at any depth) scales with the
         // control instead of staying at the default. Written back into the style so the widget's
@@ -81,12 +131,13 @@ impl LayoutEngine {
         // had nothing left to re-resolve. This pass measures it now, so a change it was asked to be
         // measured for is answered here; one asked for from `on_layout`, after this, still repeats
         // the pass.
-        c.base_mut().parent_fills_height = self.from_parent.fill_height;
+        let fills_height = self.from_parent.fills_height(c);
+        c.base_mut().parent_fills_height = fills_height;
         if let Some(parent) = c.base().layout_parent {
             parent.set(self.from_parent.layout_parent);
         }
         if let Some(fill) = c.base().height_fill {
-            fill.set(self.from_parent.fill_height);
+            fill.set(fills_height);
         }
         c.base().clear_needs_layout();
         if let Some(theme) = &c.base().motion_theme {
@@ -96,45 +147,22 @@ impl LayoutEngine {
         crate::builders::apply_bound(c.base_mut());
         c.base_mut().apply_hidden_value();
         crate::builders::apply_size_values(c);
+        // The root's own followed values were written again just now; where the `View` said the
+        // same property, the `View`'s wins.
+        lay_patch(c);
         crate::component::run_before_measure(c);
         let parent = std::mem::take(&mut self.from_parent);
         c.remeasure();
-        let mut style = c.taffy_style();
-        lay_out_as_its_parent_says(c, parent, &mut style);
-        c.base().constrain_rows(
-            &mut style,
-            parent.flex_scale.is_some() && !parent.axis.is_row(),
-        );
-        lay_out_inside_its_border(c, &mut style);
-        // **A wrapper is out of the layout when what it wraps is** — CSS's `display: contents`
-        // around a `display: none` leaves no box. A wrapper that kept its box kept the gap its
-        // parent spends between children, so a `View` that hides itself (an empty folder line)
-        // left a hole — and a wrapper around that wrapper kept it too, so the question goes down
-        // through every wrapper to the widgets they hold.
-        apply_wrapped_visibility(c);
-        if c.base().hidden_in_layout() {
-            style.display = taffy::Display::None;
+        if c.base().is_contents() {
+            self.build_contents(c, parent, size, patch.as_ref(), laid)?;
+            c.base_mut().subtree_layout_changed = subtree_changed || self.updated != before;
+            return Ok(());
         }
-        // **A wrapper lays its child out as the child's parent would.** A transparent wrapper
-        // (`wrap_transparently`) is a box of its own to taffy, and as a flex row it put its one
-        // child on the row's main axis: a child of automatic width hugged its content where,
-        // without the wrapper, a column parent would have stretched it — a list item under a
-        // `Visibility` shrank to its word. As one grid cell that fills the wrapper both ways (and
-        // may shrink to nothing, like any flex item here), the child stretches on whichever axis
-        // its real parent stretches the wrapper and keeps its natural size on the other. Here,
-        // once, so no wrapper and no caller has to know.
-        if c.base().transparent && style.display == taffy::Display::Flex {
-            use taffy::style_helpers::{auto, length, minmax};
-            style.display = taffy::Display::Grid;
-            // `auto`, not `1fr`: both stretch to fill a wrapper given a size, but sized by its
-            // content (a centred column, a row that hugs) a `1fr` track takes the child's whole
-            // natural width — CSS sizes a flexible track by the item's max-content there — so a
-            // label that should cut pushed its parent out instead.
-            style.grid_auto_columns = vec![minmax(length(0.0_f32), auto())];
-            style.grid_auto_rows = vec![minmax(length(0.0_f32), auto())];
-            // Stretched to fill the box, as CSS's `normal` does — a `Grid`'s own default places its
-            // tracks at the start (`Justify::Start`), which would leave the child at its content.
-            style.justify_content = taffy::JustifyContent::STRETCH;
+        let mut style = c.taffy_style();
+        lay_out_as_it_displays(c, &mut style);
+        lay_out_inside_its_border(c, &mut style);
+        if parent.hidden || c.base().hidden_in_layout() {
+            style.display = taffy::Display::None;
         }
         // Replaced content is measured from the final constrained width, so max-width does
         // not leave the height computed from a wider, pre-clamp box in taffy 0.7.
@@ -185,117 +213,52 @@ impl LayoutEngine {
         // Resolved here, against the parent, because a caller cannot know which kind of parent will
         // end up holding them — and writing the flex spelling by hand put a *definite zero height*
         // in a grid cell, which drew a whole container as its title row and nothing else.
-        let in_a_grid = c.grid_template().is_some();
-        // **Parts are a ratio between the children, not a fraction of the room.** CSS gives out
-        // only that fraction of the free space when the grow factors add up to less than one, so a
-        // lone dock left at share 0.6 (its neighbour folded) filled 60% of the sidebar and left the
-        // rest empty. Parts that add up to less than one are scaled to add up to one, so what they
-        // share is always all of it, in the proportions they said.
-        let total_parts: f32 = c
-            .base()
-            .children
-            .iter()
-            .filter_map(|k| k.base().style.layout.flex)
-            .filter(|parts| *parts > 0.0)
-            .sum();
-        let scale = if total_parts > 0.0 && total_parts < 1.0 {
-            1.0 / total_parts
-        } else {
-            1.0
-        };
-        // Parts are resolved on each child's taffy style when it is built (`FromParent`): the
-        // child's own style keeps what its author wrote.
-        let flex_scale = (!in_a_grid).then_some(scale);
+        let in_a_grid = lays_out_as_a_grid(c);
+        // A child's part is known only after its tree has been built (`scale_flex_parts`).
 
-        let placement = c.grid_template().map(|t| {
-            (
-                t.counts(),
-                c.base()
-                    .children
-                    .iter()
-                    .map(|k| k.base().grid_area.as_ref().and_then(|n| t.area(n)))
-                    .collect::<Vec<_>>(),
-            )
+        let grid = in_a_grid.then(|| {
+            c.grid_template()
+                .map(|template| GridPlacement::of(&template))
+                .unwrap_or_default()
         });
         let child_count = c.base().children.len();
-        // What its children inherit when they declare no font.
-        let font = c.base().font;
-        let weight = c.base().font_weight;
-        let reveal_allowed = c.base().reveal_gate;
-        let direction = c.base().style.layout.direction;
-        let fill_height_area = c.base().fill_height_area;
-        let layout_parent = c.base().layout_parent_for_children(parent.layout_parent);
-        let fill_wrapped = if parent.fill_height {
-            c.base().wrapped().map(|child| child.base().focus_id())
-        } else {
-            None
+        let from_here = FromParent {
+            axis: c.base().style.layout.direction,
+            flex_child: !in_a_grid,
+            in_viewport: content_may_overflow,
+            caps: caps_children,
+            grid,
+            unlaid,
+            // What its children inherit when they declare no font.
+            font: Some(c.base().font),
+            font_weight: Some(c.base().font_weight),
+            reveal_allowed: c.base().reveal_gate,
+            fill_height_area: c.base().fill_height_area,
+            hidden: false,
+            layout_parent: c.base().layout_parent_for_children(parent.layout_parent),
         };
-        let mut child_nodes = Vec::with_capacity(child_count);
+        let mut held = Vec::with_capacity(child_count);
         for i in 0..child_count {
-            // A named area places the child outright; otherwise whatever it said about its own
-            // column and row stands, with `ALL` spans given the real track counts.
-            let cell = {
-                let named = placement.as_ref().and_then(|(_, areas)| areas[i]);
-                let counts = placement.as_ref().map(|(counts, _)| *counts);
-                let own = c.base().children[i].base().style.layout.grid_cell;
-                named.or_else(|| {
-                    own.zip(counts)
-                        .map(|(cell, (cols, rows))| cell.resolved(cols, rows))
-                })
-            };
             // Children inherit this node's effective variant unless they chose their own.
             let child = &mut c.base_mut().children[i];
-            self.from_parent = FromParent {
-                axis: direction,
-                flex_scale,
-                in_viewport: content_may_overflow,
-                caps: caps_children,
-                cell,
-                unlaid,
-                font: Some(font),
-                font_weight: Some(weight),
-                reveal_allowed,
-                layout_parent,
-                fill_height: fill_height_area
-                    .is_some_and(|area| child.base().grid_area.as_deref() == Some(area))
-                    || fill_wrapped.is_some_and(|id| id == child.base().focus_id()),
-            };
-            child_nodes.push(self.build(child.as_mut(), size)?);
+            self.from_parent = from_here.clone();
+            self.build_subtree(child.as_mut(), size, &mut held)?;
             subtree_changed |= child.base().subtree_layout_changed;
         }
-        // **`order` moves where a child is laid out, not where it is in the tree** (CSS). Only the
-        // list handed to the engine is sorted — stable, so ties and children that said nothing keep
-        // the order they were added in. Paint, Tab and the picker keep walking the tree as it is.
-        if let Some(ordered) = crate::order::ordered_children(&c.base().children) {
-            child_nodes = ordered.into_iter().map(|(i, _)| child_nodes[i]).collect();
+        if !in_a_grid {
+            self.scale_flex_parts(&held)?;
         }
-        // **A wrapper is as big as what it wraps, measured now.** Its child has just measured
-        // itself with the font it really has — its size variant is only resolved in this pass —
-        // so the wrapper takes that size here. Copied when the wrapper was built, it kept the
-        // child's first, default-font measure: a caption label under a `Visibility` stood in a
-        // box a whole normal line tall, and the line under it moved down by the difference.
-        //
-        // **And out of the flow with it.** A wrapper round a layer placed on the window (a
-        // component whose `render()` is a dialog or a palette) is placed there too: otherwise it
-        // stands in the page as a window-sized box, taking that room and widening what scrolls.
-        if let Some(own) = c.base().wrapped().map(|child| child.taffy_style()) {
-            // An explicitly placed View has its own containing box. Its child's placement
-            // resolves *inside* that box; it must not overwrite the parent's `at_rect`.
-            if c.base().style.layout.placement.is_none() {
-                style.size.width = own.size.width;
-                if !parent.fill_height {
-                    style.size.height = own.size.height;
-                }
-                style.position = own.position;
-                style.inset = own.inset;
-            } else {
-                if style.size.width.is_auto() {
-                    style.size.width = own.size.width;
-                }
-                if style.size.height.is_auto() {
-                    style.size.height = own.size.height;
-                }
-            }
+        let mut sizing = ParentSizing::resolve(c);
+        lay_out_as_its_parent_says(c, &parent, &sizing, &mut style);
+        // **`order` moves where a box is laid out, not where it is in the tree** (CSS). Only the
+        // list handed to the engine is sorted. Paint, Tab and the picker keep walking the tree as
+        // it is.
+        crate::order::sort_in_order(&mut held, |item| item.order);
+        let child_nodes: Vec<_> = held.iter().map(|item| item.node).collect();
+        if c.base()
+            .constrain_rows(&mut style, parent.flex_child && !parent.axis.is_row())
+        {
+            sizing.part = None;
         }
         // **Never narrower than tall.** The box's height is its tallest child's definite height
         // plus its own vertical padding and border, known here; that is its least width.
@@ -350,6 +313,11 @@ impl LayoutEngine {
         };
         let node = match self.reusable(c).filter(|&node| !stale(node)) {
             Some(node) => {
+                // The parent writes the final grow after seeing all its children. Keep its last
+                // grow until then so a settled tree is not dirtied by an intermediate value.
+                if parent.flex_child && sizing.part.is_some() {
+                    style.flex_grow = self.tree.style(node)?.flex_grow;
+                }
                 c.base_mut().lifetime.children_changed |=
                     self.refresh(node, style, context, &child_nodes)?;
                 node
@@ -374,7 +342,12 @@ impl LayoutEngine {
         c.base_mut().subtree_layout_changed = subtree_changed || self.updated != before;
         c.base().layout_tree.set(self.tree_id);
         c.base_mut().node = Some(node);
-        Ok(node)
+        laid.push(Laid {
+            node,
+            sizing,
+            order: c.base().style.layout.order,
+        });
+        Ok(())
     }
 
     /// The node this component already has **in this tree**, if it still exists — a component that
@@ -415,19 +388,19 @@ impl LayoutEngine {
 /// to the child's, and applied to the taffy style the child is laid out with
 /// ([`lay_out_as_its_parent_says`]). Never written into the child's own style: what its author
 /// wrote stays as it was written, and the next pass reads it fresh.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct FromParent {
     /// The parent's main axis.
     pub(super) axis: crate::style::Direction,
-    /// How the parent scales its children's `flex` parts (parts adding up to less than one are
-    /// scaled to add up to one); `None` where parts mean nothing — in a grid, or at the root.
-    pub(super) flex_scale: Option<f32>,
+    /// `flex` parts apply outside grids, and not to a root box: only the boxes of a root with no
+    /// box of its own share the window, as a column's children share it.
+    pub(super) flex_child: bool,
     /// Whether the parent is a viewport, whose content may exceed it.
     pub(super) in_viewport: bool,
     /// Whether the parent has a definite width for a percentage to be a share of.
     pub(super) caps: bool,
-    /// Where the child is placed in the parent's grid, resolved against its template.
-    pub(super) cell: Option<crate::style::GridCell>,
+    /// The parent's grid, which places each of its boxes — `None` when it is not a grid.
+    pub(super) grid: Option<GridPlacement>,
     /// Whether the parent, or anything above it, is out of the layout (`display: none`): the
     /// engine lays out nothing under it this pass.
     pub(super) unlaid: bool,
@@ -441,9 +414,31 @@ pub(super) struct FromParent {
     /// [`reveal_when`](crate::builders::FocusExt::reveal_when), else the one it inherited. `None`
     /// at the root.
     pub(super) reveal_allowed: Option<heca_reactive::Signal<bool>>,
-    /// Whether this area fills its holder's definite height.
-    pub(super) fill_height: bool,
+    /// The parent's area whose box fills the parent's definite height
+    /// ([`Base::fill_height_area`](crate::component::Base)).
+    pub(super) fill_height_area: Option<&'static str>,
+    /// Whether a widget with no box of its own that holds this child is out of the layout.
+    pub(super) hidden: bool,
     pub(super) layout_parent: Option<u64>,
+}
+
+impl FromParent {
+    /// **What the window is to a root with no box of its own** — the column its boxes are laid out
+    /// in, as wide and as tall as the window, sharing its height by their `flex` parts.
+    fn window() -> Self {
+        Self {
+            axis: crate::style::Direction::Column,
+            flex_child: true,
+            caps: true,
+            ..Self::default()
+        }
+    }
+
+    /// Whether `c` is the parent's area that fills the parent's definite height.
+    fn fills_height(&self, c: &dyn Component) -> bool {
+        self.fill_height_area
+            .is_some_and(|area| c.base().grid_area.as_deref() == Some(area))
+    }
 }
 
 /// **Lay `c` out as its parent says**, on the taffy style it is laid out with — see [`FromParent`].
@@ -469,19 +464,24 @@ pub(super) struct FromParent {
 ///
 /// Each one applies only where nothing was said — neither the author in the style nor the widget in
 /// its own `taffy_style`.
-fn lay_out_as_its_parent_says(c: &dyn Component, parent: FromParent, style: &mut taffy::Style) {
+fn lay_out_as_its_parent_says(
+    c: &dyn Component,
+    parent: &FromParent,
+    sizing: &ParentSizing,
+    style: &mut taffy::Style,
+) {
     use taffy::{Dimension, LengthPercentageAuto};
     let own = &c.base().style.layout;
-    if parent.fill_height {
+    if parent.fills_height(c) {
         style.size.height = Dimension::percent(1.0);
     }
-    if let Some(cell) = parent.cell {
+    if let Some(cell) = parent.grid.as_ref().and_then(|grid| grid.cell(c)) {
         style.grid_column = crate::style::grid_line(Some((cell.col, cell.col_span)));
         style.grid_row = crate::style::grid_line(Some((cell.row, cell.row_span)));
     }
-    let parts = own.flex.zip(parent.flex_scale);
-    if let Some((parts, scale)) = parts {
-        style.flex_grow = parts * scale;
+    let parts = parent.flex_child.then_some(sizing.part).flatten();
+    if let Some(parts) = parts {
+        style.flex_grow = parts;
         if parts > 0.0 {
             // **Zero of the parent, not zero pixels** — CSS `flex: 1` is `1 1 0%`. A percentage of
             // a parent whose size along the line is given (a set size, a share, a cell) is zero, so
@@ -497,7 +497,7 @@ fn lay_out_as_its_parent_says(c: &dyn Component, parent: FromParent, style: &mut
     // minimum, growing or not. One whose content scrolls further in counts too: a window grid
     // that grew with nothing but `grow` took its whole sidebar's height and pushed the bottom bar
     // out of the window.
-    if parent.flex_scale.is_some() && content_scrolls(c) {
+    if parent.flex_child && content_scrolls(c) {
         let min = if parent.axis.is_row() {
             &mut style.min_size.width
         } else {
@@ -507,7 +507,7 @@ fn lay_out_as_its_parent_says(c: &dyn Component, parent: FromParent, style: &mut
             *min = LengthPercentageAuto::length(0.0);
         }
     }
-    let is_a_part = parts.is_some_and(|(parts, _)| parts > 0.0);
+    let is_a_part = parts.is_some_and(|parts| parts > 0.0);
     // **A placed child is out of the flow** (CSS `position: absolute`): it takes part in no
     // shrinking and no cap of its parent's, so the rect it names is the size it gets, whatever its
     // parent's overflow.
@@ -515,7 +515,7 @@ fn lay_out_as_its_parent_says(c: &dyn Component, parent: FromParent, style: &mut
         return;
     }
     if parent.in_viewport {
-        if own.flex_shrink.is_none() && !is_a_part {
+        if sizing.shrink.is_none() && !is_a_part {
             style.flex_shrink = 0.0;
         }
         return;
@@ -563,14 +563,26 @@ fn length_px(raw: taffy::CompactLength) -> Option<f32> {
     (raw.tag() == taffy::CompactLength::LENGTH_TAG).then(|| raw.value())
 }
 
-/// The wrapper's box is decided before its children's own turn in the pass.
-fn apply_wrapped_visibility(c: &mut dyn Component) {
-    if c.base().transparent {
-        for child in &mut c.base_mut().children {
-            child.base_mut().apply_hidden_value();
-            if !child.base().is_hidden() {
-                apply_wrapped_visibility(child.as_mut());
-            }
-        }
+/// **Whether `c` lays out what it holds as a grid** — what its author said in `display`, else what
+/// the widget is: a `Grid` unless told `Display::Flex`, any other box once told `Display::Grid`.
+/// Its children's `flex` parts and grid places follow this, never the template alone.
+fn lays_out_as_a_grid(c: &dyn Component) -> bool {
+    use crate::style::Display;
+    match c.base().style.layout.display {
+        Some(Display::Grid) => true,
+        Some(Display::Flex | Display::Contents) => false,
+        None => c.grid_template().is_some(),
+    }
+}
+
+/// **What its author said in `display`** — a box laid out as a flex or a grid container, whatever
+/// the widget lays out as when nothing is said. `Contents` never reaches here: such a widget puts
+/// what it holds in its parent ([`LayoutEngine::build_contents`]).
+fn lay_out_as_it_displays(c: &dyn Component, style: &mut taffy::Style) {
+    use crate::style::Display;
+    match c.base().style.layout.display {
+        Some(Display::Flex) => style.display = taffy::Display::Flex,
+        Some(Display::Grid) => style.display = taffy::Display::Grid,
+        Some(Display::Contents) | None => {}
     }
 }

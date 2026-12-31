@@ -7,9 +7,10 @@
 //! area** rather than a control — a sidebar container that the scroll keys act on, a panel a mode
 //! is aimed at. The focus is not any single widget's: it belongs to the subtree.
 //!
-//! So `FocusScope` is a **transparent wrapper** around one child that asks the tree one question,
-//! the one CSS calls `:focus-within` ([`contains_keyboard`](crate::contains_keyboard)): *is the
-//! keyboard anywhere in me?* While it is, it draws the theme's focus ring around the child's bounds
+//! So `FocusScope` is a wrapper with no box of its own (`display: contents`) that asks the tree one
+//! question, the one CSS calls `:focus-within` ([`contains_keyboard`](crate::contains_keyboard)):
+//! *is the keyboard anywhere in me?* While it is, it draws the theme's focus ring around the area
+//! its children cover
 //! — [`PaintCx::focus_ring`], the `focus_ring` colour (or the accent shifted toward `foreground`)
 //! at `focus_border_width`, offset outside the bounds like a CSS `outline`. A theme that turns
 //! focus outlines off (`show_focus_border = false`) turns this one off too, deliberately: the
@@ -26,44 +27,38 @@
 //!
 //! ```ignore
 //! // Wrap an area; it outlines itself whenever the keyboard is inside it.
-//! let framed = FocusScope::new(my_container);
+//! let framed = FocusScope::new().child(my_container);
 //! ```
 
-use crate::builders::{LayoutExt, Parent, StyleExt};
+use crate::builders::{Parent, StyleExt};
 use crate::color::Color;
 use crate::component::{Base, Component, PaintCx};
-use crate::style::{Direction, Length};
 
-/// A transparent wrapper that outlines its child while the keyboard is anywhere inside it.
+/// A wrapper with no box of its own (`display: contents`) that outlines what it holds while the
+/// keyboard is anywhere inside it.
 pub struct FocusScope {
     base: Base,
     /// Outline colour override; otherwise the theme's effective focus ring.
     color: Option<Color>,
 }
 
+impl Default for FocusScope {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[heca_grid_ui_macros::props]
 impl FocusScope {
-    /// Wrap `child`; it outlines itself while the keyboard is anywhere inside.
-    pub fn new(child: impl crate::builders::IntoComponent) -> Self {
-        Self::wrap(child.into_component())
-    }
-
-    fn wrap(child: crate::WidgetModel) -> Self {
-        let mut base = Base::container().radius(heca_theme::RadiusToken::CONTROL);
-        // Transparent to layout, or a child sized as a share resolves it against this wrapper and
-        // quietly becomes its content size (`component::wrap_transparently`).
-        crate::component::wrap_transparently(&mut base, child.as_ref());
-        let mut base = base.child(child);
+    /// Outline the subtree attached with `.child(..)` while the keyboard is anywhere inside.
+    pub fn new() -> Self {
+        let mut base = Base::container()
+            .contents()
+            .radius(heca_theme::RadiusToken::CONTROL);
         // CSS `:focus-within`: the ring is drawn again whenever the keyboard moves, and asks at
         // paint whether it is inside (the library follows it).
         base.repaint_on(crate::focus::keyboard_moved());
         Self { base, color: None }
-            // Hug the child so the wrapper's bounds are the child's (the outline is drawn off
-            // them), and use a column so a single child still stretches across the cross axis —
-            // the same transparency `KeyHint` needs, for the same reason.
-            .width(Length::Auto)
-            .height(Length::Auto)
-            .direction(Direction::Column)
     }
 
     /// Override the outline colour (default: the theme's effective focus ring). Lets a host mark a

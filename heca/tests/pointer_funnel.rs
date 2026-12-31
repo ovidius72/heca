@@ -176,7 +176,7 @@ fn the_mouse_layer_sends_a_release_for_every_press_it_sends() {
 /// A pane is in the same tree as the chrome, so a right-click handed to the tree reaches a pane
 /// like any other widget. A right-click that is not handed over never reaches a pane at all — and
 /// the moment a pane declares its own menu, right-clicking one shows nothing whatsoever, while
-/// `prefix+>` still works because the keyboard path resolves the pane a different way.
+/// `prefix+Space` still works because the keyboard path resolves the pane a different way.
 ///
 /// A lint rather than a behaviour test, like its neighbours: what it guards is *absence*, and the
 /// suite was fully green with right-click menus completely dead.

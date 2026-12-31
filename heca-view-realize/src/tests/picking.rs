@@ -90,9 +90,10 @@ fn no_kind_paints_outside_the_box_it_is_given() {
             // something has to be cut, and which one is a design decision, not this sweep's.
             // The kinds that escape all do so at widths where they *did* have room.
             // The kind itself, not the wrapper that hands it a definite width — and through a
-            // transparent kind (`FocusScope`, `Keyed`…) to the widget it carries, whose box it is.
+            // kind with no box of its own (`FocusScope`, `KeyHint`…) to the widget it carries, whose
+            // box it is.
             let mut kind_node = root.base().children.first();
-            while let Some(inner) = kind_node.filter(|n| n.base().transparent) {
+            while let Some(inner) = kind_node.filter(|n| n.base().is_contents()) {
                 kind_node = inner.base().children.first();
             }
             // Its border is part of its box (`box-sizing: border-box`) and counts with its padding.
@@ -236,6 +237,66 @@ fn a_plugin_can_own_a_picker_from_the_sdk() {
             .collect::<Vec<_>>(),
         vec!["docker.restart"],
     );
+}
+
+#[test]
+fn a_serialized_picker_keeps_its_open_action_and_first_row() {
+    let source = r#"{
+        "kind": "key_hint_group",
+        "props": { "open": { "text": "pick.current" }, "opens_on": { "text": "pick.old" } },
+        "children": [
+            { "kind": "row", "events": { "hint": { "action": "first" } },
+              "children": [{ "kind": "label", "props": { "text": { "text": "First" } } }] },
+            { "kind": "row", "events": { "hint": { "action": "second" } },
+              "children": [{ "kind": "label", "props": { "text": { "text": "Second" } } }] }
+        ]
+    }"#;
+    let node: ViewNode = serde_json::from_str(source).expect("existing picker description");
+    let (emit, fired) = recording_emitter();
+    let mut picker = realize(
+        &node,
+        &Theme::default(),
+        &emit,
+        &mut FormBindings::default(),
+    )
+    .expect("realized picker");
+    heca_grid_ui::LayoutEngine::new().compute(picker.as_mut(), heca_grid_ui::Size::new(240., 120.));
+    assert!(!heca_grid_ui::fire_action(picker.as_ref(), "pick.old"));
+    assert!(heca_grid_ui::fire_action(picker.as_ref(), "pick.current"));
+    picker.tick(0.0);
+    picker.on_event_capture(&heca_grid_ui::Event::TextInput("a".to_string()));
+    picker.tick(0.0);
+    assert!(heca_grid_ui::fire_action(picker.as_ref(), "pick.current"));
+    picker.tick(0.0);
+    picker.on_event_capture(&heca_grid_ui::Event::TextInput("s".to_string()));
+    assert_eq!(
+        fired
+            .borrow()
+            .iter()
+            .map(|intent| intent.action.as_str())
+            .collect::<Vec<_>>(),
+        ["first", "second"]
+    );
+}
+
+#[test]
+fn an_empty_serialized_picker_can_still_open_by_its_legacy_action() {
+    let node: ViewNode = serde_json::from_str(
+        r#"{ "kind": "key_hint_group", "props": { "opens_on": { "text": "pick.old" } } }"#,
+    )
+    .expect("existing empty picker description");
+    let (emit, fired) = recording_emitter();
+    let mut picker = realize(
+        &node,
+        &Theme::default(),
+        &emit,
+        &mut FormBindings::default(),
+    )
+    .expect("realized picker");
+    assert!(heca_grid_ui::fire_action(picker.as_ref(), "pick.old"));
+    picker.tick(0.0);
+    picker.on_event_capture(&heca_grid_ui::Event::TextInput("a".to_string()));
+    assert!(fired.borrow().is_empty());
 }
 
 /// **A described node declares verbs by name**, on any kind.
@@ -402,7 +463,7 @@ fn no_kind_paints_a_frame_wider_than_the_room_it_asks_for() {
         root.base_mut().style.layout.width = heca_grid_ui::Length::Px(400.0);
         LayoutEngine::new().compute(root.as_mut(), Size::new(400.0, 300.0));
         let mut kind_node = root.base().children.first();
-        while let Some(inner) = kind_node.filter(|n| n.base().transparent) {
+        while let Some(inner) = kind_node.filter(|n| n.base().is_contents()) {
             kind_node = inner.base().children.first();
         }
         let Some(widget) = kind_node else { continue };

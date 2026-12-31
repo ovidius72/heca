@@ -32,6 +32,15 @@ impl Flex {
         Self::with_direction(Direction::Column)
     }
 
+    /// **The column a slot that holds one thing makes of several** — see
+    /// [`Base::one_of`](crate::component::Base): it stands for its members, and a lookup of its
+    /// parent's children goes through it to them.
+    pub(crate) fn slot_column() -> crate::WidgetModel {
+        let mut column = Self::column();
+        column.base.implicit_slot_column = true;
+        crate::WidgetModel::new(column)
+    }
+
     fn with_direction(direction: Direction) -> Self {
         Self {
             base: Base::container(),
@@ -75,68 +84,45 @@ impl Component for Flex {
         if self.base.style.layout.direction != Direction::Row {
             return;
         }
-        // **Look through wrappers.** A child is rarely the text itself: it is a `Visibility`, a
-        // `KeyHint`, a `Tooltip` — transparent things whose whole point is that they behave as the
-        // widget inside them. Asking only the direct child "are you text?" makes every wrapped run
-        // invisible to this pass, which is exactly how the sidebar's `(program)` suffix went on
-        // being misaligned while a two-bare-label test said it was fixed.
-        fn text_leaf(c: &dyn Component) -> Option<&dyn Component> {
-            if c.measure_text().is_some() {
-                return Some(c);
-            }
-            // **Only through a transparent wrapper** — a node that exists to stand for the one
-            // inside it. `Base::transparent` is the same answer the picker uses to the same
-            // question, so there is one notion of "this node is not a thing in its own right".
-            //
-            // ⚠️ Recursing into ANY container is what made this wrong: a row whose children are
-            // layouts rather than text runs — the exposé's strip, whose children are columns of
-            // pane cards — found the first label buried somewhere inside each column and treated
-            // them as words on one line. A column of two cards has its first label halfway down
-            // its first card, a column of one has it halfway down the column, so the shallower
-            // baseline was "corrected" downwards and a whole column of panes was drawn below the
-            // box it belongs to.
-            if !c.base().transparent {
-                return None;
-            }
-            c.base().children.iter().find_map(|k| text_leaf(k.as_ref()))
-        }
-        // Where that text's baseline falls, in the row's own coordinates.
+        // **The runs on the line are the boxes the row lays out** — through every child with no
+        // box of its own (a `Visibility`, a `KeyHint`, a `Tooltip`, a placed `View`), however many
+        // it holds: CSS `display: contents`. Asking only the direct child "are you text?" made
+        // every wrapped run invisible to this pass, which is how the sidebar's `(program)` suffix
+        // went on being misaligned while a two-bare-label test said it was fixed.
         //
-        // **Only text that is actually inside the child counts.** A widget that positions its own
-        // content puts some of it *outside* its box — an open `Select`'s option rows hang below the
-        // trigger in a panel — and that text is not on this row's line. Without this check the hunt
-        // found the last row of an open dropdown, called it the line's deepest baseline, and
-        // dropped every label beside the select 40px to meet it: neighbours laid out below the row
-        // they belong to, drawing over whatever was under them.
+        // ⚠️ Never INTO a box: a row whose children are layouts rather than text runs — the
+        // exposé's strip, whose children are columns of pane cards — found the first label buried
+        // somewhere inside each column and treated them as words on one line, and a whole column
+        // of panes was drawn below the box it belongs to. A box is on the line only if it is text.
+        //
+        // Where a run's baseline falls, in the row's own coordinates.
         fn baseline_of(c: &dyn Component) -> Option<f64> {
-            let leaf = text_leaf(c)?.base();
-            let (own, box_) = (leaf.bounds, c.base().bounds);
-            let inside = own.loc.y >= box_.loc.y - 0.5
-                && own.loc.y + own.size.h <= box_.loc.y + box_.size.h + 0.5;
-            if !inside {
-                return None;
-            }
+            c.measure_text()?;
+            let leaf = c.base();
             let line = (leaf.font * crate::font::MONO_LINE_RATIO) as f64;
             let ascent =
                 (leaf.font * crate::font::MONO_LINE_RATIO * crate::font::BASELINE_RATIO) as f64;
             Some(leaf.bounds.loc.y + (leaf.bounds.size.h - line) / 2.0 + ascent)
         }
-        let deepest = self
+        let runs: Vec<(Vec<usize>, f64)> = self
             .base
-            .children
+            .laid_out_boxes()
+            .into_iter()
+            .filter_map(|(path, laid)| Some((path, baseline_of(laid.as_ref())?)))
+            .collect();
+        let deepest = runs
             .iter()
-            .filter_map(|c| baseline_of(c.as_ref()))
+            .map(|(_, baseline)| *baseline)
             .fold(f64::NEG_INFINITY, f64::max);
         if !deepest.is_finite() {
             return;
         }
-        for child in self.base.children.iter_mut() {
-            let Some(own) = baseline_of(child.as_ref()) else {
-                continue;
-            };
+        for (path, own) in runs {
             let dy = deepest - own;
-            if dy.abs() > SETTLED {
-                crate::component::shift_subtree(child.as_mut(), 0.0, dy);
+            if dy.abs() > SETTLED
+                && let Some(run) = crate::component::node_at_mut(self, &path)
+            {
+                crate::component::shift_subtree(run, 0.0, dy);
             }
         }
     }
@@ -161,7 +147,7 @@ mod tests {
     /// the shallower of the two was pushed down to "meet" the deeper. A whole column of panes was
     /// drawn below the box it belongs to.
     ///
-    /// ⚠️ Ran red first: without the wrapper check the second column drops by half a card.
+    /// ⚠️ Ran red first: hunting into a box, the second column drops by half a card.
     #[test]
     fn a_row_does_not_baseline_align_children_that_are_layouts() {
         use crate::LayoutEngine;
@@ -260,11 +246,11 @@ mod tests {
         }
     }
 
-    /// **…including a run inside a transparent wrapper**, which is the case that actually occurs:
-    /// a widget is rarely bare, it is wrapped in a `Visibility` / `KeyHint` / `Tooltip` whose whole
-    /// point is to behave as the thing inside it. Asking only the direct child "are you text?" made
-    /// every wrapped run invisible to the pass, so the row it was written for stayed misaligned
-    /// while a two-bare-label test reported success.
+    /// **…including a run inside a widget with no box of its own**, which is the case that actually
+    /// occurs: a widget is rarely bare, it is wrapped in a `Visibility` / `KeyHint` / `Tooltip`
+    /// whose whole point is to behave as the thing inside it. Asking only the direct child "are you
+    /// text?" made every wrapped run invisible to the pass, so the row it was written for stayed
+    /// misaligned while a two-bare-label test reported success.
     #[test]
     fn a_wrapped_text_run_shares_the_baseline_too() {
         let row = laid_out(

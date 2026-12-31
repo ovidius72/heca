@@ -229,9 +229,9 @@ impl Command {
 
     /// **What else can be done with this row** — a session row's Rename, Terminate, Delete. The
     /// row gets a ⋯ button at its end while it is selected, and the menu opens from it, from a
-    /// right-click on the row, and from the keyboard's menu action (heca's `prefix+>`) while the
-    /// row is the selected one. A menu of **one** entry is not opened: the ⋯ runs that entry and
-    /// its tooltip names it. Choosing the row itself still runs the command.
+    /// right-click on the row, and from the keyboard's menu action (heca's `prefix+Space`) while
+    /// the row is the selected one. A menu of **one** entry is not opened: the ⋯ runs that entry
+    /// and its tooltip names it. Choosing the row itself still runs the command.
     ///
     /// ```ignore
     /// Command::new("work", switch).context_menu(

@@ -32,7 +32,7 @@ fn a_held_on_button_paints_its_status() {
 #[test]
 fn a_group_pinned_to_icons_never_renders_its_words() {
     let g = ButtonGroup::new()
-        .display(Display::IconOnly)
+        .display_mode(DisplayMode::IconOnly)
         .size(WidgetSize::Small)
         .child(Button::from("Split").icon(Glyph::Plus))
         .child(Button::from("Zoom").icon(Glyph::FrameCorners));

@@ -1,4 +1,7 @@
-use crate::{Intent, PropMap, PropValue, ViewAlign, ViewEvent, ViewJustify, ViewNode, ViewSize};
+use crate::{
+    Intent, PropMap, PropValue, ViewAlign, ViewDirection, ViewDisplay, ViewEvent, ViewJustify,
+    ViewNode, ViewSize,
+};
 
 /// The properties every kind shares — arrangement (`Layout`) and appearance (`Visual`).
 ///
@@ -7,8 +10,6 @@ use crate::{Intent, PropMap, PropValue, ViewAlign, ViewEvent, ViewJustify, ViewN
 ///
 /// # What is deliberately absent
 ///
-/// - **`direction`** — the kind already says it. A `HStack` with `direction: column` is a
-///   contradiction the author should not be able to write.
 /// - **`size_explicit`** — set by the layout pass to record that a size was chosen, not by an
 ///   author.
 /// - **`grid_cell`** — grid placement is authored as `area` / `col` / `row` on the child, which is
@@ -217,6 +218,18 @@ pub trait Style: Sized {
     fn order(self, order: impl Into<crate::ViewOrder>) -> Self {
         self.prop("order", order.into())
     }
+    /// **How it lays out what it holds** (CSS `display`): a flex or a grid box, or `contents`, no
+    /// box of its own. The same builder as native `LayoutExt::display`, written as the `display`
+    /// property.
+    fn display(self, display: ViewDisplay) -> Self {
+        self.prop("display", display)
+    }
+    /// **The main axis of what it holds** (CSS `flex-direction`) — for a node given a box with
+    /// [`display`](Self::display), whose kind says no axis of its own; a stack's kind already says
+    /// its own. The same builder as native `LayoutExt::direction`.
+    fn direction(self, direction: ViewDirection) -> Self {
+        self.prop("direction", direction)
+    }
     /// Share of leftover space this node takes (CSS `flex-grow` alone). Usually you want
     /// [`flex`](Self::flex).
     fn flex_grow(self, factor: f32) -> Self {
@@ -338,22 +351,23 @@ pub trait Style: Sized {
         self.prop("visible", visible)
     }
 
-    /// **Where this node's hint letter sits over it** (default
-    /// [`TopCenter`](crate::ViewHintPlacement::TopCenter)).
+    /// **Where this node's hint letter sits on it** — one of the nine places of its box (default
+    /// [`Top`](crate::ViewHintPosition::Top)), over it unless [`hint_outside`](Style::hint_outside)
+    /// puts it beside.
     ///
     /// ```
     /// use heca_view::build::*;
-    /// use heca_view::ViewHintPlacement;
+    /// use heca_view::ViewHintPosition;
     ///
     /// // A wide list row: the cap on the right keeps the row's own label readable.
-    /// let row = Row::new().hint_placement(ViewHintPlacement::CenterRight);
+    /// let row = Row::new().hint_position(ViewHintPosition::Right);
     /// ```
     ///
     /// Universal, like [`tooltip`](Style::tooltip), because the slot it writes is on every widget.
     /// **Being pickable is not what this turns on** — anything actionable already wears a letter
     /// with nothing declared; this only says where the letter goes.
-    fn hint_placement(self, placement: crate::ViewHintPlacement) -> Self {
-        self.prop("hint_placement", placement)
+    fn hint_position(self, position: crate::ViewHintPosition) -> Self {
+        self.prop("hint_position", position)
     }
 
     /// **Which pickers letter this target.** Unset — the default — means the ordinary one, which
@@ -376,7 +390,7 @@ pub trait Style: Sized {
     /// direction matters: a ⊠ that deletes something must not wear a letter in the picker you use
     /// to move around. Name several and it belongs to each of those pickers.
     ///
-    /// Universal, like [`hint_placement`](Style::hint_placement), because the slot is on every
+    /// Universal, like [`hint_position`](Style::hint_position), because the slot is on every
     /// widget.
     /// **What this node's keycap means** — the theme picks the colour, so it follows a reload and
     /// a description never carries a hex.
@@ -415,11 +429,12 @@ pub trait Style: Sized {
         self.prop("hint_color", PropValue::Color(colour.to_string()))
     }
 
-    /// A vertical nudge applied **after** placement — positive moves the cap down. What drops a
-    /// [`TopRight`](crate::ViewHintPlacement::TopRight) cap onto a dock's header line. A step or
-    /// pixels, exactly as [`gap`](Style::gap); prefer the step, which follows the UI font.
-    fn hint_offset_y(self, v: impl Into<crate::ViewSpace>) -> Self {
-        self.prop("hint_offset_y", v.into())
+    /// **A move applied after placement** — positive `x` moves the cap right, positive `y` down.
+    /// What sets a [`TopLeft`](crate::ViewHintPosition::TopLeft) cap in from a card's corner.
+    /// Steps or pixels, exactly as [`gap`](Style::gap); prefer the step, which follows the UI font.
+    fn hint_offset(self, x: impl Into<crate::ViewSpace>, y: impl Into<crate::ViewSpace>) -> Self {
+        self.prop("hint_offset_x", x.into())
+            .prop("hint_offset_y", y.into())
     }
 
     /// **Place the letter against the part of this node that named itself `area`**, not the whole
@@ -428,8 +443,9 @@ pub trait Style: Sized {
         self.prop("hint_anchor", PropValue::Text(area.to_string()))
     }
 
-    /// Put the letter **beside** this node, never over it (`true`), or over it whatever its size
-    /// (`false`). Unset, the size decides. See `HintExt::hint_outside` in the widget library.
+    /// Put the letter **beside** this node, outside the edge or corner its
+    /// [`hint_position`](Style::hint_position) names (`true`), or over it (`false`). Unset, the
+    /// widget's own default. See `HintExt::hint_outside` in the widget library.
     fn hint_outside(self, outside: bool) -> Self {
         self.prop("hint_outside", outside)
     }

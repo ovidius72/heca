@@ -52,7 +52,9 @@ fn dock(log: &Log) -> heca_grid_ui::WidgetModel {
 
     let log = log.clone();
     heca_grid_ui::WidgetModel::new(
-        FocusScope::new(body).on_click(move |_| log.borrow_mut().push("container")),
+        FocusScope::new()
+            .child(body)
+            .on_click(move |_| log.borrow_mut().push("container")),
     )
 }
 
@@ -117,7 +119,7 @@ fn a_right_click_behaves_exactly_as_a_left_click_does() {
                 .on_right_click(move |_| log.borrow_mut().push("row"))
         });
     let mut host: heca_grid_ui::WidgetModel =
-        heca_grid_ui::WidgetModel::new(FocusScope::new(body).on_right_click({
+        heca_grid_ui::WidgetModel::new(FocusScope::new().child(body).on_right_click({
             let log = log.clone();
             move |_| log.borrow_mut().push("container")
         }));

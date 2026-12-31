@@ -19,9 +19,11 @@ mod identity;
 mod moved;
 mod scope;
 mod settle;
+mod within;
 
 pub(crate) use door::FocusDoor;
 pub(crate) use handed::handed_to;
+pub(crate) use identity::path_with_focus_id;
 pub use identity::{focus_component_by_id, focus_widget_by_id, keyboard_holder};
 pub use moved::keyboard_moved;
 pub use scope::{
@@ -29,6 +31,7 @@ pub use scope::{
     replace_child,
 };
 pub(crate) use settle::{focus_on_press, holder_path, settle};
+pub(crate) use within::{keyboard_within, place_near_keyboard};
 
 /// **Make a tree's keyboard owner single, now.** Run by the router before it delivers a key or a
 /// press, so an event never sees a stale answer; a host also calls it once a frame, after the tree

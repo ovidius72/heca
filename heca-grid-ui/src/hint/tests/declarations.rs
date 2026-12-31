@@ -1,4 +1,4 @@
-use crate::builders::{EventExt as _, HintExt as _};
+use crate::builders::{EventExt as _, HintExt as _, Parent as _};
 use crate::component::Component;
 use crate::hint::*;
 use crate::widgets::{Flex, KeyHint, Surface};
@@ -17,7 +17,9 @@ fn hint_at(
     h: f64,
 ) -> crate::WidgetModel {
     let log = log.clone();
-    let mut wrapper = KeyHint::new(Surface::new()).on_hint(move || log.borrow_mut().push(tag));
+    let mut wrapper = KeyHint::new()
+        .child(Surface::new())
+        .on_hint(move || log.borrow_mut().push(tag));
     wrapper.base_mut().bounds = Rectangle::new(Point::new(x, y), Size::new(w, h));
     crate::WidgetModel::new(wrapper)
 }
@@ -28,7 +30,7 @@ fn hint_at(
 /// node silently moves the keycap.
 ///
 /// heca's case: a sidebar pane row carries the identity and is actionable (`on_activate`),
-/// wrapped in a `KeyHint` that carries the declaration and `CenterRight`. Labelling by key used
+/// wrapped in a `KeyHint` that carries the declaration and `Right`. Labelling by key used
 /// to take the row — so the same pane showed a right-aligned cap under `prefix+/` and a
 /// top-centred one under `prefix+q`.
 #[test]
@@ -37,7 +39,7 @@ fn a_declaration_outranks_mere_actionability_when_offering_by_key() {
     use heca_reactive::SignalGet;
 
     let inner = Surface::new().key("pane:7").on_click(|_| {});
-    let wrapper = KeyHint::new(inner).on_hint(|| {});
+    let wrapper = KeyHint::new().child(inner).on_hint(|| {});
     let mut root = Flex::column();
     root.base_mut()
         .children
@@ -68,7 +70,7 @@ fn a_declaration_inside_the_named_node_still_wins() {
     use crate::builders::{HintExt, IdentityExt};
     use heca_reactive::SignalGet;
 
-    let declaring = KeyHint::new(Surface::new()).on_hint(|| {});
+    let declaring = KeyHint::new().child(Surface::new()).on_hint(|| {});
     let mut named = Flex::column().key("workspaces");
     named
         .base_mut()
@@ -108,13 +110,15 @@ fn a_letter_never_crosses_into_something_that_names_itself() {
 
     // A workspace that names itself, declares its pick on the wrapper AROUND it, and holds a
     // pane row that names itself and declares its own pick.
-    let row = KeyHint::new(Surface::new().key("pane:7").on_click(|_| {})).on_hint(|| {});
+    let row = KeyHint::new()
+        .child(Surface::new().key("pane:7").on_click(|_| {}))
+        .on_hint(|| {});
     let mut workspace = Flex::column().key("ws:1");
     workspace
         .base_mut()
         .children
         .push(crate::WidgetModel::new(row));
-    let outer = KeyHint::new(workspace).on_hint(|| {});
+    let outer = KeyHint::new().child(workspace).on_hint(|| {});
     let mut root = Flex::column();
     root.base_mut()
         .children
@@ -147,8 +151,8 @@ fn a_letter_never_crosses_into_something_that_names_itself() {
 /// workspace row, which declares a pick and replaced the dock's entry. A parent counting its
 /// children to work out what it is is the pattern this codebase forbids everywhere else.
 ///
-/// A node answers for itself now (`BaseFields::transparent`, set by `wrap_transparently`), so shape
-/// decides nothing.
+/// A node answers for itself now (`Base::is_contents`, declared by `Base::contents`), so
+/// shape decides nothing.
 #[test]
 fn a_real_container_keeps_its_letter_however_many_children_it_holds() {
     use crate::builders::{EventExt, HintExt, IdentityExt};
@@ -158,8 +162,9 @@ fn a_real_container_keeps_its_letter_however_many_children_it_holds() {
     let dock_with = |rows: usize| {
         let mut list = Flex::column();
         for i in 0..rows {
-            let row =
-                KeyHint::new(Surface::new().key(format!("ws:{i}")).on_click(|_| {})).on_hint(|| {});
+            let row = KeyHint::new()
+                .child(Surface::new().key(format!("ws:{i}")).on_click(|_| {}))
+                .on_hint(|| {});
             list.base_mut().children.push(crate::WidgetModel::new(row));
         }
         let mut dock = Flex::column().key("workspaces").on_click(|_| {});
@@ -236,13 +241,14 @@ fn a_scoped_target_is_still_reachable_when_it_is_named() {
 }
 
 /// **A wrapper and what it wraps still spend only one letter.** The rule the child count was
-/// standing in for, kept — a transparent wrapper says so, so the pair is still one thing.
+/// standing in for, kept — a wrapper with no box of its own says so, so the pair is still one
+/// thing.
 #[test]
-fn a_transparent_wrapper_does_not_spend_a_letter_of_its_own() {
+fn a_wrapper_with_no_box_does_not_spend_a_letter_of_its_own() {
     use crate::builders::{EventExt, HintExt, IdentityExt};
 
     let inner = Surface::new().key("pane:7").on_click(|_| {});
-    let wrapped = KeyHint::new(inner).on_hint(|| {});
+    let wrapped = KeyHint::new().child(inner).on_hint(|| {});
     let mut root = Flex::column();
     root.base_mut()
         .children
@@ -263,13 +269,15 @@ fn a_nested_identity_still_gets_the_letter_that_is_its_own() {
     use crate::builders::{EventExt, HintExt, IdentityExt};
     use heca_reactive::SignalGet;
 
-    let row = KeyHint::new(Surface::new().key("pane:7").on_click(|_| {})).on_hint(|| {});
+    let row = KeyHint::new()
+        .child(Surface::new().key("pane:7").on_click(|_| {}))
+        .on_hint(|| {});
     let mut workspace = Flex::column().key("ws:1");
     workspace
         .base_mut()
         .children
         .push(crate::WidgetModel::new(row));
-    let outer = KeyHint::new(workspace).on_hint(|| {});
+    let outer = KeyHint::new().child(workspace).on_hint(|| {});
     let mut root = Flex::column();
     root.base_mut()
         .children
@@ -376,7 +384,9 @@ fn a_wrapper_and_the_one_thing_it_holds_share_a_letter() {
     let seen = log.clone();
     let mut card = Button::from("Card").on_click(|_| {});
     card.base_mut().bounds = Rectangle::new(Point::new(0.0, 0.0), Size::new(80.0, 40.0));
-    let mut wrapper = KeyHint::new(card).on_hint(move || seen.borrow_mut().push("wrapper"));
+    let mut wrapper = KeyHint::new()
+        .child(card)
+        .on_hint(move || seen.borrow_mut().push("wrapper"));
     wrapper.base_mut().bounds = Rectangle::new(Point::new(0.0, 0.0), Size::new(80.0, 40.0));
 
     let targets = collect_hints(&wrapper);
@@ -415,7 +425,9 @@ fn skips_hidden_subtrees_and_silent_nodes() {
         .push(crate::WidgetModel::new(silent_parent));
 
     let hidden = crate::builders::PresenceExt::visible(
-        KeyHint::new(Surface::new()).on_hint(|| unreachable!("hidden")),
+        KeyHint::new()
+            .child(Surface::new())
+            .on_hint(|| unreachable!("hidden")),
         false,
     );
     root.base_mut()

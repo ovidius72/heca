@@ -133,8 +133,10 @@ fn git_line(cx: &LineCx) -> Visibility {
                 .size(WidgetSize::Caption)
                 .gap(Spacing::S1_5)
                 .padding_x(META_INDENT)
-                // Never wider than the card: the row is as wide as its content up to the card, and then
-                // the branch — the one child that can — takes the squeeze.
+                // Never wider than the card — CSS `max-width: 100%`: the row is as wide as its
+                // content up to the card, and then the branch — the one child that can — takes the
+                // squeeze. Without it the whole branch name sizes the row (`docs/widgets.md` →
+                // Label → "Where it is cut").
                 .max_width(Length::FULL)
                 .child(Icon::new(Glyph::GitBranch).content_tone(Tone::Warning))
                 // **Cut from the front by the row's own box**, so the tail — the meaningful end of a

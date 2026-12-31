@@ -61,9 +61,10 @@ mod tests;
 
 use heca_core::layout::PaneId;
 use heca_grid_ui::animation::Animation;
+use heca_grid_ui::builders::HintExt as _;
 use heca_grid_ui::builders::{LayoutExt, Parent, PresenceExt as _, StyleExt};
 use heca_grid_ui::style::{Fill, Length, Spacing};
-use heca_grid_ui::widgets::{KeyHintGroup, Overlay, Surface};
+use heca_grid_ui::widgets::{HintPosition, KeyHintGroup, Overlay, Row, Surface};
 
 pub(crate) use expose_grid::ExposeGrid;
 pub(crate) use model::{ExposeWorkspace, model};
@@ -83,6 +84,14 @@ pub(crate) const SURFACE: &str = "expose";
 /// this the map had to borrow the built-in `hint_pick` — the only picker there was — which is why a
 /// plugin's overlay could contribute targets to heca's picker and never open one of its own.
 pub(crate) const PICK_ACTION: &str = "heca.expose.pick";
+
+/// **Where a card's letter sits** — in its top-left corner, set in from both edges onto the card's
+/// first line, out of the way of the name in its middle. One place, so every card in the map wears
+/// its letter at the same spot.
+pub(crate) fn card_letter(card: Row) -> Row {
+    card.hint_position(HintPosition::TopLeft)
+        .hint_offset(Spacing::S2, Spacing::S2)
+}
 
 /// Build the overview layer — **a composition, not a widget**: it binds `PaneId` to a `FocusPane`
 /// intent and the `close_overlay` action, which is the only reason it is not in `heca-grid-ui`.
@@ -123,7 +132,7 @@ pub(crate) fn map(
     // letter — each drawn by the card itself, so it lands wherever the card is, at any nesting
     // depth. Typing one runs that card's own `on_hint`. Nothing host-side is involved: no input
     // mode, no host paint pass, no registry.
-    let grid = KeyHintGroup::new(grid).open(PICK_ACTION);
+    let grid = KeyHintGroup::new().child(grid).open(PICK_ACTION);
 
     heca_grid_ui::WidgetModel::new(
         Overlay::new()

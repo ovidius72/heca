@@ -1,5 +1,5 @@
 //! Where a hint letter goes over a target, and the universal painter that stamps
-//! it. The placement vocabulary ([`HintPlacement`]/[`HintStyle`]), the compact/fit
+//! it. The placement vocabulary ([`HintPosition`]/[`HintStyle`]), the over/beside and fit
 //! rules, and [`paint_hint_label`] — called by `paint_child` for every widget
 //! carrying a letter, which is what lets any widget be pickable without a wrapper.
 
@@ -9,53 +9,71 @@ use crate::color::Color;
 use crate::component::{Component, PaintCx};
 use crate::layout::metrics;
 use crate::style::SpaceExt as _;
+use crate::widgets::overlay::{Along, BesideSide, place_beside_in};
 use heca_core::layout::{Point, Rectangle, Size};
 use heca_reactive::SignalGet;
 
-/// Where the keycap sits over the target.
+/// **Where a hint letter sits on its target**: one of the nine places of the target's box — its
+/// four sides, its four corners and its centre — like CSS `position-area`.
+///
+/// It says where, not whether the letter covers the target: [`HintStyle::outside`] says that. Over
+/// the target, a side or a corner is just inside that edge (the theme's insets); beside it, the
+/// letter is outside that edge, flipped to the opposite one where there is no room.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, heca_grid_ui_macros::PropName)]
-pub enum HintPlacement {
-    /// Centered along the top edge — for compact square targets (rail icon cells).
+pub enum HintPosition {
+    /// The top edge, centred along it.
     #[default]
-    TopCenter,
-    /// Centered over the whole target — for large targets (content-area panes).
+    Top,
+    /// The bottom edge, centred along it.
+    Bottom,
+    /// The left edge, centred down it.
+    Left,
+    /// The right edge, centred down it.
+    Right,
+    /// The middle of the target. Always over it: a centre has no outside.
     Center,
-    /// Vertically centered, pinned to the **right edge** — for wide list rows
-    /// (sidebar pane/column cards) where a right-aligned keycap keeps the row's
-    /// label readable.
-    CenterRight,
-    /// Pinned to the **top-right** — for tall targets (e.g. a workspace dock) whose
-    /// header row sits at the top: right-aligned like a list row, but anchored to the
-    /// top edge rather than the target's vertical center. Pair with
-    /// [`offset_y`](super::KeyHint::offset_y) to drop it onto the header line.
-    TopRight,
-    /// Pinned just inside the **top-left**, centred within a shallow band from the target's top
-    /// edge — for a large target (a card in the exposé, a content pane) where the letter should
-    /// stay out of the way of what the target shows and never sit on its border.
-    ///
-    /// This is what the universal picker drew for every large target before the letters became the
-    /// widget's own to place, and it is the reason it exists as a variant: the rule was real, it
-    /// just lived in a host paint pass where no call site could ask for it.
+    /// The top-left corner. Beside the target, it is above it and starts where the target starts —
+    /// a link's letter above its first character.
     TopLeft,
-    /// **At the target's top-left corner**, at the picker's own letter size — never inset and never
-    /// centred in a band. For a target that is a run of text on one line — a link in a terminal —
-    /// whose letter belongs at its first character, however short the run is. Over the corner by
-    /// default; with [`outside`](HintStyle::outside) it sits just beside the start instead —
-    /// above it, else to its left, else below, wherever there is room.
-    TopLeftCorner,
+    /// The top-right corner. Beside the target, it is above it and ends where the target ends.
+    TopRight,
+    /// The bottom-left corner. Beside the target, it is below it and starts where the target
+    /// starts.
+    BottomLeft,
+    /// The bottom-right corner. Beside the target, it is below it and ends where the target ends.
+    BottomRight,
+}
+
+impl HintPosition {
+    /// **The side and the alignment beside the target** — `None` for the centre, which has no
+    /// outside.
+    fn beside(self) -> Option<(BesideSide, Along)> {
+        Some(match self {
+            Self::Top => (BesideSide::Top, Along::Center),
+            Self::Bottom => (BesideSide::Bottom, Along::Center),
+            Self::Left => (BesideSide::Left, Along::Center),
+            Self::Right => (BesideSide::Right, Along::Center),
+            Self::TopLeft => (BesideSide::Top, Along::Start),
+            Self::TopRight => (BesideSide::Top, Along::End),
+            Self::BottomLeft => (BesideSide::Bottom, Along::Start),
+            Self::BottomRight => (BesideSide::Bottom, Along::End),
+            Self::Center => return None,
+        })
+    }
 }
 
 /// **How a widget's hint keycap is drawn.**
 ///
-/// These four knobs were private fields on [`KeyHint`](super::KeyHint), which is why a letter could only be drawn
-/// by wrapping a widget in one. They live on [`Base`](crate::component::Base) now, so the framework draws the cap for *any*
-/// widget carrying a letter and a widget places its own.
+/// These knobs were private fields on [`KeyHint`](super::KeyHint), which is why a letter could only
+/// be drawn by wrapping a widget in one. They live on [`Base`](crate::component::Base) now, so the
+/// framework draws the cap for *any* widget carrying a letter and a widget places its own.
 #[derive(Clone, Debug)]
 pub struct HintStyle {
-    /// Where the cap sits over the target — a value the widget may change, followed at paint
-    /// ([`hint_placement`](crate::builders::HintExt::hint_placement) takes a live one).
-    pub placement: heca_reactive::Signal<HintPlacement>,
-    /// Explicit cap font size (logical px); otherwise derived from the resolved font.
+    /// Where the cap sits on the target — a value the widget may change, followed at paint
+    /// ([`hint_position`](crate::builders::HintExt::hint_position) takes a live one). Set through
+    /// [`set_position`](Self::set_position), which checks it against [`outside`](Self::outside).
+    position: heca_reactive::Signal<HintPosition>,
+    /// Explicit cap font size (logical px); otherwise the picker's own size.
     pub size: Option<f32>,
     /// Cap colour override; defaults to the theme `accent`, glow included.
     pub color: Option<Color>,
@@ -66,30 +84,101 @@ pub struct HintStyle {
     /// every widget, since the theme arrives at paint. So a widget names a tone and the theme
     /// decides the pixels, which is the same rule every other colour in the library follows.
     pub tone: heca_reactive::Signal<Option<Tone>>,
-    /// Extra vertical nudge applied after placement — positive moves it down. A space, resolved
-    /// against the UI font where the cap is placed.
+    /// Extra horizontal move applied after placement — positive moves it right. A space, resolved
+    /// against the picker's font.
+    pub offset_x: crate::style::Space,
+    /// Extra vertical move applied after placement — positive moves it down. A space, resolved
+    /// against the picker's font.
     pub offset_y: crate::style::Space,
     /// **The named part the cap is placed against**, instead of the whole widget — CSS anchor
     /// positioning. A tall target (a dock) wears its letter on its header row this way, aligned by
     /// the layout. `None`, or a name no part carries, places it against the widget itself.
     pub anchor: Option<std::rc::Rc<str>>,
     /// **Whether the cap goes beside the target instead of over it**, so what the target shows
-    /// stays readable. `None` — the default — lets the size decide: a target too small to cover
-    /// (an icon) gets its cap beside it, anything larger gets it over itself. `Some` says so
-    /// outright, either way. Set through [`HintExt::hint_outside`](crate::builders::HintExt::hint_outside).
-    pub outside: Option<bool>,
+    /// stays readable. Set through [`set_outside`](Self::set_outside), which checks it against the
+    /// position.
+    outside: bool,
+    /// Which halves of the place the author wrote — a widget's own default is not reported.
+    written: WrittenPlace,
+}
+
+/// Which halves of a letter's place were written by the author rather than left at the widget's
+/// own default.
+#[derive(Clone, Copy, Debug, Default)]
+struct WrittenPlace {
+    position: bool,
+    outside: bool,
 }
 
 impl Default for HintStyle {
     fn default() -> Self {
         Self {
-            placement: heca_reactive::signal(HintPlacement::default()),
+            position: heca_reactive::signal(HintPosition::default()),
             size: None,
             color: None,
             tone: heca_reactive::signal(None),
+            offset_x: crate::style::Space::default(),
             offset_y: crate::style::Space::default(),
             anchor: None,
-            outside: None,
+            outside: false,
+            written: WrittenPlace::default(),
+        }
+    }
+}
+
+impl HintStyle {
+    /// Where the cap sits on the target now.
+    pub fn position(&self) -> HintPosition {
+        self.position.get_untracked()
+    }
+
+    /// The value the position is shown from, for a builder that follows a live one into it.
+    pub(crate) fn position_value(&self) -> heca_reactive::Signal<HintPosition> {
+        self.position
+    }
+
+    /// Whether the cap goes beside the target.
+    pub fn outside(&self) -> bool {
+        self.outside
+    }
+
+    /// **Put the cap beside the target (`true`) or over it (`false`)** — the author's word, for the
+    /// builder and for a description alike.
+    pub fn set_outside(&mut self, outside: bool) {
+        self.outside = outside;
+        self.written.outside = true;
+        self.report_impossible_place();
+    }
+
+    /// **Put the cap at `position`** — the author's word, as a fixed value.
+    pub fn set_position(&mut self, position: HintPosition) {
+        heca_reactive::SignalUpdate::set(&self.position, position);
+        self.position_written();
+    }
+
+    /// The author wrote the [`position`](Self::position) — fixed or live.
+    pub(crate) fn position_written(&mut self) {
+        self.written.position = true;
+        self.report_impossible_place();
+    }
+
+    /// **A widget's own place for its letter**, the way a browser's default stylesheet gives an
+    /// element its look: what the author writes afterwards replaces it, and is what gets checked.
+    pub(crate) fn by_default(&mut self, position: HintPosition, outside: bool) {
+        heca_reactive::SignalUpdate::set(&self.position, position);
+        self.outside = outside;
+    }
+
+    /// **A centre has no outside**: an author who asks for a letter beside the centre of its target
+    /// is told, and the letter is drawn over the centre. A widget's own default beside it is not a
+    /// request, so a button asked for its centre just draws its letter there.
+    fn report_impossible_place(&self) {
+        let WrittenPlace { position, outside } = self.written;
+        if position && outside && self.outside && self.position() == HintPosition::Center {
+            crate::defect(
+                "a hint letter cannot sit outside the centre of its target: \
+                 `hint_position(Center)` with `hint_outside(true)` — it is drawn over the centre",
+            );
         }
     }
 }
@@ -107,14 +196,21 @@ pub(crate) fn cap_tint(style: &HintStyle, theme: &crate::theme::Theme) -> Color 
         .unwrap_or(theme.hint_color)
 }
 
-/// The cap font for a target of `bounds` at inherited `font`, under `style`.
+/// The cap font for a target of `bounds` at the picker's `font`, under `style`. This is only the
+/// letter's size: where it goes is [`HintStyle::position`] and [`HintStyle::outside`], whatever the
+/// target measures.
 fn hint_font(font: f32, style: &HintStyle, bounds: Rectangle) -> f32 {
-    // On the corner, the letter is the picker's own size: it covers the first character of a line
-    // of text, so neither the compact shrink nor the large-target growth applies.
-    if style.placement.get_untracked() == HintPlacement::TopLeftCorner {
+    // Beside the start or the end of its target — a link's letter above its first character — the
+    // letter is the picker's own size: neither the small-target shrink nor the large-target growth
+    // applies.
+    let at_a_corner = style
+        .position()
+        .beside()
+        .is_some_and(|(_, along)| along != Along::Center);
+    if style.outside && at_a_corner {
         return style.size.unwrap_or(font);
     }
-    if style.size.is_none() && is_compact(bounds, font) {
+    if style.size.is_none() && is_small(bounds, font) {
         // A small target gets a small cap, or the chip is wider than the thing it labels.
         return font * metrics().key_hint.hint_compact_mul;
     }
@@ -123,28 +219,22 @@ fn hint_font(font: f32, style: &HintStyle, bounds: Rectangle) -> f32 {
         .unwrap_or(font * metrics().key_hint.hint_font_mul)
 }
 
-/// **Is this target too small to hold a keycap without hiding what it labels?**
-///
-/// An icon button is; a card, a row or a dock is not. The threshold is in units of the
-/// inherited font rather than pixels, so it follows a font-size change like everything else.
-///
-/// The compact case is the *widget's* business, and that is the point: it used to live in a host
-/// paint pass that measured every target's bounds and chose a placement for it. A host deciding how
-/// a widget it has never seen should look is the same mistake as a host deciding where that widget
-/// paints.
-fn is_compact(bounds: Rectangle, font: f32) -> bool {
+/// **Is this target small enough that its letter is drawn smaller?** An icon button is; a card, a
+/// row or a dock is not. In units of the picker's font, so it follows a font-size change. It
+/// decides the letter's size only — never where the letter goes.
+fn is_small(bounds: Rectangle, font: f32) -> bool {
     let max = (font * metrics().key_hint.hint_compact_max_mul) as f64;
     bounds.size.w > 0.0 && bounds.size.w <= max && bounds.size.h <= max
 }
 
-/// The keycap rect for `text` within the target `b`, per `style`, **and the rect the cap is
-/// allowed to live in** — what [`fit_into_view`] clamps against.
+/// The keycap rect for `text` on the target `b`, per `style`, **and the rect the cap is allowed to
+/// live in** — what [`fit_into_view`] clamps against.
 ///
-/// For every in-target placement the permitted rect is `b` itself. For a **compact** target the
-/// cap is placed *outside* `b` on purpose (a caption under the icon, flipped above near the bottom
-/// edge), so its permitted rect is `b` grown by the caption band above and below. The branch that
-/// chose the placement is the one that knows where the cap may sit — [`fit_into_view`] must not
-/// re-derive it from `b` alone, or it drags the caption back onto the icon it captions.
+/// Over the target, the cap is just inside the edge or corner its position names, and may live in
+/// `b`. Beside it, the cap is outside that edge — placed by the same rule as a tooltip's bubble,
+/// flipped to the opposite side when it does not fit in what can be seen (`clip`, else the
+/// viewport) — and may live in the target and the cap together, so [`fit_into_view`] never drags
+/// it back onto what it captions.
 fn keycap_rect(
     b: Rectangle,
     font: f32,
@@ -153,110 +243,45 @@ fn keycap_rect(
     viewport: Size,
     clip: Option<Rectangle>,
 ) -> (Rectangle, Rectangle) {
-    let Size { w, h } = keycap_size(hint_font(font, style, b), text);
-    let nudge = f64::from(style.offset_y.resolve(font));
-    // **Beside or over** — said outright by the widget, or decided by its size. A corner letter is
-    // over its corner unless the widget asks otherwise: a short link is "small" by size, and its
-    // letter still belongs at its first character.
-    let outside = style.outside.unwrap_or_else(|| {
-        style.placement.get_untracked() != HintPlacement::TopLeftCorner
-            && style.size.is_none()
-            && is_compact(b, font)
-    });
-    // **Beside the start of a line of text**: above its first character, else to its left, else
-    // below — the first that fits in what can be seen (`clip`, else the viewport), so the text
-    // itself is never covered.
-    if style.placement.get_untracked() == HintPlacement::TopLeftCorner && outside {
-        let room = clip.unwrap_or_else(|| Rectangle::new(Point::new(0.0, 0.0), viewport));
-        let size = Size::new(w, h);
-        let fits = |at: Point| room.contains_rect(Rectangle::new(at, size));
-        let above = Point::new(
-            b.loc.x,
-            b.loc.y - h - f64::from(metrics().key_hint.hint_adjacent_gap.resolve(font)),
-        );
-        let left = Point::new(
-            b.loc.x - w - f64::from(metrics().key_hint.hint_adjacent_gap.resolve(font)),
-            b.loc.y,
-        );
-        let below = Point::new(
-            b.loc.x,
-            b.loc.y + b.size.h + f64::from(metrics().key_hint.hint_adjacent_gap.resolve(font)),
-        );
-        let at = [above, left]
-            .into_iter()
-            .find(|at| fits(*at))
-            .unwrap_or(below);
-        let cap = Rectangle::new(Point::new(at.x, at.y + nudge), size);
-        return (cap, cap.union(b));
-    }
-    // **On the corner, whatever the target's size** — before the compact rule, which would move
-    // the letter of a short link off its first character. The cap may be larger than the target
-    // (a one-line link), so it may live in the target and the cap together.
-    if style.placement.get_untracked() == HintPlacement::TopLeftCorner {
-        let cap = Rectangle::new(Point::new(b.loc.x, b.loc.y + nudge), Size::new(w, h));
-        return (cap, cap.union(b));
-    }
-    // **A target too small to cover goes beside it, not over it** — and so does any target that
-    // asked for it. Centred just below, so the icon stays fully visible with its letter as a
-    // caption; flipped above when below would fall off the bottom of the viewport.
-    if outside {
-        let x = b.loc.x + (b.size.w - w) / 2.0;
-        let below =
-            b.loc.y + b.size.h + f64::from(metrics().key_hint.hint_adjacent_gap.resolve(font));
-        let y = if below + h <= viewport.h {
-            below
-        } else {
-            b.loc.y - h - f64::from(metrics().key_hint.hint_adjacent_gap.resolve(font))
-        };
-        let cap = Rectangle::new(Point::new(x, y + nudge), Size::new(w, h));
-        // The permitted area: the target plus a caption band a full cap tall above and below it,
-        // unioned with the cap itself so an `offset_y` nudge is never clamped away. `fit_into_view`
-        // keeps the cap within *this*, not within `b` — the beside-placement stands.
-        let px = b.loc.x.min(cap.loc.x);
-        let py = (b.loc.y - h - f64::from(metrics().key_hint.hint_adjacent_gap.resolve(font)))
-            .min(cap.loc.y);
-        let pright = (b.loc.x + b.size.w).max(cap.loc.x + w);
-        let pbottom = (b.loc.y
-            + b.size.h
-            + f64::from(metrics().key_hint.hint_adjacent_gap.resolve(font))
-            + h)
-            .max(cap.loc.y + h);
-        let permitted = Rectangle::new(Point::new(px, py), Size::new(pright - px, pbottom - py));
-        return (cap, permitted);
-    }
-    let (x, y) = match style.placement.get_untracked() {
-        HintPlacement::TopCenter => (
-            b.loc.x + (b.size.w - w) / 2.0,
-            b.loc.y + f64::from(metrics().key_hint.top_inset.resolve(font)),
-        ),
-        HintPlacement::Center => (
-            b.loc.x + (b.size.w - w) / 2.0,
-            b.loc.y + (b.size.h - h) / 2.0,
-        ),
-        HintPlacement::CenterRight => (
-            b.loc.x + b.size.w - w - f64::from(metrics().key_hint.right_inset.resolve(font)),
-            b.loc.y + (b.size.h - h) / 2.0,
-        ),
-        HintPlacement::TopRight => (
-            b.loc.x + b.size.w - w - f64::from(metrics().key_hint.right_inset.resolve(font)),
-            b.loc.y + f64::from(metrics().key_hint.top_inset.resolve(font)),
-        ),
-        // Answered above, before the compact rule.
-        HintPlacement::TopLeftCorner => (b.loc.x, b.loc.y),
-        HintPlacement::TopLeft => {
-            // Centred within a shallow band from the top edge, so a tall card gets its letter
-            // on the top line rather than floating in the middle of the picture.
-            let band = b
-                .size
-                .h
-                .min((font * metrics().key_hint.hint_band_mul) as f64);
-            (
-                b.loc.x + f64::from(metrics().key_hint.left_inset.resolve(font)),
-                b.loc.y + (band - h) / 2.0,
-            )
-        }
+    let size = keycap_size(hint_font(font, style, b), text);
+    let space = |s: &crate::style::Space| f64::from(s.resolve(font));
+    let offset = (space(&style.offset_x), space(&style.offset_y));
+    let moved = |cap: Rectangle| {
+        Rectangle::new(Point::new(cap.loc.x + offset.0, cap.loc.y + offset.1), size)
     };
-    (Rectangle::new(Point::new(x, y + nudge), Size::new(w, h)), b)
+    let position = style.position();
+    if let Some((side, along)) = position.beside().filter(|_| style.outside) {
+        let room = clip.unwrap_or_else(|| Rectangle::new(Point::new(0.0, 0.0), viewport));
+        let gap = space(&metrics().key_hint.hint_adjacent_gap);
+        let cap = moved(place_beside_in(b, size, room, gap, side, along));
+        return (cap, cap.union(b));
+    }
+    (moved(inside(b, size, position, font)), b)
+}
+
+/// **The cap over the target**, just inside the edge or corner `position` names — the theme's
+/// inset from each edge — or in the middle along an axis the position does not pin.
+fn inside(b: Rectangle, cap: Size, position: HintPosition, font: f32) -> Rectangle {
+    let k = &metrics().key_hint;
+    let inset = |s: crate::style::Space| f64::from(s.resolve(font));
+    let start_x = b.loc.x + inset(k.left_inset);
+    let middle_x = b.loc.x + (b.size.w - cap.w) / 2.0;
+    let end_x = b.loc.x + b.size.w - cap.w - inset(k.right_inset);
+    let start_y = b.loc.y + inset(k.top_inset);
+    let middle_y = b.loc.y + (b.size.h - cap.h) / 2.0;
+    let end_y = b.loc.y + b.size.h - cap.h - inset(k.bottom_inset);
+    let (x, y) = match position {
+        HintPosition::Top => (middle_x, start_y),
+        HintPosition::Bottom => (middle_x, end_y),
+        HintPosition::Left => (start_x, middle_y),
+        HintPosition::Right => (end_x, middle_y),
+        HintPosition::Center => (middle_x, middle_y),
+        HintPosition::TopLeft => (start_x, start_y),
+        HintPosition::TopRight => (end_x, start_y),
+        HintPosition::BottomLeft => (start_x, end_y),
+        HintPosition::BottomRight => (end_x, end_y),
+    };
+    Rectangle::new(Point::new(x, y), cap)
 }
 
 /// **Keep the cap inside the part of its row you can actually see.**
@@ -272,9 +297,9 @@ fn keycap_rect(
 /// would park it over the row above, beside that row's own letter, naming something it does not
 /// name.
 ///
-/// `permitted` comes from [`keycap_rect`], which knows which placement branch it took: the target
-/// box for an in-target cap, the target plus its caption band for a compact target whose cap sits
-/// beside it. Clamping against `bounds` alone would undo that beside-placement.
+/// `permitted` comes from [`keycap_rect`], which knows where it put the cap: the target box for a
+/// cap over it, the target and the cap together for one beside it. Clamping against `bounds` alone
+/// would undo that beside-placement.
 ///
 /// `None` when the visible sliver is too small to hold the cap. There is nowhere honest to put it
 /// then, so nothing is drawn.
@@ -311,8 +336,8 @@ fn fit_into_view(
 ///
 /// - **The viewport is the PAINT context's**, not `BaseFields::viewport`. The latter is written per
 ///   *tree* by the layout pass, so inside a pane header it is the header's own box — a few dozen
-///   pixels tall. Reading it there made every compact cap "not fit below", flip above, and get
-///   clipped by the pane frame.
+///   pixels tall. Reading it there made every cap beside a button "not fit below", flip above, and
+///   get clipped by the pane frame.
 /// - **The cap is nudged, never cut.** A row half past a sidebar's fold is still a target — you can
 ///   see it, so you can aim at it — and its letter is drawn **whole** so it stays readable.
 ///   Clipping it would make it unreadable, so instead it is moved inside the visible part of its
@@ -321,7 +346,7 @@ fn fit_into_view(
 ///   [`hint::collect`](crate::hint) drops a target outside its clipping ancestors, so the letter is
 ///   never handed out.
 /// - **The placement says where the cap may live, not the target box.** [`keycap_rect`] returns the
-///   permitted rect beside the cap, because a compact target's cap is placed *outside* it on
+///   permitted rect beside the cap, because a cap beside its target is placed *outside* it on
 ///   purpose. Re-deriving that from the bounds is what dragged every icon's caption back on top of
 ///   the icon.
 /// - **Into the OVERLAY band**, so nothing painted after this widget covers its letter. Drawing it
@@ -376,25 +401,35 @@ pub(crate) fn paint_hint_label(c: &dyn Component, cx: &mut PaintCx) {
 
 #[cfg(test)]
 mod tests {
-    use super::{HintStyle, fit_into_view, keycap_rect};
+    use super::{HintPosition, HintStyle, fit_into_view, hint_font, keycap_rect, keycap_size};
     use heca_core::layout::{Point, Rectangle, Size};
 
     fn rect(x: f64, y: f64, w: f64, h: f64) -> Rectangle {
         Rectangle::new(Point::new(x, y), Size::new(w, h))
     }
 
-    /// **A nudge is a space, so it follows the UI font** — the same style, placed under a window
-    /// laid out at 16 and then at 20, drops the cap by a step 2 at each: what keeps a dock's letter
-    /// on its title row through a zoom, with nothing rebuilt.
-    #[test]
-    fn a_nudge_follows_the_ui_font() {
-        let style = HintStyle {
-            placement: heca_reactive::signal(super::HintPlacement::TopRight),
-            offset_y: crate::style::Space::Step(crate::style::Spacing::S2),
+    fn style(position: HintPosition, outside: bool) -> HintStyle {
+        let mut style = HintStyle {
+            position: heca_reactive::signal(position),
             ..HintStyle::default()
         };
+        style.set_outside(outside);
+        style
+    }
+
+    /// **A move is a space, so it follows the UI font** — the same style, placed under a window
+    /// laid out at 16 and then at 20, moves the cap by a step 2 at each, on both axes: what keeps a
+    /// dock's letter on its title row through a zoom, with nothing rebuilt.
+    #[test]
+    fn an_offset_follows_the_ui_font() {
+        let step = crate::style::Space::Step(crate::style::Spacing::S2);
+        let style = HintStyle {
+            offset_x: step,
+            offset_y: step,
+            ..style(HintPosition::TopRight, false)
+        };
         let target = rect(0.0, 0.0, 200.0, 120.0);
-        let dropped_at = |font: f32| {
+        let moved_at = |font: f32| {
             crate::layout::set_laid_out(
                 Size::new(400.0, 400.0),
                 std::rc::Rc::new(heca_theme::Theme::default().with_root_font(font)),
@@ -403,16 +438,67 @@ mod tests {
                 keycap_rect(target, font, style, "a", Size::new(400.0, 400.0), None)
                     .0
                     .loc
-                    .y
             };
-            placed(&style)
-                - placed(&HintStyle {
-                    offset_y: Default::default(),
-                    ..style.clone()
-                })
+            let (moved, still) = (
+                placed(&style),
+                placed(&self::style(HintPosition::TopRight, false)),
+            );
+            (moved.x - still.x, moved.y - still.y)
         };
-        assert_eq!(dropped_at(16.0), 8.0, "two quarters of 16");
-        assert_eq!(dropped_at(20.0), 10.0, "two quarters of 20, zoomed in");
+        assert_eq!(moved_at(16.0), (8.0, 8.0), "two quarters of 16");
+        assert_eq!(
+            moved_at(20.0),
+            (10.0, 10.0),
+            "two quarters of 20, zoomed in"
+        );
+    }
+
+    /// **Over the target, every position is inside the edge or corner it names** — and the middle
+    /// of an axis it does not pin.
+    #[test]
+    fn over_the_target_each_position_sits_inside_its_edge() {
+        use HintPosition as P;
+        let font = 12.0;
+        let b = rect(100.0, 100.0, 200.0, 120.0);
+        let place = |position| {
+            keycap_rect(
+                b,
+                font,
+                &style(position, false),
+                "a",
+                Size::new(800.0, 600.0),
+                None,
+            )
+        };
+        let mid = |cap: Rectangle| (cap.loc.x + cap.size.w / 2.0, cap.loc.y + cap.size.h / 2.0);
+        let (cx, cy) = (200.0, 160.0);
+        for position in [
+            P::Top,
+            P::Bottom,
+            P::Left,
+            P::Right,
+            P::Center,
+            P::TopLeft,
+            P::TopRight,
+            P::BottomLeft,
+            P::BottomRight,
+        ] {
+            let (cap, permitted) = place(position);
+            assert!(
+                b.contains_rect(cap),
+                "{position:?} is over the target: {cap:?}"
+            );
+            assert_eq!(permitted, b, "{position:?} may only live in the target");
+            let (x, y) = mid(cap);
+            let left = matches!(position, P::Left | P::TopLeft | P::BottomLeft);
+            let right = matches!(position, P::Right | P::TopRight | P::BottomRight);
+            let top = matches!(position, P::Top | P::TopLeft | P::TopRight);
+            let bottom = matches!(position, P::Bottom | P::BottomLeft | P::BottomRight);
+            assert_eq!(x < cx, left, "{position:?} across: {cap:?}");
+            assert_eq!(x > cx, right, "{position:?} across: {cap:?}");
+            assert_eq!(y < cy, top, "{position:?} down: {cap:?}");
+            assert_eq!(y > cy, bottom, "{position:?} down: {cap:?}");
+        }
     }
 
     /// **Nothing clipping it, nothing to do** — the cap stays exactly where its placement put it.
@@ -467,115 +553,177 @@ mod tests {
         assert_eq!(fit_into_view(cap, row, Some(clip)), None);
     }
 
-    /// **A small icon's caption stays beside it, never on it**.
+    /// **A button's caption stays below it, never on it**, whatever the button's size.
     ///
-    /// A target too small to cover has its letter placed *below* it on purpose, so the icon stays
-    /// visible. The clamp used to pull that cap back into the button's own 25px box — dragging the
-    /// caption onto the icon it captions, 474 times in one session — because it re-derived the
-    /// permitted area from the target alone. The placement now says where the cap may live, and
-    /// for a compact target that includes the caption band beside it.
-    ///
-    /// Measured numbers, from the trace on the real defect: a 26x25 top-bar button inside a
-    /// sidebar's clip.
+    /// The clamp used to pull a caption back into the button's own box — dragging it onto the icon
+    /// it captions, 474 times in one session — because it re-derived the permitted area from the
+    /// target alone. The placement says where the cap may live, and beside the target that
+    /// includes the cap. A 26x25 top-bar button and a 32x32 header one are captioned alike: there
+    /// is no size past which the letter jumps on top of the button.
     #[test]
-    fn a_compact_target_keeps_its_caption_below_itself() {
+    fn a_caption_below_stays_below_its_target_at_any_size() {
         let font = 13.0;
-        let button = rect(526.0, 48.0, 26.0, 25.0);
         let clip = rect(316.0, 40.0, 320.0, 728.0);
         let viewport = Size::new(1400.0, 768.0);
+        for button in [
+            rect(526.0, 48.0, 26.0, 25.0),
+            rect(526.0, 48.0, 32.0, 32.0),
+            rect(400.0, 48.0, 120.0, 40.0),
+        ] {
+            let (cap, permitted) = keycap_rect(
+                button,
+                font,
+                &style(HintPosition::Bottom, true),
+                "w",
+                viewport,
+                Some(clip),
+            );
+            assert!(
+                cap.loc.y >= button.loc.y + button.size.h,
+                "placed below the button it captions: {cap:?}",
+            );
+            let fitted = fit_into_view(cap, permitted, Some(clip)).expect("the caption fits");
+            assert_eq!(
+                fitted, cap,
+                "and the clamp leaves it beside the button, not on it"
+            );
+        }
+    }
 
-        let (cap, permitted) =
-            keycap_rect(button, font, &HintStyle::default(), "w", viewport, None);
+    /// **…and goes above only when below would fall out of what can be seen.**
+    #[test]
+    fn a_caption_with_no_room_below_goes_above() {
+        let font = 13.0;
+        let button = rect(526.0, 48.0, 26.0, 25.0);
+        let clip = rect(316.0, 0.0, 320.0, 80.0); // nothing fits under the button
+        let (cap, permitted) = keycap_rect(
+            button,
+            font,
+            &style(HintPosition::Bottom, true),
+            "w",
+            Size::new(1400.0, 768.0),
+            Some(clip),
+        );
         assert!(
-            cap.loc.y >= button.loc.y + button.size.h,
-            "placed below the icon it captions: {cap:?}",
+            cap.loc.y + cap.size.h <= button.loc.y,
+            "flipped above the button: {cap:?}",
         );
-
-        let fitted = fit_into_view(cap, permitted, Some(clip)).expect("the caption band holds it");
-        assert_eq!(
-            fitted, cap,
-            "and the clamp leaves it beside the icon, not on it"
-        );
+        let fitted = fit_into_view(cap, permitted, Some(clip)).expect("the caption fits above");
+        assert_eq!(fitted, cap, "and the clamp leaves it there");
     }
 
-    /// **On the corner means on the corner** — a terminal link two cells wide and one cell tall is
-    /// "compact" by size, and still gets its letter exactly on its first character, at the
-    /// picker's own size; the clamp leaves it there.
+    /// **Beside the start of a line of text** — a link's letter, `TopLeft` beside it: above its
+    /// first character, else below it on the first line of what can be seen. The text itself is
+    /// never covered.
     #[test]
-    fn a_corner_cap_sits_on_the_first_character_however_short_the_target() {
-        use super::{HintPlacement, hint_font, keycap_size};
+    fn a_corner_letter_beside_a_link_sits_above_its_first_character_else_below() {
         let font = 12.0;
-        let link = rect(300.0, 120.0, 16.0, 17.0);
-        let clip = rect(0.0, 0.0, 800.0, 600.0);
-        let style = HintStyle {
-            placement: heca_reactive::signal(HintPlacement::TopLeftCorner),
-            ..HintStyle::default()
-        };
-        let (cap, permitted) = keycap_rect(link, font, &style, "a", Size::new(800.0, 600.0), None);
-        assert_eq!(cap.loc, link.loc, "on the link's top-left corner: {cap:?}");
-        assert_eq!(hint_font(font, &style, link), font, "the picker's own size");
-        assert_eq!(cap.size, keycap_size(font, "a"));
-        assert_eq!(
-            fit_into_view(cap, permitted, Some(clip)),
-            Some(cap),
-            "left where it is"
-        );
-    }
-
-    /// **Beside the start of a line of text, wherever there is room** — `hint_outside` on a corner
-    /// letter: above the first character, else to its left when the line is the first one, else
-    /// below when it is also at the left edge. The text itself is never covered.
-    #[test]
-    fn an_outside_corner_cap_goes_above_else_left_else_below() {
-        use super::HintPlacement;
-        let font = 12.0;
-        let style = HintStyle {
-            placement: heca_reactive::signal(HintPlacement::TopLeftCorner),
-            outside: Some(true),
-            ..HintStyle::default()
-        };
         let room = rect(0.0, 0.0, 800.0, 600.0);
         let place = |link: Rectangle| {
-            keycap_rect(link, font, &style, "a", Size::new(800.0, 600.0), Some(room)).0
+            keycap_rect(
+                link,
+                font,
+                &style(HintPosition::TopLeft, true),
+                "a",
+                Size::new(800.0, 600.0),
+                Some(room),
+            )
+            .0
         };
-        let covers = |cap: Rectangle, link: Rectangle| cap.intersection(link).is_some();
-
         let middle = rect(300.0, 120.0, 50.0, 17.0);
         let cap = place(middle);
         assert!(cap.loc.y + cap.size.h <= middle.loc.y, "above: {cap:?}");
         assert_eq!(cap.loc.x, middle.loc.x, "at the first character");
 
-        let first_row = rect(300.0, 0.0, 50.0, 17.0);
-        let cap = place(first_row);
-        assert!(cap.loc.x + cap.size.w <= first_row.loc.x, "left: {cap:?}");
-        assert!(!covers(cap, first_row));
-
-        let corner = rect(0.0, 0.0, 50.0, 17.0);
-        let cap = place(corner);
-        assert!(cap.loc.y >= corner.loc.y + corner.size.h, "below: {cap:?}");
-        assert!(!covers(cap, corner));
+        let first_line = rect(300.0, 0.0, 50.0, 17.0);
+        let cap = place(first_line);
+        assert!(
+            cap.loc.y >= first_line.loc.y + first_line.size.h,
+            "below: {cap:?}"
+        );
+        assert_eq!(cap.loc.x, first_line.loc.x, "still at the first character");
     }
 
-    /// **…and flips above only when below would fall off the viewport.**
-    ///
-    /// The other half of the same rule: the caption band is above *and* below, so a button near
-    /// the bottom edge captions itself from above and the clamp leaves that alone too.
+    /// **The size follows the target, the place does not**: a small target's letter is drawn
+    /// smaller, a larger one's at the picker's scale, and a letter beside the start of a link at
+    /// the picker's own size — while a 26x25 and a 32x32 button are both captioned below
+    /// themselves.
+    /// A size the widget names wins.
     #[test]
-    fn a_compact_target_with_no_room_below_captions_itself_from_above() {
-        let font = 13.0;
-        let button = rect(526.0, 48.0, 26.0, 25.0);
-        let clip = rect(316.0, 0.0, 320.0, 728.0);
-        let viewport = Size::new(1400.0, 80.0); // nothing fits under the button
-
-        let (cap, permitted) =
-            keycap_rect(button, font, &HintStyle::default(), "w", viewport, None);
-        assert!(
-            cap.loc.y + cap.size.h <= button.loc.y,
-            "flipped above the icon: {cap:?}",
+    fn a_letters_size_follows_its_target_and_never_moves_it() {
+        let font = 12.0;
+        let (small_mul, mul) = {
+            let k = &crate::layout::metrics().key_hint;
+            (k.hint_compact_mul, k.hint_font_mul)
+        };
+        let viewport = Size::new(2000.0, 2000.0);
+        let small = rect(100.0, 100.0, 26.0, 25.0);
+        let large = rect(100.0, 100.0, 32.0, 32.0);
+        let below = style(HintPosition::Bottom, true);
+        assert_eq!(hint_font(font, &below, small), font * small_mul);
+        assert_eq!(hint_font(font, &below, large), font * mul);
+        for button in [small, large] {
+            let (cap, _) = keycap_rect(button, font, &below, "a", viewport, None);
+            assert!(
+                cap.loc.y >= button.loc.y + button.size.h,
+                "below either: {cap:?}"
+            );
+        }
+        let link = rect(300.0, 120.0, 16.0, 17.0);
+        assert_eq!(
+            hint_font(font, &style(HintPosition::TopLeft, true), link),
+            font,
+            "beside a link's start, the picker's own size"
         );
+        let named = HintStyle {
+            size: Some(20.0),
+            ..HintStyle::default()
+        };
+        assert_eq!(
+            hint_font(font, &named, small),
+            20.0,
+            "a size it names is kept"
+        );
+        assert_eq!(
+            keycap_rect(small, font, &named, "a", viewport, None).0.size,
+            keycap_size(20.0, "a")
+        );
+    }
 
-        let fitted = fit_into_view(cap, permitted, Some(clip)).expect("the caption band holds it");
-        assert_eq!(fitted, cap, "and the clamp leaves it there");
+    /// **A widget whose own default is beside takes its centre without a report** — a default is
+    /// not a request, so a button asked for its centre just draws its letter there.
+    #[test]
+    fn a_widget_beside_by_default_takes_its_centre_without_a_report() {
+        let mut button = HintStyle::default();
+        button.by_default(HintPosition::Bottom, true);
+        let said = crate::testing::defects(|| button.set_position(HintPosition::Center));
+        assert!(said.is_empty(), "{said:?}");
+        let target = rect(100.0, 100.0, 32.0, 32.0);
+        let (cap, _) = keycap_rect(target, 12.0, &button, "a", Size::new(800.0, 600.0), None);
+        assert!(
+            target.intersection(cap).is_some(),
+            "over the button: {cap:?}"
+        );
+    }
+
+    /// **A centre has no outside**: an author asking for one is told, and the letter is drawn over
+    /// the centre.
+    #[test]
+    fn a_letter_beside_the_centre_is_reported_and_drawn_over_it() {
+        let target = rect(100.0, 100.0, 200.0, 120.0);
+        let mut centred = HintStyle::default();
+        let said = crate::testing::defects(|| {
+            centred.set_position(HintPosition::Center);
+            centred.set_outside(true);
+        });
+        assert_eq!(said.len(), 1, "{said:?}");
+        let (cap, _) = keycap_rect(target, 12.0, &centred, "a", Size::new(800.0, 600.0), None);
+        assert!(target.contains_rect(cap), "over the target: {cap:?}");
+        assert_eq!(
+            (cap.loc.x + cap.size.w / 2.0, cap.loc.y + cap.size.h / 2.0),
+            (200.0, 160.0),
+            "in its middle",
+        );
     }
 }
 

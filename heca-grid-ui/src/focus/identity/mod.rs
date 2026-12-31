@@ -4,6 +4,7 @@
 
 use super::at;
 use super::settle::{holder_path, settle};
+use super::within::keyboard_within;
 use crate::component::Component;
 
 /// **Which widget holds the keyboard**: its focus identity, or `None` when nobody holds it.
@@ -17,7 +18,7 @@ pub fn keyboard_holder(root: &dyn Component) -> Option<u64> {
 /// whether a shown widget has that identity; one hidden, or no longer in the tree, takes nothing.
 pub fn focus_widget_by_id(root: &mut dyn Component, id: u64) -> bool {
     settle(root);
-    let Some(path) = path_of(root, id) else {
+    let Some(path) = path_with_focus_id(root, id) else {
         return false;
     };
     at(root, &path).base().focus(false);
@@ -25,38 +26,26 @@ pub fn focus_widget_by_id(root: &mut dyn Component, id: u64) -> bool {
     true
 }
 
-/// Give a component the keyboard, honoring its declared keyboard destination.
+/// Give a component the keyboard, honoring its declared keyboard destination: where it says the
+/// keyboard goes inside it. Already there ⇒ nothing changes.
 pub fn focus_component_by_id(root: &mut dyn Component, id: u64) -> bool {
     settle(root);
-    let Some(mut path) = path_of(root, id) else {
+    let Some(target) = path_with_focus_id(root, id).and_then(|place| keyboard_within(root, &place))
+    else {
         return false;
     };
-    if holder_path(root).is_some_and(|holder| holder.starts_with(&path)) {
-        return true;
+    let target = at(root, &target).base();
+    if !target.is_focused() {
+        target.focus(false);
+        settle(root);
     }
-    if let Some(part) = super::handed_to(at(root, &path)) {
-        path.extend(part);
-    }
-    at(root, &path).base().focus(false);
-    settle(root);
     true
 }
 
-/// The path to the shown widget whose focus identity is `id`.
-fn path_of(node: &dyn Component, id: u64) -> Option<Vec<usize>> {
-    if node.base().focus_door.id.get() == id {
-        return Some(Vec::new());
-    }
-    node.base()
-        .children
-        .iter()
-        .enumerate()
-        .filter(|(_, child)| child.is_shown())
-        .find_map(|(i, child)| {
-            let mut sub = path_of(child.as_ref(), id)?;
-            sub.insert(0, i);
-            Some(sub)
-        })
+/// **The path to the shown widget whose focus identity
+/// ([`focus_id`](crate::component::Base::focus_id)) is `id`** — the one search by that identity.
+pub(crate) fn path_with_focus_id(root: &dyn Component, id: u64) -> Option<Vec<usize>> {
+    crate::component::shown_path_where(root, &|base| base.focus_door.id.get() == id)
 }
 
 #[cfg(test)]

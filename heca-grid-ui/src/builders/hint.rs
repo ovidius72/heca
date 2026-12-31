@@ -14,7 +14,7 @@ pub trait HintExt: Component + Sized {
     /// use heca_reactive::{signal, SignalUpdate};
     ///
     /// let open = signal(false);
-    /// let picker = KeyHintGroup::new(Flex::column())
+    /// let picker = KeyHintGroup::new().child(Flex::column())
     ///     .open(open)
     ///     .on_action("mypanel.pick", move || open.set(true));
     /// ```
@@ -125,12 +125,13 @@ pub trait HintExt: Component + Sized {
         self
     }
 
-    /// **Where this widget's hint letter sits over it** (default
-    /// [`TopCenter`](crate::widgets::HintPlacement::TopCenter)).
+    /// **Where this widget's hint letter sits on it** — one of the nine places of its box (default
+    /// [`Top`](crate::widgets::HintPosition::Top)). Over the widget unless
+    /// [`hint_outside`](Self::hint_outside) puts it beside.
     ///
     /// ```ignore
-    /// Row::new().hint_placement(HintPlacement::CenterRight)
-    /// Item::new(title).hint_placement(move || if beside() { TopLeft } else { TopRight })
+    /// Row::new().hint_position(HintPosition::Right)
+    /// Item::new(title).hint_position(move || if beside() { TopLeft } else { TopRight })
     /// ```
     ///
     /// **The place may change** — a `Signal`, a `Memo` or a function reading values is followed,
@@ -142,22 +143,20 @@ pub trait HintExt: Component + Sized {
     /// it puts the knowledge in every caller's discipline, and it cannot be done at all to a widget
     /// a typed container holds, because wrapping it changes what it is — the same defect that made
     /// the tooltip a property. One builder, on the widget.
-    ///
-    /// The wrapper writes these same four fields, so there is one slot and one rule rather than two
-    /// that can drift.
     #[heca_grid_ui_macros::prop]
-    fn hint_placement(
+    fn hint_position(
         mut self,
-        placement: impl crate::builders::IntoLive<crate::widgets::HintPlacement>,
+        position: impl crate::builders::IntoLive<crate::widgets::HintPosition>,
     ) -> Self {
         let base = self.base_mut();
-        let target = base.hint_style.placement;
-        placement.into_live().show_in(target, base);
+        let target = base.hint_style.position_value();
+        position.into_live().show_in(target, base);
+        base.hint_style.position_written();
         self
     }
 
-    /// The keycap's font size in logical px. Unset = derived from the widget's resolved font, which
-    /// is what keeps a letter proportional to the thing it captions.
+    /// The keycap's font size in logical px. Unset = derived from the picker's own font, smaller on
+    /// a small target, which keeps a letter in proportion to the thing it captions.
     #[heca_grid_ui_macros::prop]
     fn hint_size(mut self, px: f32) -> Self {
         self.base_mut().hint_style.size = Some(px);
@@ -190,29 +189,36 @@ pub trait HintExt: Component + Sized {
         self
     }
 
-    /// A vertical nudge applied **after** placement — positive moves the cap down. What drops a
-    /// [`TopRight`](crate::widgets::HintPlacement::TopRight) cap onto a dock's header line.
+    /// **A move applied after placement** — positive `x` moves the cap right, positive `y` down.
+    /// What sets a card's [`TopLeft`](crate::widgets::HintPosition::TopLeft) letter in from its
+    /// corner, onto the card's first line.
     ///
-    /// A space like any other — a step or a theme measure, resolved at every layout against the
-    /// UI font, so a zoom moves the cap with everything else and rebuilds nothing:
+    /// Spaces like any other — a step or a theme measure, resolved at every layout against the
+    /// picker's font, so a zoom moves the cap with everything else and rebuilds nothing:
     ///
     /// ```ignore
-    /// dock.hint_placement(HintPlacement::TopRight).hint_offset_y(Spacing::S2)
+    /// card.hint_position(HintPosition::TopLeft).hint_offset(Spacing::S2, Spacing::S2)
     /// ```
     #[heca_grid_ui_macros::prop]
-    fn hint_offset_y(mut self, offset: impl Into<crate::style::Space>) -> Self {
-        self.base_mut().hint_style.offset_y = offset.into();
+    fn hint_offset(
+        mut self,
+        x: impl Into<crate::style::Space>,
+        y: impl Into<crate::style::Space>,
+    ) -> Self {
+        let style = &mut self.base_mut().hint_style;
+        style.offset_x = x.into();
+        style.offset_y = y.into();
         self
     }
 
     /// **Place the letter against a named part of this widget**, not the whole of it — CSS anchor
     /// positioning. The part is the one that named itself `area`; the placement
-    /// ([`hint_placement`](Self::hint_placement)) then applies to that part's box, so a tall
+    /// ([`hint_position`](Self::hint_position)) then applies to that part's box, so a tall
     /// target wears its letter on its header row, aligned by the layout:
     ///
     /// ```ignore
     /// DockFrame::new("work")
-    ///     .hint_placement(HintPlacement::TopRight)
+    ///     .hint_position(HintPosition::TopRight)
     ///     .hint_anchor(DockFrame::HEADER)
     /// ```
     #[heca_grid_ui_macros::prop]
@@ -221,24 +227,23 @@ pub trait HintExt: Component + Sized {
         self
     }
 
-    /// **Put the letter beside this widget, never over it**, so what it shows stays readable —
-    /// `false` keeps it over the widget whatever its size. Unset, the size decides: a widget too
-    /// small to cover (an icon) gets its letter beside it, anything larger over itself.
-    ///
-    /// Where beside depends on the placement: a
-    /// [`TopLeftCorner`](crate::widgets::HintPlacement::TopLeftCorner) letter sits above the start,
-    /// else to its left, else below — wherever there is room; any other is a caption centred below,
-    /// flipped above near the bottom edge.
+    /// **Put the letter beside this widget (`true`), never over it**, so what it shows stays
+    /// readable — or over it (`false`). Unwritten, it is the widget's own: beside for a
+    /// [`Button`](crate::widgets::Button) and an [`IconButton`](crate::widgets::IconButton), over
+    /// for everything else. Beside is outside the edge or corner its
+    /// [`hint_position`](Self::hint_position) names, flipped to the opposite edge where there is no
+    /// room — the same rule as a tooltip's bubble. A centre has no outside: asking for one is
+    /// reported, and the letter is drawn over the centre.
     ///
     /// ```ignore
-    /// Flex::row()                                   // a link in a terminal
-    ///     .hint_placement(HintPlacement::TopLeftCorner)
+    /// Flex::row()                                   // a link in a terminal: above its start
+    ///     .hint_position(HintPosition::TopLeft)
     ///     .hint_outside(true)
     ///     .on_hint(Intent::new("open_link").arg("url", url))
     /// ```
     #[heca_grid_ui_macros::prop]
     fn hint_outside(mut self, outside: bool) -> Self {
-        self.base_mut().hint_style.outside = Some(outside);
+        self.base_mut().hint_style.set_outside(outside);
         self
     }
 }

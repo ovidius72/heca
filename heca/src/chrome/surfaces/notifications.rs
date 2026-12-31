@@ -25,7 +25,7 @@
 //! Neither callback touches `AppState` — each builds an [`Intent`] and fires it through the
 //! surface's own emitter.
 
-use heca_grid_ui::builders::EventExt as _;
+use heca_grid_ui::builders::{EventExt as _, Parent as _};
 use heca_grid_ui::widgets::{KeyHintGroup, ToastPosition, ToastStack};
 use heca_view::{Intent, PropValue};
 
@@ -95,7 +95,8 @@ pub(crate) fn mount_notification_stack(state: &mut AppState) {
     // surface's gesture — the same source the picker reads for it. Seated here, once; the cards'
     // callbacks only name their action.
     let mut root: heca_grid_ui::WidgetModel = heca_grid_ui::WidgetModel::new(
-        KeyHintGroup::new(stack)
+        KeyHintGroup::new()
+            .child(stack)
             .open(state.notification_pick_open)
             .on_dispatch(move |intent| emit.fire_intent(intent)),
     );

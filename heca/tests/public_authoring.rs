@@ -91,7 +91,10 @@ fn every_exported_component_has_a_plain_external_construction_and_composition_ex
             Flex,
             Flex::row().child(Label::new("A")).child(Button::from("B"))
         ))
-        .child(widget!(FocusScope, FocusScope::new(Button::from("Focus"))))
+        .child(widget!(
+            FocusScope,
+            FocusScope::new().child(Button::from("Focus"))
+        ))
         .child(widget!(Gauge, Gauge::new()))
         .child(widget!(
             Grid,
@@ -116,7 +119,7 @@ fn every_exported_component_has_a_plain_external_construction_and_composition_ex
             ItemGroup,
             ItemGroup::new("Group").child(Label::new("Item"))
         ))
-        .child(widget!(KeyHint, KeyHint::new(Button::from("Pick"))))
+        .child(widget!(KeyHint, KeyHint::new().child(Button::from("Pick"))))
         .child(widget!(
             List,
             List::new(signal(vec!["lobby".to_string()]))
@@ -128,7 +131,7 @@ fn every_exported_component_has_a_plain_external_construction_and_composition_ex
         ))
         .child(widget!(
             KeyHintGroup,
-            KeyHintGroup::new(Button::from("Pick"))
+            KeyHintGroup::new().child(Button::from("Pick"))
         ))
         .child(widget!(Label, Label::new("Label")))
         .child(widget!(LandingSlot, LandingSlot::new()))
@@ -158,7 +161,10 @@ fn every_exported_component_has_a_plain_external_construction_and_composition_ex
         .child(widget!(Panel, Panel::new().child(Label::new("Panel"))))
         .child(widget!(ProgressBar, ProgressBar::new()))
         .child(widget!(RailCell, RailCell::new(Icon::new(Glyph::Terminal))))
-        .child(widget!(Resizable, Resizable::new(Label::new("Resize"))))
+        .child(widget!(
+            Resizable,
+            Resizable::new().child(Label::new("Resize"))
+        ))
         .child(widget!(Row, Row::new().child(Label::new("Row"))))
         .child(widget!(ScrollBar, ScrollBar::new()))
         .child(widget!(
@@ -221,7 +227,7 @@ fn every_exported_component_has_a_plain_external_construction_and_composition_ex
         .child(widget!(Toggle, Toggle::new()))
         .child(widget!(
             Tooltip,
-            Tooltip::new(Button::from("Hover"), "Help")
+            Tooltip::from("Help").child(Button::from("Hover"))
         ))
         .child(widget!(
             TreeLayout,

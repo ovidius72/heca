@@ -29,6 +29,86 @@ fn the_keyboard_trigger_finds_the_same_declaration_from_focus() {
     assert_eq!(labels(&opened), vec!["Rename"]);
 }
 
+/// **The keyboard on a place that hands its keyboard on opens what a right-click there opens.**
+/// A pane hands its keyboard to the program it holds; with nothing focused yet, the host only knows
+/// the pane, and the menu used to be found on nothing — so the key opened no menu in some panes.
+#[test]
+fn the_keyboard_on_a_place_that_hands_it_on_opens_the_contents_menu() {
+    let opened = recording_sink();
+    let mut root = Flex::row().child(
+        Flex::column()
+            .key("pane")
+            .width(Length::Px(100.0))
+            .height(Length::Px(40.0))
+            .container_context_menu(menu_named("Pane"))
+            .keyboard_to("content")
+            .child(
+                Flex::column().area("content").child(
+                    Button::from("program")
+                        .width(Length::Px(100.0))
+                        .height(Length::Px(40.0))
+                        .context_menu(menu_named("Content")),
+                ),
+            ),
+    );
+    LayoutEngine::new().compute(&mut root, Size::new(200.0, 40.0));
+
+    assert!(heca_grid_ui::open_for_keyboard(&root, Some("pane")));
+    heca_grid_ui::dispatch(&mut root, &Event::pointer_pressed(AT, PointerButton::Right));
+    heca_grid_ui::dispatch(
+        &mut root,
+        &Event::pointer_released(AT, PointerButton::Right),
+    );
+    assert_eq!(labels(&opened), ["Content", "Content"]);
+}
+
+/// A row called `key`, carrying the menu named `menu`.
+fn keyed_row(key: &str, menu: &str) -> Row {
+    Row::new()
+        .key(key)
+        .width(Length::Px(100.0))
+        .height(Length::Px(20.0))
+        .child(Label::new(menu))
+        .context_menu(menu_named(menu))
+}
+
+/// **The keyboard in the sidebar opens the sidebar row's menu, not the pane's.** A sidebar row and
+/// the pane it lists answer to the same key, and the pane comes first in the tree: looking the key
+/// up from the root opened the terminal's menu while the keyboard sat on the row.
+#[test]
+fn a_key_shared_by_a_pane_and_a_sidebar_row_opens_the_menu_where_the_keyboard_is() {
+    let opened = recording_sink();
+    let mut root = Flex::row().child(keyed_row("pane:1", "Terminal")).child(
+        FocusScope::new()
+            .keeps_keyboard(true)
+            .child(keyed_row("pane:1", "Sidebar row")),
+    );
+    LayoutEngine::new().compute(&mut root, Size::new(200.0, 20.0));
+    root.base().children[1].base().focus(false);
+
+    assert!(heca_grid_ui::open_for_keyboard(&root, Some("pane:1")));
+    assert_eq!(labels(&opened), ["Sidebar row"]);
+}
+
+/// **A widget focused inside the named place is more precise than the place**, and its menu opens.
+#[test]
+fn a_widget_focused_inside_the_place_opens_its_own_menu() {
+    let opened = recording_sink();
+    let root = Flex::row().child(
+        keyed_row("pane", "Pane").child(
+            Button::from("field")
+                .width(Length::Px(40.0))
+                .context_menu(menu_named("Field")),
+        ),
+    );
+    root.base().children[0].base().children[1]
+        .base()
+        .focus(false);
+
+    assert!(heca_grid_ui::open_for_keyboard(&root, Some("pane")));
+    assert_eq!(labels(&opened), ["Field"]);
+}
+
 /// Any trigger at all: `menu::show` is public, so a left click, a long press or a timer opens a
 /// menu through the same path the declaration uses. A parallel path for the convenient case is how
 /// one widget's `hide()` came to fade while its `remove()` cut.
@@ -162,19 +242,19 @@ fn a_hint_is_declared_on_the_wrapper_and_the_framework_finds_and_runs_it() {
     let mut root = Flex::column()
         .width(Length::Px(200.0))
         .child(
-            heca_grid_ui::widgets::KeyHint::new(
-                Row::new().width(Length::Px(200.0)).height(Length::Px(20.0)),
-            )
-            .on_hint(move || a.borrow_mut().push("first")),
+            heca_grid_ui::widgets::KeyHint::new()
+                .child(Row::new().width(Length::Px(200.0)).height(Length::Px(20.0)))
+                .on_hint(move || a.borrow_mut().push("first")),
         )
         .child(
-            heca_grid_ui::widgets::KeyHint::new(
-                Row::new()
-                    .width(Length::Px(200.0))
-                    .height(Length::Px(20.0))
-                    .child(Label::new("nested")),
-            )
-            .on_hint(move || b.borrow_mut().push("second")),
+            heca_grid_ui::widgets::KeyHint::new()
+                .child(
+                    Row::new()
+                        .width(Length::Px(200.0))
+                        .height(Length::Px(20.0))
+                        .child(Label::new("nested")),
+                )
+                .on_hint(move || b.borrow_mut().push("second")),
         )
         // A widget that declares nothing is not a target.
         .child(Row::new().width(Length::Px(200.0)).height(Length::Px(20.0)));

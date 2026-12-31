@@ -101,8 +101,10 @@ pub enum Event {
     TripleClick(PointerEvent),
     /// Press and release on the same widget, with the **right** button.
     ///
-    /// Named for what happened, not for the menu it usually opens: a keyboard binding (heca's
-    /// `prefix+>`) emits this too, and a widget may answer it with anything.
+    /// Named for what happened, not for the menu it usually opens: a widget may answer it with
+    /// anything. The keyboard asks for a menu with its own intent,
+    /// [`WidgetIntent::OpenContextMenu`](crate::WidgetIntent::OpenContextMenu) (heca's
+    /// `prefix+Space`), not with this.
     RightClick(PointerEvent),
     /// Press and release on the same widget, with the **middle** button.
     MiddleClick(PointerEvent),

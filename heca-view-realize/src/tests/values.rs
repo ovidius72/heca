@@ -188,6 +188,20 @@ fn every_fixed_value_set_reaches_its_widget() {
         "overflow_x reached the scroll region",
     );
 
+    let gutter = |g: heca_view::ViewScrollbarGutter| {
+        let node = ViewNode::new(WidgetId::Scroll).prop("scrollbar_gutter", g.into());
+        with_props(ScrollRegion::new(), &node, &Theme::default()).clone_scrollbar_gutter()
+    };
+    assert_eq!(
+        gutter(heca_view::ViewScrollbarGutter::Stable),
+        heca_grid_ui::ScrollbarGutter::Stable,
+        "scrollbar_gutter reached the scroll region",
+    );
+    assert_eq!(
+        gutter(heca_view::ViewScrollbarGutter::Auto),
+        heca_grid_ui::ScrollbarGutter::Auto
+    );
+
     let toast = |s: ViewSeverity| {
         painted(
             &ViewNode::new(WidgetId::Toast)

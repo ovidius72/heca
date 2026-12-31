@@ -10,7 +10,6 @@
 //! or an override via [`accent`](crate::builders::ToneExt::accent)), never baked in.
 
 use crate::builders::LayoutExt;
-use crate::color::Color;
 use crate::component::{Base, Component, PaintCx};
 use crate::component::{Edge, Outline};
 use crate::layout::metrics;
@@ -43,6 +42,10 @@ impl IconButton {
             .outline(Outline::of(Edge::Theme).or(Edge::Selection))
             .radius(heca_theme::RadiusToken::CONTROL)
             .dims_when_disabled(true);
+        // **Its letter is a caption under it**, so the icon stays readable — its own default,
+        // which an author's `hint_position` / `hint_outside` replaces.
+        base.hint_style
+            .by_default(crate::widgets::HintPosition::Bottom, true);
         // An even pace toward the lit state (`:hover:enabled`), from wherever it is.
         let hover = base.animate_flag(
             base.hover_lit(),
@@ -90,15 +93,6 @@ impl IconButton {
         let side = side.into();
         // syntax-ok: the caller's own side (a step or a theme measure), passed through to both axes.
         self.width(side).height(side)
-    }
-
-    /// Override the hover/press hue (default: the hue a container published, else theme accent).
-    ///
-    /// The same property [`ToneExt::accent`](crate::builders::ToneExt::accent) sets on
-    /// any widget — one field, so "my hue" and "the hue inside me" cannot drift apart.
-    #[heca_grid_ui_macros::prop]
-    pub fn accent(self, c: impl crate::builders::IntoLive<Color>) -> Self {
-        crate::builders::ToneExt::accent(self, c)
     }
 
     /// Enable or disable the hover glow (default: enabled).

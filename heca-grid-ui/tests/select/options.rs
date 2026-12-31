@@ -74,10 +74,10 @@ fn a_select_from_a_changing_list_picks_an_option_that_arrived_later() {
     assert_eq!(chosen.get_untracked(), "HIGH");
 }
 
-/// **A tab inside a transparent wrapper is still a tab** — the strip finds its options by type,
-/// not by where they sit.
+/// **A tab inside a widget with no box of its own is still a tab** — the strip finds its options
+/// by type, not by where they sit.
 #[test]
-fn a_tab_inside_a_transparent_wrapper_is_still_a_tab() {
+fn a_tab_inside_a_widget_with_no_box_is_still_a_tab() {
     let chosen = heca_reactive::signal(String::from("a"));
     let mut tabs = Tabs::new()
         .child(Choice::labeled("a", "A"))

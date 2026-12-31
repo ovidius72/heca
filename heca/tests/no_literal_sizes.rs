@@ -104,7 +104,7 @@ fn ui_code_names_its_sizes_instead_of_writing_numbers() {
            (Hairline, Xs, Sm, Md, Lg, Xl, Xl2…Xl5)\n  \
          - the size of text and icons: a variant — `.size(WidgetSize::Small)` on the row; an \
            icon with no size of its own takes the font\n  \
-         - a tooltip's rest: `Tooltip::quick()`, or the default\n  \
+         - a tooltip's rest: a theme timing step, or the default\n  \
          - a width or height: a share — `Length::Percent`, `.grow(..)`, or let the content decide\n\
          If the library has no step for what you need, add one to heca-grid-ui (and the theme) \
          instead of a number here — see AGENTS.md, pre-flight rule 2.",

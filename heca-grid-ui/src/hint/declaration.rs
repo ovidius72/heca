@@ -23,13 +23,13 @@
 ///
 /// ```ignore
 /// // native: the app's `fires` already builds the closure FROM the intent, so it hands over both
-/// KeyHint::new(row).on_hint(fires(mount, intent, emit))
+/// KeyHint::new().child(row).on_hint(fires(mount, intent, emit))
 ///
 /// // declarative: `realize` writes the node's `hint` event (defaulting to its `press`) into here
 /// Row::new().on_hint(Intent::new("docker.reveal").arg("id", id))
 ///
 /// // and a plain closure is still a hint — it simply cannot be judged, so it is always offered
-/// KeyHint::new(row).on_hint(move || choose(id))
+/// KeyHint::new().child(row).on_hint(move || choose(id))
 /// ```
 pub struct Hint {
     /// What picking this **would do**, as data — `None` when the declaring code only had a closure.

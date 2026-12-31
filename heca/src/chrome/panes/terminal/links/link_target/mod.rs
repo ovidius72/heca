@@ -5,7 +5,7 @@ use super::PROJECTED;
 use heca_core::backend::HyperlinkSpan;
 use heca_grid_ui::builders::{HintExt, LayoutExt, Parent, PlaceExt};
 use heca_grid_ui::style::{Length, Track};
-use heca_grid_ui::widgets::{Flex, Grid, HintPlacement};
+use heca_grid_ui::widgets::{Flex, Grid, HintPosition};
 use heca_reactive::{Memo, SignalGet, SignalWith, create_memo};
 
 pub(super) fn target(span: &HyperlinkSpan, cell: Memo<(f32, f32)>) -> Grid {
@@ -33,7 +33,7 @@ pub(super) fn target(span: &HyperlinkSpan, cell: Memo<(f32, f32)>) -> Grid {
             Flex::row()
                 .area("link")
                 .hint_scope([LINK_SCOPE])
-                .hint_placement(HintPlacement::TopLeftCorner)
+                .hint_position(HintPosition::TopLeft)
                 .hint_outside(true)
                 .on_hint(heca_view::Intent::new("open_link").arg("url", span.uri.clone().into())),
         )

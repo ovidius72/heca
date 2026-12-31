@@ -38,12 +38,13 @@ fn a_handler_on_any_widget_hears_its_own_clicks() {
 fn stop_propagation_takes_the_event_from_the_widget_itself() {
     let heard = Rc::new(std::cell::Cell::new(false));
     let h = heard.clone();
-    let mut dock = heca_grid_ui::widgets::FocusScope::new(
-        Button::primary("DEREZ")
-            .key("derez")
-            .on(EventKind::Click, |cx| cx.stop_propagation()),
-    )
-    .on_click(move |_| h.set(true));
+    let mut dock = heca_grid_ui::widgets::FocusScope::new()
+        .child(
+            Button::primary("DEREZ")
+                .key("derez")
+                .on(EventKind::Click, |cx| cx.stop_propagation()),
+        )
+        .on_click(move |_| h.set(true));
     LayoutEngine::new().compute(&mut dock, Size::new(200.0, 80.0));
     let b = heca_grid_ui::node_with_key(&dock, "derez")
         .expect("the button is in the dock")

@@ -292,7 +292,7 @@ already is), so a plugin writes the identical line. **One door, never two.**
 
 ```rust
 // ✅ now — one line, on the widget
-KeyHint::new(row).on_hint(move || emit(intent.clone()))
+row.on_hint(move || emit(intent.clone()))
 
 // ❌ before — a host-only enum, a registry, and an id to carry around
 let id = hints.register(InteractionIntent::FocusPaneThenAction { … });

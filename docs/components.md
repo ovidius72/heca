@@ -40,7 +40,8 @@ work as done**, in the folder it works in (a worktree, not the main checkout):
 `./scripts/lint-changed.sh syntax`, and fixes what it finds first. Line rules have individual
 scopes. A deliberate exception to a line rule says why with `// syntax-ok: <reason>` on the
 line or in the comment just above it. A reason may take several lines, with no code between
-the reason and the line it excuses. The checker
+the reason and the line it excuses; a rule that sees a whole call takes a reason on any line of
+that call. The checker
 does not see everything — a value copied by hand into a signal, say —
 so the rule above still stands; the check only makes sure the visible breaks never reach review. **A new or
 renamed API arrives with the rules that stop its wrong use**, in the same piece of work: the check

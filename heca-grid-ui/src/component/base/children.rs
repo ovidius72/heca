@@ -5,6 +5,47 @@ use super::*;
 /// The area a [`one_child`](Base::one_child) widget's own children are: itself.
 const ONE_CHILD: &str = "";
 
+/// **A slot that holds one thing, which every `child` adds to** — a resizable's content: one box
+/// placed in its holder's `area`, or a column holding them once there are several
+/// ([`Base::added_to_one`]). A lone box answers to the slot's area while it is the content, and has
+/// its own back when a later `child` puts it in the column.
+pub(crate) struct OneSlot {
+    area: &'static str,
+    /// The area the lone box named itself before it was placed as the content.
+    lone_area: Option<Option<String>>,
+}
+
+impl OneSlot {
+    pub(crate) fn new(area: &'static str) -> Self {
+        Self {
+            area,
+            lone_area: None,
+        }
+    }
+
+    /// **Add `children` to the one thing `holder` holds here**, kept first among its parts.
+    pub(crate) fn add(&mut self, holder: &mut Base, children: impl crate::builders::IntoChildren) {
+        use crate::builders::PlaceExt as _;
+        let parts = &mut holder.children;
+        let held = parts
+            .iter()
+            .position(|part| part.base().grid_area.as_deref() == Some(self.area))
+            .map(|at| parts.remove(at))
+            .map(|mut held| {
+                if let Some(area) = self.lone_area.take() {
+                    held.base_mut().grid_area = area;
+                }
+                held
+            });
+        if let Some(content) = Base::added_to_one(held, children) {
+            if !content.base().implicit_slot_column {
+                self.lone_area = Some(content.base().grid_area.clone());
+            }
+            parts.insert(0, content.area(self.area));
+        }
+    }
+}
+
 impl Base {
     /// **A widget composing its own parts** — what its constructor holds, in order, through the
     /// same door as [`Parent::child`](crate::builders::Parent::child). For a widget that is not a
@@ -85,10 +126,10 @@ impl Base {
         self.slot_area(Some(name), area, true)
     }
 
-    /// **Its children are one thing** — a layer's panel, a wrapper that shows and hides what it
-    /// holds: a new child replaces the last, children that followed a value included, through the
-    /// same door every child takes ([`fill_content`](Self::fill_content)). Said once, in the
-    /// widget's constructor; no builder of its own clears or pushes.
+    /// **Its children are one thing** — a layer's panel, a list's one row template: a new child
+    /// replaces the last, children that followed a value included, through the same door every
+    /// child takes ([`fill_content`](Self::fill_content)). Said once, in the widget's constructor;
+    /// no builder of its own clears or pushes.
     ///
     /// ```ignore
     /// let base = Base::new().one_child();
@@ -96,6 +137,113 @@ impl Base {
     /// ```
     pub fn one_child(self) -> Self {
         self.slot_area(None, ONE_CHILD, true)
+    }
+
+    /// **Children given where one thing goes** — a layer's panel, a resizable's content — as one
+    /// box the holder can size and place: the child itself when it is one (a `View` is, through
+    /// its root), else a column holding them — several, a list that follows a value, or one with
+    /// no box of its own. `None` when nothing was given. The one answer, so no widget and no
+    /// description counts what it was handed.
+    pub(crate) fn one_of(
+        children: impl crate::builders::IntoChildren,
+    ) -> Option<crate::WidgetModel> {
+        Self::added_to_one(None, children)
+    }
+
+    /// **More children for the one thing a slot holds** — [`one_of`](Self::one_of) what it held
+    /// and `children` together, in that order: a `child` that follows another adds to it, as on
+    /// any parent.
+    pub(crate) fn added_to_one(
+        held: Option<crate::WidgetModel>,
+        children: impl crate::builders::IntoChildren,
+    ) -> Option<crate::WidgetModel> {
+        let mut column = match held {
+            Some(column) if column.base().implicit_slot_column => column,
+            held => {
+                let mut column = crate::widgets::Flex::slot_column();
+                column.base_mut().children.extend(held);
+                column
+            }
+        };
+        let body = column.base_mut();
+        children.attach(body);
+        let is_a_box = |child: &crate::WidgetModel| {
+            !child.base().is_contents() || child.base().view_name().is_some()
+        };
+        if body.bound.is_empty() && body.children.len() <= 1 && body.children.iter().all(is_a_box) {
+            return body.children.pop();
+        }
+        Some(column)
+    }
+
+    /// **No box of its own until its author gives it one** (CSS `display: contents`) — what a
+    /// wrapper that only adds behaviour to what it holds says in its constructor. Its children are
+    /// added as any container's are.
+    pub(crate) fn contents(mut self) -> Self {
+        self.own_display = super::OwnDisplay::Contents;
+        self
+    }
+
+    /// **Whether it has no box of its own** (CSS `display: contents`): what it holds is laid out in
+    /// its parent. What its author wrote in [`display`](crate::builders::LayoutExt::display), else
+    /// what the widget is — and always for a placed `View`, whose own properties go to its root.
+    pub fn is_contents(&self) -> bool {
+        match self.own_display {
+            super::OwnDisplay::View(_) => true,
+            own => self
+                .style
+                .layout
+                .display
+                .map_or(own == super::OwnDisplay::Contents, |display| {
+                    display == crate::style::Display::Contents
+                }),
+        }
+    }
+
+    /// **The placed `View` it is**, by name — `None` for any other widget. Its own properties are
+    /// laid on its `render()`'s root.
+    pub(crate) fn view_name(&self) -> Option<&'static str> {
+        match self.own_display {
+            super::OwnDisplay::View(name) => Some(name),
+            _ => None,
+        }
+    }
+
+    /// **The boxes it lays out, in the order it lays them out** — its children in the flow, each
+    /// one with no box of its own replaced by the boxes it holds (CSS `display: contents`), sorted
+    /// by their `order`; each with its path from here. The one answer for every walk that asks
+    /// what a box holds as the layout sees it: a region's rows, the reach of its content, the runs
+    /// of text on a row's line.
+    pub(crate) fn laid_out_boxes(&self) -> Vec<(Vec<usize>, &crate::WidgetModel)> {
+        fn gather<'a>(
+            base: &'a Base,
+            path: &mut Vec<usize>,
+            boxes: &mut Vec<(Vec<usize>, &'a crate::WidgetModel)>,
+        ) {
+            for (index, child) in base.children.iter().enumerate() {
+                if !crate::component::is_in_flow(child.as_ref()) {
+                    continue;
+                }
+                path.push(index);
+                if child.base().is_contents() {
+                    gather(child.base(), path, boxes);
+                } else {
+                    boxes.push((path.clone(), child));
+                }
+                path.pop();
+            }
+        }
+        let mut boxes = Vec::new();
+        gather(self, &mut Vec::new(), &mut boxes);
+        let order = |(_, laid): &(Vec<usize>, &crate::WidgetModel)| laid.base().style.layout.order;
+        crate::order::sort_in_order(&mut boxes, order);
+        boxes
+    }
+
+    /// Whether a parent's child lookup continues through this node: one with no box of its own, or
+    /// the column [`one_of`](Self::one_of) holds a list in, which does not own its members.
+    pub(crate) fn projects_children(&self) -> bool {
+        self.is_contents() || self.implicit_slot_column
     }
 
     /// Slot `slot` is filled in the part in `area`; said again, the last declaration wins.
@@ -224,7 +372,7 @@ impl Base {
         None
     }
 
-    /// Find a part through transparent views, preferring the nearest declaration
+    /// Find a part through placed views, preferring the nearest declaration
     /// over a same-named area inside any child component.
     pub fn nearest_part_mut(&mut self, name: &str) -> Option<&mut Base> {
         let path = self.nearest_area(name)?;

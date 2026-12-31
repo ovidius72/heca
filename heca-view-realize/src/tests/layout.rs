@@ -348,3 +348,32 @@ fn assert_finite_layout(node: &ViewNode) -> heca_grid_ui::Size {
     check(tree.as_ref());
     tree.base().bounds.size
 }
+
+/// **A rejected value is not written**: on a widget with no box of its own, a width the
+/// description could not take is not reported as ignored — only one that was taken is.
+#[test]
+fn only_a_property_taken_counts_as_written() {
+    let said = |width: PropValue| {
+        heca_grid_ui::testing::defects(|| {
+            let node = ViewNode::new(WidgetId::KeyHintGroup)
+                .prop("width", width)
+                .child(ViewNode::new(WidgetId::VStack));
+            let mut w = realize(
+                &node,
+                &Theme::default(),
+                &noop_emitter(),
+                &mut FormBindings::default(),
+            )
+            .expect("valid described test widget");
+            heca_grid_ui::LayoutEngine::new()
+                .compute(w.as_mut(), heca_grid_ui::Size::new(300.0, 100.0));
+        })
+    };
+    assert!(
+        said(PropValue::Bool(true)).is_empty(),
+        "rejected: nothing written"
+    );
+    let taken = said(PropValue::Int(100));
+    assert_eq!(taken.len(), 1, "{taken:?}");
+    assert!(taken[0].contains("`width`"), "{}", taken[0]);
+}

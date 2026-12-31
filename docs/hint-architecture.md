@@ -312,12 +312,12 @@ is the whole source of the confusion — but one is **a target** and the other i
 ### `on_hint(..)` — on the widget itself
 
 **This is the normal way, and almost always the only thing you need.** Every widget has it, from
-`HintExt`, along with `hintable`, `hint_placement`, `hint_tone` and `hint_offset_y`.
+`HintExt`, along with `hintable`, `hint_position`, `hint_outside`, `hint_offset` and `hint_tone`.
 
 ```rust
 Row::new().child(Label::new("editor"))
     .on_hint(|| choose(id))                 // what a PICK does
-    .hint_placement(HintPlacement::TopLeft) // where its cap goes
+    .hint_position(HintPosition::TopLeft)   // where its cap goes
 ```
 
 You do not need it to be pickable at all: **anything actionable already is** (§ 2). Declaring
@@ -344,19 +344,14 @@ you want a target in one picker and not another, that is `hint_scope`, not this.
 
 ```rust
 // ✅ a bare region the host draws, with no widget of its own
-KeyHint::new(some_raw_region).on_hint(..)
+KeyHint::new().child(some_raw_region).on_hint(..)
 
 // ❌ a widget that could have declared for itself
-KeyHint::new(Row::new().child(Label::new("editor"))).on_hint(..)
+KeyHint::new().child(Row::new().child(Label::new("editor"))).on_hint(..)
 ```
 
-**Why the second is wrong, and it is not style.** The wrapper declares a pick, so it is a target.
-The `Row` inside is actionable, so it is a target too. **Two targets where the author wrote one
-thing**, and a picker letters both — two keycaps on one row. `prefix+/` hides this, because it
-collapses a transparent wrapper into the thing it wraps; a surface's own picker did not, and the
-exposé drew two caps on every card until 2026-09-15.
-
-The collapse rule is a safety net for wrappers that still exist, not permission to add more.
+Declare the pick on the row to keep the action with the widget. The shared picker collapses
+a wrapper with no box of its own and its single target to one letter, including in scoped pickers.
 
 ### `KeyHintGroup` — when you want a picker of your own
 
@@ -364,7 +359,7 @@ A surface with its own pick key — the exposé's `s`, a plugin's panel. It open
 every declaration beneath it, takes the keyboard, and runs the one you type.
 
 ```rust
-KeyHintGroup::new(
+KeyHintGroup::new().child(
     Flex::column()
         .child(Row::new().child(Label::new("one")).on_hint(|| choose(1)))
         .child(Row::new().child(Label::new("two")).on_hint(|| choose(2))),
@@ -384,7 +379,7 @@ walk so a rule learned by either reaches both.
 
 | symptom | cause |
 |---|---|
-| two caps on one row | a `KeyHint` wrapped a widget that could declare for itself |
+| a widget looked up among its parent's children is not found | a `KeyHint` wrapped it, one level in — find it with `node_with_key` / `area`, which reach through every wrapper, or declare `.on_hint(..)` on the widget itself and drop the wrapper |
 | a cap on something you never declared | that is the rule — **anything actionable is pickable** (§ 2). `hintable(false)` if it should not be |
 | your picker letters nothing | its children declare nothing *and* are not actionable — a plain `Surface` is neither |
 | a target appears in `prefix+/` when it belongs to your pick | give it `hint_scope([..])`; naming a scope takes it out of the ordinary picker |
@@ -433,9 +428,9 @@ draw its cap without a wrapper.
 **1. The framework paints the cap.** Drawing moves out of `KeyHint::paint` into
 `component::paint_child`; `Base::hint_label` already holds the letter, so the drawing is generic.
 ⚠️ Check `Pane` and `DockFrame` — they have bespoke paint loops — still route through it.
-*Deletes:* `KeyHint` as a **required** type (it stays as an optional decorator) and most of
-`HintPlacement`, since a control places its own cap. **Antonio drives this one**: it is rendering,
-and green tests do not verify it.
+*Deletes:* `KeyHint` as a **required** type (it stays as an optional decorator) and most of the
+old placement enum (now `HintPosition`), since a control places its own cap (`hint_position`,
+`hint_outside`). **Antonio drives this one**: it is rendering, and green tests do not verify it.
 
 
 
@@ -491,10 +486,10 @@ constant (`reaches_a_pane = SourceDependent`) so the rule has one name and no co
 by hand later.
 
 **Still standing, deliberately:** the two-direction search in `offer_hint_by_key`. It is only
-deletable once the app's declarations move off their `KeyHint` wrappers onto the widgets themselves,
-and today the wrapper is also what carries the **placement** (`Base::hint_style`, whose builders are
-`KeyHint`'s). Moving them without a placement builder on `HintExt` would silently relocate every
-keycap — a visual change nobody can verify from a test. It goes with T438.
+deletable once nothing declares its pick on a `KeyHint` wrapper around the named widget. The
+placement is on every widget now (`HintExt::hint_position`, `hint_outside`, `hint_offset`,
+`hint_anchor`), so a declaration can move onto the widget it captions without moving its keycap;
+a wrapper written in a description or a plugin still needs the search. It goes with T438.
 
 **4. The labeller becomes caller-supplied** (§6), current alphabet as default. **One letter, never
 two** (§2a).
@@ -601,9 +596,8 @@ Inside a seated dock it is shorter still: name the action, and heca addresses it
 `Row::new().on_press(pane_row_press(pane_id)).on_hint(row_hint(pane_key(pane_id)))`. The
 `Intent` goes out exactly as `fires` / `picks` would send it; a plugin writes the same line.
 
-⛔ **Do not wrap it in `KeyHint` to do this.** A wrapper round a widget that is already
-actionable is a **second pick target**: the wrapper declares, the widget inside is
-actionable, so a picker offers two letters where the author wrote one. It also hides the
+⛔ **Do not wrap it in `KeyHint` to do this.** The picker collapses a wrapper and its single
+target to one letter, so the wrapper adds nothing to the pick. It also hides the
 widget's `key` one level in, so anything looking the widget up by name finds an anonymous
 wrapper — which is how every pane came to be rebuilt every frame. `KeyHint` is only for a
 region that is **not** a widget you can put a builder on, such as a boxed `WidgetModel`

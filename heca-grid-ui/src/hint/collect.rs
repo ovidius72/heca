@@ -68,7 +68,7 @@ pub(crate) fn out_of_view(node: &dyn Component, clip: Option<Rectangle>) -> bool
 ///
 /// Such a widget draws nothing, so there is nothing to aim at. Nobody asked before, and nothing
 /// downstream caught it either: the cap's own placement is computed from the target's box, so
-/// [`HintPlacement::Center`](crate::widgets::HintPlacement) on a target of zero width puts the
+/// [`HintPosition::Center`](crate::widgets::HintPosition) on a target of zero width puts the
 /// keycap half a cap to the *left* of it — outside a thing with no inside. Several panes squeezed
 /// to nothing by two sidebars in a narrow window stacked their letters in the gutter between them,
 /// looking dragged there. The layout no longer produces that pane, and this is why
@@ -485,19 +485,21 @@ fn hints_into(
             lettered_here = true;
         }
     }
-    // **Only a transparent wrapper passes the chain on** — it is the widget inside it, so the two
-    // are layers of one thing. A real container's children are things of their own, and it is a
-    // thing of its own too.
+    // **Only a wrapper with no box of its own passes the chain on** — it is the widget inside it,
+    // so the two are layers of one thing. A real container's children are things of their own, and
+    // it is a thing of its own too.
     //
     // This used to count children: a node holding exactly one was *assumed* to be a wrapper. So
     // whether a container kept its own letter depended on how many things were inside it — the
     // workspaces dock wore one with two workspaces and none with one, because with one the chain
     // ran unbroken down to the workspace row, which declared a pick and replaced it. A parent
     // counting its children to work out what it is is the pattern this codebase forbids
-    // everywhere else; `Base::transparent` is the node answering for itself instead.
-    let pass = node.base().transparent.then_some(here).flatten();
-    // Judged per node rather than by pruning the subtree: a transparent wrapper can carry bounds
-    // its child does not, and pruning on one would silently take every letter beneath it.
+    // everywhere else. A declared wrapper identifies the one widget it stands for; a wrapper
+    // holding a list never stands for any one of its members.
+    let pass = node.base().wrapped().and(here);
+    // Judged per node rather than by pruning the subtree: a wrapper with no box of its own can
+    // carry bounds its child does not, and pruning on one would silently take every letter beneath
+    // it.
     let clip = narrowed(clip, node);
     let hands = lettered_here
         .then(|| crate::focus::handed_to(node))

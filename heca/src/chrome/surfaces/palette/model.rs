@@ -47,8 +47,9 @@ pub(crate) struct PaletteEntry {
     /// something (a notification with nothing left to act on): choosing it just closes the palette.
     pub(crate) intent: Option<InteractionIntent>,
     /// **What else can be done with this row** — a session's Rename, Terminate, Delete. Shown as
-    /// the row's ⋯, its right-click menu and its keyboard menu (`prefix+>`); each runs through the
-    /// one dispatch door, so it is judged and confirmed as the same action from a key or RPC is.
+    /// the row's ⋯, its right-click menu and its keyboard menu (`prefix+Space`); each runs through
+    /// the one dispatch door, so it is judged and confirmed as the same action from a key or RPC
+    /// is.
     pub(crate) actions: Vec<RowAction>,
 }
 

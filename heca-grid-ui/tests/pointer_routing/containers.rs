@@ -33,7 +33,7 @@ fn every_routing_container_passes_the_whole_vocabulary_through() {
     let cases: Vec<(&str, Vec<String>)> = vec![
         (
             "FocusScope",
-            probe_in(|p| heca_grid_ui::WidgetModel::new(FocusScope::new(p))),
+            probe_in(|p| heca_grid_ui::WidgetModel::new(FocusScope::new().child(p))),
         ),
         (
             "DockFrame",

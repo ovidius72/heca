@@ -44,26 +44,26 @@ impl heca_grid_ui::component::View for TooltipsDemo {
             )
             // `.active(true)`: held-on (toggled) status — a persistent tone-tinted
             // frame, like the in-pane zoom/float buttons when engaged.
-            .child(Tooltip::new(
+            .child(
                 IconButton::new(
                     Icon::new(Glyph::FrameCorners)
                         .color(theme.colors.foreground)
                         .size(SizeStep::S5),
                 )
                 .current(true)
-                .on_click(|_| println!("[showcase] unzoom")),
-                "Zoom (active)",
-            ))
+                .on_click(|_| println!("[showcase] unzoom"))
+                .tooltip("Zoom (active)"),
+            )
             // `WidgetSize::Header`: the emphasized variant for pane/info-bar action
             // buttons — the glyph out-sizes the body text and the button self-sizes
             // from the variant (no explicit icon px), so the whole cluster scales
             // with the bar font. This is exactly what the in-pane header buttons use.
-            .child(Tooltip::new(
+            .child(
                 IconButton::new(Icon::new(Glyph::Plus).color(theme.colors.foreground))
                     .size(WidgetSize::Header)
-                    .on_click(|_| println!("[showcase] header add")),
-                "Header size",
-            ))
+                    .on_click(|_| println!("[showcase] header add"))
+                    .tooltip("Header size"),
+            )
             // Words with a line break are two lines, inside the bubble.
             .child(Button::from("Two lines").tooltip("zsh\npane-1"))
             // The same door takes a widget: a segmented tag inside the bubble.
@@ -75,17 +75,15 @@ impl heca_grid_ui::component::View for TooltipsDemo {
                 ),
             )
             .child(
-                Tooltip::new(
-                    IconButton::new(
-                        Icon::new(Glyph::Close)
-                            .color(theme.colors.danger)
-                            .size(SizeStep::S5),
-                    )
-                    .accent(theme.colors.danger)
-                    .on_click(|_| println!("[showcase] close")),
-                    "Close",
+                IconButton::new(
+                    Icon::new(Glyph::Close)
+                        .color(theme.colors.danger)
+                        .size(SizeStep::S5),
                 )
-                .side(TooltipSide::Bottom),
+                .accent(heca_grid_ui::Tone::Danger)
+                .on_click(|_| println!("[showcase] close"))
+                .tooltip("Close")
+                .tooltip_side(TooltipSide::Bottom),
             )
     }
 }

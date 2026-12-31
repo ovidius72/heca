@@ -110,19 +110,40 @@ pub(crate) fn deliver(state: &mut crate::app_state::AppState, ev: &Event) -> boo
 /// pane's menu"; it now means "the focused widget's", which is what makes one binding work for a
 /// pane, a column, a workspace and a plugin's own row without the host knowing any of them exist.
 pub(crate) fn open_declared_menu_for_focus(state: &mut crate::app_state::AppState) -> bool {
-    // **Where the keyboard is, in a chrome surface, is the focused container's cursor** — the
-    // `key` of the row it sits on. That is the half only the host knows, so it is the half the
-    // host passes; `open_for_keyboard` owns the rest, including falling back to a genuinely focused
-    // widget (a plugin's input) when the cursor names nothing.
-    // Only while the dock is where the keys go: a popup a dock opened answers for itself.
-    let cursor = match crate::app::input::focused_surface(state) {
-        crate::app::input::FocusedSurface::Dock { mount, .. } => {
-            use heca_reactive::SignalGet as _;
-            state.chrome_state.container_cursor(&mount).get()
-        }
+    use heca_reactive::SignalGet as _;
+    let surface = crate::app::input::focused_surface(state);
+    open_menu_where_the_keys_go(
+        state.window_root.tree(),
+        &surface,
+        |mount| state.chrome_state.container_cursor(mount).get(),
+        state.focused_pane,
+    )
+}
+
+/// [`open_declared_menu_for_focus`] once the host has read what it knows: which surface holds the
+/// keys, the cursor of a dock, and the active pane. Split out so the rule is testable without an
+/// `AppState`, which needs a window.
+///
+/// **Where the keyboard is, in a chrome surface, is the focused container's cursor** — the `key`
+/// of the row it sits on. That is the half only the host knows, so it is the half the host passes;
+/// `open_for_keyboard` owns the rest: finding that row nearest the keyboard (the pane it lists
+/// answers to the same key), and falling back to a genuinely focused widget (a plugin's input)
+/// when the cursor names nothing. Only while the dock is where the keys go: a popup a dock opened
+/// answers for itself. **In the panes the keyboard is on the active pane**, which hands it on to
+/// what it holds — the same place a press on the pane would put it, so the menu is the one a
+/// right-click there opens.
+fn open_menu_where_the_keys_go(
+    tree: &dyn Component,
+    surface: &crate::app::input::FocusedSurface,
+    dock_cursor: impl FnOnce(&str) -> Option<String>,
+    focused_pane: Option<heca_core::layout::PaneId>,
+) -> bool {
+    let cursor = match surface {
+        crate::app::input::FocusedSurface::Dock { mount, .. } => dock_cursor(mount),
+        crate::app::input::FocusedSurface::Panes => focused_pane.map(crate::chrome::pane_key),
         _ => None,
     };
-    heca_grid_ui::open_for_keyboard(state.window_root.tree(), cursor.as_deref())
+    heca_grid_ui::open_for_keyboard(tree, cursor.as_deref())
 }
 
 /// Mount every menu a widget declared and asked to open since the last frame.
@@ -355,6 +376,109 @@ mod surface_pointer_tests {
 
         assert!(!owned);
         assert!(hovered(chrome_of(window.tree())));
+    }
+}
+
+#[cfg(test)]
+mod keyboard_menu_tests {
+    use super::*;
+    use crate::app::input::FocusedSurface;
+    use heca_core::layout::PaneId;
+    use heca_grid_ui::builders::{IdentityExt, Parent, PlaceExt, PresenceExt};
+    use heca_grid_ui::widgets::{Button, ContextMenu, Flex, FocusScope, Menu, MenuItem, Row};
+    use heca_grid_ui::{MenuExt, Size};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    const DOCK: &str = "left";
+
+    fn menu_named(label: &str) -> ContextMenu {
+        let label = label.to_string();
+        ContextMenu::new("test-menu")
+            .child(Menu::new("Test", "a menu").child(MenuItem::new().label(label).on_click(|| {})))
+    }
+
+    /// The pane `1` in the panes, handing its keyboard to the terminal it holds, and the row that
+    /// lists it in a sidebar dock — both answering to the pane's key, the pane first.
+    fn window() -> Flex {
+        let pane = Flex::column()
+            .key(crate::chrome::pane_key(PaneId(1)))
+            .keyboard_to("content")
+            .child(
+                Flex::column()
+                    .area("content")
+                    .child(Button::from("terminal").context_menu(menu_named("Terminal"))),
+            );
+        let dock = FocusScope::new()
+            .keeps_keyboard(true)
+            .scope_key(DOCK)
+            .child(
+                Row::new()
+                    .key(crate::chrome::pane_key(PaneId(1)))
+                    .context_menu(menu_named("Pane row")),
+            );
+        let mut root = Flex::row().child(pane).child(dock);
+        heca_grid_ui::LayoutEngine::new().compute(&mut root, Size::new(400.0, 300.0));
+        root
+    }
+
+    /// The first label of every menu the keyboard opens from here on.
+    fn opened() -> Rc<RefCell<Vec<Option<String>>>> {
+        let opened = Rc::new(RefCell::new(Vec::new()));
+        let sink = opened.clone();
+        heca_grid_ui::install_menu_sink(move |menu, anchor, _| {
+            let first = anchor.open(menu).entry_labels().first().cloned().flatten();
+            sink.borrow_mut().push(first);
+        });
+        opened
+    }
+
+    /// **The menu key in the sidebar opens the sidebar row's menu**, though the pane it lists
+    /// answers to the same key and comes first: the terminal's menu opened there.
+    #[test]
+    fn the_menu_key_with_the_dock_focused_opens_its_rows_menu() {
+        let opened = opened();
+        let mut root = window();
+        assert!(heca_grid_ui::focus_scope(&mut root, DOCK));
+        let dock = FocusedSurface::Dock {
+            mount: DOCK.to_string(),
+            kind: Some("workspaces".to_string()),
+        };
+        let cursor = |mount: &str| (mount == DOCK).then(|| crate::chrome::pane_key(PaneId(1)));
+
+        assert!(open_menu_where_the_keys_go(&root, &dock, cursor, None));
+        assert_eq!(*opened.borrow(), [Some("Pane row".to_string())]);
+    }
+
+    /// **In the panes the menu key opens what the active pane holds**, whether the keyboard is in
+    /// it yet or not.
+    #[test]
+    fn the_menu_key_in_the_panes_opens_the_active_panes_contents_menu() {
+        let opened = opened();
+        let mut root = window();
+        let no_dock = |_: &str| None;
+        assert!(open_menu_where_the_keys_go(
+            &root,
+            &FocusedSurface::Panes,
+            no_dock,
+            Some(PaneId(1)),
+        ));
+
+        let pane = heca_grid_ui::node_with_key(&root, &crate::chrome::pane_key(PaneId(1)))
+            .expect("the pane is built")
+            .base()
+            .focus_id();
+        assert!(heca_grid_ui::focus_component_by_id(&mut root, pane));
+        assert!(open_menu_where_the_keys_go(
+            &root,
+            &FocusedSurface::Panes,
+            no_dock,
+            Some(PaneId(1)),
+        ));
+        assert_eq!(
+            *opened.borrow(),
+            [Some("Terminal".to_string()), Some("Terminal".to_string())]
+        );
     }
 }
 

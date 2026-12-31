@@ -1,6 +1,7 @@
 //! Option paths and the visual rows used for sizing, navigation and picking.
 
 use super::*;
+use std::ops::ControlFlow;
 
 impl Select {
     /// Finds the options in the list (each new one joins it once) and records their paths.
@@ -22,6 +23,9 @@ impl Select {
         self.rows = rows;
     }
 
+    /// **Cap the list at the options it shows**: [`MAX_VISIBLE`] at most, and no more than fit on
+    /// the side its layer hangs from. Its scrollbar's room is kept whether it scrolls or not, so a
+    /// lower cap never widens the control.
     pub(super) fn size_list(&self) {
         let Some(viewport) = self.base.layout_viewport() else {
             return;
@@ -36,7 +40,8 @@ impl Select {
         // The layer chooses the side. Cap the region at a whole option, counting all
         // intervening content (including dividers) in both the height and child count.
         let mut extent_to_show = 0.;
-        for (_, count, extent) in self.visual_rows(list.base()).take(MAX_VISIBLE) {
+        let mut options = 0;
+        self.visit_visual_rows(list.base(), |_, count, extent| {
             let height = if extent > 0. {
                 extent
             } else {
@@ -46,10 +51,16 @@ impl Select {
                 if extent_to_show == 0. {
                     extent_to_show = room;
                 }
-                break;
+                return ControlFlow::Break(());
             }
             extent_to_show = height;
-        }
+            options += 1;
+            if options == MAX_VISIBLE {
+                ControlFlow::Break(())
+            } else {
+                ControlFlow::Continue(())
+            }
+        });
         let limit = crate::style::Length::Px((extent_to_show + padding) as f32);
         if self.list_height.get_untracked() != limit {
             self.list_height.set(limit);
@@ -58,33 +69,47 @@ impl Select {
     }
 
     /// Map the list's visual order back to the same Choice indices used by pointer and commit.
-    /// Gather visits direct children in tree order, so their paths are already sorted.
-    fn visual_rows<'a>(&'a self, list: &'a Base) -> impl Iterator<Item = (usize, usize, f64)> + 'a {
-        crate::widgets::ScrollRegion::content_extents(list).filter_map(|(index, count, extent)| {
-            self.rows
-                .binary_search_by_key(&Some(index), |path| path.first().copied())
-                .ok()
-                .map(|choice| (choice, count, extent))
-        })
+    /// Gather visits children in tree order, so their full paths are already sorted.
+    fn visit_visual_rows(
+        &self,
+        list: &Base,
+        mut visit: impl FnMut(usize, usize, f64) -> ControlFlow<()>,
+    ) {
+        crate::widgets::ScrollRegion::visit_projected_content(
+            list,
+            |path, count, extent| match self.rows.binary_search_by(|row| row.as_slice().cmp(path)) {
+                Ok(choice) => visit(choice, count, extent),
+                Err(_) => ControlFlow::Continue(()),
+            },
+        );
     }
 
     pub(super) fn adjacent_row(&self, down: bool) -> Option<usize> {
         let cursor = self.cursor();
-        let mut rows = self
-            .visual_rows(self.list()?.base())
-            .map(|(i, _, _)| i)
-            .filter(|&i| self.options.enabled_at(i))
-            .peekable();
-        let first = rows.peek().copied();
+        let mut first = None;
         let mut previous = None;
-        while let Some(row) = rows.next() {
-            if Some(row) == cursor {
-                return Some(if down { rows.next() } else { previous }.unwrap_or(row));
+        let mut found = None;
+        self.visit_visual_rows(self.list()?.base(), |row, _, _| {
+            if !self.options.enabled_at(row) {
+                return ControlFlow::Continue(());
+            }
+            first.get_or_insert(row);
+            if down && previous.is_some() && previous == cursor {
+                found = Some(row);
+                return ControlFlow::Break(());
+            }
+            if !down && Some(row) == cursor {
+                found = previous.or(Some(row));
+                return ControlFlow::Break(());
             }
             previous = Some(row);
-        }
+            ControlFlow::Continue(())
+        });
         // A hidden choice has no visual neighbor. Enter from the corresponding end.
-        if down { first } else { previous }
+        found.or_else(|| match (down, previous == cursor) {
+            (true, false) => first,
+            _ => previous,
+        })
     }
 
     /// **The option under the pointer**, asked of the framework: hover is marked along the

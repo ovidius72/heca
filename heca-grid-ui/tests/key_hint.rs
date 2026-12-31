@@ -9,7 +9,9 @@ fn key_hint_overlays_letter_only_when_set() {
     use heca_grid_ui::{FontRole, Glyph, Icon, KeyHint};
 
     let hint: Signal<Option<String>> = signal(None);
-    let mut wrapped = KeyHint::new(Icon::new(Glyph::Terminal).size(20.0)).hint(hint);
+    let mut wrapped = KeyHint::new()
+        .child(Icon::new(Glyph::Terminal).size(20.0))
+        .hint(hint);
 
     let paint = |w: &mut KeyHint| -> (Vec<String>, usize) {
         LayoutEngine::new().compute(w, Size::new(80.0, 80.0));
@@ -106,7 +108,7 @@ fn key_hint_is_transparent_to_focus_and_activation() {
     // A focusable child wrapped in a KeyHint must stay reachable + activatable.
     let clicks = Rc::new(Cell::new(0u32));
     let sink = clicks.clone();
-    let mut wrapped = KeyHint::new(
+    let mut wrapped = KeyHint::new().child(
         Row::new()
             .variant(RowVariant::List)
             .child(Label::new("file.rs"))
@@ -114,7 +116,7 @@ fn key_hint_is_transparent_to_focus_and_activation() {
     );
     LayoutEngine::new().compute(&mut wrapped, Size::new(200.0, 60.0));
 
-    // Focus traversal recurses through the transparent wrapper to the child.
+    // Focus traversal recurses through the wrapper with no box of its own to the child.
     let mut focus = FocusManager::new();
     focus.advance(&mut wrapped, true);
     assert_eq!(
@@ -130,14 +132,14 @@ fn key_hint_is_transparent_to_focus_and_activation() {
 
 #[test]
 fn an_anchored_letter_sits_on_its_part() {
-    use heca_grid_ui::widgets::{Flex, HintPlacement};
+    use heca_grid_ui::widgets::{Flex, HintPosition};
 
     let letter_box = |anchor: Option<&str>| {
         let target = Flex::column()
             .padding(Spacing::S8)
             .child(Label::new("work").area("header"))
             .child(Flex::column().height(heca_grid_ui::style::Size::S96))
-            .hint_placement(HintPlacement::TopRight);
+            .hint_position(HintPosition::TopRight);
         let mut target = match anchor {
             Some(area) => target.hint_anchor(area),
             None => target,
@@ -167,5 +169,52 @@ fn an_anchored_letter_sits_on_its_part() {
     assert!(
         loose.loc.y < header.loc.y,
         "unanchored, against the whole target's top, above the padded row: {loose:?}",
+    );
+}
+
+/// **A button captions its letter under itself**, so its words and icon stay readable — whatever
+/// its size, with nothing declared. What the author writes replaces that default, as an author's
+/// style replaces a browser's.
+#[test]
+fn a_button_wears_its_letter_under_itself_unless_told_otherwise() {
+    use heca_grid_ui::widgets::{Glyph, HintPosition, Icon, IconButton};
+
+    fn letter_and_box(
+        mut target: impl Component,
+    ) -> (heca_grid_ui::Rectangle, heca_grid_ui::Rectangle) {
+        target.base_mut().hint_label = signal(Some("w".to_string()));
+        let mut row = Flex::row().padding(Spacing::S16).child(target);
+        LayoutEngine::new().compute(&mut row, Size::new(400.0, 300.0));
+        let target = row.base().children[0].base().bounds;
+        let scene = common::paint_via_child(&row, &Theme::default());
+        let cap = scene
+            .iter()
+            .find_map(|c| match c {
+                DrawCommand::Text(t) if t.text == "w" => Some(t.rect),
+                _ => None,
+            })
+            .expect("the letter is drawn");
+        (cap, target)
+    }
+    let below = |(cap, target): (heca_grid_ui::Rectangle, heca_grid_ui::Rectangle)| {
+        cap.loc.y >= target.loc.y + target.size.h
+    };
+    assert!(
+        below(letter_and_box(Button::from("Save"))),
+        "a button with words"
+    );
+    assert!(
+        below(letter_and_box(IconButton::new(Icon::new(Glyph::Close)))),
+        "an icon button"
+    );
+    let (cap, target) = letter_and_box(Button::from("Save").hint_outside(false));
+    assert!(
+        cap.loc.y >= target.loc.y && cap.loc.y + cap.size.h <= target.loc.y + target.size.h,
+        "told to stay over it, it does: {cap:?} in {target:?}",
+    );
+    let (cap, target) = letter_and_box(Button::from("Save").hint_position(HintPosition::Top));
+    assert!(
+        cap.loc.y + cap.size.h <= target.loc.y,
+        "told above, it goes above: {cap:?}"
     );
 }

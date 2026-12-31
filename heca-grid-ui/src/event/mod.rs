@@ -21,9 +21,11 @@
 //! # Events say what happened, never what you should do about it
 //!
 //! [`Event::RightClick`], not `ContextMenu`. Naming an event after the response couples the
-//! vocabulary to one reaction: a keyboard binding (heca's `prefix+>`) must be able to *emit* a right-click, and
-//! a widget is free to answer one with something that is not a menu. The same rule is why there is
-//! no `Event::Activate` here — that is a [`WidgetIntent`], resolved from a configurable binding.
+//! vocabulary to one reaction: a widget is free to answer a right-click with something that is not
+//! a menu, and the keyboard asks for a menu with its own intent,
+//! [`WidgetIntent::OpenContextMenu`] (heca's `prefix+Space`), not by faking a click. The same rule
+//! is why there is no `Event::Activate` here — that is a [`WidgetIntent`], resolved from a
+//! configurable binding.
 //!
 //! # What a widget author has to know
 //!

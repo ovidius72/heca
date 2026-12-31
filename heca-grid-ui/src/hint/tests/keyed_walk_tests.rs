@@ -18,7 +18,9 @@ fn a_hidden_subtree_is_left_alone_by_every_write_addressed_by_key() {
     let words = heca_reactive::signal("old".to_string());
     let label = Label::new(words).key("words");
     let row = Row::new().key("row").area("row");
-    let pick = KeyHint::new(Surface::new().key("target")).on_hint(|| {});
+    let pick = KeyHint::new()
+        .child(Surface::new().key("target"))
+        .on_hint(|| {});
 
     let hidden = crate::builders::PresenceExt::visible(Flex::column(), false)
         .child(label)

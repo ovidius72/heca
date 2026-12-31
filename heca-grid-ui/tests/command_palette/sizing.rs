@@ -166,6 +166,52 @@ fn command_palette_sets_a_rows_bindings_one_per_line_at_its_right_edge() {
     );
 }
 
+/// **A row's icon and its first binding sit on its title's line**, centred on it as the title is.
+/// The row's columns start at its top so a description can run on beneath the title; an icon or a
+/// key cap smaller than a line, placed at that top, stood above the title's middle.
+#[test]
+fn a_rows_icon_and_binding_sit_on_its_titles_line() {
+    use heca_grid_ui::widgets::KeyCap;
+    use heca_grid_ui::{Command, CommandPalette};
+    let theme = Theme::default();
+    let mut p = CommandPalette::new()
+        .commands(vec![
+            Command::new("Reload Config", || {})
+                .icon(Glyph::Minus)
+                .description("Re-read config.toml.")
+                .keys([KeyCap::Text("r".into())]),
+        ])
+        .default_open(true);
+    LayoutEngine::new().compute(&mut p, Size::new(1200.0, 800.0));
+    let scene = common::paint_in(&p, &theme, Size::new(1200.0, 800.0));
+    let middle = |text: &str| {
+        scene
+            .iter()
+            .find_map(|c| match c {
+                DrawCommand::Text(t) if t.text == text => Some(t.rect.loc.y + t.rect.size.h / 2.0),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("{text:?} is painted"))
+    };
+    let title = middle("Reload Config");
+    // An icon is drawn as its font's glyphs, which sit in Unicode's private use area.
+    let is_icon = |text: &str| text.chars().all(|c| ('\u{e000}'..='\u{f8ff}').contains(&c));
+    let icon = scene
+        .iter()
+        .find_map(|c| match c {
+            DrawCommand::Text(t) if is_icon(&t.text) => Some(t.rect.loc.y + t.rect.size.h / 2.0),
+            _ => None,
+        })
+        .expect("the icon is painted");
+    // Within the half pixel a glyph or a cap of odd height leaves.
+    for (part, at) in [("icon", icon), ("binding", middle("r"))] {
+        assert!(
+            (at - title).abs() <= 0.5,
+            "the {part} is centred at {at}, the title's line at {title}",
+        );
+    }
+}
+
 /// **A row grows to hold its bindings, one per line** — and only its own row: the rows around it
 /// keep their height. (Ten one-key bindings make a row ten lines tall; that is the price of reading
 /// each binding apart, which side by side nobody could.)

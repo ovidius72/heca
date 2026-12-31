@@ -116,10 +116,10 @@ pub enum WmAction {
         ws_idx: usize,
         col_idx: usize,
     },
-    /// Open the pane context menu for the focused pane (keyboard/RPC entry; the mouse right-click
-    /// opens it directly). Anchored at the last cursor position.
+    /// Open the context menu of where the keyboard is — the keyboard's right-click.
     OpenContextMenu,
-    OpenContentContextMenu,
+    /// Open the active pane's own menu — the keyboard's Shift+right-click on a pane.
+    OpenPaneMenu,
     ResizeIncrease,
     ResizeDecrease,
     PaneHeightIncrease,

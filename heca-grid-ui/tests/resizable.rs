@@ -37,7 +37,7 @@ fn an_input_cannot_be_dragged_below_one_readable_line_at_any_theme_font() {
     for multiline in [false, true] {
         let mut input = Input::new().multiline(multiline).default_value("readable");
         common::give_keyboard(&mut input);
-        let mut widget = Resizable::new(input).width(220.0);
+        let mut widget = Resizable::new().child(input).width(220.0);
         for font in [12.0, 24.0] {
             let theme = Theme::default().with_font_size(font);
             LayoutEngine::new()
@@ -64,7 +64,7 @@ fn an_input_cannot_be_dragged_below_one_readable_line_at_any_theme_font() {
 
 #[test]
 fn zero_padding_stays_zero_when_a_field_is_dragged_to_its_minimum() {
-    let mut field = Resizable::new(Input::new().padding(0.0).key("editor"));
+    let mut field = Resizable::new().child(Input::new().padding(0.0).key("editor"));
     layout(&mut field);
     drag(&mut field, -1000.0);
     let input = heca_grid_ui::node_with_key(&field, "editor")
@@ -80,7 +80,8 @@ fn resizing_respects_both_limits_and_keeps_the_editor_and_scrollbar_alive() {
     let text = heca_reactive::signal("one\ntwo\nthree\nfour\nfive\nsix".to_owned());
     let mut input = Input::new().multiline(true).value(text);
     common::give_keyboard(&mut input);
-    let mut widget = Resizable::new(input)
+    let mut widget = Resizable::new()
+        .child(input)
         .width(220.0)
         .min_height(70.0)
         .max_height(160.0);
@@ -125,7 +126,8 @@ fn resizing_respects_both_limits_and_keeps_the_editor_and_scrollbar_alive() {
 
 #[test]
 fn the_same_control_resizes_non_editor_content() {
-    let mut widget = Resizable::new(ScrollRegion::new().child(Label::new("content")))
+    let mut widget = Resizable::new()
+        .child(ScrollRegion::new().child(Label::new("content")))
         .width(200.0)
         .min_height(60.0)
         .max_height(200.0);
@@ -144,7 +146,7 @@ fn pressing_the_grip_hands_focus_to_the_editor_instead_of_an_unrelated_control()
     common::give_keyboard(&mut other);
     let mut root = Flex::column()
         .width(300.0)
-        .child(Resizable::new(input).width("100%"))
+        .child(Resizable::new().child(input).width("100%"))
         .child(other);
     layout(&mut root);
     let grip = root.base().children[0].base().children[1].base().children[1]
@@ -167,7 +169,8 @@ fn pressing_the_grip_hands_focus_to_the_editor_instead_of_an_unrelated_control()
 #[test]
 fn a_custom_grip_draws_its_glyph() {
     let glyph = Glyph::DotsThreeVertical;
-    let mut widget = Resizable::new(Input::new().multiline(true))
+    let mut widget = Resizable::new()
+        .child(Input::new().multiline(true))
         .grip(glyph)
         .width(220.0);
     layout(&mut widget);
@@ -189,7 +192,8 @@ fn content_follows_its_authored_height_until_the_grip_is_dragged() {
     use heca_grid_ui::runtime::{WindowFrame, WindowTree};
 
     let height = heca_reactive::signal(heca_grid_ui::Length::Px(40.0));
-    let widget = Resizable::new(Input::new().multiline(true).height(height))
+    let widget = Resizable::new()
+        .child(Input::new().multiline(true).height(height))
         .width(220.0)
         .max_height(200.0);
     let mut window = WindowTree::new(widget, Theme::default());
@@ -215,7 +219,8 @@ fn an_explicit_resizable_height_masks_live_content_height_until_auto() {
 
     let content = heca_reactive::signal(Length::Px(40.0));
     let height = heca_reactive::signal(Length::Px(160.0));
-    let widget = Resizable::new(Input::new().multiline(true).height(content))
+    let widget = Resizable::new()
+        .child(Input::new().multiline(true).height(content))
         .width(220.0)
         .height(height);
     let mut window = WindowTree::new(widget, Theme::default());
@@ -239,7 +244,8 @@ fn an_explicit_resizable_height_masks_live_content_height_until_auto() {
 /// Content with a literal height uses it until a drag gives the holder a height of its own.
 #[test]
 fn content_with_a_literal_height_fills_the_dragged_height() {
-    let mut widget = Resizable::new(Input::new().multiline(true).height(40.0))
+    let mut widget = Resizable::new()
+        .child(Input::new().multiline(true).height(40.0))
         .width(220.0)
         .max_height(200.0);
     layout(&mut widget);
@@ -252,7 +258,8 @@ fn content_with_a_literal_height_fills_the_dragged_height() {
 
 #[test]
 fn the_holder_still_lays_out_after_its_content_is_dropped() {
-    let mut widget = Resizable::new(Input::new().multiline(true))
+    let mut widget = Resizable::new()
+        .child(Input::new().multiline(true))
         .width(220.0)
         .height(100.0);
     layout(&mut widget);
@@ -272,7 +279,8 @@ fn the_holder_still_lays_out_after_its_content_is_dropped() {
 #[test]
 fn detached_content_uses_its_authored_height_even_after_the_holder_is_dropped() {
     let height = heca_reactive::signal(heca_grid_ui::Length::Px(40.0));
-    let mut widget = Resizable::new(Input::new().multiline(true).height(height))
+    let mut widget = Resizable::new()
+        .child(Input::new().multiline(true).height(height))
         .width(220.0)
         .height(100.0);
     layout(&mut widget);
@@ -293,8 +301,9 @@ fn detached_content_uses_its_authored_height_even_after_the_holder_is_dropped() 
 
 #[test]
 fn a_drag_expands_the_editors_scroll_viewport_past_its_natural_line_cap() {
-    let mut widget = Resizable::new(Input::new().multiline(true).max_lines(1).value(
-        "one
+    let mut widget = Resizable::new()
+        .child(Input::new().multiline(true).max_lines(1).value(
+            "one
 two
 three
 four
@@ -302,8 +311,8 @@ five
 six
 seven
 eight",
-    ))
-    .width(220.0);
+        ))
+        .width(220.0);
     layout(&mut widget);
     let viewport_height = |widget: &Resizable| {
         heca_grid_ui::area(widget, "region")
@@ -326,38 +335,34 @@ struct AuthoredEditor {}
 
 impl heca_grid_ui::component::View for AuthoredEditor {
     fn render(&self) -> impl Component {
-        Input::new()
-            .multiline(true)
-            .height(40.0)
-            .area("author-editor")
+        Input::new().multiline(true).height(40.0)
     }
 }
 
+/// A `View` is its root: the place the resizable gives its content is laid on the editor the view
+/// renders, which fills the holder.
 #[test]
-fn a_view_in_resizable_fills_its_holder_through_the_transparent_wrapper() {
-    let mut widget = Resizable::new(AuthoredEditor::new())
+fn a_view_in_resizable_fills_its_holder_as_its_root() {
+    let mut widget = Resizable::new()
+        .child(AuthoredEditor::new())
         .width(220.0)
         .height(160.0);
 
     layout(&mut widget);
 
     assert_eq!(content_height(&widget), 160.0);
-    assert_eq!(
-        heca_grid_ui::area(&widget, "author-editor")
-            .expect("the rendered editor")
-            .base()
-            .bounds
-            .size
-            .h,
-        160.0
-    );
+    let view = heca_grid_ui::area(&widget, "content").expect("the placed view");
+    let editor = view.base().children[0].base();
+    assert_eq!(editor.grid_area.as_deref(), Some("content"));
+    assert_eq!(editor.bounds.size.h, 160.0);
 }
 
 #[test]
 fn a_nested_resizable_passes_its_effective_height_to_the_editor() {
     let height = heca_reactive::signal(heca_grid_ui::Length::Px(160.0));
     let editor = Input::new().multiline(true).height(40.0);
-    let mut widget = Resizable::new(Resizable::new(editor))
+    let mut widget = Resizable::new()
+        .child(Resizable::new().child(editor))
         .width(220.0)
         .height(height);
 
@@ -389,4 +394,52 @@ fn content_height(widget: &Resizable) -> f64 {
         .bounds
         .size
         .h
+}
+
+/// **Each `child` adds to the content** — as on any parent: two calls, or a list, give one column
+/// holding both, stacked in the order given, and the grip stays over the corner.
+#[test]
+fn each_child_adds_to_the_content() {
+    let row = |key: &'static str| Flex::row().height(20.0).key(key);
+    for mut widget in [
+        Resizable::new().child(row("first")).child(row("second")),
+        Resizable::new().child([row("first"), row("second")]),
+        Resizable::new()
+            .child(row("first"))
+            .child(Vec::<Flex>::new())
+            .child(row("second")),
+    ] {
+        layout(&mut widget);
+        let top = |key| {
+            heca_grid_ui::node_with_key(&widget, key)
+                .expect(key)
+                .base()
+                .bounds
+                .loc
+                .y
+        };
+        assert_eq!(top("second") - top("first"), 20.0, "stacked, in order");
+        assert_eq!(widget.base().bounds.size.h, 40.0, "it hugs both");
+        assert_eq!(
+            widget.base().children.len(),
+            2,
+            "one content box and the grip"
+        );
+    }
+}
+
+/// **A first child placed beside a second is itself again** — the content's area goes to the
+/// content's column, and the child keeps the name its author gave it.
+#[test]
+fn a_first_child_beside_a_second_keeps_the_name_its_author_gave_it() {
+    let widget = Resizable::new()
+        .child(Flex::row().height(20.0).area("first"))
+        .child(Flex::row().height(20.0).key("second"));
+    let first = heca_grid_ui::area(&widget, "first").expect("found by its own name");
+    assert_eq!(first.base().style.layout.height, Length::Px(20.0));
+    assert_eq!(
+        widget.base().children.len(),
+        2,
+        "one content box and the grip"
+    );
 }

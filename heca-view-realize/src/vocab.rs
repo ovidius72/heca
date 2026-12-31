@@ -26,9 +26,10 @@ common_properties! {
     TOOLTIP_DELAY = "tooltip_delay",
     TOOLTIP_QUICK = "tooltip_quick",
     VISIBLE = "visible",
-    HINT_PLACEMENT = "hint_placement",
+    HINT_POSITION = "hint_position",
     HINT_SIZE = "hint_size",
     HINT_TONE = "hint_tone",
+    HINT_OFFSET_X = "hint_offset_x",
     HINT_OFFSET_Y = "hint_offset_y",
     HINT_ANCHOR = "hint_anchor",
     HINT_OUTSIDE = "hint_outside",
@@ -42,9 +43,7 @@ pub(crate) fn animation(value: &PropValue) -> Option<heca_grid_ui::Animation> {
     heca_grid_ui::Animation::from_prop_name(value.as_text()?)
 }
 
-/// A hint placement by the name serde gives [`ViewHintPlacement`](heca_view::ViewHintPlacement) —
-/// `"top_center"`, `"center"`, `"center_right"`, `"top_right"`, `"top_left"`, `"top_left_corner"`. An unknown name keeps the
-/// default. A keycap tone by the name serde gives [`ViewHintTone`](heca_view::ViewHintTone).
+/// A keycap tone by the name serde gives [`ViewHintTone`](heca_view::ViewHintTone).
 pub(crate) fn hint_tone(name: &str) -> Option<heca_grid_ui::Tone> {
     use heca_grid_ui::Tone as T;
     Some(match name {
@@ -57,17 +56,12 @@ pub(crate) fn hint_tone(name: &str) -> Option<heca_grid_ui::Tone> {
     })
 }
 
-pub(crate) fn hint_placement(name: &str) -> Option<heca_grid_ui::widgets::HintPlacement> {
-    use heca_grid_ui::widgets::HintPlacement as P;
-    Some(match name {
-        "top_center" => P::TopCenter,
-        "center" => P::Center,
-        "center_right" => P::CenterRight,
-        "top_right" => P::TopRight,
-        "top_left" => P::TopLeft,
-        "top_left_corner" => P::TopLeftCorner,
-        _ => return None,
-    })
+/// A hint position by the name serde gives [`ViewHintPosition`](heca_view::ViewHintPosition) —
+/// `"top"`, `"bottom_left"`, … — read by the widget library's own names. An unknown name keeps the
+/// default.
+pub(crate) fn hint_position(name: &str) -> Option<heca_grid_ui::widgets::HintPosition> {
+    use heca_grid_ui::PropName;
+    heca_grid_ui::widgets::HintPosition::from_prop_name(name)
 }
 
 /// **A time a description wrote** — `"fast"`, `"500ms"` ([`ViewTime`](heca_view::ViewTime)'s

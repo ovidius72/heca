@@ -30,7 +30,7 @@ use std::rc::{Rc, Weak};
 
 use crate::builders::{IntoComponent, LayoutExt, Parent, StyleExt};
 use crate::component::{Base, Component, PaintCx, paint_child};
-use crate::style::{Fill, Length, Space, Spacing};
+use crate::style::{Fill, Space, Spacing};
 use crate::widgets::overlay::{BesideSide, OverlayPosition, PanelElevation};
 use crate::widgets::{Flex, Label, Overlay};
 use heca_core::layout::{Point, Rectangle, Size};
@@ -570,8 +570,9 @@ pub(crate) fn damage(
 /// the same role [`KeyHint`](super::KeyHint) kept when the pick declaration moved onto every
 /// widget, and for the same reason.
 ///
-/// It is a **transparent wrapper**: it forwards layout and events to its child untouched, and
-/// carries the tip on its own base, so the reveal, the placement and the bubble are the framework's
+/// It has **no box of its own** (`display: contents`): what it holds is laid out in its parent and
+/// gets the events untouched, and it carries the tip on its own base, hung from the area its
+/// children cover, so the reveal, the placement and the bubble are the framework's
 /// one implementation rather than a second copy.
 pub struct Tooltip {
     base: Base,
@@ -579,27 +580,11 @@ pub struct Tooltip {
 
 #[heca_grid_ui_macros::props]
 impl Tooltip {
-    /// Wrap `child`, showing `text` on hover — fixed words, or words that change (a
-    /// `Signal<String>`, a `Memo<String>`), followed in place.
-    pub fn new(
-        child: impl crate::builders::IntoComponent,
-        text: impl crate::builders::IntoLive<String>,
-    ) -> Self {
-        Self::wrap(child.into_component(), Tip::new(text))
-    }
-
-    fn wrap(child: crate::WidgetModel, tip: Tip) -> Self {
-        let mut base = Base::container();
-        crate::component::wrap_transparently(&mut base, child.as_ref());
-        base.tooltip = Some(tip);
-        Self {
-            base: base.child(child),
-        }
-        // Hug the child so the wrapper's bounds match it — the anchor is the wrapper's box, and
-        // hover is already true here whenever it is true on the child (the CSS rule: a control is
-        // hovered when what is inside it is).
-        .width(Length::Auto)
-        .height(Length::Auto)
+    /// Show fixed or live text when hovering the region attached with `.child(..)`.
+    pub fn from(text: impl crate::builders::IntoLive<String>) -> Self {
+        let mut base = Base::container().contents();
+        base.tooltip = Some(Tip::new(text));
+        Self { base }
     }
 
     /// Which side of the target to anchor to (default [`TooltipSide::Top`]).

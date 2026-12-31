@@ -8,7 +8,7 @@
 mod common;
 
 use heca_grid_ui::prelude::*;
-use heca_grid_ui::widgets::{ButtonGroup, Display};
+use heca_grid_ui::widgets::{ButtonGroup, DisplayMode};
 use heca_grid_ui::{LayoutEngine, Length, Size, WidgetSize};
 
 fn group() -> ButtonGroup {

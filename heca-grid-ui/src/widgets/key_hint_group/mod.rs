@@ -29,7 +29,7 @@
 //! use heca_grid_ui::widgets::{Flex, KeyHintGroup, Label, Row};
 //!
 //! # fn choose(_: u32) {}
-//! let picker = KeyHintGroup::new(
+//! let picker = KeyHintGroup::new().child(
 //!     Flex::column()
 //!         .child(Row::new().child(Label::new("one")).on_hint(|| choose(1)))
 //!         .child(Row::new().child(Label::new("two")).on_hint(|| choose(2))),
@@ -38,11 +38,10 @@
 //! ```
 //!
 //! ⚠️ **A row says its own pick — do not wrap it in a [`KeyHint`](super::KeyHint).** `on_hint`,
-//! `hint_placement`, `hint_tone` and `hintable` are on *every* widget
+//! `hint_position`, `hint_tone` and `hintable` are on *every* widget
 //! ([`HintExt`](crate::builders::HintExt)); the wrapper is only for a region that is not a
-//! widget you can put a builder on. Wrapping a widget that could declare for itself puts **two**
-//! targets where the author wrote one, and a picker letters both. This example used to teach the
-//! wrapper shape, and heca's own exposé had it — two keycaps on every card.
+//! widget you can put a builder on. Declare the pick on the widget itself; the picker
+//! collapses a wrapper with no box of its own and its single target to one letter.
 //!
 //! # …and the same picker, described
 //!
@@ -50,15 +49,13 @@
 //! whole of whether it can own a picker at all:
 //!
 //! ```json
-//! { "kind": "KeyHintGroup",
-//!   "props": { "open": "mypanel.pick" },
-//!   "children": [ { "kind": "Row", "events": { "hint": { "action": "docker.restart" } } } ] }
+//! { "kind": "key_hint_group",
+//!   "props": { "open": { "text": "mypanel.pick" } },
+//!   "children": [ { "kind": "row", "events": { "hint": { "action": "docker.restart" } } } ] }
 //! ```
 
-use crate::builders::LayoutExt as _;
 use crate::component::{Base, Component};
 use crate::event::{Event, Handled, WidgetIntent};
-use crate::style::{Direction, Length};
 use heca_reactive::{Signal, SignalGet, SignalUpdate, signal};
 
 /// **The letters a picker hands out when its caller does not say otherwise**, in order.
@@ -83,7 +80,7 @@ pub const DEFAULT_LETTERS: &str = "asdfghjklbceimnopqrtuvwxyzASDFGHJKLBCEIMNOPQR
 /// A picker over the subtree it wraps: while open, every hint declaration beneath it wears a
 /// letter, and typing one runs it.
 ///
-/// A transparent wrapper, like [`KeyHint`](super::KeyHint) and
+/// With no box of its own (`display: contents`), like [`KeyHint`](super::KeyHint) and
 /// [`FocusScope`](super::FocusScope): layout, paint and pointer events pass straight through, so
 /// the subtree behaves exactly as it did unwrapped while the picker is closed.
 pub struct KeyHintGroup {
@@ -97,19 +94,18 @@ pub struct KeyHintGroup {
     assigned: Vec<crate::hint::Assignment>,
 }
 
+impl Default for KeyHintGroup {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[heca_grid_ui_macros::props]
 impl KeyHintGroup {
-    /// Wrap `child`. Say what opens it with [`open`](KeyHintGroup::open).
-    pub fn new(child: impl crate::builders::IntoComponent) -> Self {
-        Self::wrap(child.into_component())
-    }
-
-    fn wrap(child: crate::WidgetModel) -> Self {
-        let mut base = Base::container();
-        // Transparent to layout (`component::wrap_transparently`), so a picker over a subtree
-        // sized as a share does not turn that share into a content size.
-        crate::component::wrap_transparently(&mut base, child.as_ref());
-        let mut base = base.child(child);
+    /// Create a picker over the subtree attached with `.child(..)`. Say what opens it with
+    /// [`open`](KeyHintGroup::open).
+    pub fn new() -> Self {
+        let mut base = Base::container().contents();
         let open = signal(false);
         Self::letter_on_change(&mut base, open);
         Self {
@@ -118,20 +114,15 @@ impl KeyHintGroup {
             letters: DEFAULT_LETTERS.chars().collect(),
             assigned: Vec::new(),
         }
-        // Hug the child and stay a column, so a stretching parent reaches the subtree unchanged —
-        // the same transparency `KeyHint` and `FocusScope` need, for the same reason.
-        .width(Length::Auto)
-        .height(Length::Auto)
-        .direction(Direction::Column)
     }
 
     /// **What opens this picker** — your `Signal<bool>`, or the name of the action that opens it:
     ///
     /// ```
     /// use heca_grid_ui::prelude::*;
-    /// use heca_grid_ui::widgets::{Flex, KeyHintGroup};
+    /// use heca_grid_ui::{Parent, widgets::{Flex, KeyHintGroup}};
     ///
-    /// let picker = KeyHintGroup::new(Flex::column()).open("mypanel.pick");
+    /// let picker = KeyHintGroup::new().child(Flex::column()).open("mypanel.pick");
     /// ```
     ///
     /// ```toml
@@ -142,8 +133,9 @@ impl KeyHintGroup {
     ///
     /// **The widget names the verb; config names the key** — the same division
     /// [`on_action`](crate::builders::EventExt::on_action) states. A description says
-    /// `"open": "mypanel.pick"`. With a signal instead, the picker is open exactly while it is
-    /// `true` and writes it `false` when it closes. See [`IntoOpen`](crate::builders::IntoOpen).
+    /// `"open": { "text": "mypanel.pick" }`. With a signal instead, the picker is open exactly
+    /// while it is `true` and writes it `false` when it closes. See
+    /// [`IntoOpen`](crate::builders::IntoOpen).
     #[heca_grid_ui_macros::prop]
     pub fn open(self, by: impl crate::builders::IntoOpen) -> Self {
         let own = self.open;
@@ -153,10 +145,10 @@ impl KeyHintGroup {
     /// **The letters this picker hands out, in order.** Defaults to [`DEFAULT_LETTERS`].
     ///
     /// ```
-    /// use heca_grid_ui::widgets::{Flex, KeyHintGroup};
+    /// use heca_grid_ui::{Parent, widgets::{Flex, KeyHintGroup}};
     ///
     /// // Home row first, so the nearest targets cost the least reach.
-    /// let picker = KeyHintGroup::new(Flex::column()).letters("asdfghjkl".chars());
+    /// let picker = KeyHintGroup::new().letters("asdfghjkl".chars()).child(Flex::column());
     /// ```
     ///
     /// **The library owns the mechanism; the caller owns the choice.** Which letters, in what
@@ -183,8 +175,8 @@ impl KeyHintGroup {
     /// handing out twice as many, half of which do the other thing.
     ///
     /// ```ignore
-    /// KeyHintGroup::new(cards).open("map.jump")                    // the cards
-    /// KeyHintGroup::new(cards).open("map.close").scope("close")    // their ⊠ icons
+    /// KeyHintGroup::new().child(cards).open("map.jump")                    // the cards
+    /// KeyHintGroup::new().child(cards).open("map.close").scope("close")    // their ⊠ icons
     /// ```
     ///
     /// A picker whose scope matches nothing shows **no letters**, rather than falling back to
@@ -332,11 +324,13 @@ mod tests {
         let picks: Picks = Rc::new(RefCell::new(Vec::new()));
         let row = |id: u32| {
             let picks = picks.clone();
-            KeyHint::new(Row::new().child(Label::new(format!("row {id}"))))
+            KeyHint::new()
+                .child(Row::new().child(Label::new(format!("row {id}"))))
                 .on_hint(move || picks.borrow_mut().push(id))
         };
-        let g =
-            KeyHintGroup::new(Flex::column().child(row(1)).child(row(2)).child(row(3))).open(open);
+        let g = KeyHintGroup::new()
+            .child(Flex::column().child(row(1)).child(row(2)).child(row(3)))
+            .open(open);
         (g, picks)
     }
 
@@ -365,11 +359,16 @@ mod tests {
             let mut tree = WindowTree::new(
                 Flex::column()
                     .child(
-                        KeyHintGroup::new(Flex::column().key("to"))
+                        KeyHintGroup::new()
+                            .child(Flex::column().key("to"))
                             .open(to)
                             .letters([letter]),
                     )
-                    .child(KeyHintGroup::new(Flex::column().key("from").child(row)).open(from)),
+                    .child(
+                        KeyHintGroup::new()
+                            .child(Flex::column().key("from").child(row))
+                            .open(from),
+                    ),
                 crate::Theme::default(),
             );
             let room = crate::Size::new(420., 240.);
@@ -402,7 +401,7 @@ mod tests {
         let open = signal(false);
         let picked = signal(false);
         let row = Row::new().key("target").on_hint(move || picked.set(true));
-        let mut picker = KeyHintGroup::new(row).open(open);
+        let mut picker = KeyHintGroup::new().child(row).open(open);
         assert!(crate::offer_hint_by_key(
             &picker,
             "target",
@@ -422,7 +421,7 @@ mod tests {
         let hidden = signal(false);
         let row = Row::new().on_hint(|| {}).hidden(hidden);
         let label = row.base().hint_label;
-        let mut picker = KeyHintGroup::new(row).open(open);
+        let mut picker = KeyHintGroup::new().child(row).open(open);
         open.set(true);
         picker.tick(0.);
         assert!(label.get_untracked().is_some());
@@ -628,11 +627,13 @@ mod tests {
         let picks: Picks = Rc::new(RefCell::new(Vec::new()));
         let row = |id: u32| {
             let picks = picks.clone();
-            KeyHint::new(Row::new().child(Label::new(format!("row {id}"))))
+            KeyHint::new()
+                .child(Row::new().child(Label::new(format!("row {id}"))))
                 .on_hint(move || picks.borrow_mut().push(id))
         };
-        let mut g =
-            KeyHintGroup::new(Flex::column().child(row(1)).child(row(2))).open("mypanel.pick");
+        let mut g = KeyHintGroup::new()
+            .child(Flex::column().child(row(1)).child(row(2)))
+            .open("mypanel.pick");
 
         assert!(!g.is_open(), "closed until its verb is run");
         assert!(
@@ -662,7 +663,9 @@ mod tests {
     /// half-right.
     #[test]
     fn the_declared_verb_also_takes_the_keyboard() {
-        let g = KeyHintGroup::new(Flex::column()).open("mypanel.pick");
+        let g = KeyHintGroup::new()
+            .child(Flex::column())
+            .open("mypanel.pick");
         assert!(!crate::holds_keyboard(&g), "closed, focus is elsewhere");
         assert!(crate::fire_action(&g, "mypanel.pick"));
         assert!(
@@ -687,14 +690,15 @@ mod tests {
         let rows = (0..6).fold(Flex::column(), |c, i| {
             let picks = picks.clone();
             c.child(
-                KeyHint::new(Row::new().height(40.0).child(Label::new("row")))
+                KeyHint::new()
+                    .child(Row::new().height(40.0).child(Label::new("row")))
                     .on_hint(move || picks.borrow_mut().push(i)),
             )
         });
         let region = ScrollRegion::new().width(200.0).height(100.0).child(rows);
 
         let open = signal(false);
-        let mut g = KeyHintGroup::new(region).open(open);
+        let mut g = KeyHintGroup::new().child(region).open(open);
         LayoutEngine::new().compute(&mut g, CoreSize::new(200.0, 100.0));
 
         let all = g.targets().len();

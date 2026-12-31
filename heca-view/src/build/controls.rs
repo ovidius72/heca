@@ -274,9 +274,9 @@ impl Checkbox {
 
 impl ButtonGroup {
     /// How wide each action is before the row starts collapsing (default
-    /// [`IconOnly`](crate::ViewDisplay::IconOnly)).
-    pub fn display(self, display: crate::ViewDisplay) -> Self {
-        self.prop("display", display)
+    /// [`IconOnly`](crate::ViewDisplayMode::IconOnly)).
+    pub fn display_mode(self, mode: crate::ViewDisplayMode) -> Self {
+        self.prop("display_mode", mode)
     }
     /// The look every action in the group takes, so it is said once rather than per button.
     pub fn variant(self, variant: ViewVariant) -> Self {

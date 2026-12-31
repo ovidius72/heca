@@ -15,7 +15,7 @@ impl heca_grid_ui::component::View for IconButtonsDemo {
             .child(
                 ButtonGroup::new()
                     .size(WidgetSize::Small)
-                    .display(heca_grid_ui::widgets::Display::IconOnly)
+                    .display_mode(heca_grid_ui::widgets::DisplayMode::IconOnly)
                     .gap(Spacing::S0_5)
                     .child(
                         Button::from("Split")

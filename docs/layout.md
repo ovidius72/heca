@@ -199,9 +199,10 @@ Flex::column().gap("1").child(rows)
 
 **Baseline alignment is automatic.** A row of text runs puts them on one line even at different font
 sizes — a name beside a dimmed `(program)` suffix, a heading beside a count. This looks *through*
-transparent wrappers (`Visibility`, `KeyHint`, `Tooltip`) to find the run, and deliberately stops
-there: a child that is a whole layout is not a word on the line. A row whose children are columns of
-cards is arranged by its tracks, not by where some label inside happens to sit.
+widgets with no box of their own (`Visibility`, `KeyHint`, `Tooltip`) to find each run, however
+many such a widget holds, and deliberately stops there: a child that is a whole layout is not a word
+on the line. A row whose children are columns of cards is arranged by its tracks, not by where some
+label inside happens to sit.
 
 ---
 
@@ -231,12 +232,53 @@ Read every value from the `Theme`. A literal colour will not follow a theme relo
 Flex::column().child(header).child(body)          // one at a time
 Flex::column().child([header, body])              // an array
 Flex::column().child(rows.collect::<Vec<_>>())    // a Vec
-Grid::new().row([icon, title, badge])             // same rule on a grid row
+Grid::new().template_column("auto 1fr auto").child([icon, title, badge])
 ```
 
 There is no plural spelling to discover. A `child` / `children` pair is two names for one idea: the
 tests exercise one, the caller reaches for whichever they saw first, and the two drift. The
 declarative side matches — `ViewNode::child(..)` takes one node or a list of them.
+
+**Every `.child(..)` adds**, on every parent, a wrapper included; described builders append to the
+description the same way. A slot that holds one thing — an overlay's panel, a `Resizable`'s content
+— makes one box of what it is given: the child itself when it is one box, else a column holding
+them, in order. To set the gap between them, pass your own column with its `.gap(..)`.
+
+### `display` — a box, or none of its own
+
+`.display(..)` (CSS `display`) says how a widget lays out what it holds: `Display::Flex`,
+`Display::Grid`, or `Display::Contents`, **no box of its own**. A `Flex` is `Flex` and a `Grid` is
+`Grid` unless told otherwise — and what a box lays out as is what its children follow: a `Grid`
+told `Display::Flex` shares by its children's `flex` parts; the wrappers that only add behaviour to
+what they hold — `FocusScope`, `KeyHint`, `KeyHintGroup`, `Tooltip`, `Visibility`, `Elapsed` — are
+`Contents`. Not showing a
+widget is not a display: it is `.hidden(..)`.
+
+**A widget with no box of its own is not in the layout.** Each of its children is laid out straight
+in its parent, exactly as if written there — a row's gap between them, a grid placing each by its
+area — however many such widgets there are. Its rect is the area its children cover: its focus
+ring, its hint letter and its tooltip use that. A size, a limit, padding, a border, a margin, a
+place or a background written on it does nothing, and neither does a grid area when a grid holds
+it; writing one is reported, naming the property. At the root of a window, where there is no parent
+to lay its children in, what it holds is laid out as a column filling the window.
+Given a box with `.display(Display::Flex)`, it is a box as a `Flex` is: `.width(100)` makes it
+100px wide, and a `max_width(350)` wrapper around content with `max_width("75%")` gives the content
+263px.
+
+```rust
+FocusScope::new().child(row_a).child(row_b)               // two rows of the parent
+FocusScope::new().display(Display::Flex).padding("2")     // a box, padded round its rows
+    .child(row_a)
+    .child(row_b)
+```
+
+**A `View` is its root** — as a React component is what it renders. A component placed in a tree
+has no box apart from the root its `render()` returns, and what is written where it is placed lands
+on that root, property by property: a property written there replaces the root's, one written back
+to its default (`.width(Length::Auto)`) included, and every other keeps the root's value; padding on
+one side replaces only that side. A `View` whose root is another `View` passes them on, the outer
+placement winning. A `View` whose root has no box of its own passes a box property to nothing
+— reported, naming the `View`.
 
 ---
 
@@ -460,6 +502,8 @@ its content instead of splitting the box.
   larger than the part cannot hold it open.
 
 Reach for `grow` only when you mean the leftover — a spacer that pushes its siblings to the ends.
+Written on the same child, `.flex(n)` wins over `.grow(..)`, in either order: the child takes `n`
+parts.
 
 **A growing child whose content scrolls is held by its parent, however it grows.** The layout pass
 reads the grow a child is laid out with, so a `grow` child and a `flex` part get the same minimum of

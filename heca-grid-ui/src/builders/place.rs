@@ -37,6 +37,7 @@ pub trait PlaceExt {
         let cell = self
             .placement_base()
             .style
+            .author(&[crate::style::StyleField::GridCell])
             .layout
             .grid_cell
             .get_or_insert(DEFAULT_CELL);
@@ -56,6 +57,7 @@ pub trait PlaceExt {
         let cell = self
             .placement_base()
             .style
+            .author(&[crate::style::StyleField::GridCell])
             .layout
             .grid_cell
             .get_or_insert(DEFAULT_CELL);
@@ -74,6 +76,7 @@ pub trait PlaceExt {
         let cell = self
             .placement_base()
             .style
+            .author(&[crate::style::StyleField::GridCell])
             .layout
             .grid_cell
             .get_or_insert(DEFAULT_CELL);
@@ -90,6 +93,7 @@ pub trait PlaceExt {
         let cell = self
             .placement_base()
             .style
+            .author(&[crate::style::StyleField::GridCell])
             .layout
             .grid_cell
             .get_or_insert(DEFAULT_CELL);

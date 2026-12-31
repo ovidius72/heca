@@ -20,6 +20,7 @@ fn layout_number(text: &str) -> Option<f32> {
     layout_value(text.trim().parse().ok()?)
 }
 
+mod authored;
 mod flow;
 mod grid;
 mod layout;
@@ -28,6 +29,8 @@ mod space;
 mod typography;
 mod visual;
 
+pub use authored::{Authoring, author_described};
+pub(crate) use authored::{Ignored, StyleField, Underlay, authored_mut, authored_rewritten};
 pub use flow::*;
 pub use grid::*;
 pub use layout::*;

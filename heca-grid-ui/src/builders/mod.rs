@@ -73,5 +73,5 @@ pub use placement::RectLength;
 pub(crate) use placement::clear_rect;
 pub use presence::PresenceExt;
 pub use style::StyleExt;
-pub use tone::ToneExt;
+pub use tone::{IntoAccent, ToneExt};
 pub use tooltip::TooltipExt;

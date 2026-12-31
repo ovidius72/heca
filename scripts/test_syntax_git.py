@@ -36,6 +36,43 @@ class SyntaxGit(unittest.TestCase):
         self.assertEqual(result.returncode, status, log)
         return log
 
+    def test_wrapper_constructors_take_properties_only(self):
+        self.baseline()
+        source = self.repo / "example.rs"
+        source.write_text(
+            'let _ = Tooltip::from("Title").child(content);\n'
+            "let _ = FocusScope::new().child(content);\n"
+            "let _ = KeyHint::new(\n).child(content);\n"
+            "let _ = Resizable::new().child(content);\n"
+        )
+        self.check_gate()
+        source.write_text(
+            'let _ = Tooltip::new(content, "Title");\n'
+            "let _ = FocusScope::new(content);\n"
+            "let _ = KeyHintGroup::new\n(\n    content,\n);\n"
+            "let _ = Resizable::new(content);\n"
+        )
+        self.assertEqual(
+            self.check_gate(status=1).count("[wrapper-constructor-child]"), 4
+        )
+
+    def test_a_reason_on_the_line_excuses_a_rule_that_spans_lines(self):
+        self.baseline()
+        source = self.repo / "example.rs"
+        source.write_text(
+            'let _ = Tooltip::new(content, "Title"); // syntax-ok: shows the old form\n'
+            "let _ = KeyHintGroup::new // syntax-ok: shows the old form\n(\n    content,\n);\n"
+            "let _ = FocusScope::new(\n    content, // syntax-ok: shows the old form\n);\n"
+            'let _ = Tooltip::new(\n    content,\n    "Title", // syntax-ok: shows the old form\n);\n'
+        )
+        self.check_gate()
+        source.write_text(
+            source.read_text().replace(" // syntax-ok: shows the old form", "", 1)
+        )
+        self.assertEqual(
+            self.check_gate(status=1).count("[wrapper-constructor-child]"), 1
+        )
+
     def test_production_after_test_module_is_still_checked(self):
         self.baseline()
         for module in ('mod tests;', 'mod tests {\nconst END: &str = r#"}"#;\n#[deprecated] fn old() {}\n}'):

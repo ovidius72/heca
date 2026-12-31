@@ -24,7 +24,7 @@ impl ColumnShell {
             }))
             .hint_scope([crate::chrome::COLUMN_PICK_SCOPE])
             .hint_tone(heca_grid_ui::Tone::Success)
-            .hint_placement(heca_grid_ui::widgets::HintPlacement::Center)
+            .hint_position(heca_grid_ui::widgets::HintPosition::Center)
             .child(children)
     }
 }

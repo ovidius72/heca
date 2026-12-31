@@ -9,7 +9,7 @@
 
 use heca_grid_ui::Component;
 use heca_grid_ui::builders::{EventExt, HintExt, IdentityExt, LayoutExt};
-use heca_grid_ui::widgets::{GridCell, HintPlacement, Row, RowVariant};
+use heca_grid_ui::widgets::{GridCell, Row, RowVariant};
 use heca_reactive::signal;
 
 use super::pane_card::ExposeCallbacks;
@@ -53,8 +53,7 @@ impl EmptyCard<'_> {
                 let choose = choose.clone();
                 move |_| choose(ws_idx)
             })
-            .on_hint(move || choose(ws_idx))
-            .hint_placement(HintPlacement::TopLeft);
-        (card, cell)
+            .on_hint(move || choose(ws_idx));
+        (super::card_letter(card), cell)
     }
 }

@@ -47,6 +47,27 @@ value_set! {
 }
 
 value_set! {
+    /// The main axis of a box (CSS `flex-direction`) — mirrors grid-ui `Direction`. The reversed
+    /// ones are visual only: paint, Tab and the picker keep the children's own order.
+    pub enum ViewDirection {
+        Row => "row",
+        Column => "column",
+        RowReverse => "row_reverse",
+        ColumnReverse => "column_reverse",
+    }
+}
+
+value_set! {
+    /// How a node lays out what it holds (CSS `display`) — mirrors grid-ui `Display`. `contents`
+    /// is no box of its own: what it holds is laid out in its parent.
+    pub enum ViewDisplay {
+        Flex => "flex",
+        Grid => "grid",
+        Contents => "contents",
+    }
+}
+
+value_set! {
     /// What a box does with what it holds past its edge on one axis (CSS `overflow-x` /
     /// `overflow-y`) — mirrors grid-ui `Overflow`. On a scroll region, `scroll` is moved by the
     /// user and `hidden` by code alone.
@@ -65,6 +86,17 @@ value_set! {
         Minimal => "minimal",
         /// Keep it at the centre of the viewport.
         Center => "center",
+    }
+}
+
+value_set! {
+    /// When a scroll region keeps its scrollbar's room (CSS `scrollbar-gutter`) — mirrors grid-ui
+    /// `ScrollbarGutter`.
+    pub enum ViewScrollbarGutter {
+        /// Only while the bar shows.
+        Auto => "auto",
+        /// Whether the bar shows or not, on a side the user scrolls.
+        Stable => "stable",
     }
 }
 
@@ -370,11 +402,11 @@ impl From<ViewOrder> for PropValue {
 
 value_set! {
     /// How a [`ButtonGroup`](crate::WidgetId::ButtonGroup) shows its actions — mirrors grid-ui
-    /// `Display`.
+    /// `DisplayMode`.
     ///
     /// Whatever does not fit collapses into a ⋮ menu whichever of these is chosen; this only decides
     /// how wide each action is before that happens.
-    pub enum ViewDisplay {
+    pub enum ViewDisplayMode {
         /// Words while there is room, icons once there is not.
         ///
         /// ⚠️ **Not settled** — at some widths the group alternates between the two on successive

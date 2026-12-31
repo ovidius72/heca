@@ -25,6 +25,8 @@ pub struct Style {
     pub layout: Layout,
     /// Appearance — the theme-owned half.
     pub visual: Visual,
+    /// Which properties its author wrote — see [`authored`](super::authored).
+    pub(crate) written: super::authored::Written,
 }
 
 /// The **caller-owned arrangement** half of [`Style`] — how a component sits and how big it is.
@@ -236,6 +238,9 @@ pub struct Layout {
     pub overflow_x: Overflow,
     /// What it does with what it holds past its box down (CSS `overflow-y`) — see [`Overflow`].
     pub overflow_y: Overflow,
+    /// **How it lays out what it holds** (CSS `display`) — `None` ⇒ the widget's own default; see
+    /// [`Display`].
+    pub display: Option<Display>,
 }
 
 impl Layout {
@@ -268,6 +273,11 @@ impl Layout {
     pub fn set_size(&mut self, size: WidgetSize) {
         self.size = size;
         self.size_explicit = true;
+    }
+
+    /// The size variant this node chose itself, if it chose one.
+    pub(crate) fn chosen_size(&self) -> Option<WidgetSize> {
+        self.size_explicit.then_some(self.size)
     }
 
     /// **Say how many parts of its parent this child takes** — the one place
@@ -331,6 +341,7 @@ impl Default for Layout {
             fixed: false,
             overflow_x: Overflow::Visible,
             overflow_y: Overflow::Visible,
+            display: None,
         }
     }
 }

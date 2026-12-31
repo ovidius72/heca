@@ -94,7 +94,12 @@ impl heca_grid_ui::component::View for ConnectionsAndText {
                     .gap("2")
                     .align_self("start")
                     .child(Label::new("Multi-line Input").area("title"))
-                    .child(Resizable::new(editor).area("editor").width(Length::FULL))
+                    .child(
+                        Resizable::new()
+                            .child(editor)
+                            .area("editor")
+                            .width(Length::FULL),
+                    )
                     .child(Flex::row().area("actions").justify("end").child(send)),
             )
             .child(

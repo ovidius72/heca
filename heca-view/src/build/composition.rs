@@ -46,15 +46,13 @@ impl Pane {
     }
 }
 
-/// Wrap content with the native focus-within outline and keyboard-containment behavior.
-#[derive(Debug, Clone, PartialEq)]
-pub struct FocusScope(pub(super) ViewNode);
+builder!(
+    /// Wrap content with the native focus-within outline and keyboard-containment behavior.
+    FocusScope => "focus_scope"
+);
+impl Parent for FocusScope {}
 
 impl FocusScope {
-    /// Wrap one widget or layout, exactly as the native constructor does.
-    pub fn new(child: impl Into<ViewNode>) -> Self {
-        Self(ViewNode::new("focus_scope").child(child))
-    }
     /// Override the focus outline color.
     pub fn color(self, color: &str) -> Self {
         self.prop("color", PropValue::Color(color.into()))
@@ -68,7 +66,6 @@ impl FocusScope {
         self.prop("keeps_keyboard", keeps)
     }
 }
-builder_impls!(FocusScope);
 
 builder!(
     /// The generic oriented, collapsible container used for chrome regions.

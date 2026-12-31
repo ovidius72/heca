@@ -17,26 +17,7 @@ use heca_reactive::SignalGet;
 
 /// The path to the first shown region that named itself `name`, or `None`.
 fn scope_path(root: &dyn Component, name: &str) -> Option<Vec<usize>> {
-    fn walk(node: &dyn Component, path: &mut Vec<usize>, name: &str) -> Option<Vec<usize>> {
-        let base = node.base();
-        let shown = path.is_empty() || node.is_shown();
-        if !shown {
-            return None;
-        }
-        if base.scope_key.as_deref() == Some(name) {
-            return Some(path.clone());
-        }
-        for (i, child) in base.children.iter().enumerate() {
-            path.push(i);
-            let found = walk(child.as_ref(), path, name);
-            path.pop();
-            if found.is_some() {
-                return found;
-            }
-        }
-        None
-    }
-    walk(root, &mut Vec::new(), name)
+    crate::component::shown_path_where(root, &|base| base.scope_key.as_deref() == Some(name))
 }
 
 /// **Give the keyboard to the region called `name`.** Returns whether a shown region has that name.

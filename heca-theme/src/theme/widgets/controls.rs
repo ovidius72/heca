@@ -213,27 +213,25 @@ macro_rules! with_controls {
                 /// background-coloured letter to still read on it. Below this the letter takes the
                 /// contrasting tone instead — see `keycap_glyph_color`.
                 keycap_min_glyph_contrast: f32 = 0.15,
-                /// Keycap font size as a fraction of the wrapped component's resolved font.
+                /// Keycap font size as a fraction of the picker's font.
                 hint_font_mul: f32 = 1.05,
-                /// Inset of a `TopCenter` keycap from the target's top edge.
+                /// Inset of a keycap over its target from the target's top edge.
                 top_inset: Space = Space::Step(Spacing::S0_5),
-                /// Inset of a `CenterRight` keycap from the target's right edge.
+                /// Inset of a keycap over its target from the target's right edge.
                 right_inset: Space = Space::Step(Spacing::S1_5),
-                /// Keycap font for a **compact** target, as a multiple of the inherited font — smaller, so
-                /// the chip stays proportional to the little button it captions.
+                /// Inset of a keycap over its target from the target's bottom edge.
+                bottom_inset: Space = Space::Step(Spacing::S0_5),
+                /// Keycap font for a **small** target, as a multiple of the picker's font —
+                /// smaller, so the chip stays proportional to the little button it captions.
                 hint_compact_mul: f32 = 0.85,
-                /// A target no bigger than this on **both** axes cannot hold a cap without hiding its own
-                /// content, so the cap goes beside it. In units of the inherited font, so it follows a font
-                /// change.
+                /// A target no bigger than this on **both** axes is small: its keycap is drawn at
+                /// `hint_compact_mul`. In units of the picker's font, so it follows a font change.
+                /// It decides the keycap's size only, never where it goes.
                 hint_compact_max_mul: f32 = 2.4,
-                /// The air between a compact target and its caption.
+                /// The air between a target and a keycap beside it.
                 hint_adjacent_gap: Space = Space::Step(Spacing::S0_5),
-                /// The band from a large target's top edge that a `HintPlacement::TopLeft` cap is centred
-                /// in, in units of the inherited font — roughly one list row, so a tall card gets its
-                /// letter on the top line rather than floating in the middle of the picture.
-                hint_band_mul: f32 = 2.8,
-                /// Inset from a target's left edge, so the cap sits just inside it rather than on its
-                /// border.
+                /// Inset of a keycap over its target from the target's left edge, so the cap sits
+                /// just inside it rather than on its border.
                 left_inset: Space = Space::Step(Spacing::S0_5),
                 /// A keycap's halo — a step; `keycap_glow_share` adapts it.
                 keycap_glow_radius: Space = Space::Step(Spacing::S2),

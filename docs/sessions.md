@@ -148,12 +148,12 @@ choices. A plain `heca` follows the same rule: it attaches to the most recent ru
 skips a terminated one, even the last used; with nothing running it starts a new session (the
 terminated ones stay in the list for Restart).
 
-**Acting on a session from its row.** In the `#` list (`prefix+#`) the selected row ends in a ⋯;
-it, a right-click on the row, and `prefix+>` open the row's menu: Rename (the rename dialog, with the
-session's name to edit), Terminate or Restart as the session's state allows, and Delete. The current session is
-offered too. Each entry is the action above with that session named, so Delete asks the same
-confirmation as `heca rpc delete_session`. Server loss leaves windows open for reconnect or exit;
-disconnected windows do not restart the server automatically.
+**Acting on a session from its row.** In the `#` list (`prefix+#`) the selected row ends in a ⋯; it,
+a right-click on the row, and `prefix+Space` open the row's menu: Rename (the rename dialog, with
+the session's name to edit), Terminate or Restart as the session's state allows, and Delete. The
+current session is offered too. Each entry is the action above with that session named, so Delete
+asks the same confirmation as `heca rpc delete_session`. Server loss leaves windows open for
+reconnect or exit; disconnected windows do not restart the server automatically.
 
 Sessions are saved and come back when the server starts again: name, folder, layout, key, and what
 ran in each pane. A terminated session stays terminated until Restart; a deleted one is gone.

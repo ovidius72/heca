@@ -29,6 +29,7 @@ use focus_and_pick::focus_and_pick;
 
 pub(super) use sidebar_shell::build_sidebar_shell;
 use with_header::with_header;
+pub(crate) use with_header::{dock_box, dock_box_mut};
 
 /// Build the body of a chrome **region** from whatever the [`ChromeHost`] has seated in
 /// it — the render half of the pluggable-chrome contract.
@@ -78,9 +79,7 @@ pub(in crate::chrome) fn build_region_content(
                 let folded = ctx.state().is_container_collapsed(id);
                 let parts = if folded { 0.0 } else { parts };
                 let body = with_header(body, id, &c.title, folded, parts);
-                let seat = focus_and_pick(body, id, mounted.keyboard_navigable(), c.movable, ctx)
-                    .flex(parts)
-                    .min_height(Length::ZERO);
+                let seat = focus_and_pick(body, id, mounted.keyboard_navigable(), c.movable, ctx);
                 Some((mounted.shown_order(), id.to_owned(), seat))
             }
             _ => None,

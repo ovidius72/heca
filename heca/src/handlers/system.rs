@@ -23,8 +23,24 @@ pub fn handle_command_palette(
     Ok(())
 }
 
-/// Open the Heca menu of the active pane, regardless of the window's keyboard owner.
+/// **The keyboard's right-click**: the menu of what the keyboard is on, through the widget route
+/// first (a widget may answer it itself), then the menu declared nearest that place.
 pub fn handle_open_context_menu(
+    state: &mut AppState,
+    _action: &WmAction,
+) -> crate::actions::ActionResult {
+    if !crate::chrome::deliver(
+        state,
+        &heca_grid_ui::Event::Widget(heca_grid_ui::WidgetIntent::OpenContextMenu),
+    ) {
+        crate::chrome::open_declared_menu_for_focus(state);
+    }
+    Ok(())
+}
+
+/// **The keyboard's Shift+right-click on a pane**: the active pane's own menu, wherever the
+/// keyboard is.
+pub fn handle_open_pane_menu(
     state: &mut AppState,
     _action: &WmAction,
 ) -> crate::actions::ActionResult {
@@ -36,20 +52,6 @@ pub fn handle_open_context_menu(
             pane,
             heca_grid_ui::widgets::MenuAnchor::Center(pane.base().bounds),
         );
-    }
-    Ok(())
-}
-
-/// Ask the focused content for its own menu via the normal widget route.
-pub fn handle_open_content_context_menu(
-    state: &mut AppState,
-    _action: &WmAction,
-) -> crate::actions::ActionResult {
-    if !crate::chrome::deliver(
-        state,
-        &heca_grid_ui::Event::Widget(heca_grid_ui::WidgetIntent::OpenContextMenu),
-    ) {
-        crate::chrome::open_declared_menu_for_focus(state);
     }
     Ok(())
 }

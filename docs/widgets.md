@@ -656,6 +656,7 @@ return `Self` for chaining.
 
 | Method | Effect |
 |--------|--------|
+| `.display(Display)` | **CSS `display` — how it lays out what it holds**: `Flex`, `Grid`, or `Contents`, no box of its own, its children laid out in its parent and its size, edges and place doing nothing (said, when written). `Flex` and `Grid` are what their names say by default; `FocusScope`, `KeyHint`, `KeyHintGroup`, `Tooltip`, `Visibility` and `Elapsed` are `Contents`, and `.display(Display::Flex)` gives one a box. Not showing a widget is `.hidden(..)`. Full reference: [`layout.md` → display](layout.md#display--a-box-or-none-of-its-own). Declarative: the `display` property (`"flex"`, `"grid"`, `"contents"`). |
 | `.direction(Direction)` | Main axis — `Row`, `Column`, or `RowReverse` / `ColumnReverse` (CSS `row-reverse` / `column-reverse`): laid out from the end, while the children's order — Tab order, reading order — stays the written one. Also read from a keyword: `"row-reverse"`. |
 | `.gap(..)` | **Space between children** — a number (pixels) **or** a step of the theme's spacing scale: `.gap(8)`, `.gap(Spacing::S2)`, `.gap("2")`, `.gap("8px")`. In a string a bare number is a step and pixels carry their unit. **Prefer the step**: a theme retunes it, while a pixel gap is a space nobody can retune. |
 | `.justify(Justify)` | Main-axis distribution (`Start`/`Center`/`End`/`SpaceBetween`/`SpaceAround`). Also a value that changes (`move \|\| ..`), followed in place. |
@@ -830,10 +831,11 @@ Described trees say it the same way — see [Spaces on the wire](#spaces-on-the-
 <a id="accent"></a>
 #### Overriding the accent — for a widget and everything inside it
 
-`.accent(Color)` — on **any** widget, from `ToneExt`.
+`.accent(..)` — on **any** widget, from `ToneExt`. It takes a **meaning** (`Tone`), the theme's
+colour for it read when the widget is drawn, or a **colour**, fixed or live.
 
 ```rust
-Surface::new().accent(theme.colors.danger)   // this card is a danger card
+Surface::new().accent(Tone::Danger)          // this card is a danger card
     .child(Button::from("Delete"))            // …and this follows, without being told
 ```
 
@@ -862,9 +864,9 @@ IS, which a container does not get to restyle. A `Delete` inside a warning-toned
 `Badge::accent("3")` *constructs* the accent-coloured variant; `.accent(colour)` *overrides* the
 hue. A meaning and a value — told apart by their arguments, and by this note.
 
-⚠️ **A literal colour does not follow a theme reload**, the trade every colour override makes. Pass
-a colour read from the theme as you build, and rewrite it when the theme changes — which is what a
-pane does every frame.
+⚠️ **A literal colour does not follow a theme reload**, the trade every colour override makes. To
+say "the theme's red", pass `Tone::Danger`: it is resolved when drawn, so it follows a reload. A
+colour that is computed — a pane's own frame colour — is passed live and rewritten when it changes.
 
 **Why it exists.** A subtree needing its own accent used to get one by being painted under a *copy
 of the theme* with the accent swapped. That forces a separate paint call per subtree, which is what
@@ -907,7 +909,7 @@ theme resolves the tone on each paint, including after a theme reload.
 | `DragExt` | what it does in a drag — `draggable`, `draggable_as`, `drag_chip`, `drop_target`, `accepts`, `accepts_beside`. `draggable_as`, `accepts` and `accepts_beside` take an `Option` too (`IntoName` / `IntoNames`): `None` leaves the widget as it was, so a row that is only sometimes dragged or dropped on needs no branch. `on_drop` takes a closure only — a closure behind an `Option` could not infer its parameter — and needs none: a widget that is not a drop target never hears a drop. |
 | `MenuExt` | the menu a right-click opens — `context_menu` |
 | `TooltipExt` | the tooltip under the pointer — `tooltip`, `tooltip_side`, `tooltip_delay`, … |
-| `HintExt` | the letter it wears while a pick is open — `hintable`, `on_hint`, `hint_placement`, … |
+| `HintExt` | the letter it wears while a pick is open — `hintable`, `on_hint`, `hint_position`, … |
 | `IdentityExt` | who it is — `key`, `scope_key` |
 | `PresenceExt` | whether and how it is there — `hidden`, `visible`, `lock`, `cursor`, … |
 | `ToneExt` | the hue it reads in — `accent`, `content_tone` |
@@ -1063,7 +1065,8 @@ keys rise from the focused widget as always.
 > allocate, cast or call those conversions. `realize` accepts a typed SDK builder or a `ViewNode`
 > and returns `Result<WidgetModel, RealizeError>`. The owned model retains the native component's
 > node and behavior, with private allocation. Named slots such as `Dialog::body`, `Dialog::action`,
-> `DockFrame::header`, `Overlay::panel` and `KeyHint::new` accept the same owned trees.
+> `DockFrame::header` and `Overlay::panel` accept the same owned trees, as any parent's
+> `.child(..)` does.
 
 
 <a id="hintable-and-being-pickable"></a>
@@ -1108,16 +1111,16 @@ its letter**, and the keycap is drawn whole rather than cut, so you can still re
 > picker's scope passed in.
 
 ⚠️ **Do not wrap a widget in a [`KeyHint`](#keyhint) to make it pickable.** Everything above —
-`on_hint`, `hintable`, `hint_placement`, `hint_tone` — is on **every** widget, so a row says its own
+`on_hint`, `hintable`, `hint_position`, `hint_tone` — is on **every** widget, so a row says its own
 pick:
 
 ```rust
 Row::new().child(Label::new("editor")).on_hint(|| choose(id))   // ✅ one target
-KeyHint::new(Row::new().child(Label::new("editor"))).on_hint(…) // ❌ two
+KeyHint::new().child(Row::new().child(Label::new("editor"))).on_hint(…) // ❌ redundant wrapper
 ```
 
-The wrapper declares a pick, so it is a target; the widget inside is actionable, so it is a target
-too. **Two targets where you wrote one thing**, and a picker letters both — two keycaps on one row.
+The picker collapses a wrapper and its single target to one letter. Declare the pick on the row
+itself so its behavior stays with the widget.
 `KeyHint` is only for a region that is *not* a widget you can put a builder on.
 
 Full reference — which of `on_hint` / `hintable` / `KeyHint` / `KeyHintGroup` to reach for, and the
@@ -1287,8 +1290,8 @@ an `[Icon, Label]` control never trips either one, and three rows always trip bo
 description. Identity is what a cursor, a right-click, a drag and a remembered hint letter are kept
 *on*, and all four need something to act on: two labels inside one row are that row's **content**,
 and the row above them is what carries the key. Without that clause the widget walk reports every
-transparent wrapper in the tree, because a [`KeyHint`](#keyhint) around a keyed row inherits the
-row's name through `text_summary` while carrying no key of its own.
+wrapper with no box of its own in the tree, because a [`KeyHint`](#keyhint) around a keyed row
+inherits the row's name through `text_summary` while carrying no key of its own.
 
 Both walks are **pure functions returning findings** — the library holds the data, the app owns the
 failure behaviour, the same split the [search](#persistence-is-the-hosts) history uses. heca reports
@@ -2830,8 +2833,8 @@ Pane::new().bordered().background(theme.surface).border(theme.accent, 2.0).paddi
             )
             .child(
                 Flex::row().gap(2.0)
-                    .child(Tooltip::new(IconButton::new(Icon::new(Glyph::FolderSimplePlus)), "Add pane"))
-                    .child(Tooltip::new(IconButton::new(Icon::new(Glyph::FolderSimpleMinus).color(theme.danger)), "Close")),
+                    .child(IconButton::new(Icon::new(Glyph::FolderSimplePlus)).tooltip("Add pane"))
+                    .child(IconButton::new(Icon::new(Glyph::FolderSimpleMinus).color(theme.danger)).tooltip("Close")),
             ),
     );
 ```
@@ -2892,13 +2895,14 @@ column inserts at a zero-based row. An `index` without a column inserts a new co
 position. The index may equal the number of items to append. `beside` takes a tiled pane id,
 with optional `side` equal to `left` or `right`. A floating pane accepts a workspace id.
 
-A managed pane declares a container menu. `prefix+>` opens it for the active pane, and
+A managed pane declares a container menu. `prefix+Ctrl+Space` opens it for the active pane, and
 `Shift+right-click` opens it for the pane under the pointer. The container menu includes the
 primary actions contributed by the content and Heca's pane actions. A plain right-click within
 the pane opens the content's own menu when available. On a passive label or empty space with no
-content menu, it opens nothing. `prefix+F10` requests the content
-menu at the keyboard focus. Components that host an engine can handle
-`WidgetIntent::OpenContextMenu` to anchor that engine's menu at its own selection or focus.
+content menu, it opens nothing. `prefix+Space` is the keyboard's right-click: the content menu
+where the keyboard is. `prefix+Ctrl+Space` is its Shift+right-click: the active pane's menu.
+Components that host an engine can handle `WidgetIntent::OpenContextMenu` to anchor that engine's
+menu at its own selection or focus.
 
 Use `.container_actions(...)` to contribute to the outer menu and `.context_menu(...)`
 for the component's local menu. Those declarations are independent of the component's placement.
@@ -3464,6 +3468,7 @@ The standard `.pinned(EdgeHint::new())` and described `edge_hint` need no factor
 | `.reveal_align(align)` | Where the followed descendant is put (default `RevealAlign::Minimal`). |
 | `.overscroll(on)` | Let the view move past the ends of its content, so a centred target reaches the middle even when there is nothing on one side of it to fill the space. |
 | `.scrollbars(on)` | Whether a scrollbar may appear (default `true`). |
+| `.scrollbar_gutter(gutter)` | Keep the scrollbar's room while nothing scrolls (CSS `scrollbar-gutter`; default `ScrollbarGutter::Auto`). `Stable` keeps it on a side the user scrolls, so the region is as wide whether its content scrolls or not. |
 | `.smooth_scroll(on)` | Glide the view to where it is going, instead of jumping there — CSS `scroll-behavior: smooth`. How quickly is the theme's `widgets.scroll_region.glide`. |
 
 <!-- /props:ScrollRegion -->
@@ -3528,11 +3533,12 @@ content shifted past the edge with no scrollbar to bring it back.
 - **Axes**: `.horizontal()`, `.both()`, or `.axes(ScrollAxes::…)` (default
   `Vertical`). Only enabled axes shift/clip/scrollbar.
 - **Builders**: `LayoutExt`, `StyleExt` (surface framing), `Parent`.
-- **`visible_children(n)`** — how many children it shows before it scrolls: its height is that
-  many of its content children, measured, with the same padding below them as above — rows of any
-  height show exactly `n`. A count or a value that changes (`Signal<usize>`, a function). The same
-  capability as [`List::visible_items`](#list), for a region whose children are already built (a
-  [`Select`](#select)'s options).
+- **`visible_children(n)`** — how many rows it shows before it scrolls: its height is that many of
+  the rows it lays out, measured, with the same padding below them as above — rows of any height
+  show exactly `n`. A row is counted as CSS lays it out: a child with no box of its own
+  (`display: contents`, a `KeyHint` or a `FocusScope` by default) is not one, each box it holds is.
+  A count or a value that changes (`Signal<usize>`, a function). The same capability as
+  [`List::visible_items`](#list), for a region whose children are already built.
   ```rust
   ScrollRegion::new().visible_children(6).child(row_a).child(row_b) /* … */
   ```
@@ -3897,8 +3903,8 @@ use heca_grid_ui::style::WidgetSize;
 let ago = Elapsed::since(sent_at, Label::new("").size(WidgetSize::Caption));
 ```
 
-The label keeps its own look; `Elapsed` is transparent to layout, so it sits in a row exactly where
-the label would.
+The label keeps its own look; `Elapsed` has no box of its own (`display: contents`), so the label
+sits in a row exactly where it would without it.
 
 `at_millis` is a property: a description's numbers keep full precision (an epoch time in
 milliseconds arrives exact), so it is ready for a described kind, which is not declared yet.
@@ -3948,6 +3954,27 @@ A single text run bound to a `Signal<String>`.
   place: text that needs more ends its last line with `…` (measure and paint share the one wrap
   function, so the box is exactly the drawn lines tall). `None` is no cap, and one
   `Signal<Option<usize>>` given to several labels caps them all together.
+- **Where it is cut — `max_width(Length::FULL)` where nothing stretches it**, exactly as CSS needs
+  `max-width: 100%`. A label is cut where its box ends, and its box is as wide as the room its
+  parent gives it. A parent that **stretches** its children (a column, the default) gives exactly
+  its own width, so the label is cut at the column's edge with nothing written. A parent that sizes
+  a child **by its content** — a column that centres its children (`.align("center")`), a row, a
+  column with no width of its own — measures the label's whole text (CSS: text that does not wrap
+  is as wide as all of it), so the row holding it grows past the parent instead of being cut. Say
+  `.max_width(Length::FULL)` on the box holding the label there — never wider than its parent — and
+  the label is cut at the parent's edge:
+
+  ```rust
+  Flex::column().align("center").child(       // centres, does not stretch
+      Flex::row()
+          .max_width(Length::FULL)            // CSS `max-width: 100%`: cut at the column's edge
+          .child(Icon::new(Glyph::Folder))
+          .child(Label::new(path).truncate(Ellipsis::Start)),
+  )
+  ```
+
+  heca's `FolderLine`, a workspace row's branch line and the exposé card's name say it for this
+  reason.
 - **Live text**: give `Label::new(..)` your own `Signal<String>` and set it — the label follows it
   in place. There is no getter for the label's own text.
 - **Live look**: `.wrap(..)`, `.marks(..)`, `.italic(..)`, `.underline(..)` and
@@ -4170,7 +4197,6 @@ does not have to know to ask. A container may hold a *worded* button rigid for i
 | `variant_of()` | Which variant this button is, so a container can tell one that was left at the default from one that named its own — see `ButtonGroup::variant`. |
 | `.icon(glyph)` | A leading `Icon` — sugar for a child, so `Button::from("Save").icon(Glyph::Check)` holds `[Icon, Label]`. The icon inherits the button's state color and size variant. |
 | `.current(on)` | Mark the button as held on (toggled). When `true` it paints a persistent tone-tinted wash and a firm border under whatever its variant draws — the held version of a hover frame, matching the `Toggle` on-state — so it rea… |
-| `.accent(c)` | The hue this button reads in, overriding what its variant would use — its content, its hover wash and its held-on frame. |
 | `.icon_only(on)` | Show only the icon, keeping the words. The label is not drawn and takes no space, and the button becomes square — the horizontal room a `Button` reserves exists for text, so a button with none is a button that is too wid… |
 | `.variant(variant)` | Set the variant, fixed or live. A button that names its own keeps it inside a group that has another — see `group_variant`. |
 | `.group_variant(variant)` | The variant of the group it is in, taken unless it named its own — a value that may change, followed. A container styling a row as one control hands it to each of its buttons (`ButtonGroup::variant`). |
@@ -4365,7 +4391,7 @@ ButtonGroup::new()
 | `new()` | An empty group. |
 | `.child(button)` | Add an action. Its text is its label in the menu and its words on hover; its icon, if it has one, is what it shows once there is no room for words. |
 | `.variant(variant)` | The variant the buttons in this group take — declared once here rather than repeated on each child, because a group is one control and a row of buttons at different variants is not something anyone wants by accident. |
-| `.display(display)` | Whether the buttons show their words (default `Display::Auto`). |
+| `.display_mode(mode)` | Whether the buttons show their words (default `DisplayMode::IconOnly`). |
 
 <!-- /props:ButtonGroup -->
 
@@ -4392,15 +4418,15 @@ not merely agree: they are the same handler, and cannot drift.
 | builder | what it does |
 | --- | --- |
 | `.child(Button)` | add an action. Its text is its menu label and its hover words; its icon is what it shows once there is no room for words. |
-| `.display(Display)` | `IconOnly` (default) — always icons, words kept for hover and the menu · `Full` — always words · `Auto` — words while they fit. ⚠️ **`Auto` is not settled**: taking the words off makes the row narrower, so it then fits, which is the condition for putting them back; at some widths it still alternates. Use `IconOnly` or `Full`. |
+| `.display_mode(DisplayMode)` | `IconOnly` (default) — always icons, words kept for hover and the menu · `Full` — always words · `Auto` — words while they fit. ⚠️ **`Auto` is not settled**: taking the words off makes the row narrower, so it then fits, which is the condition for putting them back; at some widths it still alternates. Use `IconOnly` or `Full`. |
 | `.variant(ButtonVariant)` | the variant the group's buttons take. **A button that named its own keeps it** — which is what lets a toolbar be uniformly quiet while its close button still reads as destructive, without either fact being written twice. |
 | `.size(WidgetSize)` | from [`LayoutExt`](#builder-traits), and it cascades: children inherit their parent's size variant. |
 | `.gap(Spacing)` / `.gap(px)` | from `LayoutExt`, applied to the row inside. **Prefer the token.** |
 | `.shown_count()` / `.is_collapsed()` | what the group decided, for a caller that needs to know. |
 
-> ⚠️ **`display` governs stages 1 and 2 only.** Collapsing into the menu still happens whenever the
-> buttons genuinely do not fit, whichever display is pinned — otherwise pinning `Full` would bring
-> back the squashing this widget exists to end.
+> ⚠️ **`display_mode` governs stages 1 and 2 only.** Collapsing into the menu still happens
+> whenever the buttons genuinely do not fit, whichever display is pinned — otherwise pinning `Full`
+> would bring back the squashing this widget exists to end.
 
 #### How it decides — it reads the layout, it does not measure
 
@@ -4445,7 +4471,7 @@ offered. That is what lets it be one end of a header:
 ```rust
 Flex::row().justify(Justify::SpaceBetween).align(Align::Center)
     .child(title)
-    .child(ButtonGroup::new().display(Display::IconOnly) /* … */)
+    .child(ButtonGroup::new().display_mode(DisplayMode::IconOnly) /* … */)
 ```
 
 A group that filled the row would leave `SpaceBetween` nothing to distribute, and the title and the
@@ -4463,15 +4489,15 @@ is gone and nothing was catching it. The row divides the space instead.
 
 #### Declarative (`ViewNode`)
 
-`WidgetId::ButtonGroup`. `display` and `variant` are ordinary props; `child` is **host-only**,
+`WidgetId::ButtonGroup`. `display_mode` and `variant` are ordinary props; `child` is **host-only**,
 because a description adds actions through `children` like every other container.
 
 ```rust
 use heca_view::build::*;
-use heca_view::{Intent, ViewDisplay, ViewGlyph};
+use heca_view::{Intent, ViewDisplayMode, ViewGlyph};
 
 ButtonGroup::new()
-    .display(ViewDisplay::IconOnly)
+    .display_mode(ViewDisplayMode::IconOnly)
     .child(
         Button::new()
             .text("Close")                      // its menu row, and its words on hover
@@ -4488,7 +4514,7 @@ ButtonGroup::new()
 
 | prop | type | default | what it does |
 | --- | --- | --- | --- |
-| `display` | `"auto"` \| `"icon_only"` \| `"full"` | `"icon_only"` | how wide each action is before the row starts collapsing. `"auto"` is **not settled** — see the warning above. |
+| `display_mode` | `"auto"` \| `"icon_only"` \| `"full"` | `"icon_only"` | how wide each action is before the row starts collapsing. `"auto"` is **not settled** — see the warning above. |
 | `variant` | the shared variant vocabulary | *(each button's own)* | the look every action takes, said once. A button that named its own variant keeps it. |
 
 **Give every action both `text` and `icon`.** The group reads a label, a glyph and a click out of
@@ -4511,7 +4537,7 @@ with `.cell(Size::S6)`. Focusable once `.on_click(...)` is set.
 - **Construct**: `IconButton::new(Icon)`.
 - **Builders**: `.cell(side)` (pin a square, its side a step or a theme measure), `.size(WidgetSize)` (size variant — see
   [Size variants](#size-variants); `Header` is the emphasized one for info-bar / pane-header
-  buttons), `.accent(Color)` (hover/press hue, default the theme accent — `ToneExt`),
+  buttons), `.accent(Tone | Color)` (hover/press hue, default the theme accent — `ToneExt`),
   `.glow(bool)`, `.current(bool)`, `.on_click(impl Fn() + 'static)`.
 - **Header buttons**: for an emphasized icon in a pane/info-bar header, use
   `IconButton::new(Icon::new(g).color(c)).size(WidgetSize::Header)` — **no** explicit icon px
@@ -4526,7 +4552,7 @@ with `.cell(Size::S6)`. Focusable once `.on_click(...)` is set.
 
 ```rust
 IconButton::new(Icon::new(Glyph::Close).color(theme.danger))
-    .accent(theme.danger)
+    .accent(Tone::Danger)
     .on_click(|_| close());
 ```
 
@@ -4538,7 +4564,6 @@ IconButton::new(Icon::new(Glyph::Close).color(theme.danger))
 |---|---|
 | `new(icon)` | A new icon button wrapping `icon`, centered. |
 | `.cell(side)` | Pin a square button whose side is `side` — a step (`Size::S6`), a theme measure or an `em` length, the values every size builder takes — with the icon centred; otherwise it hugs the icon. |
-| `.accent(c)` | Override the hover/press hue (default: the hue a container published, else theme accent). |
 | `.glow(enabled)` | Enable or disable the hover glow (default: enabled). |
 | `.current(on)` | Mark the button as held on (toggled). When `true` it paints a persistent tone-tinted fill + firm border (the held version of its hover frame, matching the `Toggle` on-state) so it reads as an active *status* rather than… |
 
@@ -4717,7 +4742,7 @@ Input, a scroll region, or another composition.
 
 | Builder | Default | Meaning |
 |---|---|---|
-| `Resizable::new(content)` | natural content height | Wrap one widget or a composed subtree |
+| `Resizable::new().child(content)` | natural content height | Its content: one widget or a composed subtree; each further `.child(..)` adds to it, and several are stacked in a column |
 | `.grip(Glyph)` | three diagonal corner strokes | Optionally replace the default mark with an icon; size and colors follow the theme |
 | `.min_height(...)`, `.max_height(...)` | content's pixel minimum; no ceiling | Shared layout constraints on the whole container; a larger content minimum is preserved |
 | `.height(...)` | automatic | Initial height; dragging selects a new height within the limits |
@@ -4731,8 +4756,9 @@ chosen height. The pointer stays captured until release, including outside the b
 not take keyboard focus from the content. No new key binding or callback is required.
 
 ```rust
-use heca_grid_ui::{Resizable, Input, LayoutExt};
-let composer = Resizable::new(Input::new().multiline(true))
+use heca_grid_ui::{Resizable, Input, LayoutExt, Parent};
+let composer = Resizable::new()
+    .child(Input::new().multiline(true))
     .width("100%").min_height(60.0).max_height(240.0);
 ```
 
@@ -4755,7 +4781,7 @@ let composer = ViewNode::new(WidgetId::Resizable)
 
 | | what it does |
 |---|---|
-| `new(content)` | Wrap any content. Starts at natural height and preserves the content's pixel minimum. |
+| `new()` | An empty resizable box; `child` gives it its content. Starts at natural height and preserves the content's pixel minimum. |
 | `.grip(glyph)` | Replace the default diagonal corner strokes with an icon. Colors and size follow the theme. |
 
 <!-- /props:Resizable -->
@@ -5054,10 +5080,10 @@ tallest tab + the band" without anyone computing a height.
   **sugar** that builds a `Choice::labeled(text, text)` per tab (the value *is* the text) ·
   `Tabs::new()` — no tabs, compose them.
 - **Content**: `.child(..)`, as any children are given — one `Choice`, a `Vec`, or a changing list
-  (`.child(list.map(..))`). The strip finds its `Choice` children **by type** at each layout, also
-  inside a transparent wrapper; a child of another kind is laid out but is not a tab. Each tab is
-  follows the strip it belongs to. Moving a tab to another strip keeps the tab and changes
-  which strip receives its picks.
+  (`.child(list.map(..))`). In native trees, choices given through a widget with no box of its own
+  (`display: contents`) still belong to the strip, as many as it holds. A choice inside a box
+  (a `Flex`, a wrapper given `.display(Display::Flex)`) is not a tab. Moving a tab to another strip
+  keeps the tab and changes which strip receives its picks.
 - **Builders** ([controlled or uncontrolled](#controlled-and-uncontrolled-values)): `.value(..)` —
   the caller's value, the chosen tab's **`value`** (a `String`): a `Signal<String>` shared both ways,
   or a fixed or derived value shown as it is; `.default_value(impl Into<String>)` — where it starts,
@@ -5134,7 +5160,9 @@ trigger carries the faint theme rest glow (`interaction.control_rest_glow`).
 **Its options are [`Choice`](#choice) children.** So an option is not a string: it is a value plus
 whatever content you compose — an icon and a label, a two-line row, a `Badge`. `Select` owns only the
 *chrome* (trigger, chevron, panel, keyboard cursor, scrollbar); each row draws itself, and tints its
-own content when chosen.
+own content when chosen. Native options passed through a widget with no box of its own follow the
+same rules as [Tabs](#tabs), and each counts as its own row for keyboard navigation and popup
+height.
 
 **The trigger shows the chosen option itself — icon and all, open or closed.** The option lives in
 the list — a component is laid out in exactly one place — so the trigger draws an **image** of its
@@ -5146,7 +5174,10 @@ The open panel is **opaque**: it consumes pointer moves over itself, so widgets 
 up as hovered.
 
 The trigger **width hugs the widest option** (the engine measures the real rows — icons included —
-instead of counting characters): the list's layer sits in the trigger's flow for its width only. An
+instead of counting characters): the list's layer sits in the trigger's flow for its width only. The
+list keeps its scrollbar's room whether it scrolls or not (CSS `scrollbar-gutter: stable`, the
+scroll region's [`scrollbar_gutter`](#scrollregion)), so that room is part of the width from the
+start and opening it — capped lower in a small window too — never widens the control. An
 empty select keeps `widgets.select.empty_width` until it has options. The trigger's **height is one
 line** (`1lh`) plus `widgets.select.padding_y` and its border, as a native `<select>`'s is, whatever
 the options hold: the chosen option is drawn in the trigger's one-line value slot, and an option
@@ -5169,7 +5200,7 @@ it, and the list keeps that row in view as it moves.
   `Select::new()` — no options, compose them.
 - **Content**: `.child(..)`, as any children are given — one `Choice`, a `Vec`, or a changing list
   (`.child(list.map(..))`); they go in the list. The select finds its `Choice` children **by type**
-  at each layout, also inside a transparent wrapper. An option follows its current list:
+  at each layout, also inside a widget with no box of its own. An option follows its current list:
   shown chosen and under the cursor while the list is open, padded as a list row, and kept in
   view only when a key moved the cursor to it.
 - **Builders** ([controlled or uncontrolled](#controlled-and-uncontrolled-values)): `.value(..)` —
@@ -5274,7 +5305,9 @@ look, told to it when it joins), which widens the control around it while keepin
 of the chevron and the scrollbar lane.
 
 The list sits in the control's light [`Overlay`](#overlay) (`.in_flow()`), which hangs it from the
-trigger once layout is final. The list is [`visible_children(n)`](#scrollregion) rows tall and scrolls the rest itself — wheel,
+trigger once layout is final. The list shows up to six options — fewer when the window
+has no room for them on either side, a separator between them adding its height — and scrolls the
+rest itself — wheel,
 scrollbar, and the keyboard cursor followed into view. Closed, its overlay is hidden (not drawn, takes
 no press) but keeps its place in the flow, so the control's width never changes.
 
@@ -5795,7 +5828,8 @@ status.set(DotStatus::Online);
 **It never gives way.** Everything shrinks by default (see the two layout rules above), which is
 right for text and for a card carrying a design width and wrong for a circle: squeezing one axis of
 a dot flattens it rather than making it smaller. So it declares `flex_shrink(0.0)` for itself, and a
-transparent wrapper around it inherits that refusal.
+wrapper with no box of its own around it changes nothing: the dot is laid out in the wrapper's
+parent, refusal and all.
 
 <!-- props:StatusDot — written by scripts/widget-props.py; do not edit by hand -->
 
@@ -6717,29 +6751,32 @@ One segment of a [Tag](#tag): its words and what leads them, cut to its own box.
 
 ### Visibility
 
-A signal-driven wrapper that hides or shows exactly one child without rebuilding the tree.
+A signal-driven wrapper that hides or shows its content without rebuilding the tree.
 Use it for optional metadata rows and exceptional-state indicators that should collapse
 cleanly when absent.
 
 - **Construct**: `Visibility::new()` — empty and shown — then `.visible(value)` (default `true`) and
-  `.child(widget)`: the one widget it shows and hides (a second `.child` replaces the first; wrap a
-  `Flex` to hide several together). The order of the two builders does not matter.
+  `.child(..)`: what it shows and hides — each call adds, as on any parent, and what it holds is
+  laid out in its parent. The order of the builders does not matter.
 - **The value may change**: `.visible(..)` takes a `bool`, a `Signal<bool>`, a `Memo<bool>` or a
   function reading signals, and follows it in place — the library's one fixed-or-live value
   (`LiveValue`), as `.hidden(..)` takes. On a widget you can put a builder on, `.hidden(value)` on the child itself needs no
   wrapper (see "The two ways of not showing something" below).
-- **Hidden means gone from the layout**, the wrapper's box as well as the child's: its parent spends
-  no gap on it. The child stays mounted; a previously visible child disappears and can appear
-  again without restarting a mount-owned subscription.
-- **Transparent to layout**: the child is laid out exactly as it would be without the wrapper. A
-  child of automatic width stretches wherever its parent stretches the wrapper (a list item in a
-  column fills the column), keeps its natural size where it would, and a child that grows still
-  grows. No caller writes `.width(Length::FULL)` under it. The same holds for every transparent
-  wrapper: [`KeyHint`](#keyhint), [`KeyHintGroup`](#keyhintgroup), [`FocusScope`](#focusscope),
-  [`Tooltip`](#tooltip) and every `View` (heca's `FolderLine`) — the layout engine does it once for
-  all of them. A wrapper whose child is hidden (`.hidden(..)` on the child) is out of the layout
-  with it, so its parent spends no gap on it either — CSS's `display: contents` around a
-  `display: none`.
+- **Hidden means its children are gone from the layout**: its parent spends no gap on them. They
+  stay mounted; a previously visible child disappears and can appear again without restarting a
+  mount-owned subscription.
+- **No box of its own** — CSS `display: contents`, its default `display`: each child is laid out
+  in the wrapper's parent exactly as it would be without the wrapper, and the wrapper's rect is the
+  area its children cover (the rule is in [`layout.md`](layout.md#children--one-or-many)). A child
+  of automatic width stretches wherever its parent stretches it (a list item in a column fills the
+  column), keeps its natural size where it would, and its percentages are of the wrapper's parent.
+  No caller writes `.width(Length::FULL)` under it. A size, a limit, padding, a margin or a place
+  written on the wrapper does nothing, and saying one is reported; `.display(Display::Flex)` gives
+  it a box, and its children's shares are of that box. The same holds for
+  [`KeyHint`](#keyhint), [`KeyHintGroup`](#keyhintgroup), [`FocusScope`](#focusscope) and
+  [`Tooltip`](#tooltip) — the layout engine does it once for all of them. A wrapper whose children
+  are hidden (`.hidden(..)` on each) is out of the layout with them, so its parent spends no gap on
+  it either — CSS's `display: contents` around a `display: none`.
 
 ```rust
 let failed = signal(false);
@@ -6784,9 +6821,8 @@ Visibility::new().visible(move || facts().git.is_some()).child(git_row)
 
 | | what it does |
 |---|---|
-| `new()` | An empty wrapper, shown. Give it its child with `child` and say whether it shows with `visible`: |
+| `new()` | An empty wrapper, shown. Give it what it shows and hides with `child` — each call adds, and what it holds is laid out in its parent — and say whether it shows with `visible`: |
 | `.visible(visible)` | Whether the child shows (default `true`). Hiding removes it from layout, not from the tree. Accepts a `bool` or a live value (`Signal<bool>`, `Memo<bool>` or a function). |
-| `.child(child)` | The one widget it shows and hides. A second call replaces the first: a `Visibility` wraps one thing — wrap a `Flex` to hide several together. |
 
 <!-- /props:Visibility -->
 
@@ -6985,9 +7021,9 @@ A program with one window needs none of it. heca's own windows do this for you.
 **The item the keyboard acts on — `.active_descendant(..)`**, the DOM's `aria-activedescendant`. A
 field that keeps the focus while the arrows move a selection through a list beside it hands it the
 list's selected row — `List::selected_item()`, the row named by its own identity, no `key` needed;
-the content menu action (heca's `prefix+F10`) then opens **that row's** menu, not the field's and
-not whatever is behind the field. The command palette does it for its rows; a Select or a field
-with suggestions does it the same way.
+the keyboard's context menu action (heca's `prefix+Space`) then opens **that row's** menu, not the
+field's and not whatever is behind the field. The command palette does it for its rows; a Select or
+a field with suggestions does it the same way.
 
 ```rust
 let list = List::new(items).render_item(row).item_menu(|item, _| Some(menu_for(item)));
@@ -7365,8 +7401,7 @@ ViewNode::new(WidgetId::RailCell)
 > 📖 **When to reach for this, and when not:**
 > [`hint-architecture.md` § 5a — Which one do I reach for](hint-architecture.md). `KeyHint` is only
 > for a **region that is not a widget you can put a builder on**. A widget says its own pick with
-> `.on_hint(..)`; wrapping one that could declare for itself puts two targets where you wrote one
-> thing, and a picker letters both.
+> `.on_hint(..)` directly. The picker collapses the wrapper and its single target to one letter.
 
 > **From a plugin:** the leader/pick overlay is **host-owned and universal**. A described node with
 > a `press` intent is reachable by `prefix+/` with nothing written, and a node that wants a pick to
@@ -7374,9 +7409,10 @@ ViewNode::new(WidgetId::RailCell)
 > menu** is a host-owned dropdown the plugin declares with `.context_menu(…)`, not a nested widget.
 > See **[plugins.md](plugins.md)** → §0 and "Menus and keyboard hints".
 
-A **transparent wrapper that carries a hint letter on behalf of a region** — a group of widgets, or
-something that is not a widget you can put a builder on. It is transparent to focus, layout and
-events (the wrapped widget stays clickable and focusable); it only adds a declaration.
+A **wrapper that carries a hint letter on behalf of a region** — a group of widgets, or something
+that is not a widget you can put a builder on. It has no box of its own (`display: contents`) and
+passes focus and events through (the wrapped widget stays clickable and focusable); it only adds a
+declaration. Its letter is placed on the area its children cover.
 
 > ⚠️ **It no longer draws the letter, and it is no longer how a widget becomes pickable.** Reach
 > for it only when there is nothing to hang a declaration on.
@@ -7385,7 +7421,7 @@ events (the wrapped widget stays clickable and focusable); it only adds a declar
 
 1. **Drawing.** Only `KeyHint::paint` knew how to draw a keycap, so a widget got one by being
    wrapped. The drawing moved into `component::paint_child`, which every container already funnels
-   its children through, so **any** widget carrying a letter shows it — a plugin's included. The four
+   its children through, so **any** widget carrying a letter shows it — a plugin's included. The
    placement knobs moved with it, onto `Base::hint_style`.
 2. **Being pickable.** It used to say *"being pickable is something you opt a region into, so
    `Label::on_hint` is a method that never has to exist."* That is no longer true. **Anything you can
@@ -7395,48 +7431,54 @@ events (the wrapped widget stays clickable and focusable); it only adds a declar
 The slot itself is universal — `Base::hint` — so the framework's collector stays one uniform walk
 with no downcasting.
 
-- **Construct**: `KeyHint::new(child)` — a widget or a subtree built
+- **Construct**: `KeyHint::new().child(child)` — a widget or a subtree built
   dynamically — a `realize`d `ViewNode` tree, or a chrome provider's render seam — where the concrete
   widget type is not known at the call site 
-- **Builders**: `.hint(Signal<Option<String>>)`, `.placement(HintPlacement)`
-  (`TopCenter` for compact square targets | `Center` for large panes | `CenterRight`
-  for wide list rows — keycap pinned to the right edge | `TopRight` for tall targets like a
-  workspace dock — right-aligned but anchored to the top edge, pair with `.offset_y` to land
-  on the header row | `TopLeft` for a large target whose picture the letter must stay clear of —
-  a card in the exposé, a content pane — pinned just inside the top-left and centred within a
-  shallow band from the top edge, so it lands on the card's top line rather than floating in the
-  middle of it | `TopLeftCorner` for a run of text on one line — a link in a terminal — exactly on
-  its first character, at the picker's own letter size, never moved beside a short target),
-  `.size(px)`, `.color(Color)` (override the keycap tint — default theme `accent`; lets a
-  host distinguish target *kinds*, e.g. workspace picks tinted `warning` vs pane picks),
-  `.offset_y(px)` (nudge the cap down after placement — e.g. drop a `TopCenter` cap onto a
-  tall target's header row). The wrapper is **transparent to a stretching parent**: a wide
+- **Builders**: `.hint(Signal<Option<String>>)`. The wrapper has **no box of its own**: a wide
   child row fills its column instead of shrinking to content width.
+- **Where the letter goes** is said with the builders every widget has (this one included), never a
+  second spelling on the wrapper:
+  - `.hint_position(HintPosition)` — one of the nine places of the target's box, like CSS
+    `position-area`: `Top` (the default), `Bottom`, `Left`, `Right`, `Center`, `TopLeft`,
+    `TopRight`, `BottomLeft`, `BottomRight`. A large pane takes `Center`, a wide list row `Right`,
+    a dock `Right` against its header row (`.hint_anchor(..)`), a card in the exposé `TopLeft`.
+  - `.hint_outside(bool)` — `false` (the default) puts the letter **over** the target, just inside
+    the edge or corner its position names (the theme's `top_inset`, `right_inset`, `bottom_inset`,
+    `left_inset`); `true` puts it **beside**, outside that edge, by the same rule as a tooltip's
+    bubble: flipped to the opposite edge when it does not fit in what can be seen. A corner beside
+    the target lines up with that corner's edge — `TopLeft` is above, starting where the target
+    starts: a link's letter above its first character. A centre has no outside: asking for one is
+    reported, and the letter is drawn over the centre.
+  - `.hint_offset(x, y)` — a move after placement, in spaces that follow the UI font.
+  - `.hint_anchor(area)` — place against a named part instead of the whole widget (a dock's
+    header row).
+  - `.hint_size(px)`, `.hint_color(Color)`, `.hint_tone(Tone)` — the cap itself. Unnamed, its size
+    starts from the picker's (`hint_font_size`): smaller on a small target, the picker's own beside
+    the start of a link. The size never decides where the letter goes.
 
-  > ⚠️ **Those four are on every widget too**, as `.hint_placement`, `.hint_size`, `.hint_color`
-  > and `.hint_offset_y` (plus `.hint_outside(bool)`, which only the widget form has: the letter
-  > beside the widget, never over it — see the `hint_outside` row below — and `.hint_anchor(area)`,
-  > which places the letter against a named part, a dock's header row) — the slot they write
-  > (`Base::hint_style`) was always universal, and now
-  > the way to set it is. **Prefer them; wrap only when there is no widget to declare on.** The
-  > wrapper's four delegate to them, so there is one writer per field rather than two that drift.
-  > This is the same move the tooltip made, for the same reason: wrapping is impossible on a widget
-  > a typed container holds, so a grouped button could not move its own letter at all.
+  **A button's own default is beside, below it** — `Button` and `IconButton` caption their letter
+  under themselves, so their words and icon stay readable; `.hint_position(..)` /
+  `.hint_outside(..)` replace that like any author's style replaces a browser default. Everything
+  else defaults to over, at the top.
+
+  > ⚠️ **Prefer the builders on the widget; wrap only when there is no widget to declare on.** The
+  > slot they write (`Base::hint_style`) was always universal. This is the same move the tooltip
+  > made, for the same reason: wrapping is impossible on a widget a typed container holds, so a
+  > grouped button could not move its own letter at all.
   **`on_hint` is no longer here** — it is
   [`HintExt::on_hint`](#what-every-widget-gets), on every widget, so the two
   facts about a target (who it is, and what picking it does) stop living on two different nodes.
-  A `KeyHint::new(row).on_hint(…)` call reads exactly the same; what changed is that a widget which
-  can carry the declaration itself no longer has to be wrapped to say what a pick does to it.
+  A widget that can carry the declaration itself says what a pick does with its own `.on_hint(..)`.
 
 **Native:**
 
 ```rust
 let pick = signal(None);
-let cell = KeyHint::new(RailCell::new(icon).on_click(|_| { /* … */ }))
+let region = KeyHint::new()
     .hint(pick)
-    .placement(HintPlacement::Center)
-    // A pick is not a click: this row activates and leaves on a click, and stays put on a hint.
-    .on_hint(move || emit(hint_intent.clone()));
+    .hint_position(HintPosition::Center)
+    .on_hint(move || emit(hint_intent.clone()))
+    .child(raw_region);
 // during a pick the host sets pick.set(Some("a".into())); clears it on exit
 ```
 
@@ -7446,12 +7488,12 @@ both into the same slots a native widget uses:
 
 ```rust
 use heca_view::build::*;
-use heca_view::ViewHintPlacement;
+use heca_view::ViewHintPosition;
 
 Row::new()
     .on_press(Intent::new("docker.select").arg("id", id))   // click: go there
     .on_hint(Intent::new("docker.reveal").arg("id", id))    // pick: look at it, stay
-    .hint_placement(ViewHintPlacement::CenterRight)         // a wide row: cap on the right
+    .hint_position(ViewHintPosition::Right)                 // a wide row: cap on the right
     .child(Label::new(name))
 ```
 
@@ -7459,13 +7501,13 @@ Bind neither and the node is not a pick target; bind only `press` and a pick doe
 
 | prop | type | default | what it does |
 | --- | --- | --- | --- |
-| `hint_placement` | `"top_center"` \| `"center"` \| `"center_right"` \| `"top_right"` \| `"top_left"` \| `"top_left_corner"` | `"top_center"` | where the cap sits over the node. |
-| `hint_size` | number | *(from the font)* | cap font size in logical px. An integer is accepted as well as a fraction. |
+| `hint_position` | `"top"` \| `"bottom"` \| `"left"` \| `"right"` \| `"center"` \| `"top_left"` \| `"top_right"` \| `"bottom_left"` \| `"bottom_right"` | `"top"` | which of the nine places of the node's box the cap sits at. |
+| `hint_size` | number | *(the picker's)* | cap font size in logical px. An integer is accepted as well as a fraction. |
 | `hint_color` | colour **token name** | `accent` | cap tint, glow included. A token, never a hex literal, so it follows a theme change. |
 | `hint_tone` | `"accent"` \| `"muted"` \| `"warning"` \| `"success"` \| `"danger"` | `accent` | **what the cap means**, left for the theme to colour. `muted` is a structural control — fold this, close that — rather than somewhere to navigate. Prefer it over `hint_color`: a widget composing itself has no theme at build time to take a literal from. |
-| `hint_offset_y` | space | `0` | nudge applied after placement; positive moves the cap down. A step (`"2"`) follows the UI font and the zoom. |
+| `hint_offset_x`, `hint_offset_y` | space | `0` | a move applied after placement; positive moves the cap right / down. A step (`"2"`) follows the UI font and the zoom. The builder `.hint_offset(x, y)` writes both. |
 | `hint_anchor` | text | — | the named part (`area`) the cap is placed against instead of the whole widget — CSS anchor positioning; a tall dock wears its letter on its header row this way, aligned by the layout. |
-| `hint_outside` | bool | unset | `true` puts the cap **beside** the node, never over it (a `"top_left_corner"` cap: above the start, else left, else below, wherever there is room; any other: a caption below, flipped above near the bottom edge); `false` keeps it over the node whatever its size. Unset, the size decides: a node too small to cover gets it beside, anything larger over itself. |
+| `hint_outside` | bool | the widget's own (`true` for a button, `false` otherwise) | `true` puts the cap **beside** the node, outside the edge or corner `hint_position` names, flipped to the opposite edge where there is no room; `false` puts it over the node. A centre has no outside. |
 
 **Placement does not make a node pickable.** Anything actionable already wears a letter with nothing
 declared — these only say where it goes, so a node with nothing to act on styles a letter it will
@@ -7477,12 +7519,8 @@ never show.
 
 | | what it does |
 |---|---|
-| `new(child)` | Wrap `child`. Bind the hint text with `hint`. |
+| `new()` | Create a hint region. Attach its content with `.child(..)`. |
 | `.hint(hint)` | Bind the host-owned hint signal. The app sets `Some(letter)` when a pick/jump mode opens (from key or RPC) and clears it on exit. |
-| `.placement(placement)` | Where the keycap sits over the target (default `HintPlacement::TopCenter`). |
-| `.size(px)` | Explicit keycap font size in logical px (overrides the font-derived size). |
-| `.color(c)` | Override the keycap color (default: theme `accent`). The glow follows it too. |
-| `.offset_y(offset)` | Nudge the keycap down after placement (positive = down) — a step or a theme measure, as `HintExt::hint_offset_y`. Use it to drop a `TopCenter` cap from a tall target's top edge onto its header row. |
 
 <!-- /props:KeyHint -->
 
@@ -7551,8 +7589,8 @@ and returns every declaration in document order with the rect its letter goes ov
 `collect_hints_scoped(root, Some("links"))` (or `collect_hints_by_surface_scoped`) and runs the
 pick with the same `fire_hint`: running a pick names the target outright, so its scope does not
 refuse it. heca's link letters (`prefix+Shift+o`) are exactly this — each terminal declares its
-links with `.hint_scope(["links"]).hint_placement(HintPlacement::TopLeftCorner)`, and the one picker
-letters that set.
+links with `.hint_scope(["links"]).hint_position(HintPosition::TopLeft).hint_outside(true)`, and the
+one picker letters that set.
 
 **Whose target is whose — `collect_hints_by_surface(root)`** (and `collect_hints_by_surface_scoped(root,
 scope)` for a picker over one set). A host that puts things on *layers*
@@ -7661,7 +7699,7 @@ The host keeps exactly one thing, because only it can answer it: **which surface
 the picker's scope is the whole screen. `prefix+/` is this widget's behaviour at screen scope with
 that filter applied; a plugin's is the same behaviour scoped to its own panel.
 
-- **Construct**: `KeyHintGroup::new(child)` — a widget or a
+- **Construct**: `KeyHintGroup::new().child(child)` — a widget or a
   subtree built dynamically 
 - **Builders**:
   - `.open("mypanel.pick")` — **the action that opens it**, and the whole of what a picker costs
@@ -7704,7 +7742,7 @@ widget picker all spend letters in the same order.
 **Native:**
 
 ```rust
-let picker = KeyHintGroup::new(
+let picker = KeyHintGroup::new().child(
     Flex::column()
         .child(Row::new().variant(RowVariant::List).child(Label::new("one")).on_click(|_| choose(1)))
         .child(Row::new().variant(RowVariant::List).child(Label::new("two")).on_click(|_| choose(2))),
@@ -7720,10 +7758,10 @@ Note neither item declares anything to be pickable: both are actionable, so both
 key through `[[keys.surface]]` on the name it declares:
 
 ```json
-{ "kind": "KeyHintGroup",
-  "props": { "open": "mypanel.pick" },
+{ "kind": "key_hint_group",
+  "props": { "open": { "text": "mypanel.pick" } },
   "children": [
-    { "kind": "Row", "events": { "hint": { "action": "docker.restart", "args": { "id": { "text": "web" } } } } }
+    { "kind": "row", "events": { "hint": { "action": "docker.restart", "args": { "id": { "text": "web" } } } } }
   ] }
 ```
 
@@ -7753,7 +7791,7 @@ same widget and re-post itself forever.
 
 | | what it does |
 |---|---|
-| `new(child)` | Wrap `child`. Say what opens it with `open`. |
+| `new()` | Create a picker over the subtree attached with `.child(..)`. Say what opens it with `open`. |
 | `.open(by)` | What opens this picker — your `Signal<bool>`, or the name of the action that opens it: |
 | `.letters(letters)` | The letters this picker hands out, in order. Defaults to `DEFAULT_LETTERS`. |
 | `.scope(scope)` | Which scope this picker letters. Unset — the default — means the ordinary set: every target that named no scope, which is how every picker that exists today behaves. |
@@ -7773,16 +7811,16 @@ Row::new().on_hint(go_to(id))
 // the ⊠ — only a picker that asked for "close"
 IconButton::new(Icon::new(Glyph::X)).on_hint(remove(id)).hint_scope(["close"])
 
-KeyHintGroup::new(cards).open("map.jump")                  // letters the cards
-KeyHintGroup::new(cards).open("map.close").scope("close")  // letters the ⊠s
+KeyHintGroup::new().child(cards).open("map.jump")                  // letters the cards
+KeyHintGroup::new().child(cards).open("map.close").scope("close")  // letters the ⊠s
 ```
 
 Described, the same thing:
 
 ```json
-{ "kind": "KeyHintGroup", "props": { "open": "map.close", "scope": "close" },
-  "children": [ { "kind": "IconButton",
-                  "props": { "hint_scope": ["close"] },
+{ "kind": "key_hint_group", "props": { "open": { "text": "map.close" }, "scope": { "text": "close" } },
+  "children": [ { "kind": "icon_button",
+                  "props": { "hint_scope": { "list": [{ "text": "close" }] } },
                   "events": { "hint": { "action": "card.remove" } } } ] }
 ```
 
@@ -7801,8 +7839,10 @@ which is what lets a column wear a letter as a *destination* while staying out o
 
 ### FocusScope
 
-A **generic** transparent wrapper that outlines its child while **the keyboard is anywhere inside
-it** — CSS `:focus-within`, read off the tree.
+A **generic** wrapper that outlines what it holds while **the keyboard is anywhere inside it** —
+CSS `:focus-within`, read off the tree. It has no box of its own (`display: contents`): its
+children are laid out in its parent, and the ring is drawn round the area they cover. Give it one
+with `.display(Display::Flex)` when the ring needs room of its own — padding, a gap.
 
 Every focusable *control* already rings itself and answers for its own keys, because it owns its
 focus. `FocusScope` is for the other case: when the thing holding keyboard focus is **a whole area** —
@@ -7857,7 +7897,7 @@ before: the mouse carries its own target, so it needs no focus to say where it m
 an unfocused dock is how you focus it. (`tests/pointer_delivery.rs` holds this to the whole pointer
 set, focused and unfocused.)
 
-- **Construct**: `FocusScope::new(child)` — a widget or a
+- **Construct**: `FocusScope::new().child(child)` — a widget or a
   dynamically built subtree (a `realize`d tree, a provider's render seam). Name it with
   `.scope_key("id")` for the host to find it.
 - **Builders**:
@@ -7893,7 +7933,7 @@ set, focused and unfocused.)
 
 ```rust
 // Wrap an area; it outlines itself whenever the keyboard is inside it.
-let framed = FocusScope::new(my_container).scope_key("my-dock");
+let framed = FocusScope::new().child(my_container).scope_key("my-dock");
 // The host, from an action:
 heca_grid_ui::focus_scope(&mut window_root, "my-dock");
 // The host, rebuilding the part that holds the dock: the keyboard stays in "my-dock".
@@ -7904,10 +7944,11 @@ The typed described counterpart builds the same native wrapper. Its ring reads t
 live tree and its child receives input through the ordinary dispatcher:
 
 ```rust
-use heca_view::build::{FocusScope, Input, Style};
+use heca_view::build::{FocusScope, Input, Parent};
 
-let editor = FocusScope::new(Input::new().placeholder("Notes"))
-    .keeps_keyboard(false);
+let editor = FocusScope::new()
+    .keeps_keyboard(false)
+    .child(Input::new().placeholder("Notes"));
 ```
 
 No per-placement focus registration is required. Heca also wraps mounted docks with a scope
@@ -7919,7 +7960,7 @@ and dock-pick keycap; see [chrome-and-ui.md](chrome-and-ui.md) → chrome keyboa
 
 | | what it does |
 |---|---|
-| `new(child)` | Wrap `child`; it outlines itself while the keyboard is anywhere inside. |
+| `new()` | Outline the subtree attached with `.child(..)` while the keyboard is anywhere inside. |
 | `.color(c)` | Override the outline colour (default: the theme's effective focus ring). Lets a host mark a different *kind* of focus distinctly while keeping `FocusScope` itself target-agnostic. |
 | `.keeps_keyboard(keeps)` | Keep the keyboard here, never on a control inside — for an area with its own cursor, whose keys (`Enter`, `j`/`k`) act on that cursor. Clicking a row still clicks it; the keys that follow still come to the area. |
 
@@ -7974,9 +8015,10 @@ Flex::column().child(shown.map(|view| &view.rooms, RoomRow::new))
       |column| Card::new("").width(move || Length::Percent(column.get().width)),
   ))
   ```
-- The children sit **directly in the container**, in the place `.child(..)` was called — between the
-  children written before and after it — so a `Flex` gap, a `Grid` track and a hint letter treat them
-  like any other child.
+- The children sit in the place `.child(..)` was called, between the children written before and
+  after it. A `Flex` gap, a `Grid` track and a hint letter treat them like any other child. In a
+  [widget with no box of its own](layout.md#children--one-or-many) they are laid out in its parent,
+  like any of its children.
 - The frame after the value changes shows it: the container asks for its own layout pass. **An
   event does not wait for that frame**: the router puts every followed range in step before it
   delivers anything, so a key typed right after a value changed reaches the children that value
@@ -8103,7 +8145,7 @@ running off it.
 
 | | what it does |
 |---|---|
-| `new(child, text)` | Wrap `child`, showing `text` on hover — fixed words, or words that change (a `Signal<String>`, a `Memo<String>`), followed in place. |
+| `from(text)` | Show fixed or live text when hovering the region attached with `.child(..)`. |
 | `.side(side)` | Which side of the target to anchor to (default `TooltipSide::Top`). |
 | `.delay(delay)` | How long the pointer rests before the bubble appears: a step, a time with its unit, or a theme field (default: the host's `[appearance] tooltip_delay`). |
 
@@ -8111,9 +8153,10 @@ running off it.
 
 #### The wrapper — for a region that is not a widget
 
-`Tooltip::new(child, text)` still exists, and is now **implemented in terms of the property**: it is
-a transparent wrapper carrying a tip on its own base, so there is one reveal, one placement and one
-bubble rather than two that can drift.
+`Tooltip::from(text).child(content)` attaches the tip to a wrapper with no box of its own
+(`display: contents`): the content is laid out where it would be without it, and the tip hangs
+from the area the content covers. It uses the same reveal, placement and bubble as the
+`.tooltip(..)` property.
 
 Reach for it only when there is no widget to declare the tooltip on. That is exactly the role
 [`KeyHint`](#keyhint) kept when the pick declaration moved onto every widget, and it is kept here
@@ -8121,8 +8164,8 @@ for the same reason.
 
 **Why the property had to exist**, beyond the wrapping being noise: a widget held by a **typed**
 container cannot be wrapped. [`ButtonGroup`](#buttongroup) takes `Button` children, and
-`Tooltip::new(button, …)` is a `Tooltip`, not a `Button` — so under the old design a grouped button
-could not carry a tip at all.
+`Tooltip::from(…).child(button)` is a `Tooltip`, not a `Button`. Use `.tooltip(..)` on a grouped
+button.
 
 The bubble is drawn on the **overlay layer** so it sits above siblings. It captures **no** input —
 the widget stays fully interactive (events + focus pass through untouched).
@@ -8142,8 +8185,8 @@ so a tooltip cannot drift away from the rest of the overlay family:
   and `PanelElevation::Hover` — the shared shadow at a quarter depth, because the full panel
   shadow is larger than a ~30px bubble.
 
-- **Construct the wrapper**: `Tooltip::new(child, text)` — fixed words, or words that change (a
-  `Signal<String>`, a `Memo<String>`), followed in place.
+- **Construct the wrapper**: `Tooltip::from(text).child(content)` — fixed words, or words that
+  change (a `Signal<String>`, a `Memo<String>`), followed in place.
 - **Wrapper builders**: `.side(TooltipSide)` (`Top` | `Bottom` | `Left` | `Right`, default `Top`),
   `.delay(..)` (how long the pointer rests before the bubble: a step, a time with its unit or a
   theme field; default the host's `[appearance] tooltip_delay`) — the same two values the
@@ -8152,10 +8195,9 @@ so a tooltip cannot drift away from the rest of the overlay family:
   at a call site. There is one four-sided vocabulary, not two.
 
 ```rust
-Tooltip::new(
-    IconButton::new(Icon::new(Glyph::Close).color(theme.danger).size(20.0)).on_click(|_| close()),
-    "Close",
-).side(TooltipSide::Bottom);
+Tooltip::from("Close")
+    .side(TooltipSide::Bottom)
+    .child(close_region);
 ```
 
 **Declarative (`ViewNode`).** There is no `WidgetId::Tooltip`, and there must not be one — for the
@@ -8203,26 +8245,17 @@ can be bound (P085(F003)/T360).
 In the heca app an action button's tip is derived from its `WmAction` centrally (next section),
 never authored per call site.
 
-> The raw `Tooltip::new(button, "Close")` above hardcodes the text. **In the heca app,
-> do not do this for an action button** — see the next section: the tip (and its
-> keybinding) is derived from the action, centrally.
+### Action buttons — tooltip and keyboard picking (heca app pattern)
 
-### Action buttons — tooltip + KeyHint from the action (heca app pattern)
-
-Any chrome button that triggers a `WmAction` gets its **tooltip** and its `prefix+/`
-**KeyHint** from that action, automatically — the caller names the action, never a
-shortcut string, the leader symbol, or a hand-built tip. This keeps every button
-uniform and rebind-aware. The grid-ui primitives involved are **`IconButton`**,
-**`Tooltip`**, and **`HintExt::on_hint`** ([`KeyHint`](#keyhint) framework); the
-resolution seam is app-side.
+An actionable chrome button gets its `prefix+/` letter from the picker. The pane header
+declares the action once on the button and uses `action_tooltip` for the label and current
+shortcut.
 
 ```rust
-// heca/src/chrome/panes/pane_header/shortcuts.rs — one call composes label + the live keybind(s):
-let fire = move || emit(InteractionIntent::ActivateAction(action.clone()));
-let hint = fire.clone();                        // this button's pick IS its click
-let button = IconButton::new(icon).on_click(fire);
-row.child(action_tooltip(KeyHint::new(button).on_hint(hint), "close", "Close", &state.action_shortcuts));
-//                                                            ▲ action config name  ▲ label
+let button = IconButton::new(icon).on_click(move |ev| {
+    ev.dispatch(action.clone());
+});
+row.child(action_tooltip(button, "close", "Close", shortcuts));
 ```
 
 - **Tooltip text is resolved by action name.** `ActionShortcuts` (on `AppState`, rebuilt
@@ -8233,11 +8266,8 @@ row.child(action_tooltip(KeyHint::new(button).on_hint(hint), "close", "Close", &
   `λ`, never `⌃⌥⇧⌘`. So a rebind in `config.toml` updates the tip with no code change.
 - **The name is the canonical key**, because the emitted `WmAction` may be a button-only
   variant that isn't itself bound (`ClosePaneById`, `AddPaneToColumn`).
-- **KeyHint** = declare on the wrapper what a pick does. Nothing is registered: the
-  framework collects the declarations out of the laid-out tree (`collect_hints`) and runs
-  one (`fire_hint`), so a plugin's button is as pickable as the app's. Active-targeted
-  buttons (zoom/float) emit a `FocusPane` first, exactly like the click. Full app-side
-  rules are in **[hint-architecture.md § 10](hint-architecture.md) → \"Chrome buttons → action, tooltip, KeyHint\"**.
+- A pick uses the button's activation. Active-targeted actions such as zoom and float focus
+  their pane in the click handler before dispatching the action.
 
 ### Opening and closing a surface — `.open`
 
@@ -8253,7 +8283,7 @@ Overlay::new().panel(body).open(editing);
 editing.set(true);                                  // it appears
 
 // 2. The NAME of the action that opens it. The surface keeps its own state.
-KeyHintGroup::new(cards).open("map.jump");          // a key, RPC, a plugin opens it by name
+KeyHintGroup::new().child(cards).open("map.jump");          // a key, RPC, a plugin opens it by name
 Dialog::new("Close pane?").body(..).open("pane.confirm_close");
 ```
 
@@ -8264,7 +8294,7 @@ Dialog::new("Close pane?").body(..).open("pane.confirm_close");
 | the state already, in native code (a mode, a flag something else also writes) | `.open(signal)` | whoever writes the signal |
 | a condition on other state, in native code (up while a word is typed and something matches) | `.open(move \|\| …)` or `.open(memo)` | nobody writes it: the surface follows the value, and closing itself holds until the value changes |
 | nothing — the surface should just open on a key or a call | `.open("panel.name")` | a key bound to the name in `[[keys.surface]]`, `heca rpc panel.name`, a plugin dispatching `Intent::new("panel.name")` |
-| a description (a plugin, RPC, config) | `"open": "panel.name"` in the node's props | the same |
+| a description (a plugin, RPC, config) | `"open": {"text": "panel.name"}` in the node's props | the same |
 
 A plugin and a script cannot hold a Rust signal, which is why the name form exists: it is the only
 door they have, and it opens exactly the same surface a native caller opens with a signal.
@@ -8368,7 +8398,7 @@ semantics itself: nested-overlay-first routing, outside-click callback, blocking
 | | what it does |
 |---|---|
 | `new()` | A new (closed) blocking overlay with an empty panel slot. |
-| `.panel(panel)` | Set the panel — the single child this layer centers and decorates. The caller owns the panel's internal layout (padding, gaps, children); the overlay owns the chrome around it. Replaces any previous panel. |
+| `.panel(panel)` | Set the panel — the single child this layer centers and decorates; a list becomes one column. The caller owns the panel's internal layout (padding, gaps, children); the overlay owns the chrome around it. |
 | `.panel_size(width, height)` | Give the panel an explicit size instead of letting it hug its content. |
 | `.blocking(blocking)` | Layer policy: `true` (default) = modal — dimming scrim + outside input swallowed; `false` = light layer — no scrim, outside input falls through. |
 | `.blur(blur)` | Blur what is behind this surface. The counterpart of the scrim: a scrim tints what is underneath, a frost takes its detail away, and a surface may want either, both or neither. |
@@ -8812,8 +8842,8 @@ the dialog) and `Activate` commits its row.
 ```rust
 let dialog = Dialog::new("Delete pane?")
     .child(Label::new("This action cannot be undone."))
-    .action(KeyHint::new(Button::secondary("Cancel").on_click(cancel)).on_hint(cancel_hint))
-    .action(KeyHint::new(Button::destructive("Delete").on_click(delete)).on_hint(delete_hint))
+    .action(Button::secondary("Cancel").on_click(cancel).on_hint(cancel_hint))
+    .action(Button::destructive("Delete").on_click(delete).on_hint(delete_hint))
     .on_dismiss(move || emit(close))
     .default_open(true);
 ```
@@ -8960,6 +8990,10 @@ or reached into to change it. Its width and the number of rows it shows follow t
 (`width(..)` and `List::visible_items(..)` that follow a value). An event arriving
 right after it opens still finds the field: the router puts children that follow a value in step
 before it delivers, as the layout pass does.
+
+**A row reads along its title's line.** Its icon, its title and its first binding share the
+first line, each centred on it, and a description runs on beneath the title; each further
+binding takes a line of its own under the first.
 
 Opening or relaying out the palette beneath a stationary pointer preserves its initial or
 keyboard selection. Hover refresh is not movement; actual pointer movement still selects a row,
@@ -9178,7 +9212,7 @@ right. Nothing declared means nothing opens; bubbling stops at the nearest decla
 |---|---|
 | `MenuItem` | one row: either sugar (a label and an icon) or **any widget subtree** |
 | `Menu` | a titled list of items. **Content only** — it knows nothing about triggers, anchors or keys |
-| `ContextMenu` | a named presenter: contains one `Menu` and shows it on right-click or the host's `open_content_context_menu` action |
+| `ContextMenu` | a named presenter: contains one `Menu` and shows it on right-click or the host's `open_context_menu` action |
 | `MenuBar` | *not built yet*: contains `Menu`s and shows them as a strip, on a click of a title or its own keybinding |
 
 There is no fourth type, and **the panel is not one** — a `ContextMenu` *is* the panel it shows: it
@@ -9272,7 +9306,7 @@ Button::from("More").on_click(move |ev| ctx.show(ev));
 ```
 
 The declaration exists **because the keyboard needs it**: with the menu only inside a closure,
-`prefix+F10` has nothing to find. Both roads run the same code — the declaration is
+`prefix+Space` has nothing to find. Both roads run the same code — the declaration is
 implemented in terms of `ContextMenu::show`.
 
 #### Triggers, anchors, bubbling
@@ -9280,7 +9314,7 @@ implemented in terms of `ContextMenu::show`.
 | Trigger | Target | Anchor |
 |---|---|---|
 | `Event::RightClick` | the widget under the pointer | the pointer |
-| the host's `open_content_context_menu` action (`prefix+F10`) | the focused widget | centre of the component declaring the menu, clamped to the viewport |
+| the host's `open_context_menu` action (`prefix+Space`) | where the keyboard is: the host's place, the focused widget inside it, or the widget the place [hands its keyboard to](#focusscope) (`keyboard_to`) | centre of the component declaring the menu, clamped to the viewport |
 
 **The anchor is read out of the event**, never chosen by an author: `Event::position()` gives the
 cursor, `Event::target_bounds()` gives the widget the event was delivered to (the router stamps it

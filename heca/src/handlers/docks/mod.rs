@@ -314,8 +314,7 @@ pub fn handle_resize_container(
         return Err(format!("no dock '{container_id}' is placed"));
     };
     let height = |id: &str| {
-        heca_grid_ui::node_with_key(state.window_root.tree(), id)
-            .map(|seat| seat.base().bounds.size.h)
+        crate::chrome::dock_box(state.window_root.tree(), id).map(|dock| dock.base().bounds.size.h)
     };
     // The open docks of the region, as shown, with their heights on screen.
     let open: Vec<(String, f64)> = state
@@ -347,8 +346,8 @@ pub fn handle_resize_container(
     // rebuilt and a drag of the edge goes on under the pointer.
     for ((id, _), share) in open.iter().zip(shares) {
         state.chrome_host.set_share(id, share);
-        if let Some(seat) = heca_grid_ui::node_with_key_mut(state.window_root.tree_mut(), id) {
-            seat.set_flex(share);
+        if let Some(dock) = crate::chrome::dock_box_mut(state.window_root.tree_mut(), id) {
+            dock.set_flex(share);
         }
     }
     Ok(())

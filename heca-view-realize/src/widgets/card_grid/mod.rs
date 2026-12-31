@@ -17,9 +17,8 @@ use heca_view::{PropValue, ViewEvent, ViewNode};
 /// described while a `ScrollBar` cannot — there, the signal genuinely comes from outside.
 ///
 /// Every card is wrapped in a `Row`, which is what holds the cursor state and the hover a grid
-/// moves its cursor with. A card that is already a `Row` keeps its own behaviour: the wrapper is
-/// transparent to layout and passes focus and drag straight through, the same trade the exposé's
-/// own cards make.
+/// moves its cursor with. A card that is already a `Row` keeps its own behaviour: the wrapper
+/// passes focus and drag straight through, the same trade the exposé's own cards make.
 pub(crate) fn realize_card_grid(
     node: &ViewNode,
     cx: &mut RealizeCx<'_>,

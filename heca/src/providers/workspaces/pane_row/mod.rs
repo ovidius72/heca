@@ -20,7 +20,7 @@ use heca_grid_ui::builders::{
     DragExt, EventExt, FlashExt, HintExt, IdentityExt, LayoutExt, MenuExt, Parent,
 };
 use heca_grid_ui::style::Spacing;
-use heca_grid_ui::widgets::{Flex, HintPlacement, Row};
+use heca_grid_ui::widgets::{Flex, HintPosition, Row};
 use heca_reactive::SignalGet;
 use std::rc::Rc;
 
@@ -247,7 +247,7 @@ impl<'a> PaneRow<'a> {
         // registered and no id leaves this line, which is what lets a plugin's row have the same
         // picker.
         card.on_hint(seams.picks(row_hint(pane_key(pane_id))))
-            .hint_placement(HintPlacement::CenterRight)
+            .hint_position(HintPosition::Right)
     }
 }
 

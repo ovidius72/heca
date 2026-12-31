@@ -30,7 +30,7 @@ impl DescribedDemo {
                     // wants its cap on the right, where it does not sit on the row's own label — and
                     // until now saying so meant wrapping the row in a `KeyHint`, which a description
                     // cannot do. Press `prefix+/` and compare it with the native twin.
-                    .hint_placement(heca_view::ViewHintPlacement::CenterRight)
+                    .hint_position(heca_view::ViewHintPosition::Right)
                     .child(build::Label::new("nginx"))
                     .child(build::Badge::new("UP")),
             )
@@ -60,7 +60,7 @@ impl DescribedDemo {
             // would have got the collapse and the overflow menu approximately right.
             .child(
                 build::ButtonGroup::new()
-                    .display(heca_view::ViewDisplay::IconOnly)
+                    .display_mode(heca_view::ViewDisplayMode::IconOnly)
                     .child(
                         build::Button::new()
                             .text("Close")

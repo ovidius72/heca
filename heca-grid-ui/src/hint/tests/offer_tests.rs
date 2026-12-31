@@ -9,8 +9,11 @@ use heca_reactive::SignalGet;
 /// all of them dark under `prefix+q` while the docks lit correctly.
 #[test]
 fn a_named_row_wrapped_in_a_keyhint_is_letterable() {
-    let tree = Flex::column()
-        .child(KeyHint::new(Row::new().key("pane:7").child(Label::new("zsh"))).on_hint(|| {}));
+    let tree = Flex::column().child(
+        KeyHint::new()
+            .child(Row::new().key("pane:7").child(Label::new("zsh")))
+            .on_hint(|| {}),
+    );
 
     assert!(offer_hint_by_key(&tree, "pane:7", Some("a".into())));
     let hint = &tree.base().children[0];
@@ -24,7 +27,7 @@ fn a_named_wrapper_declaring_its_pick_within_is_letterable() {
     let tree = Flex::column().child(
         Flex::column()
             .scope_key("workspaces")
-            .child(KeyHint::new(Label::new("dock")).on_hint(|| {})),
+            .child(KeyHint::new().child(Label::new("dock")).on_hint(|| {})),
     );
 
     assert!(offer_hint_by_key(&tree, "workspaces", Some("b".into())));
@@ -42,8 +45,16 @@ fn a_named_wrapper_declaring_its_pick_within_is_letterable() {
 #[test]
 fn a_target_listed_in_two_places_is_lettered_in_both() {
     let tree = Flex::column()
-        .child(KeyHint::new(Row::new().key("pane:7").child(Label::new("zsh"))).on_hint(|| {}))
-        .child(KeyHint::new(Row::new().key("pane:7").child(Label::new("zsh"))).on_hint(|| {}));
+        .child(
+            KeyHint::new()
+                .child(Row::new().key("pane:7").child(Label::new("zsh")))
+                .on_hint(|| {}),
+        )
+        .child(
+            KeyHint::new()
+                .child(Row::new().key("pane:7").child(Label::new("zsh")))
+                .on_hint(|| {}),
+        );
 
     assert!(offer_hint_by_key(&tree, "pane:7", Some("a".into())));
     let left = &tree.base().children[0];

@@ -370,7 +370,9 @@ fn a_picker_uses_real_letters_after_tabs_membership_changes() {
             .area(*name)
             .disabled(*name == "B")
     }));
-    let mut picker = heca_grid_ui::widgets::KeyHintGroup::new(tabs).open("tabs.pick");
+    let mut picker = heca_grid_ui::widgets::KeyHintGroup::new()
+        .child(tabs)
+        .open("tabs.pick");
     LayoutEngine::new().compute(&mut picker, ROOM);
     names.set(vec!["A", "B", "D"]);
     LayoutEngine::new().compute(&mut picker, ROOM);
@@ -396,7 +398,9 @@ fn a_letter_already_showing_cannot_pick_a_departing_tab() {
             .area(*name)
             .animation(heca_grid_ui::Animation::Fade)
     }));
-    let mut picker = heca_grid_ui::widgets::KeyHintGroup::new(tabs).open("tabs.pick");
+    let mut picker = heca_grid_ui::widgets::KeyHintGroup::new()
+        .child(tabs)
+        .open("tabs.pick");
     LayoutEngine::new().compute(&mut picker, ROOM);
     heca_grid_ui::node_with_key_mut(&mut picker, "B")
         .unwrap()
@@ -548,6 +552,80 @@ fn keyboard_navigation_and_commit_skip_hidden_choices() {
         (tab_value.get_untracked(), select_value.get_untracked()),
         ("C".into(), "A".into())
     );
+}
+
+#[test]
+fn keyboard_navigation_reaches_choices_through_a_widget_with_no_box_only() {
+    let names = heca_reactive::signal(vec!["B", "C"]);
+    let leading = || Choice::labeled("A", "A");
+    let wrapped =
+        || heca_grid_ui::FocusScope::new().child(names.map(|name| Choice::labeled(*name, *name)));
+    let separate = || Flex::column().child(Choice::labeled("unrelated", "Unrelated"));
+    let tab_value = heca_reactive::signal("A".to_owned());
+    let mut tabs = Tabs::new()
+        .value(tab_value)
+        .child(leading())
+        .child(separate())
+        .child(wrapped());
+    let select_value = heca_reactive::signal("A".to_owned());
+    let mut select = Select::new()
+        .value(select_value)
+        .child(leading())
+        .child(separate())
+        .child(wrapped());
+    give_keyboard(&mut tabs);
+    give_keyboard(&mut select);
+    let mut tab_layout = LayoutEngine::new();
+    let mut select_layout = LayoutEngine::new();
+    tab_layout.compute(&mut tabs, ROOM);
+    select_layout.compute(&mut select, ROOM);
+    open(&mut select);
+    select_layout.compute(&mut select, ROOM);
+
+    nav(&mut tabs, WidgetIntent::ItemNext);
+    nav(&mut select, WidgetIntent::MenuDown);
+    nav(&mut select, WidgetIntent::Activate);
+    assert_eq!(
+        (tab_value.get_untracked(), select_value.get_untracked()),
+        ("B".into(), "B".into())
+    );
+
+    names.set(vec!["B", "D"]);
+    tab_layout.compute(&mut tabs, ROOM);
+    select_layout.compute(&mut select, ROOM);
+    open(&mut select);
+    select_layout.compute(&mut select, ROOM);
+    nav(&mut tabs, WidgetIntent::ItemNext);
+    nav(&mut select, WidgetIntent::MenuDown);
+    nav(&mut select, WidgetIntent::Activate);
+    assert_eq!(
+        (tab_value.get_untracked(), select_value.get_untracked()),
+        ("D".into(), "D".into())
+    );
+}
+
+#[test]
+fn a_letter_picks_a_tab_inside_a_widget_with_no_box() {
+    let chosen = heca_reactive::signal("A".to_owned());
+    let mut picker =
+        heca_grid_ui::KeyHintGroup::new()
+            .open("tabs.pick")
+            .child(
+                Tabs::new()
+                    .value(chosen)
+                    .child(heca_grid_ui::FocusScope::new().child([
+                        Choice::labeled("A", "A"),
+                        Choice::labeled("B", "B").area("B"),
+                    ])),
+            );
+    LayoutEngine::new().compute(&mut picker, ROOM);
+    assert!(heca_grid_ui::fire_action(&picker, "tabs.pick"));
+    picker.tick(0.0);
+    let letter = heca_grid_ui::area(&picker, "B")
+        .and_then(|choice| choice.base().hint_label.get_untracked())
+        .expect("the second choice is offered a letter");
+    heca_grid_ui::dispatch(&mut picker, &Event::TextInput(letter));
+    assert_eq!(chosen.get_untracked(), "B");
 }
 
 #[test]

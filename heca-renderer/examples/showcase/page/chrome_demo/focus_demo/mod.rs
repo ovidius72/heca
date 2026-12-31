@@ -17,12 +17,20 @@ impl heca_grid_ui::component::View for FocusDemo {
                 Flex::row()
                     .gap(Spacing::S6)
                     .align("center")
-                    .child(FocusScope::new(
-                        Card::new("dock A").child(Button::secondary("Focus A")),
-                    ))
-                    .child(FocusScope::new(
-                        Card::new("dock B").child(Button::secondary("Focus B")),
-                    )),
+                    .child(
+                        FocusScope::new()
+                            .child(Card::new("dock A").child(Button::secondary("Focus A"))),
+                    )
+                    .child(
+                        FocusScope::new()
+                            .child(Card::new("dock B").child(Button::secondary("Focus B"))),
+                    )
+                    // A tip for a region, not one control: the wrapper has no box of its own, and
+                    // the tip hangs from the card it holds.
+                    .child(
+                        heca_grid_ui::Tooltip::from("A tip for the whole card")
+                            .child(Card::new("group C").child(Label::new("Hover the card"))),
+                    ),
             )
     }
 }

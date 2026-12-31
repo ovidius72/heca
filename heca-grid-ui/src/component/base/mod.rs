@@ -4,6 +4,7 @@ use super::*;
 
 mod appearance;
 mod children;
+pub(crate) use children::OneSlot;
 mod geometry;
 mod hit;
 mod init;
@@ -34,6 +35,20 @@ pub type PressStrength = fn(&crate::theme::Theme) -> f32;
 /// The controls' press flash strength — what a widget that declares none of its own shows.
 pub(crate) fn control_press(theme: &crate::theme::Theme) -> f32 {
     theme.colors.widgets.control.flash
+}
+
+/// **What a widget is when its author writes no `display`** — see [`Base::is_contents`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum OwnDisplay {
+    /// A box, as every container and control.
+    #[default]
+    Box,
+    /// No box of its own until its author gives it one: a wrapper that only adds behaviour to what
+    /// it holds.
+    Contents,
+    /// **A placed `View`**, by its name — never a box: it is its `render()`'s root, and the
+    /// properties written where it is placed are laid on that root.
+    View(&'static str),
 }
 
 /// State shared by every component. Concrete widgets embed this.
@@ -480,7 +495,7 @@ pub struct BaseFields {
     ///
     /// A universal slot like [`key`](Self::key) and [`draggable`](Self::draggable), so
     /// an `Icon`, a `Label` and a plugin's own widget carry one on the same terms as a `Row`. A
-    /// right-click, or the host's `open_content_context_menu` action, walks **outwards** to the nearest
+    /// right-click, or the host's `open_context_menu` action, walks **outwards** to the nearest
     /// widget that has one — see [`crate::menu`] for the whole model. Written with
     /// [`MenuExt::context_menu`](crate::builders::MenuExt::context_menu).
     ///
@@ -595,19 +610,22 @@ pub struct BaseFields {
     /// names it either. One flag, set where the action is wired, is the only thing a walk over the
     /// tree can read.
     pub activatable: bool,
-    /// **This widget exists only to carry the one inside it** — a wrapper, not a thing of its own.
+    /// **What it is when its author writes no [`display`](crate::builders::LayoutExt::display)**
+    /// — a box, or no box of its own (CSS `display: contents`): a wrapper that only adds behaviour
+    /// to what it holds, or a `View`, which is its `render()`'s root. Read through
+    /// [`is_contents`](Self::is_contents), never on its own.
     ///
-    /// Set by [`wrap_transparently`], which every such wrapper already calls, so no widget opts in
-    /// separately and a new one gets the answer by being written the same way.
-    ///
-    /// Read by the pick collector: a wrapper and what it wraps must not both spend a letter, so the
-    /// chain of "these are layers of one thing" passes through a transparent node and stops at a
-    /// real container. It used to be inferred from **child count** — a node holding exactly one
-    /// child was assumed to be a wrapper — which made a real container's letter appear and vanish
-    /// with the number of things inside it: the workspaces dock wore a letter with two workspaces
-    /// and none with one. Counting children to tell what a node IS is the pattern this codebase
-    /// forbids, and this is it removed from the one place it was left.
-    pub transparent: bool,
+    /// Declared by the widget, never inferred from how many children it holds: a node holding one
+    /// child was once *assumed* to be a wrapper, which made a real container's pick letter appear
+    /// and vanish with the number of things inside it.
+    pub(crate) own_display: OwnDisplay,
+    /// What was written on it while it had no box that was last said to do nothing — so each one
+    /// written is said once, when it is written, not on every layout.
+    pub(crate) said_ignored: crate::style::Ignored,
+    /// What it holds beneath what a `View` laid on it, while it is that `View`'s root.
+    pub(crate) view_underlay: Option<Box<crate::style::Underlay>>,
+    /// A column inserted by a slot to arrange a list, without owning its members.
+    pub(crate) implicit_slot_column: bool,
     /// An owner waiting for a view's next tree must not mistake the old
     /// children (or their absence) for the next set of options.
     pub(crate) view_phase: super::ViewPhase,

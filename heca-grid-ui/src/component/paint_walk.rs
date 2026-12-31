@@ -66,7 +66,7 @@ fn paint_inherited(c: &dyn Component, cx: &mut PaintCx) {
         .live_accent
         .as_ref()
         .map(|value| value.now_untracked())
-        .or(visual.accent);
+        .or_else(|| visual.accent_in(cx.theme()));
     match (accent, content) {
         (Some(hue), Some(text)) => cx.with_accent(hue, |cx| {
             cx.with_content_color(text, |cx| paint_subtree(c, cx))

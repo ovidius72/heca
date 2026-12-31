@@ -184,7 +184,7 @@ fn an_overlay_delivers_the_whole_pointer_set_to_its_panel() {
 #[test]
 fn an_unfocused_focus_scope_delivers_the_whole_pointer_set() {
     let (probe, seen, bounds) = Probe::new();
-    let scope = FocusScope::new(probe);
+    let scope = FocusScope::new().child(probe);
     assert_full_set(
         "FocusScope (unfocused)",
         heca_grid_ui::WidgetModel::new(scope),
@@ -197,7 +197,7 @@ fn an_unfocused_focus_scope_delivers_the_whole_pointer_set() {
 #[test]
 fn a_focused_focus_scope_delivers_the_whole_pointer_set() {
     let (probe, seen, bounds) = Probe::new();
-    let scope = FocusScope::new(probe);
+    let scope = FocusScope::new().child(probe);
     scope.base().focus(true);
     assert_full_set(
         "FocusScope (focused)",

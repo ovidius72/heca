@@ -7,8 +7,8 @@ use heca_grid_ui::builders::DragExt;
 ///
 /// Both are host state, not container state — a container cannot know which letter it was given
 /// among its siblings — so they are applied here rather than left to each provider to remember.
-/// Both wrappers are transparent: they hug the body and route events, focus and drag straight
-/// through, so the container behaves exactly as it does unwrapped.
+/// Neither wrapper has a box of its own (`display: contents`): the body is laid out in the region
+/// as if unwrapped, and events, focus and drag go straight through to it.
 ///
 /// The focus ring is not wired: the region draws it itself while the keyboard is anywhere inside it
 /// (`FocusScope`), so the ring and the keys can never disagree about which dock has focus.
@@ -46,7 +46,8 @@ pub(super) fn focus_and_pick(
             let route = emit.clone();
             let id = container.to_string();
             let seat = id.clone();
-            FocusScope::new(body)
+            FocusScope::new()
+                .child(body)
                 .on_click(move |_| {
                     focus.fire(crate::app::interaction::InteractionIntent::ActivateAction(
                         crate::input::WmAction::FocusDock {
@@ -58,7 +59,7 @@ pub(super) fn focus_and_pick(
                     route.fire_intent(crate::chrome::input::emitter::seated(&seat, intent))
                 })
         }
-        None => FocusScope::new(body),
+        None => FocusScope::new().child(body),
     };
     heca_grid_ui::WidgetModel::new(
         focus_scope
@@ -70,7 +71,7 @@ pub(super) fn focus_and_pick(
             // Top-centre over a tall dock, in the `warning` tone, so a dock letter reads distinctly
             // from a pane pick (accent) and a column pick (success) — a meaning, resolved against
             // the theme when the letter is drawn.
-            .hint_placement(HintPlacement::TopCenter)
+            .hint_position(HintPosition::Top)
             .hint_tone(heca_grid_ui::Tone::Warning)
             // **A dock with its own cursor keeps the keyboard itself**, so `Enter` and `j`/`k` act
             // on its cursor, never on whichever row was clicked last.

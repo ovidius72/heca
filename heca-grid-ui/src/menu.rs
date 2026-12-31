@@ -49,8 +49,8 @@
 //! |---|---|---|
 //! | [`Event::RightClick`](crate::event::Event::RightClick) | the widget under the pointer | the
 //! pointer |
-//! | the host's `open_content_context_menu` action (heca's `prefix+F10`, or any key a host binds to
-//! it) | the focused widget | the widget's bounds |
+//! | the host's `open_context_menu` action (heca's `prefix+Space`, or any key a host binds to it) |
+//! where the keyboard is | the widget's bounds |
 //!
 //! Both **bubble to the nearest ancestor that declares a menu**: you right-click the `Label` inside
 //! a row, not the row; focus sits on a cell, and the menu belongs to the row. Bubbling stops at the
@@ -150,17 +150,17 @@ pub(crate) fn open_declared_at(root: &dyn Component, path: &[usize], at: Point) 
 
 /// **The keyboard trigger** — open the menu declared nearest to wherever the keyboard is, anchored
 /// on the component that declares it. Returns whether anything declared one. Called by the host's
-/// `open_content_context_menu` action; nothing there ⇒ `false`, and the host does whatever it does
+/// `open_context_menu` action; nothing there ⇒ `false`, and the host does whatever it does
 /// with an action that found no target.
 ///
 /// **"Where the keyboard is" has two spellings and this is the one place that knows both.**
 /// [`BaseFields::focused`](crate::component::BaseFields::focused) is real keyboard focus — a text
 /// field has it, a list row does not — while a container tracks *its* cursor as the `key` of the
 /// row it sits on, the same declaration [`key_at`](crate::nav::key_at) reads for the mouse. Asking
-/// only about `focused` found nothing in a chrome tree and `prefix+F10` opened nothing at all;
-/// asking only about the cursor would miss a genuinely focused widget (a plugin's input). So
-/// `cursor` is tried first and focus second — and a caller passes what it knows rather than writing
-/// the fallback again.
+/// only about `focused` found nothing in a chrome tree and the key opened nothing at all; asking
+/// only about the cursor would miss a genuinely focused widget (a plugin's input). So the deeper of
+/// the two wins, a place that hands its keyboard on is followed to where it hands it, and a caller
+/// passes what it knows rather than writing the fallback again.
 ///
 /// It was two exported functions with three identical lines each, and the host wrote the "try both,
 /// in this order" rule beside them. Two spellings of one question, in two places.
@@ -191,10 +191,24 @@ pub fn keyboard_anchor(root: &dyn Component, cursor: Option<&str>) -> Option<Men
     Some(MenuAnchor::Center(bounds))
 }
 
+/// **Where the keyboard is, as a path** — the deepest of what the host and the tree know.
+///
+/// The host names the place (`cursor`), found nearest the keyboard: a sidebar row and the pane it
+/// lists answer to the same key, and with the keyboard in the sidebar the row is the one meant. A
+/// widget focused inside the place is more precise and wins; otherwise the keyboard goes where
+/// [`keyboard_within`](crate::focus::keyboard_within) says — a pane hands it to the terminal it
+/// holds — so the keyboard finds the menu a right-click there finds.
 fn keyboard_path(root: &dyn Component, cursor: Option<&str>) -> Option<Vec<usize>> {
-    cursor
-        .and_then(|key| crate::nav::path_with_key(root, key))
-        .or_else(|| focused_path(root).map(|path| active_item(root, path)))
+    let holder = crate::focus::holder_path(root);
+    let path = cursor
+        .and_then(|key| crate::focus::place_near_keyboard(root, key))
+        .and_then(|place| crate::focus::keyboard_within(root, &place))
+        .or_else(|| holder.clone())?;
+    Some(if Some(&path) == holder.as_ref() {
+        active_item(root, path)
+    } else {
+        path
+    })
 }
 
 /// **The item the focused widget says the keyboard acts on**, when it or one of its ancestors names
@@ -213,7 +227,7 @@ fn active_item(root: &dyn Component, focused: Vec<usize>) -> Vec<usize> {
     for node in chain.iter().rev() {
         if let Some(item) = &node.base().active_descendant {
             return item()
-                .and_then(|id| path_with_identity(root, id))
+                .and_then(|id| crate::focus::path_with_focus_id(root, id))
                 .unwrap_or(focused);
         }
     }
@@ -296,44 +310,6 @@ pub fn open_container_menu(node: &dyn Component, anchor: MenuAnchor) -> bool {
     panel.set_menu(contribute(node, panel.menu().clone()));
     present(panel, anchor, base.key.clone());
     true
-}
-
-/// The path to the widget whose identity ([`focus_id`](crate::component::Base::focus_id)) is `id`.
-fn path_with_identity(root: &dyn Component, id: u64) -> Option<Vec<usize>> {
-    fn walk(node: &dyn Component, id: u64, at: &mut Vec<usize>) -> bool {
-        if node.base().focus_id() == id {
-            return true;
-        }
-        for (i, child) in node.base().children.iter().enumerate() {
-            at.push(i);
-            if walk(child.as_ref(), id, at) {
-                return true;
-            }
-            at.pop();
-        }
-        false
-    }
-    let mut path = Vec::new();
-    walk(root, id, &mut path).then_some(path)
-}
-
-/// The path to the focused widget, if one holds the keyboard.
-fn focused_path(root: &dyn Component) -> Option<Vec<usize>> {
-    fn walk(node: &dyn Component, at: &mut Vec<usize>) -> bool {
-        if node.base().is_focused() {
-            return true;
-        }
-        for (i, child) in node.base().children.iter().enumerate() {
-            at.push(i);
-            if walk(child.as_ref(), at) {
-                return true;
-            }
-            at.pop();
-        }
-        false
-    }
-    let mut path = Vec::new();
-    walk(root, &mut path).then_some(path)
 }
 
 /// The laid-out bounds of the node `path` leads to.

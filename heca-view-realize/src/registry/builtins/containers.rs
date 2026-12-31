@@ -99,12 +99,8 @@ pub(super) fn resizable(
 ) -> Result<heca_grid_ui::WidgetModel, RealizeError> {
     let theme = cx.theme;
     Ok({
-        let content: heca_grid_ui::WidgetModel = match node.children.len() {
-            1 => cx.child(node, 0)?,
-            _ => attach_children(heca_grid_ui::WidgetModel::new(Flex::column()), node, cx)?,
-        };
         heca_grid_ui::WidgetModel::new(with_props(
-            heca_grid_ui::Resizable::new(content),
+            heca_grid_ui::Resizable::new().child(cx.children(node)?),
             node,
             theme,
         ))
