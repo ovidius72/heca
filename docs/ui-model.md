@@ -498,7 +498,7 @@ From docs/widgets.md (the full reference). Grouped by job; each is domain-neutra
 | `Line` | a connection inside a box | `Line::new().arrows(ArrowHeads::End)` |
 | `Resizable` | a box with a resize grip | `Resizable::new().child(Input::new().multiline(true))` |
 | `MessageList` | a growing list that follows the bottom | `MessageList::new().message("…")` |
-| `Visibility` | show/hide one child with no widget to put `.hidden(..)` on | `Visibility::new().visible(move \|\| ..).child(..)` |
+| `Visibility` | show/hide what it holds, with no widget to put `.hidden(..)` on | `Visibility::new().visible(move \|\| ..).child(..)` |
 
 ### Text and glyphs
 

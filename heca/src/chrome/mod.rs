@@ -94,9 +94,9 @@ pub(crate) use window::pane_area::PANES_AREA;
 pub(crate) use window::pane_area::panes_box_in;
 pub(crate) use window::retained::{ChromeShape, RetainedChrome};
 pub(crate) use window::scene::build_chrome_root;
-pub(crate) use window::scene::dock_box_mut;
 #[cfg(test)]
 pub(crate) use window::scene::paint_chrome_root;
+pub(crate) use window::scene::{dock_box, dock_box_mut};
 pub(crate) use window::signals::{ChromeSignals, sync_chrome_signals, sync_chrome_state};
 pub(crate) use window::theme::{
     SidebarLook, chrome_colors, chrome_gui_theme, chrome_status_segments,

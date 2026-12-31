@@ -34,12 +34,16 @@ impl LayoutEngine {
         inherited_size: WidgetSize,
     ) -> Result<taffy::NodeId, taffy::TaffyError> {
         let mut laid = Vec::with_capacity(1);
+        // A root with no box of its own lays out what it holds in the window's column.
+        if c.base().is_contents() {
+            self.from_parent = FromParent::window();
+        }
         self.build_subtree(c, inherited_size, &mut laid)?;
         match laid[..] {
             [Laid { node, .. }] => Ok(node),
             // A root with no box of its own holding several: they need a box to be laid out in,
             // the window's.
-            _ => self.window_box(&laid),
+            _ => self.window_box(&mut laid),
         }
     }
 
@@ -210,14 +214,7 @@ impl LayoutEngine {
         // end up holding them — and writing the flex spelling by hand put a *definite zero height*
         // in a grid cell, which drew a whole container as its title row and nothing else.
         let in_a_grid = lays_out_as_a_grid(c);
-        // **Parts are a ratio between the children, not a fraction of the room.** CSS gives out
-        // only that fraction of the free space when the grow factors add up to less than one, so a
-        // lone dock left at share 0.6 (its neighbour folded) filled 60% of the sidebar and left the
-        // rest empty. Parts that add up to less than one are scaled to add up to one, so what they
-        // share is always all of it, in the proportions they said.
-        // A child's part is known only after its tree has been built.
-        let mut parts = Vec::new();
-        let mut total_parts = 0.0;
+        // A child's part is known only after its tree has been built (`scale_flex_parts`).
 
         let grid = in_a_grid.then(|| {
             c.grid_template()
@@ -245,27 +242,18 @@ impl LayoutEngine {
             // Children inherit this node's effective variant unless they chose their own.
             let child = &mut c.base_mut().children[i];
             self.from_parent = from_here.clone();
-            let first = held.len();
             self.build_subtree(child.as_mut(), size, &mut held)?;
-            if !in_a_grid {
-                for item in &held[first..] {
-                    if let Some(part) = item.sizing.part {
-                        total_parts += part.max(0.0);
-                        parts.push((item.node, part));
-                    }
-                }
-            }
             subtree_changed |= child.base().subtree_layout_changed;
         }
-        self.scale_flex_parts(parts, total_parts)?;
+        if !in_a_grid {
+            self.scale_flex_parts(&held)?;
+        }
         let mut sizing = ParentSizing::resolve(c);
         lay_out_as_its_parent_says(c, &parent, &sizing, &mut style);
         // **`order` moves where a box is laid out, not where it is in the tree** (CSS). Only the
         // list handed to the engine is sorted. Paint, Tab and the picker keep walking the tree as
         // it is.
-        if held.iter().any(|item| item.order.is_some()) {
-            crate::order::sort_in_order(&mut held, |item| item.order);
-        }
+        crate::order::sort_in_order(&mut held, |item| item.order);
         let child_nodes: Vec<_> = held.iter().map(|item| item.node).collect();
         if c.base()
             .constrain_rows(&mut style, parent.flex_child && !parent.axis.is_row())
@@ -404,7 +392,8 @@ impl LayoutEngine {
 pub(super) struct FromParent {
     /// The parent's main axis.
     pub(super) axis: crate::style::Direction,
-    /// `flex` parts apply outside grids and never at the root.
+    /// `flex` parts apply outside grids, and not to a root box: only the boxes of a root with no
+    /// box of its own share the window, as a column's children share it.
     pub(super) flex_child: bool,
     /// Whether the parent is a viewport, whose content may exceed it.
     pub(super) in_viewport: bool,
@@ -434,6 +423,17 @@ pub(super) struct FromParent {
 }
 
 impl FromParent {
+    /// **What the window is to a root with no box of its own** — the column its boxes are laid out
+    /// in, as wide and as tall as the window, sharing its height by their `flex` parts.
+    fn window() -> Self {
+        Self {
+            axis: crate::style::Direction::Column,
+            flex_child: true,
+            caps: true,
+            ..Self::default()
+        }
+    }
+
     /// Whether `c` is the parent's area that fills the parent's definite height.
     fn fills_height(&self, c: &dyn Component) -> bool {
         self.fill_height_area
@@ -561,19 +561,6 @@ fn content_scrolls(c: &dyn Component) -> bool {
 /// The pixels a taffy length holds, when it is pixels (not `auto`, a share or a percentage).
 fn length_px(raw: taffy::CompactLength) -> Option<f32> {
     (raw.tag() == taffy::CompactLength::LENGTH_TAG).then(|| raw.value())
-}
-
-/// **Whether a widget with no box of its own is out of the layout** is decided before its
-/// children's own turn in the pass: it is when everything it holds is.
-fn apply_contents_visibility(c: &mut dyn Component) {
-    if c.base().is_contents() {
-        for child in &mut c.base_mut().children {
-            child.base_mut().apply_hidden_value();
-            if !child.base().is_hidden() {
-                apply_contents_visibility(child.as_mut());
-            }
-        }
-    }
 }
 
 /// **Whether `c` lays out what it holds as a grid** — what its author said in `display`, else what

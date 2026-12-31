@@ -11,10 +11,11 @@
 //! is laid out in its parent, and it routes events/ticks straight through (the default
 //! [`Component`] container behaviour), so the wrapped widgets stay clickable/focusable exactly as
 //! before.
-//! It only *adds paint*: while its host-owned [`Signal<Option<String>>`] is
-//! `Some`, it stamps that text as a keycap over the child; when `None`, it paints
-//! nothing extra. Because the signal is written by the **host**, mouse, keyboard,
-//! and RPC all drive it identically (the chrome plan's read-via-signals /
+//! It only *carries a letter*: while the host-owned [`Signal<Option<String>>`] it is bound to
+//! ([`hint`](KeyHint::hint)) is `Some`, the framework draws that text as a keycap where its
+//! [`hint_position`](crate::builders::HintExt::hint_position) says — over what it holds, or
+//! beside it; when `None`, nothing extra is drawn. Because the signal is written by the **host**,
+//! mouse, keyboard, and RPC all drive it identically (the chrome plan's read-via-signals /
 //! write-via-actions rule) — matching `heca`'s existing `candidates` flow.
 //!
 //! The keycap drawing lives in [`keycap`], and where a letter lands over a target — plus the

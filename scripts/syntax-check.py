@@ -24,6 +24,7 @@ Exit 1 when something is found.
 """
 
 import argparse
+import functools
 import re
 import sys
 from pathlib import Path
@@ -187,7 +188,7 @@ def check(repo, base, roots=None):
         for name, pattern, why in MULTILINE_RULES:
             for match in pattern.finditer(code):
                 first = code.count("\n", 0, match.start()) + 1
-                last = first + match[0].count("\n")
+                last = code.count("\n", 0, call_end(code, code.index("(", match.start()))) + 1
                 if any(n in lines for n in range(first, last + 1)) and not exempt(
                     whole, first, last
                 ):
@@ -274,8 +275,8 @@ def check(repo, base, roots=None):
 def exempt(lines, first, last=None):
     """Whether lines `first` to `last` (from 1; `last` defaults to `first`) of `lines` are excused —
     the one exemption every line rule honours, on one line or across several. The reason is a
-    `syntax-ok:` comment on one of those lines, or in the comment block right above the first. It may
-    take several lines; a code line between it and the line ends the block, so a reason always
+    `syntax-ok:` comment on one of those lines, or in the comment block right above the first. It
+    may take several lines; a code line between it and the line ends the block, so a reason always
     touches the code it excuses."""
     last = first if last is None else last
     if any(ALLOW.search(line) for line in lines[first - 1:last]):
@@ -296,10 +297,28 @@ def numbered(lines):
 
 def file_lines(repo, path, lines):
     """Every line of `path`, or its added `lines` when the file cannot be read."""
+    read = source_lines(repo, path)
+    return list(read) if read is not None else numbered(lines)
+
+
+@functools.lru_cache(maxsize=None)
+def source_lines(repo, path):
+    """Every line of `path`, read once per run; `None` when it cannot be read."""
     try:
-        return physical_lines(source_text(Path(repo) / path))
+        return tuple(physical_lines(source_text(Path(repo) / path)))
     except OSError:
-        return numbered(lines)
+        return None
+
+
+def call_end(text, opening):
+    """Where the call whose `(` is at `opening` closes — its matching `)`, or the end of `text`
+    when it never does. The one walk that tells which lines a call spans."""
+    depth = 0
+    for at in range(opening, len(text)):
+        depth += {"(": 1, ")": -1}.get(text[at], 0)
+        if depth == 0:
+            return at
+    return len(text) - 1
 
 
 def self_test():
@@ -401,6 +420,10 @@ def self_test():
         ("removed-name", "ButtonGroup::new().display(Display::IconOnly)", "ButtonGroup::new().display_mode(DisplayMode::IconOnly)"),
         ("removed-name", ".display(heca_view::ViewDisplay::Full)", ".display_mode(heca_view::ViewDisplayMode::Full)"),
         ("removed-name", "wrap_transparently(&mut base, &child);", "let base = Base::container().contents();"),
+        ("removed-name", "base.transparent = true;", "let base = Base::container().contents();"),
+        ("removed-name", ".hint_placement(HintPlacement::CenterRight)", ".hint_position(HintPosition::Right)"),
+        ("removed-name", "let p = ViewHintPlacement::TopCenter;", "let p = ViewHintPosition::Top;"),
+        ("removed-name", ".hint_offset_y(Spacing::S1)", ".hint_offset(Spacing::S0, Spacing::S1)"),
         ("removed-name", "Toggle::new().default_on(true)", "Toggle::new().default_value(true)"),
         ("removed-name", "use heca_grid_ui::widgets::Item;", "use heca_grid_ui::widgets::Row;"),
         ("removed-name", "let body = container().child(rows);", "pub fn container() -> Self {"),
@@ -430,12 +453,7 @@ def keyed_call_lines(lines):
     text = "\n".join(lines)
     inside = set()
     for call in KEYED_CALL.finditer(text):
-        depth, at = 0, call.end() - 1
-        while at < len(text):
-            depth += {"(": 1, ")": -1}.get(text[at], 0)
-            if depth == 0:
-                break
-            at += 1
+        at = call_end(text, call.end() - 1)
         first = text.count("\n", 0, call.start()) + 1
         last = text.count("\n", 0, at) + 1
         inside.update(range(first, last + 1))
@@ -454,11 +472,8 @@ def print_rules():
 
 def reason_above(repo, path, n):
     """Whether the line above line `n` of `path` is a comment saying why."""
-    try:
-        lines = physical_lines(source_text(Path(repo) / path))
-    except OSError:
-        return False
-    above = lines[n - 2].strip() if n >= 2 else ""
+    lines = source_lines(repo, path) or ()
+    above = lines[n - 2].strip() if 2 <= n <= len(lines) + 1 else ""
     return above.startswith("//")
 
 

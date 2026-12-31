@@ -275,6 +275,11 @@ impl Layout {
         self.size_explicit = true;
     }
 
+    /// The size variant this node chose itself, if it chose one.
+    pub(crate) fn chosen_size(&self) -> Option<WidgetSize> {
+        self.size_explicit.then_some(self.size)
+    }
+
     /// **Say how many parts of its parent this child takes** — the one place
     /// [`flex`](Self::flex) is written, for [`LayoutExt::flex`](crate::builders::LayoutExt::flex)
     /// on a widget or on a [`WidgetModel`](crate::WidgetModel) already built.

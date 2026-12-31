@@ -3,6 +3,7 @@
 use super::{bounds_of, item};
 use heca_grid_ui::component::View;
 use heca_grid_ui::prelude::*;
+use heca_grid_ui::style::WidgetSize;
 use heca_grid_ui::{FocusScope, LayoutEngine, Size};
 
 #[heca_grid_ui::view]
@@ -153,6 +154,70 @@ fn a_property_no_longer_given_is_the_roots_own_again() {
     assert_eq!(width(&next), 100.0, "the root's own");
 }
 
+thread_local! {
+    static RENDERS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[heca_grid_ui::view]
+#[derive(PartialEq)]
+struct Counted {}
+
+impl View for Counted {
+    fn render(&self) -> impl Component {
+        RENDERS.with(|renders| renders.set(renders.get() + 1));
+        Flex::row()
+            .width(100)
+            .height(10)
+            .area("counted")
+            .child(Flex::row().width(10).height(10))
+    }
+}
+
+#[heca_grid_ui::view]
+#[derive(PartialEq)]
+struct CountedHolder {
+    wide: bool,
+}
+
+impl View for CountedHolder {
+    fn render(&self) -> impl Component {
+        // Keyed, so the next render keeps this one rather than making another.
+        let counted = Counted::new().key("counted");
+        let counted = if self.wide {
+            counted.width(70).area("given")
+        } else {
+            counted
+        };
+        Flex::column().width(300).align("start").child(counted)
+    }
+}
+
+/// **A property no longer given is the root's own again with nothing rendered** — `render()` runs
+/// only when a `View` is handed new properties, so its root keeps its private, unkeyed state.
+#[test]
+fn a_property_no_longer_given_renders_nothing_again() {
+    use heca_grid_ui::WidgetModel;
+    let holder = |wide| WidgetModel::new(CountedHolder::new(wide).key("holder"));
+    let room = Size::new(300.0, 100.0);
+    RENDERS.with(|renders| renders.set(0));
+    let mut tree = holder(true);
+    heca_grid_ui::testing::frame(tree.as_mut(), room);
+    assert_eq!(bounds_of(tree.as_ref(), "given").size.w, 70.0, "given");
+    for wide in [false, true, false] {
+        let mut next = holder(wide);
+        heca_grid_ui::reconcile::carry_keyed(tree, &mut next);
+        heca_grid_ui::testing::frame(next.as_mut(), room);
+        let (area, width) = if wide {
+            ("given", 70.0)
+        } else {
+            ("counted", 100.0)
+        };
+        assert_eq!(bounds_of(next.as_ref(), area).size.w, width, "wide: {wide}");
+        tree = next;
+    }
+    assert_eq!(RENDERS.with(std::cell::Cell::get), 1, "rendered once");
+}
+
 #[heca_grid_ui::view]
 #[derive(PartialEq)]
 struct Pair {}
@@ -232,5 +297,40 @@ fn a_view_seated_as_a_surface_is_placed_out_of_the_flow() {
         bounds_of(&root, "padded").loc.y,
         0.0,
         "over the row, not below it"
+    );
+}
+
+#[heca_grid_ui::view]
+#[derive(PartialEq)]
+struct SizedRoot {}
+
+impl View for SizedRoot {
+    fn render(&self) -> impl Component {
+        Flex::row().size(WidgetSize::Small).area("sized")
+    }
+}
+
+/// **A size variant given where a `View` is placed is its root's** — and one only inherited there
+/// is not given: the root keeps the variant it chose.
+#[test]
+fn a_size_given_where_a_view_is_placed_is_its_roots() {
+    let size = |placed: heca_grid_ui::component::Mounted<SizedRoot>| {
+        let mut root = Flex::column()
+            .size(WidgetSize::Header)
+            .width(300)
+            .child(placed);
+        LayoutEngine::new().compute(&mut root, Size::new(300.0, 100.0));
+        let sized = heca_grid_ui::area(&root, "sized").expect("the root");
+        sized.base().style.layout.size
+    };
+    assert_eq!(
+        size(SizedRoot::new()),
+        WidgetSize::Small,
+        "its own, not the inherited one"
+    );
+    assert_eq!(
+        size(SizedRoot::new().size(WidgetSize::Large)),
+        WidgetSize::Large,
+        "the one given where it is placed"
     );
 }

@@ -71,6 +71,7 @@ pub trait LayoutExt: LayoutTarget + Sized {
     /// ```ignore
     /// FocusScope::new().display(Display::Flex).width(100).child(list)
     /// ```
+    #[heca_grid_ui_macros::prop]
     fn display(mut self, display: Display) -> Self {
         authored(&mut self, &[StyleField::Display]).layout.display = Some(display);
         self
@@ -130,6 +131,7 @@ pub trait LayoutExt: LayoutTarget + Sized {
         self
     }
     /// Main-axis direction.
+    #[heca_grid_ui_macros::prop]
     fn direction(mut self, d: impl Into<Direction>) -> Self {
         authored(&mut self, &[StyleField::Direction])
             .layout

@@ -102,7 +102,9 @@ fn every_universal_capability_is_reachable_from_the_sdk() {
         // or without a body and whatever its type parameter is called: placement (`PlaceExt`) is
         // written differently from the rest because a boxed subtree must be placeable too, and
         // reading only one spelling is how all of placement went missing from the SDK unseen.
-        let Some(name) = native
+        // Layout is over every `LayoutTarget`, a widget or a boxed subtree. Every such trait in a
+        // file counts, not only the first.
+        let traits = native
             .split("\npub trait ")
             .skip(1)
             .filter_map(|after| {
@@ -110,27 +112,30 @@ fn every_universal_capability_is_reachable_from_the_sdk() {
                     .split(|c: char| !(c.is_alphanumeric() || c == '_'))
                     .next()
             })
-            .find(|name| native.contains(&format!(": Component + Sized> {name} for ")))
-        else {
-            continue;
-        };
-        let head = format!("\npub trait {name}");
-        let Some(start) = native
-            .find(&head)
-            .and_then(|at| native[at..].find("{\n").map(|open| at + open + 2))
-        else {
-            continue;
-        };
-        let body = &native[start..start + native[start..].find("\n}\n").unwrap_or(0)];
-        universal.extend(
-            body.split("#[heca_grid_ui_macros::prop]")
-                .skip(1)
-                .filter_map(|after| {
-                    let f = after.find("fn ")? + 3;
-                    let rest = &after[f..];
-                    Some(rest[..rest.find(['(', '<'])?].to_string())
-                }),
-        );
+            .filter(|name| {
+                [": Component + Sized>", ": LayoutTarget + Sized>"]
+                    .iter()
+                    .any(|over| native.contains(&format!("{over} {name} for ")))
+            });
+        for name in traits {
+            let head = format!("\npub trait {name}");
+            let Some(start) = native
+                .find(&head)
+                .and_then(|at| native[at..].find("{\n").map(|open| at + open + 2))
+            else {
+                continue;
+            };
+            let body = &native[start..start + native[start..].find("\n}\n").unwrap_or(0)];
+            universal.extend(
+                body.split("#[heca_grid_ui_macros::prop]")
+                    .skip(1)
+                    .filter_map(|after| {
+                        let f = after.find("fn ")? + 3;
+                        let rest = &after[f..];
+                        Some(rest[..rest.find(['(', '<'])?].to_string())
+                    }),
+            );
+        }
     }
     assert!(
         !universal.is_empty(),
@@ -292,7 +297,7 @@ fn where_a_letter_sits_is_declarable_on_any_kind() {
         let widget = realize(&node, &theme, &emit, &mut FormBindings::default())
             .expect("valid described test widget");
         let style = widget.base().hint_style.clone();
-        if style.position != heca_grid_ui::widgets::HintPosition::Right {
+        if style.position() != heca_grid_ui::widgets::HintPosition::Right {
             missing.push(format!("{kind:?} (position ignored)"));
         }
         // An integer size is the same number of pixels as a fraction to whoever wrote it.

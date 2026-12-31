@@ -63,6 +63,7 @@ class SyntaxGit(unittest.TestCase):
             'let _ = Tooltip::new(content, "Title"); // syntax-ok: shows the old form\n'
             "let _ = KeyHintGroup::new // syntax-ok: shows the old form\n(\n    content,\n);\n"
             "let _ = FocusScope::new(\n    content, // syntax-ok: shows the old form\n);\n"
+            'let _ = Tooltip::new(\n    content,\n    "Title", // syntax-ok: shows the old form\n);\n'
         )
         self.check_gate()
         source.write_text(

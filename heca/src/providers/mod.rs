@@ -138,7 +138,8 @@ pub trait Provider {
 
     /// Context-menu entries this provider contributes (context-menu-5). Declares *where*
     /// (`context_path`) and *what* (`build`) — never *when*: the host decides that, opening the menu
-    /// on right-click / `prefix+Space` and merging every provider for that path by `order`, so
+    /// on right-click / `prefix+Space` (the host's own `"pane"` path on Shift+right-click /
+    /// `prefix+Ctrl+Space`) and merging every provider for that path by `order`, so
     /// these entries slot **between** the built-ins.
     ///
     /// Separate from [`build_contribution`](Provider::build_contribution) — which returns the one

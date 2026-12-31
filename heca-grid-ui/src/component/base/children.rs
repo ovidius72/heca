@@ -5,6 +5,47 @@ use super::*;
 /// The area a [`one_child`](Base::one_child) widget's own children are: itself.
 const ONE_CHILD: &str = "";
 
+/// **A slot that holds one thing, which every `child` adds to** — a resizable's content: one box
+/// placed in its holder's `area`, or a column holding them once there are several
+/// ([`Base::added_to_one`]). A lone box answers to the slot's area while it is the content, and has
+/// its own back when a later `child` puts it in the column.
+pub(crate) struct OneSlot {
+    area: &'static str,
+    /// The area the lone box named itself before it was placed as the content.
+    lone_area: Option<Option<String>>,
+}
+
+impl OneSlot {
+    pub(crate) fn new(area: &'static str) -> Self {
+        Self {
+            area,
+            lone_area: None,
+        }
+    }
+
+    /// **Add `children` to the one thing `holder` holds here**, kept first among its parts.
+    pub(crate) fn add(&mut self, holder: &mut Base, children: impl crate::builders::IntoChildren) {
+        use crate::builders::PlaceExt as _;
+        let parts = &mut holder.children;
+        let held = parts
+            .iter()
+            .position(|part| part.base().grid_area.as_deref() == Some(self.area))
+            .map(|at| parts.remove(at))
+            .map(|mut held| {
+                if let Some(area) = self.lone_area.take() {
+                    held.base_mut().grid_area = area;
+                }
+                held
+            });
+        if let Some(content) = Base::added_to_one(held, children) {
+            if !content.base().implicit_slot_column {
+                self.lone_area = Some(content.base().grid_area.clone());
+            }
+            parts.insert(0, content.area(self.area));
+        }
+    }
+}
+
 impl Base {
     /// **A widget composing its own parts** — what its constructor holds, in order, through the
     /// same door as [`Parent::child`](crate::builders::Parent::child). For a widget that is not a
@@ -195,9 +236,7 @@ impl Base {
         let mut boxes = Vec::new();
         gather(self, &mut Vec::new(), &mut boxes);
         let order = |(_, laid): &(Vec<usize>, &crate::WidgetModel)| laid.base().style.layout.order;
-        if boxes.iter().any(|laid| order(laid).is_some()) {
-            crate::order::sort_in_order(&mut boxes, order);
-        }
+        crate::order::sort_in_order(&mut boxes, order);
         boxes
     }
 
@@ -333,7 +372,7 @@ impl Base {
         None
     }
 
-    /// Find a part through transparent views, preferring the nearest declaration
+    /// Find a part through placed views, preferring the nearest declaration
     /// over a same-named area inside any child component.
     pub fn nearest_part_mut(&mut self, name: &str) -> Option<&mut Base> {
         let path = self.nearest_area(name)?;

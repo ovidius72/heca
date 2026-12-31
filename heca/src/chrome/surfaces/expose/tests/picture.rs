@@ -165,3 +165,38 @@ fn the_backdrop_is_the_painting_themes_background_at_its_scrim() {
         "the backdrop is the painting theme's background at its scrim"
     );
 }
+
+/// **A card's letter is drawn in its top-left corner, set in from both edges** — where
+/// [`card_letter`] puts it, read from what is drawn: against the same corner with no offset, the
+/// letter moves in by the same step on both axes.
+#[test]
+fn a_cards_letter_is_drawn_set_in_from_its_top_left_corner() {
+    use heca_grid_ui::{Component as _, HintExt as _, LayoutExt as _};
+    fn letter_at(card: heca_grid_ui::widgets::Row) -> heca_grid_ui::Point {
+        let mut card = card.width(240.0).height(160.0);
+        card.base_mut().hint_label = heca_reactive::signal(Some("q".to_owned()));
+        let theme = heca_grid_ui::theme::Theme::default();
+        let scene =
+            heca_grid_ui::testing::scene(&mut card, heca_grid_ui::Size::new(400.0, 300.0), &theme);
+        scene
+            .iter()
+            .find_map(|c| match c {
+                heca_grid_ui::DrawCommand::Text(t) if t.text == "q" => Some(t.rect.loc),
+                _ => None,
+            })
+            .expect("the letter is drawn")
+    }
+    let row = heca_grid_ui::widgets::Row::new;
+    let placed = letter_at(card_letter(row()));
+    let corner = letter_at(row().hint_position(heca_grid_ui::widgets::HintPosition::TopLeft));
+    let centre = letter_at(row().hint_position(heca_grid_ui::widgets::HintPosition::Center));
+    let (dx, dy) = (placed.x - corner.x, placed.y - corner.y);
+    assert!(
+        dx > 0.0 && (dx - dy).abs() < 0.5,
+        "set in by one step: {dx}, {dy}"
+    );
+    assert!(
+        placed.x < centre.x && placed.y < centre.y,
+        "in the top-left, not the middle"
+    );
+}

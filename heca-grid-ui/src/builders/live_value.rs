@@ -688,7 +688,11 @@ pub(crate) fn set_size_variant<C: crate::component::Component + ?Sized>(
 ) {
     let value = value.into_live();
     // The widget's own layout, not a panel it may lay out instead: what it holds inherits it.
-    write_size_variant(&mut widget.base_mut().style, value.now_untracked());
+    let style = &mut widget.base_mut().style;
+    write_size_variant(
+        style.author(&[crate::style::StyleField::Size]),
+        value.now_untracked(),
+    );
     if value.changes() {
         let watched = value.clone();
         widget.base_mut().relayout_on(move || {

@@ -361,6 +361,11 @@ fn the_sidebar_border_colour_from_config_reaches_the_frame() {
 fn a_headed_docks_body_fills_its_share() {
     use heca_grid_ui::Flex;
     let flex_of = |node: &dyn heca_grid_ui::Component| node.base().style.layout.flex;
+    // The body is the box inside the `Visibility` that folds it, after the header.
+    fn body_of(dock: &WidgetModel) -> &dyn heca_grid_ui::Component {
+        let folds = dock.base().children.last().expect("the body's fold");
+        folds.base().children[0].as_ref()
+    }
     let shared = with_header(
         WidgetModel::new(Flex::column()),
         "notes",
@@ -368,24 +373,13 @@ fn a_headed_docks_body_fills_its_share() {
         false,
         2.0,
     );
-    // The body is the box inside the `Visibility` that folds it.
-    let body = &shared
-        .base()
-        .children
-        .last()
-        .expect("the body")
-        .base()
-        .children[0];
+    let body = body_of(&shared);
     assert_eq!(
         flex_of(shared.as_ref()),
         Some(2.0),
         "the column takes the share"
     );
-    assert_eq!(
-        flex_of(body.as_ref()),
-        Some(1.0),
-        "and passes it to the body"
-    );
+    assert_eq!(flex_of(body), Some(1.0), "and passes it to the body");
 
     let natural = with_header(
         WidgetModel::new(Flex::column()),
@@ -394,17 +388,11 @@ fn a_headed_docks_body_fills_its_share() {
         false,
         0.0,
     );
-    let body = &natural
-        .base()
-        .children
-        .last()
-        .expect("the body")
-        .base()
-        .children[0];
+    let body = body_of(&natural);
     assert_eq!(
         flex_of(natural.as_ref()),
         Some(0.0),
         "no share: the column is content-sized"
     );
-    assert_eq!(flex_of(body.as_ref()), None, "and so is the body");
+    assert_eq!(flex_of(body), None, "and so is the body");
 }

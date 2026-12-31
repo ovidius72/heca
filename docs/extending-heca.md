@@ -104,29 +104,38 @@ Removed or changed, without aliases:
 - `FocusScope`, `KeyHint`, `KeyHintGroup`, `Tooltip`, `Visibility` and `Elapsed` have no box of
   their own (`Display::Contents`): what they hold is laid out in their parent. A size, padding,
   border, margin, place or grid area written on one does nothing and is reported; give it a box
-  with `.display(Display::Flex)`. See [Layout → `display`](layout.md#display--a-box-or-none-of-its-own).
+  with `.display(Display::Flex)`. See
+  [Layout → `display`](layout.md#display--a-box-or-none-of-its-own).
 - A placed `View` is its `render()`'s root: what is written where it is placed lands on that root,
   property by property.
 - `ButtonGroup::display(Display::..)` is `.display_mode(DisplayMode::..)`; described
-  `.display(ViewDisplay::..)` is `.display_mode(ViewDisplayMode::..)`. `Display` / `ViewDisplay`
-  are now CSS `display` on every widget.
+  `.display(ViewDisplay::..)` is `.display_mode(ViewDisplayMode::..)`, and its prop `display` is
+  `display_mode`. `Display` / `ViewDisplay` and the prop `display` are now CSS `display` on every
+  widget.
 - `component::wrap_transparently` and `BaseFields::transparent` are gone: a wrapper says
   `Base::container().contents()`. `Style` has a private field: start from `Style::default()`.
 - `Component::authored_style_mut` takes a `style::Authoring` only the library's builders can
   make: a component may still override it (a dialog keeps its panel's style), and writes a
   property with its builder, which records it. A description's builder writes by name through
   `style::author_described`.
+- `IntoAccent` is sealed: `.accent(..)` takes a colour (fixed or live) or a `Tone`, nothing else.
+- `focus_component_by_id` gives the keyboard where a press on the component would: to a region
+  inside it that keeps the keyboard (`BaseFields::keeps_keyboard`), not past it to
+  the widget the component hands its keyboard to.
 - Keys: `open_context_menu` (`prefix+Space`) now opens the menu of what the keyboard is on, and
   `open_pane_menu` (`prefix+Ctrl+Space`) the Heca menu of the active pane;
   `open_content_context_menu` is gone. Rebind a custom `keybindings.toml` accordingly.
 - Where a hint letter goes: `HintPlacement` is `HintPosition`, nine places of the target's box
   (`TopCenter` → `Top`, `CenterRight` → `Right`, `TopLeftCorner` → `TopLeft`; `Center`, `TopRight`,
-  `TopLeft` keep their names; `Bottom`, `Left`, `BottomLeft`, `BottomRight` are new).
+  `TopLeft` keep their names; `Bottom`, `Left`, `BottomLeft`, `BottomRight` are new). `TopLeft`
+  now sits in the corner at the theme's insets, no longer centred in a band below the top edge, so
+  a letter placed there moves up on a tall target.
   `.hint_placement(..)` is `.hint_position(..)`, `.hint_offset_y(y)` is `.hint_offset(x, y)`.
   `.hint_outside(bool)` is over or beside, never decided by the target's size: a letter is beside
   only when the widget says so, and `Button` / `IconButton` say so by default (below them).
-  `HintStyle::placement` is `position`, `offset_x` is new, and `outside` is read with
-  `outside()` and written with `set_outside(..)`. `KeyHint::placement`, `size`, `color` and
+  `HintStyle::placement` is `position`, read with `position()` and written with
+  `set_position(..)`; `offset_x` is new, and `outside` is read with `outside()` and written with
+  `set_outside(..)`. `KeyHint::placement`, `size`, `color` and
   `offset_y` are gone: use the `hint_*` builders every widget has. Described: `ViewHintPlacement`
   is `ViewHintPosition`, the prop `hint_placement` is `hint_position` (names `top`, `bottom_left`,
   …), `.hint_offset_y(y)` is `.hint_offset(x, y)` (props `hint_offset_x`, `hint_offset_y`). Theme:

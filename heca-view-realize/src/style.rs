@@ -3,22 +3,6 @@
 use heca_grid_ui::{PropInput, SetProp, Theme};
 use heca_view::{PropValue, ViewNode};
 
-/// Overlay a node's properties onto one half of an **already-constructed** widget's style —
-/// [`Layout`](heca_grid_ui::style::Layout) or [`Visual`](heca_grid_ui::style::Visual). `None` when the node
-/// changes nothing about this half.
-///
-/// Generic over the half because the two are merged identically: read the live value as a JSON
-/// object, overlay only the keys the node actually carries, read it back. It was written for
-/// `Layout` alone; pointing it at `Visual` too was all that was needed on this side, which is
-/// why the split between the halves was worth keeping rather than undoing.
-///
-/// On top, not from scratch: widgets set deliberate non-default style in their constructors
-/// (`ScrollRegion::new()` zeroes its min sizes and opts into shrinking so a viewport can be smaller
-/// than its content). Rebuilding from `Default` would silently break those.
-///
-/// Total for untrusted input, as the rest of `realize` is: an unknown key is skipped, and a value
-/// that does not fit its field is dropped *individually* — one bad property never discards the
-/// good ones and never panics.
 /// **A property name a description may still be written with.**
 ///
 /// The described vocabulary IS the layout field list — there is no table of allowed names, which
@@ -59,44 +43,76 @@ pub(crate) fn reserved_property(fields: &[String]) -> Option<&str> {
     })
 }
 
+/// **One half of a style a description is laid on** — [`Layout`](heca_grid_ui::style::Layout) or
+/// [`Visual`](heca_grid_ui::style::Visual), each saying what its serialized form leaves out, so a
+/// merge through it keeps those fields whoever calls it.
+pub(crate) trait StyleHalf: serde::Serialize + serde::de::DeserializeOwned {
+    /// `merged`, keeping what `before` held in the fields a description does not carry.
+    fn keeping_unserialized(merged: Self, before: &Self) -> Self;
+}
+
+impl StyleHalf for heca_grid_ui::style::Layout {
+    fn keeping_unserialized(merged: Self, _: &Self) -> Self {
+        merged
+    }
+}
+
+impl StyleHalf for heca_grid_ui::style::Visual {
+    fn keeping_unserialized(merged: Self, before: &Self) -> Self {
+        merged.keeping_named(before)
+    }
+}
+
 /// **`current` with the description's properties for this half laid on it**, and the names of the
 /// properties taken — a value this half rejects costs only itself and is not among them. `None`
-/// when the description sets nothing here.
-pub(crate) fn merge_style_half<T>(
+/// when the description sets nothing here. What the half's serialized form leaves out is kept
+/// ([`StyleHalf`]).
+///
+/// Generic over the half because the two are merged identically: read the live value as a JSON
+/// object, overlay only the keys the node actually carries, read it back. It was written for
+/// `Layout` alone; pointing it at `Visual` too was all that was needed on this side, which is
+/// why the split between the halves was worth keeping rather than undoing.
+///
+/// On top, not from scratch: widgets set deliberate non-default style in their constructors
+/// (`ScrollRegion::new()` zeroes its min sizes and opts into shrinking so a viewport can be smaller
+/// than its content). Rebuilding from `Default` would silently break those.
+///
+/// Total for untrusted input, as the rest of `realize` is: an unknown key is skipped, and a value
+/// that does not fit its field is dropped *individually* — one bad property never discards the
+/// good ones and never panics.
+pub(crate) fn merge_style_half<T: StyleHalf>(
     node: &ViewNode,
     theme: &Theme,
     current: T,
-) -> Option<(T, Vec<String>)>
-where
-    T: serde::Serialize + serde::de::DeserializeOwned,
-{
+) -> Option<(T, Vec<String>)> {
     if node.props.is_empty() {
         return None;
     }
-    let current = style_fields(current)?;
-    // Only keys that name a real field of this half; `current` IS that field list, derived not
+    let fields = style_fields(&current)?;
+    // Only keys that name a real field of this half; `fields` IS that field list, derived not
     // written. A key that names neither half's field is simply not a style property.
     let incoming: Vec<(String, serde_json::Value)> = node
         .props
         .iter()
         .map(|(key, value)| (retired_name(key), value))
-        .filter(|(key, _)| current.contains_key(key.as_str()))
+        .filter(|(key, _)| fields.contains_key(key.as_str()))
         .filter_map(|(key, value)| prop_to_json(value, theme).map(|v| (key, v)))
         .collect();
     if incoming.is_empty() {
         return None;
     }
 
-    let mut merged = current.clone();
+    let mut merged = fields.clone();
     for (key, value) in &incoming {
         merged.insert(key.clone(), value.clone());
     }
     // Fast path: everything fits. Otherwise fall back to applying one key at a time so a single
     // bad value costs only itself.
     if let Ok(whole) = serde_json::from_value::<T>(serde_json::Value::Object(merged)) {
-        return Some((whole, incoming.into_iter().map(|(key, _)| key).collect()));
+        let taken = incoming.into_iter().map(|(key, _)| key).collect();
+        return Some((T::keeping_unserialized(whole, &current), taken));
     }
-    let mut acc = current;
+    let mut acc = fields;
     let mut taken = Vec::new();
     for (key, value) in incoming {
         let mut candidate = acc.clone();
@@ -108,7 +124,7 @@ where
     }
     serde_json::from_value::<T>(serde_json::Value::Object(acc))
         .ok()
-        .map(|whole| (whole, taken))
+        .map(|whole| (T::keeping_unserialized(whole, &current), taken))
 }
 
 /// A [`PropValue`] as the JSON scalar its field expects — the enums travel as their

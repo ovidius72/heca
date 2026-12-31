@@ -289,6 +289,7 @@ fn a_value_sets_name_matches_how_it_serializes() {
     check(ViewRevealAlign::ALL, ViewRevealAlign::name);
     check(ViewScrollbarGutter::ALL, ViewScrollbarGutter::name);
     check(ViewDisplay::ALL, ViewDisplay::name);
+    check(ViewDirection::ALL, ViewDirection::name);
     check(ViewAnimation::ALL, ViewAnimation::name);
     check(ViewSeverity::ALL, ViewSeverity::name);
     check(ViewLabelSide::ALL, ViewLabelSide::name);

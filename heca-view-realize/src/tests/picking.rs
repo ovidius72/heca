@@ -90,7 +90,8 @@ fn no_kind_paints_outside_the_box_it_is_given() {
             // something has to be cut, and which one is a design decision, not this sweep's.
             // The kinds that escape all do so at widths where they *did* have room.
             // The kind itself, not the wrapper that hands it a definite width — and through a
-            // transparent kind (`FocusScope`, `Keyed`…) to the widget it carries, whose box it is.
+            // kind with no box of its own (`FocusScope`, `KeyHint`…) to the widget it carries, whose
+            // box it is.
             let mut kind_node = root.base().children.first();
             while let Some(inner) = kind_node.filter(|n| n.base().is_contents()) {
                 kind_node = inner.base().children.first();

@@ -273,8 +273,8 @@ by a plugin is just another node: pointer input, keyboard, hint letters, layout 
 nothing the host has to be taught.
 
 **The capability half is separate and larger.** A plugin can build an overlay from registered
-widgets, including `ChromeRegion`, `Pane`, `FocusScope` and `CardGrid`. Until an overlay of the app's own is built
-purely through the described path, **"a plugin can add an overlay"
+widgets, including `ChromeRegion`, `Pane`, `FocusScope` and `CardGrid`. Until an overlay of the
+app's own is built purely through the described path, **"a plugin can add an overlay"
 describes the intended architecture, not a demonstrated fact.** Declarative coverage, plus one real
 overlay rebuilt through it, are the proof.
 

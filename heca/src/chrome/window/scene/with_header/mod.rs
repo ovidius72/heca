@@ -62,9 +62,17 @@ pub(super) fn with_header(
 /// The name of the column [`with_header`] builds: the dock's box, which takes its share.
 const DOCK_BOX: &str = "dock";
 
-/// **Where a seated dock's share is written** — the column [`with_header`] builds, by its name,
-/// inside the seat found by the dock's id: the wrappers round it have no box of their own
-/// (`display: contents`). What a resize writes the share on, in place.
+/// **A seated dock's box** — the column [`with_header`] builds, by its name, inside the seat found
+/// by the dock's id: the wrappers round it have no box of their own (`display: contents`). What a
+/// resize reads the dock's height from.
+pub(crate) fn dock_box<'a>(
+    tree: &'a dyn heca_grid_ui::Component,
+    id: &str,
+) -> Option<&'a dyn heca_grid_ui::Component> {
+    heca_grid_ui::area(heca_grid_ui::node_with_key(tree, id)?, DOCK_BOX)
+}
+
+/// **Where a seated dock's share is written** — its [box](dock_box), in place.
 pub(crate) fn dock_box_mut<'a>(
     tree: &'a mut dyn heca_grid_ui::Component,
     id: &str,

@@ -28,8 +28,8 @@ pub(super) use dock_stack::rearrange_docks;
 use focus_and_pick::focus_and_pick;
 
 pub(super) use sidebar_shell::build_sidebar_shell;
-pub(crate) use with_header::dock_box_mut;
 use with_header::with_header;
+pub(crate) use with_header::{dock_box, dock_box_mut};
 
 /// Build the body of a chrome **region** from whatever the [`ChromeHost`] has seated in
 /// it — the render half of the pluggable-chrome contract.

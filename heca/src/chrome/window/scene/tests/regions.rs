@@ -712,14 +712,11 @@ fn docks_sharing_a_region_have_headers_and_fold() {
         );
     }
     // The share is the dock's box's: the column inside the wrappers that have none.
-    let share = |seat: &WidgetModel| {
-        let mut dock = seat.as_ref();
-        while dock.base().is_contents() {
-            dock = dock.base().children[0].as_ref();
-        }
+    let share = |seat: &WidgetModel, id| {
+        let dock = crate::chrome::dock_box(seat.as_ref(), id).expect("the dock's box");
         dock.base().style.layout.flex
     };
-    assert_eq!(share(second), Some(0.0), "folded: no share");
+    assert_eq!(share(second, "second"), Some(0.0), "folded: no share");
     // The cursor standing on a header lights it, as it lights any row of the dock.
     assert!(
         heca_grid_ui::select_key_in_scope(
@@ -729,7 +726,10 @@ fn docks_sharing_a_region_have_headers_and_fold() {
         ),
         "the header is a row the dock's cursor lights"
     );
-    assert!(share(first).is_some_and(|f| f > 0.0), "open: its share");
+    assert!(
+        share(first, "first").is_some_and(|f| f > 0.0),
+        "open: its share"
+    );
 
     // One dock alone in its region still has its header.
     let mut alone = super::ChromeHost::new(chrome.events());

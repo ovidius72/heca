@@ -195,6 +195,36 @@ fn a_size_on_a_widget_with_no_box_is_reported() {
     assert!(said[0].contains(".display(Display::Flex)"), "{}", said[0]);
 }
 
+/// **A widget with no box that holds nothing covers nothing** — the area its holder covers is
+/// that of what is laid out, not stretched to where the empty one was placed.
+#[test]
+fn an_empty_widget_with_no_box_adds_nothing_to_what_its_holder_covers() {
+    let mut root = Flex::column()
+        .width(300)
+        .child(Flex::row().height(20))
+        .child(
+            FocusScope::new()
+                .area("scope")
+                .child(Flex::row().height(20).area("held"))
+                .child(KeyHint::new()),
+        );
+    LayoutEngine::new().compute(&mut root, Size::new(300.0, 100.0));
+    assert_eq!(bounds_of(&root, "scope"), bounds_of(&root, "held"));
+}
+
+/// **A shorthand is reported by the name it was written with**, not as each side it writes.
+#[test]
+fn a_shorthand_on_a_widget_with_no_box_is_reported_once() {
+    let said = heca_grid_ui::testing::defects(|| {
+        let mut root = Flex::column()
+            .width(300)
+            .child(FocusScope::new().padding(4).key("scope").child(item()));
+        LayoutEngine::new().compute(&mut root, Size::new(300.0, 100.0));
+    });
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].contains("so `padding` written"), "{}", said[0]);
+}
+
 /// **A box property written later on a widget already laid out is reported too** — once, on the
 /// layout after the write, not on every layout.
 #[test]
@@ -489,16 +519,16 @@ fn a_wrapper_contains_both_rows_of_a_fixed_or_live_list() {
 /// and shows one: the row is one dot wide, and that dot is at its start.
 #[test]
 fn hidden_wrappers_take_no_room_in_a_row() {
-    use heca_grid_ui::widgets::{StatusDot, Visibility};
+    use heca_grid_ui::widgets::StatusDot;
     let dot = || StatusDot::new(heca_grid_ui::DotStatus::Online);
-    let mut row = heca_grid_ui::Flex::row()
+    let mut row = Flex::row()
         .child(Visibility::new().visible(false).child(dot()))
         .child(Visibility::new().visible(true).child(dot().key("shown")))
         .child(Visibility::new().visible(false).child(dot()))
         .child(Visibility::new().visible(false).child(dot()));
-    let mut alone = heca_grid_ui::Flex::row().child(dot());
+    let mut alone = Flex::row().child(dot());
     for widget in [&mut row as &mut dyn Component, &mut alone] {
-        heca_grid_ui::LayoutEngine::new().compute(widget, heca_grid_ui::Size::new(400.0, 40.0));
+        LayoutEngine::new().compute(widget, Size::new(400.0, 40.0));
     }
     assert_eq!(
         row.base().bounds.size.w,
@@ -517,15 +547,14 @@ fn hidden_wrappers_take_no_room_in_a_row() {
 /// a button inside a `Visibility` that does not show.
 #[test]
 fn what_a_hidden_wrapper_holds_is_out_of_reach() {
-    use heca_grid_ui::widgets::{Button, Visibility};
-    let mut row = heca_grid_ui::Flex::row()
+    let mut row = Flex::row()
         .child(
             Visibility::new()
                 .visible(false)
                 .child(Button::from("Hidden")),
         )
         .child(Button::from("Shown"));
-    heca_grid_ui::LayoutEngine::new().compute(&mut row, heca_grid_ui::Size::new(400.0, 40.0));
+    LayoutEngine::new().compute(&mut row, Size::new(400.0, 40.0));
     let hints = heca_grid_ui::collect_hints(&row);
     assert_eq!(
         hints.len(),
@@ -550,7 +579,6 @@ fn what_a_hidden_wrapper_holds_is_out_of_reach() {
 /// flexible track would take the label's whole natural width there and push the column out.
 #[test]
 fn a_wrapped_label_in_a_centred_column_is_cut_to_the_column() {
-    use heca_grid_ui::style::Align;
     // A plain label: it cuts at its end by default.
     let label = || Label::new("a-label-far-wider-than-its-column");
     let width = |child: heca_grid_ui::WidgetModel| {
@@ -668,4 +696,28 @@ fn elapsed_lays_its_label_in_its_parent() {
         ago.loc.x + ago.size.w + 10.0,
         "the row's gap after it"
     );
+}
+
+/// **A window root with no box of its own lays out what it holds in the window's column** — in
+/// their `order`, sharing its height by their `flex` parts, as a column box would: a body that
+/// scrolls takes what is left, not its content's height.
+#[test]
+fn a_root_with_no_box_shares_the_window_by_parts() {
+    let body = heca_grid_ui::ScrollRegion::new()
+        .flex(1.0)
+        .area("main")
+        .child(Flex::column().height(1000));
+    let mut root = FocusScope::new()
+        .child(Flex::row().height(20).order(1).area("footer"))
+        .child(Flex::row().height(20).area("header"))
+        .child(body);
+    LayoutEngine::new().compute(&mut root, Size::new(300.0, 200.0));
+    let (header, body, footer) = (
+        bounds_of(&root, "header"),
+        bounds_of(&root, "main"),
+        bounds_of(&root, "footer"),
+    );
+    assert_eq!((header.loc.y, body.loc.y), (0.0, 20.0), "in order");
+    assert_eq!(body.size.h, 160.0, "the body takes what is left");
+    assert_eq!(footer.loc.y, 180.0, "the footer last, by its order");
 }

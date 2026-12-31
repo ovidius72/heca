@@ -314,8 +314,7 @@ pub fn handle_resize_container(
         return Err(format!("no dock '{container_id}' is placed"));
     };
     let height = |id: &str| {
-        heca_grid_ui::node_with_key(state.window_root.tree(), id)
-            .map(|seat| seat.base().bounds.size.h)
+        crate::chrome::dock_box(state.window_root.tree(), id).map(|dock| dock.base().bounds.size.h)
     };
     // The open docks of the region, as shown, with their heights on screen.
     let open: Vec<(String, f64)> = state

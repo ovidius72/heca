@@ -1290,8 +1290,8 @@ an `[Icon, Label]` control never trips either one, and three rows always trip bo
 description. Identity is what a cursor, a right-click, a drag and a remembered hint letter are kept
 *on*, and all four need something to act on: two labels inside one row are that row's **content**,
 and the row above them is what carries the key. Without that clause the widget walk reports every
-wrapper with no box of its own in the tree, because a [`KeyHint`](#keyhint) around a keyed row inherits the
-row's name through `text_summary` while carrying no key of its own.
+wrapper with no box of its own in the tree, because a [`KeyHint`](#keyhint) around a keyed row
+inherits the row's name through `text_summary` while carrying no key of its own.
 
 Both walks are **pure functions returning findings** — the library holds the data, the app owns the
 failure behaviour, the same split the [search](#persistence-is-the-hosts) history uses. heca reports
@@ -4424,9 +4424,9 @@ not merely agree: they are the same handler, and cannot drift.
 | `.gap(Spacing)` / `.gap(px)` | from `LayoutExt`, applied to the row inside. **Prefer the token.** |
 | `.shown_count()` / `.is_collapsed()` | what the group decided, for a caller that needs to know. |
 
-> ⚠️ **`display_mode` governs stages 1 and 2 only.** Collapsing into the menu still happens whenever the
-> buttons genuinely do not fit, whichever display is pinned — otherwise pinning `Full` would bring
-> back the squashing this widget exists to end.
+> ⚠️ **`display_mode` governs stages 1 and 2 only.** Collapsing into the menu still happens
+> whenever the buttons genuinely do not fit, whichever display is pinned — otherwise pinning `Full`
+> would bring back the squashing this widget exists to end.
 
 #### How it decides — it reads the layout, it does not measure
 
@@ -5082,8 +5082,8 @@ tallest tab + the band" without anyone computing a height.
 - **Content**: `.child(..)`, as any children are given — one `Choice`, a `Vec`, or a changing list
   (`.child(list.map(..))`). In native trees, choices given through a widget with no box of its own
   (`display: contents`) still belong to the strip, as many as it holds. A choice inside a box
-  (a `Flex`, a wrapper given `.display(Display::Flex)`) is not a tab. Moving a tab to another strip keeps the
-  tab and changes which strip receives its picks.
+  (a `Flex`, a wrapper given `.display(Display::Flex)`) is not a tab. Moving a tab to another strip
+  keeps the tab and changes which strip receives its picks.
 - **Builders** ([controlled or uncontrolled](#controlled-and-uncontrolled-values)): `.value(..)` —
   the caller's value, the chosen tab's **`value`** (a `String`): a `Signal<String>` shared both ways,
   or a fixed or derived value shown as it is; `.default_value(impl Into<String>)` — where it starts,
@@ -7589,8 +7589,8 @@ and returns every declaration in document order with the rect its letter goes ov
 `collect_hints_scoped(root, Some("links"))` (or `collect_hints_by_surface_scoped`) and runs the
 pick with the same `fire_hint`: running a pick names the target outright, so its scope does not
 refuse it. heca's link letters (`prefix+Shift+o`) are exactly this — each terminal declares its
-links with `.hint_scope(["links"]).hint_position(HintPosition::TopLeft).hint_outside(true)`, and the one picker
-letters that set.
+links with `.hint_scope(["links"]).hint_position(HintPosition::TopLeft).hint_outside(true)`, and the
+one picker letters that set.
 
 **Whose target is whose — `collect_hints_by_surface(root)`** (and `collect_hints_by_surface_scoped(root,
 scope)` for a picker over one set). A host that puts things on *layers*
@@ -8185,8 +8185,8 @@ so a tooltip cannot drift away from the rest of the overlay family:
   and `PanelElevation::Hover` — the shared shadow at a quarter depth, because the full panel
   shadow is larger than a ~30px bubble.
 
-- **Construct the wrapper**: `Tooltip::from(text).child(content)` — fixed words, or words that change (a
-  `Signal<String>`, a `Memo<String>`), followed in place.
+- **Construct the wrapper**: `Tooltip::from(text).child(content)` — fixed words, or words that
+  change (a `Signal<String>`, a `Memo<String>`), followed in place.
 - **Wrapper builders**: `.side(TooltipSide)` (`Top` | `Bottom` | `Left` | `Right`, default `Top`),
   `.delay(..)` (how long the pointer rests before the bubble: a step, a time with its unit or a
   theme field; default the host's `[appearance] tooltip_delay`) — the same two values the

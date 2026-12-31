@@ -311,6 +311,8 @@ RULES = [
             r"|\bSignalData\b|\bheca_grid_ui::Action\b|\.align_text\(|\.align\(TextAlign::|\bimpl\s+(?:crate::builders::|heca_grid_ui::builders::)?LayoutExt\s+for\b"
             r"|(?<![\w:.])container\(\)(?!\s*->\s*Self\b)|\bContainer::(column|row)\("
             r"|\b(?:View)?Display::(IconOnly|Full|Auto)\b|\bwrap_transparently\b"
+            r"|\bBaseFields::transparent\b|\.transparent\b(?!\s*\()"
+            r"|\b(?:View)?HintPlacement\b|\.hint_placement\(|\.hint_offset_y\("
         ),
         "a name heca removed — send `clear_search_history` or `clear_search_ranking` by name; "
         "`ChromeConfig` is `AppState::window_size()`; a sidebar's pixel "
@@ -347,7 +349,9 @@ RULES = [
         "`selected` / `scroll_top`; a `ButtonGroup`'s `.display(Display::..)` is "
         "`.display_mode(DisplayMode::..)`, described `.display_mode(ViewDisplayMode::..)`; "
         "`wrap_transparently` and `BaseFields::transparent` are gone: a wrapper has no box of its "
-        "own by `Display::Contents` (`Base::container().contents()`)",
+        "own by `Display::Contents` (`Base::container().contents()`); `HintPlacement` / "
+        "`ViewHintPlacement` are `HintPosition` / `ViewHintPosition`, `.hint_placement(..)` is "
+        "`.hint_position(..)` and `.hint_offset_y(y)` is `.hint_offset(x, y)`",
         (),
     ),
 ]

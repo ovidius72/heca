@@ -47,6 +47,17 @@ value_set! {
 }
 
 value_set! {
+    /// The main axis of a box (CSS `flex-direction`) — mirrors grid-ui `Direction`. The reversed
+    /// ones are visual only: paint, Tab and the picker keep the children's own order.
+    pub enum ViewDirection {
+        Row => "row",
+        Column => "column",
+        RowReverse => "row_reverse",
+        ColumnReverse => "column_reverse",
+    }
+}
+
+value_set! {
     /// How a node lays out what it holds (CSS `display`) — mirrors grid-ui `Display`. `contents`
     /// is no box of its own: what it holds is laid out in its parent.
     pub enum ViewDisplay {

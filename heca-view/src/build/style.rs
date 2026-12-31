@@ -1,5 +1,6 @@
 use crate::{
-    Intent, PropMap, PropValue, ViewAlign, ViewDisplay, ViewEvent, ViewJustify, ViewNode, ViewSize,
+    Intent, PropMap, PropValue, ViewAlign, ViewDirection, ViewDisplay, ViewEvent, ViewJustify,
+    ViewNode, ViewSize,
 };
 
 /// The properties every kind shares — arrangement (`Layout`) and appearance (`Visual`).
@@ -9,8 +10,6 @@ use crate::{
 ///
 /// # What is deliberately absent
 ///
-/// - **`direction`** — the kind already says it. A `HStack` with `direction: column` is a
-///   contradiction the author should not be able to write.
 /// - **`size_explicit`** — set by the layout pass to record that a size was chosen, not by an
 ///   author.
 /// - **`grid_cell`** — grid placement is authored as `area` / `col` / `row` on the child, which is
@@ -224,6 +223,12 @@ pub trait Style: Sized {
     /// property.
     fn display(self, display: ViewDisplay) -> Self {
         self.prop("display", display)
+    }
+    /// **The main axis of what it holds** (CSS `flex-direction`) — for a node given a box with
+    /// [`display`](Self::display), whose kind says no axis of its own; a stack's kind already says
+    /// its own. The same builder as native `LayoutExt::direction`.
+    fn direction(self, direction: ViewDirection) -> Self {
+        self.prop("direction", direction)
     }
     /// Share of leftover space this node takes (CSS `flex-grow` alone). Usually you want
     /// [`flex`](Self::flex).

@@ -84,9 +84,9 @@ mod projection;
 #[cfg(test)]
 mod projection_tests;
 
-/// **A [`View`] placed in the tree**: its properties and the tree its `render()` made. Transparent
-/// to layout and to the picker, like [`Visibility`](crate::widgets::Visibility): it *is* the tree
-/// inside it. What `#[heca_grid_ui::view]` turns a `View` into when it is placed.
+/// **A [`View`] placed in the tree**: its properties and the tree its `render()` made. It has no box
+/// of its own (`display: contents`) and the picker looks through it, like
+/// [`Visibility`](crate::widgets::Visibility): it *is* the tree inside it. What `#[heca_grid_ui::view]` turns a `View` into when it is placed.
 pub struct Mounted<V: View> {
     base: Base,
     props: Rc<V>,
@@ -221,13 +221,6 @@ impl<V: View> Mounted<V> {
     }
 }
 
-/// Whether `before` and `after` were given the same properties where the `View` is placed — the
-/// same ones, whatever their values.
-fn same_given(before: &Base, after: &Base) -> bool {
-    !after.style.gives_up(&before.style)
-        && (after.grid_area.is_some() || before.grid_area.is_none())
-}
-
 /// The component's own name, as an error names it: `PaneTitle`, not its module path.
 fn component_name<V>() -> &'static str {
     let full = std::any::type_name::<V>();
@@ -357,15 +350,16 @@ impl<V: View> Component for Mounted<V> {
         kept.base
             .lifetime
             .retarget(kept.handed.as_deref().unwrap_or(&kept.props));
-        // What it was given where it is placed lies on its root; a property no longer given there
-        // is the root's own again only from a fresh render.
-        let given_less = !same_given(&kept.base, &self.base);
+        // What it was given where it is placed is laid on its root at layout, so a change there
+        // asks for a layout, never a render.
+        let given_changed =
+            kept.base.style != self.base.style || kept.base.grid_area != self.base.grid_area;
         crate::reconcile::inherit_runtime(&mut kept.base, &mut self.base);
         std::mem::swap(&mut kept.base, &mut self.base);
         let previous_placed = self.base.view_phase.was_placed();
-        kept.base.view_phase = if (!mounted && !prepared) || kept.handed.is_some() || given_less {
+        kept.base.view_phase = if (!mounted && !prepared) || kept.handed.is_some() {
             ViewPhase::NeedsRender { previous_placed }
-        } else if mounted && same && previous_placed {
+        } else if mounted && same && previous_placed && !given_changed {
             // An unrendered replacement may have been withdrawn. The original
             // tree is still here, including its private, unkeyed state.
             ViewPhase::Ready

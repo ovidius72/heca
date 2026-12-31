@@ -17,7 +17,7 @@ use crate::component::Component;
 /// outside the library can call it: a property written past a builder would be a property nobody
 /// knows was written. A description writes through [`author_described`].
 ///
-/// ```compile_fail
+/// ```compile_fail,E0423
 /// use heca_grid_ui::{Component, Flex, style::Authoring};
 /// let mut row = Flex::row();
 /// row.authored_style_mut(Authoring(())).layout.width = 100.0.into(); // only a builder writes it
@@ -26,6 +26,11 @@ pub struct Authoring(());
 
 /// **The style `c`'s author writes, recording `fields` as written** — the one door every builder
 /// writes through.
+///
+/// Two properties are recorded on the widget's own box instead, whatever style a component hands
+/// its author: its [`accent`](crate::builders::ToneExt::accent), inherited by everything it paints,
+/// and its grid placement ([`PlaceExt`](crate::builders::PlaceExt), on its placement base), the
+/// cell it takes in its parent. Both belong to the box the parent holds, not to a part inside it.
 pub(crate) fn authored_mut<'a, C: Component + ?Sized>(
     c: &'a mut C,
     fields: &[StyleField],
@@ -59,21 +64,27 @@ pub fn author_described<N: AsRef<str>>(
 /// The one list: each property a builder writes, the half of [`Style`] it is in, and its name as a
 /// description writes it. A property added to [`Layout`](super::Layout) or
 /// [`Visual`](super::Visual) that an author may write is added here once.
+///
+/// One property is not one field, so it is written out here: the size variant (`size`), whose
+/// value is [`size`](super::Layout::size) only while [`size_explicit`](super::Layout::size_explicit)
+/// says it was chosen — every other node's `size` is the one it inherited at layout.
 macro_rules! style_fields {
     ($($field:ident: $half:ident . $name:ident, box: $boxed:literal;)*) => {
         /// **One property an author writes** — see the [module](self).
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         pub(crate) enum StyleField {
             $($field,)*
+            Size,
         }
 
         impl StyleField {
-            const ALL: &[Self] = &[$(Self::$field,)*];
+            const ALL: &[Self] = &[$(Self::$field,)* Self::Size];
 
             /// The property a description writes under `name`.
             pub(crate) fn named(name: &str) -> Option<Self> {
                 match name {
                     $(stringify!($name) => Some(Self::$field),)*
+                    "size" => Some(Self::Size),
                     _ => None,
                 }
             }
@@ -82,6 +93,7 @@ macro_rules! style_fields {
             pub(crate) fn name(self) -> &'static str {
                 match self {
                     $(Self::$field => stringify!($name),)*
+                    Self::Size => "size",
                 }
             }
 
@@ -89,18 +101,24 @@ macro_rules! style_fields {
             fn about_the_box(self) -> bool {
                 match self {
                     $(Self::$field => $boxed,)*
+                    Self::Size => false,
                 }
             }
 
             fn differs(self, a: &Style, b: &Style) -> bool {
                 match self {
                     $(Self::$field => a.$half.$name != b.$half.$name,)*
+                    Self::Size => a.layout.chosen_size() != b.layout.chosen_size(),
                 }
             }
 
             fn copy(self, from: &Style, to: &mut Style) {
                 match self {
                     $(Self::$field => to.$half.$name = from.$half.$name,)*
+                    Self::Size => {
+                        to.layout.size = from.layout.size;
+                        to.layout.size_explicit = from.layout.size_explicit;
+                    }
                 }
             }
         }
@@ -160,6 +178,27 @@ style_fields! {
     TextSize: visual.text_size, box: false;
 }
 
+impl StyleField {
+    /// **The shorthand that writes this side too** — CSS `padding` writes `padding-left`.
+    fn shorthand(self) -> Option<Self> {
+        match self {
+            Self::PaddingX
+            | Self::PaddingY
+            | Self::PaddingLeft
+            | Self::PaddingRight
+            | Self::PaddingTop
+            | Self::PaddingBottom => Some(Self::Padding),
+            Self::MarginX
+            | Self::MarginY
+            | Self::MarginLeft
+            | Self::MarginRight
+            | Self::MarginTop
+            | Self::MarginBottom => Some(Self::Margin),
+            _ => None,
+        }
+    }
+}
+
 /// **The properties of one style its author wrote**, one bit each.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Written(u64);
@@ -183,6 +222,14 @@ impl Written {
         self.0 |= Self::bit(field);
     }
 
+    fn set(&mut self, field: StyleField, written: bool) {
+        if written {
+            self.mark(field);
+        } else {
+            self.0 &= !Self::bit(field);
+        }
+    }
+
     pub(crate) fn contains(self, field: StyleField) -> bool {
         self.0 & Self::bit(field) != 0
     }
@@ -197,6 +244,14 @@ impl Written {
             .iter()
             .copied()
             .filter(move |&field| self.contains(field))
+    }
+
+    /// The names of the properties written, as a builder spells them — a shorthand once, not each
+    /// side it writes with it.
+    pub(crate) fn names(self) -> impl Iterator<Item = &'static str> {
+        self.fields()
+            .filter(move |field| !field.shorthand().is_some_and(|it| self.contains(it)))
+            .map(StyleField::name)
     }
 }
 
@@ -221,6 +276,22 @@ impl Style {
         }
     }
 
+    /// **Lay what its author wrote on `target`, keeping beneath it what `target` held** — as
+    /// [`lay_written_on`](Self::lay_written_on), with `under` keeping `target`'s own value of each
+    /// property laid there, so one laid before and not now is `target`'s own again.
+    pub(crate) fn lay_written_over(&self, target: &mut Self, under: &mut Underlay) {
+        for field in under.laid.without(self.written).fields() {
+            field.copy(&under.own, target);
+            target.written.set(field, under.own.written.contains(field));
+        }
+        for field in self.written.without(under.laid).fields() {
+            field.copy(target, &mut under.own);
+            under.own.written.set(field, target.written.contains(field));
+        }
+        under.laid = self.written;
+        self.lay_written_on(target);
+    }
+
     /// **Every property written on it, by its record or by value** — each one recorded, and each
     /// one whose value is not `initial`'s: a property written straight on a style, past a builder
     /// (a holder seating a surface, a host sizing what it placed), is written all the same.
@@ -233,12 +304,6 @@ impl Style {
         self
     }
 
-    /// Whether its author wrote fewer properties than `before`'s did: one `before` wrote is not
-    /// written here.
-    pub(crate) fn gives_up(&self, before: &Self) -> bool {
-        before.written.0 & !self.written.0 != 0
-    }
-
     /// The properties about its own box its author wrote — what a widget with no box ignores.
     pub(crate) fn written_box(&self) -> Written {
         let mut about_the_box = Written::default();
@@ -249,9 +314,29 @@ impl Style {
     }
 }
 
-impl Written {
-    /// The names of the properties written, as a builder spells them.
-    pub(crate) fn names(self) -> impl Iterator<Item = &'static str> {
-        self.fields().map(StyleField::name)
+/// **What a `View`'s root holds beneath what was laid on it** — its own value of each property a
+/// `View` was given where it is placed, and its own grid area. A property no longer given there is
+/// the root's own again with nothing rendered: a render would lose the root's private, unkeyed
+/// state, and `render()` runs only when the `View` is handed new properties.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Underlay {
+    own: Style,
+    laid: Written,
+    own_area: Option<Option<String>>,
+}
+
+impl Underlay {
+    /// **Lay `given` on `area`**, keeping `area`'s own beneath it; `None` gives the own one back.
+    pub(crate) fn lay_area(&mut self, given: Option<&String>, area: &mut Option<String>) {
+        match (given, self.own_area.take()) {
+            (Some(given), own) => {
+                self.own_area = Some(own.unwrap_or_else(|| area.clone()));
+                if area.as_ref() != Some(given) {
+                    *area = Some(given.clone());
+                }
+            }
+            (None, Some(own)) => *area = own,
+            (None, None) => {}
+        }
     }
 }

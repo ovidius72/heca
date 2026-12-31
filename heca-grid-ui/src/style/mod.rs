@@ -30,7 +30,7 @@ mod typography;
 mod visual;
 
 pub use authored::{Authoring, author_described};
-pub(crate) use authored::{Ignored, StyleField, authored_mut, authored_rewritten};
+pub(crate) use authored::{Ignored, StyleField, Underlay, authored_mut, authored_rewritten};
 pub use flow::*;
 pub use grid::*;
 pub use layout::*;

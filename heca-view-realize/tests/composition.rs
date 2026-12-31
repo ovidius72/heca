@@ -106,14 +106,13 @@ fn a_described_focus_scope_paints_the_native_ring_and_routes_activation_to_its_c
 #[test]
 fn described_and_native_wrappers_given_a_box_lay_out_as_it_says() {
     use heca_grid_ui::builders::IdentityExt as _;
-    use heca_view::PropValue;
     let described_row = |key| view::Label::new(key).key(key);
     let node: ViewNode = view::FocusScope::new()
         .display(heca_view::ViewDisplay::Flex)
+        .direction(heca_view::ViewDirection::Row)
         .gap(12.0)
         .child([described_row("first"), described_row("second")])
         .into();
-    let node = node.prop("direction", PropValue::Text("row".into()));
     let emit: IntentEmitter = Rc::new(|_| {});
     let mut described = realize(
         &node,
@@ -150,21 +149,12 @@ fn described_and_native_wrappers_given_a_box_lay_out_as_it_says() {
 
 #[test]
 fn a_described_wrapper_given_a_box_can_override_child_grow_with_zero() {
-    use heca_view::{PropValue, WidgetId};
-
-    let scope: ViewNode = view::FocusScope::new()
+    let scope = view::FocusScope::new()
         .key("scope")
         .display(heca_view::ViewDisplay::Flex)
         .flex_grow(0.0)
-        .child(
-            ViewNode::new(WidgetId::HStack)
-                .prop("width", PropValue::Int(60))
-                .prop("flex_grow", PropValue::Int(1)),
-        )
-        .into();
-    let node = ViewNode::new(WidgetId::HStack)
-        .prop("width", PropValue::Int(300))
-        .child(scope);
+        .child(view::HStack::new().width(60.0).flex_grow(1.0));
+    let node: ViewNode = view::HStack::new().width(300.0).child(scope).into();
     let emit: IntentEmitter = Rc::new(|_| {});
     let mut described = realize(
         &node,
@@ -220,11 +210,11 @@ fn a_described_chrome_region_uses_native_orientation_and_collapse_behavior() {
 #[test]
 fn a_described_resizable_stacks_its_children_as_the_native_one_does() {
     use heca_grid_ui::builders::IdentityExt as _;
-    use heca_view::WidgetId;
-    let label = |key: &str| -> ViewNode { view::Label::new(key).key(key).into() };
-    let node = ViewNode::new(WidgetId::Resizable)
+    let label = |key: &str| view::Label::new(key).key(key);
+    let node: ViewNode = view::Resizable::new()
         .child(label("first"))
-        .child(label("second"));
+        .child(label("second"))
+        .into();
     let emit: IntentEmitter = Rc::new(|_| {});
     let mut described = realize(
         &node,

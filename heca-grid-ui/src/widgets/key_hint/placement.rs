@@ -70,8 +70,9 @@ impl HintPosition {
 #[derive(Clone, Debug)]
 pub struct HintStyle {
     /// Where the cap sits on the target — a value the widget may change, followed at paint
-    /// ([`hint_position`](crate::builders::HintExt::hint_position) takes a live one).
-    pub position: heca_reactive::Signal<HintPosition>,
+    /// ([`hint_position`](crate::builders::HintExt::hint_position) takes a live one). Set through
+    /// [`set_position`](Self::set_position), which checks it against [`outside`](Self::outside).
+    position: heca_reactive::Signal<HintPosition>,
     /// Explicit cap font size (logical px); otherwise the picker's own size.
     pub size: Option<f32>,
     /// Cap colour override; defaults to the theme `accent`, glow included.
@@ -98,13 +99,13 @@ pub struct HintStyle {
     /// position.
     outside: bool,
     /// Which halves of the place the author wrote — a widget's own default is not reported.
-    written: Written,
+    written: WrittenPlace,
 }
 
 /// Which halves of a letter's place were written by the author rather than left at the widget's
 /// own default.
 #[derive(Clone, Copy, Debug, Default)]
-struct Written {
+struct WrittenPlace {
     position: bool,
     outside: bool,
 }
@@ -120,12 +121,22 @@ impl Default for HintStyle {
             offset_y: crate::style::Space::default(),
             anchor: None,
             outside: false,
-            written: Written::default(),
+            written: WrittenPlace::default(),
         }
     }
 }
 
 impl HintStyle {
+    /// Where the cap sits on the target now.
+    pub fn position(&self) -> HintPosition {
+        self.position.get_untracked()
+    }
+
+    /// The value the position is shown from, for a builder that follows a live one into it.
+    pub(crate) fn position_value(&self) -> heca_reactive::Signal<HintPosition> {
+        self.position
+    }
+
     /// Whether the cap goes beside the target.
     pub fn outside(&self) -> bool {
         self.outside
@@ -145,7 +156,7 @@ impl HintStyle {
         self.position_written();
     }
 
-    /// The author wrote [`position`](Self::position) — fixed or live.
+    /// The author wrote the [`position`](Self::position) — fixed or live.
     pub(crate) fn position_written(&mut self) {
         self.written.position = true;
         self.report_impossible_place();
@@ -162,12 +173,8 @@ impl HintStyle {
     /// is told, and the letter is drawn over the centre. A widget's own default beside it is not a
     /// request, so a button asked for its centre just draws its letter there.
     fn report_impossible_place(&self) {
-        let Written { position, outside } = self.written;
-        if position
-            && outside
-            && self.outside
-            && self.position.get_untracked() == HintPosition::Center
-        {
+        let WrittenPlace { position, outside } = self.written;
+        if position && outside && self.outside && self.position() == HintPosition::Center {
             crate::defect(
                 "a hint letter cannot sit outside the centre of its target: \
                  `hint_position(Center)` with `hint_outside(true)` — it is drawn over the centre",
@@ -197,8 +204,7 @@ fn hint_font(font: f32, style: &HintStyle, bounds: Rectangle) -> f32 {
     // letter is the picker's own size: neither the small-target shrink nor the large-target growth
     // applies.
     let at_a_corner = style
-        .position
-        .get_untracked()
+        .position()
         .beside()
         .is_some_and(|(_, along)| along != Along::Center);
     if style.outside && at_a_corner {
@@ -243,7 +249,7 @@ fn keycap_rect(
     let moved = |cap: Rectangle| {
         Rectangle::new(Point::new(cap.loc.x + offset.0, cap.loc.y + offset.1), size)
     };
-    let position = style.position.get_untracked();
+    let position = style.position();
     if let Some((side, along)) = position.beside().filter(|_| style.outside) {
         let room = clip.unwrap_or_else(|| Rectangle::new(Point::new(0.0, 0.0), viewport));
         let gap = space(&metrics().key_hint.hint_adjacent_gap);

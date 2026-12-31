@@ -80,7 +80,7 @@ impl heca_grid_ui::component::View for TooltipsDemo {
                         .color(theme.colors.danger)
                         .size(SizeStep::S5),
                 )
-                .accent(theme.colors.danger)
+                .accent(heca_grid_ui::Tone::Danger)
                 .on_click(|_| println!("[showcase] close"))
                 .tooltip("Close")
                 .tooltip_side(TooltipSide::Bottom),

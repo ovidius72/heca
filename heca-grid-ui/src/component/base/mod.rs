@@ -4,6 +4,7 @@ use super::*;
 
 mod appearance;
 mod children;
+pub(crate) use children::OneSlot;
 mod geometry;
 mod hit;
 mod init;
@@ -621,6 +622,8 @@ pub struct BaseFields {
     /// What was written on it while it had no box that was last said to do nothing — so each one
     /// written is said once, when it is written, not on every layout.
     pub(crate) said_ignored: crate::style::Ignored,
+    /// What it holds beneath what a `View` laid on it, while it is that `View`'s root.
+    pub(crate) view_underlay: Option<Box<crate::style::Underlay>>,
     /// A column inserted by a slot to arrange a list, without owning its members.
     pub(crate) implicit_slot_column: bool,
     /// An owner waiting for a view's next tree must not mistake the old

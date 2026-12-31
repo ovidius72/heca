@@ -159,8 +159,7 @@ impl<C: heca_grid_ui::builders::IntoChildren> PaneShell<'_, C> {
                     .height(heca_grid_ui::Length::FULL)
                     .child(self.content),
             )
-            // Centred over the pane, which is where the letter is today and what the maintainer
-            // expects. `Top` is for compact square targets; a pane is the large-target case.
+            // Centred over the pane: where the maintainer expects a pane's letter, in its middle.
             .hint_position(HintPosition::Center)
             // **The letter is the theme's accent, not the pane's.** A pane publishes its border
             // colour as the accent of what it holds; a letter says "press this to go here", which

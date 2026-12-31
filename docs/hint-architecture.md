@@ -486,10 +486,10 @@ constant (`reaches_a_pane = SourceDependent`) so the rule has one name and no co
 by hand later.
 
 **Still standing, deliberately:** the two-direction search in `offer_hint_by_key`. It is only
-deletable once the app's declarations move off their `KeyHint` wrappers onto the widgets themselves,
-and today the wrapper is also what carries the **placement** (`Base::hint_style`, whose builders are
-`KeyHint`'s). Moving them without a placement builder on `HintExt` would silently relocate every
-keycap — a visual change nobody can verify from a test. It goes with T438.
+deletable once nothing declares its pick on a `KeyHint` wrapper around the named widget. The
+placement is on every widget now (`HintExt::hint_position`, `hint_outside`, `hint_offset`,
+`hint_anchor`), so a declaration can move onto the widget it captions without moving its keycap;
+a wrapper written in a description or a plugin still needs the search. It goes with T438.
 
 **4. The labeller becomes caller-supplied** (§6), current alphabet as default. **One letter, never
 two** (§2a).

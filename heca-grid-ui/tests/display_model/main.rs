@@ -1,7 +1,7 @@
 //! **CSS `display`** — how a widget lays out what it holds: a box, or none of its own.
 //!
 //! - [`contents`]: a widget with no box of its own (`Visibility`, `KeyHint`, `FocusScope`,
-//!   `Tooltip`, `KeyHintGroup` by default, any widget that says so) is not in the layout — what it
+//!   `Tooltip`, `KeyHintGroup`, `Elapsed` by default, any widget that says so) is not in the layout — what it
 //!   holds is laid out in its parent, and its rect is the area its children cover.
 //! - [`given_a_box`]: `.display(Display::Flex)` gives such a widget a box, which holds its children
 //!   as any box does.

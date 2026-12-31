@@ -34,7 +34,9 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 /// (`0`) in the order they came. Stable, so a list where nobody said anything is left as it was.
 /// The one rule, for the engine's boxes and for what measures a prefix of them.
 pub(crate) fn sort_in_order<T>(items: &mut [T], order: impl Fn(&T) -> Option<Order>) {
-    items.sort_by_key(|item| order(item).unwrap_or_default());
+    if items.iter().any(|item| order(item).is_some()) {
+        items.sort_by_key(|item| order(item).unwrap_or_default());
+    }
 }
 
 /// How many places a list may have. Four is far more than any real case needs — one level

@@ -72,14 +72,14 @@ impl ViewPatch {
         self
     }
 
+    /// Lay it on the `View`'s root, keeping beneath it what the root held itself — so a property
+    /// no longer given is the root's own again with nothing rendered.
     pub(super) fn lay_on(&self, root: &mut dyn Component) {
-        if let Some(area) = &self.area
-            && root.base().grid_area.as_ref() != Some(area)
-        {
-            root.base_mut().grid_area = Some(area.clone());
-        }
+        let mut under = root.base_mut().view_underlay.take().unwrap_or_default();
+        under.lay_area(self.area.as_ref(), &mut root.base_mut().grid_area);
         self.style
-            .lay_written_on(crate::style::authored_rewritten(root));
+            .lay_written_over(crate::style::authored_rewritten(root), &mut under);
+        root.base_mut().view_underlay = Some(under);
     }
 }
 
@@ -95,7 +95,7 @@ impl LayoutEngine {
         patch: Option<&ViewPatch>,
         laid: &mut Vec<Laid>,
     ) -> Result<(), taffy::TaffyError> {
-        super::apply_contents_visibility(c);
+        apply_contents_visibility(c);
         let in_a_grid = parent.grid.is_some();
         let base = c.base();
         // What CSS inherits passes through it as through any element; its place does not.
@@ -160,8 +160,14 @@ impl LayoutEngine {
     }
 
     /// **The window's box, holding `laid`** — for a root with no box of its own that holds more
-    /// than one.
-    pub(super) fn window_box(&mut self, laid: &[Laid]) -> Result<taffy::NodeId, taffy::TaffyError> {
+    /// than one: a column as big as the window, its boxes in their `order`, sharing it by their
+    /// `flex` parts.
+    pub(super) fn window_box(
+        &mut self,
+        laid: &mut [Laid],
+    ) -> Result<taffy::NodeId, taffy::TaffyError> {
+        crate::order::sort_in_order(laid, |item| item.order);
+        self.scale_flex_parts(laid)?;
         let style = taffy::Style {
             flex_direction: taffy::FlexDirection::Column,
             size: taffy::Size {
@@ -186,6 +192,19 @@ impl LayoutEngine {
         self.window_box = Some(node);
         self.seen.insert(node);
         Ok(node)
+    }
+}
+
+/// **Whether a widget with no box of its own is out of the layout** is decided before its
+/// children's own turn in the pass: it is when everything it holds is.
+fn apply_contents_visibility(c: &mut dyn Component) {
+    if c.base().is_contents() {
+        for child in &mut c.base_mut().children {
+            child.base_mut().apply_hidden_value();
+            if !child.base().is_hidden() {
+                apply_contents_visibility(child.as_mut());
+            }
+        }
     }
 }
 
@@ -222,14 +241,21 @@ fn say_what_it_ignores(c: &mut dyn Component, patch: Option<&ViewPatch>, in_a_gr
 }
 
 /// **The area what `c` holds covers on screen** — for a widget with no box of its own, its rect:
-/// the bounds of its children once they are placed, the hidden ones left out. `None` when none is
+/// the bounds of its children once they are placed, the hidden ones left out, and a child with no
+/// box of its own counted by what it covers, nothing when it covers nothing. `None` when none is
 /// laid out.
 pub(in crate::layout) fn covered_box(c: &dyn Component) -> Option<crate::Rectangle> {
     c.base()
         .children
         .iter()
         .filter(|child| !child.base().hidden_in_layout())
-        .map(|child| child.base().bounds)
+        .filter_map(|child| {
+            if child.base().is_contents() {
+                covered_box(child.as_ref())
+            } else {
+                Some(child.base().bounds)
+            }
+        })
         .reduce(|a, b| a.union(b))
 }
 

@@ -183,8 +183,6 @@ impl ScrollRegion {
         (self.base.content_size().w - self.viewport().size.w).max(0.0)
     }
 
-    /// First test the full box. One bar can make the other necessary, but bars
-    /// must never keep each other alive once the content fits the full box.
     /// The room kept on the right and at the bottom: each bar's that shows, and the right one
     /// always while the gutter is [stable](ScrollbarGutter::Stable).
     pub(super) fn gutters(&self) -> (f64, f64) {
@@ -202,7 +200,8 @@ impl ScrollRegion {
     }
 
     /// **Which bars show** — the right one and the bottom one — each where its content overflows
-    /// the room the other leaves.
+    /// the room the other leaves. First test the full box: one bar can make the other necessary,
+    /// but bars must never keep each other alive once the content fits the full box.
     fn bars(&self) -> (bool, bool) {
         if !self.scrollbars {
             return (false, false);

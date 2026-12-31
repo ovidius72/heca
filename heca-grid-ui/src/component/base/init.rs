@@ -135,6 +135,7 @@ impl Base {
             activatable: false,
             own_display: super::OwnDisplay::Box,
             said_ignored: crate::style::Ignored::default(),
+            view_underlay: None,
             implicit_slot_column: false,
             view_phase: crate::component::ViewPhase::Ready,
             range_departing: false,

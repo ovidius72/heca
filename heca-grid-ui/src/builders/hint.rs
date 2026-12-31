@@ -149,14 +149,14 @@ pub trait HintExt: Component + Sized {
         position: impl crate::builders::IntoLive<crate::widgets::HintPosition>,
     ) -> Self {
         let base = self.base_mut();
-        let target = base.hint_style.position;
+        let target = base.hint_style.position_value();
         position.into_live().show_in(target, base);
         base.hint_style.position_written();
         self
     }
 
-    /// The keycap's font size in logical px. Unset = derived from the widget's resolved font, which
-    /// is what keeps a letter proportional to the thing it captions.
+    /// The keycap's font size in logical px. Unset = derived from the picker's own font, smaller on
+    /// a small target, which keeps a letter in proportion to the thing it captions.
     #[heca_grid_ui_macros::prop]
     fn hint_size(mut self, px: f32) -> Self {
         self.base_mut().hint_style.size = Some(px);

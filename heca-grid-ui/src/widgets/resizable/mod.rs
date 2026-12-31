@@ -45,9 +45,8 @@ pub struct Resizable {
     requested: Signal<Option<f32>>,
     actual: Rc<Cell<f32>>,
     minimum: Rc<Cell<f32>>,
-    /// The area a lone content box named itself before it was placed as the content: given back
-    /// when a later `child` puts it beside others in the content's column.
-    lone_area: Option<Option<String>>,
+    /// Its content: one box, or a column once it is given several.
+    content: crate::component::OneSlot,
 }
 
 #[heca_grid_ui_macros::props]
@@ -91,7 +90,7 @@ impl Resizable {
             requested,
             actual,
             minimum,
-            lone_area: None,
+            content: crate::component::OneSlot::new(CONTENT_AREA),
         }
     }
 
@@ -120,27 +119,7 @@ impl Default for Resizable {
 impl Parent for Resizable {
     fn place_content(&mut self, slot: Option<&str>, children: impl IntoChildren) {
         debug_assert!(slot.is_none(), "a resizable has no slot named {slot:?}");
-        let parts = &mut self.grid.base_mut().children;
-        let held = parts
-            .iter()
-            .position(|part| part.base().grid_area.as_deref() == Some(CONTENT_AREA))
-            .map(|at| parts.remove(at))
-            .map(|mut held| {
-                // Only the content's box is placed: a lone box held so far is itself again.
-                if let Some(area) = self.lone_area.take() {
-                    held.base_mut().grid_area = area;
-                }
-                held
-            });
-        if let Some(content) = Base::added_to_one(held, children) {
-            if !content.base().implicit_slot_column {
-                self.lone_area = Some(content.base().grid_area.clone());
-            }
-            self.grid
-                .base_mut()
-                .children
-                .insert(0, content.area(CONTENT_AREA));
-        }
+        self.content.add(self.grid.base_mut(), children);
     }
 }
 

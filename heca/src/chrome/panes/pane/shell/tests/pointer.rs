@@ -66,10 +66,7 @@ fn the_letter_is_centred_over_the_pane() {
         content: None::<heca_grid_ui::WidgetModel>,
     }
     .build();
-    assert_eq!(
-        tree.base().hint_style.position.get_untracked(),
-        HintPosition::Center
-    );
+    assert_eq!(tree.base().hint_style.position(), HintPosition::Center);
 }
 
 /// **Clicking a pane focuses it**, by naming the action rather than calling a function.

@@ -167,7 +167,8 @@ pub enum Contribution {
 /// Entries a provider adds to a **context menu** (context-menu-5).
 ///
 /// The provider declares *where* (`context_path`) and *what* (`build`); it never decides *when* —
-/// the host opens the menu on right-click or `prefix+Space`, resolves the context, and merges every
+/// the host opens the menu on right-click or `prefix+Space` (the host's own `"pane"` path on
+/// Shift+right-click or `prefix+Ctrl+Space`), resolves the context, and merges every
 /// provider registered for that path in `order` order, so a plugin's entries slot **between** the
 /// built-ins rather than after them.
 ///

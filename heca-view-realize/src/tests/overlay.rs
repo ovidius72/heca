@@ -122,16 +122,11 @@ fn a_described_overlay_holds_one_child_as_its_panel_and_several_in_one_column() 
                 node.child(ViewNode::new(WidgetId::Label).text(*text))
             });
         let w = realize(&node, &theme, &emit, forms).expect("valid described test widget");
-        fn panel(node: &dyn heca_grid_ui::Component) -> Option<usize> {
-            if node.base().grid_area.as_deref() == Some("panel") {
-                return Some(node.base().children.len());
-            }
-            node.base()
-                .children
-                .iter()
-                .find_map(|child| panel(child.as_ref()))
-        }
-        panel(w.as_ref()).expect("the overlay has a panel")
+        heca_grid_ui::area(w.as_ref(), heca_grid_ui::widgets::Overlay::PANEL)
+            .expect("the overlay has a panel")
+            .base()
+            .children
+            .len()
     };
 
     assert_eq!(

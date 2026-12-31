@@ -80,7 +80,7 @@ pub trait ToneExt: LayoutTarget + Sized {
             crate::style::StyleField::Accent,
             crate::style::StyleField::AccentTone,
         ]);
-        accent.write_accent(base);
+        sealed::WritesAccent::write_accent(accent, base);
         self
     }
 
@@ -113,17 +113,24 @@ pub trait ToneExt: LayoutTarget + Sized {
 impl<T: Component + Sized> ToneExt for T {}
 
 /// **What [`accent`](ToneExt::accent) takes**: a colour — fixed, a `Signal`, a `Memo` or a function
-/// — or a [`Tone`](crate::Tone), the theme's colour for a meaning, resolved when drawn.
-pub trait IntoAccent<M> {
-    #[doc(hidden)]
-    fn write_accent(self, base: &mut crate::Base);
+/// — or a [`Tone`](crate::Tone), the theme's colour for a meaning, resolved when drawn. Sealed:
+/// those are the only things it takes, and [`accent`](ToneExt::accent) the only way it writes.
+pub trait IntoAccent<M>: sealed::WritesAccent<M> {}
+
+impl<T: sealed::WritesAccent<M>, M> IntoAccent<M> for T {}
+
+mod sealed {
+    /// How each kind of accent is written on a widget — private, so nothing else writes one.
+    pub trait WritesAccent<M> {
+        fn write_accent(self, base: &mut crate::Base);
+    }
 }
 
 /// The key a live accent repaints under.
 #[derive(PartialEq)]
 struct LiveAccent;
 
-impl<T: super::IntoLive<Color, S>, S> IntoAccent<(S,)> for T {
+impl<T: super::IntoLive<Color, S>, S> sealed::WritesAccent<(S,)> for T {
     fn write_accent(self, base: &mut crate::Base) {
         let value = self.into_live();
         base.style.visual.accent_tone = None;
@@ -142,7 +149,7 @@ impl<T: super::IntoLive<Color, S>, S> IntoAccent<(S,)> for T {
     }
 }
 
-impl IntoAccent<crate::Tone> for crate::Tone {
+impl sealed::WritesAccent<crate::Tone> for crate::Tone {
     fn write_accent(self, base: &mut crate::Base) {
         base.unfollow(&LiveAccent);
         base.live_accent = None;

@@ -112,7 +112,8 @@ builder!(
 
 builder!(
     /// **A picker over its own children.** Open it and everything pickable beneath wears a letter;
-    /// typing one runs that node's `hint`. A wrapper with no box of its own the rest of the time.
+    /// typing one runs that node's `hint`. It has no box of its own: its children are laid out in its
+    /// parent.
     ///
     /// [`open`](KeyHintGroup::open) is the whole of it — see there for why a picker needs no key of
     /// its own and no state from the host.

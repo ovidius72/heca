@@ -248,9 +248,10 @@ them, in order. To set the gap between them, pass your own column with its `.gap
 
 `.display(..)` (CSS `display`) says how a widget lays out what it holds: `Display::Flex`,
 `Display::Grid`, or `Display::Contents`, **no box of its own**. A `Flex` is `Flex` and a `Grid` is
-`Grid` unless told otherwise — and what a box lays out as is what its children follow: a `Grid` told
-`Display::Flex` shares by its children's `flex` parts; the wrappers that only add behaviour to what they hold — `FocusScope`,
-`KeyHint`, `KeyHintGroup`, `Tooltip`, `Visibility`, `Elapsed` — are `Contents`. Not showing a
+`Grid` unless told otherwise — and what a box lays out as is what its children follow: a `Grid`
+told `Display::Flex` shares by its children's `flex` parts; the wrappers that only add behaviour to
+what they hold — `FocusScope`, `KeyHint`, `KeyHintGroup`, `Tooltip`, `Visibility`, `Elapsed` — are
+`Contents`. Not showing a
 widget is not a display: it is `.hidden(..)`.
 
 **A widget with no box of its own is not in the layout.** Each of its children is laid out straight

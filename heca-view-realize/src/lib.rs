@@ -236,7 +236,7 @@ pub(crate) fn apply_common_props(
             taken.extend(names);
         }
         if let Some((merged, names)) = merge_style_half(node, theme, style.visual) {
-            style.visual = merged.keeping_named(&style.visual);
+            style.visual = merged;
             taken.extend(names);
         }
         taken

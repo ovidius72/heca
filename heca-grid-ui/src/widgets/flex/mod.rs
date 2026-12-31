@@ -147,7 +147,7 @@ mod tests {
     /// the shallower of the two was pushed down to "meet" the deeper. A whole column of panes was
     /// drawn below the box it belongs to.
     ///
-    /// ⚠️ Ran red first: without the wrapper check the second column drops by half a card.
+    /// ⚠️ Ran red first: hunting into a box, the second column drops by half a card.
     #[test]
     fn a_row_does_not_baseline_align_children_that_are_layouts() {
         use crate::LayoutEngine;
